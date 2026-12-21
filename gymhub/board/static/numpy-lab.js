@@ -2,6 +2,7 @@ import {progress, generate, check, recommend} from "./study-practice.js";
 import {playground, slicePuzzle} from "./numpy-visual.js";
 import {activities, guide} from "./numpy-tasks.js";
 import {coding} from "./numpy-code.js";
+import "./numpy-windows.js";
 
 const root = "#/plans/numpy";
 const href = id => root + "/" + id;
@@ -140,7 +141,7 @@ export function renderLab(parts, gyms) {
   const mark = records()[id];
   const title = item.title;
   view.innerHTML = `<div class="studio np-lab np-detail">
-    <header class="studio-head"><a href="${root}">← NumPy lab</a>
+    <header class="studio-head"><a href="${root}">← NumPy lab</a>${quickRefresher.button("pytorch-numpy")}
       ${index>=0?`<nav class="np-steps" aria-label="Broadcasting lesson">${guide.map(([slug,label],i)=>
         `<a href="${href(slug)}" aria-label="${label}" ${id===slug?'aria-current="step"':""}>${i+1}</a>`).join("")}</nav>`:""}
     </header>
@@ -156,6 +157,11 @@ export function renderLab(parts, gyms) {
       <a href="#/plans/map/${item.topic}">${esc(row.title)} on the map →</a></footer>
   </div>`;
   const host = view.querySelector(".np-task"), feedback = view.querySelector(".np-feedback");
+  if (id === "sliding-windows") {
+    host.innerHTML = `<numpy-windows embedded></numpy-windows>
+      <a class="button" href="${href("image")}">Practice with a blur filter →</a>`;
+    return;
+  }
   const start = Date.now();
   let tried = false, helped = false, finished = false;
   const hint = view.querySelector(".np-detail details");

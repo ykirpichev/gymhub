@@ -57,6 +57,7 @@ async function renderIde(gymId, slug) {
       <div class="ide-title">
         <a href="#/" class="ide-home" title="Control board">◆ GymHub</a>
         <div class="ide-title-center" id="ide-title"></div>
+        <span id="ide-refresher"></span>
         <button id="ide-coach-toggle" class="ide-switch" aria-controls="ide-coach" aria-expanded="false">Coach</button>
         <button id="ide-simple" class="ide-switch" title="Back to the simple editor (remembered in this browser)">Simple view</button>
         <span id="ide-runner" class="ide-title-right"></span>
@@ -148,6 +149,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     </div>`;
 
   const $ = (id) => document.getElementById(id);
+  const referenceSlot = $("ide-refresher");
   let tryButton = null; // "Try in browser" (browser-run.js), set up with the other buttons below
 
   // ---------- data ----------------------------------------------------------------------------
@@ -449,7 +451,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
       const next = ide.codeTabs[Math.min(index, ide.codeTabs.length - 1)];
       ide.active = null;
       if (next) activate(next.id);
-      else { editor.setModel(null); refreshCoach?.(); }
+      else { editor.setModel(null); quickRefresher.activate(referenceSlot, null); refreshCoach?.(); }
     }
     renderCodeTabs();
     renderTree();
@@ -505,6 +507,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     if (ide.active && editor.getModel()) ide.viewStates.set(ide.active, editor.saveViewState());
     ide.active = id;
     editor.setModel(modelFor(tab));
+    quickRefresher.activate(referenceSlot, gymId + "/" + tab.slug, tab.lang);
     refreshCoach?.();
     const view = ide.viewStates.get(id);
     if (view) editor.restoreViewState(view);
@@ -929,7 +932,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyJ, togglePanel);
 
   function onKey(event) {
-    if (event.target.closest?.(".solution-compare")) return;
+    if (event.target.closest?.(".solution-compare, .refresher-panel")) return;
     if (event.target.closest?.("#ide-coach")) {
       if (event.key === "Escape") $("ide-coach-close").click();
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") event.preventDefault();

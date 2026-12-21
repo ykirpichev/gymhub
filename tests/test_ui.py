@@ -85,12 +85,16 @@ def live_board(tmp_path, request):
     port = _free_port()
     env = {**os.environ, "GYMHUB_STORE": f"sqlite:{db}", "GYMHUB_AUTH": "dev", "GYMHUB_TRUST_JOBS": "1"}
     built_in = {"diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
-                "kernels": "flash-kernels", "chip-design": "chip-design", "distributed": "distributed-gpu"}
+                "catalog": None, "kernels": "flash-kernels", "chip-design": "chip-design", "distributed": "distributed-gpu"}
     if getattr(request, "param", None) in built_in:
         from gymhub import courses
 
         gym_id = built_in[request.param]
         ids = ["flash-attention", "flash-kernels"] if request.param in ("kernels", "prep") else [gym_id]
+        if request.param == "catalog":
+            ids = None  # Include all uploaded courses, including the Markdown curricula.
+            for gym in ("gpu", "triton", "llm"):
+                _seed(store, gym)
         if request.param == "chip-design":
             ids.extend(["digital-design", "computer-architecture", "memory-systems"])
         if request.param == "distributed":
@@ -160,10 +164,11 @@ def live_board(tmp_path, request):
             "uid": "peer", "gym": gym, "slug": slug, "job": "peer", "published": now(),
             "feed": pid + ":" + tests, "note": "Accumulate <b>by group</b>", "publication": "a" * 32,
         })
-    if getattr(request, "param", None) == "practice":
+    if getattr(request, "param", None) in ("practice", "catalog"):
         from gymhub.envtasks import catalog
-        _seed(store, "slo")
-        for gym in ("terminal", "teams"):
+        if request.param == "practice":
+            _seed(store, "slo")
+        for gym in (("terminal", "teams", "terminal-bench") if request.param == "catalog" else ("terminal", "teams")):
             catalog.publish(store, packages.load(gym))
         env["GYMHUB_ENV_TASKS"] = "1"
     for name in ("GYMHUB_STORE_PREFIX", "K_SERVICE"):
@@ -342,6 +347,31 @@ def test_private_plans_never_submit(live_board):
 def test_numpy_lab(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_numpy_lab.cjs"), base], cwd=REPO, check=True, timeout=240)
+
+
+@pytest.mark.parametrize("live_board", ["ml100"], indirect=True)
+def test_tensor_refresher(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_tensor_refresher.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["ml100"], indirect=True)
+def test_quick_refresher_pilot(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_quick_refresher.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["ml100"], indirect=True)
+@pytest.mark.parametrize("gym", ["ml-coding", "ml-fundamentals"])
+def test_ml_refresher(live_board, gym):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_ml_refresher.cjs"), base, gym], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["catalog"], indirect=True)
+def test_catalog_refresher(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_catalog_refresher.cjs"), base], cwd=REPO, check=True, timeout=360)
 
 
 @pytest.mark.parametrize("live_board", ["prep"], indirect=True)

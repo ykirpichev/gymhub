@@ -107,6 +107,21 @@ def test_independent_then_mastery(board, people):
     assert people["bob"].get("/api/gyms/g1").json()["mastery"] == {}
 
 
+def test_check_chat_respects_gym_settings_and_preserves_credit(board, people, claude):
+    from tests.test_tutor import _ask
+
+    _gym(board, visibility="public")
+    eve = people["eve"]
+    check = start(eve)
+    assert not check["gym"]["tutor"] and check["tutor_after_pass"]
+    earned = grade(board, eve, check)
+    assert _ask(eve, "ask", code="scratch", question="Can I simplify this?").is_success
+    assert eve.get("/api/gyms/g1").json()["mastery"]["p"] == earned
+    board.store.set("gyms", "g1", {"tutor": False}, merge=True)
+    disabled = start(eve)
+    assert not disabled["tutor_after_pass"] and disabled["problem"]["study_chat_disabled"]
+
+
 def test_guidance_and_fresh_retry(board, people):
     _gym(board, visibility="public")
     eve = people["eve"]

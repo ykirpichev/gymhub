@@ -574,6 +574,8 @@ table.leaderboard tr.me td { font-weight: 600; background: color-mix(in srgb, va
   .workspace:has(.pass-banner:not(:empty)) { padding-bottom: 220px; }
   .pass-banner { order: -2; gap: 6px; font-size: 12px; }
   .pass-banner > span { flex-basis: 120px; }
+  .pass-banner:has(.review-chat) > span { flex-basis: 100%; }
+  .pass-banner .review-chat { margin-right: auto; }
   /* The ⋯ menu opens upwards from the bar, as wide as the screen allows. */
   .toolbar .menu > div { top: auto; bottom: 48px; min-width: min(280px, calc(100vw - 32px)); }
   .menu > div button, .menu-check { min-height: 44px; align-items: center; }
@@ -1784,4 +1786,24 @@ figure.quantum-figure { border: none; padding: 0; border-radius: 14px; margin: 2
   & .w-steprow button, & .machine-start button, & .machine-custom button { padding:7px 9px; font-size:13px; border-radius:8px; font-weight:600; }
   & .w-steprow button:nth-child(3):not(:last-child) { background:#176756; color:white; }
   & .w-stat { min-width:92px; }
+}
+
+/* Reference stays open while the learner edits the solution. */
+button[data-quick-refresher] {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--good); white-space: nowrap;
+}
+button[data-quick-refresher] svg { width: 16px; height: 16px; }
+.refresher-panel {
+  position: fixed; inset: 0 0 0 auto; z-index: 50; margin: 0; padding: 0;
+  width: min(460px, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh;
+  color: var(--text); background: var(--bg); border: 1px solid var(--line);
+  box-shadow: 0 8px 32px #0003; overflow: auto; overscroll-behavior: contain;
+}
+.refresher-panel::backdrop { background: #10182855; }
+@media (min-width: 901px) {
+  .refresher-panel.over-problem { inset: 0 auto 0 0; width: min(520px, var(--pane-width)); }
+}
+@media (max-width: 640px) {
+  .workspace .toolbar button[data-quick-refresher] span { display: none; }
+  .workspace .toolbar button[data-quick-refresher] svg { display: block; }
 }

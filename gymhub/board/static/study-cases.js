@@ -120,7 +120,7 @@ function play(item,record,replay=false) {
   const libraryName = studySkills.library(item.topic);
   setCrumbs([["Plans","#/plans"],["Debugging practice",url()],[item.title,null]]);
   view.innerHTML = `<div class="plans bug-lab">
-    <nav class="prep-bar course-nav"><a href="${url()}">← All cases</a><span class="spacer"></span><span>${libraryName} · ${replay ? "Replay" : "Guided debugging"}</span></nav>
+    <nav class="prep-bar course-nav"><a href="${url()}">← All cases</a><span class="spacer"></span>${quickRefresher.button("pytorch-numpy")}<span>${libraryName} · ${replay ? "Replay" : "Guided debugging"}</span></nav>
     <section class="panel case-main"><h1>${item.title}</h1><p>${item.task}</p>
       <div class="case-stage"></div><p class="case-save muted small" role="status"></p></section></div>`;
   const host = view.querySelector(".case-stage");
