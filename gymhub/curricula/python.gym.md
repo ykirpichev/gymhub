@@ -7,119 +7,80 @@ gpu: false
 order: 2.2
 ---
 
-Practice Python parsing, collections, iterators and state management using the standard library. Build a duration parser, parse CSV fields, aggregate logs, implement a rate limiter and resolve a build graph. The labs test edge cases and performance on large inputs.
+A fast, complete Python course for programmers. Each chapter is one short lesson, one combined check and several coding labs. You cover the language, the standard library modules you use every week (`collections`, `itertools`, `functools`, `re`, `json`, `csv`, `datetime`, `decimal`, `asyncio`), testing and a final project. The labs use realistic input and grade edge cases and large inputs.
 
-- [The Python Tutorial](https://docs.python.org/3/tutorial/): Language reference for anything a lesson assumes.
+- [The Python Tutorial](https://docs.python.org/3/tutorial/): The language, in order.
+- [The Python Standard Library](https://docs.python.org/3/library/): Every module used here.
 - [Python time complexity](https://wiki.python.org/moin/TimeComplexity): Costs of list, dict, set and deque operations.
-- [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180): The CSV format the parsing lab follows.
 
-# 1 · Values, names and functions
-Names point at objects. Most surprising Python bugs come from forgetting that.
+# 1 · Syntax, values and functions
+Values, control flow, strings and functions. Names point at objects, and that one rule explains most surprises.
 
-## Names, objects and mutation
+## Values, control flow and functions
 id: py_values
-minutes: 8
-summary: Aliasing, mutable defaults, late-binding closures and exact money.
-concepts: aliasing, mutability, closures, integers
-
-Assignment binds a name to an object. It never copies.
+minutes: 10
+summary: Types, truthiness, f-strings, loops, functions, default and keyword arguments, aliasing.
+concepts: types, control flow, functions, f-strings, aliasing
 
 ```python
-a = [1, 2]
-b = a          # same list
-c = a[:]       # new outer list (shallow)
-b.append(3)    # a == [1, 2, 3], c == [1, 2]
+count = 3                     # int: arbitrary precision, never overflows
+ratio = 0.25                  # float: binary, so 0.1 + 0.2 != 0.3
+name = "api"                  # str: immutable Unicode
+ok = count > 0 and name       # and/or return an operand: "api"
+nothing = None
+
+for i, x in enumerate([10, 20]):     # 0 10, then 1 20
+    if x > 15:
+        break
+else:                                 # runs only if the loop did not break
+    print("no break")
+
+print(f"{name}: {ratio:.1%} of {count:>4}")   # 'api: 25.0% of    3'
 ```
 
-Three bugs follow from that rule and show up in every Python codebase.
-
-**Mutable default arguments.** A default is evaluated once, when `def` runs. Every call that omits the argument shares the same list.
+Falsy values: `None`, `False`, `0`, `0.0`, `""`, `[]`, `{}`, `set()`. Everything else is truthy. Use `is` only for `None`.
 
 ```python
-def tag(item, seen=[]):     # bug
-    seen.append(item)
-    return seen
-
-def tag(item, seen=None):   # fix
-    seen = [] if seen is None else seen
-    seen.append(item)
-    return seen
+def connect(host, port=5432, *, timeout=5.0, **opts):
+    ...
+connect("db", timeout=1)                    # keyword-only after *
+def total(*xs): return sum(xs)              # total(1, 2, 3)
 ```
 
-**Late-binding closures.** A closure looks up a free variable when it runs, not when it is created. `[lambda: i for i in range(3)]` gives three functions that all return 2. Bind the current value as a default (`lambda i=i: i`) or build the function in a helper.
+Assignment binds a name to an object; it never copies. `b = a` shares a list, `a[:]` or `list(a)` copies one level. Two bugs follow:
 
-**Floats for money.** `0.1 + 0.2 == 0.3` is `False`. Store cents as `int` or use `decimal.Decimal`. Python ints never overflow.
+- **Defaults are evaluated once.** `def f(seen=[])` shares one list across calls. Use `seen=None` and create the list inside.
+- **Closures read variables when they run.** `[lambda: i for i in range(3)]` all return 2. Bind with `lambda i=i: i`.
 
-`is` compares identity and `==` compares value. Use `is` only for `None` and other singletons.
+Money is integer cents or `decimal.Decimal`, never `float`.
 
-## Spot the shared default
-id: default_arg
+## Check: values and functions
+id: py_basics_check
 difficulty: easy
-minutes: 2
-concepts: mutable defaults, functions
+minutes: 4
+concepts: aliasing, defaults, closures, f-strings
 
+Fill in what each snippet prints.
+
+### Blanks
 ```python
-def collect(x, acc=[]):
-    acc.append(x)
-    return acc
+a = [1, 2]; b = a; c = a[:]; b.append(3)
+print(len(a), len(c))                     # [[3 2]]
 
-collect(1)
-result = collect(2)
-```
+def add(x, acc=[]):
+    acc.append(x); return len(acc)
+add(1); print(add(2))                      # [[2]]
 
-What is `result`?
-
-### Choices
-- [ ] `[2]`
-- [x] `[1, 2]`
-- [ ] `[2, 1]`
-- [ ] It raises `TypeError`
-
-### Explanation
-The default list is created once and shared by both calls. The first call left `1` in it.
-
-## Late binding
-id: late_binding
-difficulty: medium
-minutes: 3
-concepts: closures, scope
-
-```python
 fs = [lambda: i * 10 for i in range(4)]
-total = sum(f() for f in fs)
+print(sum(f() for f in fs))               # [[120]]
+
+print(f"{7 / 2:.2f}|{'ok':*>4}|{12:03d}")  # [[3.50|**ok|012]]
+
+print(0.1 + 0.2 == 0.3, 2**70 > 10**21)   # [[False True]]
 ```
 
-What is `total`?
-
-### Answer
-- 120
-
 ### Explanation
-Each lambda reads `i` when called. By then the comprehension has finished and `i` is 3, so every call returns 30 and the sum is 4 × 30.
-
-## Follow a shared list
-id: alias_check
-difficulty: easy
-minutes: 2
-concepts: aliasing, slices
-
-```python
-a = [2, 3]
-b = a
-c = a[:]
-b[0] = 9
-c.append(5)
-```
-
-What is `a` now?
-
-### Choices
-- [ ] `[2, 3]`
-- [x] `[9, 3]`
-- [ ] `[9, 3, 5]`
-
-### Explanation
-The assignment through `b` reaches the original list. The append affects only the copy named `c`.
+`b` and `a` are one list; `c` is a copy. The default list survives between calls. Every lambda reads `i` after the loop ends, when it is 3. Python ints never overflow, floats are binary fractions.
 
 ## Bill an API batch
 id: ticket_charge
@@ -223,6 +184,57 @@ def solve(capacity, groups):
         history.append(capacity)
     return history
 ```
+
+## Format a byte count
+id: format_bytes
+difficulty: easy
+minutes: 10
+concepts: f-strings, loops, rounding
+
+Disk and memory tools print sizes in binary units. Write `solve(n)` for a non-negative integer number of bytes:
+
+- Below 1024, print the integer and `B`: `"512 B"`.
+- Otherwise divide by 1024 until the value is below 1024, using `KiB`, `MiB`, `GiB`, `TiB` (stop at `TiB`), and print one decimal place: `"1.5 KiB"`.
+- If one decimal place would show `1024.0`, use the next unit instead: 1 048 575 bytes is `"1.0 MiB"`, not `"1024.0 KiB"`.
+
+### Hints
+- `f"{v:.1f}"` formats with one decimal place.
+- Compare the rounded value, `round(v, 1)`, with 1024 before you choose the unit.
+
+### Starter
+```python
+def solve(n):
+    pass
+```
+
+### Solution
+```python
+def solve(n):
+    if n < 1024:
+        return f"{n} B"
+    v = float(n)
+    for unit in ["KiB", "MiB", "GiB", "TiB"]:
+        v /= 1024
+        if round(v, 1) < 1024 or unit == "TiB":
+            return f"{v:.1f} {unit}"
+```
+
+### Tests
+```python
+solve(0) == "0 B"
+solve(1023) == "1023 B"
+solve(1024) == "1.0 KiB"
+solve(1536) == "1.5 KiB"
+solve(1048575) == "1.0 MiB"
+solve(1048576) == "1.0 MiB"
+solve(5368709121) == "5.0 GiB"
+solve(1000000000000000) == "909.5 TiB"
+solve(1152921504606846976) == "1048576.0 TiB"
+solve(1048552) == "1.0 MiB"
+```
+
+### Editorial
+Dividing until the value is below 1024 is not enough: 1023.97 KiB prints as `1024.0 KiB`. Decide on the rounded value. Beyond the last unit, keep the last unit.
 
 ## Parse one duration component
 id: duration_part
@@ -421,69 +433,776 @@ def solve(text):
     return total
 ```
 
-# 2 · Parsing real input
-Real files have quoted commas, escaped quotes and lines that are simply broken. A parser decides what happens to each.
+# 2 · Built-in collections
+Lists, tuples, dicts and sets, comprehensions and sorting. Pick the container by the operation you repeat.
 
-## Splitting is not parsing
+## Lists, dicts, sets and comprehensions
+id: py_collections
+minutes: 10
+summary: The four built-in containers, slicing, unpacking, comprehensions, sorting with keys and what each operation costs.
+concepts: lists, dicts, sets, tuples, comprehensions, sorting
+
+```python
+xs = [5, 3, 8]
+xs.append(1); xs[1:3]          # [3, 8]; slices copy
+first, *rest = xs              # 5, [3, 8, 1]
+point = (2, 3)                 # tuple: immutable, hashable, usable as a key
+
+hits = {"a": 2}
+hits["b"] = hits.get("b", 0) + 1
+for key, n in hits.items(): ...     # dicts keep insertion order
+
+seen = {"a", "b"}; "a" in seen      # O(1) average membership
+
+squares = [x * x for x in xs if x > 2]
+by_len = {w: len(w) for w in ["ab", "c"]}
+ranked = sorted(hits, key=lambda k: (-hits[k], k))   # count desc, then name
+```
+
+| Operation | list | dict / set |
+|---|---|---|
+| `x in c` | O(n) | O(1) average |
+| append / add | O(1) amortized | O(1) average |
+| `pop(0)` / `insert(0, x)` | O(n) | n/a |
+| `sorted(c)` | O(n log n), stable | O(n log n) |
+
+`sorted` is stable, so sorting by a secondary key and then by the primary key also works. Sort keys that are tuples compare left to right; negate numbers for descending order.
+
+## Check: collections
+id: collections_check
+difficulty: easy
+minutes: 4
+concepts: slicing, unpacking, sorting, comprehensions
+
+Fill in the results.
+
+### Blanks
+```python
+xs = [4, 1, 3, 1]
+sum(xs[1:3])                               # [[4]]
+head, *tail = xs; len(tail)                # [[3]]
+sorted({"b": 2, "a": 2, "c": 5}.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]   # [[c]]
+len({x % 3 for x in range(10)})            # [[3]]
+",".join(w for w in ["db", "api", "io"] if len(w) == 2)   # [[db,io]]
+```
+
+### Explanation
+Slices exclude the end index. The starred name takes everything left over. Sorting by `(-count, name)` puts the highest count first. A set comprehension keeps one copy of each remainder.
+
+## Build an inverted index
+id: invert_index
+difficulty: easy
+minutes: 12
+concepts: dicts, sets, comprehensions, sorting
+
+A search service maps each word to the documents that contain it. `docs` is a list of `[doc_id, text]`. Lowercase the text and split it on whitespace. Return `[word, doc_ids]` pairs sorted by word, each `doc_ids` sorted and without duplicates.
+
+`[[2, "Disk full"], [1, "disk OK"]]` gives `[["disk", [1, 2]], ["full", [2]], ["ok", [1]]]`.
+
+### Hints
+- `index.setdefault(word, set()).add(doc_id)` builds a dict of sets in one line.
+- `str.split()` with no argument splits on any run of whitespace and drops empty strings.
+
+### Starter
+```python
+def solve(docs):
+    pass
+```
+
+### Solution
+```python
+def solve(docs):
+    index = {}
+    for doc_id, text in docs:
+        for word in text.lower().split():
+            index.setdefault(word, set()).add(doc_id)
+    return [[w, sorted(ids)] for w, ids in sorted(index.items())]
+```
+
+### Tests
+```python
+solve([[2, "Disk full"], [1, "disk OK"]]) == [["disk", [1, 2]], ["full", [2]], ["ok", [1]]]
+solve([]) == []
+solve([[1, "   "]]) == []
+solve([[3, "a a  A\tb"], [1, "b\nb"]]) == [["a", [3]], ["b", [1, 3]]]
+solve([[10, "x"], [9, "x"], [10, "y"]]) == [["x", [9, 10]], ["y", [10]]]
+```
+
+### Editorial
+A set per word removes duplicate document ids as you go. Sorting the dict's items sorts by word, because tuples compare their first element first.
+
+## Rank endpoints by traffic
+id: rank_shows
+difficulty: medium
+minutes: 12
+concepts: dictionaries, sorting, tuples
+
+Each record is `[endpoint, requests]` with a lowercase ASCII endpoint name and a positive count, and an endpoint can appear many times. Return the distinct endpoints ordered by total requests, highest first, ties alphabetical.
+
+`[["late", 2], ["early", 4], ["late", 2]]` gives `["early", "late"]`.
+
+### Hints
+- Accumulate totals in a dictionary first, then sort its keys.
+- The key `(-total, name)` sorts larger totals first and smaller names first on ties.
+
+### Starter
+```python
+def solve(orders):
+    pass
+```
+
+### Solution
+```python
+def solve(orders):
+    totals = {}
+    for name, seats in orders:
+        totals[name] = totals.get(name, 0) + seats
+    return sorted(totals, key=lambda name: (-totals[name], name))
+```
+
+### Tests
+```python
+solve([]) == []
+solve([["late", 2], ["early", 4], ["late", 2]]) == ["early", "late"]
+solve([["x", 5], ["a", 3], ["a", 1]]) == ["x", "a"]
+solve([["c", 1], ["b", 2], ["a", 1], ["c", 2]]) == ["c", "b", "a"]
+solve([["a", 4], ["a", 2]]) == ["a"]
+```
+
+### Editorial
+Python compares tuples left to right, so one key expresses both orderings. `sorted(..., reverse=True)` would also reverse the tie-break. O(n + k log k) for n records and k endpoints.
+
+```python
+def solve(orders):
+    totals = {}
+    for name, seats in orders:
+        totals[name] = totals.get(name, 0) + seats
+    return sorted(totals, key=lambda name: (-totals[name], name))
+```
+
+## Flag retried requests
+id: repeat_scans
+difficulty: medium
+minutes: 12
+concepts: sets, membership, order
+
+Return each repeated request ID **once**, in the order of its second occurrence. IDs are case-sensitive strings.
+
+`["B", "A", "A", "B", "A"]` gives `["A", "B"]`.
+
+### Hints
+- An ID has three states: unseen, seen once, already reported.
+- A second set remembers what you've reported.
+
+### Starter
+```python
+def solve(tickets):
+    pass
+```
+
+### Solution
+```python
+def solve(tickets):
+    seen = set()
+    reported = set()
+    out = []
+    for ticket in tickets:
+        if ticket in seen and ticket not in reported:
+            reported.add(ticket)
+            out.append(ticket)
+        seen.add(ticket)
+    return out
+```
+
+### Tests
+```python
+solve(["B", "A", "A", "B", "A"]) == ["A", "B"]
+solve([]) == []
+solve(["x", "X", "y"]) == []
+solve(["7", "007", "7", "7", "007"]) == ["7", "007"]
+solve(["x", "x", "x", "x"]) == ["x"]
+```
+
+### Editorial
+`seen` records arrivals, `reported` stops a third arrival from producing another entry, and the list keeps the order. `x in some_list` here would make the loop quadratic. Expected linear time.
+
+```python
+def solve(tickets):
+    seen = set()
+    reported = set()
+    out = []
+    for ticket in tickets:
+        if ticket in seen and ticket not in reported:
+            reported.add(ticket)
+            out.append(ticket)
+        seen.add(ticket)
+    return out
+```
+
+## Merge outage windows
+id: merge_outages
+difficulty: medium
+minutes: 25
+concepts: intervals, sorting, dictionaries
+
+Monitoring reports outages as `[service, start, end]` with integer timestamps. Intervals are half-open: `[start, end)`. Reports overlap and arrive in any order. Drop any report with `end <= start` (clock skew).
+
+For each service, merge overlapping or touching intervals (`[1, 3)` and `[3, 5)` become `[1, 5)`) and return `[service, total_downtime, merged_intervals]`, with services in ascending order and intervals sorted by start. Inputs can hold 200 000 reports. Services with no valid report don't appear.
+
+`[["db", 5, 9], ["api", 0, 3], ["db", 9, 12], ["db", 1, 4]]` gives `[["api", 3, [[0, 3]]], ["db", 10, [[1, 4], [5, 12]]]]`.
+
+### Hints
+- Group by service first, then sort each group by start.
+- Compare a new interval's start with the end of the last merged interval. The new end is the larger of the two ends.
+
+### Starter
+```python
+def solve(reports):
+    pass
+```
+
+### Solution
+```python
+from collections import defaultdict
+
+
+def solve(reports):
+    by_service = defaultdict(list)
+    for service, start, end in reports:
+        if start < end:
+            by_service[service].append((start, end))
+    out = []
+    for service in sorted(by_service):
+        merged = []
+        for start, end in sorted(by_service[service]):
+            if merged and start <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], end)
+            else:
+                merged.append([start, end])
+        out.append([service, sum(e - s for s, e in merged), merged])
+    return out
+```
+
+### Files
+```python file=problem.py
+import random
+from collections import defaultdict
+
+from gymkit.spec import Problem
+
+
+def reference(reports):
+    by_service = defaultdict(list)
+    for service, start, end in reports:
+        if start < end:
+            by_service[service].append((start, end))
+    out = []
+    for service in sorted(by_service):
+        merged = []
+        for start, end in sorted(by_service[service]):
+            if merged and start <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], end)
+            else:
+                merged.append([start, end])
+        out.append([service, sum(e - s for s, e in merged), merged])
+    return out
+
+
+def big(seed, n=200_000):
+    rng = random.Random(seed)
+    services = [f"svc-{i:03d}" for i in range(50)]
+    reports = []
+    for _ in range(n):
+        start = rng.randrange(10**9)
+        reports.append([rng.choice(services), start, start + rng.randrange(-5, 50_000)])
+    return {"reports": reports}
+
+
+def cases():
+    fixed = [
+        [],
+        [["db", 5, 9], ["api", 0, 3], ["db", 9, 12], ["db", 1, 4]],
+        [["a", 3, 3], ["a", 5, 2]],
+        [["a", 0, 10], ["a", 2, 3], ["a", 4, 5]],
+        [["a", 1, 3], ["a", 3, 5], ["a", 6, 7]],
+        [["b", -10, -5], ["a", -3, 2], ["b", -5, 0]],
+        [["x", 0, 1], ["X", 0, 1]],
+        [["a", 1, 5], ["a", 1, 2], ["a", 1, 9]],
+    ]
+    return [{"reports": r} for r in fixed] + [{**big(7, 2_000), "_name": "random 2k"}, {**big(11), "_name": "200k reports"}]
+
+
+def build():
+    return Problem(slug="merge_outages", title="Merge outage windows", difficulty="medium",
+                   summary="intervals, sorting, dictionaries", params=["reports"], reference=reference,
+                   functional_cases=cases, performance_case=big, time_limit_ms={"python": 1200})
+```
+
+### Editorial
+Sort each service's intervals by start, then sweep once. The current merged interval absorbs any interval that starts at or before its end; half-open intervals that touch (`start == end`) merge because no instant separates them. Take `max` of the ends: an interval can be nested inside the previous one, and assigning its end would shrink the outage.
+
+Grouping is O(n), the sorts are O(n log n) total, and the sweep is linear. Comparing every pair of reports is O(n²), which is 4 × 10¹⁰ comparisons at 200 000 reports.
+
+```python
+from collections import defaultdict
+
+
+def solve(reports):
+    by_service = defaultdict(list)
+    for service, start, end in reports:
+        if start < end:
+            by_service[service].append((start, end))
+    out = []
+    for service in sorted(by_service):
+        merged = []
+        for start, end in sorted(by_service[service]):
+            if merged and start <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], end)
+            else:
+                merged.append([start, end])
+        out.append([service, sum(e - s for s, e in merged), merged])
+    return out
+```
+
+# 3 · The standard library toolbox
+`collections`, `heapq`, `bisect`, `itertools`, `functools` and `decimal` replace most hand-written helpers.
+
+## The modules you use every week
+id: py_stdlib
+minutes: 12
+summary: Counter, defaultdict, deque, heapq, bisect, itertools, functools and Decimal, with the trap in each.
+concepts: collections, heapq, bisect, itertools, functools, decimal
+
+```python
+from collections import Counter, defaultdict, deque
+Counter("abca").most_common(1)     # [('a', 2)]; ties keep first-seen order
+groups = defaultdict(list); groups["k"].append(1)
+recent = deque(maxlen=3)           # O(1) at both ends, drops the oldest when full
+
+import heapq
+heapq.nsmallest(2, [5, 1, 4])      # [1, 4]; a heap is a list with h[0] smallest
+heapq.heappush(h, (priority, seq, item))   # seq breaks ties so items never compare
+
+import bisect
+bisect.bisect_right([10, 20, 20, 30], 20)  # 3: index after the last 20
+bisect.bisect_left([10, 20, 20, 30], 20)   # 1
+
+from itertools import groupby, pairwise, islice, chain, accumulate
+[(k, len(list(g))) for k, g in groupby("aabca")]   # groups only consecutive runs
+list(pairwise([1, 4, 9]))          # [(1, 4), (4, 9)]
+list(accumulate([1, 2, 3]))        # [1, 3, 6]
+
+from functools import lru_cache, partial, reduce
+@lru_cache(maxsize=None)
+def ways(n): return 1 if n < 2 else ways(n - 1) + ways(n - 2)
+
+from decimal import Decimal, ROUND_HALF_UP
+Decimal("2.675").quantize(Decimal("0.01"), ROUND_HALF_UP)   # 2.68; round(2.675, 2) gives 2.67
+```
+
+Construct `Decimal` from strings: `Decimal(0.1)` carries the float's binary error. `statistics.median`, `math.isclose` and `math.fsum` cover most numeric helpers.
+
+## Check: standard library
+id: stdlib_check
+difficulty: medium
+minutes: 4
+concepts: Counter, bisect, groupby, Decimal
+
+Fill in the results.
+
+### Blanks
+```python
+Counter("banana").most_common(1)[0][0]                # [[a]]
+bisect.bisect_right([1, 5, 5, 9], 5)                  # [[3]]
+len(list(groupby([1, 1, 2, 1])))                      # [[3]]
+str(Decimal("1.005").quantize(Decimal("0.01"), ROUND_HALF_UP))   # [[1.01]]
+list(accumulate([3, 1, 2], max))[-2]                  # [[3]]
+```
+
+### Explanation
+`groupby` starts a new group whenever the key changes, so the last `1` is its own group: sort first if you want one group per key. `accumulate` with `max` gives running maxima.
+
+## Count the top words
+id: top_words
+difficulty: easy
+minutes: 10
+concepts: Counter, re, sorting
+
+Return the `k` most frequent words in `text` as `[word, count]` pairs. Words are runs of lowercase letters and apostrophes after lowercasing the text (`re.findall(r"[a-z']+", text.lower())`). Break ties alphabetically.
+
+`solve("the cat and the hat", 2)` gives `[["the", 2], ["and", 1]]`.
+
+### Hints
+- `Counter(words)` counts in one pass.
+- `most_common` breaks ties by first appearance, not alphabetically. Sort the items yourself with the key `(-count, word)`.
+
+### Starter
+```python
+def solve(text, k):
+    pass
+```
+
+### Solution
+```python
+import re
+from collections import Counter
+
+
+def solve(text, k):
+    counts = Counter(re.findall(r"[a-z']+", text.lower()))
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [[w, n] for w, n in ranked[:k]]
+```
+
+### Tests
+```python
+solve("the cat and the hat", 2) == [["the", 2], ["and", 1]]
+solve("", 3) == []
+solve("b a b a c", 2) == [["a", 2], ["b", 2]]
+solve("Don't stop. DON'T!", 1) == [["don't", 2]]
+solve("zeta alpha zeta alpha beta", 5) == [["alpha", 2], ["zeta", 2], ["beta", 1]]
+solve("x x x x x y", 0) == []
+```
+
+### Editorial
+`Counter.most_common` is right about counts but orders ties by first appearance, so `"b a b a"` would rank `b` first. An explicit sort key states the tie-break. For a huge vocabulary and small `k`, `heapq.nsmallest(k, counts.items(), key=...)` avoids sorting everything.
+
+## Fill histogram buckets
+id: bucket_latency
+difficulty: medium
+minutes: 15
+concepts: bisect, accumulate, Prometheus histograms
+
+A Prometheus histogram stores **cumulative** counts: bucket `le=b` counts samples less than or equal to `b`, and a final `+Inf` bucket counts all samples. `bounds` is sorted and strictly increasing. Return the cumulative counts, one per bound, then the total.
+
+`solve([0.1, 0.5, 1.0], [0.05, 0.1, 0.3, 2.0])` gives `[2, 3, 3, 4]`. A sample equal to a bound belongs in that bucket.
+
+Inputs can have 200 000 samples and 100 bounds: find each sample's bucket with `bisect` rather than scanning the bounds.
+
+### Hints
+- `bisect_left(bounds, x)` is the first bucket whose bound is `>= x`. That is the bucket `x` lands in.
+- Count per bucket, then `itertools.accumulate` makes the counts cumulative.
+
+### Starter
+```python
+def solve(bounds, samples):
+    pass
+```
+
+### Solution
+```python
+from bisect import bisect_left
+from itertools import accumulate
+
+
+def solve(bounds, samples):
+    counts = [0] * (len(bounds) + 1)
+    for x in samples:
+        counts[bisect_left(bounds, x)] += 1
+    return list(accumulate(counts))
+```
+
+### Tests
+```python
+solve([0.1, 0.5, 1.0], [0.05, 0.1, 0.3, 2.0]) == [2, 3, 3, 4]
+solve([1], []) == [0, 0]
+solve([1, 2], [1, 1, 2, 2]) == [2, 4, 4]
+solve([1, 2], [0, 3, 3]) == [1, 1, 3]
+solve([0.25, 0.5], [0.5000001, 0.25]) == [1, 1, 2]
+solve([], [5, 6]) == [2]
+```
+
+### Editorial
+The boundary decides between `bisect_left` and `bisect_right`. With `le` semantics a sample equal to a bound belongs to that bound's bucket, which is the index `bisect_left` returns. `bisect_right` would move it one bucket up. Counting per bucket and accumulating is O(n log b + b); recomputing each cumulative count with a comparison scan is O(n·b).
+
+## Split user activity into sessions
+id: sessionize
+difficulty: medium
+minutes: 20
+concepts: sorting, itertools.groupby, pairwise
+
+Analytics splits each user's events into sessions: a new session starts when the gap since the user's previous event is **more than** `gap` seconds. `events` is an unsorted list of `[user, ts]`. Return `[user, start, end, events]` per session, sorted by user, then start.
+
+With `gap = 25`: `[["u", 0], ["u", 40], ["u", 10]]` gives `[["u", 0, 10, 2], ["u", 40, 40, 1]]`. Equal timestamps are separate events in the same session.
+
+### Hints
+- Sort by `(user, ts)` once. Then `groupby(events, key=lambda e: e[0])` yields one group per user.
+- Inside a user's group, start a new session when `ts - previous > gap`.
+
+### Starter
+```python
+def solve(events, gap):
+    pass
+```
+
+### Solution
+```python
+from itertools import groupby
+
+
+def solve(events, gap):
+    out = []
+    for user, group in groupby(sorted(events), key=lambda e: e[0]):
+        session = None
+        for _, ts in group:
+            if session is None or ts - session[2] > gap:
+                session = [user, ts, ts, 0]
+                out.append(session)
+            session[2] = ts
+            session[3] += 1
+    return out
+```
+
+### Tests
+```python
+solve([["u", 0], ["u", 40], ["u", 10]], 25) == [["u", 0, 10, 2], ["u", 40, 40, 1]]
+solve([], 5) == []
+solve([["b", 1], ["a", 5], ["a", 1]], 3) == [["a", 1, 1, 1], ["a", 5, 5, 1], ["b", 1, 1, 1]]
+solve([["a", 0], ["a", 30], ["a", 60], ["a", 91]], 30) == [["a", 0, 60, 3], ["a", 91, 91, 1]]
+solve([["x", 7], ["x", 7], ["x", 7]], 0) == [["x", 7, 7, 3]]
+solve([["a", 0], ["b", 1], ["a", 2]], 1) == [["a", 0, 0, 1], ["a", 2, 2, 1], ["b", 1, 1, 1]]
+```
+
+### Editorial
+`groupby` only groups consecutive items, so sort first; sorting by the whole `[user, ts]` list does both keys at once. The session's end is updated in place because `session` is the same list object that was appended to `out`. O(n log n) for the sort, then one pass.
+
+## Split a bill to the cent
+id: split_bill
+difficulty: medium
+minutes: 20
+concepts: decimal, rounding, largest remainder
+
+A cloud invoice is split between teams in proportion to integer `weights`. `total` is a decimal string such as `"100.00"`. Return each team's share as a string with two decimals. The shares must add up to exactly `total`.
+
+Round every share **down** to the cent, then give the leftover cents one at a time to the teams with the largest discarded remainders, ties to the lower index. `solve("100.00", [1, 1, 1])` gives `["33.34", "33.33", "33.33"]`.
+
+Weights are non-negative with a positive sum.
+
+### Hints
+- Work in integer cents: `cents = int(Decimal(total) * 100)`.
+- Each exact share is `cents * w / sum`. `divmod(cents * w, s)` gives the whole cents and the remainder without floats.
+- Sort indices by `(-remainder, index)` to hand out the leftover cents.
+
+### Starter
+```python
+def solve(total, weights):
+    pass
+```
+
+### Solution
+```python
+from decimal import Decimal
+
+
+def solve(total, weights):
+    cents = int(Decimal(total) * 100)
+    s = sum(weights)
+    parts = [divmod(cents * w, s) for w in weights]
+    shares = [q for q, _ in parts]
+    left = cents - sum(shares)
+    for i in sorted(range(len(weights)), key=lambda i: (-parts[i][1], i))[:left]:
+        shares[i] += 1
+    return [f"{c // 100}.{c % 100:02d}" for c in shares]
+```
+
+### Tests
+```python
+solve("100.00", [1, 1, 1]) == ["33.34", "33.33", "33.33"]
+solve("0.05", [1, 1]) == ["0.03", "0.02"]
+solve("10.00", [0, 1]) == ["0.00", "10.00"]
+solve("1.00", [1, 2, 3, 4]) == ["0.10", "0.20", "0.30", "0.40"]
+solve("0.10", [1, 1, 1, 1, 1, 1, 1]) == ["0.02", "0.02", "0.02", "0.01", "0.01", "0.01", "0.01"]
+solve("999999999.99", [3, 7]) == ["300000000.00", "699999999.99"]
+solve("12.34", [5]) == ["12.34"]
+```
+
+### Editorial
+Floats can't represent cents exactly, and rounding each share to the nearest cent can over- or under-allocate a cent. The largest remainder method rounds down and then distributes exactly the missing cents, so the sum is always the total. Integer cents with `divmod` keep every step exact.
+
+## Rank endpoints by tail latency
+id: slowest_endpoints
+difficulty: medium
+minutes: 20
+concepts: percentiles, sorting, integer arithmetic
+
+Given latency samples `[endpoint, ms]` (positive integers), return the `k` slowest endpoints by their nearest-rank `p`-th percentile as `[endpoint, value]`. Ignore endpoints with fewer than `min_count` samples. Sort by value descending, then endpoint ascending. `p` is an integer from 1 to 100.
+
+The nearest-rank p-th percentile of `n` samples is the sample at 1-based rank `⌈p·n/100⌉` in ascending order.
+
+With samples 1, 2, …, 100 for one endpoint, the 7th percentile is 7 and the 95th is 95.
+
+### Hints
+- Group samples by endpoint, then sort each group once.
+- `math.ceil(0.07 * 100)` is 8. Use integer arithmetic for the rank.
+
+### Starter
+```python
+def solve(samples, p, k, min_count):
+    pass
+```
+
+### Solution
+```python
+from collections import defaultdict
+
+
+def solve(samples, p, k, min_count):
+    by_endpoint = defaultdict(list)
+    for endpoint, ms in samples:
+        by_endpoint[endpoint].append(ms)
+    rows = []
+    for endpoint, xs in by_endpoint.items():
+        if len(xs) >= min_count:
+            xs.sort()
+            rank = (p * len(xs) + 99) // 100
+            rows.append([endpoint, xs[rank - 1]])
+    rows.sort(key=lambda r: (-r[1], r[0]))
+    return rows[:k]
+```
+
+### Files
+```python file=problem.py
+import random
+from collections import defaultdict
+
+from gymkit.spec import Problem
+
+
+def reference(samples, p, k, min_count):
+    by_endpoint = defaultdict(list)
+    for endpoint, ms in samples:
+        by_endpoint[endpoint].append(ms)
+    rows = []
+    for endpoint, xs in by_endpoint.items():
+        if len(xs) >= min_count:
+            xs.sort()
+            rank = (p * len(xs) + 99) // 100
+            rows.append([endpoint, xs[rank - 1]])
+    rows.sort(key=lambda r: (-r[1], r[0]))
+    return rows[:k]
+
+
+def big(seed, n=300_000):
+    rng = random.Random(seed)
+    names = [f"/api/v1/r{i}" for i in range(400)]
+    samples = [[rng.choice(names), int(rng.lognormvariate(3, 1)) + 1] for _ in range(n)]
+    return {"samples": samples, "p": 99, "k": 10, "min_count": 100}
+
+
+def case(samples, p, k, min_count, name=None):
+    c = {"samples": samples, "p": p, "k": k, "min_count": min_count}
+    return {**c, "_name": name} if name else c
+
+
+def cases():
+    ramp = [["a", x] for x in range(1, 101)]
+    return [
+        case([], 95, 3, 1),
+        case(ramp, 7, 3, 1, "p7 of 1..100 (float ceil gives 8)"),
+        case(ramp, 95, 3, 1),
+        case(ramp + [["b", x] for x in range(1, 51)], 57, 5, 1, "p57"),
+        case([["a", 5]], 1, 1, 1),
+        case([["a", 5]], 100, 1, 1),
+        case([["a", 9], ["b", 9], ["c", 1]], 50, 2, 1, "tie by name"),
+        case([["a", 9], ["b", 3], ["b", 4]], 50, 5, 2, "min_count"),
+        case([["z", 10], ["z", 20], ["z", 30]], 34, 1, 1, "rank 2"),
+        case(ramp, 29, 1, 1),
+        case([["a", 3], ["b", 1]], 90, 0, 1, "k = 0"),
+        {**big(5, 20_000), "_name": "20k samples"},
+    ]
+
+
+def build():
+    return Problem(slug="slowest_endpoints", title="Rank endpoints by tail latency", difficulty="medium",
+                   summary="percentiles, sorting, integer arithmetic", params=["samples", "p", "k", "min_count"],
+                   reference=reference, functional_cases=cases, performance_case=big, time_limit_ms={"python": 300})
+```
+
+### Editorial
+`(p * n + 99) // 100` is the integer ceiling of `p·n/100`, so no float ever enters the rank. The float version passes most hand-written tests and fails at p = 7 with 100 samples, where `0.07 * 100` rounds up to just above 7.
+
+Sorting each endpoint's samples costs O(n log n) in total. If you only need one percentile per endpoint and the groups are large, `heapq.nsmallest` or a selection algorithm gets O(n) per group, but sorting is simpler and fast enough here. The final sort is over endpoints, not samples.
+
+```python
+from collections import defaultdict
+
+
+def solve(samples, p, k, min_count):
+    by_endpoint = defaultdict(list)
+    for endpoint, ms in samples:
+        by_endpoint[endpoint].append(ms)
+    rows = []
+    for endpoint, xs in by_endpoint.items():
+        if len(xs) >= min_count:
+            xs.sort()
+            rank = (p * len(xs) + 99) // 100
+            rows.append([endpoint, xs[rank - 1]])
+    rows.sort(key=lambda r: (-r[1], r[0]))
+    return rows[:k]
+```
+
+# 4 · Text, files and data formats
+Strings, regular expressions, files, CSV, JSON and dates. Parse strictly and decide what a bad record does.
+
+## Strings, files and formats
 id: py_parsing
-minutes: 8
-summary: Why split(",") fails, how to write a small scanner and where to catch exceptions.
-concepts: strings, parsing, regular expressions, exceptions
-
-`line.split(",")` breaks on the first CSV field that contains a comma:
+minutes: 12
+summary: str methods, re, pathlib and open, csv, json and timezone-aware datetime.
+concepts: strings, re, pathlib, csv, json, datetime
 
 ```python
-'7,"Smith, J",9'.split(",")   # ['7', '"Smith', ' J"', '9']
+"  GET /a  ".strip().split()          # ['GET', '/a']; split() drops empty strings
+"k=v=w".partition("=")                # ('k', '=', 'v=w'); always three parts
+",".join(["a", "b"]); "ab".startswith(("a", "x"))
+
+import re
+LINE = re.compile(r"(\w+)=(\d+)")
+m = LINE.fullmatch("port=80")          # fullmatch: the whole string; match: only the start
+m.group(1), int(m.group(2))            # ('port', 80)
+re.findall(r"\d+", "a1b22")            # ['1', '22']
+
+from pathlib import Path
+for path in Path("logs").glob("*.log"):
+    with path.open(encoding="utf-8") as f:    # with closes the file even on error
+        for line in f:                         # one line at a time, keeps "\n"
+            ...
+
+import csv, json
+rows = list(csv.reader(open("a.csv", newline="")))    # handles quotes and embedded commas
+cfg = json.loads('{"a": [1, 2]}'); json.dumps(cfg, sort_keys=True)
+
+from datetime import datetime, timezone, timedelta
+t = datetime.fromisoformat("2026-03-08T01:30:00-08:00")   # aware: has tzinfo
+t.astimezone(timezone.utc)             # 2026-03-08 09:30:00+00:00
+t + timedelta(hours=1)
 ```
 
-The `csv` module handles quoting, but it is deliberately lenient: `next(csv.reader(['a"b,c']))` returns `['a"b', 'c']` instead of reporting the stray quote. When you must reject bad input, write a scanner: an index `i` that moves forward and a small number of states.
+Rules that prevent most parsing bugs:
 
+- `str.split(",")` is not CSV: quoted fields can contain commas. Use `csv` or a real scanner.
+- Catch the narrowest exception around the one call that can fail: `try: n = int(raw) except ValueError:`.
+- Comparing a naive `datetime` (no tzinfo) with an aware one raises `TypeError`. Convert everything to UTC at the edge.
+- Open text files with an explicit `encoding="utf-8"`.
+
+## Check: text and formats
+id: text_check
+difficulty: medium
+minutes: 4
+concepts: split, partition, re, json, datetime
+
+Fill in the results.
+
+### Blanks
 ```python
-i = 0
-while i < len(s):
-    if s[i] == '"':
-        j = s.find('"', i + 1)     # str.find is C-speed; avoid char-by-char loops when you can
-        ...
+len('id,"Lee, A","x,y",3'.split(","))                    # [[6]]
+"a=b=c".partition("=")[2]                                # [[b=c]]
+bool(re.match(r"\d+", "42px")), bool(re.fullmatch(r"\d+", "42px"))   # [[True False]]
+json.dumps({"b": 1, "a": [True, None]}, sort_keys=True)   # [[{"a": [true, null], "b": 1}]]
+datetime.fromisoformat("2026-01-01T00:30:00+02:00").astimezone(timezone.utc).day   # [[31]]
 ```
 
-For line formats with fixed structure, a compiled regular expression with `fullmatch` is clearer than index arithmetic. Two rules:
-
-- Use `fullmatch`, not `match`. `match` anchors only the start, so trailing garbage passes.
-- Quoted strings with escapes need `"((?:[^"\\]|\\.)*)"`. The naive `"[^"]*"` stops at the first escaped quote.
-
-Catch the narrowest exception around the one call that can fail: `try: n = int(raw) except ValueError:`. A bare `except:` also swallows `KeyboardInterrupt` and your own bugs.
-
-## Count the fields
-id: split_pitfall
-difficulty: easy
-minutes: 2
-concepts: strings, CSV
-
-How many items does `'id,"Lee, A","x,y",3'.split(",")` return?
-
-### Answer
-- 6
-
 ### Explanation
-There are two commas inside quotes, one in `"Lee, A"` and one in `"x,y"`. Each adds an extra split, so the 4 CSV fields become 6 pieces.
-
-## Put validation in order
-id: parse_order
-difficulty: easy
-minutes: 3
-concepts: validation, unpacking
-
-A function reads a line such as `"  api , 3 "` into `(service, replicas)`. Put the steps in an order where each one has what it needs.
-
-### Order
-1. Split the input string on commas.
-2. Check the number of fields.
-3. Unpack the fields into `name` and `raw`.
-4. Convert `raw` to an integer inside a try block.
-5. Check whether the integer is in range.
-
-### Explanation
-The field count protects the unpacking. The conversion produces a number you can compare with the range.
+Two quoted commas add two extra pieces to four fields. `partition` splits at the first separator only. `match` anchors only the start. JSON writes `true` and `null`. 00:30 at UTC+2 is 22:30 on December 31 in UTC.
 
 ## Clean the replica requests
 id: clean_orders
@@ -556,6 +1275,124 @@ def solve(lines):
             orders.append([name, size])
     return orders
 ```
+
+## Flatten a JSON config
+id: flatten_json
+difficulty: medium
+minutes: 18
+concepts: json, recursion, dicts
+
+A config diff tool compares flattened keys. Parse `text` with `json.loads` and flatten it:
+
+- A dict's entries become `parent.key`, a list's items `parent.0`, `parent.1`, …
+- A leaf is any value that isn't a non-empty dict or list. Its value is `json.dumps(leaf)`, so `"80"` and `80` stay different.
+- The top-level value has the empty path `""`. Keys of nested values start without a leading dot.
+
+Return `[path, value]` pairs sorted by path. Return `None` if `text` isn't valid JSON.
+
+`'{"db": {"port": 5432, "hosts": ["a", "b"]}, "debug": false}'` gives `[["db.hosts.0", '"a"'], ["db.hosts.1", '"b"'], ["db.port", "5432"], ["debug", "false"]]`.
+
+### Hints
+- `json.JSONDecodeError` is the exception to catch.
+- A recursive helper `walk(value, path)` with `path + "." + key if path else key` handles the first level.
+
+### Starter
+```python
+def solve(text):
+    pass
+```
+
+### Solution
+```python
+import json
+
+
+def solve(text):
+    try:
+        root = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    out = []
+
+    def walk(value, path):
+        if isinstance(value, dict) and value:
+            items = value.items()
+        elif isinstance(value, list) and value:
+            items = enumerate(value)
+        else:
+            out.append([path, json.dumps(value)])
+            return
+        for key, child in items:
+            walk(child, f"{path}.{key}" if path else str(key))
+
+    walk(root, "")
+    return sorted(out)
+```
+
+### Tests
+```python
+solve('{"db": {"port": 5432, "hosts": ["a", "b"]}, "debug": false}') == [["db.hosts.0", '"a"'], ["db.hosts.1", '"b"'], ["db.port", "5432"], ["debug", "false"]]
+solve("{bad") == None
+solve("") == None
+solve("7") == [["", "7"]]
+solve('{"a": {}, "b": [], "c": null}') == [["a", "{}"], ["b", "[]"], ["c", "null"]]
+solve('{"p": "80", "q": 80}') == [["p", '"80"'], ["q", "80"]]
+solve('[[1, [2]], {"x": 1.5}]') == [["0.0", "1"], ["0.1.0", "2"], ["1.x", "1.5"]]
+solve('{"é": "ü"}') == [["é", '"\\u00fc"']]
+```
+
+### Editorial
+Recursion follows the shape of the data: a container recurses, everything else is a leaf. Empty containers are leaves too, or they would disappear from the diff. `json.dumps` on the leaf keeps the type visible (`"80"` vs `80`, `null` vs missing) and escapes non-ASCII by default.
+
+## Count events in a UTC window
+id: utc_window
+difficulty: medium
+minutes: 18
+concepts: datetime, time zones, validation
+
+An incident report asks how many events fall in `[start, end)`. All three arguments are ISO 8601 strings that `datetime.fromisoformat` accepts. `start` and `end` always carry an offset. An event without an offset is ambiguous: don't guess its zone, count it as rejected. Return `[inside, rejected]`.
+
+`"2026-03-08T01:30:00-08:00"` and `"2026-03-08T09:30:00Z"` are the same instant.
+
+### Hints
+- `t.tzinfo is None` tells you the string had no offset.
+- Aware datetimes compare by instant, whatever their offsets.
+
+### Starter
+```python
+def solve(stamps, start, end):
+    pass
+```
+
+### Solution
+```python
+from datetime import datetime
+
+
+def solve(stamps, start, end):
+    lo, hi = datetime.fromisoformat(start), datetime.fromisoformat(end)
+    inside = rejected = 0
+    for s in stamps:
+        t = datetime.fromisoformat(s)
+        if t.tzinfo is None:
+            rejected += 1
+        elif lo <= t < hi:
+            inside += 1
+    return [inside, rejected]
+```
+
+### Tests
+```python
+solve(["2026-03-08T01:30:00-08:00", "2026-03-08T09:30:00Z"], "2026-03-08T09:00:00+00:00", "2026-03-08T10:00:00+00:00") == [2, 0]
+solve([], "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z") == [0, 0]
+solve(["2026-01-01T12:00:00"], "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z") == [0, 1]
+solve(["2026-01-02T00:00:00Z", "2026-01-01T00:00:00Z"], "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z") == [1, 0]
+solve(["2026-01-01T01:59:59+02:00"], "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z") == [0, 0]
+solve(["2026-01-02T01:00:00+05:30", "2025-12-31T23:30:00-01:00"], "2026-01-01T00:00:00+00:00", "2026-01-02T00:00:00+00:00") == [2, 0]
+```
+
+### Editorial
+Aware datetimes compare as instants, so no manual conversion is needed once the strings are parsed. The trap is naive timestamps: comparing one with an aware datetime raises `TypeError`, and assuming it is UTC silently shifts events by hours. Reject at the edge and report the count.
 
 ## Trace the CSV scanner
 id: csv_trace
@@ -798,425 +1635,184 @@ def solve(lines):
     return rows
 ```
 
-# 3 · Collections that scale
-Pick the container by the operation you repeat. The wrong one turns a one-second job into an hour.
+# 5 · Functions as values
+Closures, decorators, `functools` and higher-order code.
 
-## What each operation costs
-id: py_collections
-minutes: 8
-summary: The cost of list, dict, set, deque and heap operations, and sorting with keys.
-concepts: complexity, dict, set, deque, heapq, sorting
+## Closures and decorators
+id: py_functions
+minutes: 9
+summary: First-class functions, closures with nonlocal, decorators with arguments and functools.wraps.
+concepts: closures, decorators, functools.wraps, partial
 
-| Operation | Cost |
-|---|---|
-| `x in list`, `list.index`, `list.pop(0)`, `list.insert(0, x)` | O(n) |
-| `x in set`, `d[key]`, `d[key] = v` | O(1) expected |
-| `deque.append`, `deque.popleft` | O(1) |
-| `heapq.heappush`, `heapq.heappop` | O(log n) |
-| `sorted(xs)` | O(n log n), stable |
+Functions are values: pass them, return them, store them in dicts.
 
-A loop that does `if x in seen_list` over 10⁵ items performs about 5 × 10⁹ comparisons. With a set it does 10⁵ hash lookups.
+```python
+def counter():
+    n = 0
+    def bump():
+        nonlocal n            # without it, n += 1 makes n local and fails
+        n += 1
+        return n
+    return bump
+```
 
-Sort keys express multi-level orderings. Python compares tuples left to right, and `sorted` is stable, so `sorted(rows, key=lambda r: (-r.count, r.name))` sorts by count descending and breaks ties by name ascending. `reverse=True` would reverse the tie-break too.
+A decorator is a function that takes a function and returns a replacement. `@timed` above `def f` means `f = timed(f)`. A decorator **with arguments** is one level deeper: `@retry(3)` means `f = retry(3)(f)`.
 
-`collections.defaultdict(list)` and `Counter` remove the "first time I see this key" branch. `heapq` keeps the smallest item at index 0. Push tuples `(priority, tiebreak, item)` so that ties never fall through to comparing items that don't support `<`.
+```python
+import functools, time
 
-Percentiles have a float trap. The nearest-rank p-th percentile of `n` sorted samples is the item at rank `ceil(p·n/100)`. In floating point, `0.07 * 100` is `7.000000000000001`, so `math.ceil` returns 8. Compute `(p * n + 99) // 100` with integers.
+def timed(fn):
+    @functools.wraps(fn)                  # keep fn.__name__, __doc__, __wrapped__
+    def wrapper(*args, **kwargs):
+        start = time.perf_counter()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            print(fn.__name__, time.perf_counter() - start)
+    return wrapper
+```
 
-## Match the cost
-id: complexity_match
-difficulty: easy
+Without `functools.wraps` every decorated function is called `wrapper` in logs, tracebacks and metrics. `functools.partial(fn, x)` fixes leading arguments; `functools.lru_cache` memoizes on hashable arguments.
+
+## Check: functions
+id: functions_check
+difficulty: medium
 minutes: 3
-concepts: complexity
+concepts: closures, decorators
 
-Match each operation on a container of n items to its cost.
+Fill in the results.
 
-### Match
-| Operation | Cost |
-|---|---|
-| `queue.pop(0)` on a list | O(n) |
-| `queue.popleft()` on a deque | O(1) |
-| `heapq.heappop(h)` | O(log n) |
-| `sorted(xs, key=f)` | O(n log n) |
+### Blanks
+```python
+c = counter(); c(); c(); print(c())                  # [[3]]
+
+def twice(fn):
+    def w(*a): return fn(fn(*a))
+    return w
+@twice
+def inc(x): return x + 1
+print(inc(5), inc.__name__)                           # [[7 w]]
+
+print(functools.partial(pow, 2)(10))                  # [[1024]]
+```
 
 ### Explanation
-A list stores items contiguously, so removing the first one shifts everything left. A deque is a linked block structure with cheap ends. A heap pop moves one item down a tree of depth log n.
+Each `counter()` call makes its own `n`. `@twice` replaced `inc` with `w`, and without `functools.wraps` the name is lost. `partial(pow, 2)` fixes the base.
 
-## Choose storage for the gateway
-id: storage_match
-difficulty: easy
-minutes: 3
-concepts: sets, dictionaries, lists
-
-Match each question to the most direct representation.
-
-### Match
-| Question | Representation |
-|---|---|
-| Has this request ID been seen? | A set of request IDs |
-| How many requests did each endpoint get? | A dictionary from endpoint to count |
-| What was the exact order of requests, repeats included? | A list of request IDs |
-
-### Explanation
-Membership, keyed counts and ordered history need different information. Decide which question the data must answer before choosing a container.
-
-## Rank endpoints by traffic
-id: rank_shows
-difficulty: medium
-minutes: 12
-concepts: dictionaries, sorting, tuples
-
-Each record is `[endpoint, requests]` with a lowercase ASCII endpoint name and a positive count, and an endpoint can appear many times. Return the distinct endpoints ordered by total requests, highest first, ties alphabetical.
-
-`[["late", 2], ["early", 4], ["late", 2]]` gives `["early", "late"]`.
-
-### Hints
-- Accumulate totals in a dictionary first, then sort its keys.
-- The key `(-total, name)` sorts larger totals first and smaller names first on ties.
-
-### Starter
-```python
-def solve(orders):
-    pass
-```
-
-### Solution
-```python
-def solve(orders):
-    totals = {}
-    for name, seats in orders:
-        totals[name] = totals.get(name, 0) + seats
-    return sorted(totals, key=lambda name: (-totals[name], name))
-```
-
-### Tests
-```python
-solve([]) == []
-solve([["late", 2], ["early", 4], ["late", 2]]) == ["early", "late"]
-solve([["x", 5], ["a", 3], ["a", 1]]) == ["x", "a"]
-solve([["c", 1], ["b", 2], ["a", 1], ["c", 2]]) == ["c", "b", "a"]
-solve([["a", 4], ["a", 2]]) == ["a"]
-```
-
-### Editorial
-Python compares tuples left to right, so one key expresses both orderings. `sorted(..., reverse=True)` would also reverse the tie-break. O(n + k log k) for n records and k endpoints.
-
-```python
-def solve(orders):
-    totals = {}
-    for name, seats in orders:
-        totals[name] = totals.get(name, 0) + seats
-    return sorted(totals, key=lambda name: (-totals[name], name))
-```
-
-## Flag retried requests
-id: repeat_scans
-difficulty: medium
-minutes: 12
-concepts: sets, membership, order
-
-Return each repeated request ID **once**, in the order of its second occurrence. IDs are case-sensitive strings.
-
-`["B", "A", "A", "B", "A"]` gives `["A", "B"]`.
-
-### Hints
-- An ID has three states: unseen, seen once, already reported.
-- A second set remembers what you've reported.
-
-### Starter
-```python
-def solve(tickets):
-    pass
-```
-
-### Solution
-```python
-def solve(tickets):
-    seen = set()
-    reported = set()
-    out = []
-    for ticket in tickets:
-        if ticket in seen and ticket not in reported:
-            reported.add(ticket)
-            out.append(ticket)
-        seen.add(ticket)
-    return out
-```
-
-### Tests
-```python
-solve(["B", "A", "A", "B", "A"]) == ["A", "B"]
-solve([]) == []
-solve(["x", "X", "y"]) == []
-solve(["7", "007", "7", "7", "007"]) == ["7", "007"]
-solve(["x", "x", "x", "x"]) == ["x"]
-```
-
-### Editorial
-`seen` records arrivals, `reported` stops a third arrival from producing another entry, and the list keeps the order. `x in some_list` here would make the loop quadratic. Expected linear time.
-
-```python
-def solve(tickets):
-    seen = set()
-    reported = set()
-    out = []
-    for ticket in tickets:
-        if ticket in seen and ticket not in reported:
-            reported.add(ticket)
-            out.append(ticket)
-        seen.add(ticket)
-    return out
-```
-
-## Merge outage windows
-id: merge_outages
-difficulty: medium
-minutes: 25
-concepts: intervals, sorting, dictionaries
-
-Monitoring reports outages as `[service, start, end]` with integer timestamps. Intervals are half-open: `[start, end)`. Reports overlap and arrive in any order. Drop any report with `end <= start` (clock skew).
-
-For each service, merge overlapping or touching intervals (`[1, 3)` and `[3, 5)` become `[1, 5)`) and return `[service, total_downtime, merged_intervals]`, with services in ascending order and intervals sorted by start. Inputs can hold 200 000 reports. Services with no valid report don't appear.
-
-`[["db", 5, 9], ["api", 0, 3], ["db", 9, 12], ["db", 1, 4]]` gives `[["api", 3, [[0, 3]]], ["db", 10, [[1, 4], [5, 12]]]]`.
-
-### Hints
-- Group by service first, then sort each group by start.
-- Compare a new interval's start with the end of the last merged interval. The new end is the larger of the two ends.
-
-### Starter
-```python
-def solve(reports):
-    pass
-```
-
-### Solution
-```python
-from collections import defaultdict
-
-
-def solve(reports):
-    by_service = defaultdict(list)
-    for service, start, end in reports:
-        if start < end:
-            by_service[service].append((start, end))
-    out = []
-    for service in sorted(by_service):
-        merged = []
-        for start, end in sorted(by_service[service]):
-            if merged and start <= merged[-1][1]:
-                merged[-1][1] = max(merged[-1][1], end)
-            else:
-                merged.append([start, end])
-        out.append([service, sum(e - s for s, e in merged), merged])
-    return out
-```
-
-### Files
-```python file=problem.py
-import random
-from collections import defaultdict
-
-from gymkit.spec import Problem
-
-
-def reference(reports):
-    by_service = defaultdict(list)
-    for service, start, end in reports:
-        if start < end:
-            by_service[service].append((start, end))
-    out = []
-    for service in sorted(by_service):
-        merged = []
-        for start, end in sorted(by_service[service]):
-            if merged and start <= merged[-1][1]:
-                merged[-1][1] = max(merged[-1][1], end)
-            else:
-                merged.append([start, end])
-        out.append([service, sum(e - s for s, e in merged), merged])
-    return out
-
-
-def big(seed, n=200_000):
-    rng = random.Random(seed)
-    services = [f"svc-{i:03d}" for i in range(50)]
-    reports = []
-    for _ in range(n):
-        start = rng.randrange(10**9)
-        reports.append([rng.choice(services), start, start + rng.randrange(-5, 50_000)])
-    return {"reports": reports}
-
-
-def cases():
-    fixed = [
-        [],
-        [["db", 5, 9], ["api", 0, 3], ["db", 9, 12], ["db", 1, 4]],
-        [["a", 3, 3], ["a", 5, 2]],
-        [["a", 0, 10], ["a", 2, 3], ["a", 4, 5]],
-        [["a", 1, 3], ["a", 3, 5], ["a", 6, 7]],
-        [["b", -10, -5], ["a", -3, 2], ["b", -5, 0]],
-        [["x", 0, 1], ["X", 0, 1]],
-        [["a", 1, 5], ["a", 1, 2], ["a", 1, 9]],
-    ]
-    return [{"reports": r} for r in fixed] + [{**big(7, 2_000), "_name": "random 2k"}, {**big(11), "_name": "200k reports"}]
-
-
-def build():
-    return Problem(slug="merge_outages", title="Merge outage windows", difficulty="medium",
-                   summary="intervals, sorting, dictionaries", params=["reports"], reference=reference,
-                   functional_cases=cases, performance_case=big, time_limit_ms={"python": 1200})
-```
-
-### Editorial
-Sort each service's intervals by start, then sweep once. The current merged interval absorbs any interval that starts at or before its end; half-open intervals that touch (`start == end`) merge because no instant separates them. Take `max` of the ends: an interval can be nested inside the previous one, and assigning its end would shrink the outage.
-
-Grouping is O(n), the sorts are O(n log n) total, and the sweep is linear. Comparing every pair of reports is O(n²), which is 4 × 10¹⁰ comparisons at 200 000 reports.
-
-```python
-from collections import defaultdict
-
-
-def solve(reports):
-    by_service = defaultdict(list)
-    for service, start, end in reports:
-        if start < end:
-            by_service[service].append((start, end))
-    out = []
-    for service in sorted(by_service):
-        merged = []
-        for start, end in sorted(by_service[service]):
-            if merged and start <= merged[-1][1]:
-                merged[-1][1] = max(merged[-1][1], end)
-            else:
-                merged.append([start, end])
-        out.append([service, sum(e - s for s, e in merged), merged])
-    return out
-```
-
-## Rank endpoints by tail latency
-id: slowest_endpoints
+## Write a retry decorator
+id: retry_decorator
 difficulty: medium
 minutes: 20
-concepts: percentiles, sorting, integer arithmetic
+concepts: decorators, exceptions, functools.wraps
 
-Given latency samples `[endpoint, ms]` (positive integers), return the `k` slowest endpoints by their nearest-rank `p`-th percentile as `[endpoint, value]`. Ignore endpoints with fewer than `min_count` samples. Sort by value descending, then endpoint ascending. `p` is an integer from 1 to 100.
+Clients retry calls that fail with transient errors. Write `retry(times, on)`:
 
-The nearest-rank p-th percentile of `n` samples is the sample at 1-based rank `⌈p·n/100⌉` in ascending order.
+- `times` is the total number of attempts (at least 1). `on` is a tuple of exception classes.
+- The decorated function is called until it returns. If it raises one of `on`, try again while attempts remain; after the last attempt, re-raise that exception.
+- Any other exception propagates immediately, without a retry.
+- Keep the decorated function's `__name__` and `__doc__`.
 
-With samples 1, 2, …, 100 for one endpoint, the 7th percentile is 7 and the 95th is 95.
+```python
+@retry(3, on=(TimeoutError,))
+def fetch(): ...
+```
+
+The grader decorates functions that fail a set number of times and checks the result, the attempt count and the name.
 
 ### Hints
-- Group samples by endpoint, then sort each group once.
-- `math.ceil(0.07 * 100)` is 8. Use integer arithmetic for the rank.
+- Three levels: `retry(times, on)` returns `decorate(fn)`, which returns `wrapper(*args, **kwargs)`.
+- `except on:` accepts a tuple of classes.
+- A bare `raise` inside `except` re-raises the current exception with its traceback.
 
 ### Starter
 ```python
-def solve(samples, p, k, min_count):
-    pass
+def retry(times, on):
+    def decorate(fn):
+        return fn
+    return decorate
 ```
 
 ### Solution
 ```python
-from collections import defaultdict
+import functools
 
 
-def solve(samples, p, k, min_count):
-    by_endpoint = defaultdict(list)
-    for endpoint, ms in samples:
-        by_endpoint[endpoint].append(ms)
-    rows = []
-    for endpoint, xs in by_endpoint.items():
-        if len(xs) >= min_count:
-            xs.sort()
-            rank = (p * len(xs) + 99) // 100
-            rows.append([endpoint, xs[rank - 1]])
-    rows.sort(key=lambda r: (-r[1], r[0]))
-    return rows[:k]
+def retry(times, on):
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            for attempt in range(times):
+                try:
+                    return fn(*args, **kwargs)
+                except on:
+                    if attempt == times - 1:
+                        raise
+        return wrapper
+    return decorate
 ```
 
 ### Files
 ```python file=problem.py
-import random
-from collections import defaultdict
-
 from gymkit.spec import Problem
 
-
-def reference(samples, p, k, min_count):
-    by_endpoint = defaultdict(list)
-    for endpoint, ms in samples:
-        by_endpoint[endpoint].append(ms)
-    rows = []
-    for endpoint, xs in by_endpoint.items():
-        if len(xs) >= min_count:
-            xs.sort()
-            rank = (p * len(xs) + 99) // 100
-            rows.append([endpoint, xs[rank - 1]])
-    rows.sort(key=lambda r: (-r[1], r[0]))
-    return rows[:k]
+ERRORS = {"TimeoutError": TimeoutError, "ConnectionError": ConnectionError, "ValueError": ValueError}
 
 
-def big(seed, n=300_000):
-    rng = random.Random(seed)
-    names = [f"/api/v1/r{i}" for i in range(400)]
-    samples = [[rng.choice(names), int(rng.lognormvariate(3, 1)) + 1] for _ in range(n)]
-    return {"samples": samples, "p": 99, "k": 10, "min_count": 100}
+def reference(times, on, failures):
+    attempts = 0
+    for exc in failures + [None]:
+        attempts += 1
+        if exc is None:
+            return ["ok", attempts, "fetch", "Fetch a thing."]
+        if exc not in on or attempts == times:
+            return [exc, attempts, "fetch", "Fetch a thing."]
 
 
-def case(samples, p, k, min_count, name=None):
-    c = {"samples": samples, "p": p, "k": k, "min_count": min_count}
-    return {**c, "_name": name} if name else c
+def call(module, args):
+    times, on, failures = args
+    state = {"calls": 0}
+
+    def fetch(x, scale=1):
+        """Fetch a thing."""
+        state["calls"] += 1
+        if state["calls"] <= len(failures):
+            raise ERRORS[failures[state["calls"] - 1]]("try again")
+        return x * scale
+
+    wrapped = module.retry(times, tuple(ERRORS[n] for n in on))(fetch)
+    try:
+        got = wrapped(2, scale=3)
+        outcome = "ok" if got == 6 else f"returned {got!r}"
+    except Exception as e:
+        outcome = type(e).__name__
+    return [outcome, state["calls"], getattr(wrapped, "__name__", None), getattr(wrapped, "__doc__", None)]
 
 
 def cases():
-    ramp = [["a", x] for x in range(1, 101)]
-    return [
-        case([], 95, 3, 1),
-        case(ramp, 7, 3, 1, "p7 of 1..100 (float ceil gives 8)"),
-        case(ramp, 95, 3, 1),
-        case(ramp + [["b", x] for x in range(1, 51)], 57, 5, 1, "p57"),
-        case([["a", 5]], 1, 1, 1),
-        case([["a", 5]], 100, 1, 1),
-        case([["a", 9], ["b", 9], ["c", 1]], 50, 2, 1, "tie by name"),
-        case([["a", 9], ["b", 3], ["b", 4]], 50, 5, 2, "min_count"),
-        case([["z", 10], ["z", 20], ["z", 30]], 34, 1, 1, "rank 2"),
-        case(ramp, 29, 1, 1),
-        case([["a", 3], ["b", 1]], 90, 0, 1, "k = 0"),
-        {**big(5, 20_000), "_name": "20k samples"},
+    rows = [
+        (3, ["TimeoutError"], []),
+        (3, ["TimeoutError"], ["TimeoutError", "TimeoutError"]),
+        (3, ["TimeoutError"], ["TimeoutError"] * 3),
+        (1, ["TimeoutError"], ["TimeoutError"]),
+        (5, ["TimeoutError"], ["ValueError"]),
+        (5, ["TimeoutError", "ConnectionError"], ["ConnectionError", "TimeoutError", "ValueError"]),
+        (4, ["ConnectionError"], ["ConnectionError"] * 2),
+        (2, [], ["TimeoutError"]),
     ]
+    return [{"times": t, "on": o, "failures": f} for t, o, f in rows]
 
 
 def build():
-    return Problem(slug="slowest_endpoints", title="Rank endpoints by tail latency", difficulty="medium",
-                   summary="percentiles, sorting, integer arithmetic", params=["samples", "p", "k", "min_count"],
-                   reference=reference, functional_cases=cases, performance_case=big, time_limit_ms={"python": 300})
+    return Problem(slug="retry_decorator", title="Write a retry decorator", difficulty="medium",
+                   summary="decorators, exceptions, functools.wraps", params=["times", "on", "failures"],
+                   reference=reference, functional_cases=cases, call=call)
 ```
 
 ### Editorial
-`(p * n + 99) // 100` is the integer ceiling of `p·n/100`, so no float ever enters the rank. The float version passes most hand-written tests and fails at p = 7 with 100 samples, where `0.07 * 100` rounds up to just above 7.
+A decorator with arguments is a function that returns a decorator. The retry loop catches only the listed classes, so a `ValueError` (a bug, not a transient failure) surfaces at once. `except ()` catches nothing, which is why `on=()` never retries. `functools.wraps` copies the name and docstring; without it the grader sees `wrapper`.
 
-Sorting each endpoint's samples costs O(n log n) in total. If you only need one percentile per endpoint and the groups are large, `heapq.nsmallest` or a selection algorithm gets O(n) per group, but sorting is simpler and fast enough here. The final sort is over endpoints, not samples.
-
-```python
-from collections import defaultdict
-
-
-def solve(samples, p, k, min_count):
-    by_endpoint = defaultdict(list)
-    for endpoint, ms in samples:
-        by_endpoint[endpoint].append(ms)
-    rows = []
-    for endpoint, xs in by_endpoint.items():
-        if len(xs) >= min_count:
-            xs.sort()
-            rank = (p * len(xs) + 99) // 100
-            rows.append([endpoint, xs[rank - 1]])
-    rows.sort(key=lambda r: (-r[1], r[0]))
-    return rows[:k]
-```
-
-# 4 · Iterators and generators
-Process data you can't hold in memory, one item at a time.
+# 6 · Iterators and generators
+Lazy pipelines: produce values on demand and read only what you need.
 
 ## Lazy pipelines
 id: py_generators
@@ -1245,44 +1841,31 @@ Things that go wrong:
 
 To merge sorted streams, keep one head per stream in a heap. Each step pops the smallest head and pushes that stream's next item. Taking `m` items from `k` streams costs O(m log k), however long the streams are. `heapq.merge` does this for iterables. Put the stream index in the heap tuple so that ties have a defined order.
 
-## Count the groups
-id: groupby_trap
-difficulty: easy
-minutes: 2
-concepts: itertools
+## Check: iterators
+id: iterators_check
+difficulty: medium
+minutes: 3
+concepts: generators, exhaustion, groupby
 
+Fill in the results.
+
+### Blanks
 ```python
-from itertools import groupby
-keys = [k for k, _ in groupby(["GET", "GET", "POST", "GET", "GET"])]
+g = (n * 2 for n in [1, 2, 3])
+next(g); print(sum(g), sum(g))                         # [[10 0]]
+
+print(len(list(itertools.groupby("aabaa"))))           # [[3]]
+
+def gen():
+    yield 1
+    print("resumed")
+    yield 2
+it = gen(); print(next(it))                            # [[1]]
+print(list(itertools.islice(itertools.count(5), 3))[-1])   # [[7]]
 ```
 
-What is `len(keys)`?
-
-### Answer
-- 3
-
 ### Explanation
-`groupby` starts a new group whenever the key changes: GET, POST, GET.
-
-## Trace the cursor
-id: cursor_check
-difficulty: easy
-minutes: 2
-concepts: iterators, next
-
-```python
-counts = (n * 2 for n in [1, 2, 3])
-first = next(counts)
-remaining = sum(counts)
-```
-
-What is `remaining`?
-
-### Answer
-- 10
-
-### Explanation
-The first `next` consumes 2. The sum consumes 4 and 6. Iterating the same generator again would yield nothing.
+A generator is consumed once: the second `sum` sees nothing. `groupby` starts a new group whenever the key changes. A generator runs only up to the next `yield`, so `"resumed"` is not printed until the second `next`. `islice` stops an infinite iterator.
 
 ## Batch log lines for upload
 id: batch_scans
@@ -1630,63 +2213,218 @@ def solve(streams, limit):
     return out
 ```
 
-# 5 · Classes, state and time
-Objects that hold state across calls, and how to test code that depends on the clock.
+# 7 · Classes, errors and resources
+Dataclasses, special methods, exceptions and context managers.
 
-## State, equality and the clock
+## Classes, exceptions and with
 id: py_classes
-minutes: 8
-summary: Dataclasses, hashing rules and passing time in instead of reading it.
-concepts: classes, dataclasses, hashing, testing
-
-A class bundles state with the operations that keep it consistent. `@dataclass` writes `__init__`, `__repr__` and `__eq__` for you.
+minutes: 12
+summary: Dataclasses, dunder methods, total_ordering, Enum, exception hierarchies and context managers.
+concepts: classes, dataclasses, special methods, exceptions, context managers
 
 ```python
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import Enum
 
-@dataclass(frozen=True)
+class State(Enum):
+    OK = "ok"
+    FIRING = "firing"
+
+@dataclass(frozen=True, order=True)       # __init__, __repr__, __eq__, __hash__, <
 class Key:
     tenant: str
-    route: str
-```
-
-Hashing has one rule: objects that compare equal must have equal hashes, and a hash must not change while the object sits in a dict or set. A plain `@dataclass` defines `__eq__`, so Python sets `__hash__` to `None` and instances can't be dict keys. `frozen=True` makes the fields read-only and generates a hash.
-
-Code that calls `time.time()` inside its logic can only be tested by sleeping. Pass the time in instead:
-
-```python
-limiter.allow("tenant-a", now_ms=1_000)
-```
-
-Tests then replay exact timestamps, including the boundary at the window edge, in microseconds. Production wraps it: `limiter.allow(key, int(time.monotonic() * 1000))`. Use `monotonic` for intervals: wall-clock time can jump backwards when NTP corrects it.
-
-A sliding-window limiter keeps, per client, the timestamps of recent accepted requests in a `deque`. Old entries leave from the left. The window `(now − w, now]` excludes a request exactly `w` ms old.
-
-## Hash a dataclass
-id: hash_eq
-difficulty: medium
-minutes: 2
-concepts: dataclasses, hashing
-
-```python
-from dataclasses import dataclass
+    route: str = "/"
 
 @dataclass
-class Key:
-    tenant: str
-
-seen = {Key("a")}
+class Batch:
+    items: list = field(default_factory=list)   # never items: list = []
 ```
 
-What happens?
+Special methods hook into syntax: `__len__` for `len()`, `__iter__` for `for`, `__eq__`/`__hash__` for dict keys, `__lt__` for `sorted`. `functools.total_ordering` fills in `<=`, `>`, `>=` from `__eq__` and `__lt__`. Objects that compare equal must have equal hashes, and a plain `@dataclass` (with `eq` but not `frozen`) sets `__hash__ = None`.
 
-### Choices
-- [ ] `seen` holds one key, hashed by identity
-- [ ] `seen` holds one key, hashed by the `tenant` field
-- [x] `TypeError: unhashable type: 'Key'`
+```python
+class ConfigError(Exception):              # your own hierarchy: callers catch what they handle
+    pass
+
+try:
+    port = int(raw)
+except ValueError as e:
+    raise ConfigError(f"bad port {raw!r}") from e   # keeps the original cause
+else:
+    ...                                    # runs only if no exception
+finally:
+    ...                                    # always runs
+```
+
+`with` calls `__enter__` and guarantees `__exit__`. `contextlib.contextmanager` turns a generator into one:
+
+```python
+from contextlib import contextmanager
+
+@contextmanager
+def lease(pool):
+    conn = pool.get()
+    try:
+        yield conn
+    finally:
+        pool.put(conn)                     # returned even if the body raises
+```
+
+Pass time in instead of calling `time.time()` inside logic (`allow(client, now_ms)`), so tests can replay exact timestamps.
+
+## Check: classes and errors
+id: classes_check
+difficulty: medium
+minutes: 4
+concepts: dataclasses, hashing, exceptions, context managers
+
+Fill in the results.
+
+### Blanks
+```python
+@dataclass
+class P:
+    x: int
+print(P(1) == P(1), P.__hash__ is None)              # [[True True]]
+
+print(sorted([Key("b"), Key("a", "/z"), Key("a")])[0].route)   # [[/]]
+
+def f():
+    try:
+        return "try"
+    finally:
+        print("cleanup")
+print(f())          # prints cleanup, then: [[try]]
+
+try:
+    int("x")
+except ValueError as e:
+    err = e
+print(type(err).__name__)                            # [[ValueError]]
+```
 
 ### Explanation
-`@dataclass` generates `__eq__`, and a class that defines `__eq__` without `__hash__` gets `__hash__ = None`. Use `frozen=True` (or `unsafe_hash=True` if you really need mutable keys).
+A non-frozen dataclass compares by value but is unhashable. `order=True` compares fields left to right, so `Key("a", "/")` sorts before `Key("a", "/z")`. `finally` runs before the function returns its value.
+
+## Sort release versions
+id: semver_sort
+difficulty: medium
+minutes: 20
+concepts: classes, special methods, total_ordering, hashing
+
+Deploy tools sort versions like `1.10.0` after `1.9.3`, which string sorting gets wrong. Write `class Version`:
+
+- `Version(text)` parses `MAJOR.MINOR.PATCH` with an optional pre-release: `1.2.3-rc.1`. Each of the three numbers is a non-negative integer without leading zeros (`0` itself is fine). Raise `ValueError` for anything else.
+- `str(v)` returns the original text. `==` and `hash` treat equal versions as one key.
+- Order: compare `(major, minor, patch)` numerically. A version with a pre-release sorts **before** the same version without one. Two pre-releases compare as strings.
+
+The grader parses a list of strings, sorts the valid ones, removes duplicates with a set and reports the rejected strings.
+
+### Hints
+- `text.partition("-")` separates the pre-release.
+- Order by the key `(major, minor, patch, pre is None, pre or "")`: `False < True` puts pre-releases first.
+- With `__eq__` defined you must also define `__hash__`, or instances can't go in a set.
+
+### Starter
+```python
+class Version:
+    def __init__(self, text):
+        self.text = text
+
+    def __str__(self):
+        return self.text
+```
+
+### Solution
+```python
+import functools
+
+
+@functools.total_ordering
+class Version:
+    def __init__(self, text):
+        core, dash, pre = text.partition("-")
+        parts = core.split(".")
+        if len(parts) != 3 or (dash and not pre):
+            raise ValueError(text)
+        for p in parts:
+            if not p.isascii() or not p.isdigit() or (len(p) > 1 and p[0] == "0"):
+                raise ValueError(text)
+        self.text = text
+        self._key = (*map(int, parts), not dash, pre)
+
+    def __str__(self):
+        return self.text
+
+    def __eq__(self, other):
+        return isinstance(other, Version) and self._key == other._key
+
+    def __lt__(self, other):
+        return self._key < other._key
+
+    def __hash__(self):
+        return hash(self._key)
+```
+
+### Files
+```python file=problem.py
+import re
+
+from gymkit.spec import Problem
+
+CORE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(.+))?", re.ASCII)
+
+
+def key(text):
+    m = CORE.fullmatch(text)
+    if not m:
+        return None
+    a, b, c, pre = m.groups()
+    return (int(a), int(b), int(c), pre is None, pre or "")
+
+
+def reference(texts):
+    good = [t for t in texts if key(t) is not None]
+    bad = [t for t in texts if key(t) is None]
+    ordered = sorted(good, key=key)
+    unique = sorted({key(t): t for t in good}.values(), key=key)
+    return [ordered, len(unique), bad]
+
+
+def call(module, args):
+    (texts,) = args
+    good, bad = [], []
+    for t in texts:
+        try:
+            good.append(module.Version(t))
+        except ValueError:
+            bad.append(t)
+    ordered = sorted(good)
+    return [[str(v) for v in ordered], len(set(good)), bad]
+
+
+def cases():
+    lists = [
+        ["1.10.0", "1.9.3", "1.2.0"],
+        ["2.0.0", "2.0.0-rc.1", "2.0.0-beta", "1.99.99"],
+        ["1.0.0", "1.0.0", "01.0.0", "1.0", "1.0.0-", "a.b.c", "1.0.0.0", ""],
+        ["0.0.0", "0.0.10", "0.0.9"],
+        ["3.1.4-alpha", "3.1.4-alpha", "3.1.4"],
+        ["1.2.3", "1.2.3-rc.10", "1.2.3-rc.2"],
+        ["١.2.3", "1.2.3"],
+        [],
+    ]
+    return [{"texts": t} for t in lists]
+
+
+def build():
+    return Problem(slug="semver_sort", title="Sort release versions", difficulty="medium",
+                   summary="classes, special methods, total_ordering, hashing", params=["texts"],
+                   reference=reference, functional_cases=cases, call=call)
+```
+
+### Editorial
+Parse once into a key tuple and define every comparison through it; `total_ordering` derives the rest from `__eq__` and `__lt__`. `not dash` is `False` for a pre-release and `True` for a release, so pre-releases sort first. `str.isdigit()` accepts digits like `١` and `²`, so check `isascii()` too. Equal versions must hash equal, which is why the hash uses the same key.
 
 ## Lease pool connections
 id: box_office
@@ -1745,22 +2483,6 @@ solve(2, [["a", 3], ["a", 1], ["A", 1]]) == [0, 1, ["A", "a"]]
 
 ### Editorial
 Only two branches change the ledger, and in each the change to `free` is the exact opposite of the change to leased connections, so the invariant holds. Releasing a client with no lease, a second lease for the same client and an over-sized lease all fall through to the rejection branch. O(n + k log k) for n requests and k final holders.
-
-## Find the window edge
-id: window_edge
-difficulty: medium
-minutes: 3
-concepts: sliding window, boundaries
-
-A limiter allows 2 requests per client in any window `(now − 1000, now]`, in milliseconds. Client `u` was accepted at 0 and 10. Calls at 500 and 999 were rejected and not recorded.
-
-What is the smallest integer `now` at which a third request from `u` is accepted?
-
-### Answer
-- 1000
-
-### Explanation
-At 1000 the window is `(0, 1000]`, which excludes the request at 0, so only one accepted request is inside. At 999 the window is `(−1, 999]` and still holds both. A limiter that writes `t < now − w` instead of `t <= now − w` keeps the 0 one millisecond too long and answers 1001.
 
 ## Build a sliding-window rate limiter
 id: rate_limiter
@@ -1951,7 +2673,313 @@ class RateLimiter:
         return 0 if len(q) < self.limit else q[0] + self.window - now_ms
 ```
 
-# 6 · Project · Resolve a build
+# 8 · Concurrency
+Threads, processes and `asyncio`: which one helps, and how to bound how much runs at once.
+
+## Threads, processes and asyncio
+id: py_concurrency
+minutes: 11
+summary: The GIL, concurrent.futures, async/await, gather, Semaphore and timeouts.
+concepts: threading, concurrent.futures, asyncio, GIL
+
+The GIL lets one thread run Python bytecode at a time. Threads still help when code waits on I/O (sockets, files, `time.sleep`); CPU-bound Python needs processes.
+
+```python
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+with ThreadPoolExecutor(max_workers=8) as pool:
+    bodies = list(pool.map(download, urls))      # results in input order
+```
+
+`asyncio` runs many waiting tasks on one thread. `await` is the only place a task can pause, so code between awaits never interleaves with other tasks.
+
+```python
+import asyncio
+
+async def fetch(url):
+    await asyncio.sleep(0.1)          # stand-in for network I/O
+    return len(url)
+
+async def main(urls):
+    limit = asyncio.Semaphore(10)     # at most 10 requests in flight
+    async def one(u):
+        async with limit:
+            return await asyncio.wait_for(fetch(u), timeout=2)
+    return await asyncio.gather(*(one(u) for u in urls))   # results in input order
+
+asyncio.run(main(["a", "bb"]))        # [1, 2]
+```
+
+Three rules:
+
+- Calling an `async def` function only creates a coroutine. Nothing runs until it is awaited or wrapped in a task.
+- A blocking call (`time.sleep`, `requests.get`) inside a coroutine stalls every task. Use the async version or `await asyncio.to_thread(fn)`.
+- Unbounded `gather` over 100 000 URLs opens 100 000 connections. Bound it with a `Semaphore` or a fixed set of worker tasks.
+
+## Check: concurrency
+id: concurrency_check
+difficulty: medium
+minutes: 3
+concepts: GIL, asyncio
+
+Match each workload to the tool that speeds it up.
+
+### Match
+| Workload | Tool |
+|---|---|
+| Download 500 files over HTTP with a blocking client | `ThreadPoolExecutor` |
+| Hash 40 GB of files with pure-Python code on 16 cores | `ProcessPoolExecutor` |
+| Keep 10 000 idle websocket connections open | `asyncio` |
+| Call a blocking library from inside a coroutine | `asyncio.to_thread` |
+
+### Explanation
+Threads overlap waiting, processes overlap computing, and asyncio scales waiting to many connections on one thread. Blocking code inside the event loop must move to a thread.
+
+## Run jobs with a concurrency limit
+id: gather_limited
+difficulty: medium
+minutes: 20
+concepts: asyncio, Semaphore, gather
+
+A crawler must not open more than `limit` connections. Write `async def gather_limited(jobs, limit)`:
+
+- `jobs` is a list of zero-argument async functions. Call each one and await it.
+- At most `limit` jobs may be running at any moment, and up to `limit` should run at once when that many are waiting.
+- Return the results in the order of `jobs`, like `asyncio.gather`.
+
+The grader's jobs sleep for a few milliseconds and record how many run at the same time. Running them one by one is too slow to show the limit is used; an unbounded `gather` breaks it.
+
+### Hints
+- `asyncio.Semaphore(limit)` with `async with` around each `await job()`.
+- `asyncio.gather` keeps input order even when jobs finish out of order.
+
+### Starter
+```python
+import asyncio
+
+
+async def gather_limited(jobs, limit):
+    return [await job() for job in jobs]
+```
+
+### Solution
+```python
+import asyncio
+
+
+async def gather_limited(jobs, limit):
+    sem = asyncio.Semaphore(limit)
+
+    async def run(job):
+        async with sem:
+            return await job()
+
+    return await asyncio.gather(*(run(job) for job in jobs))
+```
+
+### Files
+```python file=problem.py
+import asyncio
+
+from gymkit.spec import Problem
+
+
+def reference(delays, limit):
+    return [[d * 10 for d in delays], min(limit, len(delays))]
+
+
+def call(module, args):
+    delays, limit = args
+    state = {"now": 0, "peak": 0}
+
+    def make(d):
+        async def job():
+            state["now"] += 1
+            state["peak"] = max(state["peak"], state["now"])
+            await asyncio.sleep(d / 1000)
+            state["now"] -= 1
+            return d * 10
+        return job
+
+    results = asyncio.run(module.gather_limited([make(d) for d in delays], limit))
+    return [list(results), state["peak"]]
+
+
+def cases():
+    rows = [
+        ([5, 1, 3], 2),
+        ([2] * 20, 5),
+        ([1, 1], 10),
+        ([], 3),
+        ([4, 3, 2, 1], 1),
+        ([3, 1, 2, 5, 4, 1, 1, 2], 3),
+    ]
+    return [{"delays": d, "limit": n} for d, n in rows]
+
+
+def build():
+    return Problem(slug="gather_limited", title="Run jobs with a concurrency limit", difficulty="medium",
+                   summary="asyncio, Semaphore, gather", params=["delays", "limit"], reference=reference,
+                   functional_cases=cases, call=call)
+```
+
+### Editorial
+The semaphore admits `limit` tasks; the others wait at `async with` without blocking the event loop. `gather` starts every wrapper at once and returns results in input order. The starter's list comprehension awaits one job at a time, so the peak is 1. Production crawlers often use a fixed set of worker tasks reading from an `asyncio.Queue` instead, which avoids creating 100 000 waiting tasks.
+
+# 9 · Testing
+Write tests that catch real bugs, not tests that only run the code.
+
+## Tests that catch bugs
+id: py_testing
+minutes: 8
+summary: pytest assertions, parametrize, boundaries, exceptions and fakes.
+concepts: pytest, testing, boundaries, mocks
+
+```python
+import pytest
+
+@pytest.mark.parametrize("raw, want", [("1h", 3_600_000), ("0s", 0), ("2m500ms", 120_500)])
+def test_parse(raw, want):
+    assert parse_duration(raw) == want
+
+def test_rejects_unit_order():
+    with pytest.raises(ValueError):
+        parse_duration("1m1h")
+```
+
+Where bugs hide, and therefore where tests go:
+
+- **Boundaries.** Empty input, one element, exactly at a limit, one past it.
+- **The whole output.** `assert len(batches) == 3` passes with a wrong batch; compare the full value.
+- **Side effects.** The input list after the call, files left open, calls made to a dependency.
+- **Errors.** That bad input raises the documented exception, not a different one.
+
+Replace slow or random dependencies with fakes you pass in (a clock, a fake HTTP client) rather than patching globals; `unittest.mock.Mock` records calls when you need to assert on them. A good check of a test suite: deliberately break the code. If every test still passes, the suite tests nothing.
+
+## Write tests that catch the bugs
+id: catch_bugs
+difficulty: medium
+minutes: 20
+concepts: testing, assertions, boundaries
+
+Write `check(chunk)`: a function of `assert` statements that tests an implementation of `chunk(items, size)`. The spec:
+
+- Split `items` into lists of length `size`, in order. Only the last list may be shorter. No empty lists: `chunk([], 3) == []`.
+- `size` must be a positive integer; `chunk(items, 0)` raises `ValueError`.
+- The input list must not be modified.
+
+The grader calls your `check` with a correct implementation, which must pass, and with five broken ones, each of which your `check` must reject by failing an assertion or raising.
+
+### Hints
+- One bug lives at each boundary: an empty input, a length that divides evenly, `size == 1`, `size == 0`.
+- Compare whole results, and look at the input list after the call.
+
+### Starter
+```python
+def check(chunk):
+    assert chunk([1, 2, 3], 2) is not None
+```
+
+### Solution
+```python
+def check(chunk):
+    assert chunk([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]]
+    assert chunk([1, 2, 3, 4], 2) == [[1, 2], [3, 4]]
+    assert chunk([], 3) == []
+    assert chunk([7, 8], 1) == [[7], [8]]
+    items = [1, 2, 3]
+    chunk(items, 2)
+    assert items == [1, 2, 3]
+    try:
+        chunk([1], 0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("size 0 must raise ValueError")
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def good(items, size):
+    if size < 1:
+        raise ValueError(size)
+    return [items[i:i + size] for i in range(0, len(items), size)]
+
+
+def trailing_empty(items, size):
+    if size < 1:
+        raise ValueError(size)
+    out = [items[i:i + size] for i in range(0, len(items), size)]
+    if len(items) % size == 0:
+        out.append([])
+    return out
+
+
+def drops_tail(items, size):
+    if size < 1:
+        raise ValueError(size)
+    return [items[i:i + size] for i in range(0, len(items) - size + 1, size)]
+
+
+def size_one_off(items, size):
+    if size < 1:
+        raise ValueError(size)
+    step = size if size > 1 else 2
+    return [items[i:i + step] for i in range(0, len(items), step)]
+
+
+def mutates(items, size):
+    if size < 1:
+        raise ValueError(size)
+    out = []
+    while items:
+        out.append(items[:size])
+        del items[:size]
+    return out
+
+
+def zero_loops(items, size):
+    if size == 0:
+        return [items[:]] if items else []
+    return good(items, size)
+
+
+IMPLS = {"correct": good, "trailing_empty": trailing_empty, "drops_tail": drops_tail,
+         "size_one": size_one_off, "mutates_input": mutates, "accepts_zero": zero_loops}
+
+
+def reference(names):
+    return [n == "correct" for n in names]
+
+
+def call(module, args):
+    (names,) = args
+    out = []
+    for n in names:
+        try:
+            module.check(IMPLS[n])
+            out.append(True)
+        except Exception:
+            out.append(False)
+    return out
+
+
+def cases():
+    return [{"names": ["correct"]}] + [{"names": ["correct", n]} for n in IMPLS if n != "correct"]
+
+
+def build():
+    return Problem(slug="catch_bugs", title="Write tests that catch the bugs", difficulty="medium",
+                   summary="testing, assertions, boundaries", params=["names"], reference=reference,
+                   functional_cases=cases, call=call)
+```
+
+### Editorial
+Each broken implementation passes a typical example such as `chunk([1, 2, 3], 2)`. Catching them takes one test per boundary: an even split (`trailing_empty`), a short last chunk (`drops_tail`), `size == 1`, a check of the input afterwards (`mutates_input`) and the invalid size. This is mutation testing by hand: tools like `mutmut` generate such variants automatically and report the ones your suite misses.
+
+# 10 · Project · Resolve a build
 A build tool reads target declarations and decides what to build first. Get the order deterministic, and report broken graphs usefully.
 
 ## Plan the resolver
