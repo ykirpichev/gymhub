@@ -78,11 +78,16 @@ jobs:
     steps:
       - run: test "${{ needs.pytest-shard.result }}" = success
 
-  pool-postgres:
+  pool-postgres-shard:
     # The compute pool's server and database tests against Postgres, beside the main job instead of
-    # after it. Needs neither torch nor a browser.
+    # after it, on two runners (GYMHUB_TEST_SHARD). Needs neither torch nor a browser.
+    name: pool-postgres (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       postgres:
         image: postgres:17-alpine
@@ -105,7 +110,16 @@ jobs:
       - name: Compute pool tests on Postgres
         env:
           POOL_TEST_POSTGRES: postgresql://postgres:pool@localhost:5432/postgres
+          GYMHUB_TEST_SHARD: ${{ matrix.shard }}/2
         run: python -m pytest -q -n auto tests/test_pool.py tests/test_pool_migrations.py tests/test_pool_executions.py tests/test_pool_execution_inventory.py tests/test_pool_execution_access.py tests/test_pool_execution_pool_admin.py tests/test_pool_execution_tickets.py tests/test_pool_execution_machine_guard.py
+
+  pool-postgres:
+    # One check for branch protection: passes when both shards passed.
+    if: always()
+    needs: pool-postgres-shard
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.pool-postgres-shard.result }}" = success
 
   envtasks-docker:
     # A1: exercise the four opt-in lifecycle tests on a real engine, serially because they share
