@@ -26,6 +26,8 @@ python -m pytest -q tests/test_ui.py              # board pages in headless Chro
 POOL_TEST_POSTGRES=postgresql://postgres:pool@localhost:5432/postgres python -m pytest -q -n auto tests/test_pool.py tests/test_pool_migrations.py
 ```
 
+CI splits the suite into 10 shards by recorded time (`GYMHUB_TEST_SHARD=i/n`, `tests/durations.json`, refreshed with `python tests/durations.py <pytest --durations=0 log>`). Tests recorded at 20 s or more are marked `slow`: pull requests run `-m "not slow"`, and `.github/workflows/slow-tests.yml` runs them after each merge, daily and on PRs that change `gyms.lock`. Run them yourself with `python -m pytest -q -n auto -m slow` when you change what they cover.
+
 CI uses CPU-only PyTorch and SQLite (no CUDA, no Firestore). Tests that need CUDA skip themselves. Tests must be safe to run in parallel (`-n auto`): use `tmp_path` and free ports, never fixed paths or ports. The pool's Postgres tests are a separate CI job.
 
 ### Gym packages

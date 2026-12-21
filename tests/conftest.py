@@ -64,10 +64,13 @@ SLOW_SECONDS = 20
 
 
 def _recorded():
-    if os.environ.get("GYMHUB_TEST_DURATIONS") == "none":  # split by count: these tests' times here mean nothing
+    # GYMHUB_TEST_DURATIONS: another file of recorded times (a job whose tests the main suite skips), or
+    # `none` to split by count.
+    other = os.environ.get("GYMHUB_TEST_DURATIONS", "")
+    if other == "none":
         return {}
     try:
-        return json.loads(DURATIONS.read_text())
+        return json.loads((Path(other) if other else DURATIONS).read_text())
     except (OSError, ValueError):
         return {}
 

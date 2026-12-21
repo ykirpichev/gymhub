@@ -10,17 +10,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   firestore-shard:
-    # Three runners, each with its own emulator and a third of the tests (GYMHUB_TEST_SHARD, tests/conftest.py).
-    name: firestore-emulator (${{ matrix.shard }}/3)
+    # Four runners, each with its own emulator and a quarter of the tests by recorded time (GYMHUB_TEST_SHARD, tests/conftest.py).
+    name: firestore-emulator (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
-      GYMHUB_TEST_SHARD: ${{ matrix.shard }}/3
-      GYMHUB_TEST_DURATIONS: none  # the main suite skips these tests, so their recorded times are not theirs
+      GYMHUB_TEST_SHARD: ${{ matrix.shard }}/4
+      GYMHUB_TEST_DURATIONS: tests/durations-firestore.json  # the main suite skips these tests
       FIRESTORE_EMULATOR_HOST: 127.0.0.1:8787
       GYMHUB_FIRESTORE_TESTS: required
       CLOUDSDK_CORE_PROJECT: demo-gymhub-tests

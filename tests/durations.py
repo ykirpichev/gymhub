@@ -4,6 +4,8 @@ into shards of equal length (tests/conftest.py, GYMHUB_TEST_SHARD).
     python tests/durations.py junit-1.xml junit-2.xml ...   # JUnit reports from `pytest --junitxml`
     python tests/durations.py pytest-log.txt ...            # or logs of `pytest --durations=0`
 
+The Firestore emulator job keeps its own file, tests/durations-firestore.json (GYMHUB_TEST_DURATIONS).
+
 Only tests of half a second or more are kept; the rest count as a tenth of a second.
 """
 
