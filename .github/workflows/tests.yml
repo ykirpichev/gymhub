@@ -59,7 +59,7 @@ jobs:
           echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install chromium
           # The runner image already has Chromium's libraries; apt (a minute or two of fonts) only if it won't start.
-          node -e "require('playwright').chromium.launch().then(b => b.close())" \
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node -e "require('playwright').chromium.launch().then(b => b.close())" \
             || "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install-deps chromium
       - name: Validate the gym packages
         if: matrix.shard == 1
