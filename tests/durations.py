@@ -34,12 +34,26 @@ def read(path, times):
             times[nodeid] = times.get(nodeid, 0) + float(match.group(1))
 
 
+def counts():
+    """tests/test-counts.json: tests per file, so CI can split whole files before collecting (tests/conftest.py)."""
+    import subprocess
+    out = subprocess.run([sys.executable, "-m", "pytest", "-q", "--collect-only", "-p", "no:cacheprovider", "tests"],
+                         capture_output=True, text=True).stdout
+    per = {}
+    for line in out.splitlines():
+        if "::" in line:
+            name = line.partition("::")[0]
+            per[name] = per.get(name, 0) + 1
+    OUT.with_name("test-counts.json").write_text(json.dumps(dict(sorted(per.items())), indent=0) + "\n")
+
+
 def main(paths):
     times = {}
     for path in paths:
         read(path, times)
     kept = {nodeid: round(seconds, 1) for nodeid, seconds in sorted(times.items()) if seconds >= 0.5}
     OUT.write_text(json.dumps(kept, indent=0, sort_keys=True) + "\n")
+    counts()
     print(f"{len(kept)} tests of 0.5 s or more, {sum(kept.values()):.0f} s in all -> {OUT}")
 
 
