@@ -1372,7 +1372,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     tools.innerHTML = '<summary>Python scratchpad &amp; visualizations</summary><div class="study-scratch"></div>';
     lesson.after(tools);
     const host = tools.lastElementChild;
-    const pad = mountScratchpad(host, "", problem.title);
+    const pad = mountScratchpad(host, "", problem.title, null, {gym, slug:problem.slug});
     if (!separateChat) chat(host, problem, "lesson", () => problem.statement, gym, pad);
     Object.assign(state.selectionScope, {pad, lesson});
     tools.ontoggle = () => { if (tools.open) pad.editor.layout(); };
@@ -1507,7 +1507,9 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     if (!state.guest) wirePractice(view.querySelector(".plan-check"), step.key, reading);
     interviewPrep.wireFlashLab();
     const key = scratchKey(record.id, step.index);
-    const pad = mountScratchpad(view.querySelector(".study-scratch"), localStorage.getItem(key) ?? starter, step.title);
+    const [gym, slug] = step.key?.split("/") || [];
+    const pad = mountScratchpad(view.querySelector(".study-scratch"), localStorage.getItem(key) ?? starter,
+      step.title, null, step.missing ? null : {gym, slug});
     const {editor} = pad;
     if (!state.guest && !step.missing) {
       const context = () => {
@@ -1516,7 +1518,6 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         if (lesson.querySelector(".plan-editorial[open]")) text.splice(1, 0, reading.editorial);
         return text.filter(Boolean).join("\n\n");
       };
-      const gym = step.key?.split("/")[0];
       chat(view.querySelector(".study-scratch"), reading, "step", context, gym, pad);
       Object.assign(state.selectionScope, {gym, reading, pad, lesson});
     }
@@ -1525,7 +1526,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       try {
         if (!read().some(r => r.id === record.id)) throw new Error();
         localStorage.setItem(key, editor.getValue());
-        status.textContent = "Saved in this browser only.";
+        status.textContent = "Draft saved in this browser.";
       } catch { status.textContent = "Couldn’t save locally. Copy your notes before leaving."; }
     });
     view.querySelector("#plan-done").onclick = event => {

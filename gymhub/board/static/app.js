@@ -253,8 +253,19 @@ function gpuLabel(machine) {
 function setRunnerPill(runners) {
   state.runners = runners || [];
   noteRunners(runners);
+  renderRunnerPill();
+}
+
+function renderRunnerPill() {
   const pill = document.getElementById("runner-pill");
-  const online = (runners || []).filter((runner) => runner.online);
+  if (!pill) return;
+  if (state.scratchRuntime) {
+    pill.className = "pill on";
+    pill.textContent = state.scratchRuntime;
+    pill.title = "Python scratchpad · No personal worker needed. Open Compute to see your machines.";
+    return;
+  }
+  const online = (state.runners || []).filter((runner) => runner.online);
   if (online.length) {
     const runner = online[0];
     // A dispatcher has no GPU of its own: it connects the board to the pool (#162).

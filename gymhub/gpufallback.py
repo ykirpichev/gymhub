@@ -47,6 +47,8 @@ def user_daily_usd() -> float:
 
 def is_admin(store: Store, uid: str) -> bool:
     """Admins' runs have no per-member allowance (the board's Modal limit still applies)."""
+    if uid == "local-dev" and os.environ.get("GYMHUB_AUTH") == "dev":
+        return True  # localhost admin has no users document
     return bool(uid) and (store.get("users", uid) or {}).get("role") == "admin"
 
 
@@ -58,13 +60,17 @@ def wants_gpu(job: dict) -> bool:
     return job.get("action") in ACTIONS and bool((job.get("requires") or {}).get("gpu"))
 
 
+def scratchpad(job: dict) -> bool:
+    return job.get("action") == "run" and (job.get("options") or {}).get("scratchpad") is True
+
+
 def wants_cpu(job: dict) -> bool:
-    """Only Python submissions with a published bundle, on hosts that support CPU sandboxes."""
+    """Python grading requires a published bundle. A scratchpad needs only its own source."""
     from gymhub.gymversions import bundle_for_job
 
     return (os.environ.get("GYMHUB_PYTHON_FALLBACK") == "1" and job.get("action") in ACTIONS
             and job.get("lang") == "python" and (job.get("requires") or {}).get("gpu") is False
-            and bundle_for_job(job) is not None)
+            and (scratchpad(job) or bundle_for_job(job) is not None))
 
 
 def _doc_id(uid: str, day: str | None = None) -> str:
@@ -168,14 +174,40 @@ def own_grader_online(store: Store, job: dict, exclude: str = "", cache: dict | 
     )
 
 
-def takes(store: Store, job: dict, host_id: str, cache: dict | None = None, *, cpu: bool = False, devices=()) -> bool:
+def _scratch_device(store: Store, job: dict, host: dict) -> str | None:
+    """Check both at selection and lease. Never send snippets to a grader-only host."""
+    uid = job.get("uid")
+    if not uid or not job.get("isolated") or job.get("lang") != "python" or host.get("python_scratch") is not True:
+        return None
+    if wants_gpu(job):
+        return host.get("gpu_fallback") if is_admin(store, uid) else None
+    if host.get("python_fallback") is True and wants_cpu(job):
+        return "CPU"
+    return None
+
+
+def _job_hosts(store: Store, job: dict, cpu: bool) -> list[dict]:
+    hosts = _ready(store, cpu)
+    if scratchpad(job):
+        from gymhub.envtasks import remote
+
+        return [host for host in hosts if _scratch_device(store, job, host)
+                and remote._modal_link(str(host.get("wake_url") or ""))]
+    return hosts
+
+
+def takes(store: Store, job: dict, host_id: str, cache: dict | None = None, *, host: dict | None = None) -> bool:
     """May the fallback host grade this job now? (The rest of the lease rules do not apply to it.)"""
-    if not enabled() or not (wants_gpu(job) or (cpu and wants_cpu(job))):
+    host = host or {}
+    if not enabled() or not (wants_gpu(job) or (host.get("python_fallback") is True and wants_cpu(job))):
         return False
     target = job.get("target")
+    if scratchpad(job):
+        device = _scratch_device(store, job, host)
+        return bool(device and target == {"cloud": device} and not over_limit(store, job["uid"]))
     if flashgpu.targets(job) or (chosen(job) and target["cloud"] in flashgpu.DEVICES):
         device = flashgpu.selected(job)
-        return bool(device and device in devices and wants_gpu(job) and job.get("bundle") and job.get("uid"))
+        return bool(device and device in host.get("flash_gpus", []) and wants_gpu(job) and job.get("bundle") and job.get("uid"))
     if target and (not chosen(job) or (target["cloud"] == "CPU") != wants_cpu(job)):
         return False  # sent to one of their machines ("Run on")
     if not target and own_grader_online(store, job, exclude=host_id, cache=cache):
@@ -194,13 +226,13 @@ def choice(store: Store, job: dict) -> dict | None:
     """The "Run on" entry for the cloud GPU (gymhub/board/runtargets.py), or None when it cannot take this job.
     `left` is what remains of the member's allowance today, in dollars."""
     cpu = wants_cpu(job)
-    if flashgpu.targets(job) or not (cpu or wants_gpu(job)) or not (hosts := _ready(store, cpu)):
+    if flashgpu.targets(job) or not (cpu or wants_gpu(job)) or not (hosts := _job_hosts(store, job, cpu)):
         return None
     device = "CPU" if cpu else str(hosts[0]["gpu_fallback"])
     uid = job.get("uid") or ""
     limit = user_daily_usd()
     left = max(0.0, limit - spent_today(store, uid))
-    allowance = "no daily limit (admin)" if is_admin(store, uid) else f"${left:.2f} of ${limit:.2f} left today"
+    allowance = "board budget applies" if is_admin(store, uid) else f"${left:.2f} of ${limit:.2f} left today"
     hardware = "Python on CPU" if cpu else f"{device} GPU"
     return {"target": {"cloud": device}, "name": f"Cloud {device} (Modal)", "kind": "cloud",
             "hardware": f"{hardware}, {allowance}", "blocked": over_limit(store, job.get("uid") or "")}
@@ -244,11 +276,13 @@ def note(store: Store, job: dict) -> str | None:
 def wake_if_needed(store: Store, job: dict) -> bool:
     """Start the on-demand host now when it would take this job (it has no schedule)."""
     cpu = wants_cpu(job)
-    if not (cpu or wants_gpu(job)) or not (hosts := _ready(store, cpu)):
+    if not (cpu or wants_gpu(job)) or not (hosts := _job_hosts(store, job, cpu)):
         return False
     if flashgpu.targets(job):
         hosts = [h for h in hosts if flashgpu.selected(job) in h.get("flash_gpus", [])]
-    if not hosts or not takes(store, job, "", cpu=cpu, devices=hosts[0].get("flash_gpus", [])):
+    if scratchpad(job):
+        hosts = [h for h in hosts if job.get("target") == {"cloud": _scratch_device(store, job, h)}]
+    if not hosts or not takes(store, job, "", host=hosts[0]):
         return False
     from gymhub.envtasks import remote
 
