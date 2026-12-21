@@ -24,6 +24,9 @@ message, stderr, verifier output or task data. diagnostics.json has those (verif
 stderr tail, the trial's exception info, the exception chain) for whoever runs this locally; CI never
 uploads or prints it (a public repository's logs and artifacts are public).
 
+PARITY_SHARD=1 (CI runs one task per runner): only the reviewed tasks in this run must be requested and
+pass; the workflow's last job checks that the runs together cover every reviewed task.
+
 Needs Docker and the network (CI: .github/workflows/terminal-bench-harbor.yml). No Modal, no keys:
 nop and oracle are Harbor's built-in agents, which call no model.
 """
@@ -253,6 +256,8 @@ def main(argv: list[str], verdict=harbor_verdict, check=importer.check) -> int:
         return 2
     root, work, report_path, diag_path, tasks = Path(argv[0]), Path(argv[1]), Path(argv[2]), Path(argv[3]), argv[4:]
     reviewed = json.loads(SUBSET.read_text()).get("reviewed") or []
+    if os.environ.get("PARITY_SHARD") == "1":
+        reviewed = [task for task in reviewed if task in tasks]
     try:
         rev = preflight(root, tasks, reviewed)
     except (ValueError, terminalbench.TerminalBenchError) as exc:
@@ -294,11 +299,11 @@ def main(argv: list[str], verdict=harbor_verdict, check=importer.check) -> int:
     diag_path.write_text(json.dumps(diagnostics, indent=2) + "\n")
     if errors:
         print(f"harness errors: {', '.join(errors)}", file=sys.stderr)
-    if not reviewed:
+    if not reviewed and os.environ.get("PARITY_SHARD") != "1":
         print("subset.json lists no reviewed tasks: nothing is accepted", file=sys.stderr)
     if missing:
         print(f"reviewed tasks that did not pass: {', '.join(missing)}", file=sys.stderr)
-    return 0 if reviewed and not errors and not missing else 1
+    return 0 if (reviewed or os.environ.get("PARITY_SHARD") == "1") and not errors and not missing else 1
 
 
 if __name__ == "__main__":
