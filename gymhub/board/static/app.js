@@ -2583,16 +2583,23 @@ async function renderShowcase() {
   if (!slot) return;
   const data = await api("/api/showcase").catch(() => null);
   if (!document.body.contains(slot)) return;
+  for (const name of view.querySelectorAll(".welcome-intro [data-language]")) {
+    if (!data?.gyms?.some(gym => gym.preview && gym.id === name.dataset.language)) continue;
+    const link = document.createElement("a");
+    link.href = "/gyms/" + name.dataset.language;
+    link.textContent = name.textContent;
+    name.replaceWith(link);
+  }
   if (!data || !data.gyms.length) {
     slot.innerHTML = `<p class="muted">Write CUDA and Triton kernels, build attention layers in PyTorch or practice algorithms in Python and C++.</p>`;
     return;
   }
-  const total = data.total_gyms > 1 ? `<p class="muted small landing-total">${data.total_exercises} exercises in ${data.total_gyms} courses.</p>` : "";
+  const total = data.total_gyms > 1 ? `<p class="muted small landing-total">${data.total_exercises} activities in ${data.total_gyms} courses.</p>` : "";
   slot.innerHTML = data.gyms.map((gym) => `
     <div class="landing-gym">
-      <div class="landing-gym-head">${courseMark(gym)}<b>${esc(gym.title)}</b>${gym.gpu ? ` <span class="badge">NVIDIA GPU</span>` : ""}</div>
+      <div class="landing-gym-head">${courseMark(gym)}<b>${gym.preview ? `<a href="/gyms/${encodeURIComponent(gym.id)}">${esc(gym.title)}</a>` : esc(gym.title)}</b>${gym.gpu ? ` <span class="badge">NVIDIA GPU</span>` : ""}</div>
       ${gym.description && !/\bsimulat/i.test(gym.description) ? `<p class="muted small">${esc(gym.description)}</p>` : ""}
-      <p class="small landing-gym-meta">${gym.problems} exercise${gym.problems === 1 ? "" : "s"}${gym.langs.length ? ` · ${gym.langs.map(esc).join(", ")}` : ""}</p>
+      <p class="small landing-gym-meta">${gym.problems} ${gym.problems === 1 ? "activity" : "activities"}${gym.langs.length ? ` · ${gym.langs.map(esc).join(", ")}` : ""}</p>
     </div>`).join("") + total;
 }
 

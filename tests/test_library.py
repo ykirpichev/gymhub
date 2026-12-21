@@ -56,6 +56,7 @@ def test_language_course_search_pages(board, public, monkeypatch, tmp_path, gym,
     [source] = courses.courses(only=[gym])
     catalog = packages.public_catalog(packages.unpack(courses._pack(source), tmp_path / gym))
     board.store.set("gyms", gym, {**catalog["gym"], "source": "bundle", "version": 1,
+                                 "problems": len(catalog["problems"]),
                                  "bundle": {"sha": "a" * 64}, "visibility": "public", "updated_at": 1})
     board.store.set("gym_versions", version_id(gym, 1),
                     {"source": "repo", "status": "published", "sha": "a" * 64})
@@ -63,6 +64,15 @@ def test_language_course_search_pages(board, public, monkeypatch, tmp_path, gym,
         board.store.set("problems", problem_id(gym, item["slug"]), {**item, "gym": gym, "version": 1})
     path = "/gyms/" + gym
     assert f'href="{path}"' in public.get("/gyms").text
+    if gym == "rattle":
+        from gymhub.board import gyms
+        monkeypatch.setattr(gyms, "SHOWCASE_GYMS", 0)
+        [entry] = public.get("/api/showcase").json()["gyms"]
+        assert entry["id"] == gym and entry["preview"] and entry["problems"] == 116
+        first = public.get(path + "/first_program").text
+        assert "unpack(3)" in first and "Chapter check" in first
+        assert "<details><summary>Check your answer</summary>" in first
+        assert "&lt;details&gt;" not in first
     page = public.get(path).text
     heading = re.search(r"<h1>(.*?)</h1>", page)[1]
     assert topic in heading and f"<title>{heading} · GymHub</title>" in page

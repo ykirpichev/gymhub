@@ -545,7 +545,7 @@ function goalIntro(visitor = false, joining = false, focus = null) {
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
        <h1>Solve hard problems <span>with AI agents.</span></h1>
-       <p>Turn your goal into a ${joining ? "personal study plan" : '<a href="#/plans">personal study plan</a>'}. Practice Rust, Go or Rattle, debug PyTorch code with an AI coach and benchmark CUDA kernels on your own GPU.</p>
+       <p>Turn your goal into a ${joining ? "personal study plan" : '<a href="#/plans">personal study plan</a>'}. Practice <span data-language="rust">Rust</span>, <span data-language="golang">Go</span> or <span data-language="rattle">Rattle</span>, debug PyTorch code with an AI coach and benchmark CUDA kernels on your own GPU.</p>
        ${prompt}</section>`
     : focus
       ? `${planIntro(focus)}

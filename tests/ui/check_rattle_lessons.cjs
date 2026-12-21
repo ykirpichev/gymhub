@@ -33,14 +33,24 @@ async function check(browser, base) {
   });
   const catalog = await page.request.get(base + "/api/gyms/rattle");
   const lessons = (await catalog.json()).problems.filter(item => item.kind === "lesson");
-  assert.equal(lessons.length, 39);
+  assert.equal(lessons.length, 58);
   for (const {slug} of lessons) {
     await page.goto(base + "/#/gym/rattle/" + slug);
     await page.locator(`[data-quick-refresher="rattle/${slug}"]`).waitFor();
     const statement = page.locator(".q-statement");
-    const example = statement.locator(".rattle-example");
+    const source = statement.locator("pre > code.language-rattle");
+    const original = await source.textContent();
+    const reasoning = statement.locator("details").filter({hasText:"Show the reasoning"});
+    assert.ok(await source.isVisible() && await reasoning.locator("p").isHidden(), slug);
+    await reasoning.locator("summary").click();
+    assert.ok(await reasoning.locator("p").isVisible(), slug);
+    const toggle = page.locator(".lesson-tools > summary", {hasText:"Rattle scratchpad"});
+    const example = page.locator(".lesson-tools .rattle-example");
+    assert.equal(await example.count(), 0, slug);
+    await toggle.click();
     const editor = example.getByRole("textbox", {name:"Rattle program in main.rt"});
     const code = await editor.inputValue();
+    assert.equal(code, original, slug);
     const run = example.getByRole("button", {name:"Run", exact:true});
     const reset = example.getByRole("button", {name:"Reset"});
     assert.ok(await run.isEnabled() && await reset.isDisabled(), slug);
@@ -50,7 +60,7 @@ async function check(browser, base) {
     assert.equal((await numbers.textContent()).split("\n").length, code.split("\n").length, slug);
     assert.ok(await colors.locator(".py-keyword").count() > 0, slug);
     assert.match(code, /fn main\(\)/, slug);
-    const link = statement.getByRole("link", {name:"Download main.rt"});
+    const link = example.getByRole("link", {name:"Download main.rt"});
     const url = await link.getAttribute("href");
     assert.equal(decodeURIComponent(url.split(",")[1]), code, slug);
     const output = await statement.locator("pre > code.language-text").innerText();
@@ -89,11 +99,20 @@ async function check(browser, base) {
       assert.equal(await colors.locator("img").count(), 0);
       const edited = code.replace("unpack(3)", "unpack(4)");
       await editor.fill(edited);
+      await toggle.click();
+      assert.equal(await source.textContent(), original);
+      assert.equal(submissions.length, 0);
+      const check = statement.locator("details").filter({hasText:"Check your answer"});
+      await check.locator("summary").click();
+      assert.match(await check.innerText(), /first call returns 7/);
+      await toggle.click();
+      assert.equal(await editor.inputValue(), edited);
       await editor.press("Control+Enter");
       await example.getByText("Program output", {exact:true}).waitFor();
       assert.deepEqual(submissions, [{gym:"rattle", slug, action:"rattle_lesson", lang:"rattle", code:edited}]);
       assert.equal((await example.locator("pre").textContent()).trim(), "9");
       await page.reload();
+      await toggle.click();
       assert.equal(await editor.inputValue(), edited);
       await editor.fill(" ");
       assert.ok(await run.isDisabled());
@@ -135,8 +154,10 @@ async function check(browser, base) {
       await reset.click();
       await example.getByText(/Compute charges may apply/).waitFor();
       assert.ok(await statement.evaluate(el => el.scrollWidth <= el.clientWidth + 1), slug);
+      assert.ok(await example.evaluate(el => el.scrollWidth <= el.clientWidth + 1), slug);
     }
   }
+  assert.equal(submissions.length, 4);
   assert.deepEqual(errors, []);
 }
 

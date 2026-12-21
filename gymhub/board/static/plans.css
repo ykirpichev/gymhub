@@ -314,7 +314,7 @@ a.plan-create:hover { border-color: currentColor; }
 .rt-source .plain-editor { background: var(--code-bg); }
 .rt-console { border-top: 1px solid var(--line); padding: 10px 12px; }
 .rt-console .bad { color: var(--bad); }
-.markdown .rt-console pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; margin: 6px 0 0; }
+.rt-console pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; margin: 6px 0 0; }
 @media (max-width: 640px) {
   .rt-source .plain-editor { font-size: 16px; }
   .rt-shortcut { display: none; }

@@ -17,11 +17,11 @@ const courseStories = {
     },
   },
   rattle: {
-    hook: "Start with a seven-item inventory and finish with a tool that searches a log on two threads.",
-    journey: "Each lesson includes a complete program to edit, run and trace before the exercises. Prove contracts, import a file, answer a TCP client, coordinate workers and drive an async retry queue.",
+    hook: "Learn Rattle by writing functions, proving contracts and building a log search tool that runs on two threads.",
+    journey: "Each of the 58 coding exercises follows a runnable lesson. Trace the example, check your prediction and try a change. Use AnTT to prove contracts, then build a file importer, a TCP service and an async dispatcher.",
     reflect: "If the second worker finishes first, how does your search tool still produce the same file as a single pass over the log?",
     chapters: {
-      first_program: "Run a first program, follow a function call and unpack two numbers from a byte.",
+      first_program: "Follow a function call from its arguments to its return value, then unpack two numbers from a byte.",
       route_patterns: "Choose a route with match and stop a loop at the first alarm.",
       dock_contract: "Read a function signature and use the caller’s promise to prove that your arithmetic is safe.",
       byte_math: "Choose a library method based on what should happen when the sum exceeds 255.",
