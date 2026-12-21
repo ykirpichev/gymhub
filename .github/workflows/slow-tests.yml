@@ -16,8 +16,10 @@ on:
 permissions:
   contents: read
 
+# Main: one run at a time and only the newest waiting push (a newer commit covers the older ones), with few
+# parallel jobs, so merges don't take the account's ~20 runners from pull requests.
 concurrency:
-  group: slow-tests-${{ github.event.pull_request.number || github.sha }}
+  group: slow-tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -27,6 +29,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'pull_request' && 8 || 3 }}
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:

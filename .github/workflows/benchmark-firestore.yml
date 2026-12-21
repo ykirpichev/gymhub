@@ -5,8 +5,10 @@ on:
     branches: [main]
 permissions:
   contents: read
+# Main: one run at a time and only the newest waiting push (a newer commit covers the older ones), with few
+# parallel jobs, so merges don't take the account's ~20 runners from pull requests.
 concurrency:
-  group: firestore-${{ github.event.pull_request.number || github.sha }}
+  group: firestore-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
@@ -20,6 +22,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'pull_request' && 6 || 2 }}
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.plan).firestore.shards }}
     env:

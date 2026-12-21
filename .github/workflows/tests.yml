@@ -13,8 +13,10 @@ permissions:
 
 # A newer push to a pull request cancels the run it replaces: runners are shared by every repository of the
 # account, and a stale run's jobs make the new run's wait in the queue.
+# Main: one run at a time and only the newest waiting push (a newer commit covers the older ones), with few
+# parallel jobs, so merges don't take the account's ~20 runners from pull requests.
 concurrency:
-  group: tests-${{ github.event.pull_request.number || github.sha }}
+  group: tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -31,6 +33,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'pull_request' && 10 || 4 }}
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.plan).pytest.shards }}
     steps:
@@ -314,6 +317,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.event_name == 'pull_request' && 3 || 1 }}
       matrix:
         shard: [1, 2, 3]
     env:
