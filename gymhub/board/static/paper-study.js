@@ -268,8 +268,11 @@ const paperStudy = (() => {
       bookmark.textContent = doc.saved ? "✓ Saved for later" : "Save for later";
       bookmark.setAttribute("aria-pressed",String(!!doc.saved));
     }
-    function visit() {
-      const step = current();
+    function visit(step = current()) {
+      if (guest()) {
+        const url = "/?signin=1" + href(id, mode, step?.id);
+        for (const link of document.querySelectorAll("#user .button, [data-paper-signin]")) link.href = url;
+      }
       Object.assign(doc,{title:paper.title,time:Date.now(),mode,step:step?.id,label:step?.title || (mode==="skim" ? "Overview" : "Full guide")});
       persist();
     }
@@ -277,7 +280,7 @@ const paperStudy = (() => {
     for (const section of root.querySelectorAll(".paper-step")) {
       section.addEventListener("toggle",()=>{
         if (!root.isConnected || !section.open) return;
-        visit();
+        visit(paper.steps.find(s => s.id === section.dataset.id));
         bar.hidden = true;
         if (current()?.recall) modal.close();
       },{signal});

@@ -128,6 +128,8 @@ def live_board(tmp_path, request):
     if getattr(request, "param", None) == "guest":
         from tests.test_guest import guest_course
         guest_course(store)
+        store.set("problems", "basics__double", {"langs": ["python", "cpp"]}, merge=True)
+        store.set("invites", "guest-transfer", {"uses_left": 4, "uses_total": 4, "expires_at": time.time() + 3600})
         quiz = {"gym": "basics", "slug": "pick", "kind": "choice", "version": 1}
         store.set("problems", "basics__pick", {**quiz, "title": "Check your work", "order": 10,
                   "statement": "What is twice two?", "choices": [{"id": "a", "text": "Five"}, {"id": "b", "text": "Four"}]})
@@ -460,6 +462,12 @@ def test_course_search(live_board):
 def test_guest_practice(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_guest.cjs"), base], cwd=REPO, check=True, timeout=240)
+
+
+@pytest.mark.parametrize("live_board", ["guest"], indirect=True)
+def test_guest_sign_in(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_guest_sign_in.cjs"), base], cwd=REPO, check=True, timeout=120)
 
 
 @pytest.mark.parametrize("live_board", ["guest"], indirect=True)

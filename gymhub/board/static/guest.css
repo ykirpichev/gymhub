@@ -52,3 +52,15 @@ body.guest-mode .main-nav { display: flex; }
   .guest-choices .pair-feature::after { bottom: 2%; width: 34%; }
   .guest-choices .pair-feature .button { font-size: 12px; padding: 8px; }
 }
+
+.guest-transfer {
+  width: min(440px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line);
+  border-radius: 18px; background: var(--panel); color: var(--text); overflow-wrap: anywhere;
+}
+.guest-transfer::backdrop { background: rgb(4 20 14 / 48%); }
+.guest-transfer h2 { margin: 0; font-size: 23px; letter-spacing: -.03em; }
+.guest-transfer p { line-height: 1.5; }
+.guest-transfer form { display: flex; gap: 10px; flex-wrap: wrap; justify-content: end; }
+.guest-history { margin: 16px 0; }
+.guest-history summary { cursor: pointer; font-weight: 600; }
+.guest-history a { display: block; margin-top: 10px; overflow-wrap: anywhere; }

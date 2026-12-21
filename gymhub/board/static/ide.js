@@ -478,7 +478,8 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     });
     ide.models.set(tab.id, model);
     if (draft && draft.code !== machine && draft.base !== machine) {
-      toast(`${tab.slug}/${tab.name}: the file on your machine changed since you started this draft.`, [
+      toast(draft.guest ? "Your guest draft differs from the file on your machine." :
+        `${tab.slug}/${tab.name}: the file on your machine changed since you started this draft.`, [
         { label: "Use machine version", run: () => replaceWithMachine(tab) },
         { label: "Keep my draft", run: () => writeDraft(gymId, tab.slug, tab.lang, { code: model.getValue(), base: machine }) },
       ]);
@@ -512,7 +513,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     if (view) editor.restoreViewState(view);
     editor.focus();
     if (tab.slug !== ide.slug) selectExercise(tab.slug);
-    try { localStorage.setItem(`gymhub:lang:${gymId}`, tab.lang); } catch {}
+    try { localStorage.setItem(languageKey(gymId), tab.lang); } catch {}
     renderCodeTabs();
     renderTree();
     updateStatus();
@@ -569,7 +570,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     const langs = data.problem.langs || [];
     let lang = langs[0];
     try {
-      const saved = localStorage.getItem(`gymhub:lang:${gymId}`);
+      const saved = localStorage.getItem(languageKey(gymId));
       if (saved && langs.includes(saved)) lang = saved;
     } catch {}
     if (lang) await openCode(target, lang);

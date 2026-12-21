@@ -804,6 +804,7 @@ async function renderHome() {
   const goals = Array.from({length: 7}, (_, i) => `<option value="${i + 1}">${i + 1} day${i ? "s" : ""} / week</option>`).join("");
   view.innerHTML = `<div class="studio goal-home">
     ${homeStart(focus)}
+    ${guestTransfer.summary()}
     ${resume}
     ${!focus ? paperPaths.feature(false) : ""}
     ${!focus ? ml100.entry(gyms) : ""}

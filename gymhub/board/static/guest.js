@@ -23,11 +23,6 @@ const guestPractice = (() => {
     } catch { this.textContent = "Browser storage unavailable"; }
   }
   const done = (course, step) => read("done:" + keyFor(course, step)) === "1";
-  function draft(editor, key, status) {
-    editor.onDidChangeModelContent(() => {
-      status.textContent = save(key, editor.getValue()) ? "Draft saved in this browser" : "Draft couldn’t be saved. Copy your code before leaving.";
-    });
-  }
   async function get(path) {
     const response = await fetch("/api/guest/courses" + path, {credentials: "omit"});
     if (!response.ok) throw new Error("Course unavailable");
@@ -48,11 +43,11 @@ const guestPractice = (() => {
     return get("/" + key);
   }
   function nav() {
-    return '<a class="guest-back" href="#/">← Guest practice</a>';
+    return state.guest ? '<a class="guest-back" href="#/">← Guest practice</a>' : '<a class="guest-back" href="#/">← Home</a>';
   }
   function footer() {
     return `<footer class="guest-footer"><p>Guest plans, progress and drafts stay in this browser profile. Anyone using it can see them. <button id="guest-clear">Clear guest data</button></p>
-        <p><a href="/">Sign in</a> for full grading and team competitions. Guest results stay separate.</p></footer>`;
+        <p><a href="/?signin=1">Sign in</a> to keep your work in this browser and use full grading. Guest practice stays ungraded.</p></footer>`;
   }
   const planGyms = courses => courses.map(c => ({id:c.id, visibility:"public", problem_list:c.steps}));
 
@@ -121,8 +116,17 @@ const guestPractice = (() => {
     const {mountScratchpad} = await import("./scratchpad.js");
     if (location.hash !== here) return;
     view.innerHTML = `<div class="plans study guest-pad">${nav()}<section class="panel study-scratch"></section></div>`;
-    const pad = mountScratchpad(view.querySelector(".study-scratch"), read("scratch") ?? "a = np.arange(12).reshape(3, 4)\na.T\na.T.strides", "Python scratchpad");
-    draft(pad.editor, "scratch", view.querySelector("#scratch-status"));
+    const key = state.guest ? prefix + "scratch" : guestTransfer.browserKey(state.me.user.uid) + "scratch";
+    let saved;
+    try { saved = localStorage.getItem(key); } catch {}
+    const pad = mountScratchpad(view.querySelector(".study-scratch"), saved ?? "a = np.arange(12).reshape(3, 4)\na.T\na.T.strides", "Python scratchpad");
+    const status = view.querySelector("#scratch-status");
+    pad.editor.onDidChangeModelContent(() => {
+      try {
+        localStorage.setItem(key, pad.editor.getValue());
+        status.textContent = "Draft saved in this browser";
+      } catch { status.textContent = "Draft couldn’t be saved. Copy your code before leaving."; }
+    });
   }
 
   // Guest code always runs in the isolated scratchpad worker, even in the full editor.
@@ -179,6 +183,9 @@ const guestPractice = (() => {
       const raw = here.slice(2).split("/");
       const parts = raw[0] === "plans" ? raw : raw.map(decodeURIComponent);
       const [area,section,id] = parts;
+      // Only carry known study routes. An imported plan URL may contain private text.
+      const resume = /^#\/(?:papers|plans|tasks\/drill)(?:\/[\w-]+)*$/.test(here) && section !== "import";
+      document.querySelector("#user .button").href = "/?signin=1" + (resume ? here : "");
       highlightNav(["gym","gyms","tasks"].includes(area) ? "gyms" : ["plans","papers"].includes(area) ? area : "home");
       if (area === "gyms" || area === "gym") return location.replace(publicLibrary.href(here));
       if (["tasks","arena"].includes(area) && section === "review") return await collaborationGym.render(parts);
@@ -214,9 +221,9 @@ const guestPractice = (() => {
   function start() {
     document.body.classList.add("signed-out","guest-mode");
     document.title = "Guest practice · GymHub";
-    document.querySelector("#user").innerHTML = '<a href="#/" title="Guest progress stays in this browser"><span class="avatar letter" aria-hidden="true">G</span>Guest</a><a class="button" href="/">Sign in</a>';
+    document.querySelector("#user").innerHTML = '<a href="#/" title="Guest progress stays in this browser"><span class="avatar letter" aria-hidden="true">G</span>Guest</a><a class="button" href="/?signin=1">Sign in</a>';
     window.addEventListener("hashchange",render);
     render();
   }
-  return {start, problem, catalog, read, save, wipe, examples};
+  return {start, problem, catalog, read, save, wipe, examples, scratch};
 })();
