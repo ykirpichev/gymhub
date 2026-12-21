@@ -107,7 +107,7 @@ async function check(browser) {
   await page.goto(base + "/#/gym/pytorch-numpy/packed_sums");
   await page.locator('[data-quick-refresher="pytorch-numpy/packed_sums"]').waitFor();
   await page.locator(".cn-top").waitFor();
-  assert.equal(await page.locator(".chapter-opening").count(), 0);
+  assert.match(await page.locator(".chapter-opening").innerText(), /sequence boundaries/);
   await page.goto(base + "/#/gym/usaaio-round-2/drill_2_11");
   await page.locator('[data-quick-refresher="usaaio-round-2/drill_2_11"]').click();
   assert.match(await heading.innerText(), /odds/);

@@ -273,7 +273,21 @@ const courseStories = {
   "pytorch-numpy": {
     hook: "You transpose an array, change one value and discover that the original changed too. What else is your training code sharing?",
     journey: "Follow a number from a NumPy buffer through a PyTorch training step. Then track what happens to its gradient as you change precision, compile the code and split a batch across workers.",
-    openingOnly: ["idioms_lesson"],
+    prompts: {
+      offset_leak: "A padding value slips past the filter. Can an invalid label still produce a valid bin?",
+      idiom_shapes: "Two arrays have the same shape. Do they also share a buffer?",
+      idiom_select: "Select a single column per example. Which axis survives when there is only one example?",
+      inverse_rank: "A sort tells you who came first. How can each runner find their own place?",
+      idiom_groups: "A handful of groups have very large IDs. How many counters will you actually need?",
+      padded_votes: "Two votes for the same class arrive beside a missing one. Where should their weights go?",
+      idiom_scans: "Several windows share most of their samples. Which sums could you reuse?",
+      packed_sums: "Two sequence boundaries coincide. How can you keep the empty sequence in the result?",
+      idiom_products: "Which axes should a matrix product sum over, and which should survive?",
+      idiom_masks: "Every element in a row is padding. What should the reduction return?",
+      token_loss: "A padded batch changes the loss even though its extra tokens contribute zero. Check the denominator.",
+      idiom_gradients: "Where would you place the mean if you wanted to keep each example’s gradient?",
+      idiom_match: "Start with the shape of the answer. Does each output represent a row, a group or a window?",
+    },
     reflect: "Two training runs disagree after a change in layout, precision or worker count. Which intermediate values would you compare first?",
     chapters: {
       arrays_lesson: "Trace a single element through a transpose. Its coordinates change, but where do its bytes live?",
@@ -498,8 +512,8 @@ function storyMoment(story, items, index, previousSlug) {
   if (!story || !item) return {before:"", after:""};
   const chapter = p => p?.sharedChapter || p?.track;
   const previous = items.find(p => p.slug === previousSlug);
-  const opener = items.find(p => chapter(p) === chapter(item));
-  const intro = story.openingOnly?.includes(opener.slug) && item !== opener ? "" : story.chapters.get(chapter(item));
+  const intro = story.prompts && Object.hasOwn(story.prompts, item.slug)
+    ? story.prompts[item.slug] : story.chapters.get(chapter(item));
   const start = !index || (!previous && index === 1 && items[0].warmup);
   const opening = start ? story.hook + " " + (intro || story.journey)
     : chapter(item) !== chapter(previous) ? intro : "";
