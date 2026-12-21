@@ -131,6 +131,19 @@ def test_cpp_big_cases_defeat_quadratic_labs(course):
     assert min(buckets, ranges, trie, bus) >= 10**10
 
 
+@pytest.mark.parametrize("course", ["cpp", "rust"], indirect=True, scope="module")
+def test_compiled_labs_fit_the_grader(course):
+    # One harness process reads every functional case and must finish within 60 s on the slowest
+    # grader (an ARM worker with sanitizers). Inputs of 1.7M+ JSON values timed out there, so every
+    # cpp version failed validation and prod kept the old course; inputs up to 1.5M passed.
+    for slug in course.slugs():
+        if course.meta(slug).get("kind", "code") != "code":
+            continue
+        text = "".join(json.dumps(case) for case in _problem(course, slug).functional_cases())
+        values = text.count(",") + text.count("[")
+        assert values <= 1_200_000, f"{slug}: {values} JSON values in functional cases"
+
+
 @pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
 @pytest.mark.parametrize("slug,standard", [("ring_buffer", 17), ("bounded_stack", 17), ("price_levels", 17), ("fix_fields", 17), ("order_book", 17),
