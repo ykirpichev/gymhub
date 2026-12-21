@@ -57,13 +57,20 @@ def _papers():
     return [p for p in papers.published_papers()["papers"] if re.fullmatch(r"[\w-]+", p["id"])]
 
 
+def _indexable_step(step, allowed):
+    # A locked activity without its own summary only repeats the chapter introduction.
+    return step["slug"] in allowed or bool((step.get("summary") or "").strip())
+
+
 def public_paths():
     yield "/gyms"
     courses = _courses()
     for gym, (_, steps) in courses.items():
         yield f"/gyms/{gym}"
+        allowed = previews.samples(gym, steps)
         for step in steps:
-            yield f'/gyms/{gym}/{step["slug"]}'
+            if _indexable_step(step, allowed):
+                yield f'/gyms/{gym}/{step["slug"]}'
     for path, page in ((study.PATH, study.PAGE), (study.CPU_PATH, study.CPU),
                        (study.MEMORY_PATH, study.MEMORY), (study.PAPERS_PATH, study.PAPERS)):
         gym = path.removeprefix("/study/")
@@ -95,15 +102,13 @@ def _markdown(text):
     return f'<div class="markdown">{_md.render(text)}</div>'
 
 
-def _page(path, title, description, content, *, status=200, **data):
+def _page(path, title, description, content, *, status=200, index=True, **data):
     # Start with the same styles, asset hashes and scripts as the signed-in board.
     # Keep the article and crawlable links in place until the interactive view is ready.
     name = title + " · GymHub"
-    head = seo.head_tags(path, name, _snippet(description)) if status == 200 else '<meta name="robots" content="noindex">'
+    head = seo.head_tags(path, name, _snippet(description), index=index and status == 200)
     member = "#" + path.replace("/gyms/", "/gym/", 1)
-    html = gyms._board().INDEX_HTML
-    html = (html[:html.index("<title>")] + f"<title>{escape(name)}</title>\n  {head}\n  "
-            + html[html.index('<link rel="icon"'):])
+    html = gyms._board().INDEX_HTML.replace("<title>GymHub</title>", head, 1)
     html = (html.replace("<body>", '<body class="guest-mode signed-out public-library">')
             .replace('<script src=', '<script defer src=')
             .replace('href="#/"', 'href="/guest"').replace('href="#/plans"', 'href="/guest#/plans"')
@@ -190,6 +195,14 @@ def check(gym: str, slug: str, body: gyms.Answer):
         raise HTTPException(400, str(error)) from error
 
 
+# Expand the short picker names on public pages, preserving custom board titles.
+_COURSE_HEADINGS = {
+    ("rust", "Rust"): "Rust exercises on ownership, borrowing and traits",
+    ("golang", "Go"): "Go (Golang) programming course with browser labs",
+    ("rattle", "Rattle"): "Rattle programming and formal verification with AnTT",
+}
+
+
 def _card(path, label, title, summary):
     return f"""<a class="panel library-card" id="{path.rsplit("/", 1)[-1]}" href="{path}">
         <small>{escape(label)}</small><h2>{escape(title)}</h2><p>{escape(_snippet(summary))}</p></a>"""
@@ -202,10 +215,12 @@ def library():
     for gym, (doc, steps) in sorted(courses.items(), key=lambda item: item[1][0].get("title") or item[0]):
         label = f'{len(steps)} {"activity" if len(steps) == 1 else "activities"}'
         label += " · Preview" if previews.limited(gym) else " · Open course"
-        cards.append(_card(f"/gyms/{gym}", label, doc.get("title") or gym, doc.get("description")))
-    intro = "Try lessons and exercises as a guest. Create a free account to open every course."
-    return _page("/gyms", "Engineering courses and exercises", intro, f"""
-        <h1>Learn</h1><p>{intro}</p>
+        title = doc.get("title") or gym
+        cards.append(_card(f"/gyms/{gym}", label, _COURSE_HEADINGS.get((gym, title), title), doc.get("description")))
+    intro = ("Explore Rust, Go (Golang) and Rattle coding labs, practice machine learning interviews "
+             "or write GPU kernels in CUDA and Triton. Try sample lessons as a guest.")
+    return _page("/gyms", "Programming courses and machine learning exercises", intro, f"""
+        <h1>Programming courses and machine learning exercises</h1><p>{intro}</p>
         <nav class="library-links"><a href="/guest#/tasks">Simulations and labs</a>
           <a href="/guest#/tasks/engineering">AI Engineering Gym</a>
           <a href="/guest#/tasks/benchmarks">Agent benchmarks</a>
@@ -297,7 +312,8 @@ def _preview(gym, title, doc, steps, index, allowed):
         </section>
         <h2>Try this course without an account</h2>{''.join(samples)}
         <a class="library-row" href="{path}">View the full outline →</a></article>"""
-    return _page(path + "/" + step["slug"], name + " · " + title, name + " — " + summary, content)
+    return _page(path + "/" + step["slug"], name + " · " + title, summary, content,
+                 index=_indexable_step(step, allowed))
 
 
 def _outline(gym, title, doc, steps, gyms_data):
@@ -327,8 +343,13 @@ def _outline(gym, title, doc, steps, gyms_data):
     if sources:
         rows.append(f'<h2>Further reading</h2><ul>{sources}</ul>')
     description = doc.get("description") or f"Explore {len(steps)} activities in {title}."
-    return _page(path, title, description, f"""<article class="panel">
-        <a href="/gyms">← All courses</a><h1>{escape(title)}</h1>{_markdown(description)}
+    heading = _COURSE_HEADINGS.get((gym, title), title)
+    if heading != title:
+        for entry in gyms_data:
+            if entry["id"] == gym:
+                entry["public_heading"] = heading
+    return _page(path, heading, description, f"""<article class="panel">
+        <a href="/gyms">← All courses</a><h1>{escape(heading)}</h1>{_markdown(description)}
         {''.join(rows)}</article>""", gyms=gyms_data)
 
 

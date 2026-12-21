@@ -21,8 +21,9 @@ from fastapi.responses import PlainTextResponse, Response
 router = APIRouter()
 
 SITEMAP_PATHS = ("/", "/static/try.html", "/privacy", "/terms")
-DESCRIPTION = ("Practice engineering with AI agents. Build a personal study plan, get feedback on "
-               "failing code and benchmark CUDA and Triton kernels on your own GPU.")
+TITLE = "GymHub · Programming, Machine Learning and GPU Practice"
+DESCRIPTION = ("Practice Rust, Go and Rattle with hands-on coding labs. Build a study plan with AI agents, "
+               "debug PyTorch code and benchmark CUDA and Triton kernels.")
 
 
 def public_url() -> str:
@@ -43,9 +44,12 @@ def indexable(request: Request) -> bool:
     return host == (urlsplit(url).hostname or "").lower()
 
 
-def head_tags(path="/", title="GymHub", description=DESCRIPTION) -> str:
-    """Tags for index.html's <head>: the description always, canonical and Open Graph on a public board."""
-    tags = [f'<meta name="description" content="{html.escape(description)}">']
+def head_tags(path, title, description, *, index=True) -> str:
+    """Keep the document and link preview titles in sync. Omit canonicals on excluded pages."""
+    tags = [f'<title>{html.escape(title)}</title>']
+    if not index:
+        return "\n  ".join([*tags, '<meta name="robots" content="noindex">'])
+    tags.append(f'<meta name="description" content="{html.escape(description)}">')
     url = public_url()
     if url:
         quoted = html.escape(url + path)

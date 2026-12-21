@@ -7,7 +7,7 @@ gpu: false
 order: 2.25
 ---
 
-Learn Go functions, slices, maps, methods, interfaces and channels in eight coding labs. Test your code in the browser or download the Go module to run the tests locally.
+Learn Go (Golang) with eight coding labs on slices, maps, interfaces and channels. Run tests in your browser or download the Go module and use go test locally. Build a ferry booking system that handles cancellations and duplicate reservations.
 
 - [A Tour of Go](https://go.dev/tour/): Practice the syntax and standard examples.
 - [Effective Go](https://go.dev/doc/effective_go): Read about control flow, methods and interfaces.
@@ -87,7 +87,7 @@ For `Discount(800, 4)` both comparisons are true, so the function returns 700. W
 id: fare
 minutes: 10
 difficulty: easy
-summary: Implement Fare and run the Go tests.
+summary: Calculate ferry fares in cents and apply a group discount once per qualifying booking.
 concepts: Go, functions, conditions
 
 Implement Fare with integer arithmetic. Compute the total in cents as 350 * adults + 150 * children. If adults + children is at least 6, subtract 200 once from the total. Both counts are nonnegative.
@@ -103,6 +103,7 @@ For `Fare(5, 1)` the subtotal is `5*350 + 1*150 = 1900`. The count is exactly 6,
 
 ## Integer division and remainders
 id: division
+summary: Predict the quotient and remainder when dividing two integers in Go.
 difficulty: easy
 minutes: 3
 concepts: integer division, remainder
@@ -159,7 +160,7 @@ Zero is a valid slice index. Returning it for an unsuccessful search would make 
 id: first_full
 minutes: 10
 difficulty: easy
-summary: Implement FirstFull and run the Go tests.
+summary: Search a slice for the first ferry at capacity and handle empty input or a missing match.
 concepts: Go, slices, range
 
 Return the first zero-based index i for which counts[i] is greater than or equal to capacity. Return -1 if no element qualifies, including when the slice is empty.
@@ -200,6 +201,7 @@ The third index limits capacity to two. The assignment to index 0 still reaches 
 
 ## Trace an update through range
 id: range_copy
+summary: Trace how assigning to a range variable affects the original slice.
 minutes: 3
 difficulty: easy
 concepts: slices, range
@@ -253,7 +255,7 @@ It stays two. Deleting a missing key has no effect and the earlier lookup did no
 id: unique_passes
 minutes: 12
 difficulty: easy
-summary: Implement CountPasses and run the Go tests.
+summary: Use a Go map to count distinct pass IDs while ignoring empty strings.
 concepts: Go, maps, strings
 
 Count distinct nonempty strings in ids. Comparisons are case-sensitive. An empty slice returns zero.
@@ -269,6 +271,7 @@ The input `[]string{"A", "A", "B", ""}` has two distinct nonempty values, `"A"` 
 
 ## Read the zero value
 id: map_check
+summary: Predict what a lookup returns when a Go map has not been initialized.
 minutes: 3
 difficulty: easy
 concepts: maps, zero values
@@ -292,7 +295,7 @@ Reads and deletes work on nil maps. Writing a key requires an initialized map. I
 id: cancel
 minutes: 12
 difficulty: medium
-summary: Implement Cancel and run the Go tests.
+summary: Remove a booking from a map and check what a second cancellation returns.
 concepts: Go, maps, mutation
 
 Remove id from active and return its previous value, or zero if the key was absent. The test calls Cancel twice with the same key and reports both return values followed by the remaining map size.
@@ -346,7 +349,7 @@ Yes, but the change would apply to the copy. The original would still have two f
 id: board_group
 minutes: 14
 difficulty: medium
-summary: Implement Board and run the Go tests.
+summary: Implement a pointer receiver that updates the number of free seats only when the whole group fits.
 concepts: Go, structs, methods, pointers
 
 Implement Board on *Ferry. If size is positive and no greater than Free, subtract size from Free and return 1. Otherwise leave Free unchanged and return 0. The test reports the return value and the updated Free field.
@@ -398,6 +401,7 @@ Go represents an error as a value. Check `err != nil` before using `n`. The `%w`
 
 ## Guard the conversion
 id: error_guard
+summary: Check the error returned by a conversion before using the parsed seat count.
 minutes: 3
 difficulty: easy
 concepts: errors, nil
@@ -456,7 +460,7 @@ No. The complete method signature must match, including its result type. A diffe
 id: quote
 minutes: 14
 difficulty: medium
-summary: Implement Quote and run the Go tests.
+summary: Calculate a group fare by calling different pricing policies through the same Go interface.
 concepts: Go, interfaces, loops
 
 Call the supplied pricing policy’s Price method once per element of groups and sum its results. Return zero for an empty slice. Test both a constant price and a price proportional to the argument.
@@ -514,6 +518,7 @@ The first send needs a receiver, but the only goroutine cannot reach the receivi
 
 ## Read the final receive
 id: channel_check
+summary: Distinguish a buffered zero from a receive after a channel has closed and drained.
 minutes: 4
 difficulty: medium
 concepts: channel buffering, close
@@ -541,7 +546,7 @@ The first zero was sent by the producer. The second is the zero value of an int 
 id: drain
 minutes: 14
 difficulty: medium
-summary: Implement Total and run the Go tests.
+summary: Sum signed changes until a Go channel closes, including updates whose value is zero.
 concepts: Go, channels, range
 
 Read signed integers from changes until the producer closes the channel. Return their sum. Zero is a valid input and must not end the loop.
@@ -631,6 +636,7 @@ Two incorrect updates can cancel each other out. Check each prefix of the input 
 
 ## Catch a duplicate reservation
 id: duplicate_check
+summary: Trace the seat count after duplicate booking requests and a cancellation.
 difficulty: medium
 minutes: 3
 concepts: maps, state
@@ -647,7 +653,7 @@ The rejected request must leave A’s original size unchanged. Releasing two sea
 id: manifest
 minutes: 25
 difficulty: hard
-summary: Implement Occupied and run the Go tests.
+summary: Track occupied seats across bookings and cancellations while enforcing capacity and rejecting duplicate IDs.
 concepts: Go, maps, structs, invariants
 
 Implement Occupied by applying events in order. For a positive size, add a nonempty inactive ID only if the new total fits within capacity. For size zero, remove an active ID. Ignore all other events, including negative sizes. Return the sum of active sizes.

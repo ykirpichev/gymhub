@@ -7,7 +7,7 @@ gpu: false
 order: 2.35
 ---
 
-Program a loading dock in Anthropic’s Rattle. Write functions against contracts, find arithmetic failures at the limits of a byte, then update a borrowed counter without losing crates. All six coding labs check proofs with Rattle and AnTT, then run the verified binary on an x86-64 Linux worker.
+Learn formal verification in Anthropic’s Rattle programming language. Write contracts and use AnTT to check proofs for a loading dock controller. Prevent byte overflow and update a borrowed inventory counter. Each coding lab runs the verified binary on a Linux CPU worker.
 
 - [Rattle language guide](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md)
 - [AnTT primer](https://github.com/anthropics/rattle/blob/main/antt/docs/primer.md)
@@ -45,6 +45,7 @@ Inside the contract you are writing **AnTT**, Rattle’s proof language. Here `�
 
 ## Who must stop the forklift?
 id: caller_check
+summary: Decide what the caller must establish before incrementing an unsigned byte from a scanner.
 minutes: 2
 difficulty: easy
 concepts: preconditions, callers
@@ -62,6 +63,7 @@ The branch supplies a bound before addition. A check after the call arrives too 
 
 ## Specify a removal
 id: removal_spec
+summary: Specify the precondition and return value for removing one crate from a dock.
 minutes: 3
 difficulty: easy
 concepts: requires, ensures, equality
@@ -84,6 +86,7 @@ The strict lower bound rules out underflow. Adding one back to the result must r
 
 ## Count empty slots
 id: space_left
+summary: Use a capacity precondition to prove that subtracting the occupied count cannot underflow.
 difficulty: easy
 minutes: 6
 concepts: preconditions, subtraction
@@ -180,6 +183,7 @@ A branch is an expression. You can bind it with `let n = if a < b { a } else { b
 
 ## Decide how much fits
 id: choose_load
+summary: Prove that a forklift accepts as many crates as possible within the offer and capacity limits.
 difficulty: easy
 minutes: 7
 concepts: branches, AnTT application
@@ -239,6 +243,7 @@ pub fn solve(offered: u8, room: u8) -> u8
 
 ## Find the first failing offer
 id: first_overflow
+summary: Find the first delivery size that makes an intermediate byte addition overflow.
 minutes: 2
 difficulty: easy
 concepts: counterexamples, overflow
@@ -253,6 +258,7 @@ An offer of 37 yields exactly 255. The next one needs 256. This pair of neighbor
 
 ## Repair an overflowing manifest
 id: saturating_arrival
+summary: Repair a byte addition that overflows before the result can be capped at 255.
 difficulty: medium
 minutes: 10
 concepts: saturation, intermediate values
@@ -328,6 +334,7 @@ A familiar formula for rounding up is `(items + width - 1) / width`. The specifi
 
 ## Schedule the last forklift trip
 id: count_trips
+summary: Round up the number of forklift trips while keeping every intermediate value within one byte.
 difficulty: medium
 minutes: 12
 concepts: integer division, remainder
@@ -430,6 +437,7 @@ With initial stock 12, the return value is 12 and the final stock is 0. Reversin
 
 ## Keep a dispatch permit linear
 id: permit_check
+summary: Reason about ownership when a dispatcher must consume a permit exactly once.
 minutes: 3
 difficulty: medium
 concepts: linearity, Drop, Copy
@@ -446,6 +454,7 @@ Each executed path consumes the permit once. A shared read can inform the decisi
 
 ## Audit a receipt
 id: receipt_spec
+summary: Relate the stock before and after a shipment to the number of crates on a receipt.
 minutes: 3
 difficulty: medium
 concepts: conservation, mutable borrow
@@ -462,6 +471,7 @@ If 7 crates leave a dock holding 20, the equality reads 13 + 7 ≡ 20. By itself
 
 ## Ship an exact order
 id: dequeue
+summary: Update stock through a mutable reference and return the original count for an audit.
 difficulty: medium
 minutes: 10
 concepts: mutable references, receipts
@@ -552,6 +562,7 @@ In a larger program you could put a bound in a `ghost` field of a struct. It con
 
 ## Reject a weak specification
 id: refusal_check
+summary: Find a counterexample to a contract that enforces safety but leaves the admission policy unspecified.
 minutes: 3
 difficulty: medium
 concepts: postconditions, counterexamples
@@ -568,6 +579,7 @@ With 6 of 10 slots occupied and an offer of 3, refusing all three keeps both wea
 
 ## Project · Admit a batch and issue a receipt
 id: admit_batch
+summary: Verify that the dock accepts the largest batch that fits and updates its borrowed counter by exactly that amount.
 difficulty: hard
 minutes: 16
 concepts: invariants, contracts, bounded updates
@@ -664,6 +676,7 @@ An unclosed goal can mean a bug, a missing assumption or a fact that the default
 
 ## Isolate the addition goal
 id: addition_goal
+summary: State a proof obligation for adding two crates at the upper limit of a byte.
 minutes: 3
 difficulty: medium
 concepts: prove!, bounds, AnTT
@@ -687,6 +700,7 @@ At stock 253 the exact result is 255. The strict bound must allow that value. Th
 
 ## Close the review
 id: evidence_check
+summary: Decide what running an unproved build can establish about a Rattle program’s contract.
 minutes: 2
 difficulty: medium
 concepts: verification, totality, testing

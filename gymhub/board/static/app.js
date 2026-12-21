@@ -599,7 +599,7 @@ async function renderGym(gymId) {
       </div>
       <div class="studio-feature studio-banner${gymId === distributedLab ? " gpu-cover" : hardwareCourse?.cover ? " " + hardwareCourse.cover : ""}">
         <div class="course-stats">${studioIcon("book")} <span>${stats.map(part => part.replaceAll(" ", "&nbsp;")).join(" · ") || "Course"}</span></div>
-        <h2>${esc(gym.title)}</h2>
+        ${state.guest && gym.public_heading ? `<h1>${esc(gym.public_heading)}</h1>` : `<h2>${esc(gym.title)}</h2>`}
         ${intro ? `<p>${esc(intro)}</p>` : ""}
         ${story ? `<p>${esc(story.journey)}</p>` : ""}
         ${gym.preview ? `<p>Try the sample activities below. <a href="/?signin=1#/gym/${esc(gymId)}">Create a free account</a> to unlock the full course.</p>` : ""}
@@ -2375,6 +2375,12 @@ async function boot(signedIn = false) {
     }
     if (/sign in|session/i.test(error.message)) {
       renderSignIn();
+      return;
+    }
+    // Keep the public links usable if the account API is unreachable.
+    const intro = document.getElementById("home-intro");
+    if (intro && !location.hash) {
+      intro.insertAdjacentHTML("beforeend", '<p role="alert">Couldn’t load your account. <a href="/">Retry</a></p>');
       return;
     }
     fail(error);
