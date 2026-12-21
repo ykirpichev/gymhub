@@ -6,6 +6,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- The [C++ course](https://gymhub.dev/gyms/cpp/cpp_program) now starts from the first program: compiling, types, control flow, functions, headers, strings, pointers, classes and operators come before the standard containers and algorithms, followed by smart pointers, inheritance and `std::variant`, templates, exceptions and a bounded blocking queue. 15 chapters, 40 coding labs (17 new); every new lesson is a complete program that compiles warning-free under the sanitizers. Existing exercise ids are kept, so progress carries over.
 - The [Rust course](https://gymhub.dev/gyms/rust/rust_program) teaches primitives, ownership, Unicode, collections, traits and the standard library through runnable programs and 16 coding exercises. The final program counts lines, words and bytes from a file or standard input.
 
 - **[Train a token classifier](https://gymhub.dev/gyms/pytorch-numpy/token_project)** on uneven batches, recover the next update from a checkpoint and compare gather with a dense one-hot mask. Five new PyTorch coding exercises and two debugging questions connect the project to earlier lessons.

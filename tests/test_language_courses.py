@@ -23,7 +23,7 @@ def test_activities(course):
     assert packages.validate_upload(course) == []
     assert not course.manifest["requires"]["gpu"]
     assert [lang["id"] for lang in course.langs] == [course.id]
-    assert len(course.manifest["tracks"]) == {"python": 10, "rust": 10, "cpp": 9}[course.id]
+    assert len(course.manifest["tracks"]) == {"python": 10, "rust": 10, "cpp": 15}[course.id]
     labs = {}
     for slug in course.slugs():
         kind = course.meta(slug)["kind"]
@@ -33,13 +33,14 @@ def test_activities(course):
             assert course.hints(slug) and course.editorial(slug)
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
-    assert len(labs) == {"python": 29, "rust": 16, "cpp": 23}[course.id]
+    assert len(labs) == {"python": 29, "rust": 16, "cpp": 40}[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
     ladder = {"python": ["duration_part", "parse_duration", "first_errors", "merge_logs", "box_office", "rate_limiter"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "rust_text",
                        "utf8_prefix", "rust_result", "rust_iterators", "rust_lifetimes", "rust_traits",
                        "rust_modules", "scoped_workers", "rust_reader", "text_stats", "rust_cli"],
-              "cpp": ["owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
+              "cpp": ["cpp_program", "page_count", "cpp_basics", "cpp_strings", "cpp_pointers", "cpp_classes",
+                      "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
     if course.id == "cpp":
@@ -77,6 +78,37 @@ def test_rust_lesson_examples(course, tmp_path):
         if "#[test]" in source:
             subprocess.run([*compiler, "--test"], input=source, text=True, check=True)
             subprocess.run([binary], cwd=tmp_path, check=True)
+
+
+@pytest.mark.skipif(not shutil.which("g++"), reason="needs g++")
+@pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
+def test_cpp_lesson_programs(course, tmp_path):
+    # Every complete lesson program compiles warning-free under the sanitizers and prints what the lesson says.
+    checked = []
+    for slug in course.slugs():
+        if course.meta(slug)["kind"] != "lesson" or slug in ("cpp23_expected", "cpp26_pack"):
+            continue
+        statement = course.statement(slug)
+        for source in re.findall(r"```cpp\n(.*?)```", statement, re.S):
+            if "int main(" not in source or '#include "' in source:
+                continue
+            binary = tmp_path / slug
+            subprocess.run(["g++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                            "-x", "c++", "-", "-o", str(binary)], input=source, text=True, check=True)
+            run = subprocess.run([binary], capture_output=True, text=True, check=True)
+            [printed] = re.findall(r"prints `([^`]*)`", statement)
+            assert run.stdout.rstrip() == printed.rstrip(), slug
+            checked.append(slug)
+    assert len(checked) == 15, checked
+
+
+@pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
+def test_cpp_big_cases_defeat_quadratic_labs(course):
+    # Bench and Submit are separate, so the functional cases themselves must reject linear scans per query.
+    buckets = max(len(c["bounds"]) * len(c["samples"]) for c in _problem(course, "latency_buckets").functional_cases())
+    ranges = max(len(c["bytes"]) * len(c["queries"]) for c in _problem(course, "range_totals").functional_cases())
+    trie = max(len(c["words"]) * len(c["queries"]) for c in _problem(course, "prefix_counts").functional_cases())
+    assert min(buckets, ranges, trie) >= 10**10
 
 
 @pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
