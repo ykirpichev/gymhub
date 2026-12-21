@@ -4,6 +4,7 @@ const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 const base = process.argv[2];
 const samples = {
+  "python":"box_office", "rust":"stream_log", "cpp":"alerts",
   "memory-systems":"lru", "slo":"retry_amplification", "consensus":"quorum_size", "chip-design":"worst_slack",
   "computer-architecture":"stall_unit", "digital-design":"round_even", "quantum-computing":"reduced_qubit",
   "llm":"rms_norm", "llm-fundamentals":"kv_capacity", "ml-system-design":"point_in_time_join",
@@ -80,7 +81,7 @@ async function check(browser) {
       await page.keyboard.press("Escape");
     }
   }
-  assert.equal(count, 1688);
+  assert.equal(count, 1758);
   await page.setViewportSize({width:390, height:844});
   await page.goto(base + "/#/gym/pytorch-numpy/idioms_lesson");
   const download = page.getByRole("link", {name:"Download the idioms notebook"});
