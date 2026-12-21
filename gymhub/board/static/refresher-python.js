@@ -2,19 +2,19 @@ import {course} from "./refresher-course.js";
 
 export default course("Python", [
   ["1 · Values, names and functions", [
-    {exercises: "py_values default_arg late_binding", lesson: "py_values",
+    {exercises: "py_values default_arg late_binding alias_check ticket_charge remaining_seats", lesson: "py_values",
       title: "Names and objects",
       rule: "Assignment binds a name; it never copies. Defaults are evaluated once, closures read variables when they run.",
       trace: "def f(x, acc=None):\n    acc = [] if acc is None else acc",
       pitfall: "A list default is shared by every call that omits it."},
-    {exercises: "parse_duration", lesson: "py_values",
+    {exercises: "duration_part duration_trace parse_duration", lesson: "duration_trace",
       title: "Scan and validate",
       rule: "Walk the string with an index. Accept digits, then a unit, and check the unit order as you go.",
       trace: "'2m500ms' → 2 × 60 000 + 500 × 1 = 120 500",
       pitfall: "Match 'ms' before 'm', and compare with '0'..'9' because isdigit() accepts '²'."},
   ]],
   ["2 · Parsing real input", [
-    {exercises: "py_parsing split_pitfall csv_fields", lesson: "py_parsing",
+    {exercises: "py_parsing split_pitfall parse_order clean_orders csv_trace csv_fields", lesson: "py_parsing",
       title: "A field scanner",
       rule: "Decide quoted or unquoted from the first character. After each field you must be at a comma or the end.",
       trace: "'a,\"b,c\",\"\"\"\"' → ['a', 'b,c', '\"']",
@@ -26,7 +26,7 @@ export default course("Python", [
       pitfall: "re.match ignores trailing garbage; \"[^\"]*\" stops at an escaped quote."},
   ]],
   ["3 · Collections that scale", [
-    {exercises: "py_collections complexity_match merge_outages", lesson: "py_collections",
+    {exercises: "py_collections complexity_match storage_match rank_shows repeat_scans merge_outages", lesson: "py_collections",
       title: "Sort, then sweep",
       rule: "Group by key, sort each group by start and merge while the next start is at or before the current end.",
       trace: "[1,4) [2,3) [4,6) → [1,6)",
@@ -38,21 +38,21 @@ export default course("Python", [
       pitfall: "math.ceil(0.07 * 100) is 8."},
   ]],
   ["4 · Iterators and generators", [
-    {exercises: "py_generators groupby_trap merge_logs", lesson: "py_generators",
+    {exercises: "py_generators groupby_trap cursor_check batch_scans first_errors merge_trace merge_logs", lesson: "py_generators",
       title: "K-way merge",
       rule: "Keep one head per stream in a heap of (key, stream, position). Pop the smallest, push that stream's next.",
       trace: "heapq.heappush(h, (ts, i, j))",
       pitfall: "A generator is exhausted after one pass; groupby groups only consecutive runs."},
   ]],
   ["5 · Classes, state and time", [
-    {exercises: "py_classes hash_eq rate_limiter", lesson: "py_classes",
+    {exercises: "py_classes hash_eq box_office window_edge rate_limiter", lesson: "py_classes",
       title: "Sliding-window state",
       rule: "Pass the time in. Keep accepted timestamps in a deque and drop those at or before now − window.",
       trace: "while q and q[0] <= now - w:\n    q.popleft()",
       pitfall: "Recording rejected requests locks a retrying client out forever."},
   ]],
   ["6 · Project · Resolve a build", [
-    {exercises: "py_project build_order", lesson: "py_project",
+    {exercises: "py_project kahn_trace build_order", lesson: "py_project",
       title: "Topological order",
       rule: "Count unbuilt dependencies, start from zeros and pop the smallest ready name from a heap.",
       trace: "log → lib → app",

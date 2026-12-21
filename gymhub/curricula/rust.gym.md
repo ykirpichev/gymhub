@@ -20,7 +20,7 @@ The board compiles with `rustc --edition=2021` and the standard library only. Co
 Every value has one owner. Borrows are either many readers or one writer, never both.
 
 ## Moves, borrows and slices
-id: rust_ownership
+id: ownership
 minutes: 9
 summary: Move, copy and borrow; why a push invalidates a reference; editing a vector in place.
 concepts: ownership, borrowing, slices, moves
@@ -50,7 +50,7 @@ Pick the narrowest parameter type:
 To filter a vector in place, keep a write index `w` and a read index `r`. Copy each kept element from `r` to `w`, then `truncate(w)`. Each element moves at most once and nothing is allocated. `Vec::retain` does the same when the decision depends only on the element itself.
 
 ## Repair the borrow
-id: borrow_fix
+id: last_use
 difficulty: easy
 minutes: 3
 concepts: borrowing, reallocation
@@ -74,7 +74,7 @@ This fails to compile. Keep the print after the push. Which single change compil
 Copying the `i32` ends the dependency on the vector. Reserving capacity makes the push safe at runtime, but the borrow checker reasons about types, not capacity, so the shared borrow still conflicts with `push`.
 
 ## Pick the parameter type
-id: slice_api
+id: slice_types
 difficulty: easy
 minutes: 3
 concepts: slices, ownership
@@ -91,6 +91,212 @@ Match each function to the narrowest parameter that lets it do its job.
 
 ### Explanation
 Sorting reorders elements without changing the length, so a mutable slice is enough. Removing elements changes the length, which only the vector can do.
+
+## Finish the Rust function
+id: rust_syntax
+difficulty: easy
+minutes: 2
+concepts: mutability, expressions
+
+Fill the binding modifier and the final expression. The function sums a batch of signed readings.
+
+### Blanks
+```rust
+fn total(xs: &[i32]) -> i32 {
+    let [[mut]] sum = 0;
+    for &x in xs { sum += x; }
+    [[sum|return sum|return sum;]]
+}
+```
+
+### Explanation
+The assignment needs a mutable binding. A trailing expression without a semicolon returns its value implicitly.
+
+## Count retransmitted points
+id: count_late
+difficulty: easy
+minutes: 8
+concepts: Rust, slices, borrowing
+
+A metrics agent receives `(timestamp, value)` points. A point is a retransmission if its timestamp is not greater than every timestamp before it in the batch. Count the retransmissions. Borrow the batch: the caller keeps it.
+
+`[(1, 5), (3, 5), (2, 9), (3, 1), (4, 1)]` has 2: `(2, 9)` and `(3, 1)` arrive after 3.
+
+### Hints
+- Keep the largest timestamp seen so far in an `Option<i64>`. The first point is never late.
+- `for &(ts, _) in points` copies each tuple out of the borrowed slice.
+
+### Starter
+```rust
+fn solve(points: &[(i64, i64)]) -> usize {
+    0
+}
+```
+
+### Solution
+```rust
+fn solve(points: &[(i64, i64)]) -> usize {
+    let mut newest: Option<i64> = None;
+    let mut late = 0;
+    for &(ts, _) in points {
+        match newest {
+            Some(n) if ts <= n => late += 1,
+            _ => newest = Some(ts),
+        }
+    }
+    late
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(points):
+    late, newest = 0, None
+    for ts, _ in points:
+        if newest is not None and ts <= newest:
+            late += 1
+        else:
+            newest = ts
+    return late
+
+
+def cases():
+    fixed = [
+        [], [[7, 1]], [[1, 5], [3, 5], [2, 9], [3, 1], [4, 1]], [[2, 0], [2, 0], [2, 0]],
+        [[-9223372036854775808, 1], [-9223372036854775808, 2], [9223372036854775807, 3]],
+        [[5, 0], [4, 0], [3, 0], [6, 0]],
+    ]
+    rng = random.Random(4)
+    rand = [[rng.randrange(-20, 20), 0] for _ in range(500)]
+    return [{"points": p} for p in fixed] + [{"points": rand, "_name": "500 shuffled points"}]
+
+
+def build():
+    return Problem(slug="count_late", title="Count retransmitted points", difficulty="easy",
+                   summary="Rust, slices, borrowing", params=["points"], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let points: Vec<(i64, i64)> = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(&points) as i64)
+    }));
+}
+```
+
+### Editorial
+`&[(i64, i64)]` borrows the points for the call; the caller still owns the vector. Starting from `None` instead of `i64::MIN` matters: a first point at `i64::MIN` would otherwise count as late. This is the rule the compaction lab uses to drop late points.
+
+```rust
+fn solve(points: &[(i64, i64)]) -> usize {
+    let mut newest: Option<i64> = None;
+    let mut late = 0;
+    for &(ts, _) in points {
+        match newest {
+            Some(n) if ts <= n => late += 1,
+            _ => newest = Some(ts),
+        }
+    }
+    late
+}
+```
+
+## Apply a calibration offset
+id: calibrate
+difficulty: easy
+minutes: 10
+concepts: Rust, mutable slices, loops
+
+A disk-usage sensor reads 2 points low. Add 2 to each reading in the batch, then cap it at 100 percent. Change the caller’s slice in place; the grader reads it back after your function returns. Readings range from −1000 to 1000.
+
+`[-4, 98, 99]` should become `[-2, 100, 100]`.
+
+### Hints
+- Iterating over this slice gives you a mutable reference to each reading.
+- Use `*x` to read or assign the integer behind a reference.
+
+### Starter
+```rust
+fn solve(xs: &mut [i32]) {
+    // Update each reading.
+}
+```
+
+### Solution
+```rust
+fn solve(xs: &mut [i32]) {
+    for x in xs {
+        *x = (*x + 2).min(100);
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(xs):
+    return [min(x + 2, 100) for x in xs]
+
+def cases():
+    return [{"xs": xs} for xs in [
+        [], [-4, 98, 99], [100], [-1000, 1000], [0, 0, -2], list(range(90, 106)),
+    ]]
+
+def build():
+    return Problem(slug="calibrate", title="Apply a calibration offset", difficulty="easy",
+                   summary="Rust, mutable slices, loops", params=["xs"], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let xs: Vec<i32> = gym_io::arg(args, 0);
+        gym_io::timed(move || { let mut batch = xs; solve(&mut batch); batch })
+    }));
+}
+```
+
+### Editorial
+Each iteration borrows one element exclusively. Clamp after adding the offset. Time is linear and extra space is constant.
+
+```rust
+fn solve(xs: &mut [i32]) {
+    for x in xs {
+        *x = (*x + 2).min(100);
+    }
+}
+```
+
+## Trace the compaction
+id: compact_trace
+minutes: 5
+summary: One run of the write-index loop, step by step, and the bug that compares with the wrong point.
+concepts: in-place algorithms, invariants
+
+Compact `[(1,5), (2,5), (3,5), (2,8), (4,8)]` with the rules of the next lab: drop late points, then keep only the first and last point of each run of equal values. `w` is the write index. `prev` is the last accepted point, held back until we know whether it ends its run.
+
+| r | point | decision | written so far | w | prev |
+|---|---|---|---|---|---|
+| 0 | (1,5) | first point: write it | (1,5) | 1 | (1,5), written |
+| 1 | (2,5) | same value: hold | (1,5) | 1 | (2,5), held |
+| 2 | (3,5) | same value: hold | (1,5) | 1 | (3,5), held |
+| 3 | (2,8) | 2 ≤ 3: late, skip | (1,5) | 1 | (3,5), held |
+| 4 | (4,8) | new value: write held (3,5), then (4,8) | (1,5) (3,5) (4,8) | 3 | (4,8), written |
+
+At the end `prev` is already written, so `truncate(3)` gives `[(1,5), (3,5), (4,8)]`. Writes never get ahead of reads: `w <= r` on every row, so the loop never overwrites a point it still has to read.
+
+**The failure case.** A tempting shortcut checks lateness against `points[w - 1]`, the last point *written*. At r = 3 that is `(1,5)`, so `(2,8)` looks on time and the output becomes `[(1,5), (3,5), (2,8), (4,8)]`, with time going backwards. The held points (2,5) and (3,5) were accepted even though they weren't written.
 
 ## Compact a time series in place
 id: compact_series
@@ -264,10 +470,21 @@ fn solve(points: &mut Vec<(i64, i64)>) {
 An agent that panics on one bad line loses every line after it. Parse to `Result` and let the caller decide.
 
 ## Result, error enums and ?
-id: rust_errors
+id: rust_result
 minutes: 9
-summary: Model failures as an enum, propagate with ?, and parse text without panicking.
-concepts: Result, enums, error handling, parsing
+summary: Option for absence, Result for failure, ?, and lazy iterators.
+concepts: Option, Result, enums, error handling, iterators
+
+`Option<T>` is `Some(value)` or `None`: a value that may be absent. `Result<T, E>` is `Ok(value)` or `Err(reason)`: an operation that may fail. Neither lets you use the value without deciding what to do in the other case.
+
+```rust
+let first: Option<&i64> = batch.first();             // None for an empty batch
+let port: Result<u16, _> = "8080".parse::<u16>();    // Err for "80a"
+match first {
+    Some(v) => println!("first {}", v),
+    None => println!("empty batch"),
+}
+```
 
 Model the failures your caller acts on, with the data it needs:
 
@@ -292,6 +509,18 @@ Rules that keep a parser from panicking:
 - `"12".parse::<i32>()` rejects whitespace and `_`. `"+5"` parses. `"9999999999".parse::<i32>()` is an error, not a wrap.
 - `"inf".parse::<f64>()` and `"NaN".parse::<f64>()` succeed. If infinities would poison an aggregate, check `is_finite()`.
 - `unwrap()` on input data is a crash waiting for its first bad line.
+
+Iterators are lazy. Nothing runs until something consumes them (`sum`, `collect`, `count`, a `for` loop):
+
+```rust
+let first_three: Vec<i64> = latencies.iter().copied()
+    .filter(|&ms| ms > 250)    // keep slow requests
+    .map(|ms| ms - 250)        // excess over the budget
+    .take(3)                   // stop after three
+    .collect();
+```
+
+`take(3)` after `filter` stops after three *slow* requests; before `filter` it would look at only the first three requests. `.iter()` borrows elements, `.iter_mut()` lets you change them, and `.into_iter()` on an owned `Vec` consumes it.
 
 ## Where does ? stop?
 id: early_exit
@@ -319,6 +548,299 @@ fn total(lines: &[&str]) -> Result<i32, ParseIntError> {
 
 ### Explanation
 `?` returns at the first error. The empty string and `"5"` are never parsed.
+
+## Find the first broken packet
+id: packet_error
+difficulty: medium
+minutes: 15
+concepts: Rust, Result, parsing
+
+Implement `solve` to sum a slice of decimal strings. Return `Ok(total)` on success or `Err(index)` at the first invalid packet, counting from zero. Empty input sums to zero. Each packet is either an optional minus followed by digits within the range −1000 to 1000, or malformed text that fails Rust’s `parse::<i32>()`. There are at most 1000 packets. Do not trim whitespace.
+
+`["3", "-2"]` gives `Ok(1)`. `["3", "?", "5"]` gives `Err(1)`. The grader displays results as `[1, total]` or `[0, index]`.
+
+### Hints
+- Use `xs.iter().enumerate()` for index and packet together.
+- Convert a parse failure to its index with `map_err` before using `?`.
+
+### Starter
+```rust
+fn solve(xs: &[String]) -> Result<i32, usize> {
+    Ok(0)
+}
+```
+
+### Solution
+```rust
+fn solve(xs: &[String]) -> Result<i32, usize> {
+    let mut sum = 0;
+    for (i, s) in xs.iter().enumerate() {
+        sum += s.parse::<i32>().map_err(|_| i)?;
+    }
+    Ok(sum)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(xs):
+    import re
+    for i, s in enumerate(xs):
+        if not re.fullmatch(r"-?[0-9]+", s):
+            return [0, i]
+    return [1, sum(map(int, xs))]
+
+def cases():
+    return [{"xs": xs} for xs in [
+        [], ["3", "-2"], ["3", "?", "5"], [""], ["0", " 1"], ["7", "x", ""],
+        ["-1000", "0", "-03"], ["2", "3", "5a"], ["1000"] * 1000,
+    ]]
+
+def build():
+    return Problem(slug="packet_error", title="Find the first broken packet", difficulty="medium",
+                   summary="Rust, Result, parsing", params=["xs"], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let xs: Vec<String> = gym_io::arg(args, 0);
+        gym_io::timed(move || match solve(&xs) {
+            Ok(n) => vec![1, n],
+            Err(i) => vec![0, i as i32],
+        })
+    }));
+}
+```
+
+### Editorial
+The index exists only while iterating, so convert the error there. The function reads at most all input bytes once and stores only the running sum and cursor.
+
+```rust
+fn solve(xs: &[String]) -> Result<i32, usize> {
+    let mut sum = 0;
+    for (i, s) in xs.iter().enumerate() {
+        sum += s.parse::<i32>().map_err(|_| i)?;
+    }
+    Ok(sum)
+}
+```
+
+## Extract the first three alerts
+id: alerts
+difficulty: medium
+minutes: 18
+concepts: Rust, iterators, closures
+
+Keep readings strictly above 4. For the first three that qualify, report the excess over 4 in input order. Return as many as exist, including duplicates. Values are within ±1000.
+
+`[3, 5, 4, 9, 5, 20]` gives `[1, 5, 1]`. Use `take(3)` to limit an iterator to three items. Decide where it belongs relative to `filter`.
+
+### Hints
+- Filter before limiting the number of outputs.
+- Collect into an owned vector so the result can outlive the input.
+
+### Starter
+```rust
+fn solve(xs: &[i32]) -> Vec<i32> {
+    Vec::new()
+}
+```
+
+### Solution
+```rust
+fn solve(xs: &[i32]) -> Vec<i32> {
+    xs.iter().copied().filter(|&x| x > 4)
+        .map(|x| x - 4).take(3).collect()
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(xs):
+    return [x - 4 for x in xs if x > 4][:3]
+
+def cases():
+    return [{"xs": xs} for xs in [
+        [], [4, -1], [3, 5, 4, 9, 5, 20], [4, 4, 4, 5], [6, 6], [9, 8, 7, 6],
+        [-1] * 100 + [1000, 10, 20],
+    ]]
+
+def build():
+    return Problem(slug="alerts", title="Extract the first three alerts", difficulty="medium",
+                   summary="Rust, iterators, closures", params=["xs"], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let xs: Vec<i32> = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(&xs))
+    }));
+}
+```
+
+### Editorial
+The limit counts qualifying readings. The result owns at most three integers. The pipeline takes linear time in the worst case and constant space for this fixed limit.
+
+```rust
+fn solve(xs: &[i32]) -> Vec<i32> {
+    xs.iter().copied().filter(|&x| x > 4)
+        .map(|x| x - 4).take(3).collect()
+}
+```
+
+## Look up a tag value
+id: parse_field
+difficulty: medium
+minutes: 15
+concepts: Rust, Option, Result, split_once
+
+Tags arrive as `key=value` pairs joined by commas: `host=a,shard=12,retry=-1`. Write `solve(tags, key)`:
+
+- `Err(i)` if pair `i` (0-based) has no `=`. Check every pair, even after the key was found.
+- `Err(i)` if pair `i` is the **first** pair named `key` and its value doesn't parse as `i64`.
+- Otherwise `Ok(Some(value))` for the first pair named `key`, or `Ok(None)` if no pair has that name.
+
+An empty `tags` string has no pairs. Later pairs with the same key are not parsed.
+
+`("host=a,shard=12", "shard")` gives `Ok(Some(12))`. `("host=a,shard=12", "zone")` gives `Ok(None)`. `("host=a,oops,shard=1", "host")` gives `Err(1)`. The grader shows `[1, value]`, `[0]` or `[-1, index]`.
+
+### Hints
+- `pair.split_once('=')` returns `Option<(&str, &str)>`. `.ok_or(i)?` turns a missing `=` into `Err(i)` and returns.
+- `v.parse::<i64>().map_err(|_| i)?` does the same for a bad number.
+- Keep `found: Option<i64>` and fill it only while it is `None`.
+
+### Starter
+```rust
+fn solve(tags: &str, key: &str) -> Result<Option<i64>, usize> {
+    Ok(None)
+}
+```
+
+### Solution
+```rust
+fn solve(tags: &str, key: &str) -> Result<Option<i64>, usize> {
+    if tags.is_empty() {
+        return Ok(None);
+    }
+    let mut found = None;
+    for (i, pair) in tags.split(',').enumerate() {
+        let (k, v) = pair.split_once('=').ok_or(i)?;
+        if k == key && found.is_none() {
+            found = Some(v.parse::<i64>().map_err(|_| i)?);
+        }
+    }
+    Ok(found)
+}
+```
+
+### Files
+```python file=problem.py
+import re
+
+from gymkit.spec import Problem
+
+
+def reference(tags, key):
+    if tags == "":
+        return [0]
+    found = None
+    for i, pair in enumerate(tags.split(",")):
+        if "=" not in pair:
+            return [-1, i]
+        k, v = pair.split("=", 1)
+        if k == key and found is None:
+            if not re.fullmatch(r"[+-]?[0-9]+", v) or not -2**63 <= int(v) < 2**63:
+                return [-1, i]
+            found = int(v)
+    return [0] if found is None else [1, found]
+
+
+def cases():
+    fixed = [
+        ("host=a,shard=12", "shard"), ("host=a,shard=12", "zone"), ("host=a,oops,shard=1", "host"),
+        ("", "host"), ("shard=", "shard"), ("shard=+7", "shard"), ("shard= 7", "shard"),
+        ("shard=1,shard=x", "shard"), ("shard=x,shard=1", "shard"), ("a=1,b=2,", "a"),
+        ("x=9223372036854775807", "x"), ("x=9223372036854775808", "x"), ("=5", ""),
+        ("k=1=2", "k"), ("Host=1", "host"), ("a=b,c", "zzz"),
+    ]
+    return [{"tags": t, "key": k} for t, k in fixed]
+
+
+def build():
+    return Problem(slug="parse_field", title="Look up a tag value", difficulty="medium",
+                   summary="Rust, Option, Result, split_once", params=["tags", "key"], reference=reference,
+                   functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let tags: String = gym_io::arg(args, 0);
+        let key: String = gym_io::arg(args, 1);
+        gym_io::timed(move || match solve(&tags, &key) {
+            Ok(Some(v)) => vec![1, v],
+            Ok(None) => vec![0],
+            Err(i) => vec![-1, i as i64],
+        })
+    }));
+}
+```
+
+### Editorial
+Three outcomes, three types: `Option` says "maybe absent", `Result` says "maybe broken", and `Result<Option<_>, _>` says both without inventing a sentinel value. `ok_or` and `map_err` convert each failure into the index, and `?` returns it. `"k=1=2"` splits at the first `=`, so the value `1=2` fails to parse. A trailing comma makes an empty last pair, which has no `=`.
+
+```rust
+fn solve(tags: &str, key: &str) -> Result<Option<i64>, usize> {
+    if tags.is_empty() {
+        return Ok(None);
+    }
+    let mut found = None;
+    for (i, pair) in tags.split(',').enumerate() {
+        let (k, v) = pair.split_once('=').ok_or(i)?;
+        if k == key && found.is_none() {
+            found = Some(v.parse::<i64>().map_err(|_| i)?);
+        }
+    }
+    Ok(found)
+}
+```
+
+## Trace one line through the parser
+id: line_trace
+minutes: 5
+summary: The intermediate values for one good line, and why the first error wins.
+concepts: parsing, Result, error ordering
+
+The next lab parses `measurement,tags fields timestamp`. Here is one good line, stage by stage:
+
+```text
+cpu,zone=b,host=a usage=0.5,n=3i 1700
+```
+
+| Stage | Value |
+|---|---|
+| `split(' ')` | `["cpu,zone=b,host=a", "usage=0.5,n=3i", "1700"]` |
+| measurement, raw tags | `"cpu"`, `["zone=b", "host=a"]` |
+| tags, sorted | `[("host","a"), ("zone","b")]` |
+| fields | `usage` → `0.5` (no `i`: f64), `n` → `"3"` after `strip_suffix('i')` → `3i64` → `3.0` |
+| fields, sorted | `[("n",3.0), ("usage",0.5)]` |
+| timestamp | `1700` |
+
+Every stage borrows from `line` until the final `Point` copies the strings it keeps.
+
+**The failure case.** `cpu,host=a,host=b usage=x 1e3` has three problems: a repeated tag, a bad field and a bad timestamp. Checking left to right, the parser returns `Tag(1)` and never looks at the rest. A parser that collects all parts first and validates the timestamp first would return `Timestamp` and send the operator to the wrong column. Note `1e3` is a valid `f64` but not an `i64`.
 
 ## Parse a metrics line
 id: line_protocol
@@ -899,6 +1421,107 @@ Match each situation to the better choice.
 ### Explanation
 Generics give one specialized, inlinable copy per type. A trait object gives one copy and a runtime choice, which is what a config file or a heterogeneous collection needs.
 
+## Count excursions with a trait
+id: outside_band
+difficulty: medium
+minutes: 15
+concepts: Rust, traits, iterators
+
+Use the supplied generic counter. Implement `Alarm` for `Outside` to count values strictly outside the inclusive interval from `lo` through `hi`. The grader varies both bounds, always with `lo <= hi`. For `[-3, 0, 2, 5]` with limits 0 and 2, the count is 2.
+
+### Hints
+- Use the instance fields through `self`.
+- Equality with either endpoint is allowed.
+
+### Starter
+```rust
+trait Alarm {
+    fn fires(&self, x: i32) -> bool;
+}
+
+struct Outside { lo: i32, hi: i32 }
+
+impl Alarm for Outside {
+    fn fires(&self, x: i32) -> bool {
+        false
+    }
+}
+
+fn count<A: Alarm>(xs: &[i32], alarm: &A) -> usize {
+    xs.iter().filter(|&&x| alarm.fires(x)).count()
+}
+```
+
+### Solution
+```rust
+trait Alarm {
+    fn fires(&self, x: i32) -> bool;
+}
+
+struct Outside { lo: i32, hi: i32 }
+
+impl Alarm for Outside {
+    fn fires(&self, x: i32) -> bool {
+        x < self.lo || x > self.hi
+    }
+}
+
+fn count<A: Alarm>(xs: &[i32], alarm: &A) -> usize {
+    xs.iter().filter(|&&x| alarm.fires(x)).count()
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(batch):
+    lo, hi, xs = batch
+    return sum(not lo <= x <= hi for x in xs)
+
+def cases():
+    return [{"batch": batch} for batch in [
+        [0, 2, [-3, 0, 2, 5]], [1, 1, [1, 0, 2]], [-5, -1, [-3, 0]],
+        [-3, 3, []], [0, 3, [0, 1, 3]], [2, 4, [5, 5, -2, 6]],
+    ]]
+
+def build():
+    return Problem(slug="outside_band", title="Count excursions with a trait", difficulty="medium",
+                   summary="Rust, traits, iterators", params=["batch"], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let batch: (i32, i32, Vec<i32>) = gym_io::arg(args, 0);
+        gym_io::timed(move || count(&batch.2, &Outside { lo: batch.0, hi: batch.1 }))
+    }));
+}
+```
+
+### Editorial
+The generic function handles the traversal. The policy sees one reading at a time and can reuse its bounds across calls. Time is linear and extra space is constant.
+
+```rust
+trait Alarm {
+    fn fires(&self, x: i32) -> bool;
+}
+
+struct Outside { lo: i32, hi: i32 }
+
+impl Alarm for Outside {
+    fn fires(&self, x: i32) -> bool {
+        x < self.lo || x > self.hi
+    }
+}
+
+fn count<A: Alarm>(xs: &[i32], alarm: &A) -> usize {
+    xs.iter().filter(|&&x| alarm.fires(x)).count()
+}
+```
+
 ## Sliding-window maximum
 id: window_max
 difficulty: hard
@@ -913,7 +1536,7 @@ With width 10: pushing `(0, 5)`, `(3, 2)`, `(9, 4)`, `(10, 1)`, `(13, 3)` return
 
 ### Hints
 - Store `(ts, value)` pairs in a `VecDeque`.
-- Out of the window means `front.ts <= ts - width`.
+- Out of the window means `ts - front.ts >= width`. Timestamps can be anywhere in `i64`, so `ts - width` and `ts - front.ts` can overflow: compute the difference in `i128` (or use `checked_sub` and treat `None` as "far apart"). `saturating_sub` is wrong here: it clamps `ts - width` to `i64::MIN` and evicts a point at `i64::MIN` that is still inside the window.
 - Pop from the back while the back value is `<=` the new value. Using `<` keeps equal values and still works, but the deque can grow without bound on constant input.
 
 ### Starter
@@ -964,7 +1587,8 @@ impl WindowMax {
 impl Aggregate for WindowMax {
     fn push(&mut self, ts: i64, value: i64) -> i64 {
         while let Some(&(t, _)) = self.live.front() {
-            if t > ts - self.width {
+            // Widen before subtracting: ts - width overflows i64 near i64::MIN.
+            if (ts as i128) - (t as i128) < self.width as i128 {
                 break;
             }
             self.live.pop_front();
@@ -1023,7 +1647,11 @@ def cases():
         (100, [[i, -i] for i in range(10)]),
         (3, [[i, i % 4] for i in range(20)]),
         (2, [[-10, 4], [-9, -4], [-8, -5], [100, -9223372036854775808]]),
+        (10, [[-9223372036854775808, 5], [-9223372036854775807, 1]]),
+        (3, [[-9223372036854775808, 2], [0, 1], [9223372036854775807, 0]]),
+        (9223372036854775807, [[-9223372036854775808, 9], [9223372036854775806, 1], [9223372036854775807, 0]]),
     ]
+    assert reference(10, fixed[-3][1]) == [5, 5]
     out = [{"width": w, "points": p} for w, p in fixed]
     rng = random.Random(1)
     for k in range(10):
@@ -1064,6 +1692,8 @@ The deque holds the "candidates": points that are inside the window and larger t
 
 Popping on `<=` rather than `<` means a repeated value replaces the older copy, which keeps the deque small on flat series and still returns the right maximum, because the newer copy expires later.
 
+The expiry test is where the overflow hides. `t > ts - width` is the textbook form, but with `ts = i64::MIN + 1` and `width = 10` the subtraction overflows: a debug build panics and a release build wraps to a huge positive number and evicts everything, returning `[5, 1]` instead of `[5, 5]` for the points `(i64::MIN, 5), (i64::MIN + 1, 1)`. Comparing `ts - t` in `i128` can't overflow, because both values fit in 64 bits.
+
 `while let Some(&(t, _)) = self.live.front()` copies the pair out, so the shared borrow of the deque ends before `pop_front` borrows it mutably.
 
 ```rust
@@ -1087,7 +1717,8 @@ impl WindowMax {
 impl Aggregate for WindowMax {
     fn push(&mut self, ts: i64, value: i64) -> i64 {
         while let Some(&(t, _)) = self.live.front() {
-            if t > ts - self.width {
+            // Widen before subtracting: ts - width overflows i64 near i64::MIN.
+            if (ts as i128) - (t as i128) < self.width as i128 {
                 break;
             }
             self.live.pop_front();
@@ -1108,7 +1739,7 @@ impl Aggregate for WindowMax {
 The compiler rejects data races. It doesn't reject deadlocks or slow locks.
 
 ## Threads, Send and Sync
-id: rust_threads
+id: scoped_workers
 minutes: 9
 summary: Scoped threads, Send and Sync, Arc and Mutex, channels.
 concepts: threads, Send, Sync, Arc, Mutex, channels
@@ -1130,8 +1761,35 @@ Each thread gets its own `&mut` slot, so no lock is needed. Prefer this shape: s
 
 The two marker traits:
 
-- `Send`: the value may move to another thread. `Rc<T>` is not `Send`: two threads bumping its non-atomic count would corrupt it. `Arc<T>` is.
-- `Sync`: `&T` may be shared between threads. `Cell<T>` and `RefCell<T>` are not `Sync`. `Mutex<T>` is.
+- `Send`: a value of the type may move to another thread. `thread::spawn` requires the closure, and so everything it captures, to be `Send`.
+- `Sync`: `&T` may be used from several threads at once. Formally, `T: Sync` exactly when `&T: Send`.
+
+The containers state their own bounds, and that is where most compile errors come from:
+
+| Type | Is `Send` when | Is `Sync` when |
+|---|---|---|
+| `Arc<T>` | `T: Send + Sync` | `T: Send + Sync` |
+| `Mutex<T>` | `T: Send` | `T: Send` |
+| `RefCell<T>` | `T: Send` | never |
+| `Rc<T>` | never | never |
+
+`Arc<T>` needs `T: Sync` to be sent, because every clone hands another thread a shared `&T`. `Mutex<T>` needs only `T: Send`: the lock lets one thread at a time reach the value, so the value just has to be movable between threads. That is why `Arc<Mutex<T>>` works for any `T: Send`.
+
+Here is the bound failing:
+
+```rust
+let hits = Arc::new(RefCell::new(0));
+let h = Arc::clone(&hits);
+std::thread::spawn(move || *h.borrow_mut() += 1);
+```
+
+```text
+error[E0277]: `RefCell<i32>` cannot be shared between threads safely
+  = help: the trait `Sync` is not implemented for `RefCell<i32>`
+  = note: required because of the requirements on the impl of `Send` for `Arc<RefCell<i32>>`
+```
+
+`RefCell` counts its borrows with a plain integer, so two threads calling `borrow_mut` at once could both succeed. Replace it with `Mutex<i32>` (or `AtomicI64` for a counter) and it compiles.
 
 When threads truly share mutable state, use `Arc<Mutex<T>>` and hold the guard for as short a time as possible:
 
@@ -1203,6 +1861,204 @@ Three details make it production-grade:
 - **Late samples.** A sample whose timestamp is not greater than the last accepted one is dropped entirely: no state change, and it doesn't update the last timestamp.
 
 With `fire_above = 90`, `clear_below = 70`, `for_samples = 3`, `stale_after = 60` and samples `(0, 95) (30, 97) (60, 99) (90, 80) (120, 60)`, the alert fires at 60 and resolves at 120.
+
+## Find every incident start
+id: transitions
+difficulty: medium
+minutes: 15
+concepts: Rust, state machines
+
+Return all zero-based positions where a reading above 4 begins a new incident. The first reading can start one. A value at or below 4 resets the alarm. There are at most 10,000 readings.
+
+`[7, 8, 4, 5, 2]` gives `[0, 3]`. The next lab keeps this detector alive across batches.
+
+### Hints
+- Track a boolean for the previous reading.
+- In Rust, `enumerate()` supplies a `usize` index. Convert it with `as i32`.
+
+### Starter
+```rust
+fn solve(xs: &[i32]) -> Vec<i32> {
+    Vec::new()
+}
+```
+
+### Solution
+```rust
+fn solve(xs: &[i32]) -> Vec<i32> {
+    let mut events = Vec::new();
+    let mut active = false;
+    for (i, &x) in xs.iter().enumerate() {
+        if x > 4 && !active { events.push(i as i32); }
+        active = x > 4;
+    }
+    events
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(xs):
+    events = [i for i, x in enumerate(xs) if x > 4 and (i == 0 or xs[i - 1] <= 4)]
+    return events
+
+def cases():
+    return [{"xs": xs} for xs in [
+        [], [4, 4, -1], [7, 8, 4, 5, 2], [5], [8, 8, 8], [0, 5, 4, 9],
+        [5, 4] * 4, [5, 4] * 5 + [7, 8, 9], [9, 0] * 100, [4] * 500 + [5],
+    ]]
+
+def build():
+    return Problem(slug="transitions", title="Find every incident start", difficulty="medium",
+                   summary="Rust, state machines", params=["xs"], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let xs: Vec<i32> = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(&xs))
+    }));
+}
+```
+
+### Editorial
+Use the old state to decide whether to append. Updating the state first would suppress every event. Time is linear with constant space beyond the output.
+
+```rust
+fn solve(xs: &[i32]) -> Vec<i32> {
+    let mut events = Vec::new();
+    let mut active = false;
+    for (i, &x) in xs.iter().enumerate() {
+        if x > 4 && !active { events.push(i as i32); }
+        active = x > 4;
+    }
+    events
+}
+```
+
+## Stream events across batch boundaries
+id: stream_log
+difficulty: hard
+minutes: 22
+concepts: Rust, structs, borrowing, streaming
+
+Implement `Monitor::ingest`. The grader constructs one monitor per stream and calls the method once per batch. Return the global start indices for incidents that begin during this call. A reading above 4 starts an incident if the previous reading was at or below 4 or the stream was empty. Keep the detector active until a reading at or below 4 arrives.
+
+The downstream logger handles capacity. Emit **every** new start, retaining only the cursor and status between calls. There are at most 10,000 readings in total. For `[[5, 7], [], [6, 4, 9]]` the grader collects `[[0], [], [4]]`.
+
+### Hints
+- Use `self.next` as the index before incrementing it.
+- Update `self.active` after checking for a new incident. Leave both fields unchanged for an empty slice.
+
+### Starter
+```rust
+#[derive(Default)]
+struct Monitor {
+    next: usize,
+    active: bool,
+}
+
+impl Monitor {
+    fn ingest(&mut self, xs: &[i32]) -> Vec<usize> {
+        Vec::new()
+    }
+}
+```
+
+### Solution
+```rust
+#[derive(Default)]
+struct Monitor {
+    next: usize,
+    active: bool,
+}
+
+impl Monitor {
+    fn ingest(&mut self, xs: &[i32]) -> Vec<usize> {
+        let mut starts = Vec::new();
+        for &x in xs {
+            if x > 4 && !self.active {
+                starts.push(self.next);
+            }
+            self.active = x > 4;
+            self.next += 1;
+        }
+        starts
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(batches):
+    flat = [x for batch in batches for x in batch]
+    starts = {i for i, x in enumerate(flat) if x > 4 and (i == 0 or flat[i - 1] <= 4)}
+    out, offset = [], 0
+    for batch in batches:
+        out.append([i for i in range(offset, offset + len(batch)) if i in starts])
+        offset += len(batch)
+    return out
+
+
+def cases():
+    return [{"batches": batches} for batches in [
+        [], [[]], [[5, 7], [], [6, 4, 9]], [[4], [5], [6], [4], [5]],
+        [[5, 4] * 6], [[], [-1, 2], [7, 7], [], [9, 1, 5]], [[5, 4]] * 100,
+    ]]
+
+
+def build():
+    return Problem(slug="stream_log", title="Stream events across batch boundaries", difficulty="hard",
+                   summary="Rust, structs, borrowing, streaming", params=["batches"], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let batches: Vec<Vec<i32>> = gym_io::arg(args, 0);
+        gym_io::timed(move || {
+            let mut monitor = Monitor::default();
+            batches.iter().map(|batch| monitor.ingest(batch)).collect::<Vec<_>>()
+        })
+    }));
+}
+```
+
+
+### Editorial
+The monitor owns two scalars. Each incoming slice is borrowed only during the call. Incrementing the cursor once per reading keeps the global position correct across arbitrary batch boundaries. Processing takes linear time and constant memory beyond the output.
+
+```rust
+#[derive(Default)]
+struct Monitor {
+    next: usize,
+    active: bool,
+}
+
+impl Monitor {
+    fn ingest(&mut self, xs: &[i32]) -> Vec<usize> {
+        let mut starts = Vec::new();
+        for &x in xs {
+            if x > 4 && !self.active {
+                starts.push(self.next);
+            }
+            self.active = x > 4;
+            self.next += 1;
+        }
+        starts
+    }
+}
+```
 
 ## Trace the gap
 id: alert_trace

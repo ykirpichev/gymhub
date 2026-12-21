@@ -2,21 +2,21 @@ import {course} from "./refresher-course.js";
 
 export default course("Modern C++", [
   ["1 · Values, references and lifetimes", [
-    {exercises: "cpp_lifetimes capture_check invalidation", lesson: "cpp_lifetimes",
+    {exercises: "cpp_lifetimes cpp_reference capture_check make_alarm invalidation", lesson: "cpp_lifetimes",
       title: "Dangling references",
       rule: "A reference never extends a lifetime. Check returns, views of temporaries, container growth and stored lambdas.",
       trace: "Order& best = v.front(); v.push_back(x); // best may dangle",
       pitfall: "[&] in a callback that runs later captures dead locals."},
   ]],
   ["2 · RAII and move semantics", [
-    {exercises: "cpp_raii noexcept_move ring_buffer", lesson: "cpp_raii",
+    {exercises: "cpp_raii noexcept_move owned_slab bounded_stack ring_trace ring_buffer", lesson: "cpp_raii",
       title: "Owned slots",
       rule: "Let members manage themselves (rule of zero). optional<T> is a slot that can be empty.",
       trace: "slot.emplace(std::move(v)); ... slot.reset();",
       pitfall: "A move constructor without noexcept makes vector growth copy."},
   ]],
   ["3 · C++17: views and vocabulary types", [
-    {exercises: "cpp17_vocab view_lifetime fix_fields", lesson: "cpp17_vocab",
+    {exercises: "cpp17_views view_lifetime first_online fix_fields", lesson: "cpp17_views",
       title: "Parse without copying",
       rule: "Return string_views into the input and a variant of result or error. Check from_chars consumed the field.",
       trace: "auto [end, ec] = std::from_chars(b, e, n);",
@@ -28,7 +28,7 @@ export default course("Modern C++", [
       rule: "A concept checks an expression and its exact type at the call site. Views run when iterated.",
       trace: "{ p.accept(t) } -> std::same_as<bool>;",
       pitfall: "take before filter limits inputs, not outputs."},
-    {exercises: "vwap_window", lesson: "cpp20_concepts",
+    {exercises: "alerts vwap_window", lesson: "cpp20_concepts",
       title: "Two-pointer window",
       rule: "Drop the left trade while the rest still covers the window; at most one partial trade remains.",
       trace: "excess = shares - window; notional -= excess * price[left];",
@@ -59,7 +59,7 @@ export default course("Modern C++", [
       pitfall: "A contract never replaces validation of external input."},
   ]],
   ["7 · Project · A limit order book", [
-    {exercises: "book_design order_book", lesson: "book_design",
+    {exercises: "book_design cancel_trace price_levels order_book", lesson: "book_design",
       title: "Price-time priority",
       rule: "Best price first, then arrival order. Fill at the resting price. Index every resting order by id.",
       trace: "map<price, list<order>> + unordered_map<id, list::iterator>",

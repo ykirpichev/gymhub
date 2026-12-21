@@ -43,13 +43,29 @@ A reference or pointer never extends the life of what it refers to (the one exce
 4. **A lambda that captures by reference and runs later.** `[&]` in a callback stored for later captures locals that are gone by the time it runs. Capture by value or move ownership in with an init-capture (C++14): `[buf = std::move(buf)]`.
 
 ```cpp
-std::vector<Order> book;
-Order& best = book.front();
-book.push_back(incoming);   // may reallocate
-best.qty -= 1;              // undefined behavior if it did
+std::vector<Order> book = {{101, 5}, {102, 3}};   // size 2, capacity 2
+Order& best = book.front();                         // refers into the current buffer
+book.push_back(incoming);   // size would exceed capacity: allocate, move, free the old buffer
+best.qty -= 1;              // writes into freed memory
 ```
 
-Build with `-Wall -Wextra -fsanitize=address,undefined` while developing. AddressSanitizer reports this at the faulty line.
+Build with `-Wall -Wextra -fsanitize=address,undefined` while developing. AddressSanitizer reports this example as `heap-use-after-free` on the last line. Had the vector started empty, `front()` itself would be the bug: it is undefined on an empty vector, and UBSan or a debug-mode library stops there first.
+
+## Choose a parameter type
+id: cpp_reference
+difficulty: easy
+minutes: 3
+concepts: C++11, references, const
+
+A caller passes a large named vector. You only need to read its elements. Which parameter avoids copying the vector and prevents the function from changing the elements through this parameter?
+
+### Choices
+- [ ] `std::vector<int> xs`
+- [x] `const std::vector<int>& xs`
+- [ ] `std::vector<int>& xs`
+
+### Explanation
+Passing this lvalue by value copies the vector. Both reference parameters avoid the copy, but only the const reference prevents mutation through that parameter.
 
 ## Spot the dangling capture
 id: capture_check
@@ -73,6 +89,80 @@ The returned callback runs tomorrow. Which return expression causes undefined be
 
 ### Explanation
 `limit` is a parameter, destroyed when `make_filter` returns. The reference capture keeps a reference to it. The other three copy the integer into the closure.
+
+## Build a threshold callback
+id: make_alarm
+difficulty: easy
+minutes: 15
+concepts: C++14, generic lambdas, init-capture
+
+A latency monitor registers callbacks that run long after setup. Return a generic lambda from `make_alarm` that reports whether a reading is strictly greater than `baseline + 2`. Capture the computed threshold by value. The grader calls the returned object on integer and fractional readings after the factory has returned, so a reference capture would dangle.
+
+For baseline 3, readings `[5, 5.5, 6]` produce two alarms. The grader returns the total alarm count. Inputs stay within ±1000. Use C++14 syntax.
+
+### Hints
+- Initialize a capture inside the square brackets.
+- An `int` parameter would truncate 5.5. Use `auto`.
+
+### Starter
+```cpp
+auto make_alarm(int baseline) {
+    return [](auto x) { return false; };
+}
+```
+
+### Solution
+```cpp
+auto make_alarm(int baseline) {
+    return [cut = baseline + 2](auto x) { return x > cut; };
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(xs):
+    base, ints, fractions = xs
+    return sum(x > base + 2 for x in ints + fractions)
+
+def cases():
+    return [{"xs": xs} for xs in [
+        [3, [5, 6], [5.5]], [-3, [-2, -1, 0], [-1.1, -0.9]], [4, [], []],
+        [0, [2, 2], [2.01]], [8, [11, 12], [9.75]], [-5, [], [-3.7]],
+    ]]
+
+def build():
+    return Problem(slug="make_alarm", title="Build a threshold callback", difficulty="easy",
+                   summary="C++14, generic lambdas, init-capture", params=["xs"], reference=reference, functional_cases=cases)
+```
+
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto xs = gym::as<std::tuple<int, std::vector<int>, std::vector<double>>>(args[0]);
+        return gym::timed([&] {
+            auto alarm = make_alarm(std::get<0>(xs));
+            int n = 0;
+            for (int x : std::get<1>(xs)) n += alarm(x);
+            for (double x : std::get<2>(xs)) n += alarm(x);
+            return n;
+        });
+    });
+}
+```
+
+### Editorial
+The closure owns the adjusted limit. Each call compares its argument without first truncating it to an integer. Construction and a single call each use constant time and space.
+
+```cpp
+auto make_alarm(int baseline) {
+    return [cut = baseline + 2](auto x) { return x > cut; };
+}
+```
 
 ## Which line is undefined?
 id: invalidation
@@ -144,6 +234,497 @@ A profile shows `Order(const Order&)` called millions of times while a `std::vec
 
 ### Explanation
 `std::vector` uses `std::move_if_noexcept` during reallocation. A throwing move could leave both buffers half-built, so it copies instead. Mark the move constructor `noexcept`, or follow the rule of zero and let the compiler generate it.
+
+## Write a move-only buffer
+id: owned_slab
+difficulty: medium
+minutes: 20
+concepts: RAII, move semantics, rule of five
+
+A market-data decoder keeps price ladders in buffers it gets from an allocator it doesn't control. Write `class Slab`, which owns one buffer of `int`:
+
+- `explicit Slab(std::size_t n)`: get a buffer of `n` zeroed ints with `slab_alloc(n)`. It always allocates, even for `n = 0`.
+- `~Slab()`: give the buffer back with `slab_free(p)`, exactly once. A moved-from `Slab` owns nothing.
+- Move constructor and move assignment, both `noexcept`. The source is left with size 0 and no buffer. Move-assigning frees the buffer the target held. `a = std::move(a)` leaves `a` unchanged.
+- Copying is deleted.
+- `std::size_t size() const` and `int& operator[](std::size_t i)`.
+
+The grader defines `slab_alloc` and `slab_free` before your code. It counts live buffers and every free of a pointer it didn't hand out (a double free or a free of garbage). After all slabs are destroyed, both counts must be 0.
+
+### Hints
+- `std::exchange(other.p_, nullptr)` takes the pointer and empties the source in one step.
+- In move assignment, check `this != &other`, free your own buffer, then take the other's.
+- `slab_free(nullptr)` is allowed and does nothing, like `delete`.
+
+### Starter
+```cpp
+#include <cstddef>
+#include <utility>
+
+class Slab {
+public:
+    explicit Slab(std::size_t n) {}
+    std::size_t size() const { return 0; }
+    int& operator[](std::size_t i) { static int junk; return junk; }
+};
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <utility>
+
+class Slab {
+public:
+    explicit Slab(std::size_t n) : p_(slab_alloc(n)), n_(n) {}
+    ~Slab() { slab_free(p_); }
+
+    Slab(Slab&& other) noexcept
+        : p_(std::exchange(other.p_, nullptr)), n_(std::exchange(other.n_, 0)) {}
+
+    Slab& operator=(Slab&& other) noexcept {
+        if (this != &other) {
+            slab_free(p_);
+            p_ = std::exchange(other.p_, nullptr);
+            n_ = std::exchange(other.n_, 0);
+        }
+        return *this;
+    }
+
+    Slab(const Slab&) = delete;
+    Slab& operator=(const Slab&) = delete;
+
+    std::size_t size() const { return n_; }
+    int& operator[](std::size_t i) { return p_[i]; }
+
+private:
+    int* p_;
+    std::size_t n_;
+};
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(ops):
+    slots, out = [None, None, None], []
+    for op in ops:
+        name = op[0]
+        if name == "new":
+            slots[op[1]] = [0] * op[2]
+        elif name == "move":
+            i, j = op[1], op[2]
+            if i != j:
+                slots[i], slots[j] = slots[j], "moved"
+        elif name == "set":
+            slots[op[1]][op[2]] = op[3]
+        elif name == "sum":
+            s = slots[op[1]]
+            out.append(0 if s == "moved" else sum(s))
+        elif name == "size":
+            s = slots[op[1]]
+            out.append(0 if s == "moved" else len(s))
+        elif name == "live":
+            out.append(sum(isinstance(s, list) for s in slots))
+        elif name == "drop":
+            slots[op[1]] = None
+    return out + [0, 0]
+
+
+def rand(seed, n):
+    rng = random.Random(seed)
+    ops, state = [], [None, None, None]
+    for _ in range(n):
+        i = rng.randrange(3)
+        r = rng.random()
+        if r < 0.25 or state[i] is None:
+            k = rng.randrange(0, 5)
+            ops.append(["new", i, k]); state[i] = k
+        elif r < 0.45:
+            j = rng.randrange(3)
+            if state[j] is None:
+                continue
+            ops.append(["move", i, j])
+            if i != j:
+                state[i], state[j] = state[j], 0
+        elif r < 0.6 and state[i]:
+            ops.append(["set", i, rng.randrange(state[i]), rng.randrange(-9, 10)])
+        elif r < 0.7:
+            ops.append(["sum", i])
+        elif r < 0.8:
+            ops.append(["size", i])
+        elif r < 0.9:
+            ops.append(["live"])
+        else:
+            ops.append(["drop", i]); state[i] = None
+    return ops
+
+
+def cases():
+    fixed = [
+        [["new", 0, 3], ["set", 0, 1, 7], ["sum", 0], ["live"]],
+        [["new", 0, 2], ["set", 0, 0, 4], ["move", 1, 0], ["size", 0], ["sum", 1], ["live"]],
+        [["new", 0, 2], ["new", 1, 3], ["move", 1, 0], ["live"], ["size", 1], ["size", 0]],
+        [["new", 0, 2], ["set", 0, 1, 5], ["move", 0, 0], ["sum", 0], ["size", 0], ["live"]],
+        [["new", 0, 0], ["live"], ["new", 0, 1], ["live"], ["drop", 0], ["live"]],
+        [["new", 0, 1], ["move", 1, 0], ["move", 2, 0], ["live"], ["size", 2], ["move", 1, 2], ["live"]],
+        [],
+    ]
+    return [{"ops": o} for o in fixed] + [{"ops": rand(s, 300), "_name": f"random {s}"} for s in range(5)]
+
+
+def build():
+    return Problem(slug="owned_slab", title="Write a move-only buffer", difficulty="medium",
+                   summary="RAII, move semantics, rule of five", params=["ops"], reference=reference,
+                   functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include <cstddef>
+#include <optional>
+#include <set>
+
+static std::set<int*> g_live;
+static long long g_bad_frees = 0;
+
+int* slab_alloc(std::size_t n) {
+    int* p = new int[n]();
+    g_live.insert(p);
+    return p;
+}
+
+void slab_free(int* p) {
+    if (p == nullptr) return;
+    if (g_live.erase(p) == 0) {
+        ++g_bad_frees;  // double free or a pointer we never handed out: don't touch it
+        return;
+    }
+    delete[] p;
+}
+
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const gym::Json& ops = args[0];
+        return gym::timed([&] {
+            std::vector<long long> out;
+            g_live.clear();
+            g_bad_frees = 0;
+            {
+                std::optional<Slab> slots[3];
+                for (const gym::Json& op : ops.items) {
+                    auto name = gym::as<std::string>(op.items[0]);
+                    std::size_t i = op.items.size() > 1 ? gym::as<std::size_t>(op.items[1]) : 0;
+                    if (name == "new") {
+                        auto n = gym::as<std::size_t>(op.items[2]);
+                        if (slots[i]) *slots[i] = Slab(n); else slots[i].emplace(n);
+                    } else if (name == "move") {
+                        auto j = gym::as<std::size_t>(op.items[2]);
+                        if (slots[i]) *slots[i] = std::move(*slots[j]); else slots[i].emplace(std::move(*slots[j]));
+                    } else if (name == "set") {
+                        (*slots[i])[gym::as<std::size_t>(op.items[2])] = gym::as<int>(op.items[3]);
+                    } else if (name == "sum") {
+                        long long s = 0;
+                        for (std::size_t k = 0; k < slots[i]->size(); ++k) s += (*slots[i])[k];
+                        out.push_back(s);
+                    } else if (name == "size") {
+                        out.push_back(static_cast<long long>(slots[i]->size()));
+                    } else if (name == "live") {
+                        out.push_back(static_cast<long long>(g_live.size()));
+                    } else if (name == "drop") {
+                        slots[i].reset();
+                    }
+                }
+            }
+            out.push_back(static_cast<long long>(g_live.size()));
+            out.push_back(g_bad_frees);
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+This is the one class in a program that should write all five special members: it owns a raw resource. Everything that holds a `Slab` (a `std::vector<Slab>`, a struct with a `Slab` member) then follows the rule of zero.
+
+The two `std::exchange` calls are the transfer: the new owner takes the pointer and the old owner forgets it, so exactly one destructor frees it. The grader's counts catch the usual mistakes. Forgetting to null the source frees the buffer twice. Freeing nothing in move assignment leaks the target's old buffer. Skipping the self-move check frees the buffer and then keeps the dangling pointer. Without `noexcept`, a `std::vector<Slab>` still compiles here, because copying is deleted, but in a copyable class it would copy on every growth.
+
+```cpp
+#include <cstddef>
+#include <utility>
+
+class Slab {
+public:
+    explicit Slab(std::size_t n) : p_(slab_alloc(n)), n_(n) {}
+    ~Slab() { slab_free(p_); }
+
+    Slab(Slab&& other) noexcept
+        : p_(std::exchange(other.p_, nullptr)), n_(std::exchange(other.n_, 0)) {}
+
+    Slab& operator=(Slab&& other) noexcept {
+        if (this != &other) {
+            slab_free(p_);
+            p_ = std::exchange(other.p_, nullptr);
+            n_ = std::exchange(other.n_, 0);
+        }
+        return *this;
+    }
+
+    Slab(const Slab&) = delete;
+    Slab& operator=(const Slab&) = delete;
+
+    std::size_t size() const { return n_; }
+    int& operator[](std::size_t i) { return p_[i]; }
+
+private:
+    int* p_;
+    std::size_t n_;
+};
+```
+
+## Hold move-only orders in a stack
+id: bounded_stack
+difficulty: medium
+minutes: 20
+concepts: templates, move semantics, optional
+
+An order router parks orders it can't send yet, newest first, up to a fixed limit. Implement `template <class T> class Stack`:
+
+- `explicit Stack(std::size_t capacity)`.
+- `bool push(T value)`: if the stack is full, return `false` and let `value` be destroyed. Otherwise store it and return `true`.
+- `std::optional<T> pop()`: remove and return the newest element, or `std::nullopt` if empty.
+- `const T& top() const`: the newest element (only called when not empty).
+- `std::size_t size() const`.
+
+The grader stores the same `Order` type as the ring buffer lab: move-only, no default constructor, and it counts live objects. After every operation the live count must equal `size()`, and after the stack is destroyed it must be 0.
+
+`push(1), push(2), pop() → 2, top() → 1`.
+
+### Hints
+- A `std::vector<T>` grows only when you add an element, so it never needs a default `T`. Call `reserve(capacity)` once.
+- `push_back(std::move(value))` moves the order in. `std::move(items_.back())` moves it out, then `pop_back()` destroys the moved-from shell.
+- `std::vector<T> items_(capacity)` would try to default-construct `capacity` orders and doesn't compile.
+
+### Starter
+```cpp
+#include <cstddef>
+#include <optional>
+#include <utility>
+#include <vector>
+
+template <class T>
+class Stack {
+public:
+    explicit Stack(std::size_t capacity) {}
+    bool push(T value) { return false; }
+    std::optional<T> pop() { return std::nullopt; }
+    const T& top() const { return *static_cast<const T*>(nullptr); }
+    std::size_t size() const { return 0; }
+};
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <optional>
+#include <utility>
+#include <vector>
+
+template <class T>
+class Stack {
+public:
+    explicit Stack(std::size_t capacity) : capacity_(capacity) { items_.reserve(capacity); }
+
+    bool push(T value) {
+        if (items_.size() == capacity_) return false;
+        items_.push_back(std::move(value));
+        return true;
+    }
+
+    std::optional<T> pop() {
+        if (items_.empty()) return std::nullopt;
+        std::optional<T> out(std::move(items_.back()));
+        items_.pop_back();
+        return out;
+    }
+
+    const T& top() const { return items_.back(); }
+    std::size_t size() const { return items_.size(); }
+
+private:
+    std::vector<T> items_;
+    std::size_t capacity_;
+};
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(capacity, ops):
+    st, out = [], []
+    for op in ops:
+        if op[0] == "push":
+            ok = len(st) < capacity
+            if ok:
+                st.append(op[1])
+            out.append(int(ok))
+        elif op[0] == "pop":
+            out.append(st.pop() if st else -1)
+        elif op[0] == "top":
+            out.append(st[-1])
+        else:
+            out.append(len(st))
+    return out + [0]
+
+
+def rand(seed, n, capacity):
+    rng = random.Random(seed)
+    ops, size, k = [], 0, 1
+    for _ in range(n):
+        r = rng.random()
+        if r < 0.5:
+            ops.append(["push", k]); k += 1; size = min(size + 1, capacity)
+        elif r < 0.7:
+            ops.append(["pop"]); size = max(0, size - 1)
+        elif r < 0.85 and size:
+            ops.append(["top"])
+        else:
+            ops.append(["alive"])
+    return {"capacity": capacity, "ops": ops}
+
+
+def cases():
+    p = lambda i: ["push", i]
+    fixed = [
+        (3, [p(1), p(2), ["pop"], ["top"], ["alive"]]),
+        (2, [p(1), p(2), p(3), ["alive"], ["pop"], ["pop"], ["pop"], ["alive"]]),
+        (1, [["pop"], p(5), p(6), ["top"], ["alive"]]),
+        (0, [p(1), ["alive"], ["pop"]]),
+        (4, [p(1), p(2), p(3), ["alive"]]),
+    ]
+    return [{"capacity": c, "ops": o} for c, o in fixed] + [
+        {**rand(s, 300, c), "_name": f"random cap {c}"} for s, c in [(1, 1), (2, 4), (3, 16)]]
+
+
+def build():
+    return Problem(slug="bounded_stack", title="Hold move-only orders in a stack", difficulty="medium",
+                   summary="templates, move semantics, optional", params=["capacity", "ops"],
+                   reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+struct Order {
+    static inline long long alive = 0;
+    long long id;
+    explicit Order(long long i) : id(i) { ++alive; }
+    Order(Order&& other) noexcept : id(other.id) { other.id = -1; ++alive; }
+    Order& operator=(Order&& other) noexcept { id = other.id; other.id = -1; return *this; }
+    Order(const Order&) = delete;
+    Order& operator=(const Order&) = delete;
+    ~Order() { --alive; }
+};
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto capacity = gym::as<std::size_t>(args[0]);
+        const gym::Json& ops = args[1];
+        return gym::timed([&] {
+            std::vector<long long> out;
+            Order::alive = 0;
+            {
+                Stack<Order> st(capacity);
+                for (const gym::Json& op : ops.items) {
+                    auto name = gym::as<std::string>(op.items[0]);
+                    if (name == "push") {
+                        out.push_back(st.push(Order(gym::as<long long>(op.items[1]))));
+                    } else if (name == "pop") {
+                        std::optional<Order> got = st.pop();
+                        out.push_back(got ? got->id : -1);
+                    } else if (name == "top") {
+                        const Stack<Order>& view = st;
+                        out.push_back(view.top().id);
+                    } else {
+                        out.push_back(Order::alive);
+                    }
+                }
+            }
+            out.push_back(Order::alive);
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+`std::vector<T>` already knows how to hold move-only types without default construction: storage is reserved raw and each element is constructed by `push_back`. So this class needs no special members (rule of zero), and moving a `Stack` moves the vector.
+
+`pop` has to move the element out *before* `pop_back` destroys it, and return it by value: returning `const T&` to `back()` would dangle as soon as the element is popped. The next lab keeps the same element rules but adds wrap-around, so a vector alone is no longer enough.
+
+```cpp
+#include <cstddef>
+#include <optional>
+#include <utility>
+#include <vector>
+
+template <class T>
+class Stack {
+public:
+    explicit Stack(std::size_t capacity) : capacity_(capacity) { items_.reserve(capacity); }
+
+    bool push(T value) {
+        if (items_.size() == capacity_) return false;
+        items_.push_back(std::move(value));
+        return true;
+    }
+
+    std::optional<T> pop() {
+        if (items_.empty()) return std::nullopt;
+        std::optional<T> out(std::move(items_.back()));
+        items_.pop_back();
+        return out;
+    }
+
+    const T& top() const { return items_.back(); }
+    std::size_t size() const { return items_.size(); }
+
+private:
+    std::vector<T> items_;
+    std::size_t capacity_;
+};
+```
+
+## Trace the ring
+id: ring_trace
+minutes: 5
+summary: Slots, head and size through an eviction and a pop, and the leak a missing reset causes.
+concepts: ring buffers, optional, object lifetime
+
+A ring of capacity 3 stores `std::optional<Order>` slots. `head` is the slot of the oldest order, `size` how many are stored. Element `i` lives in slot `(head + i) % 3`. `·` is an empty slot.
+
+| Operation | Slots | head | size | live `Order`s | returns |
+|---|---|---|---|---|---|
+| start | `· · ·` | 0 | 0 | 0 | |
+| push 1 | `1 · ·` | 0 | 1 | 1 | false |
+| push 2 | `1 2 ·` | 0 | 2 | 2 | false |
+| push 3 | `1 2 3` | 0 | 3 | 3 | false |
+| push 4 | `4 2 3` | 1 | 3 | 3 | true: 1 evicted |
+| pop | `4 · 3` | 2 | 2 | 2 | 2 |
+| `[1]` | | | | | slot (2 + 1) % 3 = 0, order 4 |
+
+On the eviction row the ring first `reset`s slot 0, destroying order 1, then constructs order 4 there.
+
+**The failure case.** If `pop` moves the order out of slot 1 but doesn't `reset` the slot, the slot still holds a moved-from `Order`: slots `4 ⟨moved⟩ 3`, size 2, but 3 live objects. For an `Order` that owns a socket or a buffer, that moved-from shell may still hold a resource until the slot happens to be reused. The grader's live count catches it.
 
 ## Build a ring buffer for move-only orders
 id: ring_buffer
@@ -409,7 +990,7 @@ private:
 `string_view`, `optional`, `variant` and `from_chars` let a parser describe its results precisely and copy nothing.
 
 ## Describe results with types
-id: cpp17_vocab
+id: cpp17_views
 minutes: 9
 summary: string_view, optional, variant with visit, structured bindings and from_chars.
 concepts: C++17, string_view, optional, variant, from_chars
@@ -460,6 +1041,89 @@ concepts: string_view, lifetimes
 
 ### Explanation
 The temporary `std::string` is destroyed at the end of the full expression. A string literal has static storage duration, and the named strings outlive `s`.
+
+## Return the first online reading
+id: first_online
+difficulty: easy
+minutes: 12
+concepts: C++17, optional, structured bindings
+
+A health check returns pairs of status (1 for online, 0 for offline) and a signed latency offset from each replica. Return the offset of the first online replica, or `std::nullopt` if none is online. Practice a structured binding by const reference.
+
+`[(0, 7), (1, 0), (1, 5)]` gives a present zero. The grader shows an empty optional as `null`.
+
+### Hints
+- Use a range loop with `const auto& [online, x]`.
+- Return immediately on the first online packet.
+
+### Starter
+```cpp
+#include <optional>
+#include <utility>
+#include <vector>
+
+std::optional<int> solve(const std::vector<std::pair<int, int>>& xs) {
+    return std::nullopt;
+}
+```
+
+### Solution
+```cpp
+#include <optional>
+#include <utility>
+#include <vector>
+
+std::optional<int> solve(const std::vector<std::pair<int, int>>& xs) {
+    for (const auto& [online, x] : xs)
+        if (online) return x;
+    return std::nullopt;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(xs):
+    return next((x for online, x in xs if online), None)
+
+def cases():
+    return [{"xs": xs} for xs in [
+        [], [[0, 99]], [[1, -1]], [[0, 7], [1, 0], [1, 5]],
+        [[0, 0], [0, 20], [1, -20]], [[1, 4], [1, 7]],
+    ]]
+
+def build():
+    return Problem(slug="first_online", title="Return the first online reading", difficulty="easy",
+                   summary="C++17, optional, structured bindings", params=["xs"], reference=reference, functional_cases=cases)
+```
+
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto xs = gym::as<std::vector<std::pair<int, int>>>(args[0]);
+        return gym::timed([&] { return solve(xs); });
+    });
+}
+```
+
+### Editorial
+The flag determines eligibility. Returning an integer constructs an engaged optional automatically. Stop at the first match. Worst-case time is linear, with constant auxiliary space.
+
+```cpp
+#include <optional>
+#include <utility>
+#include <vector>
+
+std::optional<int> solve(const std::vector<std::pair<int, int>>& xs) {
+    for (const auto& [online, x] : xs)
+        if (online) return x;
+    return std::nullopt;
+}
+```
 
 ## Parse and verify a FIX message
 id: fix_fields
@@ -839,6 +1503,97 @@ What is `total`?
 ### Explanation
 `take(3)` keeps 50, 1200 and 10 before the filter runs, so only 1200 survives. With the adapters swapped, the answer would be 1200 + 3000 + 4000 = 8200.
 
+## Extract the first three alerts
+id: alerts
+difficulty: medium
+minutes: 18
+concepts: C++20, ranges, iterators
+
+Keep readings strictly above 4. For the first three that qualify, report the excess over 4 in input order. Return as many as exist, including duplicates. Values are within ±1000.
+
+`[3, 5, 4, 9, 5, 20]` gives `[1, 5, 1]`. Build a C++20 view and collect the results into a vector.
+
+### Hints
+- Filter before limiting the number of outputs.
+- Collect into an owned vector so the result can outlive the input.
+
+### Starter
+
+```cpp
+#include <ranges>
+#include <span>
+#include <vector>
+
+std::vector<int> solve(std::span<const int> xs) {
+    std::vector<int> out;
+    return out;
+}
+```
+
+### Solution
+
+```cpp
+#include <ranges>
+#include <span>
+#include <vector>
+
+std::vector<int> solve(std::span<const int> xs) {
+    std::vector<int> out;
+    auto alerts = xs | std::views::filter([](int x) { return x > 4; })
+                     | std::views::transform([](int x) { return x - 4; })
+                     | std::views::take(3);
+    for (int x : alerts) out.push_back(x);
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(xs):
+    return [x - 4 for x in xs if x > 4][:3]
+
+def cases():
+    return [{"xs": xs} for xs in [
+        [], [4, -1], [3, 5, 4, 9, 5, 20], [4, 4, 4, 5], [6, 6], [9, 8, 7, 6],
+        [-1] * 100 + [1000, 10, 20],
+    ]]
+
+def build():
+    return Problem(slug="alerts", title="Extract the first three alerts", difficulty="medium",
+                   summary="C++20, ranges, iterators", params=["xs"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto xs = gym::as<std::vector<int>>(args[0]);
+        return gym::timed([&] { return solve(xs); });
+    });
+}
+```
+
+### Editorial
+The limit counts qualifying readings. The result owns at most three integers. The pipeline takes linear time in the worst case and constant space for this fixed limit.
+
+```cpp
+#include <ranges>
+#include <span>
+#include <vector>
+
+std::vector<int> solve(std::span<const int> xs) {
+    std::vector<int> out;
+    auto alerts = xs | std::views::filter([](int x) { return x > 4; })
+                     | std::views::transform([](int x) { return x - 4; })
+                     | std::views::take(3);
+    for (int x : alerts) out.push_back(x);
+    return out;
+}
+```
+
 ## Compute a rolling VWAP
 id: vwap_window
 difficulty: hard
@@ -847,7 +1602,7 @@ concepts: C++20, span, two pointers, integer overflow
 
 A volume-weighted average price over the last `window` shares is a standard execution benchmark. Trades arrive in time order as `(price_ticks, qty)`. After each trade, report the VWAP of the most recent `window` shares traded so far. If the oldest contributing trade is only partly inside the window, count only that part. If fewer than `window` shares have traded, use all of them.
 
-Return one `double` per trade, computed as `notional / shares` with the notional summed exactly as `long long`. Prices are up to 10⁷ ticks, quantities up to 10⁵, and there are up to 500 000 trades, so per-trade rescans and 32-bit arithmetic both fail.
+Return one `double` per trade, computed as `notional / shares` with the notional summed exactly as `long long`. Prices are up to 10⁷ ticks, quantities up to 10⁵ and there are up to 500 000 trades. The window can hold hundreds of thousands of one-share trades, so rescanning the window after each trade is too slow, and 32-bit notionals overflow.
 
 With `window = 25` and trades `(100, 10) (101, 5) (99, 20)`, the results are 100, 100.333… and 99.4: the last 25 shares are 20 at 99 plus 5 of the 101 trade.
 
@@ -937,12 +1692,13 @@ def brute(trades, window):
     return out
 
 
-def big(seed, n=500_000, window=2_000_000):
+def big(seed, n=500_000, window=250_000, max_qty=1):
+    # Unit quantities with a window of half the trades: a backward rescan per trade is ~10^11 steps.
     rng = random.Random(seed)
     price, trades = 5_000_000, []
     for _ in range(n):
         price = min(10_000_000, max(1, price + rng.randrange(-500, 501)))
-        trades.append([price, rng.randrange(1, 100_001)])
+        trades.append([price, rng.randrange(1, max_qty + 1)])
     return {"trades": trades, "window": window}
 
 
@@ -964,7 +1720,10 @@ def cases():
     for c in out:
         want = brute(c["trades"], c["window"])
         assert all(abs(a - b) <= 1e-9 * max(1, abs(b)) for a, b in zip(reference(c["trades"], c["window"]), want))
-    return out + [{**big(9, 100_000, 300_000), "_name": "100k trades"}]
+    return out + [
+        {**big(9, 100_000, 3_000_000, max_qty=100_000), "_name": "100k trades, large quantities"},
+        {**big(10, 200_000, 100_000), "_name": "200k one-share trades, 100k-share window"},
+    ]
 
 
 def build():
@@ -1067,16 +1826,16 @@ std::atomic<int> fills{0};
 fills = fills + 1;
 ```
 
-What can `fills` be after all threads join?
+The result is often below 8000. Why are updates lost?
 
 ### Choices
-- [ ] Always 8000, because `fills` is atomic.
-- [x] Any value from 1000 to 8000, because the read and the write are separate atomic operations.
-- [ ] Anything at all, because this is a data race.
-- [ ] It doesn't compile.
+- [ ] Atomic stores become visible to other threads only after `join`.
+- [x] The load and the store are two separate atomic operations, and another thread's store can land between them and be overwritten.
+- [ ] It is a data race, so the compiler may drop increments.
+- [ ] The compiler merges each thread's 1000 increments into one store.
 
 ### Explanation
-Each load and each store is atomic, so there's no data race and no undefined behavior, but another thread can increment between this thread's load and store, and that increment is lost. `fills.fetch_add(1)` or `++fills` is a single atomic read-modify-write.
+`fills + 1` loads, then `fills = ...` stores. Both are atomic, so there is no data race and no undefined behavior, but a thread that loaded 41 stores 42 even if three other threads stored 42, 43 and 44 in between. With adversarial scheduling the final value can be as low as 2, not 1000: a lower bound from "each thread adds 1000" doesn't hold. `fills.fetch_add(1)` or `++fills` is one atomic read-modify-write and always gives 8000.
 
 ## Choose the facility
 id: cpp20_match
@@ -1300,6 +2059,284 @@ A **limit order** says "buy up to `qty` at `price` or better". If it crosses the
 Keep a running total quantity per level so that reporting the top of book is O(1). Every fill, rest and cancel updates it.
 
 **Trace** (asks only): resting `S1` 5 @ 101, `S2` 3 @ 101, `S3` 4 @ 102. A limit buy `B9` 10 @ 101 fills 5 from `S1` and 3 from `S2` at 101, then stops: 102 is above its limit. The remaining 2 rest as the best bid at 101.
+
+## Follow the iterators through a cancel
+id: cancel_trace
+difficulty: medium
+minutes: 3
+concepts: iterator invalidation, std::list, std::vector
+
+A price level keeps resting orders `S1, S2, S3` in arrival order. The cancel index stores an iterator to each: `it1, it2, it3`. `S2` is cancelled with `level.erase(it2)`.
+
+If the level is a `std::vector<Resting>`, which stored iterators may the book still use?
+
+### Choices
+- [x] `it1` only
+- [ ] `it1` and `it3`
+- [ ] all three
+- [ ] none
+
+### Explanation
+`vector::erase` shifts `S3` down into `S2`'s slot and invalidates every iterator at or after the erased position. `it3` now points one past the last element, and a later cancel of `S3` through it is undefined behavior. With `std::list`, erasing `S2` invalidates only `it2`: `it1` and `it3` stay valid, which is why the order book uses a list per level.
+
+## Keep depth by price level
+id: price_levels
+difficulty: medium
+minutes: 30
+concepts: std::map, unordered_map, comparators, invariants
+
+Before matching, a book has to keep its levels right. Implement `class Depth`, the resting side of an order book without matching:
+
+- `bool add(long long id, char side, long long price, long long qty)`: rest an order (`side` is `'B'` or `'S'`). Return `false` and change nothing if `id` is already resting.
+- `bool fill(long long id, long long qty)`: the order traded `qty`. Reduce it, or remove it if `qty` reaches or exceeds what is left. `false` if `id` isn't resting.
+- `bool cancel(long long id)`: remove the order. `false` if it isn't resting.
+- `best_bid()` / `best_ask()`: `{price, total quantity at that price}` for the highest bid and the lowest ask, or `{0, 0}`.
+
+Bids and asks may cross here; nothing matches. Prices and quantities are positive. The grader runs up to 200 000 operations and reads both sides after each one, so no operation may scan the book.
+
+With `add(1,'B',100,5)`, `add(2,'B',100,3)`, `add(3,'B',101,2)`, `fill(3,2)`: the best bid goes 100×5, 100×8, 101×2, then back to 100×8.
+
+### Hints
+- `std::map<long long, long long, std::greater<>>` keeps bids best-first; a plain `std::map` does the same for asks. `begin()` is the best level.
+- Keep `id → {side, price, qty}` in an `std::unordered_map` so `fill` and `cancel` find their level directly.
+- Erase a level when its total reaches 0, or `begin()` will report an empty price.
+
+### Starter
+```cpp
+#include <utility>
+
+class Depth {
+public:
+    bool add(long long id, char side, long long price, long long qty) { return false; }
+    bool fill(long long id, long long qty) { return false; }
+    bool cancel(long long id) { return false; }
+    std::pair<long long, long long> best_bid() const { return {0, 0}; }
+    std::pair<long long, long long> best_ask() const { return {0, 0}; }
+};
+```
+
+### Solution
+```cpp
+#include <functional>
+#include <map>
+#include <unordered_map>
+#include <utility>
+
+class Depth {
+public:
+    bool add(long long id, char side, long long price, long long qty) {
+        if (!orders_.emplace(id, Resting{side, price, qty}).second) return false;
+        if (side == 'B') bids_[price] += qty; else asks_[price] += qty;
+        return true;
+    }
+
+    bool fill(long long id, long long qty) { return reduce(id, qty); }
+    bool cancel(long long id) { return reduce(id, -1); }
+
+    std::pair<long long, long long> best_bid() const { return top(bids_); }
+    std::pair<long long, long long> best_ask() const { return top(asks_); }
+
+private:
+    struct Resting { char side; long long price, qty; };
+
+    template <class Levels>
+    static std::pair<long long, long long> top(const Levels& levels) {
+        if (levels.empty()) return {0, 0};
+        return {levels.begin()->first, levels.begin()->second};
+    }
+
+    template <class Levels>
+    static void take(Levels& levels, long long price, long long qty) {
+        auto it = levels.find(price);
+        it->second -= qty;
+        if (it->second == 0) levels.erase(it);
+    }
+
+    // qty < 0 removes the whole order.
+    bool reduce(long long id, long long qty) {
+        auto it = orders_.find(id);
+        if (it == orders_.end()) return false;
+        Resting& r = it->second;
+        long long q = (qty < 0 || qty > r.qty) ? r.qty : qty;
+        if (r.side == 'B') take(bids_, r.price, q); else take(asks_, r.price, q);
+        r.qty -= q;
+        if (r.qty == 0) orders_.erase(it);
+        return true;
+    }
+
+    std::map<long long, long long, std::greater<>> bids_;
+    std::map<long long, long long> asks_;
+    std::unordered_map<long long, Resting> orders_;
+};
+```
+
+### Files
+```python file=problem.py
+import heapq
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(ops):
+    orders, levels, out = {}, {"B": {}, "S": {}}, []
+    heaps = {"B": [], "S": []}  # lazy: prices whose level is gone are skipped
+
+    def top(side):
+        lv, h = levels[side], heaps[side]
+        while h and (-h[0] if side == "B" else h[0]) not in lv:
+            heapq.heappop(h)
+        if not h:
+            return [0, 0]
+        p = -h[0] if side == "B" else h[0]
+        return [p, lv[p]]
+
+    def reduce(oid, qty):
+        if oid not in orders:
+            return 0
+        side, price, left = orders[oid]
+        q = left if qty is None or qty > left else qty
+        levels[side][price] -= q
+        if levels[side][price] == 0:
+            del levels[side][price]
+        if left - q == 0:
+            del orders[oid]
+        else:
+            orders[oid] = (side, price, left - q)
+        return 1
+
+    for op in ops:
+        if op[0] == "add":
+            _, oid, side, price, qty = op
+            ok = int(oid not in orders)
+            if ok:
+                orders[oid] = (side, price, qty)
+                if price not in levels[side]:
+                    heapq.heappush(heaps[side], -price if side == "B" else price)
+                levels[side][price] = levels[side].get(price, 0) + qty
+        elif op[0] == "fill":
+            ok = reduce(op[1], op[2])
+        else:
+            ok = reduce(op[1], None)
+        out.append([ok, *top("B"), *top("S")])
+    return out
+
+
+def brute(ops):
+    orders, out = {}, []
+    for op in ops:
+        ok = 1
+        if op[0] == "add":
+            if op[1] in orders:
+                ok = 0
+            else:
+                orders[op[1]] = [op[2], op[3], op[4]]
+        elif op[1] not in orders:
+            ok = 0
+        elif op[0] == "fill" and op[2] < orders[op[1]][2]:
+            orders[op[1]][2] -= op[2]
+        else:
+            del orders[op[1]]
+        row = [ok]
+        for side, pick in (("B", max), ("S", min)):
+            ps = [o[1] for o in orders.values() if o[0] == side]
+            p = pick(ps) if ps else 0
+            row += [p, sum(o[2] for o in orders.values() if o[0] == side and o[1] == p)]
+        out.append(row)
+    return out
+
+
+def rand_ops(seed, n, ids=30, prices=(95, 106)):
+    rng = random.Random(seed)
+    ops = []
+    for k in range(n):
+        r = rng.random()
+        oid = rng.randrange(ids) if ids else k
+        if r < 0.55 or not ids:
+            ops.append(["add", oid, rng.choice("BS"), rng.randrange(*prices), rng.randrange(1, 10)])
+        elif r < 0.8:
+            ops.append(["fill", oid, rng.randrange(1, 12)])
+        else:
+            ops.append(["cancel", oid])
+    return ops
+
+
+def big(seed, n=200_000):
+    rng = random.Random(seed)
+    ops, live = [], []
+    for k in range(n):
+        if rng.random() < 0.5 or not live:
+            side = rng.choice("BS")
+            price = rng.randrange(9_000, 10_000) if side == "B" else rng.randrange(10_000, 11_000)
+            ops.append(["add", k, side, price, rng.randrange(1, 100)])
+            live.append(k)
+        else:
+            i = rng.randrange(len(live))
+            live[i], live[-1] = live[-1], live[i]
+            oid = live.pop()
+            ops.append(["cancel", oid] if rng.random() < 0.6 else ["fill", oid, 1000])
+    return {"ops": ops}
+
+
+def cases():
+    fixed = [
+        [],
+        [["add", 1, "B", 100, 5], ["add", 2, "B", 100, 3], ["add", 3, "B", 101, 2], ["fill", 3, 2]],
+        [["add", 1, "S", 100, 5], ["add", 1, "S", 99, 5], ["fill", 1, 2], ["fill", 1, 9], ["fill", 1, 1]],
+        [["add", 1, "B", 100, 5], ["cancel", 1], ["cancel", 1], ["add", 1, "S", 98, 4]],
+        [["add", 1, "B", 105, 5], ["add", 2, "S", 100, 5], ["cancel", 2], ["fill", 1, 5]],
+        [["add", 1, "S", 100, 2], ["add", 2, "S", 100, 3], ["fill", 1, 2], ["add", 1, "S", 101, 1]],
+    ]
+    rand = [{"ops": rand_ops(s, 400), "_name": f"random {s}"} for s in range(6)]
+    assert all(reference(c["ops"]) == brute(c["ops"]) for c in rand)
+    return [{"ops": o} for o in fixed] + rand + [
+        {**big(5, 50_000), "_name": "50k operations"}]
+
+
+def build():
+    return Problem(slug="price_levels", title="Keep depth by price level", difficulty="medium",
+                   summary="std::map, unordered_map, comparators, invariants", params=["ops"], reference=reference,
+                   functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 400})
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const gym::Json& ops = args[0];
+        return gym::timed([&] {
+            Depth book;
+            std::vector<std::vector<long long>> out;
+            out.reserve(ops.items.size());
+            for (const gym::Json& op : ops.items) {
+                auto name = gym::as<std::string>(op.items[0]);
+                auto id = gym::as<long long>(op.items[1]);
+                bool ok;
+                if (name == "add") {
+                    auto side = gym::as<std::string>(op.items[2]);
+                    ok = book.add(id, side[0], gym::as<long long>(op.items[3]), gym::as<long long>(op.items[4]));
+                } else if (name == "fill") {
+                    ok = book.fill(id, gym::as<long long>(op.items[2]));
+                } else {
+                    ok = book.cancel(id);
+                }
+                auto bid = book.best_bid();
+                auto ask = book.best_ask();
+                out.push_back({ok ? 1LL : 0LL, bid.first, bid.second, ask.first, ask.second});
+            }
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+Three invariants carry the whole order book: each level's total equals the sum of its resting orders, no level with total 0 is in a map, and every resting id is in the index exactly once. `add`, `fill` and `cancel` each update all three. Every operation is O(log L) for L price levels, and the top of book is `begin()`.
+
+The comparator is part of the map's type, so bids and asks are two different types. The `top` and `take` templates are written once for both, which is the pattern the matching engine uses for its matching loop.
+
+A frequent bug: `fill` with more than the remaining quantity. Subtracting the requested amount from the level instead of the order's remaining amount leaves the level total too low, and eventually negative.
 
 ## Match orders with price-time priority
 id: order_book
