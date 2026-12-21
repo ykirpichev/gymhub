@@ -88,6 +88,12 @@ async function check(browser, width) {
   uid="alice";
   await page.clock.setFixedTime(new Date(first.due+10));
   await page.goto(origin);
+  await page.waitForSelector("#learning-goal");
+  await page.evaluate(() => research.load());
+  assert.equal(await page.locator("[data-paper-recall], .research-round").count(), 0);
+  assert.deepEqual(await saved(), first);
+  // The scheduled question remains available when the learner searches for the paper.
+  await find("recursive self improvement");
   await round.getByText("Recall due").waitFor();
   assert.equal(await round.locator("h3").innerText(),drift.transfer.prompt);
   await shot("recall");

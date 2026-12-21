@@ -57,7 +57,7 @@ function achievements(gyms, medalsByGym) {
 function summarize(gyms) {
   const days = new Map();
   const bump = (date) => date && days.set(dayKey(date), (days.get(dayKey(date)) || 0) + 1);
-  let last = null;
+  const recent = [];
   let solved = 0;
   let total = 0;
   let solvedThisWeek = 0;
@@ -65,6 +65,7 @@ function summarize(gyms) {
   const weekAgo = Date.now() - 7 * DAY_MS;
 
   for (const gym of gyms) {
+    let last = null;
     const titles = Object.fromEntries((gym.problem_list || []).map((problem) => [problem.slug, problem]));
     for (const problem of practiceProblems(gym)) {
       total++;
@@ -84,8 +85,8 @@ function summarize(gyms) {
           if (at && at.getTime() !== lastRun?.getTime()) bump(at);
         }
         if (solvedAt && (!firstSolved || solvedAt < firstSolved)) firstSolved = solvedAt;
-        if (lastRun && (!last || lastRun > last.at)) {
-          last = { at: lastRun, gym, problem: titles[slug], lang, status: entry.last_status, solved: Boolean(entry.first_solved) };
+        if (!titles[slug].warmup && lastRun && (!last || lastRun > last.at)) {
+          last = { at: lastRun, gym, problem: titles[slug] };
         }
         const bestAt = localDate(entry.best_at);
         if (bestAt && entry.best_ms != null) {
@@ -99,6 +100,7 @@ function summarize(gyms) {
       }
       if (firstSolved && firstSolved.getTime() >= weekAgo && !titles[slug].warmup && titles[slug].kind !== "lesson") solvedThisWeek++;
     }
+    if (last) recent.push(last);
   }
 
   // Streak: consecutive days with activity, ending today (or yesterday, if nothing yet today).
@@ -110,7 +112,8 @@ function summarize(gyms) {
     cursor.setDate(cursor.getDate() - 1);
   }
   bests.sort((a, b) => b.at - a.at);
-  return { days, last, solved, total, solvedThisWeek, streak, bests: bests.slice(0, 4) };
+  recent.sort((a, b) => b.at - a.at);
+  return { days, recent, solved, total, solvedThisWeek, streak, bests: bests.slice(0, 4) };
 }
 
 // Members see how much of their running allowance they have used (admins have no limits).
@@ -225,6 +228,31 @@ function gymRow(gym, detail = false, hook = "") {
 }
 
 // ---------- Home ------------------------------------------------------------------------------
+
+function homeCourses(recent) {
+  const cards = [];
+  for (const {gym, problem} of recent) {
+    const resume = !isSolved(gym, problem.slug);
+    const next = resume ? problem : upNext(gym);
+    if (!next) continue;
+    const steps = pathProblems(gym);
+    const done = steps.filter(step => isSolved(gym, step.slug)).length;
+    cards.push(`<a class="home-resume" href="${courseHref(gym.id, next.slug)}">
+      <span class="course-name">${courseMark(gym)}<b>${esc(gym.title)}</b>${studioIcon("arrow")}</span>
+      <span class="course-step"><span class="muted">${resume ? "Resume" : "Next"} ·</span> ${esc(next.title)}</span>
+      <span class="studio-progress"><progress aria-label="Steps completed" value="${done}" max="${steps.length}"></progress>
+        ${done} of ${steps.length} complete</span>
+    </a>`);
+  }
+  if (!cards.length) return "";
+  const grid = items => `<div class="home-course-grid">${items.join("")}</div>`;
+  const more = cards.length - 4;
+  return `<section class="home-courses" aria-labelledby="home-courses-title">
+    <h2 class="section-title" id="home-courses-title">Courses in progress</h2>
+    ${grid(cards.slice(0, 4))}
+    ${more > 0 ? `<details><summary>${more} more ${more === 1 ? "course" : "courses"}</summary>${grid(cards.slice(4))}</details>` : ""}
+  </section>`;
+}
 
 // Shown only when something is due; what comes up later is a line under the cards.
 function reviewSection(reviews) {
@@ -707,14 +735,11 @@ function bindGoal(gyms) {
     return guestCatalog;
   }
   research.warm();
-  const recall = view.querySelector("[data-paper-recall]");
-  if (recall) research.due(recall, visitor);
   const input = form.querySelector("input");
   const results = view.querySelector(".goal-results");
   input.oninput = () => {
     input.setCustomValidity("");
     results.hidden = true;
-    if (recall) recall.hidden = Boolean(input.value.trim());
   };
   form.onsubmit = async event => {
     event.preventDefault();
@@ -831,7 +856,7 @@ function homeStart(focus) {
       <a class="button plan-create goal-plan" href="#/plans/new">${studioIcon("plus")}Create plan</a>
     </header>
     <section class="panel daily" data-today></section>
-    ${goalIntro(false, false, focus)}<div data-paper-recall></div>`;
+    ${goalIntro(false, false, focus)}`;
 }
 
 async function renderHome() {
@@ -868,18 +893,13 @@ async function renderHome() {
         ? `<div>Ready for a boss? <a href="#/gym/${esc(wins.nextBoss.gym.id)}/${esc(wins.nextBoss.problem.slug)}">${esc(wins.nextBoss.problem.title)}</a> <span class="muted">· ${esc(wins.nextBoss.track)}</span></div>` : ""}</div>`
     : "";
 
-  const {last} = summary;
-  const firstVisit = !focus && !last;
+  const firstVisit = !focus && !summary.days.size;
   const hasAgents = state.me.plan_agent || state.me.can_generate_plans || gyms.some(g => g.tutor || studyPlans.canAsk(g.id));
-  const resume = !focus?.step && last && !last.solved
-    ? `<a class="home-resume" href="#/gym/${encodeURIComponent(last.gym.id)}/${encodeURIComponent(last.problem.slug)}">
-        ${courseMark(last.gym)}<span><small>Resume · ${esc(last.gym.title)}</small><b>${esc(last.problem.title)}</b></span>${studioIcon("arrow")}</a>`
-    : "";
   const goals = Array.from({length: 7}, (_, i) => `<option value="${i + 1}">${i + 1} day${i ? "s" : ""} / week</option>`).join("");
   view.innerHTML = `<div class="studio goal-home">
     ${homeStart(focus)}
     ${guestTransfer.summary()}
-    ${resume}
+    ${homeCourses(summary.recent)}
     ${firstVisit && hasAgents ? learningPreview(false) : ""}
     ${firstVisit && state.me.can_run ? computePreview(false) : ""}
     ${!focus ? paperPaths.feature(false) : ""}

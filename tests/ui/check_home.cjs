@@ -33,7 +33,8 @@ async function check(browser, width) {
     return route.fulfill({json: fixtures[key] || {}});
   });
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  const pick = page.locator(".home-resume");
+  const courses = page.locator(".home-courses .home-resume");
+  const pick = courses.first();
   const goal = page.locator("#week-goal");
   const input = page.getByLabel("What do you want to learn?");
   const find = async text => { await input.fill(text); await input.press("Enter"); };
@@ -43,7 +44,7 @@ async function check(browser, width) {
   };
   await page.goto(origin);
   await input.waitFor();
-  assert(!await pick.count());
+  assert.equal(await page.locator(".home-courses").count(), 0);
   assert.equal(await page.locator('.compute-links a[href="#/compute"]').count(), 1);
   assert.equal(await page.locator(".learning-preview").count(), 0);
   assert(!await goal.isVisible());
@@ -135,6 +136,14 @@ async function check(browser, width) {
   await page.reload();
   assert.equal(await pick.getAttribute("href"), "#/gym/gpu/vector");
   assert.match(await pick.innerText(), /Resume/);
+  assert.equal(await courses.count(), 2);
+  assert.equal(await courses.nth(1).getAttribute("href"), "#/gym/algo/edges");
+  assert.match(await courses.nth(1).innerText(), /2 of 3 complete/);
+  await fits();
+  gyms[0].progress.exercises.vector.langs.choice.first_solved = later;
+  await page.reload();
+  assert.equal(await pick.getAttribute("href"), "#/gym/algo/edges");
+  assert.equal(await courses.count(), 1);
   delete gyms[0].progress;
   const plans = "gymhub:plans:v1:alice";
   const save = async records => page.evaluate(([key, records]) => localStorage.setItem(key, JSON.stringify(records)), [plans, records]);
@@ -161,6 +170,12 @@ async function check(browser, width) {
   await page.locator(".plan-focus").waitFor();
   assert.equal(await followup.count(),0);
   gyms.pop();
+  const extras = ["PyTorch and NumPy", "ML fundamentals", "Distributed GPU programming", "Python"];
+  extras.forEach((title, i) => gyms.push({
+    id: "course-" + i, title,
+    problem_list: [{slug:"intro", title:"Introduction", kind:"lesson"}, {slug:"task", title:"Practice", kind:"code"}],
+    progress: {exercises: {intro: {langs: {lesson: {last_attempt: new Date(Date.now() - (i+1)*86400000).toISOString()}}}}},
+  }));
   await save([second,first]);
   reviews = {due_count: 2, due: gyms[1].problem_list.slice(1).map(({slug, title}) => ({
     gym: "algo", gym_title: "Algorithms", slug, title, stage: 0, of: 3, solved_at: Date.now() / 1000 - 172800,
@@ -190,6 +205,12 @@ async function check(browser, width) {
   reviews = undefined;
   await fits();
   await shot("plan");
+  assert.equal(await page.locator(".home-courses .home-resume:visible").count(), 4);
+  await page.locator(".home-courses summary").click();
+  assert(await courses.last().isVisible());
+  assert.equal(await courses.last().getAttribute("href"), "#/gym/course-3/intro");
+  await fits();
+  gyms.splice(-extras.length);
   await page.locator(".other-goal summary").click();
   await find("count edges");
   assert.equal(await choices.first().getAttribute("href"), "#/gym/algo/edges");
@@ -225,7 +246,9 @@ async function check(browser, width) {
   await save([second,first]);
   await page.reload();
   assert.equal(await action.getAttribute("href"), "#/plans/p/second/step/1");
-  assert.equal(await pick.count(), 0);
+  assert.equal(await courses.count(), 2);
+  assert.equal(await pick.getAttribute("href"), "#/gym/gpu/vector");
+  await fits();
   delete gyms[0].progress;
   second.done = [0,1,2];
   await save([second]);

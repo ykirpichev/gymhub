@@ -157,14 +157,6 @@ const research = (() => {
     mount(root, engine, deck, visitor, {exclude:doc.id});
   }
 
-  async function due(root, visitor) {
-    const history = read();
-    if (!Object.values(history).some(r => r.due <= Date.now())) return;
-    const engine = await load();
-    if (!engine || !root.isConnected) return;
-    mount(root, engine, engine.papers.filter(d => history[d.id]?.due <= Date.now()), visitor);
-  }
-
   function prediction(paper) {
     const entry = read()["papers/" + paper.id];
     if (entry?.arxiv === paper.arxiv) return entry?.pick;
@@ -184,5 +176,5 @@ const research = (() => {
     delete history["papers/" + id];
     save(history);
   }
-  return {load, warm, search, mount, related, due, prediction, fromReader, reset};
+  return {load, warm, search, mount, related, prediction, fromReader, reset};
 })();
