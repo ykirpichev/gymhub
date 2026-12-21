@@ -6,19 +6,23 @@ The 18 contract labs require a total function with a proved postcondition. The 4
 
 ## Run a lesson program
 
-Each lesson contains one complete `main.rt`, its expected terminal output, a walkthrough and a change to try. The editor highlights Rattle code and shows line numbers. Type a prefix or press Ctrl+Space for suggestions, then use the arrow keys and Tab or Enter to accept one. Edit the program in the lesson and press **Run** or Ctrl+Enter (⌘+Enter on Mac). The board sends the current source to a fresh Modal sandbox. Compute charges may apply. Proof errors and program output appear under the editor. **Stop** cancels a run. Your edits stay in this browser tab until you press **Reset** or close the tab.
+Each lesson contains one complete `main.rt`, its expected output, a walkthrough and a prediction. Open **Show the reasoning** to check your prediction. Each of the 22 chapter checks is part of a lesson. You can read the examples and reveal the answers without a Rattle worker.
+
+To experiment, open **Rattle scratchpad** below the lesson. The editor highlights Rattle code and shows line numbers. Press Ctrl+Space for suggestions, then Tab or Enter to accept one. Sign in to run a copy. Edit the code and press **Run** or Ctrl+Enter (⌘+Enter on Mac). The board sends the current source to a fresh Modal sandbox. Compute charges may apply. Proof errors and program output appear under the editor. **Stop** cancels a run. Your edits stay in this browser tab until you press **Reset** or close the tab. **Download main.rt** saves your copy.
 
 The board and worker must both support lesson runs. Restart both after upgrading and [configure Modal on the worker](#modal-without-a-docker-build). Only workers advertising `rattle_modal` and `rattle_lessons` can take these jobs. The browser needs no Modal credentials. Each run uses the board's normal permissions and quotas, leaves exercise solutions and progress alone, and allows up to 30 seconds for the executable after verification.
 
 ### Optional command line
 
-The name next to **Run the program** selects the example. From the GymHub checkout, use your project Python environment to print the source without contacting a worker.
+The last part of the lesson URL selects the example. For instance, the first lesson ends in `/rattle/first_program`. From the GymHub checkout, use your project Python environment to print the source without contacting a worker.
 
 ```sh
 python -m deploy.rattle.lesson first_program
 ```
 
-To execute the example, install and authenticate the Modal SDK as described below. The explicit `--modal` flag sends the selected source and GymKit to a fresh sandbox using the pinned prebuilt toolchain. Each run can incur Modal charges. The worker checks the theorem and verdict and runs the executable in a temporary directory. The program writes to standard output and the proof stages appear on standard error.
+With a local Rattle toolchain, follow the [crate setup instructions](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#setting-up-a-crate). Use a `rattle_binary` target with the standard library and the default proof tactic. Put the example in `src/main.rt` and run your target in a fresh working directory.
+
+To run on Modal, install and authenticate the Modal SDK as described below. The explicit `--modal` flag sends the selected source and GymKit to a fresh sandbox using the pinned prebuilt toolchain. Each run can incur Modal charges. The worker checks the theorem and verdict and runs the executable in a temporary directory. The program writes to standard output and the proof stages appear on standard error.
 
 ```sh
 python -m deploy.rattle.lesson first_program --modal

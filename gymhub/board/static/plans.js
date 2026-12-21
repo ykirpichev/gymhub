@@ -1362,22 +1362,37 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     }
   }
 
+  function lessonScratchpad(lesson, label) {
+    const tools = document.createElement("details");
+    tools.className = "lesson-tools";
+    tools.innerHTML = '<summary></summary><div class="study-scratch"></div>';
+    tools.firstElementChild.textContent = label;
+    lesson.after(tools);
+    return tools;
+  }
+
   async function lessonTools(lesson, problem, gym, separateChat = false) {
     if (gym === "rattle") {
       const code = lesson.querySelector("pre > code.language-rattle");
       if (!code || !code.textContent.includes("fn main()")) return;
-      const {mountRattleLesson} = await import("./rattle-lesson.js");
-      if (lesson.isConnected) mountRattleLesson(code, problem.slug);
+      const tools = lessonScratchpad(lesson, state.guest ? "Rattle scratchpad · Edit and download" : "Rattle scratchpad · Edit and run");
+      const host = tools.lastElementChild;
+      tools.ontoggle = async () => {
+        if (!tools.open || host.childElementCount) return;
+        try {
+          const {mountRattleLesson} = await import("./rattle-lesson.js");
+          if (host.isConnected && !host.childElementCount) mountRattleLesson(host, code.textContent, problem.slug);
+        } catch {
+          host.textContent = "Could not load the scratchpad. Close and reopen it to try again.";
+        }
+      };
       return;
     }
     if (!lesson.querySelector("pre > code:is(.language-python, .language-py, .language-python3)") &&
         gym !== "pytorch-numpy") return;
     const {mountScratchpad} = await import("./scratchpad.js");
     if (!lesson.isConnected) return;
-    const tools = document.createElement("details");
-    tools.className = "lesson-tools";
-    tools.innerHTML = '<summary>Python scratchpad &amp; visualizations</summary><div class="study-scratch"></div>';
-    lesson.after(tools);
+    const tools = lessonScratchpad(lesson, "Python scratchpad & visualizations");
     const host = tools.lastElementChild;
     const pad = mountScratchpad(host, "", problem.title, null, {gym, slug:problem.slug});
     if (!separateChat) chat(host, problem, "lesson", () => problem.statement, gym, pad);

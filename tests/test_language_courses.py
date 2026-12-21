@@ -10,9 +10,10 @@ import pytest
 
 from gymhub import courses, packages
 from gymhub.runner.validate import validate
+from gymkit import rattle
 
 
-@pytest.fixture(scope="module", params=["python", "rust", "cpp"])
+@pytest.fixture(scope="module", params=["python", "rust", "cpp", "rattle"])
 def course(tmp_path_factory, request):
     [source] = courses.courses(only=[request.param])
     assert source in courses.hosted_gyms()
@@ -27,6 +28,7 @@ def test_activities(course):
         "python": 12,
         "rust": 22,
         "cpp": 21,
+        "rattle": 22,
     }
     assert len(course.manifest["tracks"]) == tracks[course.id]
     labs = {}
@@ -42,6 +44,7 @@ def test_activities(course):
         "python": 38,
         "rust": 31,
         "cpp": 59,
+        "rattle": 58,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
@@ -54,11 +57,14 @@ def test_activities(course):
                        "borrow_or_own", "drop_guard", "slice_runs", "smallest_positions", "sensor_order",
                        "parse_version", "rotate_array", "all_macro", "decode_records", "retry_delays",
                        "endpoint_list", "ordered_messages", "countdown_poll", "stream_search", "search_cli"],
+              "rattle": ["first_program", "syntax_units", "dock_contract", "space_left", "native_proof",
+                         "dock_borrow", "dequeue", "admit_batch", "dock_shift", "journal_export",
+                         "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
               "cpp": ["cpp_program", "page_count", "cpp_basics", "cpp_strings", "cpp_pointers", "cpp_classes",
                       "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
-    if course.id in ("rust", "cpp"):
+    if course.id in ("rust", "cpp", "rattle"):
         # Same shape as the Rust course: no quizzes, and a short lesson right before every lab.
         kinds = [course.meta(slug).get("kind", "code") for slug in slugs]
         assert set(kinds) == {"lesson", "code"}
@@ -66,6 +72,8 @@ def test_activities(course):
 
 
 def test_language_graders(course):
+    if course.id == "rattle" and not rattle.available():
+        pytest.skip("needs native Rattle proof image")
     compiler = {"rust": "rustc", "cpp": "g++"}.get(course.id)
     if compiler and not shutil.which(compiler):
         pytest.skip(f"needs a compiler for {course.id}")
@@ -237,9 +245,12 @@ const story = courseStory({id}, items);
 for (const {name, exercises} of tracks) {
   assert.ok(story.chapters.get(name), name);
   const cards = library.sections.find(s => s.title === name).cards;
-  for (const slug of exercises) {
+  for (const [index, slug] of exercises.entries()) {
     const card = cards[library.assignment(slug).topic];
     assert.ok(card?.rule && card.trace && card.pitfall && exercises.includes(card.lesson), slug);
+    if (id === "rattle") {
+      assert.equal(card.lesson, exercises[index - index % 2], slug);
+    }
   }
 }
 """

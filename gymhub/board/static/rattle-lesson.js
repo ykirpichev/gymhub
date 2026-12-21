@@ -3,8 +3,7 @@ import {paintRattle} from "./rattle-language.js";
 
 // A lesson is a standalone main.rt. Keep its draft and output separate from
 // the solve editor, the learner's saved workspace and the Mark as read action.
-export function mountRattleLesson(code, slug) {
-  const original = code.textContent;
+export function mountRattleLesson(host, original, slug) {
   const key = `gymhub:rattle-lesson:${state.me?.user?.uid}:${slug}`;
   let value = original;
   try {
@@ -35,7 +34,7 @@ export function mountRattleLesson(code, slug) {
       <button type="button" class="small-button ghost" data-jump hidden></button>
       <pre tabindex="0" aria-label="Program output" hidden></pre>
     </div>`;
-  code.parentElement.replaceWith(panel);
+  host.replaceChildren(panel);
   const find = selector => panel.querySelector(selector);
   const run = find("[data-run]"), stop = find("[data-stop]"), reset = find("[data-reset]");
   const status = find('[role="status"]'), output = find("pre"), consoleBox = find(".rt-console");
@@ -49,8 +48,14 @@ export function mountRattleLesson(code, slug) {
     }},
   });
   decorateEditor(editor, paintRattle);
-  const canRun = Boolean(state.me?.can_run);
-  if (!canRun) find(".rt-note").textContent = "Running code is disabled for this account.";
+  const canRun = !state.guest && Boolean(state.me?.can_run);
+  if (state.guest) {
+    run.hidden = true;
+    const signin = document.createElement("a");
+    signin.href = "/?signin=1#/gym/rattle/" + encodeURIComponent(slug);
+    signin.textContent = "Sign in to run on Modal";
+    find(".rt-note").replaceChildren(signin, " · Compute charges may apply");
+  } else if (!canRun) find(".rt-note").textContent = "Running code is disabled for this account.";
   let pending = false, jobId = null, stopping = false, disposed = false;
 
   function controls() {
@@ -119,6 +124,7 @@ export function mountRattleLesson(code, slug) {
   stop.onclick = cancel;
 
   run.onclick = async () => {
+    if (run.disabled) return;
     pending = true;
     stopping = false;
     controls();
