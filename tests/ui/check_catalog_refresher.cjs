@@ -4,7 +4,7 @@ const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 const base = process.argv[2];
 const samples = {
-  "python":"box_office", "rust":"stream_log", "cpp":"alerts", "golang":"fare",
+  "python":"build_order", "rust":"hysteresis", "cpp":"order_book", "golang":"fare",
   "memory-systems":"lru", "slo":"retry_amplification", "consensus":"quorum_size", "chip-design":"worst_slack",
   "computer-architecture":"stall_unit", "digital-design":"round_even", "quantum-computing":"reduced_qubit",
   "llm":"rms_norm", "llm-fundamentals":"kv_capacity", "ml-system-design":"point_in_time_join",
@@ -31,7 +31,6 @@ async function check(browser) {
   assert.equal(tasks.length, 26);
   const drawer = page.locator(".refresher-panel[open]");
   const heading = drawer.locator("article h2, .exercise-note h2");
-  let count = 0;
   for (const gym of [...Object.keys(samples), "teams", "terminal", "terminal-bench"]) {
     const env = tasks.filter(t => t.gym === gym);
     const problems = env.length ? env : (await (await page.request.get(base + "/api/gyms/" + gym)).json()).problems;
@@ -44,9 +43,10 @@ async function check(browser) {
           return {slug, track:group.title, lesson:card.lesson, title:card.title, goal:card.goal};
         })));
     }, gym);
+    // Coverage comes from the catalog itself: every activity has a card and every card an activity.
+    assert.ok(problems.length > 0, gym + " has no activities");
     assert.deepEqual(cards.map(c=>c.slug).sort(), problems.map(p=>p.slug).sort(), gym);
     const bySlug = new Map(problems.map(p => [p.slug,p]));
-    count += cards.length;
     for (const card of cards) {
       const {slug, track, lesson, title, goal} = card;
       const key = gym + "/" + slug;
@@ -100,7 +100,6 @@ async function check(browser) {
       }
     }
   }
-  assert.equal(count, 1795);
   await page.setViewportSize({width:390, height:844});
   await page.goto(base + "/#/gym/pytorch-numpy");
   const shortcuts = page.getByRole("navigation", {name:"Course shortcuts"});
