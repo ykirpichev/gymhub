@@ -1,4 +1,5 @@
 import api from "./completion-data.js";
+import {associatedNames, attributes, rattleCode, rattleKeywords, rattleTypes} from "./rattle-language.js";
 
 const COMPLETIONS = {
   cpp: {
@@ -102,6 +103,30 @@ for (const table of [api.python, api.cpp]) {
   for (const key of Object.keys(table)) table[key] = table[key].split(" ");
 }
 const python = api.python;
+// Rattle shares Rust syntax, but has its own proof vocabulary and byte-heavy labs.
+COMPLETIONS.rattle = {
+  ...COMPLETIONS.rust,
+  keywords: rattleKeywords,
+  types: [...COMPLETIONS.rust.types, ...rattleTypes],
+  members: {_default: [
+    ...COMPLETIONS.rust.members._default,
+    ...("saturating_add saturating_sub saturating_mul checked_add checked_sub checked_mul wrapping_add " +
+      "wrapping_sub wrapping_mul abs_diff clamp count_ones to_vec as_slice split_at chunks_exact " +
+      "find position fold filter_map take skip copied flatten count next is_some is_ok expect " +
+      "read read_to_end read_exact write_all local_addr send_to recv_from accept join spawn lock " +
+      "send recv load store fetch_add poll wake wake_by_ref waker").split(" "),
+  ]},
+};
+
+function rattleSymbols(code) {
+  const symbols = new Map();
+  for (const [, kind, name] of code.matchAll(/\b(let|const|static|fn|struct|enum|trait|type|for)\s+(?:mut\s+)?(\w+)/g)) {
+    symbols.set(name, kind);
+  }
+  for (const [, name, type] of code.matchAll(/\b(\w+)\s*:\s*(&?(?:mut\s+)?\w+)/g)) symbols.set(name, type);
+  return {symbols, resolve: name => name};
+}
+
 const cpp = api.cpp;
 const pyMembers = new Map(Object.entries({...COMPLETIONS.python.members, ...python,
   F:python["torch.nn.functional"],
@@ -222,7 +247,8 @@ export function complete(mode, before, runtime) {
   const result = {prefix, items};
   if (!Object.hasOwn(COMPLETIONS, language) || before.length > 100000) return result;
   const py = language === "python";
-  const code = codeOnly(before, py);
+  const rattle = language === "rattle";
+  const code = rattle ? rattleCode(before) : codeOnly(before, py);
   if (code === null) return result;
   const head = code.slice(0, code.length - prefix.length);
   const seen = new Set();
@@ -232,7 +258,11 @@ export function complete(mode, before, runtime) {
     items.push({label, kind, detail, priority, snippet});
   };
   const cuda = mode === "cuda";
-  const {symbols, resolve, infer} = py ? pythonSymbols(head) : cppSymbols(head);
+  if (rattle && /#!?\[$/.test(head)) {
+    for (const name of attributes) add(name, "Keyword", "Rattle attribute");
+    return result;
+  }
+  const {symbols, resolve, infer} = py ? pythonSymbols(head) : rattle ? rattleSymbols(head) : cppSymbols(head);
   const member = head.match(/\b([\w.]+(?:::\w+)*)\s*(\.|->|::)$/);
   const call = py && head.match(/\b([\w.]+)\([^()\n]*\)\.$/);
   const importing = py && head.match(/\bfrom\s+([\w.]+)\s+import\s+$/);
@@ -244,6 +274,7 @@ export function complete(mode, before, runtime) {
       // Modules may expose lazy imports absent from their namespace until first use.
       names = live.type === "module" ? [...live.members, ...(pyMembers.get(type) || [])] : live.members;
     } else if (py) names = pyMembers.get(type);
+    else if (rattle) names = member[2] === "::" ? associatedNames(type) : data.members._default;
     else if (language === "rust") names = data.members._default;
     else if (member[2] === "::") names = /^std($|::)/.test(type) ? cppMembers.get(type) : [];
     else if (type !== "std" && (cuda || !Object.hasOwn(data.members, type))) names = cppMembers.get(type);
@@ -254,6 +285,8 @@ export function complete(mode, before, runtime) {
         member?.[2] === "::" ? owner + "::" + name + (Object.hasOwn(data.functions, name) ? data.functions[name] : "") : owner + "." + name;
       add(name, "Method", detail, preferred.has(name) ? 0 : 1);
     }
+  } else if (rattle && /[)\]]\.$/.test(head)) {
+    for (const name of data.members._default) add(name, "Method", "Rattle method");
   } else if (/(?:\.|->|::)$/.test(head)) {
     return result; // Unknown receiver: never substitute unrelated global words.
   } else if (py && /\b(import|from)\s+$/.test(head)) {
@@ -272,7 +305,7 @@ export function complete(mode, before, runtime) {
         for (const name of keys) if (!used.has(name)) add(name + "=", "Field", path, -1);
       }
     }
-    for (const [name, type] of symbols) add(name, "Variable", type || "local", 0);
+    for (const [name, type] of symbols) add(name, rattle && type === "fn" ? "Function" : "Variable", type || "local", 0);
     if (py && runtime) for (const [name, obj] of runtime) add(name, "Variable", obj.type, 0);
     for (const name of data.keywords) add(name, "Keyword", language, 1);
     for (const [name, detail] of Object.entries(data.functions)) {
@@ -284,7 +317,7 @@ export function complete(mode, before, runtime) {
       if (mode === "pytorch") add("torch", "Module");
       if (mode === "triton") for (const name of ["triton", "tl"]) add(name, "Module");
     }
-    if (language === "cpp") add("std", "Module", "Standard library", 1);
+    if (language === "cpp" || rattle) add("std", "Module", "Standard library", 1);
     for (const name of data.types) if (language !== "cpp" || cuda || cpp.std.includes(name)) add(name, "Class");
     for (const name of data.constants) if (language !== "cpp" || cuda || name.includes("_")) add(name, "Constant");
     if (cuda) for (const name of data.qualifiers) add(name, "Keyword", "CUDA");

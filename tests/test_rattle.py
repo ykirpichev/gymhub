@@ -1,6 +1,7 @@
-"""Rattle labs keep the contract and require a checked executable."""
+"""Rattle labs keep the starter interface and require a checked executable."""
 
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,10 +26,14 @@ def test_course(course, tmp_path):
     assert packages.requirements(course) == routing.requirements("rattle", None, "rattle") == {
         "tools": ["rattle"], "gpu": False, "arch": "amd64", "os": "linux", "avx2": True,
     }
-    assert len(course.manifest["tracks"]) == 4
+    tracks = course.manifest["tracks"]
+    assert len(tracks) == 22
+    assert tracks[0]["exercises"][:2] == ["first_program", "syntax_units"]
+    assert tracks[1]["exercises"][0] == "route_patterns"
     assert load_gym(course.root).lang("rattle").kind == "rattle"
     rebuilt = gymmd.build(gymmd.export(course), tmp_path / "rebuilt")
     labs = []
+    quizzes = []
     for slug in course.slugs():
         kind = course.meta(slug)["kind"]
         if kind == "code":
@@ -38,8 +43,154 @@ def test_course(course, tmp_path):
             assert rebuilt.starters(slug) == course.starters(slug)
             assert rebuilt.references(slug)["rattle"].read_text() == course.references(slug)["rattle"].read_text()
         elif kind != "lesson":
+            quizzes.append(slug)
             assert course.answer_key(slug)["explanation"]
-    assert len(labs) == 6 and "admit_batch" in labs
+    assert len(labs) == 58 and labs[-2:] == ["search_rows", "parallel_search"]
+    contracts = [slug for slug in labs if rattle._header(course.starters(slug)["rattle"])["total"]]
+    assert len(contracts) == 18 and contracts[-2:] == ["admit_batch", "dock_shift"]
+    assert quizzes == ["refusal_check"]
+    for track in tracks:
+        assert course.meta(track["exercises"][0])["kind"] == "lesson"
+        assert len(set(labs).intersection(track["exercises"])) >= 2
+
+
+def test_lab_drivers(course):
+    """Exercise the real cases and fixed headers even without the proof image."""
+    gym = load_gym(course.root)
+    for slug in course.slugs():
+        if course.meta(slug)["kind"] != "code":
+            continue
+        problem = gym.load(slug)
+        inputs = [[case[p] for p in problem.params] for case in problem.functional_cases()]
+        starter = course.starters(slug)["rattle"]
+        solution = course.references(slug)["rattle"].read_text()
+        assert inputs and starter != solution
+        rattle._program(starter, starter, inputs)
+        rattle._program(solution, starter, inputs)
+        _, mode = rattle._interface(rattle._header(starter))
+        for row in inputs:
+            expected = problem.reference(*row)
+            output = " ".join(map(str, expected)) if mode == "mutable" else json.dumps(expected)
+            assert rattle._result(output, mode) == expected
+
+
+def test_project_drivers(course):
+    read = course.starters("read_journal")["rattle"]
+    code = rattle._program(read, read, [[None], [[]], [[0, 255]]])
+    assert 'solve("input-0.bin")' in code and 'write("input-0.bin"' not in code
+    assert 'write("input-1.bin", data1)' in code and "let data1: &[u8] = &[];" in code
+    assert "let data2: &[u8] = &[0, 255];" in code
+    export = course.starters("journal_export")["rattle"]
+    code = rattle._program(export, export, [[None], [[49]]])
+    assert 'solve("input-0.bin", "output-0.bin")' in code
+    assert 'std::fs::read("output-1.bin").unwrap()' in code
+    tcp = course.starters("tcp_service")["rattle"]
+    code = rattle._program(tcp, tcp, [[[2, 0, 9]], [[]]])
+    assert code.count("fn exchange(") == 1 and "exchange(&[2, 0, 9])" in code
+    assert "Ipv4Addr::LOCALHOST, 0u16" in code
+    assert code.index("Shutdown::Write") < code.index("solve(server)") < code.index("read_to_end(&mut client")
+    for starter in (read, export, tcp):
+        for invalid in ("../path", "127.0.0.1:80", [False], [-1], [0] * 257):
+            with pytest.raises(CompileError, match="case 1"):
+                rattle._program(starter, starter, [[invalid]])
+        with pytest.raises(CompileError, match="signature"):
+            rattle._program(starter.removeprefix("#[unconfined]\n"), starter, [[[]]])
+    with pytest.raises(CompileError, match="1 arguments"):
+        rattle._program(export, export, [[[], "out"]])
+    with pytest.raises(CompileError, match="expected a list"):
+        rattle._program(tcp, tcp, [[None]])
+
+
+@pytest.mark.parametrize("mode, row", [
+    ("tcp", "[0]"), ("tcp", "[0, [256]]"), ("tcp", "[true, []]"),
+    ("file_output", "[0, 1]"), ("file_output", "[0, [], []]"),
+    ("Vec<u8>", "[null]"), ("Vec<u8>", "[-1]"), ("Vec<u8>", "[[]]"),
+    ("u8", "false"), ("u8", "0.0"), ("mutable", "1 256"), ("mutable", "[1, 2]"),
+])
+def test_malformed_driver_output(mode, row):
+    with pytest.raises(CompileError, match="Malformed output"):
+        rattle._result(row, mode)
+
+
+def test_project_boundaries(course):
+    gym = load_gym(course.root)
+    read = gym.load("read_journal").reference
+    assert read(None) == [1] and read([]) == [0]
+    export = gym.load("journal_export").reference
+    assert export(None) == [255, []]
+    assert export(list(b"\n+1\n255\n256\n 5\n00\n\xff")) == [4, [255, 0]]
+    assert export(list(b"x\n" * 128)) == [128, []]
+    service = gym.load("tcp_service").reference
+    assert service([0, 1, 7, 2, 4]) == [1, []]
+    assert service([0, 1, 7, 2, 4, 3]) == [0, [0, 7, 4]]
+    assert service([]) == [0, []]
+    report = gym.load("worker_report").reference
+    assert report([8], 8) == [0, 0, 0, 1]
+    assert report([2, 9, 8, 1, 7], 7) == [1, 1, 1, 2]
+    dispatch = gym.load("async_dispatch").reference
+    assert dispatch([0, 0, 1, 0], 0) == [0, 0, 0]
+    assert dispatch([255, 0, 1], 255) == [255, 255, 0]
+    search = gym.load("parallel_search").reference
+    assert search(None) == search(list(b"\nempty query")) == [0, []]
+    assert search(list(b"X\nX1\nXX\nA\nX1")) == [3, list(b"X1\nXX\nX1\n")]
+
+
+def test_slice_driver(course):
+    src = course.references("first_alarm")["rattle"].read_text()
+    code = rattle._program(src, src, [[[], 5], [[0, 255], 42], [[1] * 256, 2]])
+    assert "solve(&[], 5)" in code and "solve(&[0, 255], 42)" in code
+    for invalid in (0, "1", [True], [1.5], [256], [-1], [[0]], [0] * 257):
+        with pytest.raises(CompileError, match="case 1: expected a list"):
+            rattle._program(src, src, [[invalid, 0]])
+    with pytest.raises(CompileError, match="expected unsigned bytes"):
+        rattle._program(src, src, [[[0], [1]]])
+    with pytest.raises(CompileError, match="2 arguments"):
+        rattle._program(src, src, [[[]]])
+
+
+def test_practice_headers_and_local_helpers(course):
+    src = course.references("digit_sum")["rattle"].read_text()
+    assert "fn sum(" in rattle._program(src, src, [[208]])
+    dialect = "#![dialect(Rust)]\n"
+    for changed in (src + "fn main() {}", dialect + src, src.replace("fn sum", "unsafe fn sum")):
+        with pytest.raises(CompileError, match="solution.rt"):
+            rattle._program(changed, src, [[208]])
+    channel = course.references("channel_job")["rattle"].read_text()
+    with pytest.raises(CompileError, match="signature"):
+        rattle._program(channel.removeprefix(dialect), channel, [[[], 0]])
+    total = course.starters("space_left")["rattle"]
+    with pytest.raises(CompileError, match="signature"):
+        rattle._program("pub fn solve(capacity: u8, used: u8) -> u8 { 0 }", total, [[0, 0]])
+
+
+def test_sequence_and_parallel_boundaries(course):
+    gym = load_gym(course.root)
+    assert gym.load("scan_sum").reference([1, 0, 2, 255, 9]) == 3
+    assert gym.load("utf8_length").reference([195, 169]) == 1
+    assert gym.load("utf8_length").reference([195]) == 255
+    assert gym.load("parse_label").reference([48], 91) == 0
+    assert gym.load("sorted_rank").reference([0] * 256, 1) == 255
+    assert gym.load("stack_check").reference([1, 2, 3, 4]) == 0
+    assert gym.load("parallel_peak").reference([]) == 0
+    assert gym.load("channel_job").reference([8, 2, 6], 6) == 14
+    merge = gym.load("parallel_distinct").reference
+    assert merge([2, 2, 7, 7, 3, 0]) == 3
+    assert merge(list(range(256))) == 255
+
+
+def test_algorithm_and_shift_boundaries(course):
+    gym = load_gym(course.root)
+    search = gym.load("lower_bound").reference
+    assert [search(2, 5, 5, key) for key in (2, 3, 5, 6)] == [0, 1, 1, 3]
+    with pytest.raises(ValueError):
+        search(2, 5, 3, 4)
+    shift = gym.load("dock_shift").reference
+    accepted, used = shift(9, 10, 4, 8)
+    assert (accepted, used) == (5, 10)
+    assert shift(used, 10, 3, 1) == [1, 8]
+    assert shift(255, 255, 255, 255) == [255, 255]
+    with pytest.raises(ValueError):
+        shift(5, 10, 6, 0)
 
 
 def test_fixed_contract(course):
@@ -120,6 +271,46 @@ def test_pool_routing(monkeypatch):
 def test_starters_and_references(course):
     result = validate(course.root)
     assert result["ok"] and not result["warnings"], result["checks"]
+
+
+def test_standalone_lesson_programs(course, tmp_path):
+    from deploy.rattle.lesson import lesson_sources
+
+    sources = lesson_sources()
+    lessons = [s for s in course.slugs() if course.meta(s)["kind"] == "lesson"]
+    assert len(lessons) == 39 and list(sources) == lessons
+    for slug in lessons:
+        text = course.statement(slug)
+        [program] = re.findall(r"```rattle\n(.*?)```", text, re.S)
+        [output] = re.findall(r"```text\n(.*?)```", text, re.S)
+        assert program == sources[slug] and program.count("fn main()") == 1, slug
+        assert "println!" in program and output.strip(), slug
+        assert text.index(program) < text.index("```text") < text.index("**Step by step**"), slug
+        steps = text.split("**Step by step**", 1)[1].split("**Try it.**")
+        assert len(steps) == 2 and re.findall(r"^(\d+)\. ", steps[0], re.M) == ["1", "2", "3"], slug
+        if rattle.available():
+            work = tmp_path / slug
+            work.mkdir()
+            binary = rattle._verify(program, work)
+            assert rattle._invoke([str(binary)], work, 30) == output, slug
+
+
+def test_lesson_cli_is_local_by_default(monkeypatch, capsys):
+    from deploy.rattle import lesson
+    import io
+    import sys
+    from unittest.mock import Mock
+
+    remote = Mock(return_value=0)
+    monkeypatch.setattr(lesson, "run_modal", remote)
+    monkeypatch.setattr(sys, "argv", ["lesson", "first_program"])
+    assert lesson.main() == 0
+    assert capsys.readouterr().out == lesson.lesson_sources()["first_program"]
+    remote.assert_not_called()
+    monkeypatch.setattr(sys, "argv", ["lesson", "-", "--modal"])
+    monkeypatch.setattr(sys, "stdin", io.StringIO("fn main() {}"))
+    assert lesson.main() == 0
+    remote.assert_called_once_with("fn main() {}")
 
 
 def test_modal_only_for_rattle_bundles():

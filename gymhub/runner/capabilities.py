@@ -128,7 +128,7 @@ def probe() -> dict:
         tools.append("rattle")
     return {
         "os": platform.system(),
-        **({"rattle_modal": True} if modal_rattle.image_ref() else {}),
+        **({"rattle_modal": True, "rattle_lessons": True} if modal_rattle.image_ref() else {}),
         **({"avx2": True} if "rattle" in tools else {}),
         "arch": platform.machine(),
         "cpus": os.cpu_count(),

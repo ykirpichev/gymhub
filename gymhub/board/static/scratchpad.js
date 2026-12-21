@@ -85,7 +85,8 @@ import {mountGraph} from "./study-graph.js";
 import {mountDebugger} from "./study-debug.js";
 import {mountInspector, mountPrediction, snapshot} from "./study-tools.js";
 import {mountVisuals} from "./study-visuals.js";
-import {highlightPython} from "./python-highlight.js";
+import {paintPython} from "./python-highlight.js";
+import {decorateEditor} from "./plain-highlight.js";
 
 function mountEditorControls(host, editor) {
   const area = editor.textarea;
@@ -109,35 +110,11 @@ function mountEditorControls(host, editor) {
     const saved = localStorage.getItem(key);
     if (saved !== null) toggle.checked = saved === "1";
   } catch {}
-  const gutter = document.createElement("div");
-  gutter.className = "scratch-lines";
-  gutter.setAttribute("aria-hidden", "true");
-  const lines = document.createElement("span");
-  gutter.append(lines);
-  area.before(gutter);
-  highlightPython(editor);
-  let count = 0;
-  function scroll() {
-    lines.style.transform = `translateY(${-area.scrollTop}px)`;
-  }
-  function update() {
-    gutter.hidden = !toggle.checked;
-    if (gutter.hidden) return;
-    const next = area.value.split("\n").length;
-    if (next !== count) {
-      count = next;
-      gutter.style.width = Math.max(2, String(count).length) + "ch";
-      lines.textContent = Array.from({length:count}, (_, i) => i + 1).join("\n");
-    }
-    scroll();
-  }
+  const update = decorateEditor(editor, paintPython, toggle);
   toggle.onchange = () => {
     try { localStorage.setItem(key, toggle.checked ? "1" : "0"); } catch {}
     update();
   };
-  area.addEventListener("scroll", scroll);
-  editor.onDidChangeModelContent(update);
-  update();
 }
 
 // Keep scratch runs out of submission notifications and course review tracking.

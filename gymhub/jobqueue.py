@@ -67,7 +67,7 @@ def _measurement(output: str, runs: int) -> dict | None:
 def _end_without_result(store: Store, doc_id: str, doc: dict, expires, status: str, note: str) -> None:
     """Close a running job whose lease expired, and fail the gym version a validation job was for."""
     end = {"status": status, "ok": False, "finished_at": now(), "lease_expires_at": None}
-    if comparison(doc) or gpufallback.scratchpad(doc):
+    if comparison(doc) or gpufallback.scratchpad(doc) or doc.get("rattle_lesson"):
         end["code"] = None
     claimed = store.claim(
         "jobs", doc_id, {"status": "running", "lease_expires_at": expires}, {**end, "output": (doc.get("output") or "") + note},

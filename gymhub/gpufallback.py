@@ -180,6 +180,7 @@ def own_grader_online(store: Store, job: dict, exclude: str = "", cache: dict | 
         cache[uid] = machines
     return any(
         routing.serves(runner, job.get("gym", ""), bool(job.get("bundle")))
+        and not routing.refuses(runner.get("capabilities"), job)
         and routing.unmet(routing.for_job(runner.get("capabilities"), job), job.get("requires")) is None
         for runner in cache[uid]
     )
@@ -199,6 +200,8 @@ def _scratch_device(store: Store, job: dict, host: dict) -> str | None:
 
 def _job_hosts(store: Store, job: dict, cpu: bool) -> list[dict]:
     hosts = _ready(store, cpu, rattle=wants_rattle(job))
+    if job.get("rattle_lesson"):
+        return [host for host in hosts if host.get("rattle_lessons")]
     if scratchpad(job):
         from gymhub.envtasks import remote
 

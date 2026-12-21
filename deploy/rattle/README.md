@@ -1,6 +1,44 @@
 # Rattle grading
 
-All six [loading-dock labs](../../gymhub/curricula/rattle.gym.md) require native x86-64 Linux with AVX2. The course fixes the contract, adds a driver for the supplied byte inputs and runs Rattle's theorem and verdict steps in a fresh directory. Only a successful verdict produces a program to run. GymKit checks its printed results against the exercise's Python reference, including the final mutable counter.
+The [Rattle programming labs](../../gymhub/curricula/rattle.gym.md) require native x86-64 Linux with AVX2. The grader fixes the starter’s signature, attributes and any contract. It adds a driver for bytes and borrowed byte slices (JSON arrays of up to 256 bytes), then runs Rattle’s theorem and verdict steps in a fresh directory. Only a successful verdict produces a program to run. GymKit checks the results against the exercise’s Python reference, including the final mutable counter where applicable.
+
+The 18 contract labs require a total function with a proved postcondition. The 40 practice labs allow local helpers and check functional behavior with examples. Those examples cannot establish termination, deadlock freedom or the use of a particular implementation technique. The channel, worker report and async dispatcher exercises use Rattle’s Rust dialect. The starter fixes the dialect for each lab.
+
+## Run a lesson program
+
+Each lesson contains one complete `main.rt`, its expected terminal output, a walkthrough and a change to try. The editor highlights Rattle code and shows line numbers. Type a prefix or press Ctrl+Space for suggestions, then use the arrow keys and Tab or Enter to accept one. Edit the program in the lesson and press **Run** or Ctrl+Enter (⌘+Enter on Mac). The board sends the current source to a fresh Modal sandbox. Compute charges may apply. Proof errors and program output appear under the editor. **Stop** cancels a run. Your edits stay in this browser tab until you press **Reset** or close the tab.
+
+The board and worker must both support lesson runs. Restart both after upgrading and [configure Modal on the worker](#modal-without-a-docker-build). Only workers advertising `rattle_modal` and `rattle_lessons` can take these jobs. The browser needs no Modal credentials. Each run uses the board's normal permissions and quotas, leaves exercise solutions and progress alone, and allows up to 30 seconds for the executable after verification.
+
+### Optional command line
+
+The name next to **Run the program** selects the example. From the GymHub checkout, use your project Python environment to print the source without contacting a worker.
+
+```sh
+python -m deploy.rattle.lesson first_program
+```
+
+To execute the example, install and authenticate the Modal SDK as described below. The explicit `--modal` flag sends the selected source and GymKit to a fresh sandbox using the pinned prebuilt toolchain. Each run can incur Modal charges. The worker checks the theorem and verdict and runs the executable in a temporary directory. The program writes to standard output and the proof stages appear on standard error.
+
+```sh
+python -m deploy.rattle.lesson first_program --modal
+```
+
+To experiment, save the printed program to a new file, edit it and pass the edited file on standard input. For instance, change `unpack(3)` to `unpack(4)` and expect 9.
+
+```sh
+python -m deploy.rattle.lesson - --modal < main.rt
+```
+
+File examples create their own fixtures. The network examples use loopback within the sandbox. These standalone runs leave course progress unchanged. In the board’s graded exercises keep the supplied `solve` function and let the grader provide `main`.
+
+## Project drivers
+
+* A `Vec<u8>` result is checked byte for byte. In file labs the driver converts the case’s byte list into a scratch file and passes its path to the function. A JSON `null` leaves the file absent. For a second path parameter the driver supplies a distinct destination and reads it back, checking `[status, file_bytes]`. Even an empty report must be written.
+* Keep loopback available inside the isolated worker. The UDP lab uses two local sockets. The TCP driver binds a listener to an ephemeral loopback port, sends one request, closes the client’s writing half and gives the accepted stream to the learner. It compares `[status, response_bytes]`. Cases supply neither paths nor network addresses.
+* The async dispatcher uses logical ticks and a self-waking future. Its tests compare the pending count and the schedule independently of wall-clock timing.
+
+Rebuild Docker graders that bundle GymKit when updating to the project drivers. The prebuilt Modal path stages the current GymKit package with each job.
 
 ## Build once for Docker or the pool
 
