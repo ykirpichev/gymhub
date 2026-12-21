@@ -5,11 +5,21 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: firestore-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  firestore-emulator:
+  firestore-shard:
+    # Three runners, each with its own emulator and a third of the tests (GYMHUB_TEST_SHARD, tests/conftest.py).
+    name: firestore-emulator (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
+      GYMHUB_TEST_SHARD: ${{ matrix.shard }}/3
       FIRESTORE_EMULATOR_HOST: 127.0.0.1:8787
       GYMHUB_FIRESTORE_TESTS: required
       CLOUDSDK_CORE_PROJECT: demo-gymhub-tests
@@ -55,3 +65,10 @@ jobs:
       - name: Emulator diagnostics
         if: failure()
         run: cat "$RUNNER_TEMP/firestore.log"
+  firestore-emulator:
+    # One check for branch protection: passes when every shard passed.
+    if: always()
+    needs: firestore-shard
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.firestore-shard.result }}" = success

@@ -11,17 +11,23 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels the run it replaces: runners are shared by every repository of the
+# account, and a stale run's jobs make the new run's wait in the queue.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   pytest-shard:
     # The suite split into equal-length shards on parallel runners (tests/conftest.py, GYMHUB_TEST_SHARD;
-    # tests/durations.json holds each slow test's recorded time). Each shard runs its tests one per core.
-    name: pytest (${{ matrix.shard }}/16)
+    # tests/durations.json holds each slow test's recorded time). Each shard runs eight tests at a time on its four cores: most wait on servers and subprocesses.
+    name: pytest (${{ matrix.shard }}/10)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the gyms (gyms.lock pins a commit of the gyms repository)
@@ -54,9 +60,8 @@ jobs:
       - name: Tests
         env:
           GYMHUB_UI_CHECKS: required
-          GYMHUB_TEST_SHARD: ${{ matrix.shard }}/16
-        # In parallel, one worker per core: most tests wait on servers, agents and subprocesses.
-        run: python -m pytest -q -n auto -m "not slow" --durations=20
+          GYMHUB_TEST_SHARD: ${{ matrix.shard }}/10
+        run: python -m pytest -q -n 8 -m "not slow" --durations=20
 
   pytest:
     # One check for branch protection: passes when every shard passed.
