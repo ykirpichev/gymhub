@@ -46,6 +46,13 @@ export default course("FlashAttention", [
       trace: "Changing reference a → b multiplies stored sums by exp(a−b).",
       pitfall: "A deferred shift must keep exponentials representable and numerator and mass aligned."},
   ]],
+  ["Serving lab · Sharded attention under traffic", [
+    {exercises: "kv_shard_cost shard_trace prefill_chunking",
+      title: "Sharded KV cache under traffic",
+      rule: "Each worker sends m, l and one output per query head, so traffic per token ignores context length. Chunk long prompts so decode steps stay short.",
+      trace: "Chat decoding + 400-token prompt: unchunked gap 405 ticks, chunk 64 gap 69 ticks.",
+      pitfall: "Report streaming gaps and long-prompt first-token time from the same arrival trace."},
+  ]],
   ["Kernel lab · Put the versions side by side", [
     {exercises: "kernel_lab", lesson: "kernel_lab",
       title: "Compare attention kernels",
