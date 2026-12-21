@@ -920,22 +920,22 @@ difficulty: easy
 minutes: 6
 concepts: Math and machine learning, From a loss to a fitted line
 
-You sell tickets at a fixed price. Each row has tickets sold $x$ and revenue $y$. A line through zero predicts $wx$. Which slope fits best?
+Fit a line $\hat y=wx$ through the origin to the points $(1,3)$ and $(2,5)$. Which slope $w$ minimizes the sum of squared errors?
 
 <figure class="diagram">
 <svg role="img" aria-label="x = 1 and 2,y = 3 and 5,w = 13 / 5" viewBox="0 0 418 56" width="540" style="max-width:100%" text-anchor="middle" font-size="12">
 <rect x="6" y="5" width="122" height="46" rx="7" fill="#d7eeff"/><text x="67" y="32" fill="#102840">x = 1 and 2</text><text x="138" y="32" fill="currentColor">→</text><rect x="148" y="5" width="122" height="46" rx="7" fill="#ffe6ad"/><text x="209" y="32" fill="#102840">y = 3 and 5</text><text x="280" y="32" fill="currentColor">→</text><rect x="290" y="5" width="122" height="46" rx="7" fill="#c8f7dc"/><text x="351" y="32" fill="#102840">w = 13 / 5</text>
 </svg>
-<figcaption>Each observation votes for a slope. A larger input has more influence on squared error.</figcaption>
+<figcaption>The two points imply different slopes, 3 and 2.5. The fitted slope is closer to 2.5 because the second input has greater magnitude.</figcaption>
 </figure>
 
 For $L=\sum_i(wx_i-y_i)^2$, the slope of the loss is $2\sum_i x_i(wx_i-y_i)$. Set it to zero and collect terms. Then $w=\sum xy/\sum x^2=13/5$. This is a minimum since the second derivative is positive.
 
-**Predict before reading on.** What if all ticket counts are zero and there is no penalty?
+**Predict before reading on.** What if every input $x_i$ is zero and there is no penalty?
 
 <details><summary>Check your reasoning</summary>
 
-Every slope gives the same predictions. The data cannot identify a unique price.
+Every slope predicts zero for every point, so the loss is independent of $w$. The data cannot determine a unique slope.
 
 </details>
 
