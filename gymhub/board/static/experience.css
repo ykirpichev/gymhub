@@ -194,6 +194,21 @@
 .home-resume { margin: 18px 0; border: 1px solid var(--line); background: var(--panel); border-radius: 16px; padding: 18px var(--gutter); }
 .home-resume:hover { border-color: var(--good); }
 
+.home-course-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+@media (min-width: 640px) and (max-width: 1199px) {
+  .home-course-grid:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.home-course-grid .home-resume {
+  flex-direction: column; align-items: stretch; margin: 0; padding: 16px;
+  gap: 12px; overflow-wrap: anywhere; box-shadow: var(--shadow);
+}
+.home-course-grid .course-name { display: flex; align-items: center; gap: 10px; }
+.home-course-grid .course-name > svg { flex: none; margin-left: auto; color: var(--good); }
+.home-course-grid .course-step { font-size: 14px; }
+.home-course-grid .studio-progress { margin-top: auto; white-space: nowrap; }
+.home-course-grid .studio-progress progress { flex: 1; }
+.home-courses summary { cursor: pointer; padding: 12px 0; color: var(--good); font-size: 14px; font-weight: 600; }
+
 /* Keep Home aligned with the navigation. Only split the row when a plan has tools. */
 @media (min-width: 1200px) {
   body:has(#view > .goal-home) { --home-width: 1480px; }

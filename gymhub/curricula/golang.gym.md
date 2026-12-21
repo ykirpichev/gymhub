@@ -7,22 +7,22 @@ gpu: false
 order: 2.25
 ---
 
-Build a ferry booking system in Go. Start with a fare calculation, then work with slices, maps, methods, errors, interfaces and channels. Eight browser coding labs include a downloadable Go module and native tests.
+Learn Go functions, slices, maps, methods, interfaces and channels in eight coding labs. Test your code in the browser or download the Go module to run the tests locally.
 
 - [A Tour of Go](https://go.dev/tour/): Practice the syntax and standard examples.
 - [Effective Go](https://go.dev/doc/effective_go): Read about control flow, methods and interfaces.
 - [Go pipelines and cancellation](https://go.dev/blog/pipelines): Explore how goroutines finish when a consumer stops reading.
 
-# 1 · From a price to a program
-Run a function, name its inputs and make a decision at a fare boundary.
+# 1 · Functions, integers and conditions
+Trace parameters and return values, then use an if statement to apply a discount.
 
-## Your first crossing
+## Parameters and return values in Go
 id: crossing
 minutes: 7
 summary: Trace typed parameters, integer arithmetic and a returned result.
 concepts: Go, Golang, functions, variables
 
-A ferry charges 350 cents per adult. A family asks how much three adult tickets cost. Write the calculation once and let the ticket desk supply the head count.
+In `func Cost(people int) int`, the parameter `people` and the result both have type `int`. The function below calculates a total in cents at 350 cents per ticket. What will `Cost(3)` return?
 
 ```go
 package main
@@ -40,7 +40,7 @@ func main() {
 }
 ```
 
-**Follow the call.** Go starts an executable at `main` in package `main`. The first `int` describes the input to `Cost`. The second describes its result. The expression `Cost(3)` evaluates to 1050. The short declaration `:=` creates a local variable with the inferred type. Use `=` to assign another value to the same variable. `fmt.Println` prints the result.
+**Follow the call.** Go starts an executable at `main` in package `main`. Calling `Cost(3)` assigns 3 to `people`. The function multiplies 3 by 350 and returns 1050 to `main`. The short declaration `:=` creates a local variable with the inferred type. Use `=` to assign another value to the same variable. `fmt.Println` prints the result.
 
 **Try the program.** Save it as `main.go` and run `go run main.go`. A capitalized name like `Cost` can be used from other packages when declared in an importable package. Keep helper names lowercase when they belong inside one package.
 
@@ -56,13 +56,13 @@ That second short declaration has no new variables in the same block, so the Go 
 
 </details>
 
-## Choose a fare rule
+## Use if to apply a discount
 id: fare_rule
 minutes: 5
 summary: Combine comparisons and a group discount.
 concepts: if, arithmetic, booleans
 
-A sale starts with the ordinary total. Apply a discount once if the group qualifies. Ticket counts and money in cents are integers.
+Use `if` to run a block only when its condition is true. Here the discount applies when both the group size and the total meet their thresholds.
 
 ```go
 func Discount(total, count int) int {
@@ -101,7 +101,7 @@ Charge 350 cents per adult and 150 per child. Groups of 6 or more people receive
 ### Checklist
 - I passed the tests in the browser or with `go test ./labs/fare` in the [native kit](/static/go-lab/ferry.zip).
 
-## Split the manifest into boats
+## Integer division and remainders
 id: division
 difficulty: easy
 minutes: 3
@@ -121,8 +121,8 @@ full, left := 17/5, 17%5
 ### Explanation
 Division of two positive integers drops the fractional part. The remainder counts people left over. With two remaining, dispatch a fourth boat if everyone must depart.
 
-# 2 · Slices and sailing times
-Find a departure, follow shared storage and decide when to copy.
+# 2 · Slices, iteration and shared storage
+Search a slice with range and check how edits affect slices that share an array.
 
 ## Iterate over a slice
 id: slice_loop
@@ -173,7 +173,7 @@ For `[]int{3, 8, 9}` with capacity 8, the answer is 1. The first matching positi
 ### Checklist
 - I passed the tests in the browser or with `go test ./labs/first_full` in the [native kit](/static/go-lab/ferry.zip).
 
-## Share or copy a queue
+## Slice a shared array or copy its values
 id: shared_slice
 minutes: 7
 summary: Reason about length, capacity and append.
@@ -220,7 +220,7 @@ counts[1] += 3
 ### Explanation
 The increments affect the local integer copy. Only the explicit indexed assignment changes the slice. To increment the elements, use `for i := range counts { counts[i]++ }`.
 
-# 3 · Maps and cancellations
+# 3 · Maps, sets and missing keys
 Store a single booking per ID and handle a missing key without guessing.
 
 ## Check membership in a map
@@ -229,7 +229,7 @@ minutes: 7
 summary: Distinguish presence from a zero value and build a set.
 concepts: maps, strings, zero values
 
-A group can have a reservation with zero paid tickets, so a zero lookup cannot answer whether the booking exists.
+A Go map lookup can return both a value and a boolean indicating whether the key exists. This matters when zero is a valid value, such as a booking with no paid tickets.
 
 ```go
 paid := map[string]int{"A": 0, "B": 2}
@@ -306,7 +306,7 @@ The caller starts with `map[string]int{"a": 3, "b": 1}`. Canceling `"a"` twice s
 ### Checklist
 - I passed the tests in the browser or with `go test ./labs/cancel` in the [native kit](/static/go-lab/ferry.zip).
 
-# 4 · Model a ferry
+# 4 · Structs, methods, errors and interfaces
 Give a struct methods, interpret an error and depend on behavior through an interface.
 
 ## Update a struct through a pointer
@@ -366,7 +366,7 @@ minutes: 7
 summary: Parse a seat count with a second return value and reject invalid input.
 concepts: error, multiple returns, strconv
 
-A ticket kiosk supplies text. The ferry method expects an integer. A blank string and a negative number both fail, but they fail at different steps.
+Parsing text and checking the resulting integer are separate operations. A blank string fails conversion. A negative number converts successfully but is invalid as a group size.
 
 ```go
 import (
@@ -416,13 +416,13 @@ use(n)
 ### Explanation
 A nil error indicates success by convention. Returning early on failure leaves the rest of the function free to handle valid input.
 
-## Accept any pricing policy
+## Define an interface for pricing
 id: pricing
 minutes: 8
 summary: Write a small interface and recognize implicit implementation.
 concepts: interfaces, method sets, generics
 
-A ferry can charge per group or per passenger. The checkout loop only needs a method that prices a group. Express this requirement where the loop consumes it.
+An interface describes the methods a caller needs. Here the same loop can calculate a total whether a pricing rule charges per group or per passenger.
 
 ```go
 type Pricing interface {
@@ -470,7 +470,7 @@ Call the supplied pricing policy once per passenger group and sum the quotes. Ze
 ### Checklist
 - I passed the tests in the browser or with `go test ./labs/quote` in the [native kit](/static/go-lab/ferry.zip).
 
-# 5 · Coordinate a stream of updates
+# 5 · Goroutines, channels and cancellation
 Trace communication between goroutines and give one producer responsibility for closing the channel.
 
 ## Follow a channel to completion
@@ -479,7 +479,7 @@ minutes: 9
 summary: Use a goroutine, a receive-only channel and a range loop that terminates.
 concepts: goroutines, channels, close
 
-A ticket scanner sends a positive change for a boarding and a negative change for a departure. It can send zero when a group pauses. How does the receiver know the stream has finished?
+A channel carries values between goroutines. In this example, `4`, `0` and `-1` are all valid changes to the passenger count. How can the receiver distinguish zero from the end of the stream?
 
 ```go
 func Scan(ch chan<- int) {
@@ -561,7 +561,7 @@ minutes: 7
 summary: Select between a send and a cancellation signal.
 concepts: select, cancellation, goroutines
 
-The display can stop early after showing the last available seat. A scanner blocked on its next send needs a way to leave. This producer is the sole sender on `out`. The caller owns the `done` channel and closes it to request cancellation.
+If a receiver stops reading, a producer can block on its next send. Use `select` to let the producer respond to cancellation while it waits. This producer is the sole sender on `out`. The caller owns the `done` channel and closes it to request cancellation.
 
 ```go
 func Forward(xs []int, out chan<- int, done <-chan struct{}) {
@@ -586,10 +586,10 @@ Neither. The selection chooses among ready cases. Avoid relying on source order 
 
 </details>
 
-# 6 · Project — reconcile the manifest
+# 6 · Project — track bookings with a map
 Apply bookings in order, verify an invariant and write a regression test for a cancellation.
 
-## Make the ledger testable
+## Test state after each booking or cancellation
 id: ledger_design
 minutes: 8
 summary: Design a single owner for shared state and test the balance after every event.
