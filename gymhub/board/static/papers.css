@@ -142,13 +142,6 @@ details.pr-summary { padding: 12px 20px; margin-bottom: 12px; }
 .pr-sheet { position: relative; }
 .pr-sheet canvas { display: block; width: 100%; }
 .pr-sheet mark { position: absolute; outline: 2px solid #d99c0080; background: #ffd33850; pointer-events: none; }
-.pr-reader.pr-split { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; width: 100%; max-width: 1500px; }
-.pr-split .pr-pdf[open] { margin: 0; position: sticky; inset: 76px auto auto; height: calc(100dvh - 94px); min-width: 0; }
-.pr-split [data-open-paper] { display: none; }
-@media (max-width: 999px) {
-  .pr-reader.pr-split { display: block; }
-  .pr-split .pr-pdf[open] { position: fixed; inset: 0; height: 100dvh; z-index: 10; }
-}
 @media (max-width: 600px) {
   .pr-modes small { display: block; }
   .pr-modes a { font-size: 13px; }

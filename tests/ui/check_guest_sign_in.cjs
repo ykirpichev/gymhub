@@ -128,8 +128,11 @@ async function check(browser, width) {
   await page.evaluate(([paper,notebook]) => {
     localStorage.setItem(paper,JSON.stringify({done:["new"],recall:"missed",predictions:{problem:0}}));
     localStorage.setItem(notebook,JSON.stringify({mode:"master",time:1,
+      workspace:{version:"2205.14135v2",threads:[{id:"old-thread",channels:{},role:0}]},
       notes:[{id:"old",text:"member note",area:"overview",mode:"master",label:"Overview"}]}));
   },[paper,notebook]);
+  await page.click("[data-branch]");
+  await page.click("[data-close-study]");
   await page.click("#step-problem .paper-reveal");
   await page.click("#step-problem .paper-next");
   await page.waitForSelector("#step-equation[open]");
@@ -150,6 +153,9 @@ async function check(browser, width) {
   assert.equal(progress.recall,"missed");
   assert.equal(progress.predictions.problem,0);
   assert.equal(JSON.parse(await read(notebook)).notes[0].text,"member note");
+  const threads = JSON.parse(await read(notebook)).workspace.threads;
+  assert.equal(threads.length,2);
+  assert(threads.some(t=>t.id==="old-thread"));
   assert.equal(await read(guest+"paper-study:flash-attention"),null);
   assert.equal(await page.getAttribute("[data-bookmark]","aria-pressed"),"true");
   await logout();

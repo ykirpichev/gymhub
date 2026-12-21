@@ -79,8 +79,16 @@ async function check(browser, width) {
   await page.click("[data-next-page]");
   await page.locator(".pr-sheet canvas[aria-label$='page 12']").waitFor();
   await page.click("[data-close]");
-  await mode("understand");
+  await page.click('[data-node="2"]');
+  assert.match(await page.innerText(".pw-detail"),/C starts/);
+  await page.click(".pr-summary .primary");
+  await page.waitForSelector("#step-method[open]");
+  await page.selectOption(".pw-nav select","problem");
   await page.locator("#step-problem[open]").waitFor();
+  await page.click("[data-back]");
+  await page.waitForSelector("#step-method[open]");
+  await page.click("[data-forward]");
+  await page.waitForSelector("#step-problem[open]");
   assert.match(await page.locator(".paper-head").innerText(),/15 min/);
   await page.check("#step-problem input[value='1']");
   await page.click("#step-problem .primary");
@@ -92,6 +100,36 @@ async function check(browser, width) {
   await page.click("#step-method .paper-claims a");
   await source(4);
   if (width >= 1000) {
+    await page.click("[data-pin]");
+    await page.selectOption(".pw-nav select","results");
+    await page.waitForSelector("#step-results[open]");
+    await source(4);
+    await page.locator(".pw-pdf-grip").press("ArrowRight");
+    assert.equal(await page.getAttribute(".pw-pdf-grip","aria-valuenow"),"45");
+    await page.fill("[data-page-form] input","7");
+    await page.press("[data-page-form] input","Enter");
+    await page.waitForSelector('.ps-text[data-page="7"]');
+    await page.click("[data-pdf-back]");
+    await source(4);
+    await page.click("[data-pdf-forward]");
+    await page.waitForSelector('.ps-text[data-page="7"]');
+    if (await page.innerText("[data-zoom]")==="Zoom") await page.click("[data-zoom]");
+    await page.waitForSelector('.ps-text[data-page="7"]');
+    const guide = page.locator(".pr-guide");
+    await guide.evaluate(el=>el.scrollTop=200);
+    const top = await guide.evaluate(el=>el.scrollTop);
+    await page.locator(".pr-pages").evaluate(el=>el.scrollTop=95);
+    assert.equal(await guide.evaluate(el=>el.scrollTop),top);
+    await page.reload();
+    await page.waitForSelector('.ps-text[data-page="7"]');
+    assert.equal(await page.getAttribute("[data-pin]","aria-pressed"),"true");
+    assert.equal(await page.getAttribute(".pw-pdf-grip","aria-valuenow"),"45");
+    assert.equal(await page.innerText("[data-zoom]"),"Fit");
+    assert.equal(await guide.evaluate(el=>el.scrollTop),top);
+    assert.equal(await page.locator(".pr-pages").evaluate(el=>el.scrollTop),95);
+    await page.click("[data-pin]");
+    await page.selectOption(".pw-nav select","problem");
+    await page.waitForSelector('.ps-text[data-page="4"]');
     await page.click("#step-results summary");
     await source(11);
     await shot("split");
@@ -100,9 +138,23 @@ async function check(browser, width) {
   } else await page.click("[data-close]");
   await page.goto(origin + "/#/papers/flash-attention/skim");
   await page.locator(".pr-chart").filter({hasText:"40.3 GB"}).waitFor();
+  await page.click('[data-node="1"]');
+  assert.match(await page.innerText(".pw-detail"),/Rescale/);
+  await page.click("[data-branch]");
+  await page.waitForSelector(".ps-dialog .ps-example");
+  assert.match(await page.innerText(".ps-dialog"),/Merge rows/i);
+  if (width<1000) await page.click("[data-close-study]");
   await page.click("[data-open-paper]");
   await source(6);
   await shot("fa");
+  if (width>=1000) {
+    await page.waitForSelector(".pw-chat-grip");
+    const bounds = await page.locator(".pr-guide, .pr-pdf, .ps-dialog").evaluateAll(els=>
+      els.map(el=>[el.getBoundingClientRect().bottom,el.scrollWidth-el.clientWidth]));
+    assert.equal(bounds.length,3);
+    assert(bounds.every(([bottom,overflow])=>bottom<=900 && overflow<=1));
+    await page.click("[data-close-study]");
+  }
   const passage = page.locator(".ps-text span").filter({hasText:/[a-z]{3}/i}).first();
   await passage.scrollIntoViewIfNeeded();
   await passage.evaluate(node=>window.getSelection().selectAllChildren(node));

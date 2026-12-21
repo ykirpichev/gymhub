@@ -300,6 +300,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         ${step.prediction ? predictionHtml(step.prediction, pick) : ""}
         <div class="paper-evidence" ${step.prediction && pick === undefined ? "hidden" : ""}>
         ${reads ? `<div class="paper-read"><b>${studioIcon("book")} In the paper</b>${reads}</div>` : ""}
+        ${paper.guide && !step.recall ? '<div class="pw-links pw-guide-link"><button data-discuss-step>Discuss section</button><button data-keep-step>Pin beside guide</button></div>' : ""}
         ${step.aid ? `<div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>` : ""}
         ${step.expanded ? `<details class="pr-expand"><summary>Read the full explanation</summary><div class="paper-aid">${text(step.expanded)}</div></details>` : ""}
         ${paperReader.derivation(paper,step)}
@@ -746,12 +747,12 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const skim = paper.mode === "skim";
     const guide = paper.guide;
     view.innerHTML = `<div class="studio paper-path${guide ? " pr-reader" : ""}">
-      ${guide ? paperReader.viewer() + '<div class="pr-guide">' : ""}
+      ${guide ? paperReader.viewer() + '<div class="pr-guide">' + paperWorkspace.nav(paper) : ""}
       <header class="paper-head">
         <small>${skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
         <h1>${esc(paper.title)}</h1>
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
-        ${guide ? `<div class="pr-controls">${paperReader.modes(paper)}<button class="small-button" data-open-paper>${studioIcon("book")} View paper</button></div>` : ""}
+        ${guide ? `<div class="pr-controls">${paperReader.modes(paper)}</div>` : ""}
         ${skim ? "" : `
         <div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>
         ${library.banner(paper)}
@@ -760,7 +761,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       </header>
       ${study ? paperStudy.controls() : ""}
       ${openingPick !== undefined && result && !(guide && openingPick === -1) ? predictionHtml(result.prediction, openingPick) : ""}
-      ${guide ? paperReader.summary(paper) : ""}
+      ${guide ? paperWorkspace.html(paper) + paperReader.summary(paper) : ""}
       ${study && skim ? paperLabs.html(paper,"skim") : ""}
       ${skim ? "" : `${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
       ${proveHtml(paper, new Set())}
@@ -769,6 +770,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     </div>`;
     if (guide) {
       const root = view.querySelector(".pr-reader");
+      window.scrollTo(0,0);
       const viewer = paperReader.bind(root,paper);
       if (study) paperStudy.bind(root,paper,viewer,parts);
     }
@@ -801,6 +803,15 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         const latest = load(id);
         latest.skipped = [...new Set([...(latest.skipped || []), button.dataset.skip])];
         save(id, latest);
+        if (paper.guide) {
+          const next = paper.steps.find(s=>!latest.done.includes(s.id) && !latest.skipped.includes(s.id));
+          if (next) {
+            button.disabled = true;
+            button.closest(".paper-step").querySelector(".paper-step-title small").textContent += " · skipped";
+            view.querySelector(".pr-reader").dispatchEvent(new CustomEvent("paperjump",{detail:next.id}));
+            return;
+          }
+        }
         render(parts);
       };
     }
@@ -810,7 +821,11 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       el.open = true;
       el.scrollIntoView({block: "start"});
     });
-    view.querySelector(".paper-reset")?.addEventListener("click", () => { save(id, {done: []}); render(parts); });
+    view.querySelector(".paper-reset")?.addEventListener("click", () => {
+      view.querySelector(".pr-reader")?.dispatchEvent(new Event("paperreset"));
+      save(id,{done:[]});
+      render(parts);
+    });
     for (const form of view.querySelectorAll(".paper-check")) bindCheck(paper, form, parts);
     const initial = view.querySelector("#prove");
     const {solved, hasMerge} = await exerciseStatus(paper);
@@ -860,7 +875,9 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       nextBtn.textContent = following ? `Next: ${following.title} →` : paper.prove ? "Prove it →" : "More papers →";
       nextBtn.onclick = () => {
         if (following) {
-          render(parts).then(() => {
+          if (paper.guide) {
+            view.querySelector(".pr-reader").dispatchEvent(new CustomEvent("paperjump",{detail:following.id}));
+          } else render(parts).then(() => {
             const target = view.querySelector(`#step-${following.id}`);
             if (target) { target.open = true; target.scrollIntoView({block: "start"}); }
           });
