@@ -49,6 +49,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.63.0-chromium
       - name: Install Playwright and Chromium (browser checks of the board, tests/test_ui.py)
         run: |
           npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
@@ -254,11 +258,20 @@ jobs:
     # verifier execution"): generator, reference, parser and comparator run only in short-lived verifier
     # containers from a separate image; candidates in the @1 candidate image. The case-set key is the public
     # CI test key. A CI harness, not runtime qualification; no provider accounts or workloads.
+    # Split over three runners (GYMHUB_TEST_SHARD, tests/conftest.py); each checks its own count and that the
+    # whole set still holds all 44 tests.
+    name: native-bounded-verifier-docker (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       GYMHUB_NATIVE_BOUNDED_DOCKER: required
       GYMHUB_EXECUTOR: local
+      GYMHUB_TEST_SHARD: ${{ matrix.shard }}/3
+      GYMHUB_TEST_DURATIONS: none  # the main suite skips these tests, so their recorded times are not theirs
     steps:
       - uses: actions/checkout@v4
         with:
@@ -286,6 +299,10 @@ jobs:
         run: |
           # Failure details may contain case data; keep raw pytest/JUnit files on the disposable runner and
           # publish only fixed counts.
+          files="tests/test_native_bounded_docker.py tests/test_native_completion_docker.py"
+          total=$(GYMHUB_TEST_SHARD= python -m pytest -q -p no:cacheprovider --collect-only $files | grep -c '::' || true)
+          if [ "$total" != 44 ]; then echo "Bounded native verifier: $total/44 tests collected"; exit 1; fi
+          export EXPECTED=$(python -m pytest -q -p no:cacheprovider --collect-only $files | grep -c '::' || true)
           status=0
           # tests/test_native_completion_docker.py: the exemplar through the schema-1 Arena chain by the
           # CI-only harness (tests/native_completion_support.py); integration evidence, not C2 or a live path.
@@ -295,7 +312,7 @@ jobs:
           python - "$status" <<'PYCODE'
           import os, sys, xml.etree.ElementTree as ET
           from pathlib import Path
-          EXPECTED = 40 + 4  # bounded verifier acceptance + native completion integration
+          EXPECTED = int(os.environ["EXPECTED"])  # this shard's share of 40 bounded verifier + 4 completion tests
           try:
               cases = ET.parse(Path(os.environ["RUNNER_TEMP"]) / "bounded-tests.xml").findall(".//testcase")
               counts = {key: sum(case.find(key) is not None for case in cases)
@@ -304,7 +321,7 @@ jobs:
               print("Bounded native verifier report missing or invalid")
               sys.exit(1)
           ok = sys.argv[1] == "0" and len(cases) == EXPECTED and not any(counts.values())
-          summary = (f"Bounded native verifier: {len(cases)}/{EXPECTED} tests; "
+          summary = (f"Bounded native verifier, shard {os.environ['GYMHUB_TEST_SHARD']}: {len(cases)}/{EXPECTED} tests; "
                      f"{counts['failure']} failures, {counts['error']} errors, {counts['skipped']} skipped. "
                      f"Gate: {'passed' if ok else 'failed'}.\n")
           print(summary, end="")

@@ -64,6 +64,8 @@ SLOW_SECONDS = 20
 
 
 def _recorded():
+    if os.environ.get("GYMHUB_TEST_DURATIONS") == "none":  # split by count: these tests' times here mean nothing
+        return {}
     try:
         return json.loads(DURATIONS.read_text())
     except (OSError, ValueError):
