@@ -65,21 +65,28 @@ const learnerReports = (() => {
     } catch (error) { loading.textContent = error.message; }
   }
 
-  function compose(ref, draft = {}) {
+  function compose(ref, draft = {}, steps) {
     find("main").innerHTML = `<form><label>Report a problem
-      <select>${Object.entries(categories).map(([k, label]) => `<option value="${k}">${label}</option>`).join("")}</select></label>
+      <select name="category">${Object.entries(categories).map(([k, label]) => `<option value="${k}">${label}</option>`).join("")}</select></label>
+      ${steps ? `<label>Paper step<select name="step" required>
+        <option value="">Choose a step</option>
+        ${steps.options.map((step, i) => `<option value="${i}">${esc(step.title)}</option>`).join("")}
+      </select></label>` : ""}
       <label>Details (optional)<textarea rows="4" maxlength="2000"></textarea></label>
       <button class="primary">Preview private report</button></form>`;
-    find("select").value = draft.category || "unclear";
+    find("[name=category]").value = draft.category || "unclear";
+    if (steps) find("[name=step]").selectedIndex = steps.index + 1;
     find("textarea").value = draft.note || "";
     find("form").onsubmit = event => {
       event.preventDefault();
-      const report = {...ref, category: find("select").value, note: find("textarea").value.trim()};
+      if (steps) steps.index = find("[name=step]").selectedIndex - 1;
+      const {activity, version} = steps ? steps.options[steps.index] : ref;
+      const report = {activity, version, category: find("[name=category]").value, note: find("textarea").value.trim()};
       find("main").innerHTML = `<article>${summary(report)}
         <p class="small">Only the details above and your account ID go to the board. Leave out personal information.</p>
         <button data-edit>Edit</button> <button class="primary" data-submit>Send privately</button>
         <p role="status"></p></article>`;
-      find("[data-edit]").onclick = () => compose(ref, report);
+      find("[data-edit]").onclick = () => compose(ref, report, steps);
       const send = find("[data-submit]");
       send.onclick = async () => {
         send.disabled = true;
@@ -98,17 +105,18 @@ const learnerReports = (() => {
 
   button.onclick = () => {
     const ref = reference();
+    const steps = state.selectionScope?.reportOptions?.();
     dialog.innerHTML = `<header><strong>Private reports</strong><button aria-label="Close">×</button></header>
       <p class="small muted">Visible to you and board admins only. Private reports stay off GitHub.</p>
       <main></main><footer><button data-mine>My reports</button>
-      ${ref ? "<button data-new>New report</button>" : ""}
+      ${ref || steps ? "<button data-new>New report</button>" : ""}
       ${state.me.user.is_admin ? "<button data-inbox>Admin inbox</button>" : ""}</footer>`;
     find("header button").onclick = () => dialog.close();
     find("[data-mine]").onclick = () => list(false);
     if (find("[data-inbox]")) find("[data-inbox]").onclick = () => list(true);
-    if (ref) {
-      find("[data-new]").onclick = () => compose(ref);
-      compose(ref);
+    if (ref || steps) {
+      find("[data-new]").onclick = () => compose(ref, {}, steps);
+      compose(ref, {}, steps);
     } else list(false);
     dialog.showModal();
   };
