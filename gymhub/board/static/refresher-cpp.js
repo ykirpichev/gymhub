@@ -102,7 +102,7 @@ export default course("Modern C++", [
       trace: "slot.emplace(std::move(v)); ... slot.reset();",
       pitfall: "A move constructor without noexcept makes vector growth copy."},
   ]],
-  ["9 · Inheritance, interfaces and variants", [
+  ["9 · Polymorphism: interfaces, variants and callbacks", [
     {exercises: "cpp_inheritance alert_rules", lesson: "cpp_inheritance",
       title: "Virtual dispatch",
       rule: "A virtual function runs the derived override through a base reference. Mark overrides override; give the base a virtual destructor.",
@@ -113,6 +113,11 @@ export default course("Modern C++", [
       rule: "variant holds one of a closed set of types by value; visit with one lambda per type, checked at compile time.",
       trace: "std::visit(overloaded{[](const A&) {...}, [](const B&) {...}}, v);",
       pitfall: "std::get on the wrong alternative throws bad_variant_access."},
+    {exercises: "cpp_callables event_bus", lesson: "cpp_callables",
+      title: "Callables and std::function",
+      rule: "Pass callables to templates when used right away; store them in std::function when types vary.",
+      trace: "std::vector<std::function<void(const std::string&)>> handlers;",
+      pitfall: "A stored callback that captures [&] or [this] dangles once the scope or object is gone."},
   ]],
   ["10 · Vocabulary types and zero-copy text", [
     {exercises: "cpp17_views views_check first_online parse_ints field_trace fix_fields", lesson: "cpp17_views",
@@ -121,7 +126,7 @@ export default course("Modern C++", [
       trace: "auto [ptr, ec] = std::from_chars(b, e, n);\nok = ec == std::errc{} && ptr == e;",
       pitfall: "A string_view of a temporary std::string dangles at the semicolon."},
   ]],
-  ["11 · Templates, concepts and ranges", [
+  ["11 · Templates, concepts, ranges and iterators", [
     {exercises: "cpp_templates summary_stats", lesson: "cpp_templates",
       title: "Templates",
       rule: "A template is stamped out per type. if constexpr drops the branch not taken; requires limits a member to some types.",
@@ -137,8 +142,25 @@ export default course("Modern C++", [
       rule: "Drop the left trade while the rest still covers the window; at most one partial trade remains.",
       trace: "excess = shares - window; notional -= excess * price[left];",
       pitfall: "price * qty overflows int. Use long long."},
+    {exercises: "cpp_iterators batches", lesson: "cpp_iterators",
+      title: "Your own iterator",
+      rule: "Give it value_type, difference_type, *, ++ (both forms), == and a default constructor; check with std::forward_iterator.",
+      trace: "static_assert(std::forward_iterator<Batches::iterator>);",
+      pitfall: "Stepping by n past the end forms an invalid pointer that never equals end()."},
   ]],
-  ["12 · Errors and exceptions", [
+  ["12 · Files, streams and time", [
+    {exercises: "cpp_files csv_report", lesson: "cpp_files",
+      title: "Streams and files",
+      rule: "Write processing against std::istream& and std::ostream&; pass an ifstream, std::cin or a string stream.",
+      trace: "for (std::string line; std::getline(in, line);) { ... }",
+      pitfall: "A missing file doesn't throw: check if (!in) after opening."},
+    {exercises: "cpp_chrono session_split", lesson: "cpp_chrono",
+      title: "Durations and dates",
+      rule: "Keep times in chrono types; convert with floor, ceil or round. steady_clock measures, system_clock timestamps.",
+      trace: "auto day = std::chrono::floor<std::chrono::days>(t);",
+      pitfall: "duration_cast truncates toward zero: wrong day for times before 1970."},
+  ]],
+  ["13 · Errors and exceptions", [
     {exercises: "cpp_exceptions parse_config", lesson: "cpp_exceptions",
       title: "Throw and catch",
       rule: "Throw by value, catch by const&. Destructors run during unwinding, so RAII code needs no cleanup on errors.",
@@ -150,7 +172,7 @@ export default course("Modern C++", [
       trace: "if (!r) handle(r.error()); else use(*r);",
       pitfall: "optional cannot say why a value is missing."},
   ]],
-  ["13 · Concurrency", [
+  ["14 · Concurrency", [
     {exercises: "cpp20_workers cpp20_match parallel_histogram", lesson: "cpp20_workers",
       title: "Synchronize every shared write",
       rule: "Give each thread its own partial result and merge after join, or use a mutex or an atomic read-modify-write.",
@@ -161,8 +183,25 @@ export default course("Modern C++", [
       rule: "One mutex guards the state; wait on a condition variable with a predicate; notify_all on shutdown.",
       trace: "cv.wait(lock, [&] { return closed_ || !q_.empty(); });",
       pitfall: "A wait without a predicate misses spurious wakeups and items taken by another thread."},
+    {exercises: "cpp_atomics spsc_ring", lesson: "cpp_atomics",
+      title: "Acquire and release",
+      rule: "Write the data, then store the flag or index with release; the reader loads it with acquire, then reads the data.",
+      trace: "slots_[t % cap_] = x;\ntail_.store(t + 1, std::memory_order_release);",
+      pitfall: "Plain ints for shared indices are a data race even if tests pass on x86."},
   ]],
-  ["14 · C++26 by experiment", [
+  ["15 · Bits and compile-time code", [
+    {exercises: "cpp_bits slot_bitmap", lesson: "cpp_bits",
+      title: "Masks and <bit>",
+      rule: "Use unsigned types; set with |, clear with & ~, test with &. countr_zero(~w) finds the lowest zero bit.",
+      trace: "int slot = std::countr_zero(~used[w]);",
+      pitfall: "1 << 40 overflows int; write 1ULL << 40."},
+    {exercises: "cpp_constexpr crc_table", lesson: "cpp_constexpr",
+      title: "constexpr tables",
+      rule: "A constexpr function runs at compile time when its result must be constant; static_assert checks it for free.",
+      trace: "inline constexpr auto kTable = make_crc_table();",
+      pitfall: "char may be signed: cast bytes to unsigned char before mixing."},
+  ]],
+  ["16 · C++26 by experiment", [
     {exercises: "cpp26_pack", lesson: "cpp26_pack",
       title: "Pack indexing",
       rule: "xs...[I] selects an argument and Ts...[I] its type. Test the feature macro with the language mode.",
@@ -174,7 +213,7 @@ export default course("Modern C++", [
       trace: "double mean(double s, int n) pre (n > 0);",
       pitfall: "A contract never replaces validation of external input."},
   ]],
-  ["15 · Project · A limit order book", [
+  ["17 · Project · A limit order book", [
     {exercises: "book_design cancel_trace price_levels order_book", lesson: "book_design",
       title: "Price-time priority",
       rule: "Best price first, then arrival order. Fill at the resting price. Index every resting order by id.",

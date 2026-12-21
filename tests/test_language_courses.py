@@ -23,7 +23,7 @@ def test_activities(course):
     assert packages.validate_upload(course) == []
     assert not course.manifest["requires"]["gpu"]
     assert [lang["id"] for lang in course.langs] == [course.id]
-    assert len(course.manifest["tracks"]) == {"python": 10, "rust": 22, "cpp": 15}[course.id]
+    assert len(course.manifest["tracks"]) == {"python": 10, "rust": 22, "cpp": 17}[course.id]
     labs = {}
     for slug in course.slugs():
         kind = course.meta(slug)["kind"]
@@ -33,7 +33,7 @@ def test_activities(course):
             assert course.hints(slug) and course.editorial(slug)
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
-    assert len(labs) == {"python": 29, "rust": 28, "cpp": 40}[course.id]
+    assert len(labs) == {"python": 29, "rust": 28, "cpp": 47}[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
     ladder = {"python": ["duration_part", "parse_duration", "first_errors", "merge_logs", "box_office", "rate_limiter"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "rust_text",
@@ -108,7 +108,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             [printed] = re.findall(r"prints `([^`]*)`", statement)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 15, checked
+    assert len(checked) == 26, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
@@ -117,7 +117,8 @@ def test_cpp_big_cases_defeat_quadratic_labs(course):
     buckets = max(len(c["bounds"]) * len(c["samples"]) for c in _problem(course, "latency_buckets").functional_cases())
     ranges = max(len(c["bytes"]) * len(c["queries"]) for c in _problem(course, "range_totals").functional_cases())
     trie = max(len(c["words"]) * len(c["queries"]) for c in _problem(course, "prefix_counts").functional_cases())
-    assert min(buckets, ranges, trie) >= 10**10
+    bus = max(len(c["ops"]) ** 2 // 4 for c in _problem(course, "event_bus").functional_cases())
+    assert min(buckets, ranges, trie, bus) >= 10**10
 
 
 @pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
