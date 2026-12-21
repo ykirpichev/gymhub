@@ -219,12 +219,13 @@ def team_errors(problem_dir: Path, team) -> list[str]:
     return out
 
 
-def check(problem_dir: Path, image: str | None = None, verify_on: str = "docker") -> dict:
+def check(problem_dir: Path, image: str | None = None, verify_on: str = "docker", jobs: int = 1) -> dict:
     """In Docker: the starter fails, the reference passes, every wrong/*.sh fails, and (team tasks) every
     parts/<id>.sh scores its own part and no other. Builds the image
     from task/environment when `image` is not given (development; task hosts pull by digest).
     `verify_on="modal"`: the workspaces still run here, the checks run in Modal sandboxes from the
-    task's pinned image (problem.json env.image), as the Modal task host runs them."""
+    task's pinned image (problem.json env.image), as the Modal task host runs them. `jobs`: how many checks
+    run at once, each in its own workspace container and verifier; the report keeps their order."""
     from gymhub.envtasks import docker
 
     problem_dir = Path(problem_dir).resolve()
@@ -248,8 +249,7 @@ def check(problem_dir: Path, image: str | None = None, verify_on: str = "docker"
     team = (json.loads((problem_dir / "problem.json").read_text()).get("team") or {}) if (problem_dir / "problem.json").is_file() else {}
     part_ids = [part["id"] for part in team.get("parts") or []]
     runs += [(f"parts/{pid}.sh", (problem_dir / "parts" / f"{pid}.sh").read_text(), f"part {pid} only") for pid in part_ids]
-    checks = []
-    for label, script, expected in runs:
+    def one(label, script, expected):
         name = docker.start(image, config)
         try:
             if script:
@@ -264,10 +264,19 @@ def check(problem_dir: Path, image: str | None = None, verify_on: str = "docker"
             components = result.get("components") or {}
             ok = (result["status"] == "failed" and components.get(f"part_{pid}") == 1
                   and all(components.get(f"part_{other}") == 0 for other in part_ids if other != pid))
-        checks.append({"check": label, "expected": expected, "status": result["status"], "reward": result["reward"],
-                       "ok": ok, "error": result.get("error", ""), "verify_ms": result.get("verify_ms"),
-                       **({"components": result.get("components") or {}} if part_ids else {})})
-        if not checks[-1]["ok"]:  # the author's own check: the verifier's output says why
-            checks[-1]["log"] = (result.get("log") or "")[-2000:]
+        check = {"check": label, "expected": expected, "status": result["status"], "reward": result["reward"],
+                 "ok": ok, "error": result.get("error", ""), "verify_ms": result.get("verify_ms"),
+                 **({"components": result.get("components") or {}} if part_ids else {})}
+        if not ok:  # the author's own check: the verifier's output says why
+            check["log"] = (result.get("log") or "")[-2000:]
+        return check
+
+    if jobs > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            checks = list(pool.map(lambda run: one(*run), runs))
+    else:
+        checks = [one(*run) for run in runs]
     return {"ok": all(c["ok"] for c in checks), "checks": checks, "image": image,
             "warnings": [] if (problem_dir / "wrong").is_dir() else ["no wrong/*.sh: add a plausible wrong answer"]}

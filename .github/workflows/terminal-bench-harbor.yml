@@ -4,10 +4,7 @@ name: Terminal-Bench Harbor parity
 # reference and each wrong answer in examples/terminal-bench/wrong/. Local Docker on the runner; no Modal,
 # no secrets, no schedule. Harbor's telemetry is off. Only statuses and rewards leave the runner.
 on:
-  pull_request:
-    paths: ["examples/terminal-bench/**", ".github/workflows/terminal-bench-harbor.yml",
-            "gymhub/envtasks/terminalbench.py", "gymhub/envtasks/importer.py", "gymhub/envtasks/harbor.py",
-            "gymhub/envtasks/docker.py", "gymhub/envtasks/snapshot.py"]
+  # Not on pull requests for now (too slow for PR CI, Yury 2026-12-21): run it by hand (Run workflow).
   workflow_dispatch:
     inputs:
       tasks:
@@ -19,11 +16,32 @@ concurrency:
   group: terminal-bench-harbor-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  harbor:
+  tasks:
+    # One runner per task: the tasks are independent, and one after another took ~10 min.
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    outputs:
+      tasks: ${{ steps.list.outputs.tasks }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        env:
+          TASKS: ${{ inputs.tasks }}
+        run: |
+          TASKS=${TASKS:-$(ls examples/terminal-bench/wrong)}
+          echo "tasks=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' $TASKS)" >> "$GITHUB_OUTPUT"
+
+  harbor:
+    needs: tasks
+    name: harbor (${{ matrix.task }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        task: ${{ fromJSON(needs.tasks.outputs.tasks) }}
     env:
       HARBOR_TELEMETRY: "0"
+      PARITY_SHARD: "1"  # only this runner's task; the summary job checks every reviewed task passed
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,9 +61,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$REV"
       - name: Harbor vs GymHub
         env:
-          TASKS: ${{ inputs.tasks }}
+          TASKS: ${{ matrix.task }}
         run: |
-          TASKS=${TASKS:-$(ls examples/terminal-bench/wrong)}
           status=0
           python examples/terminal-bench/harbor_parity.py "$RUNNER_TEMP/tb2" "$RUNNER_TEMP/work" \
             "$RUNNER_TEMP/harbor-parity.json" "$RUNNER_TEMP/diagnostics.json" $TASKS || status=$?
@@ -74,6 +91,32 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: terminal-bench-harbor-parity
+          name: terminal-bench-harbor-parity-${{ matrix.task }}
           path: ${{ runner.temp }}/harbor-parity.json
+
+  summary:
+    # Every task listed in subset.json "reviewed" ran and is in the subset.
+    if: always()
+    needs: harbor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: terminal-bench-harbor-parity-*
+          path: reports
+      - run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, pathlib, sys
+          reviewed = json.load(open("examples/terminal-bench/subset.json")).get("reviewed") or []
+          subset, errors = set(), []
+          for path in pathlib.Path("reports").glob("*/harbor-parity.json"):
+              r = json.loads(path.read_text())
+              subset |= set(r["subset"])
+              errors += r["harness_errors"]
+          missing = [t for t in reviewed if t not in subset]
+          print(f"Subset: {', '.join(sorted(subset)) or 'none'}. Reviewed and missing: {', '.join(missing) or 'none'}. "
+                f"Harness errors: {', '.join(errors) or 'none'}")
+          sys.exit(0 if reviewed and not missing and not errors else 1)
+          PY
 

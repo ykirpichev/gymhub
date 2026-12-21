@@ -27,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     chk.add_argument("--image", help="a pinned image to use instead of building task/environment")
     chk.add_argument("--verify-on", choices=["docker", "modal"], default="docker",
                      help="where the checks run (modal: Modal sandboxes from the pinned image, as the Modal task host)")
+    chk.add_argument("--jobs", type=int, default=1,
+                     help="run this many checks at once (each its own workspace and verifier)")
     dig = sub.add_parser("env-digest", help="the env-<digest> tag CI gives the task's image")
     dig.add_argument("problem")
     pin = sub.add_parser("pin", help="record a CI-built image (repo:env-<digest>@sha256:...) in problem.json")
@@ -72,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"imported into {dest}")
         return 0
-    result = importer.check(Path(args.problem), args.image, args.verify_on)
+    result = importer.check(Path(args.problem), args.image, args.verify_on, jobs=args.jobs)
     print(json.dumps(result, indent=2))
     return 0 if result["ok"] else 1
 
