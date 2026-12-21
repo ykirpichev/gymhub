@@ -380,6 +380,55 @@ int main() {
 ### Editorial
 Validate the range before anything else: `-200 / 100` is `-2` and `600 / 100` is `6`, which a class switch would treat as some class or the `default`. Special codes are checked before the class so they win over it; a `switch` with stacked labels says "any of these" without a chain of `||`. 304 (Not Modified) is a 3xx that isn't a redirect to follow, and 501 (Not Implemented) won't succeed on retry.
 
+## Characters and digits
+id: cpp_chars
+minutes: 6
+summary: char is a small integer: digit arithmetic, <cctype> checks and walking a string from the right.
+concepts: char, <cctype>, digit arithmetic, reverse iteration
+
+```cpp
+#include <cassert>
+#include <cctype>
+#include <iostream>
+#include <string>
+
+int digit_value(char c) { return c - '0'; }        // '7' - '0' == 7
+
+bool is_digit(char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; }
+
+int main() {
+    assert(digit_value('7') == 7);
+    assert('A' < 'Z' && 'Z' < 'a');                // ASCII order: digits, upper case, lower case
+
+    std::string phone = "+1 (555) 010-9999";
+    std::string digits;
+    for (char c : phone) {
+        if (is_digit(c)) digits += c;
+    }
+    assert(digits == "15550109999");
+
+    // walk from the right: pos 0 is the last character
+    int weighted = 0;
+    for (std::size_t pos = 0; pos < digits.size(); ++pos) {
+        char c = digits[digits.size() - 1 - pos];
+        weighted += (pos % 2 == 0 ? 1 : 3) * digit_value(c);
+    }
+    assert(weighted == 111);
+
+    std::string reversed(digits.rbegin(), digits.rend());
+    assert(reversed.front() == '9' && reversed.back() == '1');
+    std::cout << digits.size() << ' ' << weighted % 10 << '\n';
+}
+```
+
+The program prints `11 1`.
+
+A `char` holds a small integer, and the digit characters `'0'` to `'9'` are consecutive, so `c - '0'` turns a digit character into its value. Test a range with `c >= '0' && c <= '9'`, or use `<cctype>`: `std::isdigit`, `std::isalpha`, `std::isspace`, `std::tolower`.
+
+The `<cctype>` functions take an `int` that must be a valid `unsigned char` value. A plain `char` may be signed, so a byte above 127 becomes negative and the call is undefined behavior. Cast first: `std::isdigit(static_cast<unsigned char>(c))`.
+
+To walk a string from the right, count a position `pos` from 0 and read `s[s.size() - 1 - pos]`. A loop `for (std::size_t i = s.size() - 1; i >= 0; --i)` never ends: an unsigned `i` is always `>= 0`, and `0 - 1` wraps around to a huge value. `rbegin()` and `rend()` give reverse iterators when you don't need the position.
+
 ## Check a card number with Luhn
 id: luhn_valid
 difficulty: easy
@@ -674,6 +723,54 @@ int main() {
 ### Editorial
 The grader checks both the return value and the vector after the call, so a solution that loops over copies (`for (int x : readings)`) returns the right count but leaves the readings unchanged. `std::clamp` from `<algorithm>` computes `y` in one call. Counting only real changes means a value already equal to a bound isn't counted.
 
+## Validate input by hand
+id: cpp_validation
+minutes: 6
+summary: Accept only the exact format, bound the length before you accumulate, and why std::stoi is too forgiving.
+concepts: input validation, overflow, std::stoi, sentinel values
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+// "0" to "100", digits only, no leading zeros; -1 for anything else
+int parse_percent(const std::string& s) {
+    if (s.empty() || s.size() > 3) return -1;      // bound the length before accumulating
+    if (s.size() > 1 && s[0] == '0') return -1;
+    int value = 0;
+    for (char c : s) {
+        if (c < '0' || c > '9') return -1;
+        value = value * 10 + (c - '0');
+    }
+    return value <= 100 ? value : -1;
+}
+
+int main() {
+    assert(parse_percent("0") == 0 && parse_percent("42") == 42 && parse_percent("100") == 100);
+    assert(parse_percent("101") == -1 && parse_percent("07") == -1);
+    assert(parse_percent("-5") == -1 && parse_percent("4 2") == -1 && parse_percent("") == -1);
+
+    std::size_t used = 0;
+    int loose = std::stoi(" +42abc", &used);       // skips spaces, takes a sign, stops at 'a'
+    assert(loose == 42 && used == 4);
+    try {
+        [[maybe_unused]] int big = std::stoi("99999999999");
+    } catch (const std::out_of_range&) {
+        std::cout << "out of range\n";
+    }
+}
+```
+
+The program prints `out of range`.
+
+Validation code says what it accepts and rejects everything else. Check the length, then every character, then the value. Reject early with a return. A sentinel such as `-1` works when it can't be a valid answer. Otherwise return `std::optional<int>`, covered in chapter 10.
+
+`value * 10 + digit` overflows `int` after about ten digits, and signed overflow is undefined behavior. Limit the length first, as `parse_percent` does, or check `value > (limit - digit) / 10` before each step.
+
+`std::stoi` is meant for trusted input. It skips leading whitespace, accepts `+` and `-`, stops at the first non-digit and reports through `used` how far it got. It throws `std::invalid_argument` when there are no digits and `std::out_of_range` when the value doesn't fit. Use it to read your own config, not to decide whether a string is valid.
+
 ## Validate a port number
 id: parse_port
 difficulty: easy
@@ -897,28 +994,6 @@ The program prints `all tests passed`.
 
 **Compiler errors.** Read the **first** error; later ones are often consequences. In template errors, look for the line in your own file (`required from here`). Warnings are bugs that haven't happened yet: build with `-Wall -Wextra -Werror` in CI.
 
-## Check: the core language
-id: basics_check
-difficulty: easy
-minutes: 5
-concepts: integer division, unsigned, switch, references, overloads, scope
-
-Fill in what each line prints.
-
-### Blanks
-```cpp
-std::cout << 7 / 2 << ' ' << -7 % 3 << ' ' << 7.0 / 2;               // [[3 -1 3.5]]
-std::string e; std::cout << (e.size() - 1 > 1000);                    // [[1]]
-int a = 1; int& r = a; r = 5; std::cout << a;                         // [[5]]
-int k = 0; for (int i = 0; i < 10; ++i) { if (i % 3) continue; k += i; } std::cout << k;   // [[18]]
-switch (2) { case 1: std::cout << 'a'; case 2: std::cout << 'b'; case 3: std::cout << 'c'; break; default: std::cout << 'd'; }   // [[bc]]
-void f(int x) { x = 9; }  /* ... */  int y = 1; f(y); std::cout << y;  // [[1]]
-std::cout << (-1 < 1u);                                                // [[0]]
-```
-
-### Explanation
-Integer division truncates toward zero and `%` keeps the sign of the left operand. `e.size() - 1` wraps to the largest `size_t`. A reference is another name for `a`. The loop adds 0, 3, 6 and 9. A `case` without `break` falls through into the next one until a `break`. `f` gets a copy of `y`. In `-1 < 1u` the `-1` is converted to unsigned, becoming the largest `unsigned int`.
-
 # 3 · Strings and text
 Search, slice, split, convert and format text with std::string and streams.
 
@@ -1085,6 +1160,57 @@ int main() {
 ### Editorial
 Integer division and `%` split the value; `setfill` sticks while `setw` resets after each value, so it is repeated. Taking the absolute value with `std::abs` or `-ms` is undefined for the most negative `long long`; doing it in unsigned arithmetic is defined and exact.
 
+## Find, substr and splitting
+id: cpp_find
+minutes: 7
+summary: Search a string with find and rfind, cut it with substr, and split it on a delimiter.
+concepts: std::string::find, npos, substr, splitting
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <vector>
+
+std::vector<std::string> segments(const std::string& path) {
+    std::vector<std::string> out;
+    std::size_t start = 0;
+    while (start <= path.size()) {
+        std::size_t slash = path.find('/', start);  // search from start on
+        if (slash == std::string::npos) slash = path.size();
+        if (slash > start) out.push_back(path.substr(start, slash - start));   // skip empty pieces
+        start = slash + 1;
+    }
+    return out;
+}
+
+int main() {
+    std::string addr = "admin@db.internal:5432";
+    std::size_t at = addr.find('@');
+    std::size_t colon = addr.rfind(':');            // the last ':'
+    assert(at == 5 && colon == 17);
+
+    std::string user = addr.substr(0, at);          // (position, length)
+    std::string host = addr.substr(at + 1, colon - at - 1);
+    std::string port = addr.substr(colon + 1);      // to the end
+    assert(user == "admin" && host == "db.internal" && port == "5432");
+    assert(addr.find('#') == std::string::npos);    // not found
+    assert(addr.starts_with("admin") && addr.ends_with("5432"));
+
+    auto parts = segments("/users/42//posts");
+    assert(parts.size() == 3 && parts[1] == "42");
+    std::cout << host << ' ' << parts.back() << '\n';
+}
+```
+
+The program prints `db.internal posts`.
+
+`find` returns the index of the first match at or after an optional start position, or `std::string::npos` (the largest `std::size_t`) when there is none. `rfind` searches backwards from the end. Compare with `npos` before using the result: `npos + 1` wraps to 0.
+
+`substr(pos, len)` copies at most `len` characters. Without `len` it copies to the end. `pos == size()` gives an empty string, and `pos > size()` throws `std::out_of_range`. For a piece between two indexes `a` (included) and `b` (excluded), the length is `b - a`.
+
+To split, keep a `start`, find the next delimiter from there, take the piece and continue after the delimiter. Decide what an empty piece means: `segments` drops the one between `//`, while a CSV parser must keep it. Chapter 10 does the same with `std::string_view`, which cuts without copying.
+
 ## Read a URL query parameter
 id: query_param
 difficulty: easy
@@ -1196,6 +1322,62 @@ int main() {
 
 ### Editorial
 Every `find` can return `npos`, and every `substr` length is computed from two positions, so most bugs are off-by-one or unchecked `npos`. Two details keep the loop short: `substr(0, npos)` means "to the end", so a piece without `=` is its own name; and looping while `pos <= query.size()` visits the empty piece after a trailing `&`, which matters for the key `""`. Matching `name == key` on the split name, not `find(key)` on the whole query, is what keeps `xy=1` from matching `x`. A `#` before the `?` starts the fragment, so `"/a#?x=1"` has no query: that is why the solution checks `q > end` (with no `#`, `end` is `npos`, larger than any index).
+
+## Read words and build lines
+id: cpp_words
+minutes: 6
+summary: Split on any whitespace with a string stream, and build strings by appending.
+concepts: std::istringstream, operator>>, string building, std::move
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+int main() {
+    std::string text = "  ship\tthe\n\nfix   today ";
+    std::istringstream in(text);
+    std::vector<std::string> words;
+    std::string word;
+    while (in >> word) words.push_back(word);       // >> skips spaces, tabs and newlines
+    assert(words.size() == 4 && words[0] == "ship");
+
+    std::string joined;
+    for (const auto& w : words) {
+        if (!joined.empty()) joined += ' ';
+        joined += w;
+    }
+    assert(joined == "ship the fix today");
+
+    // pairs of words per line
+    std::vector<std::string> lines;
+    std::string current;
+    int count = 0;
+    for (const auto& w : words) {
+        if (count == 2) {
+            lines.push_back(std::move(current));
+            current.clear();                        // a moved-from string: clear before reuse
+            count = 0;
+        }
+        if (count > 0) current += ' ';
+        current += w;
+        ++count;
+    }
+    if (count > 0) lines.push_back(std::move(current));
+    assert(lines.size() == 2 && lines[1] == "fix today");
+    std::cout << lines[0] << '|' << lines[1] << '\n';
+}
+```
+
+The program prints `ship the|fix today`.
+
+`std::istringstream` reads from a string the way `std::cin` reads from the terminal. `in >> word` skips any run of whitespace, reads up to the next whitespace and returns the stream, which converts to `false` at the end. Leading, trailing and repeated spaces disappear, and an empty or all-blank text gives no words.
+
+`+=` appends in amortized constant time per character, like `push_back` on a vector. Building a line from the front (`s = w + s`) or calling `s.insert(0, ...)` copies the whole string each time, which is quadratic over a large text.
+
+`lines.push_back(std::move(current))` hands over the buffer instead of copying it. The moved-from `current` is valid but its contents are unspecified, so `clear()` it before appending again.
 
 ## Wrap text to a width
 id: wrap_text
@@ -1582,7 +1764,7 @@ The program prints `bob 50`.
 
 `struct` and `class` are the same thing except for the default access: use a `struct` for plain data whose members can take any values, and a `class` with private members when there is an **invariant** to protect, like "the balance is never negative". Every public member function must keep the invariant true.
 
-**Constructors** set up the invariant. Initialize members in the initializer list (`: owner_(...)`), in declaration order; assigning in the body first default-constructs them. Mark one-argument constructors `explicit` so an `int` doesn't silently turn into an `Account`. A constructor that can't establish the invariant throws (chapter 12).
+**Constructors** set up the invariant. Initialize members in the initializer list (`: owner_(...)`), in declaration order; assigning in the body first default-constructs them. Mark one-argument constructors `explicit` so an `int` doesn't silently turn into an `Account`. A constructor that can't establish the invariant throws (chapter 13).
 
 **`const` member functions** can be called on `const` objects and `const&` parameters; mark every member function that doesn't modify the object `const`. Name private members with a trailing `_` (or `m_`), and keep getters cheap.
 
@@ -2074,26 +2256,6 @@ Start with `vector`: contiguous memory makes even a linear scan over thousands o
 
 Test for a key with `find` or `contains`. `operator[]` on a non-const map inserts a default value when the key is missing, and on a `const` map it doesn't compile. Iterating an `unordered_map` gives a different order on different library versions, so never let output depend on it: sort first.
 
-## Check: containers
-id: containers_check
-difficulty: easy
-minutes: 4
-concepts: operator[], set, map ordering, priority_queue
-
-Fill in the results.
-
-### Blanks
-```cpp
-std::unordered_map<std::string, int> m; if (m["a"] == 0) {} std::cout << m.size();   // [[1]]
-std::set<int> s{4, 1, 4, 2}; std::cout << s.size() << *s.begin();                  // [[31]]
-std::map<int, char> t{{3, 'c'}, {1, 'a'}}; std::cout << t.begin()->second;         // [[a]]
-std::priority_queue<int> pq; for (int x : {2, 9, 4}) pq.push(x); std::cout << pq.top();   // [[9]]
-std::vector<int> v(3); v.push_back(1); std::cout << v.size();                       // [[4]]
-```
-
-### Explanation
-`operator[]` inserted `"a"` while reading it. A set keeps one copy of each value, in order. A map iterates by key. `priority_queue` is a max-heap. `vector<int> v(3)` already has three zeros.
-
 ## Drop repeated request ids
 id: dedupe_ids
 difficulty: easy
@@ -2189,6 +2351,54 @@ int main() {
 
 ### Editorial
 `insert` returns a pair of an iterator and a `bool` that says whether the element was new, so one hash lookup both tests and records. `reserve` avoids rehashing as the set grows. O(n) expected time; sorting would lose the original order.
+
+## Count with a hash map, then sort
+id: cpp_maps
+minutes: 7
+summary: Count keys with unordered_map, then copy the counts into a vector and sort them by several keys.
+concepts: unordered_map, map, counting, sort, structured bindings
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+int main() {
+    std::vector<std::string> hosts{"db", "web", "db", "cache", "web", "db"};
+    std::unordered_map<std::string, int> hits;
+    for (const auto& h : hosts) ++hits[h];          // operator[] inserts 0 the first time
+    assert(hits.at("db") == 3 && hits.size() == 3);
+    assert(!hits.contains("queue"));                // hits["queue"] would insert it
+
+    std::vector<std::pair<std::string, int>> rows(hits.begin(), hits.end());
+    std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
+        if (a.second != b.second) return a.second > b.second;   // more hits first
+        return a.first < b.first;                                 // then by name
+    });
+    assert(rows[0].first == "db" && rows[2].first == "cache");
+
+    std::map<std::string, int> by_name(hits.begin(), hits.end()); // sorted by key
+    std::string out;
+    for (const auto& [host, n] : by_name) {
+        if (!out.empty()) out += ' ';
+        out += host + '=' + std::to_string(n);
+    }
+    std::cout << out << '\n';
+}
+```
+
+The program prints `cache=1 db=3 web=2`.
+
+`std::unordered_map` is a hash table: insert, find and `++m[key]` take O(1) on average. Its iteration order is unspecified and changes between library versions, so never print or return it directly. `m[key]` inserts a value-initialized entry (0 for `int`) when the key is missing, which is what counting wants and what a lookup doesn't: use `contains`, `find` or `at` to read.
+
+To rank the counts, copy them into a `std::vector` of pairs and sort with a comparator. Compare the first key, and when it is equal, the next. The comparator must be a strict "less than": returning `true` for equal elements is undefined behavior in `std::sort`.
+
+`std::map` keeps keys sorted, a balanced tree with O(log n) operations. Use it when you need the order, or ranges of keys. `std::to_string` formats a number. `host + '=' + ...` works because `host` is already a `std::string`; `"a" + 'b'` alone would be pointer arithmetic.
 
 ## Rank words by frequency
 id: word_freq
@@ -2294,6 +2504,54 @@ int main() {
 ### Editorial
 `operator[]` on an unordered map inserts a zero for a new key, so `++counts[word]` counts in one line. The comparator returns `true` when `a` goes before `b`: higher count first, then smaller word. `partial_sort` costs O(n log k) instead of O(n log n). Passing a plain `char` to `std::tolower` is undefined for negative values, hence the cast to `unsigned char`.
 
+## Heaps with priority_queue
+id: cpp_heaps
+minutes: 6
+summary: A max-heap, a min-heap with std::greater, and keeping the best k items of a stream.
+concepts: priority_queue, heaps, std::greater, top-k
+
+```cpp
+#include <cassert>
+#include <functional>
+#include <iostream>
+#include <queue>
+#include <vector>
+
+int main() {
+    std::priority_queue<int> most;                  // max-heap: top() is the largest
+    for (int x : {4, 9, 1, 7}) most.push(x);        // O(log n) each
+    assert(most.top() == 9);
+    most.pop();                                     // removes the 9, O(log n)
+    assert(most.top() == 7 && most.size() == 3);
+
+    std::priority_queue<int, std::vector<int>, std::greater<int>> least;   // min-heap
+    for (int x : {4, 9, 1, 7}) least.push(x);
+    assert(least.top() == 1);
+
+    // keep the 3 cheapest quotes of a stream; top() is the one to drop next
+    std::priority_queue<int> cheapest;
+    for (int quote : {50, 20, 80, 10, 60, 30}) {
+        cheapest.push(quote);
+        if (cheapest.size() > 3) cheapest.pop();    // throw away the most expensive
+    }
+    std::vector<int> best;
+    while (!cheapest.empty()) {
+        best.push_back(cheapest.top());
+        cheapest.pop();
+    }
+    assert((best == std::vector<int>{30, 20, 10}));
+    std::cout << best.back() << ' ' << best.front() << '\n';
+}
+```
+
+The program prints `10 30`.
+
+A **heap** keeps only one element in order: the top. `std::priority_queue` stores it in a vector and gives `push`, `pop` in O(log n) and `top` in O(1). By default the largest element is on top. The third template argument changes the comparison: with `std::greater<int>` the smallest is on top.
+
+To keep the best `k` of a stream, hold them in a heap whose top is the **worst of the kept ones**. Each new item is pushed, and when the heap grows past `k` the top is popped. That is O(n log k) time and O(k) memory, where sorting everything needs O(n) memory. For the k cheapest, the worst kept item is the most expensive, so the heap is a max-heap. For the k largest, flip it.
+
+Popping everything gives the kept items in heap order, worst first. Reverse that, or sort the result, when you need them best first.
+
 ## Keep the k slowest requests
 id: top_k_latency
 difficulty: medium
@@ -2389,6 +2647,53 @@ int main() {
 
 ### Editorial
 `std::priority_queue` is a max-heap by default; `std::greater<int>` turns it into a min-heap, which is what "keep the largest k" needs: the smallest kept value is the one to evict. O(n log k) time and O(k) memory, versus O(n log n) and O(n) for sorting everything.
+
+## Linked lists, splice and stable iterators
+id: cpp_list
+minutes: 7
+summary: std::list keeps iterators valid; splice moves a node in O(1); a map of iterators finds a node by key.
+concepts: std::list, splice, iterator stability, unordered_map of iterators
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <list>
+#include <string>
+#include <unordered_map>
+
+int main() {
+    std::list<std::string> recent;                  // front = most recently opened
+    std::unordered_map<std::string, std::list<std::string>::iterator> where;
+
+    auto open = [&](const std::string& file) {
+        auto found = where.find(file);
+        if (found != where.end()) {
+            recent.splice(recent.begin(), recent, found->second);   // relink the node, O(1)
+        } else {
+            recent.push_front(file);
+            where[file] = recent.begin();
+        }
+    };
+
+    for (const char* f : {"a.cc", "b.cc", "c.cc", "a.cc"}) open(f);
+    assert((recent == std::list<std::string>{"a.cc", "c.cc", "b.cc"}));
+    assert(*where["a.cc"] == "a.cc");               // the stored iterator survived the splice
+
+    std::string oldest = recent.back();             // drop the least recent one
+    where.erase(oldest);
+    recent.pop_back();
+    assert(recent.size() == 2 && where.size() == 2);
+    std::cout << oldest << ' ' << recent.front() << '\n';
+}
+```
+
+The program prints `b.cc a.cc`.
+
+`std::list` is a doubly linked list. Inserting or erasing at a known position is O(1), and, unlike a `std::vector`, it never moves the other elements, so iterators to them stay valid until that element is erased. Finding an element by value is still O(n).
+
+`splice(pos, other, it)` unlinks the node at `it` and links it before `pos`, in O(1), without copying the string or invalidating `it`. With `other` the same list, it moves an element to a new place.
+
+Pairing the list with a hash map from key to list iterator gives O(1) lookup **and** O(1) reordering. That is the standard shape of an LRU cache. Keep the two in sync: every `push_front` gets a map entry, and every erase from the list also erases the map entry. Read `back()` before `pop_back()`; afterwards the element is gone.
 
 ## Build an LRU cache
 id: lru_cache
@@ -2630,29 +2935,6 @@ A **comparator** returns "a goes before b" and must be a strict weak ordering: `
 
 Pitfalls: `std::accumulate(v.begin(), v.end(), 0)` sums in `int` because the initial value is an `int`. `std::remove_if` alone doesn't shrink the vector; it moves the kept elements forward and returns the new logical end.
 
-## Check: algorithms
-id: algorithms_check
-difficulty: medium
-minutes: 4
-concepts: remove_if, lower_bound, accumulate, captures
-
-Fill in the results.
-
-### Blanks
-```cpp
-std::vector<int> v{1, 5, 2, 5};
-auto end = std::remove(v.begin(), v.end(), 5); std::cout << v.size();      // [[4]]
-std::vector<int> w{10, 20, 20, 30};
-std::cout << std::lower_bound(w.begin(), w.end(), 20) - w.begin();        // [[1]]
-std::cout << std::upper_bound(w.begin(), w.end(), 20) - w.begin();        // [[3]]
-std::vector<int> big(3, 1'000'000'000);
-std::cout << (std::accumulate(big.begin(), big.end(), 0LL) > 0);          // [[1]]
-int base = 1; auto f = [base] { return base * 10; }; base = 5; std::cout << f();   // [[10]]
-```
-
-### Explanation
-`remove` only moves the kept elements forward, so the size is unchanged until `erase`. `lower_bound` finds the first 20, `upper_bound` the position after the last. With `0LL` the sum is done in `long long`; with `0` it would overflow `int`. A by-value capture copies `base` when the lambda is created.
-
 ## Build a threshold callback
 id: make_alarm
 difficulty: easy
@@ -2726,6 +3008,49 @@ auto make_alarm(int baseline) {
     return [cut = baseline + 2](auto x) { return x > cut; };
 }
 ```
+
+## Binary search with lower_bound
+id: cpp_binary_search
+minutes: 6
+summary: lower_bound, upper_bound and binary_search on sorted ranges, and counting in a range.
+concepts: lower_bound, upper_bound, binary search, sorted vectors
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <functional>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> ts{10, 20, 20, 20, 35, 50};    // sorted timestamps
+    auto lo = std::lower_bound(ts.begin(), ts.end(), 20);   // first element >= 20
+    auto hi = std::upper_bound(ts.begin(), ts.end(), 20);   // first element > 20
+    assert(lo - ts.begin() == 1 && hi - ts.begin() == 4);
+    assert(hi - lo == 3);                           // how many equal 20
+
+    // events in the half-open time range [15, 40)
+    auto from = std::lower_bound(ts.begin(), ts.end(), 15);
+    auto to = std::lower_bound(ts.begin(), ts.end(), 40);
+    assert(to - from == 4);
+
+    assert(std::binary_search(ts.begin(), ts.end(), 35));
+    assert(std::lower_bound(ts.begin(), ts.end(), 99) == ts.end());   // nothing >= 99
+
+    std::vector<int> desc{50, 35, 20, 10};          // sorted with greater<>
+    auto it = std::lower_bound(desc.begin(), desc.end(), 30, std::greater<int>());
+    assert(*it == 20);                              // first element <= 30
+    std::cout << (to - from) << ' ' << *it << '\n';
+}
+```
+
+The program prints `4 20`.
+
+On a sorted range, `std::lower_bound(first, last, x)` returns the first position whose element is not less than `x`, in O(log n) comparisons. `std::upper_bound` returns the first element greater than `x`. Both return `last` when there is no such element, so check before dereferencing. Subtracting `begin()` gives an index.
+
+The two together answer counting questions: `upper_bound(x) - lower_bound(x)` is the number of copies of `x`, and `lower_bound(b) - lower_bound(a)` is the number of elements in `[a, b)`. `std::binary_search` only says whether `x` is present.
+
+The range must be sorted by the same comparison you pass. For a descending vector, pass `std::greater<int>()`; then "not less" means "not greater", so the result is the first element `<= x`. On an unsorted range the result is meaningless but no error is reported.
 
 ## Fill a latency histogram
 id: latency_buckets
@@ -2827,6 +3152,50 @@ int main() {
 
 ### Editorial
 A scan over the bounds per sample is O(n·m): 10¹¹ comparisons for the big case. Binary search makes it O(n log m), about 17 comparisons per sample. `lower_bound` matches the "`x <= bound`" rule exactly; `upper_bound` would put a sample equal to a bound into the next bucket. Real histogram libraries go further for a fixed bucket layout (linear or exponential bounds) and compute the index with arithmetic or a `log2`, with no search at all.
+
+## Prefix sums and difference arrays
+id: cpp_prefix_sums
+minutes: 7
+summary: Precompute running totals once to answer any range in O(1), and add to whole ranges with a difference array.
+concepts: prefix sums, difference arrays, half-open ranges, long long
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> status{200, 500, 200, 503, 503, 200};
+    // errors[i] = number of 5xx among the first i responses; errors[0] = 0
+    std::vector<int> errors(status.size() + 1, 0);
+    for (std::size_t i = 0; i < status.size(); ++i)
+        errors[i + 1] = errors[i] + (status[i] >= 500 ? 1 : 0);
+    auto errors_in = [&](std::size_t l, std::size_t r) { return errors[r] - errors[l]; };   // [l, r)
+    assert(errors_in(0, 6) == 3 && errors_in(2, 4) == 1 && errors_in(3, 3) == 0);
+
+    // a difference array adds v to a whole range [l, r) in O(1)
+    std::vector<long long> diff(8, 0);
+    auto add = [&](int l, int r, long long v) { diff[l] += v; diff[r] -= v; };
+    add(1, 4, 3'000'000'000LL);                     // too big for int
+    add(2, 7, 5);
+    std::vector<long long> load(7);
+    long long running = 0;
+    for (int i = 0; i < 7; ++i) {
+        running += diff[i];                         // one prefix pass recovers the values
+        load[i] = running;
+    }
+    assert(load[0] == 0 && load[2] == 3'000'000'005LL && load[6] == 5);
+    std::cout << errors_in(0, 6) << ' ' << load[3] << '\n';
+}
+```
+
+The program prints `3 3000000005`.
+
+A **prefix sum** array has one more slot than the input: `p[0] = 0` and `p[i + 1] = p[i] + a[i]`. The total of the half-open range `[l, r)` is then `p[r] - p[l]`, in O(1), after one O(n) pass. The extra slot removes the special case for `l = 0`, and an empty range (`l == r`) gives 0 by itself.
+
+Choose the type of `p` for the largest total, not the largest element: a million values of 10⁹ overflow `int` and even 32-bit unsigned. `std::partial_sum` accumulates in the **input's** element type, so over a `std::vector<int>` it overflows no matter what the output holds. Write the loop, or use `std::inclusive_scan(a.begin(), a.end(), out, std::plus<>(), 0LL)` (`<numeric>`).
+
+A **difference array** is the reverse: to add `v` to every element of `[l, r)`, add `v` at `l` and subtract it at `r`. After all the updates, one prefix pass gives each element's value.
 
 ## Answer range-sum queries
 id: range_totals
@@ -2930,6 +3299,53 @@ int main() {
 ### Editorial
 Summing each range directly is O(n) per query, up to 10¹² additions for the big case. One pass of prefix sums makes every query O(1). Two details: the extra leading zero makes `l = 0` and empty ranges need no special case, and the type of the accumulator matters. `std::partial_sum` keeps its running total in the input's element type, so over a `vector<int>` three days of 10⁹ bytes overflow `int` before they are stored in the `long long` vector, even with `std::plus<long long>()`. `std::inclusive_scan` with an initial value `0LL` accumulates in `long long`; a plain loop says the same thing explicitly.
 
+## Erase many elements at once
+id: cpp_erase
+minutes: 6
+summary: The erase-remove idiom and std::erase_if remove in one pass; erasing while iterating a map.
+concepts: remove_if, erase, std::erase_if, iterator invalidation
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+int main() {
+    std::vector<int> readings{5, -1, 7, -3, -3, 9};
+    // remove_if moves the kept elements forward and returns the new logical end
+    auto new_end = std::remove_if(readings.begin(), readings.end(), [](int r) { return r < 0; });
+    assert(new_end - readings.begin() == 3);
+    readings.erase(new_end, readings.end());        // then shrink: one pass in total
+    assert((readings == std::vector<int>{5, 7, 9}));
+
+    std::vector<std::string> names{"tmp1", "keep", "tmp2"};
+    auto removed = std::erase_if(names, [](const std::string& n) { return n.starts_with("tmp"); });
+    assert(removed == 2 && names.size() == 1);
+
+    std::map<int, std::string> jobs{{1, "done"}, {2, "run"}, {3, "done"}};
+    for (auto it = jobs.begin(); it != jobs.end();) {
+        if (it->second == "done") {
+            it = jobs.erase(it);                    // erase returns the next iterator
+        } else {
+            ++it;
+        }
+    }
+    assert(jobs.size() == 1 && jobs.begin()->first == 2);
+    std::cout << readings.size() << ' ' << names[0] << '\n';
+}
+```
+
+The program prints `3 keep`.
+
+`v.erase(v.begin() + i)` shifts every later element one place left. Calling it for each unwanted element in a loop is O(n²): a million elements with half removed means about 250 billion moves.
+
+`std::remove_if` does it in one pass. It moves each kept element forward over the removed ones, keeps their order and returns the new end. It doesn't change the vector's size: the tail holds moved-from leftovers until `erase(new_end, end())` cuts them off. Forgetting the `erase` is a classic bug. C++20's `std::erase_if(container, pred)` does both steps and returns how many it removed.
+
+For node containers (`std::map`, `std::set`, `std::list`, `std::unordered_map`), erasing invalidates only the erased iterator. Continue from the iterator that `erase` returns, and don't `++` it in that case. `std::erase_if` works on these containers too.
+
 ## Erase expired sessions in place
 id: erase_expired
 difficulty: easy
@@ -3017,6 +3433,54 @@ int main() {
 
 ### Editorial
 Erase-remove is one pass: `remove_if` compacts the survivors with moves and `erase` drops the tail. Calling `erase(it)` inside a loop shifts every later element each time, O(n²), and invalidates the iterator you are holding unless you use its return value.
+
+## Sort, then sweep
+id: cpp_sweep
+minutes: 7
+summary: Sort intervals or events once, then make one pass while carrying a little state.
+concepts: sorting pairs, sweep line, intervals, events
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <utility>
+#include <vector>
+
+int main() {
+    // sessions as half-open [start, end) seconds
+    std::vector<std::pair<int, int>> sessions{{5, 9}, {1, 4}, {3, 6}, {10, 12}};
+
+    std::vector<std::pair<int, int>> events;        // (time, +1 start / -1 end)
+    for (auto [s, e] : sessions) {
+        events.push_back({s, +1});
+        events.push_back({e, -1});
+    }
+    std::sort(events.begin(), events.end());        // by time, then -1 before +1
+    int open = 0, peak = 0;
+    for (auto [t, delta] : events) {
+        open += delta;
+        peak = std::max(peak, open);
+    }
+    assert(peak == 2);
+
+    // idle time: sort by start, carry the furthest end seen so far
+    std::sort(sessions.begin(), sessions.end());
+    int covered_until = sessions[0].second, idle = 0;
+    for (auto [s, e] : sessions) {
+        if (s > covered_until) idle += s - covered_until;
+        covered_until = std::max(covered_until, e);
+    }
+    assert(idle == 1);
+    std::cout << peak << ' ' << covered_until << '\n';
+}
+```
+
+The program prints `2 12`.
+
+Many interval questions become one pass after a sort. `std::pair` and `std::tuple` compare lexicographically: first by `.first`, then by `.second`. Sorting `(time, delta)` events therefore puts an end (`-1`) before a start (`+1`) at the same time, which is what half-open intervals need: a session ending at 9 and another starting at 9 never overlap. For closed intervals, you would want starts first.
+
+The second loop sorts by start and carries one value, the furthest end so far. A start beyond it means a gap. A start at or before it means the session overlaps or touches what came before. The same "sort, then carry the current group" pattern merges overlapping intervals, groups log lines into sessions and finds free slots in a calendar, all in O(n log n).
 
 ## Merge maintenance windows
 id: merge_intervals
@@ -3124,6 +3588,55 @@ int main() {
 ### Editorial
 Taking the parameter by value gives the function its own copy to sort. Once sorted, an interval can only overlap the last merged one. `std::max` on the end handles a window nested inside another. O(n log n).
 
+## Comparators, stable_sort and projections
+id: cpp_comparators
+minutes: 6
+summary: Sort by several keys, keep equal elements in input order with stable_sort, and sort by a member with ranges.
+concepts: comparators, strict weak ordering, stable_sort, std::tuple, projections
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <tuple>
+#include <vector>
+
+struct Task {
+    std::string name;
+    int priority;
+    int deadline;
+};
+
+int main() {
+    std::vector<Task> tasks{{"deploy", 2, 30}, {"backup", 1, 10}, {"alert", 2, 10}, {"report", 1, 10}};
+
+    std::stable_sort(tasks.begin(), tasks.end(), [](const Task& a, const Task& b) {
+        if (a.priority != b.priority) return a.priority > b.priority;   // higher priority first
+        return a.deadline < b.deadline;                                   // then earlier deadline
+    });
+    std::string order;
+    for (const auto& t : tasks) order += t.name[0];
+    assert(order == "adbr");                        // backup and report tie: input order kept
+
+    auto key = [](const Task& t) { return std::tuple(-t.priority, t.deadline, t.name); };
+    std::sort(tasks.begin(), tasks.end(), [&](const Task& a, const Task& b) { return key(a) < key(b); });
+    assert(tasks[0].name == "alert" && tasks[3].name == "report");
+
+    std::ranges::sort(tasks, {}, &Task::name);      // projection: compare by name
+    assert(tasks[1].name == "backup");
+    std::cout << order << '\n';
+}
+```
+
+The program prints `adbr`.
+
+A comparator answers "must `a` come before `b`?". For several keys, compare the first key and return only when it differs, then fall through to the next. Reverse a key by swapping the comparison (`a.priority > b.priority`). The comparator must be a strict weak ordering: `<`, never `<=`. With `<=` an element comes before itself and `std::sort` may read out of bounds.
+
+`std::sort` doesn't keep equal elements in their input order. `std::stable_sort` does, which is the rule "ties keep their original order" written as one call. It is still O(n log n).
+
+Comparing tuples is a compact multi-key comparator: tuples compare element by element, and negating a number reverses its key. `std::ranges::sort(v, comp, proj)` applies the projection, here a pointer to member, to both elements before comparing; `{}` means the default `std::ranges::less`.
+
 ## Rank a leaderboard
 id: rank_by
 difficulty: medium
@@ -3213,6 +3726,46 @@ int main() {
 
 ### Editorial
 `std::tie` builds tuples of references that compare lexicographically, so one expression states both keys; swapping `a` and `b` for the score makes it descending. Introsort, which `std::sort` uses, is not stable, and with many ties it reorders them: the 2000-row case catches that.
+
+## Select without sorting: nth_element
+id: cpp_selection
+minutes: 6
+summary: nth_element finds the k-th smallest in O(n) on average; partial_sort sorts only the first k.
+concepts: nth_element, partial_sort, order statistics, percentiles
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <functional>
+#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> ms{40, 10, 90, 20, 70, 30, 60};
+    auto mid = ms.begin() + 3;                      // index 3: the 4th smallest of 7
+    std::nth_element(ms.begin(), mid, ms.end());    // O(n) on average
+    assert(*mid == 40);
+    for (auto it = ms.begin(); it != mid; ++it) assert(*it <= 40);   // smaller ones before, unsorted
+    for (auto it = mid; it != ms.end(); ++it) assert(*it >= 40);
+
+    std::vector<int> v{40, 10, 90, 20, 70, 30, 60};
+    std::partial_sort(v.begin(), v.begin() + 3, v.end(), std::greater<int>());   // top 3, sorted
+    assert(v[0] == 90 && v[1] == 70 && v[2] == 60);
+
+    // the 2nd largest is the element at index size - 2 in ascending order
+    std::nth_element(v.begin(), v.end() - 2, v.end());
+    assert(*(v.end() - 2) == 70);
+    std::cout << *mid << ' ' << *(v.end() - 2) << '\n';
+}
+```
+
+The program prints `40 70`.
+
+`std::nth_element(first, nth, last)` rearranges the range so that `*nth` is the element that would be there after a full sort, everything before it is not greater and everything after it is not less. Neither side is sorted. It runs in O(n) on average, against O(n log n) for `std::sort`, and calling it again on the same vector for another position is still correct.
+
+Ranks are usually 1-based and indexes 0-based: the k-th smallest is at index `k - 1`. Compute ranks with integers: `ceil(p * n / 100)` is `(p * n + 99) / 100` for whole `p`, with no floating-point rounding.
+
+`std::partial_sort(first, middle, last)` puts the smallest `middle - first` elements, sorted, at the front in O(n log k). Use it when you need the top k in order. Use `nth_element` when you need one value, such as a median or a percentile.
 
 ## Compute p50, p90 and p99
 id: p99
@@ -3420,236 +3973,6 @@ The program prints `3 100`.
 **`noexcept` matters.** When a `std::vector` grows, it moves the old elements only if the move constructor is `noexcept` (or the type can't be copied); otherwise it copies them to keep its strong exception guarantee. A missing `noexcept` on a hand-written move constructor silently turns every reallocation into a deep copy. `static_assert(std::is_nothrow_move_constructible_v<T>)` checks it at compile time.
 
 **Slots that may be empty.** `std::vector<T> v(n)` default-constructs n objects. For slots that may hold nothing, use `std::vector<std::optional<T>>`: `emplace` constructs in place, `reset` destroys.
-
-## unique_ptr, shared_ptr and weak_ptr
-id: cpp_smart_pointers
-minutes: 10
-summary: Own heap objects with unique_ptr, share them with shared_ptr, break cycles with weak_ptr, and pass them correctly.
-concepts: unique_ptr, make_unique, shared_ptr, weak_ptr, ownership, raw pointers as observers
-
-```cpp
-#include <cassert>
-#include <iostream>
-#include <memory>
-#include <string>
-#include <utility>
-#include <vector>
-
-struct Node {
-    std::string name;
-    std::vector<std::unique_ptr<Node>> children;   // a node owns its children
-    Node* parent = nullptr;                        // a raw pointer observes, never owns
-    explicit Node(std::string n) : name(std::move(n)) {}
-
-    Node& add(std::string n) {
-        children.push_back(std::make_unique<Node>(std::move(n)));
-        children.back()->parent = this;
-        return *children.back();
-    }
-};
-
-int depth(const Node& n) {                         // takes a reference: doesn't care who owns it
-    int d = 0;
-    for (const Node* p = n.parent; p != nullptr; p = p->parent) ++d;
-    return d;
-}
-
-struct Session;
-struct Server { std::vector<std::shared_ptr<Session>> sessions; };
-struct Session { std::weak_ptr<Server> server; };   // weak: doesn't keep the server alive
-
-int main() {
-    auto root = std::make_unique<Node>("/");       // unique_ptr<Node>: one owner
-    Node& etc = root->add("etc");
-    Node& hosts = etc.add("hosts");
-    assert(depth(hosts) == 2 && hosts.parent->name == "etc");
-
-    std::unique_ptr<Node> moved = std::move(root);  // ownership moves; copying doesn't compile
-    assert(root == nullptr && moved->children.size() == 1);
-    moved->children.clear();                        // destroys etc and hosts, recursively
-
-    auto server = std::make_shared<Server>();       // shared_ptr: counted owners
-    auto s = std::make_shared<Session>();
-    s->server = server;
-    server->sessions.push_back(s);
-    assert(server.use_count() == 1 && s.use_count() == 2);
-
-    if (auto srv = s->server.lock()) {              // weak -> shared, if still alive
-        assert(srv->sessions.size() == 1);
-    }
-    server.reset();                                 // the last owner goes: Server is destroyed
-    assert(s->server.expired() && s.use_count() == 1);
-    std::cout << moved->name << '\n';
-}
-```
-
-The program prints `/`.
-
-| Pointer | Owns | Copy | Use for |
-|---|---|---|---|
-| `std::unique_ptr<T>` | exclusively | no, only move | the default owner of a heap object: tree nodes, polymorphic objects, pimpl |
-| `std::shared_ptr<T>` | jointly, reference counted | yes (atomic count) | an object whose lifetime no single owner decides: a cache entry handed to several requests |
-| `std::weak_ptr<T>` | no | yes | a back-reference that must not keep its target alive; break `shared_ptr` cycles |
-| `T*` or `T&` | no | yes | observing an object someone else owns |
-
-Create them with `std::make_unique` and `std::make_shared`, never with a bare `new`. The owner's destructor frees the object, on every path, including exceptions.
-
-**Cycles leak.** If `Session` held a `shared_ptr<Server>` while the server holds the session, neither count reaches zero and both live forever. One side of every cycle must be `weak_ptr`, or a raw pointer when the lifetime is obvious, like the `parent` pointer in a tree whose parents own their children.
-
-**Passing them.** A function that only uses the object takes `T&` or `const T&` (or `T*` if it may be null), not a smart pointer. Take `std::unique_ptr<T>` by value only to take ownership, and `const std::shared_ptr<T>&` only when the function might copy it. Copying a `shared_ptr` costs an atomic increment and decrement.
-
-Destroying a long chain of `unique_ptr` (a 10⁶-node linked list) recurses once per node and can overflow the stack; tear such structures down with a loop.
-
-## Count words by prefix with a trie
-id: prefix_counts
-difficulty: medium
-minutes: 22
-concepts: unique_ptr, std::array, tries, ownership
-
-An autocomplete box shows how many known words start with what the user typed. Insert every word of `words` (lowercase `a`–`z`, possibly repeated: count each insertion) into a trie, then return, for each query, how many inserted words start with it. The empty prefix matches every word.
-
-`words = {"car", "cart", "care", "cat", "car"}`, `queries = {"car", "ca", "cb", "", "carts"}` gives `{4, 5, 0, 5, 0}`.
-
-The grader inserts 200 000 words and runs 200 000 queries, so sorting or scanning all words per query is too slow. Own each node with `std::unique_ptr`.
-
-### Hints
-- `struct Node { int count = 0; std::array<std::unique_ptr<Node>, 26> next; };` where `count` is how many words pass through the node.
-- Insert: walk from the root, `if (!n->next[c]) n->next[c] = std::make_unique<Node>();`, increment `count` on every node you visit.
-- Query: walk the prefix through `.get()` pointers; a missing child means 0.
-
-### Starter
-```cpp
-#include <string>
-#include <vector>
-
-std::vector<int> solve(const std::vector<std::string>& words, const std::vector<std::string>& queries) {
-    return {};
-}
-```
-
-### Solution
-```cpp
-#include <array>
-#include <memory>
-#include <string>
-#include <vector>
-
-struct Node {
-    int count = 0;
-    std::array<std::unique_ptr<Node>, 26> next;
-};
-
-std::vector<int> solve(const std::vector<std::string>& words, const std::vector<std::string>& queries) {
-    Node root;
-    for (const auto& w : words) {
-        Node* n = &root;
-        ++n->count;
-        for (char ch : w) {
-            auto& child = n->next[ch - 'a'];
-            if (!child) child = std::make_unique<Node>();
-            n = child.get();
-            ++n->count;
-        }
-    }
-    std::vector<int> out;
-    out.reserve(queries.size());
-    for (const auto& q : queries) {
-        const Node* n = &root;
-        for (char ch : q) {
-            n = n->next[ch - 'a'].get();
-            if (!n) break;
-        }
-        out.push_back(n ? n->count : 0);
-    }
-    return out;
-}
-```
-
-### Files
-```python file=problem.py
-import random
-
-from gymkit.spec import Problem
-
-def reference(words, queries):
-    counts = {}
-    for w in words:
-        for i in range(len(w) + 1):
-            counts[w[:i]] = counts.get(w[:i], 0) + 1
-    return [counts.get(q, 0) for q in queries]
-
-
-def rand_words(rng, n, alpha, lo, hi):
-    return ["".join(rng.choice(alpha) for _ in range(rng.randrange(lo, hi))) for _ in range(n)]
-
-
-def big():
-    rng = random.Random(6)
-    words = rand_words(rng, 200_000, "abcdefgh", 1, 12)
-    queries = [w[:rng.randrange(0, len(w) + 1)] for w in rng.sample(words, 150_000)] + rand_words(rng, 50_000, "abcdefgh", 1, 7)
-    return {"words": words, "queries": queries}
-
-
-def extra():
-    rng = random.Random(1)
-    out = []
-    for _ in range(4):
-        words = rand_words(rng, 30, "abc", 0, 5)
-        out.append({"words": words, "queries": rand_words(rng, 30, "abc", 0, 4)})
-    return out + [{**big(), "_name": "200k words, 200k queries"}]
-
-CASES = [
-        [["car", "cart", "care", "cat", "car"], ["car", "ca", "cb", "", "carts"]],
-        [[], ["", "a"]],
-        [[""], ["", "a"]],
-        [["z" * 50, "zz"], ["z", "z" * 50, "z" * 51]],
-]
-
-
-def cases():
-    return [dict(zip(['words', 'queries'], c)) for c in CASES] + extra()
-
-
-def build():
-    return Problem(slug='prefix_counts', title='Count words by prefix with a trie', difficulty='medium',
-                   summary='unique_ptr, std::array, tries, ownership', params=['words', 'queries'],
-                   reference=reference, functional_cases=cases, performance_case=big)
-```
-```cpp file=cpp/harness.cpp
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto words = gym::as<std::vector<std::string>>(args[0]);
-        auto queries = gym::as<std::vector<std::string>>(args[1]);
-        return gym::timed([&] { return solve(words, queries); });
-    });
-}
-```
-
-### Editorial
-Each node owns its children through `unique_ptr`, so destroying the root frees the whole trie with no `delete` anywhere, and the walk uses plain `Node*` observers obtained with `.get()`. Storing a count on every node makes a query O(length of the prefix), independent of how many words share it. `std::array<std::unique_ptr<Node>, 26>` costs 208 bytes per node; for large alphabets or sparse tries use a sorted `std::vector<std::pair<char, std::unique_ptr<Node>>>` or one flat `std::vector<Node>` with integer child indices, which is also kinder to the cache. Words are at most a few dozen letters, so the recursive destruction of the chain of `unique_ptr`s stays shallow.
-
-## Check: lifetimes and moves
-id: ownership_check
-difficulty: medium
-minutes: 4
-concepts: dangling references, iterator invalidation, noexcept, moves
-
-Match each snippet to what happens.
-
-### Match
-| Snippet | Outcome |
-|---|---|
-| `auto cb = [&limit](int x) { return x > limit; };` returned from the function that owns `limit` | Dangling reference when called |
-| `int* p = &v[0]; v.reserve(v.capacity() + 1); *p = 1;` | Write through an invalidated pointer |
-| `std::string_view sym = make_symbol();` then `sym.size()` | View of a destroyed temporary |
-| `int* q = &m[1]; m[2] = 2; *q = 3;` with `std::map<int, int> m` | Safe: map nodes never move |
-| A `vector<Order>` grows and `Order(Order&&)` is not `noexcept` | Elements are copied, not moved |
-
-### Explanation
-A reference capture or a view does not keep its object alive. Reallocation frees the old buffer, so pointers into a vector die; map and list nodes stay where they are. During growth `std::vector` moves elements only if the move constructor can't throw.
 
 ## Write a move-only buffer
 id: owned_slab
@@ -3910,6 +4233,65 @@ private:
     std::size_t n_;
 };
 ```
+
+## Containers of move-only values
+id: cpp_move_only
+minutes: 6
+summary: Store, move out and destroy objects that can't be copied, and return "maybe a value" with optional.
+concepts: move-only types, emplace_back, std::move, optional, object lifetime
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Job {
+    static inline int live = 0;                     // how many Jobs exist right now
+    std::unique_ptr<std::string> name;              // makes Job move-only
+    explicit Job(std::string n) : name(std::make_unique<std::string>(std::move(n))) { ++live; }
+    Job(Job&& o) noexcept : name(std::move(o.name)) { ++live; }
+    Job& operator=(Job&&) noexcept = default;
+    ~Job() { --live; }
+};
+
+std::optional<Job> take_last(std::vector<Job>& jobs) {
+    if (jobs.empty()) return std::nullopt;
+    Job out = std::move(jobs.back());               // move the value out...
+    jobs.pop_back();                                // ...then destroy the moved-from shell
+    return out;
+}
+
+int main() {
+    {
+        std::vector<Job> jobs;
+        jobs.reserve(4);
+        jobs.emplace_back("build");                 // constructed in place, no temporary
+        jobs.push_back(Job("test"));                // a temporary, then moved in
+        // jobs.push_back(jobs[0]);                 // error: Job can't be copied
+        assert(Job::live == 2);
+
+        auto last = take_last(jobs);
+        assert(last && *last->name == "test" && jobs.size() == 1 && Job::live == 2);
+        last.reset();                               // destroys the Job inside
+        assert(Job::live == 1);
+        auto first = take_last(jobs);
+        assert(first && *first->name == "build" && jobs.empty() && !take_last(jobs));
+    }
+    std::cout << Job::live << '\n';
+}
+```
+
+The program prints `0`.
+
+A type with a deleted or missing copy constructor, such as one holding a `std::unique_ptr`, is **move-only**. `std::vector` handles it: `emplace_back(args...)` constructs the element in place, `push_back(std::move(x))` moves it in, and reallocation moves elements because the move constructor is `noexcept`. Anything that would copy, like `push_back(v[0])` or `std::vector<Job> b = a;`, fails to compile.
+
+To take an element out, move it into a local, then `pop_back()` to destroy the moved-from shell. Reading `back()` after `pop_back()` is undefined behavior. `std::optional<T>` returns "a `T` or nothing" without a heap allocation: `return std::nullopt;` for nothing, `return out;` moves the local in. `reset()` destroys the contained object.
+
+Counting live objects in the constructors and destructor, as `Job::live` does, is a cheap way to test that a container neither leaks nor destroys twice: after every operation the count must match what the container holds.
 
 ## Hold move-only orders in a stack
 id: bounded_stack
@@ -4409,6 +4791,216 @@ private:
     std::size_t size_ = 0;
 };
 ```
+
+## unique_ptr, shared_ptr and weak_ptr
+id: cpp_smart_pointers
+minutes: 10
+summary: Own heap objects with unique_ptr, share them with shared_ptr, break cycles with weak_ptr, and pass them correctly.
+concepts: unique_ptr, make_unique, shared_ptr, weak_ptr, ownership, raw pointers as observers
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Node {
+    std::string name;
+    std::vector<std::unique_ptr<Node>> children;   // a node owns its children
+    Node* parent = nullptr;                        // a raw pointer observes, never owns
+    explicit Node(std::string n) : name(std::move(n)) {}
+
+    Node& add(std::string n) {
+        children.push_back(std::make_unique<Node>(std::move(n)));
+        children.back()->parent = this;
+        return *children.back();
+    }
+};
+
+int depth(const Node& n) {                         // takes a reference: doesn't care who owns it
+    int d = 0;
+    for (const Node* p = n.parent; p != nullptr; p = p->parent) ++d;
+    return d;
+}
+
+struct Session;
+struct Server { std::vector<std::shared_ptr<Session>> sessions; };
+struct Session { std::weak_ptr<Server> server; };   // weak: doesn't keep the server alive
+
+int main() {
+    auto root = std::make_unique<Node>("/");       // unique_ptr<Node>: one owner
+    Node& etc = root->add("etc");
+    Node& hosts = etc.add("hosts");
+    assert(depth(hosts) == 2 && hosts.parent->name == "etc");
+
+    std::unique_ptr<Node> moved = std::move(root);  // ownership moves; copying doesn't compile
+    assert(root == nullptr && moved->children.size() == 1);
+    moved->children.clear();                        // destroys etc and hosts, recursively
+
+    auto server = std::make_shared<Server>();       // shared_ptr: counted owners
+    auto s = std::make_shared<Session>();
+    s->server = server;
+    server->sessions.push_back(s);
+    assert(server.use_count() == 1 && s.use_count() == 2);
+
+    if (auto srv = s->server.lock()) {              // weak -> shared, if still alive
+        assert(srv->sessions.size() == 1);
+    }
+    server.reset();                                 // the last owner goes: Server is destroyed
+    assert(s->server.expired() && s.use_count() == 1);
+    std::cout << moved->name << '\n';
+}
+```
+
+The program prints `/`.
+
+| Pointer | Owns | Copy | Use for |
+|---|---|---|---|
+| `std::unique_ptr<T>` | exclusively | no, only move | the default owner of a heap object: tree nodes, polymorphic objects, pimpl |
+| `std::shared_ptr<T>` | jointly, reference counted | yes (atomic count) | an object whose lifetime no single owner decides: a cache entry handed to several requests |
+| `std::weak_ptr<T>` | no | yes | a back-reference that must not keep its target alive; break `shared_ptr` cycles |
+| `T*` or `T&` | no | yes | observing an object someone else owns |
+
+Create them with `std::make_unique` and `std::make_shared`, never with a bare `new`. The owner's destructor frees the object, on every path, including exceptions.
+
+**Cycles leak.** If `Session` held a `shared_ptr<Server>` while the server holds the session, neither count reaches zero and both live forever. One side of every cycle must be `weak_ptr`, or a raw pointer when the lifetime is obvious, like the `parent` pointer in a tree whose parents own their children.
+
+**Passing them.** A function that only uses the object takes `T&` or `const T&` (or `T*` if it may be null), not a smart pointer. Take `std::unique_ptr<T>` by value only to take ownership, and `const std::shared_ptr<T>&` only when the function might copy it. Copying a `shared_ptr` costs an atomic increment and decrement.
+
+Destroying a long chain of `unique_ptr` (a 10⁶-node linked list) recurses once per node and can overflow the stack; tear such structures down with a loop.
+
+## Count words by prefix with a trie
+id: prefix_counts
+difficulty: medium
+minutes: 22
+concepts: unique_ptr, std::array, tries, ownership
+
+An autocomplete box shows how many known words start with what the user typed. Insert every word of `words` (lowercase `a`–`z`, possibly repeated: count each insertion) into a trie, then return, for each query, how many inserted words start with it. The empty prefix matches every word.
+
+`words = {"car", "cart", "care", "cat", "car"}`, `queries = {"car", "ca", "cb", "", "carts"}` gives `{4, 5, 0, 5, 0}`.
+
+The grader inserts 200 000 words and runs 200 000 queries, so sorting or scanning all words per query is too slow. Own each node with `std::unique_ptr`.
+
+### Hints
+- `struct Node { int count = 0; std::array<std::unique_ptr<Node>, 26> next; };` where `count` is how many words pass through the node.
+- Insert: walk from the root, `if (!n->next[c]) n->next[c] = std::make_unique<Node>();`, increment `count` on every node you visit.
+- Query: walk the prefix through `.get()` pointers; a missing child means 0.
+
+### Starter
+```cpp
+#include <string>
+#include <vector>
+
+std::vector<int> solve(const std::vector<std::string>& words, const std::vector<std::string>& queries) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <array>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Node {
+    int count = 0;
+    std::array<std::unique_ptr<Node>, 26> next;
+};
+
+std::vector<int> solve(const std::vector<std::string>& words, const std::vector<std::string>& queries) {
+    Node root;
+    for (const auto& w : words) {
+        Node* n = &root;
+        ++n->count;
+        for (char ch : w) {
+            auto& child = n->next[ch - 'a'];
+            if (!child) child = std::make_unique<Node>();
+            n = child.get();
+            ++n->count;
+        }
+    }
+    std::vector<int> out;
+    out.reserve(queries.size());
+    for (const auto& q : queries) {
+        const Node* n = &root;
+        for (char ch : q) {
+            n = n->next[ch - 'a'].get();
+            if (!n) break;
+        }
+        out.push_back(n ? n->count : 0);
+    }
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+def reference(words, queries):
+    counts = {}
+    for w in words:
+        for i in range(len(w) + 1):
+            counts[w[:i]] = counts.get(w[:i], 0) + 1
+    return [counts.get(q, 0) for q in queries]
+
+
+def rand_words(rng, n, alpha, lo, hi):
+    return ["".join(rng.choice(alpha) for _ in range(rng.randrange(lo, hi))) for _ in range(n)]
+
+
+def big():
+    rng = random.Random(6)
+    words = rand_words(rng, 200_000, "abcdefgh", 1, 12)
+    queries = [w[:rng.randrange(0, len(w) + 1)] for w in rng.sample(words, 150_000)] + rand_words(rng, 50_000, "abcdefgh", 1, 7)
+    return {"words": words, "queries": queries}
+
+
+def extra():
+    rng = random.Random(1)
+    out = []
+    for _ in range(4):
+        words = rand_words(rng, 30, "abc", 0, 5)
+        out.append({"words": words, "queries": rand_words(rng, 30, "abc", 0, 4)})
+    return out + [{**big(), "_name": "200k words, 200k queries"}]
+
+CASES = [
+        [["car", "cart", "care", "cat", "car"], ["car", "ca", "cb", "", "carts"]],
+        [[], ["", "a"]],
+        [[""], ["", "a"]],
+        [["z" * 50, "zz"], ["z", "z" * 50, "z" * 51]],
+]
+
+
+def cases():
+    return [dict(zip(['words', 'queries'], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug='prefix_counts', title='Count words by prefix with a trie', difficulty='medium',
+                   summary='unique_ptr, std::array, tries, ownership', params=['words', 'queries'],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto words = gym::as<std::vector<std::string>>(args[0]);
+        auto queries = gym::as<std::vector<std::string>>(args[1]);
+        return gym::timed([&] { return solve(words, queries); });
+    });
+}
+```
+
+### Editorial
+Each node owns its children through `unique_ptr`, so destroying the root frees the whole trie with no `delete` anywhere, and the walk uses plain `Node*` observers obtained with `.get()`. Storing a count on every node makes a query O(length of the prefix), independent of how many words share it. `std::array<std::unique_ptr<Node>, 26>` costs 208 bytes per node; for large alphabets or sparse tries use a sorted `std::vector<std::pair<char, std::unique_ptr<Node>>>` or one flat `std::vector<Node>` with integer child indices, which is also kinder to the cache. Words are at most a few dozen letters, so the recursive destruction of the chain of `unique_ptr`s stays shallow.
 
 # 9 · Polymorphism: interfaces, variants and callbacks
 Three ways to choose behavior at run time: virtual functions, std::variant and stored callables.
@@ -5312,27 +5904,6 @@ The program prints `8:FIX.4.4 35:D 55:AAPL`.
 
 `std::from_chars` (in `<charconv>`) parses numbers with no locale, no allocation and no exceptions, and reports where it stopped, so check that it consumed the whole field. It doesn't skip whitespace or accept `+`; for signed types it accepts a leading `-`. `std::stoi` by contrast skips leading whitespace, ignores trailing garbage and throws.
 
-## Check: vocabulary types
-id: views_check
-difficulty: medium
-minutes: 4
-concepts: optional, variant, string_view, from_chars
-
-Fill in the results.
-
-### Blanks
-```cpp
-std::optional<int> o; std::cout << o.value_or(-1);                         // [[-1]]
-std::variant<int, std::string> v = "x"; std::cout << v.index();           // [[1]]
-std::string_view sv = "key=value"; std::cout << sv.substr(sv.find('=') + 1);   // [[value]]
-int n = 0; std::string_view t = "42ms";
-auto [p, ec] = std::from_chars(t.data(), t.data() + t.size(), n);
-std::cout << n << (p == t.data() + t.size());                              // [[420]]
-```
-
-### Explanation
-`value_or` supplies a default for an empty optional. A string literal converts to the `std::string` alternative, index 1. `substr` on a view is another view. `from_chars` parsed 42 and stopped at `m`, so the pointer check fails.
-
 ## Return the first online reading
 id: first_online
 difficulty: easy
@@ -5415,6 +5986,62 @@ std::optional<int> solve(const std::vector<std::pair<int, int>>& xs) {
     return std::nullopt;
 }
 ```
+
+## Parse numbers with from_chars
+id: cpp_from_chars
+minutes: 6
+summary: std::from_chars parses a number from a character range with no allocation, no locale and explicit errors.
+concepts: from_chars, string_view, std::errc, parsing
+
+```cpp
+#include <cassert>
+#include <charconv>
+#include <iostream>
+#include <string_view>
+#include <system_error>
+
+// the whole of s must be an int
+bool parse_int(std::string_view s, int& out) {
+    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), out);
+    return ec == std::errc() && ptr == s.data() + s.size();
+}
+
+int main() {
+    int v = 0;
+    assert(parse_int("-42", v) && v == -42);
+    assert(!parse_int("", v));                      // no digits: invalid_argument
+    assert(!parse_int("+7", v));                    // no '+' and no leading spaces
+    assert(!parse_int("12ms", v));                  // stopped early: ptr points at 'm'
+    assert(!parse_int("99999999999", v));           // result_out_of_range
+
+    std::string_view line = "cpu=93";
+    auto eq = line.find('=');
+    std::string_view value = line.substr(eq + 1);   // a view: no copy
+    int cpu = 0;
+    auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), cpu);
+    assert(ec == std::errc() && end == line.data() + line.size());
+
+    long long total = 0;
+    std::string_view rest = "5 17 20";
+    while (!rest.empty()) {
+        long long x = 0;
+        auto [p, e] = std::from_chars(rest.data(), rest.data() + rest.size(), x);
+        if (e != std::errc()) break;
+        total += x;
+        rest.remove_prefix(p - rest.data());        // drop what was parsed
+        if (!rest.empty()) rest.remove_prefix(1);   // and the separator
+    }
+    std::cout << cpu << ' ' << total << '\n';
+}
+```
+
+The program prints `93 42`.
+
+`std::from_chars(first, last, value)` (`<charconv>`) reads a number from the characters in `[first, last)`. It allocates nothing, ignores the locale, doesn't throw and accepts no leading whitespace and no `+`, only an optional `-` for signed types. It returns `{ptr, ec}`: `ptr` points just past the last character used, and `ec` is `std::errc()` on success, `std::errc::invalid_argument` when there are no digits or `std::errc::result_out_of_range` when the value doesn't fit. On failure `value` is left unchanged.
+
+`from_chars` stops at the first character that isn't part of the number and still reports success. To require the whole field, also check `ptr == last`.
+
+It pairs with `std::string_view`. `substr` and `remove_prefix` move a view's start without copying, and `data()` gives the pointer to pass. A view isn't null-terminated, which is why the C functions (`atoi`, `strtol`) can't be used on it safely, and `from_chars` can.
 
 ## Parse a list of integers without copies
 id: parse_ints
@@ -6138,32 +6765,160 @@ A **concept** names what a template needs. The error appears at the call site, n
 
 **Ranges** compose lazily. Nothing runs until you iterate; `take(2)` stops after two survivors, so the filter runs only as far as needed. Adapters hold references to `fills` and to anything the lambdas capture by reference. `views::filter` caches its first position, so iterate a filter view through a non-`const` reference, and don't reuse it after the underlying container changes. A view's `end()` is often a sentinel of a different type, so `std::vector<T>(v.begin(), v.end())` doesn't accept it; loop, or use C++23's `std::ranges::to<std::vector>()`. `std::ranges::sort(v)` and the other `std::ranges::` algorithms take a whole container and accept projections such as `&Fill::price`.
 
-## Check: templates and ranges
-id: generic_check
+## Extract the first three alerts
+id: alerts
 difficulty: medium
-minutes: 4
-concepts: templates, concepts, ranges views
+minutes: 18
+concepts: C++20, ranges, iterators
 
-Fill in the results.
+Keep readings strictly above 4. For the first three that qualify, report the excess over 4 in input order. Return as many as exist, including duplicates. Values are within ±1000.
 
-### Blanks
+`[3, 5, 4, 9, 5, 20]` gives `[1, 5, 1]`. Build a C++20 view and collect the results into a vector.
+
+### Hints
+- Filter before limiting the number of outputs.
+- Collect into an owned vector so the result can outlive the input.
+
+### Starter
+
 ```cpp
-template <class T> T twice(T x) { return x + x; }
-std::cout << twice(21) << twice(std::string("ab"));                         // [[42abab]]
+#include <ranges>
+#include <span>
+#include <vector>
 
-template <std::integral T> bool odd(T x) { return x % 2; }
-// odd(3.5) does not compile: double doesn't satisfy [[std::integral|integral]]
-
-int calls = 0;
-auto view = std::views::iota(1, 100)
-          | std::views::filter([&](int x) { ++calls; return x % 3 == 0; })
-          | std::views::take(2);
-for (int x : view) {}
-std::cout << calls;                                                         // [[9]]
+std::vector<int> solve(std::span<const int> xs) {
+    std::vector<int> out;
+    return out;
+}
 ```
 
-### Explanation
-A template is stamped out once per argument type. A concept turns a confusing error deep inside the template into one at the call site. Views are lazy, but not minimal: after yielding 3 and 6 the loop still increments the `take` iterator once, which advances the filter to 9 before the count hits zero. Side effects in a view predicate run more often than you expect.
+### Solution
+
+```cpp
+#include <ranges>
+#include <span>
+#include <vector>
+
+std::vector<int> solve(std::span<const int> xs) {
+    std::vector<int> out;
+    auto alerts = xs | std::views::filter([](int x) { return x > 4; })
+                     | std::views::transform([](int x) { return x - 4; })
+                     | std::views::take(3);
+    for (int x : alerts) out.push_back(x);
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(xs):
+    return [x - 4 for x in xs if x > 4][:3]
+
+def cases():
+    return [{"xs": xs} for xs in [
+        [], [4, -1], [3, 5, 4, 9, 5, 20], [4, 4, 4, 5], [6, 6], [9, 8, 7, 6],
+        [-1] * 100 + [1000, 10, 20],
+    ]]
+
+def build():
+    return Problem(slug="alerts", title="Extract the first three alerts", difficulty="medium",
+                   summary="C++20, ranges, iterators", params=["xs"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto xs = gym::as<std::vector<int>>(args[0]);
+        return gym::timed([&] { return solve(xs); });
+    });
+}
+```
+
+### Editorial
+The limit counts qualifying readings. The result owns at most three integers. The pipeline takes linear time in the worst case and constant space for this fixed limit.
+
+```cpp
+#include <ranges>
+#include <span>
+#include <vector>
+
+std::vector<int> solve(std::span<const int> xs) {
+    std::vector<int> out;
+    auto alerts = xs | std::views::filter([](int x) { return x > 4; })
+                     | std::views::transform([](int x) { return x - 4; })
+                     | std::views::take(3);
+    for (int x : alerts) out.push_back(x);
+    return out;
+}
+```
+
+## Generic algorithms over any range
+id: cpp_invoke
+minutes: 6
+summary: Write one algorithm for every container with ranges::begin/end, and call any callable with std::invoke.
+concepts: std::invoke, pointers to members, forward_range, iterators
+
+```cpp
+#include <cassert>
+#include <functional>
+#include <iostream>
+#include <list>
+#include <ranges>
+#include <string>
+#include <vector>
+
+struct Disk {
+    std::string name;
+    int used;
+};
+
+// how many elements have key(element) >= limit, for any range and any key
+template <std::ranges::input_range R, class Key>
+int count_at_least(R&& r, Key key, int limit) {
+    int n = 0;
+    for (auto it = std::ranges::begin(r); it != std::ranges::end(r); ++it) {
+        if (std::invoke(key, *it) >= limit) ++n;   // a lambda or a pointer to member
+    }
+    return n;
+}
+
+// an iterator to the first element with the smallest key, or end
+template <std::ranges::forward_range R, class Key>
+auto min_by(R&& r, Key key) {
+    auto best = std::ranges::begin(r);
+    for (auto it = best; it != std::ranges::end(r); ++it) {
+        if (std::invoke(key, *it) < std::invoke(key, *best)) best = it;   // strict: ties keep the first
+    }
+    return best;
+}
+
+int main() {
+    std::vector<Disk> disks{{"sda", 80}, {"sdb", 35}, {"sdc", 35}};
+    assert(count_at_least(disks, &Disk::used, 50) == 1);
+    assert(min_by(disks, &Disk::used)->name == "sdb");
+
+    std::list<std::string> words{"fast", "io", "gpu"};
+    auto length = [](const std::string& w) { return static_cast<int>(w.size()); };
+    assert(count_at_least(words, length, 3) == 2);
+    assert(*min_by(words, length) == "io");
+
+    std::vector<Disk> none;
+    assert(min_by(none, &Disk::used) == none.end());   // empty: begin == end
+    std::cout << min_by(disks, &Disk::used)->name << '\n';
+}
+```
+
+The program prints `sdb`.
+
+A generic algorithm takes the range and the operation as template parameters. `std::ranges::begin(r)` and `std::ranges::end(r)` work on containers, arrays and views alike. Constrain the range with the weakest concept that works: `input_range` when you walk once, `forward_range` when you keep an old iterator (like `best`) and come back to it.
+
+`std::invoke(f, x)` calls `f(x)` for a function or lambda, and reads `x.*f` when `f` is a pointer to a data member such as `&Disk::used`. That lets callers pass either, the same way `std::ranges` algorithms accept projections.
+
+Returning an iterator instead of a value handles the empty range (return `end`) and lets the caller modify the element. Starting `best` at `begin` before the loop costs one redundant comparison and makes an empty range work without a special case. With `<` rather than `<=`, the first of several equal keys wins.
 
 ## Write a generic max_by
 id: max_by
@@ -6282,96 +7037,71 @@ int main() {
 ### Editorial
 A forward range can be traversed more than once, which `max_by` doesn't strictly need but makes returning an iterator meaningful. Caching `best_key` calls `key` once per element. `std::invoke` is what makes `&Host::load` work: calling `key(x)` on a pointer to member doesn't compile. Use `<` on keys (not `>`), so only `operator<` is required of the key type, as the standard algorithms do.
 
-## Extract the first three alerts
-id: alerts
-difficulty: medium
-minutes: 18
-concepts: C++20, ranges, iterators
-
-Keep readings strictly above 4. For the first three that qualify, report the excess over 4 in input order. Return as many as exist, including duplicates. Values are within ±1000.
-
-`[3, 5, 4, 9, 5, 20]` gives `[1, 5, 1]`. Build a C++20 view and collect the results into a vector.
-
-### Hints
-- Filter before limiting the number of outputs.
-- Collect into an owned vector so the result can outlive the input.
-
-### Starter
+## Sliding windows with a deque
+id: cpp_sliding_window
+minutes: 7
+summary: Keep a running total for the last N units by adding at the back and removing at the front, including partial items.
+concepts: std::deque, sliding windows, running totals, long long
 
 ```cpp
-#include <ranges>
-#include <span>
+#include <cassert>
+#include <deque>
+#include <iostream>
+#include <utility>
 #include <vector>
-
-std::vector<int> solve(std::span<const int> xs) {
-    std::vector<int> out;
-    return out;
-}
-```
-
-### Solution
-
-```cpp
-#include <ranges>
-#include <span>
-#include <vector>
-
-std::vector<int> solve(std::span<const int> xs) {
-    std::vector<int> out;
-    auto alerts = xs | std::views::filter([](int x) { return x > 4; })
-                     | std::views::transform([](int x) { return x - 4; })
-                     | std::views::take(3);
-    for (int x : alerts) out.push_back(x);
-    return out;
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(xs):
-    return [x - 4 for x in xs if x > 4][:3]
-
-def cases():
-    return [{"xs": xs} for xs in [
-        [], [4, -1], [3, 5, 4, 9, 5, 20], [4, 4, 4, 5], [6, 6], [9, 8, 7, 6],
-        [-1] * 100 + [1000, 10, 20],
-    ]]
-
-def build():
-    return Problem(slug="alerts", title="Extract the first three alerts", difficulty="medium",
-                   summary="C++20, ranges, iterators", params=["xs"], reference=reference, functional_cases=cases)
-```
-```cpp file=cpp/harness.cpp
-#include "gym_io.hpp"
-#include "solution.cpp"
 
 int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto xs = gym::as<std::vector<int>>(args[0]);
-        return gym::timed([&] { return solve(xs); });
-    });
+    // bytes received per request; keep the total of the last 3 requests
+    std::vector<int> sizes{400, 100, 700, 200, 900};
+    std::deque<int> last;
+    long long sum = 0;
+    std::vector<long long> totals;
+    for (int s : sizes) {
+        last.push_back(s);
+        sum += s;
+        if (last.size() > 3) {
+            sum -= last.front();                    // the oldest leaves the window
+            last.pop_front();
+        }
+        totals.push_back(sum);
+    }
+    assert((totals == std::vector<long long>{400, 500, 1200, 1000, 1800}));
+
+    // a window measured in units: the last 10 seconds of (seconds, errors) chunks
+    std::deque<std::pair<int, int>> chunks;         // (seconds, errors in those seconds)
+    int seconds = 0, errors = 0;
+    for (auto [secs, errs] : std::vector<std::pair<int, int>>{{4, 8}, {5, 5}, {6, 12}}) {
+        chunks.push_back({secs, errs});
+        seconds += secs;
+        errors += errs;
+        while (seconds > 10) {                      // too much: trim the oldest chunk
+            auto& [old_secs, old_errs] = chunks.front();
+            int extra = seconds - 10;
+            if (old_secs <= extra) {
+                seconds -= old_secs;
+                errors -= old_errs;
+                chunks.pop_front();
+            } else {                                // keep part of it, errors spread evenly
+                int drop = old_errs * extra / old_secs;
+                old_secs -= extra;
+                old_errs -= drop;
+                seconds -= extra;
+                errors -= drop;
+            }
+        }
+    }
+    assert(seconds == 10 && errors == 16);
+    std::cout << sum << ' ' << errors << '\n';
 }
 ```
 
-### Editorial
-The limit counts qualifying readings. The result owns at most three integers. The pipeline takes linear time in the worst case and constant space for this fixed limit.
+The program prints `1800 16`.
 
-```cpp
-#include <ranges>
-#include <span>
-#include <vector>
+A sliding window keeps the newest items and an aggregate over them. Each item enters once at the back and leaves once at the front, so n items cost O(n) in total, while recomputing the sum over the window after every item costs O(n × window). `std::deque` gives O(1) `push_back`, `pop_front` and `front()`.
 
-std::vector<int> solve(std::span<const int> xs) {
-    std::vector<int> out;
-    auto alerts = xs | std::views::filter([](int x) { return x > 4; })
-                     | std::views::transform([](int x) { return x - 4; })
-                     | std::views::take(3);
-    for (int x : alerts) out.push_back(x);
-    return out;
-}
-```
+When the window is measured in units (seconds, shares, bytes) instead of items, the oldest item may be only partly inside. Remove whole items while the window is over its size, then shrink the front item by the excess, and adjust the aggregate by exactly the part removed. Taking a reference to `chunks.front()` lets you change it in place.
+
+Use a type wide enough for the aggregate: a window of 100 000 items of 10⁷ each needs `long long`.
 
 ## Compute a rolling VWAP
 id: vwap_window
@@ -7595,25 +8325,181 @@ A `std::thread` that is still joinable when destroyed calls `std::terminate`. C+
 
 A **coroutine** (`co_await`, `co_return`) suspends and resumes a function with its locals intact. It doesn't create a thread: what resumes it, and on which thread, is up to the awaitable and the library you use (C++23 adds `std::generator`).
 
-## Choose the facility
-id: cpp20_match
-difficulty: easy
-minutes: 3
-concepts: C++20, jthread, coroutines, concepts, span
+## Count with worker threads
+id: parallel_histogram
+difficulty: medium
+minutes: 25
+concepts: std::thread, jthread, data races, sharding
 
-Match each requirement to the most direct tool.
+Count how many values fall into each of `buckets` equal-width buckets over `[0, limit)` (`bucket = value * buckets / limit`), using `workers` threads. Values are in `[0, limit)`. There can be 20 000 000 values.
 
-### Match
-| Requirement | Facility |
-|---|---|
-| Ask a worker to stop and join it at scope exit | `std::jthread` |
-| Suspend a handler until a packet arrives, without a thread per connection | `co_await` |
-| Reject a policy type without `accept(long long) const` at the call site | Concepts |
-| Pass a contiguous batch of prices with its length, without copying | `std::span` |
-| Count fills from many threads without a lock | `std::atomic` |
+Give each thread its own slice of the input and its own count array, and add the arrays after joining. One shared array with a mutex serializes the threads, and plain `++counts[b]` from several threads is a data race.
 
-### Explanation
-Each facility solves one problem: lifetime of a thread, suspension of a computation, constraints on templates, a non-owning view of memory and indivisible updates.
+### Hints
+- `std::vector<std::thread> pool;` then `pool.emplace_back([&, w] { ... });` and `for (auto& t : pool) t.join();` (or `std::jthread`, which joins in its destructor).
+- Slice `w` covers `[n * w / workers, n * (w + 1) / workers)`.
+- `std::vector<std::vector<long long>> local(workers, std::vector<long long>(buckets));`
+
+### Starter
+```cpp
+#include <vector>
+
+std::vector<long long> solve(const std::vector<int>& values, int buckets, long long limit, int workers) {
+    return std::vector<long long>(buckets);
+}
+```
+
+### Solution
+```cpp
+#include <thread>
+#include <vector>
+
+std::vector<long long> solve(const std::vector<int>& values, int buckets, long long limit, int workers) {
+    const std::size_t n = values.size();
+    std::vector<std::vector<long long>> local(workers, std::vector<long long>(buckets));
+    {
+        std::vector<std::jthread> pool;
+        for (int w = 0; w < workers; ++w) {
+            pool.emplace_back([&, w] {
+                auto& mine = local[w];
+                for (std::size_t i = n * w / workers; i < n * (w + 1) / workers; ++i) {
+                    ++mine[values[i] * static_cast<long long>(buckets) / limit];
+                }
+            });
+        }
+    }  // every jthread joins here
+    std::vector<long long> total(buckets);
+    for (const auto& part : local) {
+        for (int b = 0; b < buckets; ++b) total[b] += part[b];
+    }
+    return total;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+def reference(values, buckets, limit, workers):
+    out = [0] * buckets
+    for v in values:
+        out[v * buckets // limit] += 1
+    return out
+
+def big(seed=0):
+    rng = random.Random(seed)
+    return {"values": [rng.randrange(1_000_000) for _ in range(2_000_000)], "buckets": 64, "limit": 1_000_000, "workers": 4}
+
+CASES = [
+        [[0, 1, 2, 3, 9], 2, 10, 2],
+        [[], 3, 5, 4],
+        [[4, 4, 4], 1, 5, 8],
+        [[999999999, 0], 4, 1000000000, 3],
+        [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99], 10, 100, 7],
+]
+
+
+def cases():
+    extra = globals().get("extra")
+    return [dict(zip(['values', 'buckets', 'limit', 'workers'], c)) for c in CASES] + (extra() if extra else [])
+
+
+def build():
+    return Problem(slug='parallel_histogram', title='Count with worker threads', difficulty='medium',
+                   summary='std::thread, jthread, data races, sharding', params=['values', 'buckets', 'limit', 'workers'], reference=reference,
+                   functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 400})
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto values = gym::as<std::vector<int>>(args[0]);
+        auto buckets = gym::as<int>(args[1]);
+        auto limit = gym::as<long long>(args[2]);
+        auto workers = gym::as<int>(args[3]);
+        return gym::timed([&] { return solve(values, buckets, limit, workers); });
+    });
+}
+```
+
+### Editorial
+Each thread writes only its own array, so there is nothing to lock, and the join is the synchronization point: after it, every thread's writes are visible. Note `values[i] * buckets` would overflow `int` for values near 2³¹, hence the `long long` cast. `std::jthread` (C++20) joins in its destructor, so leaving the block waits for all workers even if a later `emplace_back` throws.
+
+## Wait for a condition: condition_variable
+id: cpp_condition_variable
+minutes: 8
+summary: Block a thread until shared state changes, with a mutex, a predicate and notify; shut down cleanly.
+concepts: std::condition_variable, std::mutex, unique_lock, predicates, shutdown
+
+```cpp
+#include <cassert>
+#include <condition_variable>
+#include <iostream>
+#include <mutex>
+#include <optional>
+#include <queue>
+#include <thread>
+#include <vector>
+
+class Inbox {                                       // unbounded, closable
+public:
+    void put(int x) {
+        {
+            std::lock_guard lock(m_);
+            items_.push(x);
+        }
+        ready_.notify_one();                        // wake one waiting reader
+    }
+    std::optional<int> take() {
+        std::unique_lock lock(m_);
+        ready_.wait(lock, [&] { return !items_.empty() || closed_; });   // re-checked after every wake-up
+        if (items_.empty()) return std::nullopt;    // closed and drained
+        int x = items_.front();
+        items_.pop();
+        return x;
+    }
+    void close() {
+        {
+            std::lock_guard lock(m_);
+            closed_ = true;
+        }
+        ready_.notify_all();                        // every reader must see it
+    }
+
+private:
+    std::mutex m_;
+    std::condition_variable ready_;
+    std::queue<int> items_;
+    bool closed_ = false;
+};
+
+int main() {
+    Inbox inbox;
+    std::vector<long long> sums(3, 0);
+    std::vector<std::jthread> readers;
+    for (int r = 0; r < 3; ++r) {
+        readers.emplace_back([&inbox, &sums, r] {
+            while (auto x = inbox.take()) sums[r] += *x;
+        });
+    }
+    for (int i = 1; i <= 1000; ++i) inbox.put(i);
+    inbox.close();
+    readers.clear();                                // jthread joins in its destructor
+    std::cout << sums[0] + sums[1] + sums[2] << '\n';
+}
+```
+
+The program prints `500500`.
+
+A **condition variable** lets a thread sleep until another thread changes shared state. The state (`items_`, `closed_`) is guarded by a mutex. The waiter holds a `std::unique_lock` and calls `wait(lock, predicate)`, which releases the lock while asleep and takes it back before returning. The predicate is re-checked on every wake-up, so spurious wake-ups and lost races are handled. Always wait with a predicate.
+
+The writer changes the state **under the lock**, then calls `notify_one()` (one waiter can use the change) or `notify_all()` (all of them must re-check, as on shutdown). Notifying after releasing the lock avoids waking a thread that immediately blocks on the mutex. Changing the state without the lock can lose a wake-up.
+
+Shutdown is part of the protocol. `close()` sets a flag and wakes everyone. `take()` returns items until the queue is drained and only then reports the end, so nothing put before `close` is lost. A bounded queue adds a second condition variable for writers waiting on "not full". `std::jthread` joins in its destructor, so clearing the vector waits for all readers.
 
 ## Build a bounded blocking queue
 id: blocking_queue
@@ -7828,110 +8714,6 @@ int main() {
 
 ### Editorial
 The queue state (items and the closed flag) lives under one mutex, and the two condition variables are just places to sleep until that state changes. Waiting with a predicate handles spurious wakeups and the race where another consumer takes the item first. Two details make shutdown correct: `close` must `notify_all`, because every sleeper needs to re-check the flag, and `pop` returns `nullopt` only when the queue is closed **and** empty, so nothing pushed before `close` is lost. Notifying after unlocking saves the woken thread from immediately blocking on the mutex the notifier still holds. With one condition variable instead of two, a producer could wake another producer instead of a consumer; it still works with `notify_all`, but every push then wakes everyone.
-
-## Count with worker threads
-id: parallel_histogram
-difficulty: medium
-minutes: 25
-concepts: std::thread, jthread, data races, sharding
-
-Count how many values fall into each of `buckets` equal-width buckets over `[0, limit)` (`bucket = value * buckets / limit`), using `workers` threads. Values are in `[0, limit)`. There can be 20 000 000 values.
-
-Give each thread its own slice of the input and its own count array, and add the arrays after joining. One shared array with a mutex serializes the threads, and plain `++counts[b]` from several threads is a data race.
-
-### Hints
-- `std::vector<std::thread> pool;` then `pool.emplace_back([&, w] { ... });` and `for (auto& t : pool) t.join();` (or `std::jthread`, which joins in its destructor).
-- Slice `w` covers `[n * w / workers, n * (w + 1) / workers)`.
-- `std::vector<std::vector<long long>> local(workers, std::vector<long long>(buckets));`
-
-### Starter
-```cpp
-#include <vector>
-
-std::vector<long long> solve(const std::vector<int>& values, int buckets, long long limit, int workers) {
-    return std::vector<long long>(buckets);
-}
-```
-
-### Solution
-```cpp
-#include <thread>
-#include <vector>
-
-std::vector<long long> solve(const std::vector<int>& values, int buckets, long long limit, int workers) {
-    const std::size_t n = values.size();
-    std::vector<std::vector<long long>> local(workers, std::vector<long long>(buckets));
-    {
-        std::vector<std::jthread> pool;
-        for (int w = 0; w < workers; ++w) {
-            pool.emplace_back([&, w] {
-                auto& mine = local[w];
-                for (std::size_t i = n * w / workers; i < n * (w + 1) / workers; ++i) {
-                    ++mine[values[i] * static_cast<long long>(buckets) / limit];
-                }
-            });
-        }
-    }  // every jthread joins here
-    std::vector<long long> total(buckets);
-    for (const auto& part : local) {
-        for (int b = 0; b < buckets; ++b) total[b] += part[b];
-    }
-    return total;
-}
-```
-
-### Files
-```python file=problem.py
-import random
-
-from gymkit.spec import Problem
-
-def reference(values, buckets, limit, workers):
-    out = [0] * buckets
-    for v in values:
-        out[v * buckets // limit] += 1
-    return out
-
-def big(seed=0):
-    rng = random.Random(seed)
-    return {"values": [rng.randrange(1_000_000) for _ in range(2_000_000)], "buckets": 64, "limit": 1_000_000, "workers": 4}
-
-CASES = [
-        [[0, 1, 2, 3, 9], 2, 10, 2],
-        [[], 3, 5, 4],
-        [[4, 4, 4], 1, 5, 8],
-        [[999999999, 0], 4, 1000000000, 3],
-        [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99], 10, 100, 7],
-]
-
-
-def cases():
-    extra = globals().get("extra")
-    return [dict(zip(['values', 'buckets', 'limit', 'workers'], c)) for c in CASES] + (extra() if extra else [])
-
-
-def build():
-    return Problem(slug='parallel_histogram', title='Count with worker threads', difficulty='medium',
-                   summary='std::thread, jthread, data races, sharding', params=['values', 'buckets', 'limit', 'workers'], reference=reference,
-                   functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 400})
-```
-```cpp file=cpp/harness.cpp
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto values = gym::as<std::vector<int>>(args[0]);
-        auto buckets = gym::as<int>(args[1]);
-        auto limit = gym::as<long long>(args[2]);
-        auto workers = gym::as<int>(args[3]);
-        return gym::timed([&] { return solve(values, buckets, limit, workers); });
-    });
-}
-```
-
-### Editorial
-Each thread writes only its own array, so there is nothing to lock, and the join is the synchronization point: after it, every thread's writes are visible. Note `values[i] * buckets` would overflow `int` for values near 2³¹, hence the `long long` cast. `std::jthread` (C++20) joins in its destructor, so leaving the block waits for all workers even if a later `emplace_back` throws.
 
 ## Atomics and memory order
 id: cpp_atomics
@@ -8731,26 +9513,6 @@ double mean(double sum, int count)
 
 A build chooses an evaluation semantic per contract: **ignore** (not checked), **observe** (report, then continue), **enforce** or **quick-enforce** (terminate). Because a contract may not be evaluated at all, it can't replace validation of external input, and its predicate must have no side effects the program relies on.
 
-## Date the migration
-id: version_map
-difficulty: medium
-minutes: 4
-concepts: C++14, C++17, C++20, C++23, C++26
-
-Match each pair of features to the standard that introduced both.
-
-### Match
-| Features | First standard |
-|---|---|
-| Generic lambdas and `make_unique` | C++14 |
-| `string_view` and `from_chars` | C++17 |
-| Concepts and `jthread` | C++20 |
-| `expected` and `print` | C++23 |
-| Pack indexing and `inplace_vector` | C++26 |
-
-### Explanation
-A `-std=` flag selects a language mode; library features ship on their own schedule. Test the feature-test macro (`__cpp_lib_expected`, `__cpp_pack_indexing`) before removing a fallback.
-
 # 17 · Project · A limit order book
 Price-time priority matching with O(log n) cancels.
 
@@ -8775,25 +9537,6 @@ A **limit order** says "buy up to `qty` at `price` or better". If it crosses the
 Keep a running total quantity per level so that reporting the top of book is O(1). Every fill, rest and cancel updates it.
 
 **Trace** (asks only): resting `S1` 5 @ 101, `S2` 3 @ 101, `S3` 4 @ 102. A limit buy `B9` 10 @ 101 fills 5 from `S1` and 3 from `S2` at 101, then stops: 102 is above its limit. The remaining 2 rest as the best bid at 101.
-
-## Follow the iterators through a cancel
-id: cancel_trace
-difficulty: medium
-minutes: 3
-concepts: iterator invalidation, std::list, std::vector
-
-A price level keeps resting orders `S1, S2, S3` in arrival order. The cancel index stores an iterator to each: `it1, it2, it3`. `S2` is cancelled with `level.erase(it2)`.
-
-If the level is a `std::vector<Resting>`, which stored iterators may the book still use?
-
-### Choices
-- [x] `it1` only
-- [ ] `it1` and `it3`
-- [ ] all three
-- [ ] none
-
-### Explanation
-`vector::erase` shifts `S3` down into `S2`'s slot and invalidates every iterator at or after the erased position. `it3` now points one past the last element, and a later cancel of `S3` through it is undefined behavior. With `std::list`, erasing `S2` invalidates only `it2`: `it1` and `it3` stay valid, which is why the order book uses a list per level.
 
 ## Keep depth by price level
 id: price_levels
@@ -9053,6 +9796,85 @@ Three invariants carry the whole order book: each level's total equals the sum o
 The comparator is part of the map's type, so bids and asks are two different types. The `top` and `take` templates are written once for both, which is the pattern the matching engine uses for its matching loop.
 
 A frequent bug: `fill` with more than the remaining quantity. Subtracting the requested amount from the level instead of the order's remaining amount leaves the level total too low, and eventually negative.
+
+## Match orders level by level
+id: cpp_book_matching
+minutes: 8
+summary: A matching loop over a sorted map of FIFO levels, with an id index of list iterators for O(1) cancel.
+concepts: std::map, std::list, iterators, matching loop, cancel index
+
+```cpp
+#include <cassert>
+#include <functional>
+#include <iostream>
+#include <list>
+#include <map>
+#include <unordered_map>
+#include <vector>
+
+struct Resting { long long id, qty; };
+using Level = std::list<Resting>;
+
+std::map<long long, Level> asks;                    // lowest price first
+struct Where { long long price; Level::iterator it; };
+std::unordered_map<long long, Where> index;
+
+void rest_ask(long long id, long long price, long long qty) {
+    Level& level = asks[price];
+    level.push_back({id, qty});
+    index[id] = {price, std::prev(level.end())};    // list iterators stay valid
+}
+
+// buy up to qty at limit or better; returns the quantity bought
+long long buy(long long qty, long long limit, std::vector<long long>& makers) {
+    long long done = 0;
+    while (qty > 0 && !asks.empty() && asks.begin()->first <= limit) {
+        auto level = asks.begin();
+        Resting& maker = level->second.front();     // oldest order at the best price
+        long long q = std::min(qty, maker.qty);
+        maker.qty -= q;
+        qty -= q;
+        done += q;
+        makers.push_back(maker.id);
+        if (maker.qty == 0) {
+            index.erase(maker.id);
+            level->second.pop_front();
+            if (level->second.empty()) asks.erase(level);   // no empty levels
+        }
+    }
+    return done;
+}
+
+bool cancel(long long id) {
+    auto found = index.find(id);
+    if (found == index.end()) return false;
+    auto level = asks.find(found->second.price);
+    level->second.erase(found->second.it);          // O(1) inside the level
+    if (level->second.empty()) asks.erase(level);
+    index.erase(found);
+    return true;
+}
+
+int main() {
+    rest_ask(1, 101, 5);
+    rest_ask(2, 100, 3);
+    rest_ask(3, 100, 4);
+    assert(cancel(3) && !cancel(3));
+    std::vector<long long> makers;
+    assert(buy(6, 101, makers) == 6);               // 3 at 100 from order 2, then 3 at 101 from order 1
+    assert((makers == std::vector<long long>{2, 1}));
+    assert(asks.size() == 1 && asks.begin()->second.front().qty == 2 && index.size() == 1);
+    std::cout << asks.begin()->first << ' ' << makers.size() << '\n';
+}
+```
+
+The program prints `101 2`.
+
+The matching loop takes the best level (`asks.begin()`), trades with the oldest order there, and repeats while the incoming order has quantity left and the prices still cross. Each fill takes the minimum of the two quantities. A maker that reaches zero leaves its level and the index; a level that becomes empty leaves the map, so `begin()` is always a real price.
+
+The id index stores the price and a `std::list` iterator. Erasing other list elements and inserting into the map don't invalidate it, so `cancel` finds the order in O(1) and removes it in O(1) plus the map lookup. Erase from the index whenever an order leaves the book for any reason, filled or cancelled. A stale entry would point at an erased node.
+
+The bid side is the mirror image: `std::map<long long, Level, std::greater<>>` puts the highest price first, and a sell crosses while the bid is at or above its limit.
 
 ## Match orders with price-time priority
 id: order_book
