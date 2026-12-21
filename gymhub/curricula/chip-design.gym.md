@@ -24,18 +24,18 @@ Find the physical quantities behind a bit and decide whether a receiver can read
 ## How can a chip count events?
 id: first_bit
 minutes: 5
-summary: Turn a sensor specification into a design with four states.
+summary: Specify the four states of a two-bit saturating counter.
 concepts: digital design, binary, state
 
 <img class="gd-lesson-art" src="/static/wafer-probe.webp" alt="Illustration of a probe approaching one of the repeated dies on a silicon wafer.">
 
-Before the wafer is cut apart, a probe can contact a die and apply test patterns. Suppose your job is to decide whether the tiny counter on that die works. Which behavior would you ask the test equipment to check?
+A probe can apply test patterns to a die before the wafer is cut apart. To test a circuit, first specify its expected output for each input sequence.
 
-A sensor on a conveyor produces a pulse each time a box passes. A controller reads the number of boxes in a batch. It has only two wires for the count. What should the controller see when a fourth box arrives?
+A two-bit register can encode four distinct values. What should a counter do on the fourth input pulse after a reset?
 
-**Our design will report zero, one, two or three or more.** When the count reaches three it stays there until a reset. This is a saturating counter. If we simply threw away the extra bit of a binary sum, the fourth box would make a busy conveyor look empty.
+A **saturating counter** stops at its maximum. With two bits, the states mean zero, one, two and three or more pulses. A wrapping counter instead discards the carry bit and returns to zero on the fourth pulse.
 
-| Boxes since reset | High bit Q1 | Low bit Q0 | What the controller reads |
+| Pulses since reset | High bit Q1 | Low bit Q0 | Count |
 |---|---|---|---|
 | 0 | 0 | 0 | Empty |
 | 1 | 0 | 1 | One |
@@ -56,7 +56,7 @@ Changing reset immediately changes the proposed value. Only a clock edge writes 
 
 #### What we will build
 
-Assume another circuit has already turned each detection into a clean signal called `en` for one clock cycle. At each rising clock edge, our chip reads two inputs. A high `reset` starts a new batch and clears both bits, even when `en` is high. Otherwise a high `en` counts one box. A low `en` leaves the count alone.
+The input `en` is a clean one-cycle pulse. At each rising clock edge, a high `reset` clears both bits even if `en` is high. Otherwise a high `en` increments the count unless it has saturated. A low `en` holds the current value.
 
 Two storage elements remember the bits. Logic between their outputs and inputs computes the next count. Every connection carries a voltage, and every change takes time.
 

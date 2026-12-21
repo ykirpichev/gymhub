@@ -22,7 +22,7 @@ minutes: 7
 summary: Trace typed parameters, integer arithmetic and a returned result.
 concepts: Go, Golang, functions, variables
 
-In `func Cost(people int) int`, the parameter `people` and the result both have type `int`. The function below calculates a total in cents at 350 cents per ticket. What will `Cost(3)` return?
+In `func Cost(people int) int`, the first `int` declares the parameter type and the second declares the result type. Predict the result of `Cost(3)` with the constant `price` set to 350.
 
 ```go
 package main
@@ -62,7 +62,7 @@ minutes: 5
 summary: Combine comparisons and a group discount.
 concepts: if, arithmetic, booleans
 
-Use `if` to run a block only when its condition is true. Here the discount applies when both the group size and the total meet their thresholds.
+An `if` statement runs a block only when its condition is true. In this example, `&&` requires both comparisons to succeed.
 
 ```go
 func Discount(total, count int) int {
@@ -79,20 +79,20 @@ Parameters of the same type can share the type name. Both comparisons must hold 
 
 <details><summary>Show the reasoning</summary>
 
-The first group qualifies at exactly four people and pays 700. The second pays 800. A boundary test tells you whether the comparison includes equality.
+For `Discount(800, 4)` both comparisons are true, so the function returns 700. With `count = 3` the first comparison fails and the result stays 800. A boundary test distinguishes `>=` from `>`.
 
 </details>
 
-## Go lab · Calculate a group fare
+## Go lab · Implement a conditional calculation
 id: fare
 minutes: 10
 difficulty: easy
 summary: Implement Fare and run the Go tests.
 concepts: Go, functions, conditions
 
-Charge 350 cents per adult and 150 per child. Groups of 6 or more people receive 200 cents off the total once. Counts are nonnegative.
+Implement Fare with integer arithmetic. Compute the total in cents as 350 * adults + 150 * children. If adults + children is at least 6, subtract 200 once from the total. Both counts are nonnegative.
 
-`Fare(5, 1)` starts at 1900 cents. Six passengers qualify, so the result is 1700. Check the group just below the cutoff too.
+For `Fare(5, 1)` the subtotal is `5*350 + 1*150 = 1900`. The count is exactly 6, so subtract 200 once. Compare that result with `Fare(5, 0)`.
 
 ### Hints
 - Compute the two prices before adding them.
@@ -107,7 +107,7 @@ difficulty: easy
 minutes: 3
 concepts: integer division, remainder
 
-The dock has 17 passengers and each boat holds 5. Which values does this declaration produce?
+What values do the integer division operator `/` and the remainder operator `%` produce?
 
 ```go
 full, left := 17/5, 17%5
@@ -119,7 +119,7 @@ full, left := 17/5, 17%5
 - [ ] `full = 4` and `left = 2`
 
 ### Explanation
-Division of two positive integers drops the fractional part. The remainder counts people left over. With two remaining, dispatch a fourth boat if everyone must depart.
+For positive integers, division drops the fractional part. The remainder is what is left after subtracting the whole multiples of the divisor. Here `17 = 3*5 + 2`.
 
 # 2 · Slices, iteration and shared storage
 Search a slice with range and check how edits affect slices that share an array.
@@ -151,20 +151,20 @@ Go also uses `for` for a condition-controlled loop. `for n > 0 { n-- }` counts d
 
 <details><summary>Show the reasoning</summary>
 
-The very first sailing could be quiet. Its index is 0, while −1 can never be a valid slice position.
+Zero is a valid slice index. Returning it for an unsuccessful search would make that case indistinguishable from a match at the first position. An index of −1 is unambiguous.
 
 </details>
 
-## Go lab · Find the first full sailing
+## Go lab · Search a slice with range
 id: first_full
 minutes: 10
 difficulty: easy
 summary: Implement FirstFull and run the Go tests.
 concepts: Go, slices, range
 
-Return the first zero-based index where the passenger count reaches or exceeds capacity. Return -1 when the slice has no such entry.
+Return the first zero-based index i for which counts[i] is greater than or equal to capacity. Return -1 if no element qualifies, including when the slice is empty.
 
-For `[]int{3, 8, 9}` with capacity 8, the answer is 1. The first matching position wins.
+In `[]int{3, 8, 9}` with `capacity = 8`, both 8 and 9 qualify. Return 1, the index of the first match.
 
 ### Hints
 - Return the index as soon as a match appears.
@@ -221,7 +221,7 @@ counts[1] += 3
 The increments affect the local integer copy. Only the explicit indexed assignment changes the slice. To increment the elements, use `for i := range counts { counts[i]++ }`.
 
 # 3 · Maps, sets and missing keys
-Store a single booking per ID and handle a missing key without guessing.
+Use a map for membership tests and handle missing keys explicitly.
 
 ## Check membership in a map
 id: pass_map
@@ -229,7 +229,7 @@ minutes: 7
 summary: Distinguish presence from a zero value and build a set.
 concepts: maps, strings, zero values
 
-A Go map lookup can return both a value and a boolean indicating whether the key exists. This matters when zero is a valid value, such as a booking with no paid tickets.
+A map lookup can return both a value and a boolean indicating whether the key exists. Compare a key storing 0 with a missing key below.
 
 ```go
 paid := map[string]int{"A": 0, "B": 2}
@@ -249,16 +249,16 @@ It stays two. Deleting a missing key has no effect and the earlier lookup did no
 
 </details>
 
-## Go lab · Count distinct passes
+## Go lab · Count distinct strings with a map
 id: unique_passes
 minutes: 12
 difficulty: easy
 summary: Implement CountPasses and run the Go tests.
 concepts: Go, maps, strings
 
-Count distinct nonempty pass IDs. Keep IDs case-sensitive. Empty input returns zero.
+Count distinct nonempty strings in ids. Comparisons are case-sensitive. An empty slice returns zero.
 
-`[]string{"A", "A", "B", ""}` represents two distinct passes.
+The input `[]string{"A", "A", "B", ""}` has two distinct nonempty values, `"A"` and `"B"`.
 
 ### Hints
 - Initialize your map before writing to it.
@@ -288,16 +288,16 @@ Which operations can run safely on this nil map? Select all that apply.
 ### Explanation
 Reads and deletes work on nil maps. Writing a key requires an initialized map. Initialize the map once before the first insert.
 
-## Go lab · Cancel an active pass
+## Go lab · Read and delete a map entry
 id: cancel
 minutes: 12
 difficulty: medium
 summary: Implement Cancel and run the Go tests.
 concepts: Go, maps, mutation
 
-Remove an existing pass and return the number of seats released. Unknown IDs release zero. The check cancels the same pass twice and reports both releases and the remaining number of active passes.
+Remove id from active and return its previous value, or zero if the key was absent. The test calls Cancel twice with the same key and reports both return values followed by the remaining map size.
 
-The caller starts with `map[string]int{"a": 3, "b": 1}`. Canceling `"a"` twice should produce `[]int{3, 0, 1}`. Changes to map entries are visible to the caller.
+Starting with `map[string]int{"a": 3, "b": 1}`, two calls with key `"a"` return 3 and 0. One entry remains, so the test reports `[]int{3, 0, 1}`. The caller sees the deletion.
 
 ### Hints
 - Read the original seat count before deletion.
@@ -342,20 +342,20 @@ Yes, but the change would apply to the copy. The original would still have two f
 
 </details>
 
-## Go lab · Board a whole group
+## Go lab · Update a struct through a pointer receiver
 id: board_group
 minutes: 14
 difficulty: medium
 summary: Implement Board and run the Go tests.
 concepts: Go, structs, methods, pointers
 
-Implement the pointer receiver method. Accept a positive group if it fits, subtract its size and return 1. Otherwise leave Free unchanged and return 0. The check reports [accepted, free seats].
+Implement Board on *Ferry. If size is positive and no greater than Free, subtract size from Free and return 1. Otherwise leave Free unchanged and return 0. The test reports the return value and the updated Free field.
 
-On a ferry with five seats, a request for three gives `[]int{1, 2}`. A rejected group of six gives `[]int{0, 5}`.
+Start each test with `Free = 5`. Calling `Board(3)` returns 1 and leaves `Free = 2`. Calling `Board(6)` on a fresh instance returns 0 and leaves `Free = 5`.
 
 ### Hints
 - Check all invalid sizes before writing to the receiver.
-- Subtract only after you know the group fits.
+- Check both bounds before modifying the receiver.
 
 ### Checklist
 - I passed the tests in the browser or with `go test ./labs/board_group` in the [native kit](/static/go-lab/ferry.zip).
@@ -366,7 +366,7 @@ minutes: 7
 summary: Parse a seat count with a second return value and reject invalid input.
 concepts: error, multiple returns, strconv
 
-Parsing text and checking the resulting integer are separate operations. A blank string fails conversion. A negative number converts successfully but is invalid as a group size.
+Parsing and validation are separate operations. A blank string fails integer conversion. A negative integer converts successfully but fails the requirement that a group size be positive.
 
 ```go
 import (
@@ -422,7 +422,7 @@ minutes: 8
 summary: Write a small interface and recognize implicit implementation.
 concepts: interfaces, method sets, generics
 
-An interface describes the methods a caller needs. Here the same loop can calculate a total whether a pricing rule charges per group or per passenger.
+Define an interface around the method a caller needs. Here `Price(int) int` lets the same loop work with different pricing formulas.
 
 ```go
 type Pricing interface {
@@ -452,16 +452,16 @@ No. The complete method signature must match, including its result type. A diffe
 
 </details>
 
-## Go lab · Use a pricing interface
+## Go lab · Call a method through an interface
 id: quote
 minutes: 14
 difficulty: medium
 summary: Implement Quote and run the Go tests.
 concepts: Go, interfaces, loops
 
-Call the supplied pricing policy once per passenger group and sum the quotes. Zero groups cost nothing. The two test policies are flat per group and proportional to group size.
+Call the supplied pricing policy’s Price method once per element of groups and sum its results. Return zero for an empty slice. Test both a constant price and a price proportional to the argument.
 
-`Flat{}` charges 250 per group and `PerSeat{}` charges 100 per passenger. The same sizes `[]int{3, 4, 5}` should yield 750 and 1200 respectively.
+For `[]int{3, 4, 5}`, `Flat{}` returns 250 on each call for a total of 750. `PerSeat{}` multiplies each argument by 100 for a total of 1200.
 
 ### Hints
 - Use the method on the interface parameter.
@@ -479,7 +479,7 @@ minutes: 9
 summary: Use a goroutine, a receive-only channel and a range loop that terminates.
 concepts: goroutines, channels, close
 
-A channel carries values between goroutines. In this example, `4`, `0` and `-1` are all valid changes to the passenger count. How can the receiver distinguish zero from the end of the stream?
+A channel carries values between goroutines. If `4`, `0` and `-1` are all valid inputs, how can the receiver distinguish a zero value from the end of the stream?
 
 ```go
 func Scan(ch chan<- int) {
@@ -537,14 +537,14 @@ The caller uses all four variables. What are their values?
 ### Explanation
 The first zero was sent by the producer. The second is the zero value of an int returned by a closed and empty channel. The status flag distinguishes the two.
 
-## Go lab · Drain a channel
+## Go lab · Sum values from a channel
 id: drain
 minutes: 14
 difficulty: medium
 summary: Implement Total and run the Go tests.
 concepts: Go, channels, range
 
-Read signed passenger changes until the producer closes the channel. Return the final sum. Zero is a valid change.
+Read signed integers from changes until the producer closes the channel. Return their sum. Zero is a valid input and must not end the loop.
 
 The helper fills and closes a buffered channel before calling your function. For `3, 0, -1, 4` the result is 6. A receive-only parameter lets you read without taking ownership of the close.
 
@@ -595,7 +595,7 @@ minutes: 8
 summary: Design a single owner for shared state and test the balance after every event.
 concepts: testing, state, invariants
 
-Each request contains an ID and a group size. A positive number books seats. Zero cancels an active booking. A single loop owns the map so that checking the available space and reserving it happen together.
+Model each request as an update to a map from ID to size. A positive size inserts a new entry if it fits, and zero deletes an active entry. One loop updates the map and running total together.
 
 | Event | Active groups | Occupied |
 |---|---|---|
@@ -625,7 +625,7 @@ func TestRetry(t *testing.T) {
 
 <details><summary>Show the reasoning</summary>
 
-A bad reservation and a later cancellation could cancel each other out. Test each prefix separately. For the example the four expected balances are 3, 3, 0 and 2.
+Two incorrect updates can cancel each other out. Check each prefix of the input sequence. Here the four expected totals are 3, 3, 0 and 2.
 
 </details>
 
@@ -635,7 +635,7 @@ difficulty: medium
 minutes: 3
 concepts: maps, state
 
-A has booked two of five seats. A second request for A tries to book one more seat and is rejected. B then books two seats. A cancels. How many seats are occupied now?
+Start with capacity 5 and an empty map. Process `("A", 2)`, `("A", 1)`, `("B", 2)` and `("A", 0)` in order. Ignore duplicate active IDs. A size of zero removes the ID. What is the sum of the remaining sizes?
 
 ### Answer
 - 2
@@ -643,21 +643,21 @@ A has booked two of five seats. A second request for A tries to book one more se
 ### Explanation
 The rejected request must leave A’s original size unchanged. Releasing two seats for A leaves only B.
 
-## Go lab · Close the ferry manifest
+## Go lab · Maintain a running total with a map
 id: manifest
 minutes: 25
 difficulty: hard
 summary: Implement Occupied and run the Go tests.
 concepts: Go, maps, structs, invariants
 
-Apply events in order. Positive size books an inactive nonempty ID if everyone fits. Zero cancels an active booking. A negative size or invalid request is ignored. Return the number of seats occupied after the last event.
+Implement Occupied by applying events in order. For a positive size, add a nonempty inactive ID only if the new total fits within capacity. For size zero, remove an active ID. Ignore all other events, including negative sizes. Return the sum of active sizes.
 
-Capacity and group sizes range from 0 to 10,000 except for invalid negative sizes. A duplicate active ID must leave the original booking intact. An ID may be reused after cancellation. Try the four-event trace from the previous lesson, then test an empty crossing.
+Capacity and valid group sizes range from 0 to 10,000. Ignore negative sizes. A duplicate active ID must leave its original size unchanged. An ID can be used again after cancellation. Test the four-event sequence above and the empty input.
 
 ### Hints
 - Store the accepted size under each active ID. Use the comma-ok lookup to check membership.
 - On cancellation, subtract the stored size and delete the entry.
-- Check that the new group fits before inserting its ID. An earlier rejection must not block a later retry.
+- Check capacity before inserting a key. A rejected request must leave the key available for a later attempt.
 
 ### Checklist
 - I passed the tests in the browser or with `go test ./labs/manifest` in the [native kit](/static/go-lab/ferry.zip).

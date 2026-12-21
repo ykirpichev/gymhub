@@ -12,7 +12,7 @@ def build():
     labs = json.loads((ASSETS / "labs.json").read_text())
     files = {"go.mod": "module gymhub.dev/ferry\n\ngo 1.22\n"}
     guide = [
-        "# Go ferry labs", "",
+        "# Go programming labs", "",
         "Use Go 1.22 or newer. Run these commands in the extracted ferry folder.",
         "Edit each lab's solution.go, then run the command listed below.",
         "The starter files compile and intentionally fail some tests. No third-party modules are needed.",

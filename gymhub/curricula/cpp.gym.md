@@ -7,7 +7,7 @@ gpu: false
 order: 2.4
 ---
 
-Modern C++ for engineers who can already read it. You build pieces of a trading gateway: a ring buffer that holds move-only orders without leaking, a FIX message parser that never copies a byte, a rolling VWAP and a price-time-priority order book with O(log n) cancels. Lessons cover what changed from C++11 to C++26 and which of those changes prevent real bugs. Labs are graded on lifetimes, object counts, overflow and large inputs.
+Compare language and library features from C++11 through C++26. Practice move semantics with a ring buffer, parse FIX messages without copying, compute a rolling volume-weighted average price and implement a price-time-priority order book with O(log n) cancellations. The labs test lifetimes, object counts, overflow and large inputs.
 
 The board compiles labs as C++20 with g++. Lessons on C++23 and C++26 include local experiments for newer toolchains.
 
@@ -96,7 +96,7 @@ difficulty: easy
 minutes: 15
 concepts: C++14, generic lambdas, init-capture
 
-A latency monitor registers callbacks that run long after setup. Return a generic lambda from `make_alarm` that reports whether a reading is strictly greater than `baseline + 2`. Capture the computed threshold by value. The grader calls the returned object on integer and fractional readings after the factory has returned, so a reference capture would dangle.
+Return a generic lambda from `make_alarm` that reports whether a reading is strictly greater than `baseline + 2`. Capture the computed threshold by value. The grader passes integer and fractional inputs to the callback after `make_alarm` returns, so capturing a local threshold by reference would leave a dangling reference.
 
 For baseline 3, readings `[5, 5.5, 6]` produce two alarms. The grader returns the total alarm count. Inputs stay within ±1000. Use C++14 syntax.
 
@@ -195,7 +195,7 @@ Reserving more than the current capacity always reallocates the vector, so `p` p
 # 2 · RAII and move semantics
 Every resource has exactly one owner, and the owner's destructor releases it.
 
-## Ownership you can't forget to release
+## Manage resource lifetimes with RAII
 id: cpp_raii
 minutes: 10
 summary: RAII, unique_ptr, the rule of zero, noexcept moves and moved-from objects.
@@ -1941,7 +1941,7 @@ difficulty: easy
 minutes: 2
 concepts: C++23, expected, error handling
 
-A decoder can return a temperature, report the sensor offline, or report an invalid reading. Which return type describes all three directly, given `enum class Fault { offline, invalid }`?
+A decoder returns either a valid integer or one of two errors. Given `enum class Fault { offline, invalid }`, which return type represents all three outcomes directly?
 
 ### Choices
 - [ ] `std::optional<int>`

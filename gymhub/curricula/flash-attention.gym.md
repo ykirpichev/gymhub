@@ -32,7 +32,7 @@ Start with one row. By the end of this lesson you should be able to explain why 
 
 #### One token asks a question
 
-Imagine a model reading “The cat slept.” We will compute one feature of the output for “slept.” Each attention head uses learned projections to turn the token representations into three sets of vectors.
+For the three tokens “The”, “cat” and “slept”, compute one output feature for the final token. Each attention head uses learned projections to turn the token representations into three sets of vectors.
 
 | Vector | Job in this head |
 |---|---|

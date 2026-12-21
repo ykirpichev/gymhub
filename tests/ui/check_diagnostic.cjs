@@ -48,9 +48,9 @@ async function check(browser, width) {
   assert(minutes >= 8 && minutes <= 10);
   await page.getByText("Customize my session").click();
   await page.selectOption('[data-topic="0"]', "bill");
-  assert.match(await page.locator("#diag-session li").first().innerText(), /rental bill/);
+  assert.match(await page.locator("#diag-session li").first().innerText(), /Evaluate an affine model/);
   await page.selectOption('[data-topic="0"]', "skip");
-  assert(!/rental bill/.test(await page.locator("#diag-session").innerText()));
+  assert(!/Evaluate an affine model/.test(await page.locator("#diag-session").innerText()));
   await page.click("#diag-auto");
   assert.match(await page.locator("#diag-session li").first().innerText(), /learns from a mistake/);
   assert.equal(await page.getByText("Not assessed", {exact:false}).count(), 4);

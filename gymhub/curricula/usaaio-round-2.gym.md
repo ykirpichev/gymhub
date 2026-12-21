@@ -16,7 +16,7 @@ Try [Find my starting point](#/gym/usaaio-round-2/diagnostic/start) before pract
 The [2027 format](https://www.usaaio.org/usa-na-aio/2027) covers the [full syllabus](https://www.usaaio.org/usa-na-aio/syllabus). This independent practice course grades small examples on CPU. For larger experiments, [download the PyTorch notebook](/static/usaaio-round-2.ipynb) and open it in [Colab](https://colab.research.google.com/). Choose a GPU runtime if available. Use synthetic data and compare your CPU and GPU results.
 
 # Responsible experiments and Colab
-Make a claim that another student can test.
+Design an experiment with a reproducible result.
 
 ## Can we trust this score?
 id: audit
@@ -24,13 +24,13 @@ difficulty: easy
 minutes: 6
 concepts: Responsible experiments and Colab, Can we trust this score?
 
-A school wants to find students who might need tutoring. A model predicts “no help” for everyone. It gets 95 out of 100 right. Would you use it?
+A binary classifier predicts the negative class for all 100 examples. There are 95 negatives and 5 positives. Its accuracy is 95%. How many positive examples does it detect?
 
 <figure class="diagram">
 <svg role="img" aria-label="95 negatives,5 positives,0 detected" viewBox="0 0 418 56" width="540" style="max-width:100%" text-anchor="middle" font-size="12">
 <rect x="6" y="5" width="122" height="46" rx="7" fill="#d7eeff"/><text x="67" y="32" fill="#102840">95 negatives</text><text x="138" y="32" fill="currentColor">→</text><rect x="148" y="5" width="122" height="46" rx="7" fill="#ffe6ad"/><text x="209" y="32" fill="#102840">5 positives</text><text x="280" y="32" fill="currentColor">→</text><rect x="290" y="5" width="122" height="46" rx="7" fill="#c8f7dc"/><text x="351" y="32" fill="#102840">0 detected</text>
 </svg>
-<figcaption>A high overall score hides five missed requests for help.</figcaption>
+<figcaption>Accuracy is 95%, but all five positive examples are false negatives.</figcaption>
 </figure>
 
 Count the positive cases first. **Recall** is the fraction you found out of all real positives. Here it is $0/5=0$. **Precision** asks how many flags were real. With no flags its denominator is zero. Report that explicitly.
@@ -53,7 +53,7 @@ difficulty: easy
 minutes: 6
 concepts: Responsible experiments and Colab, Restart the notebook and prove it
 
-A notebook scored 99% before lunch and 61% after a restart. The first run had a variable left over from a different split. How could you catch that?
+A notebook reports 99% accuracy, then 61% after a restart. The first run reused a variable from a different data split. How would you detect this dependency?
 
 <figure class="diagram">
 <svg role="img" aria-label="Split by ID,Fit on train,Test once" viewBox="0 0 418 56" width="540" style="max-width:100%" text-anchor="middle" font-size="12">
@@ -920,22 +920,22 @@ difficulty: easy
 minutes: 6
 concepts: Math and machine learning, From a loss to a fitted line
 
-You sell tickets at a fixed price. Each row has tickets sold $x$ and revenue $y$. A line through zero predicts $wx$. Which slope fits best?
+Fit a line $\hat y=wx$ through the origin to the points $(1,3)$ and $(2,5)$. Which slope $w$ minimizes the sum of squared errors?
 
 <figure class="diagram">
 <svg role="img" aria-label="x = 1 and 2,y = 3 and 5,w = 13 / 5" viewBox="0 0 418 56" width="540" style="max-width:100%" text-anchor="middle" font-size="12">
 <rect x="6" y="5" width="122" height="46" rx="7" fill="#d7eeff"/><text x="67" y="32" fill="#102840">x = 1 and 2</text><text x="138" y="32" fill="currentColor">→</text><rect x="148" y="5" width="122" height="46" rx="7" fill="#ffe6ad"/><text x="209" y="32" fill="#102840">y = 3 and 5</text><text x="280" y="32" fill="currentColor">→</text><rect x="290" y="5" width="122" height="46" rx="7" fill="#c8f7dc"/><text x="351" y="32" fill="#102840">w = 13 / 5</text>
 </svg>
-<figcaption>Each observation votes for a slope. A larger input has more influence on squared error.</figcaption>
+<figcaption>The two points imply different slopes, 3 and 2.5. The fitted slope is closer to 2.5 because the second input has greater magnitude.</figcaption>
 </figure>
 
 For $L=\sum_i(wx_i-y_i)^2$, the slope of the loss is $2\sum_i x_i(wx_i-y_i)$. Set it to zero and collect terms. Then $w=\sum xy/\sum x^2=13/5$. This is a minimum since the second derivative is positive.
 
-**Predict before reading on.** What if all ticket counts are zero and there is no penalty?
+**Predict before reading on.** What if every input $x_i$ is zero and there is no penalty?
 
 <details><summary>Check your reasoning</summary>
 
-Every slope gives the same predictions. The data cannot identify a unique price.
+Every slope predicts zero for every point, so the loss is independent of $w$. The data cannot determine a unique slope.
 
 </details>
 

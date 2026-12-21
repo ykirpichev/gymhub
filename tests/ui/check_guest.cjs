@@ -41,6 +41,9 @@ async function check(browser, width) {
   await paper.locator("a.button").click();
   await page.locator(".paper-path h1").filter({hasText:"FlashAttention"}).waitFor();
   await shot("paper");
+  // Guests can preview the selected exercise before signing in for grading.
+  const exercise = page.locator("#prove .paper-prove-list a").first();
+  assert.equal(await exercise.getAttribute("href"), "/gyms/flash-attention/shard_merge");
   await page.goto(new URL("/guest", base).href);
   await page.locator(".goal-banner").waitFor();
   await shot("home");

@@ -105,12 +105,8 @@ async function check(browser, width) {
     ["#/gym/flash-attention/shard_merge", "#/gym/flash-attention/normalized_row", "#/gym/flash-attention/fa1"]);
   await page.locator("#prove a.solved").filter({hasText: "Merge attention across devices"}).waitFor();
   await fits();
-  // The second package can land independently. Simulate both course registration and publication.
+  // A board can publish the second package later. Use the real course registration.
   published = true;
-  await page.evaluate(() => {
-    const runtime = flashCourse.runtime;
-    flashCourse.runtime = (id, slug) => slug === "shard_merge_triton" ? "flash-kernels" : runtime(id, slug);
-  });
   await page.locator('.pr-modes a[href$="/master"]').click();
   await page.locator('#prove a[href="#/gym/flash-attention/shard_merge_triton"]').waitFor();
   assert.match(await page.locator(".paper-head [role=status]").innerText(), /All reading steps done/);

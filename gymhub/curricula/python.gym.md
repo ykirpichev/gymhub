@@ -7,7 +7,7 @@ gpu: false
 order: 2.2
 ---
 
-Python for engineers who already program. You write the small, sharp tools a service team needs: a duration parser, a CSV splitter that survives quoted commas, an access-log report, outage and latency rollups, a log merger, a rate limiter and a build-order resolver. Every lab is graded on edge cases taken from production bugs, and several on large inputs where the obvious quadratic solution never finishes. Standard library only.
+Practice Python parsing, collections, iterators and state management using the standard library. Build a duration parser, parse CSV fields, aggregate logs, implement a rate limiter and resolve a build graph. The labs test edge cases and performance on large inputs.
 
 - [The Python Tutorial](https://docs.python.org/3/tutorial/): Language reference for anything a lesson assumes.
 - [Python time complexity](https://wiki.python.org/moin/TimeComplexity): Costs of list, dict, set and deque operations.
@@ -177,7 +177,7 @@ difficulty: easy
 minutes: 10
 concepts: loops, lists, state
 
-A connection pool starts with `capacity` free connections. Each request asks for a group of connections. Grant it only if the whole group fits, keep processing after a refusal, and return the number of free connections **after every request**, refused ones included. Group sizes are positive. Capacity can be zero.
+Maintain a running balance initialized to `capacity`. Subtract a requested number of connections only if the entire request fits. Return the free count **after every request**, including rejections, and continue processing after a rejection. Request sizes are positive. Capacity can be zero.
 
 With 4 free connections and requests `[3, 5, 1]`, return `[1, 1, 0]`.
 
@@ -324,7 +324,7 @@ difficulty: medium
 minutes: 20
 concepts: strings, parsing, validation
 
-Config files say `timeout: 1h30m` and `retry: 250ms`. Write `solve(text)` that returns the duration in **milliseconds**, or `None` if the text is invalid.
+Write `solve(text)` to convert a duration such as `1h30m` or `250ms` into **milliseconds**. Return `None` for invalid text.
 
 - Units are `d`, `h`, `m`, `s` and `ms` (86 400 000, 3 600 000, 60 000, 1000 and 1 ms).
 - Each component is one or more ASCII digits followed by a unit, with nothing between components.
@@ -915,7 +915,7 @@ difficulty: medium
 minutes: 12
 concepts: sets, membership, order
 
-Clients retry, so a request ID can reach the gateway several times. Return each repeated ID **once**, in the order of its second arrival. IDs are case-sensitive strings.
+Return each repeated request ID **once**, in the order of its second occurrence. IDs are case-sensitive strings.
 
 `["B", "A", "A", "B", "A"]` gives `["A", "B"]`.
 
@@ -1290,7 +1290,7 @@ difficulty: medium
 minutes: 14
 concepts: generators, yield, lists
 
-A log shipper uploads lines in batches of at most `width`. Write a generator that yields batches in order: every batch full except possibly the last, and never an empty batch. Return `list(...)` of it for the grader. `width` is positive.
+Write a generator that partitions lines into consecutive batches of at most `width`. Every batch except possibly the last must be full. Never yield an empty batch. Return `list(...)` of the generator for the grader. `width` is positive.
 
 `["X", "Y", "Z"]` with width 2 gives `[["X", "Y"], ["Z"]]`.
 

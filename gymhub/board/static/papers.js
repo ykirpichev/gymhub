@@ -784,6 +784,20 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const related = view.querySelector("[data-related]");
     if (related && done === paper.steps.length) research.related(related, paper, guestMode());
     bindLab(view);
+    if (!guestMode() && state.me && state.selectionScope) {
+      // Fingerprint the published step, never the rendered DOM or a learner's answers.
+      const pace = paper.quick || paper.mode === "understand" ? "quick" : "full";
+      const options = paper.steps.map((step, i) => ({
+        title: (i + 1) + ". " + step.title,
+        activity: `paper/${paper.id}/${pace}/${step.id}`,
+        version: (studySkills.fingerprint(JSON.stringify([paper.arxiv, step, step.lab && mergeLab()])) >>> 0).toString(16)
+      }));
+      state.selectionScope.reportOptions = () => {
+        const open = view.querySelectorAll(".paper-step[open]");
+        const index = open.length === 1 ? paper.steps.findIndex(s => s.id === open[0].dataset.id) : -1;
+        return {options, index};
+      };
+    }
     for (const button of view.querySelectorAll("[data-pick]")) {
       button.onclick = () => {
         const el = button.closest(".paper-step");

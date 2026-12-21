@@ -29,9 +29,9 @@ concepts: floating point, precision, GPU lanes, rounding
 
 <img class="gd-lesson-art" src="/static/gpu-die.webp" alt="Illustration of an exposed GPU die with repeated arrays on its surface.">
 
-The repeated shapes on a GPU die hint at a design strategy. Build one arithmetic lane, then replicate it. A rounding bug in a single lane can become a bug in every tile. Your first test case needs only two numbers.
+A GPU can replicate one arithmetic lane across many tiles. A rounding error in the lane then affects every copy. Test a single multiplication before scaling up.
 
-A graphics kernel scales a pixel intensity by a gain. In one lane of the processor the intensity is 1.25 and the gain is 1.25. Your calculator says **1.5625**. The hardware returns **1.5**. Did someone drop a bit?
+The exact product of 1.25 and 1.25 is **1.5625**. An eight-bit multiplier returns **1.5**. Is that a rounding error or the correct result for this format?
 
 Try the **Tie ↓** example. The top two rows are input bytes A and B. The bottom row Y is the product. Toggle the leftmost bit of A and watch which output bit follows. Choose **Tie ↑** to see another exact halfway case. The orange marker shows the scaled product before rounding. Green marks the chosen integer. Compare the two possible results on either side of the midpoint.
 

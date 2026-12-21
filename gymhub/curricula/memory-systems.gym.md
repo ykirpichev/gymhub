@@ -21,19 +21,19 @@ Turn a byte array into a working memory system for a RISC-V CPU. Run experiments
 - [Carnegie Mellon · Snooping coherence](https://www.cs.cmu.edu/~418/lectures/10_cachecoherence.pdf): Compare stable ownership states and bus activity.
 
 # 1 · Why the CPU waits
-Follow three temperature readings from RAM through the CPU. Build byte-addressable memory in Python.
+Trace three integers from RAM through a processor and build byte-addressable memory in Python.
 
 ## What happens before the CPU can add?
 id: first_miss
 minutes: 10
-summary: Follow three temperature readings through a processor and identify the work required to move each number.
+summary: Trace the loads, additions and store needed to sum three integers.
 concepts: processor, memory, registers, load, store
 
 <img class="gd-lesson-art" src="/static/cache-array.webp" alt="Illustration of a selected row running across banks of on-chip memory.">
 
-A weather station records how much the temperature changes each hour. It rises by 3 degrees, falls by 2, then rises by 7. By the end of the morning the temperature has risen by **8 degrees**.
+Compute the sum of three signed integers stored in RAM. The inputs are 3, −2 and 7, and the result should be **8**.
 
-Suppose your job is to build the chip inside the station. You already have a circuit that can add two numbers. It sits idle at the start of the morning’s calculation. **Where does its first number come from?**
+The arithmetic unit adds values held in registers. **How does the first input get from memory into a register?**
 
 That question is the starting point for memory systems. If you built the RISC-V processor in Course 3, you may remember that a number appeared whenever the processor asked for it. We gave the processor a particularly convenient memory. This time we’ll build the part that makes slower memory work with that same processor. You can start here even if you haven’t built one before.
 
@@ -41,9 +41,9 @@ That question is the starting point for memory systems. If you built the RISC-V 
 
 The **central processing unit**, or CPU, carries out a program. Each small command in the program is an **instruction**. We’ll follow them one at a time, then see how the hardware overlaps their work. Inside it, an **adder** takes two numbers and produces their sum. The adder needs a place to get its inputs and somewhere to leave its result.
 
-A **register** is a small storage location inside the CPU. In our example we’ll use one register for the latest reading and another for the running total. We can keep the total there while we work through a whole morning of readings.
+A **register** is a small storage location inside the CPU. Use one register for the latest input and another for the running total. Each iteration reuses both registers.
 
-The station might collect thousands of readings, far more than we have registers. They live in a larger store called **main memory**. Our model uses random-access memory, or **RAM**. We can ask for a particular reading directly, even if we haven’t read the earlier ones.
+Inputs that exceed the available registers can reside in **main memory**. In our model, random-access memory (**RAM**) lets the processor read any location directly by its address.
 
 #### Be the processor for a minute
 
@@ -53,7 +53,7 @@ Start with a total of zero. Press **Step** once. That first action is a **load**
 cache-walk step=0
 ```
 
-Before step 3, predict whether the first reading will disappear from RAM when the CPU loads the second one. Step through the rest of the morning. The final action is a **store**. It copies the total from the CPU to the space reserved for the result in RAM.
+Before step 3, predict whether the first reading will disappear from RAM when the CPU loads the second one. Execute the remaining instructions. The final action is a **store**. It copies the total from the CPU to the space reserved for the result in RAM.
 
 There were three additions. There were also **four trips to memory**. Even if we could make the adder twice as fast, it would still have to wait for each new input. A chip with many arithmetic units, such as a GPU, has to feed all of them. That’s why learning to design the memory system is part of learning to design a GPU.
 
@@ -69,11 +69,11 @@ A basic familiarity with Python functions, lists and loops will help. We’ll ex
 
 **How to study.** Try each prediction before opening its explanation. Use Practice for automatically checked exercises. Save your milestone code and lab notes in the downloaded folder. Each experiment remembers where you stopped in this browser. The standalone simulator opens your latest run. Pin one design to compare it across lessons. If you’re returning to a lesson, choose **Load lesson setup** to start its experiment again. You’ll meet the full simulator after you build your first cache.
 
-**Try it** · Stop at step 6. If the station immediately sent the result from RAM to its display, what would the display show? What one action is still missing?
+**Try it** · Stop at step 6. What value would a read of the output location in RAM return? Which instruction is still needed?
 
 <details class="cpu-check"><summary>Show the reasoning</summary>
 
-The display would show 0. The total register already holds 8, but the output location in RAM still has its initial value. Step 7 stores the 8. Compare the two locations before and after that last step.
+The read would return 0. The total register already holds 8, but the output location in RAM still has its initial value. Step 7 stores the 8. Compare the two locations before and after that last step.
 
 </details>
 
@@ -120,7 +120,7 @@ The multiplication converts an element count into a byte count. The addition pla
 
 A **port** is the collection of signals that lets two circuits communicate. The CPU sets the address, specifies read or write and, for a write, supplies the value. On a read, memory supplies the value. For the moment assume every request finishes before the next one begins.
 
-In our original layout, write `R4` for “read the word starting at byte 4” and `W12=8` for “write the value 8 into the word starting at byte 12.” A list of requests in time order is a **trace**. The entire morning now fits on one line.
+In our original layout, write `R4` for “read the word starting at byte 4” and `W12=8` for “write the value 8 into the word starting at byte 12.” A list of requests in time order is a **trace**. The full trace fits on one line.
 
 ```text
 R0       R4       R8       W12=8
@@ -145,7 +145,7 @@ difficulty: medium
 summary: Apply the difference between counting elements and counting bytes.
 concepts: word, byte address, offset
 
-A station keeps five four-byte readings starting at byte 48. The next word holds their sum. What starting byte address must the store use? Enter a decimal integer.
+Five four-byte integers start at byte address 48. The next word holds their sum. What starting byte address must the store use? Enter a decimal integer.
 
 ### Answer
 - 68
@@ -230,15 +230,15 @@ The instruction is at PC 4. The second reading is also at data address 4, which 
 
 </details>
 
-Now that you can trace the program, build the memory it reads. The first challenge is storing a negative temperature change in four unsigned bytes.
+Now that you can trace the program, build the memory it reads. The first challenge is storing a negative integer in four unsigned bytes.
 
-## Milestone 1 · Make memory remember the morning
+## Milestone 1 · Read and write signed words
 id: word_lab
 minutes: 38
 summary: Build the RAM that will sit below your cache for the rest of the course.
 concepts: little endian, Python, byte array
 
-The CPU diagram gave us a word whenever we asked for one. Let’s take away that convenience. Imagine you open the memory chip and all you have are 1,024 slots holding numbers from 0 to 255. How do you fit a negative reading into those slots and recover the same bits later?
+Implement a word of memory using four consecutive bytes. Each of the 1,024 byte locations stores a number from 0 to 255. How can you store a negative integer and recover the same bit pattern on a load?
 
 #### Spread one word over four bytes
 
@@ -500,7 +500,7 @@ minutes: 20
 summary: Derive charge sharing and explain why an activated row must be restored.
 concepts: DRAM, charge sharing, refresh
 
-The station has collected years of data. A compact DRAM cell can store a bit using one access transistor and a capacitor. Imagine the capacitor as a conductor carrying a small amount of charge relative to a reference. The difficult part is sensing that charge on a much larger bit line.
+A compact DRAM cell can store a bit using one access transistor and a capacitor. Imagine the capacitor as a conductor carrying a small amount of charge relative to a reference. The difficult part is sensing that charge on a much larger bit line.
 
 #### Predict the voltage before sensing
 
@@ -707,7 +707,7 @@ minutes: 18
 summary: Derive four address fields from geometry and reconstruct the victim address.
 concepts: tag, index, block offset, alignment
 
-So far, our morning’s readings have occupied a single cache line. Suppose we now ask for another hour at byte 16. We could immediately throw away the first line, but that would make it expensive to revisit the morning. Instead, let’s build room for four lines.
+The first three inputs fit in one cache line. Accessing byte 16 requests a different line. To reuse both blocks without repeatedly evicting them, expand the cache to four lines.
 
 Draw four rows, each holding four words. The **data capacity** is 4 × 4 × 4 = 64 bytes. RAM contains 64 blocks of 16 bytes. We number blocks, rows, slots and bits from zero, with bit 0 the least significant. A block is an aligned interval of addresses in RAM. A line is a slot where one block can reside. A direct-mapped cache gives every block exactly one possible row.
 
@@ -798,7 +798,7 @@ minutes: 13
 summary: Construct a hit predicate and determine what must be initialized on reset.
 concepts: valid, dirty, metadata, hit time
 
-In the address lesson we used the tag as a label for a block. Before trusting it, consider the instant the weather station powers up. Nobody has loaded any readings yet. What should the controller do with the labels left in its storage?
+A cache tag identifies the block in a line. At power-up, the tag bits may contain arbitrary values. How can the controller tell whether any data has actually been loaded?
 
 Power up a simulation where every tag happens to be zero. The first load is R0. Its requested tag is zero too. If equality alone meant a hit, the very first answer could come from uninitialized storage.
 
@@ -945,7 +945,7 @@ minutes: 18
 summary: Choose experiments that separate the effects of capacity and placement.
 concepts: conflict, working set, hypothesis
 
-A colleague sees a slow program and asks for twice as much SRAM. Before redesigning the chip, reproduce the problem with two numbers. Imagine alternating between a new reading at byte 0 and a calibration coefficient at byte 64. The program needs only two blocks, or 32 bytes of line storage.
+Alternate accesses between byte addresses 0 and 64. The two blocks occupy only 32 bytes in total. Can doubling the cache capacity eliminate the misses?
 
 Choose **Load lesson setup** below for **Alternating blocks** with a cold 64 B direct-mapped cache. The first access occupies set 0. The next access changes its tag from 0 to 1, leaving sets 1, 2 and 3 empty. On the following access, the new tag is wrong again. That is a **conflict**. A placement rule is forcing two useful blocks to displace one another.
 
@@ -1031,7 +1031,7 @@ minutes: 40
 summary: Implement two policies on the same data and explain a counterexample to the usual intuition.
 concepts: LRU, FIFO, replacement metadata
 
-When the station reads one calibration table constantly, keeping its most recently used entries makes sense. But a burst of unrelated reads can make recent history a poor guide. We need an experiment where a choice of victim changes the result.
+Least recently used replacement favors blocks accessed recently. A burst of unrelated reads can evict a block that will soon be needed again. Compare policies on a trace where the choice of victim affects the next access.
 
 Use block numbers 0, 4, 0, 2, 4. They select the same set in a two-way cache with two sets. Compare least recently used (LRU) with first in, first out (FIFO). Both insert a new block at the newest end. A hit changes the order only for LRU.
 
@@ -1286,7 +1286,7 @@ No. All four blocks still map to set 0 of two. Only two fit, and the next pass e
 
 </details>
 
-So far our fast copies have held the same bits as RAM. Bring back the last instruction of the weather station’s computation, the store of 8. What happens when the two copies disagree?
+A store can leave the cache and RAM with different values at the same address. Trace the store of 8 from the sum loop. Which copy contains the latest value?
 
 ## Choose the smallest row pitch
 id: padding
@@ -1411,7 +1411,7 @@ minutes: 19
 summary: Construct a load-after-store hazard and decide how to prevent it.
 concepts: write buffer, forwarding, stale read
 
-Our sensor now writes one result every minute. A designer suggests forwarding each write to RAM as soon as it occurs, then letting the processor continue while memory catches up. This can work, but it introduces a new place where the latest value might live.
+A write buffer lets the processor continue while a store propagates to RAM. If a load reads the same address before the write completes, the latest value may still be in the buffer.
 
 #### Follow a store that has left the CPU
 
@@ -1586,7 +1586,7 @@ minutes: 42
 summary: Turn the read-only model into a write-allocate cache and check it on a dirty collision.
 concepts: write-back, storage aliasing, data integrity
 
-The station updates its second reading to 99 after calibration. A subsequent access to another region replaces the entire line. When we return to the second reading, the value must still be 99. This is the first milestone where the wrong answer can hide for several requests.
+Store 99 in the second word, then access a different region that evicts the entire line. Reload the second word and verify that it still contains 99. A lost write may remain invisible until the next miss.
 
 #### Follow the ownership transfer
 
@@ -1702,7 +1702,7 @@ minutes: 16
 summary: Predict end-to-end execution time and test whether a slower clock erases a miss-rate win.
 concepts: CPI, pipeline, critical path
 
-When you stepped through the morning’s program, each click finished one instruction. To understand actual runtime, slow the view down. An instruction passes through five stages of the CPU, one per clock cycle when nothing blocks it.
+When you stepped through the sum loop, each click finished one instruction. To understand actual runtime, slow the view down. An instruction passes through five stages of the CPU, one per clock cycle when nothing blocks it.
 
 | Stage | Work for the second load |
 | --- | --- |
@@ -1837,7 +1837,7 @@ minutes: 22
 summary: Derive a useful prefetch distance and account for traffic from bad predictions.
 concepts: prefetch, timeliness, coverage
 
-Our station now processes a long stream of samples. By the time we reach the last word in a line, the next line is a good bet. A **prefetch** requests data before the instruction that will use it. The hardware is making a prediction. A bad prediction can spend bandwidth and remove a useful resident line.
+A **prefetch** requests data before an instruction needs it. Sequential accesses make the next line a likely candidate. A wrong prediction costs bandwidth and may evict a useful line.
 
 #### How early is early enough?
 
@@ -2731,7 +2731,7 @@ While retirement is suppressed, the next instruction can overwrite the MEM regis
 
 </details>
 
-The next task is to convince a skeptical reviewer that a test can distinguish a plausible broken implementation from a correct one.
+Design a test that distinguishes correct behavior from a plausible implementation error.
 
 ## Predict the scheduled sensor loop
 id: end_to_end
@@ -2983,7 +2983,7 @@ minutes: 25
 summary: Trace a snooping protocol that permits many readers or a single writer.
 concepts: coherence, MSI, ownership
 
-Add a second processor to the station. Core A computes the new temperature. Core B updates the display. Each has its own cache and both refer to the same physical result word. A writes 8. B reads the word and sees zero. You already know how that can happen with a debugger. This time B can keep returning zero even after RAM changes, because B may have its own old copy.
+Two processors have private caches for the same physical memory. Core A stores 8 in a word and core B reads 0 from it. Even after RAM contains 8, B can keep reading the old value from its cache. What must happen to B’s copy?
 
 #### Give a line permissions
 
@@ -3065,7 +3065,7 @@ minutes: 21
 summary: Separate ownership traffic on a line from the ordering of accesses across lines.
 concepts: false sharing, ordering, synchronization
 
-A now counts samples while B counts display updates. Give A byte 0 and B byte 4. They never touch the same word. Every update still requires permission for **the same line**. If the processors take turns writing, each one must take ownership back from the other. This is **false sharing**.
+A and B now update independent counters. Give A byte 0 and B byte 4. They never touch the same word. Every update still requires permission for **the same line**. If the processors take turns writing, each one must take ownership back from the other. This is **false sharing**.
 
 #### Count handoffs, then change one address
 
@@ -3397,7 +3397,7 @@ No. The model permits up to six. Measure actual bytes per cycle, time waiting fo
 
 </details>
 
-You now have a way to price two scarce resources, cycles and bytes. Use them to choose the final hardware configuration for the station.
+Compare cache configurations by the number of cycles and bytes each workload requires.
 
 ## Bound sustained arithmetic throughput
 id: roof_cost
@@ -3477,7 +3477,7 @@ minutes: 45
 summary: Use the same model to compare four cache designs and defend a workload-specific recommendation.
 concepts: benchmarking, CSV, design space
 
-The station will run three workloads. One repeatedly alternates between two blocks. One streams through fresh lines. The last reuses three blocks in a small tile. You have the same 64-byte storage budget for every design. Is a single design best for all three?
+Compare three workloads under a fixed 64-byte storage budget. The first alternates between two blocks, the second streams through fresh lines and the third reuses three blocks in a small tile. Which configuration works best for each workload?
 
 #### Reproduce one row by hand
 
@@ -3522,7 +3522,7 @@ minutes: 28
 summary: Deliver a reproducible design argument with measurements, a counterexample and an extension.
 concepts: engineering tradeoffs, verification, cache design
 
-A teammate proposes doubling associativity because the collision trace is awful. Before accepting, ask what the target workload does. The sum loop has one compulsory miss. Keeping more competing lines cannot remove that miss. A two-block alternating loop can gain a great deal. You need enough evidence to distinguish those workloads.
+Doubling associativity can reduce conflict misses in an alternating two-block trace. It cannot remove the compulsory miss in the sum loop. Compare both workloads before recommending a change.
 
 #### Deliver a reproducible experiment
 

@@ -64,7 +64,7 @@ async function check(browser, width) {
   const opening = page.locator(".course-track .track-head h3");
   assert.deepEqual((await opening.allTextContents()).slice(0, 3).map(s => s.split(" · ")[0]), ["Intro", "Study", "Practice"]);
   await page.locator(`#gym-next a[href="${lab}/dist_intro"]`).click();
-  await page.getByText(/Imagine you want to check/).waitFor();
+  await page.locator(".q-statement").getByText(/Compute classification accuracy for eight images/).waitFor();
   await fits();
   await shot(page.locator(".q-statement"), "intro");
   if (width === 390) {
