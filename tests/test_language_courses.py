@@ -23,7 +23,7 @@ def test_activities(course):
     assert packages.validate_upload(course) == []
     assert not course.manifest["requires"]["gpu"]
     assert [lang["id"] for lang in course.langs] == [course.id]
-    assert len(course.manifest["tracks"]) == {"python": 10, "rust": 10, "cpp": 9}[course.id]
+    assert len(course.manifest["tracks"]) == {"python": 11, "rust": 10, "cpp": 9}[course.id]
     labs = {}
     for slug in course.slugs():
         kind = course.meta(slug)["kind"]
@@ -33,7 +33,7 @@ def test_activities(course):
             assert course.hints(slug) and course.editorial(slug)
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
-    assert len(labs) == {"python": 29, "rust": 16, "cpp": 23}[course.id]
+    assert len(labs) == {"python": 38, "rust": 16, "cpp": 23}[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
     ladder = {"python": ["duration_part", "parse_duration", "first_errors", "merge_logs", "box_office", "rate_limiter"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "rust_text",

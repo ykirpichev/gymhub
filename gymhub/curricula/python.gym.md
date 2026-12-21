@@ -41,6 +41,17 @@ print(f"{name}: {ratio:.1%} of {count:>4}")   # 'api: 25.0% of    3'
 Falsy values: `None`, `False`, `0`, `0.0`, `""`, `[]`, `{}`, `set()`. Everything else is truthy. Use `is` only for `None`.
 
 ```python
+s = "2m500ms"
+s[0], s[-2:], s[::-1]          # '2', 'ms', 'sm005m2'; slices never raise IndexError
+s.isdigit(), "ms" in s, len(s)  # False, True, 7
+int("42"), str(42), float("1.5")
+i = 0
+while i < len(s) and "0" <= s[i] <= "9":   # chained comparison
+    i += 1
+for n in range(3, 0, -1): ...  # 3, 2, 1
+```
+
+```python
 def connect(host, port=5432, *, timeout=5.0, **opts):
     ...
 connect("db", timeout=1)                    # keyword-only after *
@@ -53,6 +64,8 @@ Assignment binds a name to an object; it never copies. `b = a` shares a list, `a
 - **Closures read variables when they run.** `[lambda: i for i in range(3)]` all return 2. Bind with `lambda i=i: i`.
 
 Money is integer cents or `decimal.Decimal`, never `float`.
+
+A file is a module. `import json` or `from math import ceil` loads one; code under `if __name__ == "__main__":` runs only when the file is executed, not imported. Type hints (`def parse(text: str) -> int | None:`) document intent and let a checker such as mypy find bugs; Python ignores them at run time.
 
 ## Check: values and functions
 id: py_basics_check
@@ -98,15 +111,15 @@ Two calls at 750 cost 1600. Six calls at 750 cost 4500.
 
 ### Starter
 ```python
-def solve(price, seats):
+def solve(price, calls):
     pass
 ```
 
 ### Solution
 ```python
-def solve(price, seats):
-    subtotal = price * seats
-    if 0 < seats < 6:
+def solve(price, calls):
+    subtotal = price * calls
+    if 0 < calls < 6:
         return subtotal + 100
     return subtotal
 ```
@@ -122,12 +135,12 @@ solve(500, 10) == 5000
 ```
 
 ### Editorial
-Only batches of 1 to 5 calls pay the fee. `0 < seats < 6` checks both ends in one expression; testing 0, 5 and 6 covers every boundary.
+Only batches of 1 to 5 calls pay the fee. `0 < calls < 6` checks both ends in one expression; testing 0, 5 and 6 covers every boundary.
 
 ```python
-def solve(price, seats):
-    subtotal = price * seats
-    if 0 < seats < 6:
+def solve(price, calls):
+    subtotal = price * calls
+    if 0 < calls < 6:
         return subtotal + 100
     return subtotal
 ```
@@ -148,15 +161,15 @@ With 4 free connections and requests `[3, 5, 1]`, return `[1, 1, 0]`.
 
 ### Starter
 ```python
-def solve(capacity, groups):
+def solve(capacity, requests):
     pass
 ```
 
 ### Solution
 ```python
-def solve(capacity, groups):
+def solve(capacity, requests):
     history = []
-    for size in groups:
+    for size in requests:
         if size <= capacity:
             capacity -= size
         history.append(capacity)
@@ -176,9 +189,9 @@ solve(9, [3, 3, 3]) == [6, 3, 0]
 One entry per request, whatever the decision. Putting `append` inside the `if` drops refused requests, and `break` instead of skipping would stop serving smaller requests that still fit. Linear time.
 
 ```python
-def solve(capacity, groups):
+def solve(capacity, requests):
     history = []
-    for size in groups:
+    for size in requests:
         if size <= capacity:
             capacity -= size
         history.append(capacity)
@@ -547,16 +560,16 @@ Each record is `[endpoint, requests]` with a lowercase ASCII endpoint name and a
 
 ### Starter
 ```python
-def solve(orders):
+def solve(records):
     pass
 ```
 
 ### Solution
 ```python
-def solve(orders):
+def solve(records):
     totals = {}
-    for name, seats in orders:
-        totals[name] = totals.get(name, 0) + seats
+    for name, n in records:
+        totals[name] = totals.get(name, 0) + n
     return sorted(totals, key=lambda name: (-totals[name], name))
 ```
 
@@ -573,10 +586,10 @@ solve([["a", 4], ["a", 2]]) == ["a"]
 Python compares tuples left to right, so one key expresses both orderings. `sorted(..., reverse=True)` would also reverse the tie-break. O(n + k log k) for n records and k endpoints.
 
 ```python
-def solve(orders):
+def solve(records):
     totals = {}
-    for name, seats in orders:
-        totals[name] = totals.get(name, 0) + seats
+    for name, n in records:
+        totals[name] = totals.get(name, 0) + n
     return sorted(totals, key=lambda name: (-totals[name], name))
 ```
 
@@ -596,21 +609,21 @@ Return each repeated request ID **once**, in the order of its second occurrence.
 
 ### Starter
 ```python
-def solve(tickets):
+def solve(ids):
     pass
 ```
 
 ### Solution
 ```python
-def solve(tickets):
+def solve(ids):
     seen = set()
     reported = set()
     out = []
-    for ticket in tickets:
-        if ticket in seen and ticket not in reported:
-            reported.add(ticket)
-            out.append(ticket)
-        seen.add(ticket)
+    for rid in ids:
+        if rid in seen and rid not in reported:
+            reported.add(rid)
+            out.append(rid)
+        seen.add(rid)
     return out
 ```
 
@@ -627,15 +640,15 @@ solve(["x", "x", "x", "x"]) == ["x"]
 `seen` records arrivals, `reported` stops a third arrival from producing another entry, and the list keeps the order. `x in some_list` here would make the loop quadratic. Expected linear time.
 
 ```python
-def solve(tickets):
+def solve(ids):
     seen = set()
     reported = set()
     out = []
-    for ticket in tickets:
-        if ticket in seen and ticket not in reported:
-            reported.add(ticket)
-            out.append(ticket)
-        seen.add(ticket)
+    for rid in ids:
+        if rid in seen and rid not in reported:
+            reported.add(rid)
+            out.append(rid)
+        seen.add(rid)
     return out
 ```
 
@@ -781,7 +794,9 @@ recent = deque(maxlen=3)           # O(1) at both ends, drops the oldest when fu
 
 import heapq
 heapq.nsmallest(2, [5, 1, 4])      # [1, 4]; a heap is a list with h[0] smallest
+h = []
 heapq.heappush(h, (priority, seq, item))   # seq breaks ties so items never compare
+heapq.heappop(h)                   # smallest tuple, O(log n)
 
 import bisect
 bisect.bisect_right([10, 20, 20, 30], 20)  # 3: index after the last 20
@@ -1141,7 +1156,813 @@ def solve(samples, p, k, min_count):
     return rows[:k]
 ```
 
-# 4 · Text, files and data formats
+# 4 · Data structures and algorithms
+Queues, heaps, sorted lists, ordered dicts and graphs from the standard library, and the algorithms they make fast.
+
+## Pick the structure, then the algorithm
+id: py_structures
+minutes: 12
+summary: deque, heapq, bisect, OrderedDict and graph traversal, with the cost of each operation.
+concepts: deque, heapq, bisect, OrderedDict, BFS, Dijkstra
+
+```python
+from collections import deque, OrderedDict, defaultdict
+import heapq, bisect
+
+q = deque(); q.append(job); q.popleft()     # FIFO queue: O(1) at both ends
+stack = []; stack.append(x); stack.pop()    # LIFO: a plain list
+last3 = deque(maxlen=3)                     # drops the oldest item when full
+
+h = [5, 1, 4]; heapq.heapify(h)             # min-heap in a list, O(n); h[0] is the smallest
+heapq.heappush(h, 2); heapq.heappop(h)      # O(log n)
+heapq.heappush(h, -x)                       # max-heap: store negated keys
+
+xs = [10, 20, 30]
+bisect.insort(xs, 25)                       # keeps xs sorted; O(n) shift, fine up to ~10^5 items
+bisect.bisect_left(xs, 30) - bisect.bisect_left(xs, 20)   # values in [20, 30): 2
+
+od = OrderedDict()                          # dict that can reorder keys
+od["a"] = 1; od.move_to_end("a")            # mark most recent
+od.popitem(last=False)                      # remove the oldest
+```
+
+| Need | Structure | Cost |
+|---|---|---|
+| Queue, sliding window | `deque` | O(1) push/pop at either end |
+| Repeated smallest or largest | `heapq` | O(log n) push/pop, O(1) peek |
+| Range counts, nearest value | sorted `list` + `bisect` | O(log n) search, O(n) insert |
+| Recency order with lookup | `OrderedDict` | O(1) get, move, evict |
+
+Graphs are a dict of neighbour lists: `adj = defaultdict(list); adj[u].append((v, w))`.
+
+```python
+def bfs(adj, src):                          # fewest edges, unweighted
+    dist = {src: 0}; q = deque([src])
+    while q:
+        u = q.popleft()
+        for v in adj[u]:
+            if v not in dist:
+                dist[v] = dist[u] + 1; q.append(v)
+    return dist
+
+def dijkstra(adj, src):                     # weighted, weights >= 0
+    dist = {src: 0}; h = [(0, src)]
+    while h:
+        d, u = heapq.heappop(h)
+        if d > dist[u]:                     # stale entry: u was already settled cheaper
+            continue
+        for v, w in adj[u]:
+            if d + w < dist.get(v, float("inf")):
+                dist[v] = d + w; heapq.heappush(h, (d + w, v))
+    return dist
+```
+
+`list.pop(0)` in a BFS makes it O(n²). For a sorted container with O(log n) inserts, the third-party `sortedcontainers.SortedList` is the usual choice; the labs use the standard library only.
+
+## Check: data structures
+id: structures_check
+difficulty: medium
+minutes: 4
+concepts: deque, heapq, bisect, OrderedDict
+
+Fill in what each line prints.
+
+### Blanks
+```python
+q = deque(maxlen=3)
+for x in range(5): q.append(x)
+print(q[0])                                              # [[2]]
+
+h = []
+for x in [5, 1, 8, 3]: heapq.heappush(h, -x)
+print(-h[0])                                             # [[8]]
+
+xs = [1, 3, 3, 7]
+print(bisect.bisect_left(xs, 3), bisect.bisect_right(xs, 3))   # [[1 3]]
+
+od = OrderedDict.fromkeys("abc"); od.move_to_end("a")
+print("".join(od))                                       # [[bca]]
+
+print(sum(heapq.nlargest(2, [4, 9, 1, 9])))              # [[18]]
+```
+
+### Explanation
+A full `deque(maxlen=3)` drops from the left as you append, leaving 2, 3, 4. Negating keys turns the min-heap into a max-heap. `bisect_left` and `bisect_right` bracket the run of equal values. `move_to_end` moves a key to the back of the order. `nlargest` keeps duplicates.
+
+## Slide a window maximum
+id: window_max
+difficulty: medium
+minutes: 20
+concepts: deque, monotonic queue, sliding window
+
+A dashboard plots the peak latency over the last `k` samples. Return the maximum of every window of `k` consecutive values, left to right. If `k > len(values)`, return `[]`. `k` is at least 1.
+
+`solve([1, 3, 2, 5, 4], 2)` gives `[3, 3, 5, 5]`.
+
+Inputs can have 500 000 values with `k = 50 000`, so recomputing `max` for every window is too slow.
+
+### Hints
+- Keep a deque of **indices** whose values decrease from front to back. The front is the current maximum.
+- Before appending index `i`, pop from the back every index whose value is `<= values[i]`: it can never be a maximum again.
+- Pop the front when it falls out of the window (`front <= i - k`).
+
+### Starter
+```python
+def solve(values, k):
+    pass
+```
+
+### Solution
+```python
+from collections import deque
+
+
+def solve(values, k):
+    out, q = [], deque()
+    for i, v in enumerate(values):
+        while q and values[q[-1]] <= v:
+            q.pop()
+        q.append(i)
+        if q[0] <= i - k:
+            q.popleft()
+        if i >= k - 1:
+            out.append(values[q[0]])
+    return out
+```
+
+### Files
+```python file=problem.py
+import random
+import signal
+from collections import deque
+
+from gymkit.spec import Problem
+
+
+def _limited(fn, seconds=10):
+    """Fail a case that runs far longer than the intended algorithm needs."""
+    def stop(*_):
+        raise TimeoutError(f"still running after {seconds} s: look for a better algorithm")
+    try:
+        old = signal.signal(signal.SIGALRM, stop)
+    except (ValueError, AttributeError):  # not the main thread, or no SIGALRM
+        return fn()
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return fn()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def reference(values, k):
+    out, q = [], deque()
+    for i, v in enumerate(values):
+        while q and values[q[-1]] <= v:
+            q.pop()
+        q.append(i)
+        if q[0] <= i - k:
+            q.popleft()
+        if i >= k - 1:
+            out.append(values[q[0]])
+    return out
+
+
+def big(seed=0, n=500_000, k=50_000):
+    rng = random.Random(seed)
+    # A slow downward drift keeps the deque long, which punishes rescanning.
+    return {"values": [10**6 - i + rng.randrange(1000) for i in range(n)], "k": k}
+
+
+def cases():
+    fixed = [([1, 3, 2, 5, 4], 2), ([], 1), ([7], 1), ([1, 2], 3), ([4, 4, 4], 2), ([5, 4, 3, 2, 1], 3),
+             ([1, 2, 3, 4, 5], 3), ([2, -1, -3, 8, -2, 0], 4), ([3, 1, 3, 1, 3], 5)]
+    rng = random.Random(3)
+    rand = [([rng.randrange(-20, 20) for _ in range(rng.randrange(1, 40))], rng.randrange(1, 10)) for _ in range(20)]
+    for v, k in rand:
+        assert reference(v, k) == [max(v[i:i + k]) for i in range(len(v) - k + 1)]
+    return [{"values": v, "k": k} for v, k in fixed + rand] + [{**big(7), "_name": "500k values, k = 50k"}]
+
+
+def call(module, args):
+    return _limited(lambda: module.solve(*args))
+
+
+def build():
+    return Problem(slug="window_max", title="Slide a window maximum", difficulty="medium",
+                   summary="deque, monotonic queue, sliding window", params=["values", "k"], reference=reference,
+                   functional_cases=cases, call=call, performance_case=big, time_limit_ms={"python": 400})
+```
+
+### Editorial
+Each index enters and leaves the deque once, so the whole pass is O(n) whatever `k` is. The deque's values decrease from front to back: a newer, larger value makes every older smaller value useless. `max(values[i:i+k])` per window is O(nk), 2.5 × 10¹⁰ steps on the big input.
+
+```python
+from collections import deque
+
+
+def solve(values, k):
+    out, q = [], deque()
+    for i, v in enumerate(values):
+        while q and values[q[-1]] <= v:
+            q.pop()
+        q.append(i)
+        if q[0] <= i - k:
+            q.popleft()
+        if i >= k - 1:
+            out.append(values[q[0]])
+    return out
+```
+
+## Count events in time ranges
+id: range_counts
+difficulty: easy
+minutes: 15
+concepts: sorting, bisect, binary search
+
+An audit tool answers many questions of the form "how many events happened in `[lo, hi)`?". `stamps` is an unsorted list of integer timestamps (duplicates allowed). Return one count per query `[lo, hi]`, treating the range as half-open. A query with `hi <= lo` counts 0.
+
+`solve([5, 1, 9, 5], [[1, 6], [5, 5], [6, 100]])` gives `[3, 0, 1]`.
+
+There can be 200 000 stamps and 200 000 queries.
+
+### Hints
+- Sort once: O(n log n). Then each query is two binary searches.
+- `bisect_left(xs, hi) - bisect_left(xs, lo)` counts values with `lo <= x < hi`.
+
+### Starter
+```python
+def solve(stamps, queries):
+    pass
+```
+
+### Solution
+```python
+from bisect import bisect_left
+
+
+def solve(stamps, queries):
+    xs = sorted(stamps)
+    return [max(0, bisect_left(xs, hi) - bisect_left(xs, lo)) for lo, hi in queries]
+```
+
+### Files
+```python file=problem.py
+import random
+import signal
+from bisect import bisect_left
+
+from gymkit.spec import Problem
+
+
+def _limited(fn, seconds=10):
+    """Fail a case that runs far longer than the intended algorithm needs."""
+    def stop(*_):
+        raise TimeoutError(f"still running after {seconds} s: look for a better algorithm")
+    try:
+        old = signal.signal(signal.SIGALRM, stop)
+    except (ValueError, AttributeError):  # not the main thread, or no SIGALRM
+        return fn()
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return fn()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def reference(stamps, queries):
+    xs = sorted(stamps)
+    return [max(0, bisect_left(xs, hi) - bisect_left(xs, lo)) for lo, hi in queries]
+
+
+def big(seed=0, n=200_000):
+    rng = random.Random(seed)
+    stamps = [rng.randrange(10**9) for _ in range(n)]
+    queries = []
+    for _ in range(n):
+        lo = rng.randrange(10**9)
+        queries.append([lo, lo + rng.randrange(10**7)])
+    return {"stamps": stamps, "queries": queries}
+
+
+def cases():
+    fixed = [
+        ([5, 1, 9, 5], [[1, 6], [5, 5], [6, 100]]),
+        ([], [[0, 10]]),
+        ([3], []),
+        ([3, 3, 3], [[3, 4], [2, 3], [0, 3], [3, 3], [4, 3]]),
+        ([-5, 0, 5], [[-10, 0], [-5, 6], [10, -10]]),
+    ]
+    rng = random.Random(4)
+    for _ in range(10):
+        s = [rng.randrange(30) for _ in range(rng.randrange(0, 30))]
+        q = [[rng.randrange(-2, 32), rng.randrange(-2, 32)] for _ in range(10)]
+        assert reference(s, q) == [sum(lo <= x < hi for x in s) for lo, hi in q]
+        fixed.append((s, q))
+    return [{"stamps": s, "queries": q} for s, q in fixed] + [{**big(7), "_name": "200k stamps, 200k queries"}]
+
+
+def call(module, args):
+    return _limited(lambda: module.solve(*args))
+
+
+def build():
+    return Problem(slug="range_counts", title="Count events in time ranges", difficulty="easy",
+                   summary="sorting, bisect, binary search", params=["stamps", "queries"], reference=reference,
+                   functional_cases=cases, call=call, performance_case=big, time_limit_ms={"python": 900})
+```
+
+### Editorial
+Sorting costs O(n log n) once; each query is then O(log n). Scanning every stamp per query is O(nq), 4 × 10¹⁰ comparisons on the big input. `max(0, ...)` handles `hi < lo`, where the difference would be negative.
+
+```python
+from bisect import bisect_left
+
+
+def solve(stamps, queries):
+    xs = sorted(stamps)
+    return [max(0, bisect_left(xs, hi) - bisect_left(xs, lo)) for lo, hi in queries]
+```
+
+## Build an LRU cache
+id: lru_cache
+difficulty: medium
+minutes: 20
+concepts: OrderedDict, classes, eviction
+
+Write `class LRUCache` for a service that caches user profiles:
+
+- `LRUCache(capacity)` with `capacity >= 1`.
+- `get(key)` returns the value, or `None` if absent. A hit makes the key the most recently used.
+- `put(key, value)` inserts or updates the key and makes it the most recently used. If that leaves more than `capacity` keys, evict the least recently used one.
+- `keys()` returns the keys from least to most recently used.
+
+There can be 300 000 operations with a capacity of 50 000, so finding the oldest key by scanning is too slow. `functools.lru_cache` caches function calls and doesn't fit this API.
+
+### Hints
+- `OrderedDict` keeps keys in order and has `move_to_end(key)` and `popitem(last=False)`, both O(1).
+- An update must also move the key to the end.
+
+### Starter
+```python
+class LRUCache:
+    def __init__(self, capacity):
+        pass
+
+    def get(self, key):
+        pass
+
+    def put(self, key, value):
+        pass
+
+    def keys(self):
+        return []
+```
+
+### Solution
+```python
+from collections import OrderedDict
+
+
+class LRUCache:
+    def __init__(self, capacity):
+        self.capacity = capacity
+        self.items = OrderedDict()
+
+    def get(self, key):
+        if key not in self.items:
+            return None
+        self.items.move_to_end(key)
+        return self.items[key]
+
+    def put(self, key, value):
+        self.items[key] = value
+        self.items.move_to_end(key)
+        if len(self.items) > self.capacity:
+            self.items.popitem(last=False)
+
+    def keys(self):
+        return list(self.items)
+```
+
+### Files
+```python file=problem.py
+import random
+import signal
+from collections import OrderedDict
+
+from gymkit.spec import Problem
+
+
+def _limited(fn, seconds=10):
+    """Fail a case that runs far longer than the intended algorithm needs."""
+    def stop(*_):
+        raise TimeoutError(f"still running after {seconds} s: look for a better algorithm")
+    try:
+        old = signal.signal(signal.SIGALRM, stop)
+    except (ValueError, AttributeError):  # not the main thread, or no SIGALRM
+        return fn()
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return fn()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+
+
+class _Reference:
+    def __init__(self, capacity):
+        self.capacity, self.items = capacity, OrderedDict()
+
+    def get(self, key):
+        if key not in self.items:
+            return None
+        self.items.move_to_end(key)
+        return self.items[key]
+
+    def put(self, key, value):
+        self.items[key] = value
+        self.items.move_to_end(key)
+        if len(self.items) > self.capacity:
+            self.items.popitem(last=False)
+
+    def keys(self):
+        return list(self.items)
+
+
+def _drive(cls, capacity, ops):
+    cache, got = cls(capacity), []
+    for op in ops:
+        if op[0] == "get":
+            got.append(cache.get(op[1]))
+        else:
+            cache.put(op[1], op[2])
+    return [got, list(cache.keys())]
+
+
+def reference(capacity, ops):
+    return _drive(_Reference, capacity, ops)
+
+
+def call(module, args):
+    if not hasattr(module, "LRUCache"):
+        raise AttributeError("define class LRUCache")
+    return _limited(lambda: _drive(module.LRUCache, *args))
+
+
+def rand_ops(seed, n, keys):
+    rng = random.Random(seed)
+    return [["get", rng.randrange(keys)] if rng.random() < 0.5 else ["put", rng.randrange(keys), rng.randrange(100)]
+            for _ in range(n)]
+
+
+def big(seed=0):
+    return {"capacity": 50_000, "ops": rand_ops(seed, 300_000, 120_000)}
+
+
+def cases():
+    fixed = [
+        (2, [["put", 1, 10], ["put", 2, 20], ["get", 1], ["put", 3, 30], ["get", 2], ["get", 3]]),
+        (1, [["put", 1, 1], ["put", 1, 2], ["get", 1], ["put", 2, 3], ["get", 1]]),
+        (3, [["get", 5]]),
+        (2, [["put", 1, 1], ["put", 2, 2], ["put", 1, 9], ["put", 3, 3], ["get", 2], ["get", 1]]),
+        (2, [["put", "a", 0], ["get", "a"], ["put", "b", None], ["get", "b"], ["put", "c", 1]]),
+    ]
+    return ([{"capacity": c, "ops": o} for c, o in fixed]
+            + [{"capacity": 3, "ops": rand_ops(s, 300, 8), "_name": f"random {s}"} for s in range(5)]
+            + [{**big(7), "_name": "300k operations, capacity 50k"}])
+
+
+def build():
+    return Problem(slug="lru_cache", title="Build an LRU cache", difficulty="medium",
+                   summary="OrderedDict, classes, eviction", params=["capacity", "ops"], reference=reference,
+                   functional_cases=cases, call=call, performance_case=big, time_limit_ms={"python": 900})
+```
+
+### Editorial
+An `OrderedDict` is a hash table plus a linked list of keys, so lookup, `move_to_end` and evicting the oldest are all O(1). A plain `dict` also keeps insertion order, but re-inserting needs `del` then assignment, and finding the oldest key needs `next(iter(d))`; that works too. A list of keys with `remove(key)` is O(capacity) per operation, 1.5 × 10¹⁰ steps on the big input. The fifth fixed case stores `None` as a value: `get` must still treat it as a hit for recency.
+
+```python
+from collections import OrderedDict
+
+
+class LRUCache:
+    def __init__(self, capacity):
+        self.capacity = capacity
+        self.items = OrderedDict()
+
+    def get(self, key):
+        if key not in self.items:
+            return None
+        self.items.move_to_end(key)
+        return self.items[key]
+
+    def put(self, key, value):
+        self.items[key] = value
+        self.items.move_to_end(key)
+        if len(self.items) > self.capacity:
+            self.items.popitem(last=False)
+
+    def keys(self):
+        return list(self.items)
+```
+
+## Track a running median
+id: running_median
+difficulty: hard
+minutes: 25
+concepts: heapq, two heaps, streaming
+
+A load balancer tracks the median response time as samples arrive. After each value, report the **lower median**: the element at 0-based index `(n - 1) // 2` of the values seen so far, sorted.
+
+`solve([5, 15, 1, 3])` gives `[5, 5, 5, 3]`.
+
+There can be 300 000 samples.
+
+### Hints
+- Keep the smaller half in a max-heap (negated values) and the larger half in a min-heap.
+- After each insert, rebalance so the low heap has the same size as the high heap, or one more. Its top is the lower median.
+- Push to the low heap first, then move its top to the high heap; that keeps every low value `<=` every high value.
+
+### Starter
+```python
+def solve(values):
+    pass
+```
+
+### Solution
+```python
+import heapq
+
+
+def solve(values):
+    low, high, out = [], [], []
+    for v in values:
+        heapq.heappush(high, -heapq.heappushpop(low, -v))
+        if len(high) > len(low):
+            heapq.heappush(low, -heapq.heappop(high))
+        out.append(-low[0])
+    return out
+```
+
+### Files
+```python file=problem.py
+import heapq
+import random
+import signal
+
+from gymkit.spec import Problem
+
+
+def _limited(fn, seconds=10):
+    """Fail a case that runs far longer than the intended algorithm needs."""
+    def stop(*_):
+        raise TimeoutError(f"still running after {seconds} s: look for a better algorithm")
+    try:
+        old = signal.signal(signal.SIGALRM, stop)
+    except (ValueError, AttributeError):  # not the main thread, or no SIGALRM
+        return fn()
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return fn()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def reference(values):
+    low, high, out = [], [], []
+    for v in values:
+        heapq.heappush(high, -heapq.heappushpop(low, -v))
+        if len(high) > len(low):
+            heapq.heappush(low, -heapq.heappop(high))
+        out.append(-low[0])
+    return out
+
+
+def big(seed=0, n=300_000):
+    rng = random.Random(seed)
+    return {"values": [rng.randrange(10**6) for _ in range(n)]}
+
+
+def cases():
+    fixed = [[5, 15, 1, 3], [], [7], [2, 1], [1, 2, 3, 4, 5], [5, 4, 3, 2, 1], [4, 4, 4, 1, 9], [-3, 10, -3, 0]]
+    rng = random.Random(5)
+    for _ in range(15):
+        fixed.append([rng.randrange(-10, 10) for _ in range(rng.randrange(1, 30))])
+    for v in fixed:
+        assert reference(v) == [sorted(v[:i + 1])[i // 2] for i in range(len(v))]
+    return [{"values": v} for v in fixed] + [{**big(7), "_name": "300k samples"}]
+
+
+def call(module, args):
+    return _limited(lambda: module.solve(*args))
+
+
+def build():
+    return Problem(slug="running_median", title="Track a running median", difficulty="hard",
+                   summary="heapq, two heaps, streaming", params=["values"], reference=reference,
+                   functional_cases=cases, call=call, performance_case=big, time_limit_ms={"python": 900})
+```
+
+### Editorial
+The low heap holds the smaller half (negated, so its top is the largest of them) and the high heap the larger half. `heappushpop(low, -v)` inserts `v` and returns the largest of the low half, which always moves to the high half; if that makes the high half bigger, its smallest moves back. Each sample costs O(log n). Re-sorting after every sample is O(n² log n); `bisect.insort` into one list is O(n) per sample and passes the tests but is several times slower on the benchmark.
+
+```python
+import heapq
+
+
+def solve(values):
+    low, high, out = [], [], []
+    for v in values:
+        heapq.heappush(high, -heapq.heappushpop(low, -v))
+        if len(high) > len(low):
+            heapq.heappush(low, -heapq.heappop(high))
+        out.append(-low[0])
+    return out
+```
+
+## Find the cheapest route
+id: shortest_route
+difficulty: hard
+minutes: 30
+concepts: graphs, Dijkstra, heapq
+
+A network has `n` routers numbered `0` to `n - 1`. `links` is a list of one-way links `[u, v, cost]` with non-negative integer costs; there may be several links between the same pair. Return the minimum total cost from `src` to `dst`, or `-1` if `dst` is unreachable.
+
+`solve(4, [[0, 1, 4], [0, 2, 1], [2, 1, 2], [1, 3, 1]], 0, 3)` gives `4` (0 → 2 → 1 → 3).
+
+Graphs can have 100 000 routers and 400 000 links.
+
+### Hints
+- Build `adj[u] = [(v, cost), ...]` once.
+- Dijkstra: pop the cheapest `(dist, node)` from a heap. Skip it if a cheaper distance for that node is already known.
+- You can stop as soon as you pop `dst`.
+
+### Starter
+```python
+def solve(n, links, src, dst):
+    pass
+```
+
+### Solution
+```python
+import heapq
+
+
+def solve(n, links, src, dst):
+    adj = [[] for _ in range(n)]
+    for u, v, c in links:
+        adj[u].append((v, c))
+    dist = [None] * n
+    dist[src] = 0
+    heap = [(0, src)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if d > dist[u]:
+            continue
+        if u == dst:
+            return d
+        for v, c in adj[u]:
+            nd = d + c
+            if dist[v] is None or nd < dist[v]:
+                dist[v] = nd
+                heapq.heappush(heap, (nd, v))
+    return -1
+```
+
+### Files
+```python file=problem.py
+import heapq
+import random
+import signal
+
+from gymkit.spec import Problem
+
+
+def _limited(fn, seconds=10):
+    """Fail a case that runs far longer than the intended algorithm needs."""
+    def stop(*_):
+        raise TimeoutError(f"still running after {seconds} s: look for a better algorithm")
+    try:
+        old = signal.signal(signal.SIGALRM, stop)
+    except (ValueError, AttributeError):  # not the main thread, or no SIGALRM
+        return fn()
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return fn()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def reference(n, links, src, dst):
+    adj = [[] for _ in range(n)]
+    for u, v, c in links:
+        adj[u].append((v, c))
+    dist = [None] * n
+    dist[src] = 0
+    heap = [(0, src)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if d > dist[u]:
+            continue
+        if u == dst:
+            return d
+        for v, c in adj[u]:
+            nd = d + c
+            if dist[v] is None or nd < dist[v]:
+                dist[v] = nd
+                heapq.heappush(heap, (nd, v))
+    return -1
+
+
+def slow(n, links, src, dst):
+    inf = float("inf")
+    dist = [inf] * n
+    dist[src] = 0
+    for _ in range(n):
+        changed = False
+        for u, v, c in links:
+            if dist[u] + c < dist[v]:
+                dist[v] = dist[u] + c
+                changed = True
+        if not changed:
+            break
+    return -1 if dist[dst] == inf else dist[dst]
+
+
+def big(seed=0, n=100_000, m=400_000):
+    rng = random.Random(seed)
+    # A long chain of cheap links plus many expensive shortcuts: relaxing edges in rounds needs ~n rounds.
+    links = [[i + 1, i, 1] for i in range(n - 1)]
+    links += [[rng.randrange(n), rng.randrange(n), rng.randrange(10**4, 10**6)] for _ in range(m - (n - 1))]
+    rng.shuffle(links)
+    return {"n": n, "links": links, "src": n - 1, "dst": 0}
+
+
+def cases():
+    fixed = [
+        (4, [[0, 1, 4], [0, 2, 1], [2, 1, 2], [1, 3, 1]], 0, 3),
+        (1, [], 0, 0),
+        (2, [], 0, 1),
+        (2, [[1, 0, 5]], 0, 1),
+        (3, [[0, 1, 0], [1, 2, 0]], 0, 2),
+        (3, [[0, 1, 5], [0, 1, 2], [1, 2, 1], [0, 2, 10]], 0, 2),
+        (4, [[0, 1, 1], [1, 0, 1], [2, 3, 1]], 0, 3),
+        (3, [[0, 0, 1], [0, 1, 3], [1, 1, 0], [1, 2, 3]], 0, 2),
+    ]
+    rng = random.Random(6)
+    for _ in range(15):
+        n = rng.randrange(1, 12)
+        links = [[rng.randrange(n), rng.randrange(n), rng.randrange(0, 9)] for _ in range(rng.randrange(0, 30))]
+        fixed.append((n, links, rng.randrange(n), rng.randrange(n)))
+    for c in fixed:
+        assert reference(*c) == slow(*c)
+    return ([{"n": n, "links": l, "src": s, "dst": d} for n, l, s, d in fixed]
+            + [{**big(7), "_name": "100k routers, long cheap chain"}])
+
+
+def call(module, args):
+    return _limited(lambda: module.solve(*args))
+
+
+def build():
+    return Problem(slug="shortest_route", title="Find the cheapest route", difficulty="hard",
+                   summary="graphs, Dijkstra, heapq", params=["n", "links", "src", "dst"], reference=reference,
+                   functional_cases=cases, call=call, performance_case=big, time_limit_ms={"python": 1500})
+```
+
+### Editorial
+With non-negative costs, the first time a node is popped with its current distance, that distance is final, so each link is relaxed once: O((n + m) log m). The `d > dist[u]` check discards stale heap entries left behind when a node got cheaper later. Relaxing every link in rounds (Bellman-Ford) needs up to `n` rounds; on the big input the cheapest path is a 100 000-link chain, so that is 4 × 10¹⁰ steps. BFS with a plain queue ignores costs and returns the path with the fewest links.
+
+```python
+import heapq
+
+
+def solve(n, links, src, dst):
+    adj = [[] for _ in range(n)]
+    for u, v, c in links:
+        adj[u].append((v, c))
+    dist = [None] * n
+    dist[src] = 0
+    heap = [(0, src)]
+    while heap:
+        d, u = heapq.heappop(heap)
+        if d > dist[u]:
+            continue
+        if u == dst:
+            return d
+        for v, c in adj[u]:
+            nd = d + c
+            if dist[v] is None or nd < dist[v]:
+                dist[v] = nd
+                heapq.heappush(heap, (nd, v))
+    return -1
+```
+
+# 5 · Text, files and data formats
 Strings, regular expressions, files, CSV, JSON and dates. Parse strictly and decide what a bad record does.
 
 ## Strings, files and formats
@@ -1168,7 +1989,8 @@ for path in Path("logs").glob("*.log"):
             ...
 
 import csv, json
-rows = list(csv.reader(open("a.csv", newline="")))    # handles quotes and embedded commas
+with open("a.csv", newline="", encoding="utf-8") as f:
+    rows = list(csv.reader(f))         # handles quotes and embedded commas
 cfg = json.loads('{"a": [1, 2]}'); json.dumps(cfg, sort_keys=True)
 
 from datetime import datetime, timezone, timedelta
@@ -1635,7 +2457,7 @@ def solve(lines):
     return rows
 ```
 
-# 5 · Functions as values
+# 6 · Functions as values
 Closures, decorators, `functools` and higher-order code.
 
 ## Closures and decorators
@@ -1698,6 +2520,122 @@ print(functools.partial(pow, 2)(10))                  # [[1024]]
 
 ### Explanation
 Each `counter()` call makes its own `n`. `@twice` replaced `inc` with `w`, and without `functools.wraps` the name is lost. `partial(pow, 2)` fixes the base.
+
+## Run a transform pipeline
+id: apply_steps
+difficulty: easy
+minutes: 15
+concepts: functions as values, closures, dispatch tables
+
+A metrics agent reads transforms from config as strings and applies them in order to every value:
+
+| Step | Effect |
+|---|---|
+| `scale:k` | `x * k` |
+| `offset:d` | `x + d` |
+| `clamp:lo:hi` | `min(max(x, lo), hi)` |
+| `abs` | `abs(x)` |
+
+Arguments are integers (`int` accepts `+3` and `-2`). Return the transformed values, or `None` if any step is unknown, has the wrong number of arguments or a non-integer argument, even when `values` is empty. Parse the steps once, not once per value.
+
+`solve([1, -5, 50], ["scale:3", "offset:-2", "clamp:0:100"])` gives `[1, 0, 100]`.
+
+### Hints
+- A dict maps each step name to its argument count and a function that builds the transform: `"scale": (1, lambda k: lambda x: x * k)`.
+- `name, *raw = step.split(":")` separates the name from its arguments.
+- Build the list of functions first, then run each value through it.
+
+### Starter
+```python
+def solve(values, steps):
+    pass
+```
+
+### Solution
+```python
+STEPS = {
+    "scale": (1, lambda k: lambda x: x * k),
+    "offset": (1, lambda d: lambda x: x + d),
+    "clamp": (2, lambda lo, hi: lambda x: min(max(x, lo), hi)),
+    "abs": (0, lambda: abs),
+}
+
+
+def compile_steps(steps):
+    fns = []
+    for step in steps:
+        name, *raw = step.split(":")
+        if name not in STEPS:
+            return None
+        arity, make = STEPS[name]
+        if len(raw) != arity:
+            return None
+        try:
+            args = [int(a) for a in raw]
+        except ValueError:
+            return None
+        fns.append(make(*args))
+    return fns
+
+
+def solve(values, steps):
+    fns = compile_steps(steps)
+    if fns is None:
+        return None
+    out = []
+    for x in values:
+        for fn in fns:
+            x = fn(x)
+        out.append(x)
+    return out
+```
+
+### Tests
+```python
+solve([1, -5, 50], ["scale:3", "offset:-2", "clamp:0:100"]) == [1, 0, 100]
+solve([5], ["offset:1", "scale:2"]) == [12]
+solve([5], ["scale:2", "offset:1"]) == [11]
+solve([-4, 4], ["abs", "scale:-1"]) == [-4, -4]
+solve([7], ["offset:+3", "scale:2"]) == [20]
+solve([1, 2], []) == [1, 2]
+solve([], ["scale:2"]) == []
+solve([1], ["sqrt"]) == None
+solve([], ["bogus"]) == None
+solve([1], ["clamp:5"]) == None
+solve([1], ["abs:1"]) == None
+solve([1], ["scale:x"]) == None
+solve([1], ["scale:1.5"]) == None
+```
+
+### Editorial
+Each entry in `STEPS` is a factory: called with the parsed arguments, it returns a closure that remembers them. Validation happens once while building the list, so a bad step is reported even for empty input and the per-value loop only calls functions. Adding a step means adding one dict entry, not another `elif`.
+
+```python
+STEPS = {
+    "scale": (1, lambda k: lambda x: x * k),
+    "offset": (1, lambda d: lambda x: x + d),
+    "clamp": (2, lambda lo, hi: lambda x: min(max(x, lo), hi)),
+    "abs": (0, lambda: abs),
+}
+
+
+def solve(values, steps):
+    fns = []
+    for step in steps:
+        name, *raw = step.split(":")
+        if name not in STEPS or len(raw) != STEPS[name][0]:
+            return None
+        try:
+            fns.append(STEPS[name][1](*map(int, raw)))
+        except ValueError:
+            return None
+    out = []
+    for x in values:
+        for fn in fns:
+            x = fn(x)
+        out.append(x)
+    return out
+```
 
 ## Write a retry decorator
 id: retry_decorator
@@ -1811,7 +2749,7 @@ def build():
 ### Editorial
 A decorator with arguments is a function that returns a decorator. The retry loop catches only the listed classes, so a `ValueError` (a bug, not a transient failure) surfaces at once. `except ()` catches nothing, which is why `on=()` never retries. `functools.wraps` copies the name and docstring; without it the grader sees `wrapper`.
 
-# 6 · Iterators and generators
+# 7 · Iterators and generators
 Lazy pipelines: produce values on demand and read only what you need.
 
 ## Lazy pipelines
@@ -1824,7 +2762,7 @@ A generator function runs until `yield`, hands back a value and pauses. Nothing 
 
 ```python
 def records(path):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:              # one line in memory at a time
             if line.strip():
                 yield line.rstrip("\n")
@@ -1856,16 +2794,12 @@ next(g); print(sum(g), sum(g))                         # [[10 0]]
 
 print(len(list(itertools.groupby("aabaa"))))           # [[3]]
 
-def gen():
-    yield 1
-    print("resumed")
-    yield 2
-it = gen(); print(next(it))                            # [[1]]
+print(len(list(zip(range(5), "ab"))))                  # [[2]]
 print(list(itertools.islice(itertools.count(5), 3))[-1])   # [[7]]
 ```
 
 ### Explanation
-A generator is consumed once: the second `sum` sees nothing. `groupby` starts a new group whenever the key changes. A generator runs only up to the next `yield`, so `"resumed"` is not printed until the second `next`. `islice` stops an infinite iterator.
+A generator is consumed once: the second `sum` sees nothing. `groupby` starts a new group whenever the key changes. `zip` stops at the shortest input; use `zip(..., strict=True)` when lengths must match. `islice` stops an infinite iterator.
 
 ## Batch log lines for upload
 id: batch_scans
@@ -1883,17 +2817,17 @@ Write a generator that partitions lines into consecutive batches of at most `wid
 
 ### Starter
 ```python
-def solve(tickets, width):
+def solve(lines, width):
     pass
 ```
 
 ### Solution
 ```python
-def solve(tickets, width):
+def solve(lines, width):
     def batches():
         batch = []
-        for ticket in tickets:
-            batch.append(ticket)
+        for line in lines:
+            batch.append(line)
             if len(batch) == width:
                 yield batch
                 batch = []
@@ -1916,11 +2850,11 @@ solve(["A"], 8) == [["A"]]
 The generator holds at most one pending batch. The two classic bugs are a trailing empty batch when the input length is a multiple of `width` (the `if batch:` guard) and `batch.clear()` after `yield`, which empties batches the consumer already stored. `itertools.batched` (Python 3.12) does the same thing.
 
 ```python
-def solve(tickets, width):
+def solve(lines, width):
     def batches():
         batch = []
-        for ticket in tickets:
-            batch.append(ticket)
+        for line in lines:
+            batch.append(line)
             if len(batch) == width:
                 yield batch
                 batch = []
@@ -2213,7 +3147,7 @@ def solve(streams, limit):
     return out
 ```
 
-# 7 · Classes, errors and resources
+# 8 · Classes, errors and resources
 Dataclasses, special methods, exceptions and context managers.
 
 ## Classes, exceptions and with
@@ -2221,6 +3155,25 @@ id: py_classes
 minutes: 12
 summary: Dataclasses, dunder methods, total_ordering, Enum, exception hierarchies and context managers.
 concepts: classes, dataclasses, special methods, exceptions, context managers
+
+```python
+class Meter:
+    def __init__(self, name):          # self is the instance; attributes live on it
+        self.name = name
+        self._total = 0                # leading underscore: internal by convention
+
+    def add(self, n):
+        self._total += n
+
+    @property
+    def total(self):                   # read as m.total, no parentheses
+        return self._total
+
+    def __repr__(self):                # what the REPL and logs show
+        return f"Meter({self.name!r}, total={self._total})"
+```
+
+`@dataclass` writes `__init__`, `__repr__` and `__eq__` for record-like classes:
 
 ```python
 from dataclasses import dataclass, field
@@ -2673,47 +3626,82 @@ class RateLimiter:
         return 0 if len(q) < self.limit else q[0] + self.window - now_ms
 ```
 
-# 8 · Concurrency
+# 9 · Concurrency
 Threads, processes and `asyncio`: which one helps, and how to bound how much runs at once.
 
 ## Threads, processes and asyncio
 id: py_concurrency
-minutes: 11
-summary: The GIL, concurrent.futures, async/await, gather, Semaphore and timeouts.
-concepts: threading, concurrent.futures, asyncio, GIL
+minutes: 14
+summary: The GIL, threads with locks and queues, worker pools, processes, coroutines, tasks, asyncio queues, timeouts and cancellation.
+concepts: threading, queue, concurrent.futures, multiprocessing, asyncio
 
-The GIL lets one thread run Python bytecode at a time. Threads still help when code waits on I/O (sockets, files, `time.sleep`); CPU-bound Python needs processes.
+The GIL lets one thread run Python bytecode at a time. Threads still help when code waits on I/O (sockets, files, `time.sleep`). CPU-bound Python needs processes.
+
+**Threads.** Threads share memory. `counter += 1` is a read, an add and a write, so two threads can lose updates. Guard shared state with a `Lock`, or hand work over through a `queue.Queue`, which is already thread-safe.
 
 ```python
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
-with ThreadPoolExecutor(max_workers=8) as pool:
-    bodies = list(pool.map(download, urls))      # results in input order
+import threading, queue
+
+lock = threading.Lock()
+with lock:
+    counter += 1
+
+jobs = queue.Queue()
+def worker():
+    while (item := jobs.get()) is not None:   # None is the stop signal
+        handle(item)
+threads = [threading.Thread(target=worker) for _ in range(4)]
+for t in threads: t.start()
+for item in items: jobs.put(item)
+for _ in threads: jobs.put(None)               # one sentinel per worker
+for t in threads: t.join()
 ```
 
-`asyncio` runs many waiting tasks on one thread. `await` is the only place a task can pause, so code between awaits never interleaves with other tasks.
+**Pools.** `concurrent.futures` runs that pattern for you. `map` returns results in input order; `as_completed` yields futures as they finish. `future.result()` re-raises the job's exception.
+
+```python
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor, as_completed
+with ThreadPoolExecutor(max_workers=8) as pool:
+    futures = {pool.submit(download, u): u for u in urls}
+    for f in as_completed(futures):
+        print(futures[f], len(f.result()))
+
+if __name__ == "__main__":                     # required: child processes import this file
+    with ProcessPoolExecutor() as pool:
+        hashes = list(pool.map(sha256_file, paths, chunksize=16))
+```
+
+Process arguments and results are pickled, so lambdas and open files can't cross, and small jobs are dominated by the copying. Batch them with `chunksize`.
+
+**Coroutines.** `asyncio` runs many waiting tasks on one thread. `await` is the only place a task can pause, so code between awaits never interleaves with other tasks and needs no lock.
 
 ```python
 import asyncio
 
 async def fetch(url):
-    await asyncio.sleep(0.1)          # stand-in for network I/O
+    await asyncio.sleep(0.1)                   # stand-in for network I/O
     return len(url)
 
 async def main(urls):
-    limit = asyncio.Semaphore(10)     # at most 10 requests in flight
-    async def one(u):
-        async with limit:
-            return await asyncio.wait_for(fetch(u), timeout=2)
-    return await asyncio.gather(*(one(u) for u in urls))   # results in input order
+    task = asyncio.create_task(fetch("a"))     # starts running at the next await
+    results = await asyncio.gather(*(fetch(u) for u in urls))   # input order
+    try:
+        await asyncio.wait_for(fetch("slow"), timeout=2)
+    except TimeoutError:                       # the inner task was cancelled
+        ...
+    return await task, results
 
-asyncio.run(main(["a", "bb"]))        # [1, 2]
+asyncio.run(main(["a", "bb"]))
 ```
 
-Three rules:
+A fixed set of worker tasks reading an `asyncio.Queue` bounds concurrency without creating a task per item. `queue.task_done()` after each item lets `await queue.join()` wait until everything, including items added by workers, is processed. Then cancel the workers.
+
+Rules:
 
 - Calling an `async def` function only creates a coroutine. Nothing runs until it is awaited or wrapped in a task.
 - A blocking call (`time.sleep`, `requests.get`) inside a coroutine stalls every task. Use the async version or `await asyncio.to_thread(fn)`.
-- Unbounded `gather` over 100 000 URLs opens 100 000 connections. Bound it with a `Semaphore` or a fixed set of worker tasks.
+- `task.cancel()` raises `CancelledError` inside the task at its current `await`. Clean up in `finally` and let it propagate.
+- Keep a reference to every task you create; the event loop holds only a weak one.
 
 ## Check: concurrency
 id: concurrency_check
@@ -2730,9 +3718,11 @@ Match each workload to the tool that speeds it up.
 | Hash 40 GB of files with pure-Python code on 16 cores | `ProcessPoolExecutor` |
 | Keep 10 000 idle websocket connections open | `asyncio` |
 | Call a blocking library from inside a coroutine | `asyncio.to_thread` |
+| Hand items from one reader thread to four writer threads | `queue.Queue` |
+| Give up on a slow call after 2 seconds | `asyncio.wait_for` |
 
 ### Explanation
-Threads overlap waiting, processes overlap computing, and asyncio scales waiting to many connections on one thread. Blocking code inside the event loop must move to a thread.
+Threads overlap waiting, processes overlap computing, and asyncio scales waiting to many connections on one thread. Blocking code inside the event loop must move to a thread. A `queue.Queue` is the thread-safe hand-off between threads, and `wait_for` cancels the call when the timeout expires.
 
 ## Run jobs with a concurrency limit
 id: gather_limited
@@ -2825,7 +3815,505 @@ def build():
 ### Editorial
 The semaphore admits `limit` tasks; the others wait at `async with` without blocking the event loop. `gather` starts every wrapper at once and returns results in input order. The starter's list comprehension awaits one job at a time, so the peak is 1. Production crawlers often use a fixed set of worker tasks reading from an `asyncio.Queue` instead, which avoids creating 100 000 waiting tasks.
 
-# 9 · Testing
+## Build a thread worker pool
+id: worker_pool
+difficulty: medium
+minutes: 25
+concepts: threading, queue.Queue, worker pools, exceptions
+
+An uploader runs blocking jobs (HTTP calls, disk writes) on a fixed number of threads. Write `run_pool(jobs, workers)`:
+
+- `jobs` is a list of zero-argument functions that block for a while. Run them on at most `workers` threads, and keep all of them busy while jobs remain.
+- Return the results in the order of `jobs`. If a job raises, its slot holds the exception object instead, and the other jobs still run.
+- Return only after every job has finished, with no worker threads left running.
+
+Write it with `threading.Thread` and `queue.Queue`. The grader records how many jobs run at once and how many distinct threads ran them; a thread per job, or one job at a time, fails.
+
+### Hints
+- Put `(index, job)` pairs in a `queue.Queue`, then one `None` per worker as a stop signal.
+- Each worker writes `results[index]`. Different indices of one list need no lock.
+- `except Exception as e: results[i] = e` keeps one failure from killing the worker.
+
+### Starter
+```python
+import queue
+import threading
+
+
+def run_pool(jobs, workers):
+    return [job() for job in jobs]
+```
+
+### Solution
+```python
+import queue
+import threading
+
+
+def run_pool(jobs, workers):
+    results = [None] * len(jobs)
+    todo = queue.Queue()
+
+    def worker():
+        while (item := todo.get()) is not None:
+            i, job = item
+            try:
+                results[i] = job()
+            except Exception as e:
+                results[i] = e
+
+    threads = [threading.Thread(target=worker) for _ in range(min(workers, len(jobs)))]
+    for t in threads:
+        t.start()
+    for item in enumerate(jobs):
+        todo.put(item)
+    for _ in threads:
+        todo.put(None)
+    for t in threads:
+        t.join()
+    return results
+```
+
+### Files
+```python file=problem.py
+import threading
+import time
+
+from gymkit.spec import Problem
+
+
+def reference(delays, fails, workers):
+    out = [["error", f"job {i}"] if i in fails else i * 10 for i in range(len(delays))]
+    return [out, min(workers, len(delays)), True, 0]
+
+
+def call(module, args):
+    delays, fails, workers = args
+    lock = threading.Lock()
+    state = {"now": 0, "peak": 0}
+    idents = set()
+    before = threading.active_count()
+
+    def make(i, d):
+        def job():
+            with lock:
+                state["now"] += 1
+                state["peak"] = max(state["peak"], state["now"])
+                idents.add(threading.get_ident())
+            time.sleep(d / 1000)
+            with lock:
+                state["now"] -= 1
+            if i in fails:
+                raise ValueError(f"job {i}")
+            return i * 10
+        return job
+
+    results = module.run_pool([make(i, d) for i, d in enumerate(delays)], workers)
+    out = [["error", str(r)] if isinstance(r, Exception) else r for r in results]
+    leftover = threading.active_count() - before
+    return [out, state["peak"], len(idents) <= workers, leftover]
+
+
+def cases():
+    rows = [
+        ([40, 40, 40, 40, 40], [], 2),
+        ([30] * 12, [], 4),
+        ([30, 30], [], 8),
+        ([], [], 3),
+        ([30, 60, 30, 30], [1], 2),
+        ([30] * 6, [0, 5], 3),
+        ([50, 20, 20, 20, 20, 20], [], 1),
+        ([30] * 30, [3, 7, 11], 6),
+    ]
+    return [{"delays": d, "fails": f, "workers": w} for d, f, w in rows]
+
+
+def build():
+    return Problem(slug="worker_pool", title="Build a thread worker pool", difficulty="medium",
+                   summary="threading, queue.Queue, worker pools", params=["delays", "fails", "workers"],
+                   reference=reference, functional_cases=cases, call=call)
+```
+
+### Editorial
+The queue does the synchronisation: `get` blocks until an item arrives, and each worker leaves its loop at its own `None`. Results go into a pre-sized list by index, so the order is the input order whatever finishes first. Catching `Exception` per job keeps the worker alive; catching `BaseException` would also swallow `KeyboardInterrupt`. `join` makes sure no thread outlives the call. `ThreadPoolExecutor(workers)` with `submit` and `future.exception()` is the same design, packaged.
+
+```python
+import queue
+import threading
+
+
+def run_pool(jobs, workers):
+    results = [None] * len(jobs)
+    todo = queue.Queue()
+
+    def worker():
+        while (item := todo.get()) is not None:
+            i, job = item
+            try:
+                results[i] = job()
+            except Exception as e:
+                results[i] = e
+
+    threads = [threading.Thread(target=worker) for _ in range(min(workers, len(jobs)))]
+    for t in threads:
+        t.start()
+    for item in enumerate(jobs):
+        todo.put(item)
+    for _ in threads:
+        todo.put(None)
+    for t in threads:
+        t.join()
+    return results
+```
+
+## Crawl with async workers
+id: async_crawl
+difficulty: hard
+minutes: 30
+concepts: asyncio, asyncio.Queue, worker tasks, cancellation
+
+Write `async def crawl(start, fetch, workers)` for a link checker:
+
+- `await fetch(url)` returns the list of URLs that page links to. Links can repeat, point back to visited pages or form cycles.
+- Fetch every page reachable from `start` exactly once, with at most `workers` fetches in flight at any moment, and keep `workers` fetches running while enough pages are waiting.
+- A page that doesn't exist raises `LookupError`. Skip it: it is not in the result and the crawl continues.
+- Return the sorted list of pages fetched successfully. No worker task may still be running when `crawl` returns.
+
+The grader's `fetch` sleeps a few milliseconds, counts concurrent calls and calls per URL.
+
+### Hints
+- Start `workers` tasks that loop on `await queue.get()`. Add a URL to a `seen` set when you enqueue it, so duplicates never enter the queue.
+- Call `queue.task_done()` in a `finally`, so a failed fetch still counts. `await queue.join()` then returns once every enqueued URL is processed.
+- After `join`, cancel the workers and `await asyncio.gather(*tasks, return_exceptions=True)`.
+
+### Starter
+```python
+import asyncio
+
+
+async def crawl(start, fetch, workers):
+    return []
+```
+
+### Solution
+```python
+import asyncio
+
+
+async def crawl(start, fetch, workers):
+    queue = asyncio.Queue()
+    seen, ok = {start}, []
+    queue.put_nowait(start)
+
+    async def worker():
+        while True:
+            url = await queue.get()
+            try:
+                links = await fetch(url)
+            except LookupError:
+                continue
+            else:
+                ok.append(url)
+                for link in links:
+                    if link not in seen:
+                        seen.add(link)
+                        queue.put_nowait(link)
+            finally:
+                queue.task_done()
+
+    tasks = [asyncio.create_task(worker()) for _ in range(workers)]
+    await queue.join()
+    for t in tasks:
+        t.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    return sorted(ok)
+```
+
+### Files
+```python file=problem.py
+import asyncio
+import signal
+from collections import Counter, deque
+
+from gymkit.spec import Problem
+
+
+def _limited(fn, seconds=10):
+    """Fail instead of hanging, for example when queue.join() never returns."""
+    def stop(*_):
+        raise TimeoutError(f"still running after {seconds} s: does every get() have a task_done()?")
+    try:
+        old = signal.signal(signal.SIGALRM, stop)
+    except (ValueError, AttributeError):
+        return fn()
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return fn()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def _reachable(pages, start):
+    seen, order = {start}, deque([start])
+    ok = []
+    while order:
+        url = order.popleft()
+        if url not in pages:
+            continue
+        ok.append(url)
+        for link in pages[url]:
+            if link not in seen:
+                seen.add(link)
+                order.append(link)
+    return seen, sorted(ok)
+
+
+def reference(pages, start, workers, need):
+    seen, ok = _reachable(pages, start)
+    return [ok, True, True, True, 0]
+
+
+def call(module, args):
+    pages, start, workers, need = args
+    calls = Counter()
+    state = {"now": 0, "peak": 0}
+
+    async def fetch(url):
+        calls[url] += 1
+        state["now"] += 1
+        state["peak"] = max(state["peak"], state["now"])
+        try:
+            await asyncio.sleep(0.02)
+            if url not in pages:
+                raise LookupError(url)
+            return list(pages[url])
+        finally:
+            state["now"] -= 1
+
+    async def main():
+        got = await module.crawl(start, fetch, workers)
+        others = [t for t in asyncio.all_tasks() if t is not asyncio.current_task() and not t.done()]
+        return got, len(others)
+
+    got, running = _limited(lambda: asyncio.run(main()))
+    seen, _ = _reachable(pages, start)
+    return [sorted(got), set(calls) == seen and all(n == 1 for n in calls.values()),
+            state["peak"] <= workers, state["peak"] >= need, running]
+
+
+def case(pages, start, workers, need, name):
+    return {"pages": pages, "start": start, "workers": workers, "need": need, "_name": name}
+
+
+def cases():
+    wide = {"/": [f"/p{i}" for i in range(20)], **{f"/p{i}": ["/"] for i in range(20)}}
+    tree = {"/": ["/a", "/b"], "/a": ["/a1", "/a2", "/b"], "/b": ["/b1", "/a"], "/a1": [], "/a2": ["/"], "/b1": ["/b1"]}
+    broken = {"/": ["/ok", "/gone", "/ok", "/gone2"], "/ok": ["/gone", "/deep"], "/deep": []}
+    chain = {f"/{i}": [f"/{i + 1}"] for i in range(15)}
+    grid = {f"/{r}/{c}": [f"/{r + 1}/{c}", f"/{r}/{c + 1}"] for r in range(6) for c in range(6)}
+    return [
+        case(wide, "/", 5, 5, "20 links from the root, 5 workers"),
+        case(tree, "/", 3, 2, "cycles and repeated links"),
+        case(broken, "/", 4, 2, "missing pages"),
+        case({"/": []}, "/", 2, 1, "single page"),
+        case({}, "/", 2, 0, "missing start"),
+        case(chain, "/0", 4, 1, "chain"),
+        case(grid, "/0/0", 8, 6, "grid with missing edges"),
+        case(wide, "/", 1, 1, "one worker"),
+    ]
+
+
+def build():
+    return Problem(slug="async_crawl", title="Crawl with async workers", difficulty="hard",
+                   summary="asyncio, Queue, worker tasks, cancellation", params=["pages", "start", "workers", "need"],
+                   reference=reference, functional_cases=cases, call=call)
+```
+
+### Editorial
+A fixed set of worker tasks bounds concurrency by construction, and the queue holds the frontier however large it grows. `join` waits for the count of unfinished items to reach zero; that count includes items enqueued by workers while they run, which is why `task_done` must run for every `get`, including failed fetches. Checking and adding to `seen` with no `await` in between is safe without a lock, because tasks switch only at an `await`. Workers loop forever, so the crawler cancels them and awaits the cancellations before returning. A `gather` of one task per page works for small sites, but it has no bound and can't discover new pages while it waits.
+
+```python
+import asyncio
+
+
+async def crawl(start, fetch, workers):
+    queue = asyncio.Queue()
+    seen, ok = {start}, []
+    queue.put_nowait(start)
+
+    async def worker():
+        while True:
+            url = await queue.get()
+            try:
+                links = await fetch(url)
+            except LookupError:
+                continue
+            else:
+                ok.append(url)
+                for link in links:
+                    if link not in seen:
+                        seen.add(link)
+                        queue.put_nowait(link)
+            finally:
+                queue.task_done()
+
+    tasks = [asyncio.create_task(worker()) for _ in range(workers)]
+    await queue.join()
+    for t in tasks:
+        t.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    return sorted(ok)
+```
+
+## Hedge a request across replicas
+id: first_ok
+difficulty: hard
+minutes: 25
+concepts: asyncio, tasks, wait, timeouts, cancellation
+
+To cut tail latency, a client sends the same read to every replica and uses the first good answer. Write `async def first_ok(calls, timeout_ms)`:
+
+- `calls` is a list of zero-argument async functions, one per replica. Start them all at once.
+- Return the result of the first call that **succeeds**. A call that raises doesn't count; keep waiting for the others.
+- If every call fails, or none succeeds within `timeout_ms`, return `None`.
+- Before returning, cancel every call still running and wait until the cancellations have completed.
+
+The grader's replicas sleep for different times and record whether they finished or were cancelled by the time `first_ok` returns.
+
+### Hints
+- `asyncio.wait(tasks, timeout=..., return_when=asyncio.FIRST_COMPLETED)` returns `(done, pending)`. Loop until a done task has no exception.
+- Track the remaining time with `loop.time()` so the total wait never exceeds the timeout.
+- `task.cancel()` only requests cancellation. `await asyncio.gather(*pending, return_exceptions=True)` waits for it.
+
+### Starter
+```python
+import asyncio
+
+
+async def first_ok(calls, timeout_ms):
+    return None
+```
+
+### Solution
+```python
+import asyncio
+
+
+async def first_ok(calls, timeout_ms):
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_ms / 1000
+    pending = {asyncio.create_task(c()) for c in calls}
+    result = None
+    try:
+        while pending:
+            left = deadline - loop.time()
+            if left <= 0:
+                break
+            done, pending = await asyncio.wait(pending, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+            winners = [t for t in done if t.exception() is None]
+            if winners:
+                result = winners[0].result()
+                break
+    finally:
+        for t in pending:
+            t.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+    return result
+```
+
+### Files
+```python file=problem.py
+import asyncio
+
+from gymkit.spec import Problem
+
+
+def reference(replicas, timeout_ms):
+    ok = [(d, i) for i, (d, good, _) in enumerate(replicas) if good and d < timeout_ms]
+    end = min(ok)[0] if ok else timeout_ms
+    result = replicas[min(ok)[1]][2] if ok else None
+    finished = [i for i, (d, _, _) in enumerate(replicas) if d <= end]
+    cancelled = [i for i in range(len(replicas)) if i not in finished]
+    if not ok and all(d < timeout_ms for d, _, _ in replicas):
+        cancelled = []
+    return [result, finished, cancelled]
+
+
+def call(module, args):
+    replicas, timeout_ms = args
+    finished, cancelled = [], []
+
+    def make(i, d, good, value):
+        async def replica():
+            try:
+                await asyncio.sleep(d / 1000)
+            except asyncio.CancelledError:
+                cancelled.append(i)
+                raise
+            finished.append(i)
+            if not good:
+                raise ConnectionError(f"replica {i}")
+            return value
+        return replica
+
+    async def main():
+        result = await module.first_ok([make(i, *r) for i, r in enumerate(replicas)], timeout_ms)
+        return [result, sorted(finished), sorted(cancelled)]   # state at the moment first_ok returns
+
+    return asyncio.run(main())
+
+
+def cases():
+    rows = [
+        ([[120, True, "slow"], [20, True, "fast"], [200, True, "slower"]], 1000, "fastest wins"),
+        ([[20, False, "x"], [80, True, "second"], [200, True, "third"]], 1000, "first one fails"),
+        ([[20, False, "a"], [60, False, "b"]], 1000, "all fail"),
+        ([[300, True, "late"], [400, True, "later"]], 100, "timeout"),
+        ([[30, False, "a"], [400, True, "late"]], 150, "failure then timeout"),
+        ([], 100, "no replicas"),
+        ([[40, True, 0]], 500, "falsy result"),
+        ([[20, False, "a"], [60, False, "b"], [100, True, "c"], [400, True, "d"]], 1000, "two failures first"),
+    ]
+    return [{"replicas": r, "timeout_ms": t, "_name": n} for r, t, n in rows]
+
+
+def build():
+    return Problem(slug="first_ok", title="Hedge a request across replicas", difficulty="hard",
+                   summary="asyncio, tasks, wait, timeouts, cancellation", params=["replicas", "timeout_ms"],
+                   reference=reference, functional_cases=cases, call=call)
+```
+
+### Editorial
+`asyncio.wait` with `FIRST_COMPLETED` hands back finished tasks without raising their exceptions, so failed replicas are skipped by checking `t.exception()`. A fresh timeout each loop would let three slow failures stretch a 1-second budget to 3 seconds; computing `left` from one deadline prevents that. `cancel()` schedules a `CancelledError` at the task's next await, and only the `gather` afterwards guarantees the replicas have actually stopped (closed their sockets, released their slots) when the function returns. The `finally` also cleans up if the caller cancels `first_ok` itself. Returning `None` only when the winner's value is falsy would be a bug, which the `0` case checks.
+
+```python
+import asyncio
+
+
+async def first_ok(calls, timeout_ms):
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_ms / 1000
+    pending = {asyncio.create_task(c()) for c in calls}
+    result = None
+    try:
+        while pending:
+            left = deadline - loop.time()
+            if left <= 0:
+                break
+            done, pending = await asyncio.wait(pending, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+            winners = [t for t in done if t.exception() is None]
+            if winners:
+                result = winners[0].result()
+                break
+    finally:
+        for t in pending:
+            t.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+    return result
+```
+
+# 10 · Testing
 Write tests that catch real bugs, not tests that only run the code.
 
 ## Tests that catch bugs
@@ -2979,7 +4467,7 @@ def build():
 ### Editorial
 Each broken implementation passes a typical example such as `chunk([1, 2, 3], 2)`. Catching them takes one test per boundary: an even split (`trailing_empty`), a short last chunk (`drops_tail`), `size == 1`, a check of the input afterwards (`mutates_input`) and the invalid size. This is mutation testing by hand: tools like `mutmut` generate such variants automatically and report the ones your suite misses.
 
-# 10 · Project · Resolve a build
+# 11 · Project · Resolve a build
 A build tool reads target declarations and decides what to build first. Get the order deterministic, and report broken graphs usefully.
 
 ## Plan the resolver
@@ -3027,7 +4515,7 @@ Now add `log → api`. How many targets end up in the order?
 - 0
 
 ### Explanation
-Without the new edge, step 3 pops `db`, which drops `api` to zero, and the order is `log, cli, db, api`. With `log → api`, `log` waits for `api`, and `api` waits for `log` directly and through `db`, so `api`, `db` and `log` are all on cycles (`api → log → api` and `api → db → log → api`). No count starts at 0 and the heap is empty from the start. `cli` is on no cycle; it is blocked only because it depends on `log`. All four are reported, and only `cli` is there purely as a dependent.
+Without the new edge, step 3 pops `db`, `api` reaches zero, and the order is `log, cli, db, api`. With `log → api`, `api`, `db` and `log` form cycles, so no target starts at count 0 and the heap is empty from the start. `cli` is not on a cycle but depends on `log`, so it is reported as unbuildable too.
 
 ## Order the build
 id: build_order

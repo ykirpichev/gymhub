@@ -37,7 +37,19 @@ export default course("Python", [
       trace: "nearest rank = (p * n + 99) // 100",
       pitfall: "0.1 + 0.2 != 0.3, and math.ceil(0.07 * 100) is 8."},
   ]],
-  ["4 · Text, files and data formats", [
+  ["4 · Data structures and algorithms", [
+    {exercises: "py_structures structures_check window_max range_counts lru_cache", lesson: "py_structures",
+      title: "Pick the structure",
+      rule: "deque for queues and windows, sorted list + bisect for range queries, OrderedDict for recency order.",
+      trace: "while q and values[q[-1]] <= v:\n    q.pop()",
+      pitfall: "list.pop(0) and x in list are O(n); inside a loop they make it O(n²)."},
+    {exercises: "running_median shortest_route", lesson: "py_structures",
+      title: "Heaps",
+      rule: "heapq is a min-heap; negate for a max-heap. Two heaps track a median; Dijkstra pops the cheapest node.",
+      trace: "d, u = heapq.heappop(h)\nif d > dist[u]: continue   # stale entry",
+      pitfall: "Without the stale-entry check, Dijkstra re-expands nodes it already settled."},
+  ]],
+  ["5 · Text, files and data formats", [
     {exercises: "py_parsing text_check clean_orders flatten_json utc_window", lesson: "py_parsing",
       title: "Parse with the library",
       rule: "json.loads, datetime.fromisoformat and csv each define what valid input is. Validate what they return.",
@@ -49,14 +61,14 @@ export default course("Python", [
       trace: "'a,\"b,c\",\"\"\"\"' → ['a', 'b,c', '\"']",
       pitfall: "split(',') breaks quoted commas; re.match ignores trailing garbage."},
   ]],
-  ["5 · Functions as values", [
-    {exercises: "py_functions functions_check retry_decorator", lesson: "py_functions",
+  ["6 · Functions as values", [
+    {exercises: "py_functions functions_check apply_steps retry_decorator", lesson: "py_functions",
       title: "Decorators",
       rule: "A decorator takes a function and returns a wrapper. A decorator with arguments is a function that returns a decorator.",
       trace: "def retry(times, on):\n    def deco(fn):\n        @functools.wraps(fn)\n        def wrapper(*a, **k): ...",
       pitfall: "Closures read variables when they run: lambdas made in a loop all see the last value."},
   ]],
-  ["6 · Iterators and generators", [
+  ["7 · Iterators and generators", [
     {exercises: "py_generators iterators_check batch_scans first_errors", lesson: "py_generators",
       title: "Lazy pipelines",
       rule: "A generator runs until the next yield. Chain them and stop early with islice or a break.",
@@ -68,7 +80,7 @@ export default course("Python", [
       trace: "heapq.heappush(h, (ts, i, j))",
       pitfall: "Reading every stream into a list first defeats the point of a merge."},
   ]],
-  ["7 · Classes, errors and resources", [
+  ["8 · Classes, errors and resources", [
     {exercises: "py_classes classes_check semver_sort box_office", lesson: "py_classes",
       title: "Small value classes",
       rule: "@dataclass(frozen=True) gives __init__, __eq__ and __hash__. Define __lt__ and add @total_ordering for the rest.",
@@ -80,21 +92,26 @@ export default course("Python", [
       trace: "while q and q[0] <= now - w:\n    q.popleft()",
       pitfall: "Recording rejected requests locks a retrying client out forever."},
   ]],
-  ["8 · Concurrency", [
-    {exercises: "py_concurrency concurrency_check gather_limited", lesson: "py_concurrency",
-      title: "Bounded concurrency",
-      rule: "Threads for blocking I/O, processes for CPU, asyncio for many sockets. Cap parallel work with a Semaphore.",
+  ["9 · Concurrency", [
+    {exercises: "py_concurrency concurrency_check worker_pool", lesson: "py_concurrency",
+      title: "Threads and worker pools",
+      rule: "Threads for blocking I/O, processes for CPU. Hand work to a fixed set of threads through a queue.Queue.",
+      trace: "while (item := todo.get()) is not None:\n    handle(item)",
+      pitfall: "counter += 1 from two threads loses updates without a Lock."},
+    {exercises: "gather_limited async_crawl first_ok", lesson: "py_concurrency",
+      title: "Coroutines and tasks",
+      rule: "Bound concurrency with a Semaphore or worker tasks on an asyncio.Queue. Cancel what you no longer need, then await it.",
       trace: "async with sem:\n    return await job()",
-      pitfall: "Calling a blocking function inside a coroutine stalls the whole event loop."},
+      pitfall: "A blocking call inside a coroutine stalls the whole event loop."},
   ]],
-  ["9 · Testing", [
+  ["10 · Testing", [
     {exercises: "py_testing catch_bugs", lesson: "py_testing",
       title: "Tests that catch bugs",
       rule: "Test the edges of the spec: empty input, size one, exact multiples, the error case and input mutation.",
       trace: "with pytest.raises(ValueError):\n    chunk([1], 0)",
       pitfall: "A test that only repeats the happy path passes on most broken versions."},
   ]],
-  ["10 · Project · Resolve a build", [
+  ["11 · Project · Resolve a build", [
     {exercises: "py_project kahn_trace build_order", lesson: "py_project",
       title: "Topological order",
       rule: "Count unbuilt dependencies, start from zeros and pop the smallest ready name from a heap.",
