@@ -67,7 +67,7 @@ def _measurement(output: str, runs: int) -> dict | None:
 def _end_without_result(store: Store, doc_id: str, doc: dict, expires, status: str, note: str) -> None:
     """Close a running job whose lease expired, and fail the gym version a validation job was for."""
     end = {"status": status, "ok": False, "finished_at": now(), "lease_expires_at": None}
-    if comparison(doc):
+    if comparison(doc) or gpufallback.scratchpad(doc):
         end["code"] = None
     claimed = store.claim(
         "jobs", doc_id, {"status": "running", "lease_expires_at": expires}, {**end, "output": (doc.get("output") or "") + note},
@@ -145,7 +145,10 @@ def lease(
         # An environment task's verification needs no gym files from the list: a task host has them.
         env_job = ((doc.get("action") == "verify_env" and bool((capabilities or {}).get("task_host")))
                    or (str(doc.get("action", "")).startswith("session_") and bool((capabilities or {}).get("remote_sessions"))))
-        if doc.get("gym") not in gyms and not (doc.get("bundle") and takes_bundles) and not env_job:
+        if gpufallback.scratchpad(doc):
+            if not (capabilities or {}).get("python_scratch") or not gpufallback.chosen(doc):
+                continue
+        elif doc.get("gym") not in gyms and not (doc.get("bundle") and takes_bundles) and not env_job:
             continue
         # Whether the gym's content may reach any pool machine (gymhub/gymaccess.py): decided here,
         # from the gym's current visibility, never by the runner; not stored with the job.
