@@ -33,6 +33,7 @@ async function check(browser, width) {
   const headline = await page.locator(".welcome-intro h1").textContent();
   assert.equal(headline, "Solve hard problems with AI agents.");
   assert.equal(await page.locator('.welcome-intro a[href="/gyms"]').count(), 1);
+  assert.match(await page.locator(".welcome-intro").textContent(), /benchmark CUDA kernels on your own GPU/);
   await shot("welcome");
   assert.equal(await page.locator(".agent-story").count(), 0);
   const paper = page.locator(".paper-feature");

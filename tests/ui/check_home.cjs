@@ -44,6 +44,8 @@ async function check(browser, width) {
   await page.goto(origin);
   await input.waitFor();
   assert(!await pick.count());
+  assert.equal(await page.locator('.compute-links a[href="#/compute"]').count(), 1);
+  assert.equal(await page.locator(".learning-preview").count(), 0);
   assert(!await goal.isVisible());
   assert(await page.locator("#week-count").isVisible());
   // The front door leads with papers; Arena and the agent story are no longer linked from Home.
@@ -64,9 +66,8 @@ async function check(browser, width) {
   await page.locator("#session-length").selectOption("10");
   assert.equal(await quick.count(), 0);
   await find("Solve hard problems with AI agents");
-  assert.equal(await choices.first().getAttribute("href"), "#/tasks/boxoffice/1/pair");
-  await find("Human + agent collaboration");
-  assert.equal(await choices.first().getAttribute("href"), "#/tasks/boxoffice/1/pair");
+  assert.equal(await page.locator('a[href*="tasks/boxoffice"]').count(), 0);
+  assert.doesNotMatch(await page.locator(".goal-results").innerText(), /simulat/i);
   await find("I want to practice graphs");
   assert.equal(await choices.first().getAttribute("href"), "#/gym/algo/walk");
   assert.equal(await page.locator(".goal-list graph").count(), 0);
@@ -86,7 +87,9 @@ async function check(browser, width) {
   await find("Build a neural classifier");
   assert.equal(await choices.first().getAttribute("href"), "#/plans/numpy/network");
   await find("I want to practice code review");
-  assert.match(await choices.first().innerText(), /Code review/);
+  assert.equal(await page.locator('a[href="#/tasks/drill/stream"]').count(), 0);
+  await find("GPU programming");
+  assert.equal(await choices.first().getAttribute("href"), "#/tasks/drill/gpu-layout");
   await find("unknown_keyword");
   await page.locator(".goal-list").getByText(/No matches/).waitFor();
   await input.fill("I want to count edges");
@@ -96,6 +99,9 @@ async function check(browser, width) {
   await page.locator("#plan-preview").getByText("Count edges", {exact:true}).first().waitFor();
   can_generate_plans = true;
   await page.locator('[data-nav="home"]').click();
+  await page.locator(".learning-preview").getByRole("button", {name: /Agentic study plans/}).click();
+  assert.match(await page.locator(".preview-window article:visible").innerText(), /15 minutes/);
+  assert.equal(await page.locator(".learning-preview a").getAttribute("href"), "#/plans/numpy");
   const sentence = "Help me get better at graph algorithms";
   await input.fill(sentence);
   await page.locator(".goal-plan").click();
@@ -113,6 +119,7 @@ async function check(browser, width) {
   gyms[1].progress = {exercises: {intro: {langs: {lesson: {first_solved: new Date(Date.now() - 8 * 86400000).toISOString()}}}, walk: {langs: {python: {last_run: now}}}}};
   await page.reload();
   assert.match(await pick.innerText(), /Resume/);
+  assert.equal(await page.locator(".compute-preview, .learning-preview").count(), 0);
   assert.equal(await pick.getAttribute("href"), "#/gym/algo/walk");
   assert.equal(await page.locator(".home-resume graph").count(), 0);
   assert.equal(await goal.inputValue(), "3");

@@ -1081,7 +1081,7 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .arena-meta dd { margin: 0; }
 .arena-table { max-width: 100%; overflow-x: auto; }
 .arena-table code { overflow-wrap: anywhere; }
-.button.try-link { background: var(--text); border-color: var(--text); color: var(--bg); text-decoration: none; }
+
 .practice-intro, .practice-next { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .practice-intro h2, .practice-intro p { margin: 0; }
 .practice-intro .button, .practice-next a:last-child { margin-left: auto; }

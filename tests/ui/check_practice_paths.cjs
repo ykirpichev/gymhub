@@ -22,7 +22,9 @@ async function check(browser, width) {
     if (key === "/api/me" && !signedIn) return route.fulfill({status: 401, json: {detail: "Sign in"}});
     if (key.startsWith("/api/env/") && !pilot) errors.push(key);
     const fixtures = {
-      "/api/auth/config": {mode: "local"}, "/api/showcase": {gyms: []},
+      "/api/auth/config": {mode: "local"}, "/api/showcase": {gyms: [
+        {id: "slo", title: "Service objectives", description: "A service simulation", problems: 7, langs: ["Python"]},
+      ]},
       "/api/me": {user: {name: "Engineer", uid: "engineer"}, env_tasks: pilot, auth: "local"},
       "/api/runners": {runners: []}, "/api/home": {gyms: [slo]},
       "/api/env/team/needs": {count: 1, sessions: [{gym: "teams", slug: "gateway_retry_storm"}]},
@@ -33,6 +35,19 @@ async function check(browser, width) {
   });
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto(origin);
+  await page.locator(".welcome-intro").waitFor();
+  if (width === 390) {
+    await page.setViewportSize({width: 320, height: 900});
+    await fits();
+    await page.setViewportSize({width, height: 900});
+  }
+  if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path: process.env.GYMHUB_UI_SCREENSHOTS + "/landing-" + width + ".png", fullPage:true});
+  for (const section of ["learning-preview", "compute-preview", "signin-card"]) {
+    await page.locator(`.landing-nav [data-section="${section}"]`).press("Enter");
+    await page.locator(`.${section} h2:focus`).waitFor();
+    assert.equal(page.url(), origin + "/");
+    await fits();
+  }
   // Arena is no longer linked from the front door (#358), but its pages still work by URL.
   await page.locator(".welcome-intro").waitFor();
   assert.equal(await page.locator('.welcome-intro a[href="/guest#/arena"]').count(), 0);
@@ -47,7 +62,17 @@ async function check(browser, width) {
   await page.locator(".arena-row li").first().waitFor();
   await fits();
   await page.goto(origin);
-  await page.locator(".try-link").click();
+  await page.locator(".landing summary").click();
+  await page.locator(".landing-gym").waitFor();
+  assert.doesNotMatch(await page.locator("#view").innerText(), /simulat/i);
+  assert.equal(await page.locator('a[href*="try.html"]').count(), 0);
+  await page.locator('.compute-links a[href="#/compute"]').click();
+  assert.equal(page.url(), origin + "/#/compute");
+  assert.equal(await page.locator(".signin-card h2:focus").innerText(), "Sign in to open Compute");
+  await page.locator('.compute-links a[href="/guest#/tasks/drill/gpu-layout"]').click();
+  await page.locator(".drill-choice").first().waitFor();
+  await fits();
+  await page.goto(origin + "/static/try.html?guest=1");
   const status = page.locator("#status");
   assert.equal(await status.innerText(), "Retry storm");
   await fits();
@@ -67,7 +92,15 @@ async function check(browser, width) {
   await page.locator('.guest-library a[href="#/tasks/drill/double-charge"]').click();
   await page.locator(".drill-choice").first().waitFor();
   await fits();
+  await page.goto(origin);
+  await page.getByRole("link", {name: "personal study plan"}).click();
+  assert.equal(page.url(), origin + "/#/plans");
+  await page.locator(".signin-card h2:focus").waitFor();
+  await page.locator('[name="username"]').fill("engineer");
+  await page.locator('[name="password"]').fill("fixture-password");
   signedIn = true;
+  await page.locator("#local-form button").click();
+  await page.locator('.plan-empty a[href="#/plans/new"]').waitFor();
   await page.goto(origin + "/#/tasks");
   await page.locator(".practice-paths").waitFor();
   assert.equal(page.url(), origin + "/#/gyms");

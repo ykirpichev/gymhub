@@ -435,7 +435,7 @@ function planIntro({plan, step, day, resume}) {
 }
 
 // Fixed examples so visitors can explore the tools without an account or model calls.
-function learningPreview() {
+function learningPreview(visitor) {
   const examples = [
     {
       name: "AI Coach", icon: "chat", title: "center_rows.py",
@@ -466,7 +466,7 @@ function learningPreview() {
   ];
   return `<section class="learning-preview" aria-labelledby="preview-heading">
     <header><h2 id="preview-heading">How agents help you learn</h2>
-      <a href="/guest#/plans/numpy">Try the NumPy lab ${studioIcon("arrow")}</a></header>
+      <a href="${visitor ? "/guest" : ""}#/plans/numpy">Try the NumPy lab ${studioIcon("arrow")}</a></header>
     <div class="preview-layout">
       <div class="preview-choices" role="group" aria-label="Choose an example">
         ${examples.map(({name, icon, detail}, i) => `
@@ -483,7 +483,19 @@ function learningPreview() {
           </article>`).join("")}
       </div>
     </div>
-    <small>AI features depend on your account and course. Guest practice works without signing in.</small>
+    <small>AI features depend on your account and course.${visitor ? " Guest practice works without signing in." : ""}</small>
+  </section>`;
+}
+
+function computePreview(visitor) {
+  return `<section class="compute-preview" aria-labelledby="compute-heading">
+    <div class="studio-kicker">${studioIcon("chip")} GPU programming</div>
+    <h2 id="compute-heading">Bring your own hardware</h2>
+    <p>Connect your CPU or NVIDIA GPU with one Docker command. Measure memory bandwidth in a CUDA kernel or compare a Triton kernel with <code>torch.compile</code>.</p>
+    <div class="compute-links">
+      <a href="#/compute">${visitor ? "Sign in to connect a worker" : "Open Compute"} ${studioIcon("arrow")}</a>
+      <a href="${visitor ? "/guest" : ""}#/tasks/drill/gpu-layout">Trace a CUDA warp in your browser ${studioIcon("arrow")}</a>
+    </div>
   </section>`;
 }
 
@@ -505,40 +517,20 @@ function goalIntro(visitor = false, joining = false, focus = null) {
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
        <h1>Solve hard problems <span>with AI agents.</span></h1>
-       <p>Turn your goal into a ${joining ? "personal study plan" : '<a href="#/plans">personal study plan</a>'}. Get hints from an AI coach as you code, or select a passage and ask an agent to explain it.</p>
+       <p>Turn your goal into a ${joining ? "personal study plan" : '<a href="#/plans">personal study plan</a>'}. Debug PyTorch code with an AI coach and benchmark CUDA kernels on your own GPU.</p>
        ${prompt}</section>`
     : focus
       ? `${planIntro(focus)}
          <details class="panel studio-fold other-goal"><summary><h2>Explore another goal</h2>${studioIcon("chevron")}</summary>${prompt}</details>`
-      : `<section class="studio-feature studio-banner goal-banner">${prompt}</section>`;
+      : `<section class="studio-feature studio-banner goal-banner">
+          <p>${state.me?.plan_agent || state.me?.can_generate_plans
+            ? "Describe your goal and schedule. Choose <b>Create plan</b> to have an AI agent map out daily lessons and exercises."
+            : "Choose <b>Create plan</b> to organize a topic into daily lessons and exercises."}</p>
+          ${prompt}</section>`;
   return `<div class="goal-start">
     ${intro}
     <section class="goal-results" aria-live="polite" aria-label="Practice matches" hidden></section>
   </div>`;
-}
-
-function agentStory(visitor) {
-  const root = (visitor ? "/guest" : "") + "#/tasks/boxoffice/1/";
-  const modes = [
-    ["pair", "bot", "Pair up", "Set the queue speed and seat holds. Ask Theo to trace checkout."],
-    ["team", "network", "Lead a team", "Fit three agents’ proposals into one capacity budget. Test the full sale before opening the doors."],
-    ["solo", "code", "Solo", "Tune the queue, seat holds and checkout yourself. Compare your results with the team’s."]
-  ];
-  return `<section class="studio agent-story" aria-labelledby="story-title">
-    <div class="story-copy">
-      <div class="story-label">${studioIcon("bot")} Free practice with simulated agents</div>
-      <h2 id="story-title" tabindex="-1">Last 100 Seats</h2>
-      <p>Two ticket sales, 15 decisions. How many seats can you sell without charging anyone twice?</p>
-    </div>
-    <div class="story-tasks">
-      <h3 class="${visitor ? "" : "visually-hidden"}">Choose how to play</h3>
-      <div class="story-links">${modes.map(([mode, icon, title, detail]) => `
-        <a href="${root}${mode}">
-          <span class="story-icon">${studioIcon(icon)}</span>
-          <span><b>${title}</b>${detail}</span>${studioIcon("arrow")}
-        </a>`).join("")}</div>
-    </div>
-  </section>`;
 }
 
 // A course name can be the whole goal, or context for a more specific skill.
@@ -624,14 +616,11 @@ function goalMatches(goal, gyms, visitor, lab, discoveries = []) {
     if (covers(goalWords(library))) drills.push({title, href, library});
     else add(title, "Adaptive drill", href, id, library);
   }
-  add("Last 100 Seats · Pair up with Theo", "Human + agent collaboration",
-      base + "#/tasks/boxoffice/1/pair", "solve hard problems with AI agents teamwork pair human collaboration", "systems engineering");
   for (const item of practiceItems()) {
+    if (!["Interactive lab", "Skill round"].includes(item.format)) continue;
     if (item.href === "#/plans/numpy" && (lab || drills.length)) continue;
-    const context = item.format === "Agent simulation" ? "AI agent simulation collaboration delegation" : item.format;
-    add(item.title, item.format + " · " + item.topic, base + item.href, item.topic, context, item.minutes);
+    add(item.title, item.format + " · " + item.topic, base + item.href, item.topic, item.format, item.minutes);
   }
-  add("Stop the retry storm", "Reliability simulation", "/static/try.html" + (visitor ? "?guest=1" : ""), "retries latency", "reliability", 2);
   courses.sort((a,b) => Number(b.exact) - Number(a.exact));
   matches.sort((a,b) => b.hits - a.hits || Number(b.inCourse) - Number(a.inCourse) ||
     b.direct - a.direct || Number(a.offline) - Number(b.offline));
@@ -677,32 +666,39 @@ function bindGoal(gyms) {
   const form = view.querySelector(".goal-form");
   if (!form) return; // An invitation or password reset takes priority.
   const visitor = !gyms;
-  const plans = view.querySelector('.welcome-intro a[href="#/plans"]');
-  if (plans) {
-    const choices = view.querySelectorAll(".preview-choices button");
-    for (const choice of choices) {
-      choice.onclick = () => {
-        for (const button of choices) {
-          button.setAttribute("aria-pressed", String(button === choice));
-          document.getElementById(button.getAttribute("aria-controls")).hidden = button !== choice;
-        }
-      };
-    }
-    // Keep the Plans destination for the router and surface sign-in on mobile.
-    const heading = view.querySelector(".signin-card h2");
-    if (location.hash === "#/plans") heading.textContent = "Sign in to open Plans";
-    plans.onclick = event => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      heading.textContent = "Sign in to open Plans";
-      heading.tabIndex = -1;
-      heading.focus();
+  const choices = view.querySelectorAll(".preview-choices button");
+  for (const choice of choices) {
+    choice.onclick = () => {
+      for (const button of choices) {
+        button.setAttribute("aria-pressed", String(button === choice));
+        document.getElementById(button.getAttribute("aria-controls")).hidden = button !== choice;
+      }
     };
   }
-  const story = view.querySelector(".agent-story");
-  if (story) view.querySelector(".story-jump").onclick = () => {
-    story.querySelector("h2").focus({preventScroll:true});
-    story.scrollIntoView({block:"start"});
-  };
+  if (view.querySelector(".landing-hero")) {
+    // Jump within the page without replacing a pending post-login route.
+    for (const button of document.querySelectorAll(".landing-nav button")) {
+      button.onclick = () => {
+        const section = view.querySelector("." + button.dataset.section);
+        const title = section.querySelector("h2");
+        title.tabIndex = -1;
+        title.focus({preventScroll: true});
+        section.scrollIntoView();
+      };
+    }
+    // Keep the destination hash for the router, which starts after sign-in.
+    const heading = view.querySelector(".signin-card h2");
+    for (const link of view.querySelectorAll('a[href="#/plans"], a[href="#/compute"]')) {
+      const title = link.hash === "#/plans" ? "Sign in to open Plans" : "Sign in to open Compute";
+      if (location.hash === link.hash) heading.textContent = title;
+      link.onclick = event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        heading.textContent = title;
+        heading.tabIndex = -1;
+        heading.focus();
+      };
+    }
+  }
   // Search all published activities, including those outside the scratchpad planner.
   let guestCatalog;
   async function guestCourses() {
@@ -873,6 +869,8 @@ async function renderHome() {
     : "";
 
   const {last} = summary;
+  const firstVisit = !focus && !last;
+  const hasAgents = state.me.plan_agent || state.me.can_generate_plans || gyms.some(g => g.tutor || studyPlans.canAsk(g.id));
   const resume = !focus?.step && last && !last.solved
     ? `<a class="home-resume" href="#/gym/${encodeURIComponent(last.gym.id)}/${encodeURIComponent(last.problem.slug)}">
         ${courseMark(last.gym)}<span><small>Resume · ${esc(last.gym.title)}</small><b>${esc(last.problem.title)}</b></span>${studioIcon("arrow")}</a>`
@@ -882,6 +880,8 @@ async function renderHome() {
     ${homeStart(focus)}
     ${guestTransfer.summary()}
     ${resume}
+    ${firstVisit && hasAgents ? learningPreview(false) : ""}
+    ${firstVisit && state.me.can_run ? computePreview(false) : ""}
     ${!focus ? paperPaths.feature(false) : ""}
     ${!focus ? ml100.entry(gyms) : ""}
     ${reviewSection(data.reviews)}
@@ -908,7 +908,7 @@ async function renderHome() {
         </div>
       </section>
     </details>
-    ${!gyms.length ? '<p class="muted">No courses are published yet. You can still practice with drills and simulations. <a href="#/compute">Set up a worker</a></p>' : ""}
+    ${!gyms.length ? '<p class="muted">No courses are published yet. You can still practice with drills and labs. <a href="#/compute">Set up a worker</a></p>' : ""}
   </div>`;
   dailyPractice.mount(view.querySelector("[data-today]"),focus,state.me.can_run ? data.reviews?.due : []);
   bindGoal(gyms);
