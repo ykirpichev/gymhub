@@ -129,6 +129,7 @@ const courseStories = {
       scale_boundary: "Rescaling the accumulated answer takes time. Find the boundary where skipping that work changes the result.",
       kernel_lab: "Put the versions side by side. Predict which change will matter on a particular GPU before comparing timings.",
       fp16_tiles: "Keep the inputs fixed and change the schedule. Does the same choice pay off on Hopper and Blackwell?",
+      kv_shard_cost: "A long chat no longer fits on one GPU. Split its memory across workers and count what crosses the network for every new token.",
       shard_merge_triton: "Different GPUs now hold pieces of the same row. Combine their partial answers and check that each piece still carries the right weight.",
     },
   },

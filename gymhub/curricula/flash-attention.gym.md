@@ -796,6 +796,200 @@ solve([-3,1,0,-2,2,4], [[5],[1],[-3],[4],[9],[6]], 2, 5)  # finish below thresho
 ### Editorial
 A common shift cancels in a normalized average. Keeping it fixed leaves the previous sums intact and bounds new weights by `exp(tau)`. Skipping the multiply is useful only if the hardware actually avoids work. A branchless select that evaluates both branches can preserve the result while saving no instructions. A production implementation also has to choose a safe threshold for its precision and account for how rows share execution resources.
 
+# Serving lab · Sharded attention under traffic
+Take the device merge into a serving loop. Size a sharded KV cache, read a per-worker trace and reproduce a scheduling regression on CPU before you touch a GPU.
+
+## Size a sharded KV cache
+id: kv_shard_cost
+difficulty: easy
+minutes: 8
+summary: Count the KV cache each worker holds and the bytes it sends per generated token.
+concepts: KV cache, context parallelism, distributed inference, communication
+
+**Memory moves, the answer does not.** Split one long sequence's KV cache across workers by token. Every worker keeps keys and values for its tokens in every layer. When the model generates the next token, each worker attends the new query to its own keys and sends back the summary from [Merge attention across devices](#/gym/flash-attention/shard_merge): `m` and `l` as two 4-byte floats, plus one output vector of `head_dim` values per query head.
+
+Implement `solve(tokens, workers, layers, q_heads, kv_heads, head_dim, dtype_bytes)`. Deal the tokens as evenly as possible, so no two workers differ by more than one token. Return `[largest_worker_bytes, sent_bytes]`:
+
+- `largest_worker_bytes`: KV cache bytes on the busiest worker. One token stores a key and a value for every layer and KV head.
+- `sent_bytes`: bytes all workers send for one generated token, summed over layers and query heads. A worker that holds no tokens sends nothing.
+
+For 128,000 tokens on 4 workers with 32 layers, 32 query heads, 8 KV heads, width 128 and FP16 values, return `[4194304000, 1081344]`. Each worker holds about 3.9 GiB, and the whole cluster sends about 1 MiB per token.
+
+### Starter
+```python
+def solve(tokens, workers, layers, q_heads, kv_heads, head_dim, dtype_bytes):
+    per_token = layers * kv_heads * head_dim * dtype_bytes
+    largest = tokens * per_token // workers
+    # Each worker returns m, l and an output vector for every query head.
+    sent = 0
+    return [largest, sent]
+```
+
+### Hints
+- One token stores two vectors per layer and KV head: the key and the value.
+- With 10 tokens on 4 workers, the busiest worker holds 3 tokens.
+- With 3 tokens on 4 workers, one worker is empty. Count only the workers that hold at least one token.
+
+### Solution
+```python
+def solve(tokens, workers, layers, q_heads, kv_heads, head_dim, dtype_bytes):
+    per_token = 2 * layers * kv_heads * head_dim * dtype_bytes
+    busiest = -(-tokens // workers)
+    senders = min(tokens, workers)
+    per_head = 8 + head_dim * dtype_bytes
+    return [busiest * per_token, senders * layers * q_heads * per_head]
+```
+
+### Tests
+```python
+solve(128000, 4, 32, 32, 8, 128, 2) == [4194304000, 1081344]  # 8B-class model, 128k context
+solve(10, 4, 1, 1, 1, 4, 4) == [96, 96]  # uneven split
+solve(3, 4, 2, 4, 2, 8, 2) == [128, 576]  # one worker is empty
+solve(0, 4, 2, 4, 2, 8, 2) == [0, 0]  # no context yet
+solve(256000, 4, 32, 32, 8, 128, 2)  # context doubles, traffic stays put
+solve(131072, 8, 80, 64, 8, 128, 1)  # FP8 cache on eight workers
+```
+
+### Editorial
+The cache grows with the context and shrinks with the number of workers: `ceil(tokens / workers) × 2 × layers × kv_heads × head_dim × dtype_bytes`. The traffic per generated token is `workers × layers × q_heads × (8 + head_dim × dtype_bytes)` and does not depend on the context length at all. Doubling 128,000 tokens to 256,000 doubles each worker's cache and leaves the 1 MiB per token unchanged. Grouped-query attention shrinks the cache by sharing KV heads, but every query head still sends its own output. The trade-off at small contexts runs the other way: with 2,000 tokens a 4-way split saves about 190 MiB per worker and adds the same 1 MiB per token, plus a round trip on every step.
+
+## Read a per-worker trace
+id: shard_trace
+difficulty: medium
+minutes: 3
+summary: Find the worker that dominates a merge when the maximum score is not the whole story.
+concepts: online softmax, distributed inference, debugging
+
+Four workers report their summaries for one query row. Width is 1.
+
+| Worker | `m` | `l` | `out` |
+|---|---|---|---|
+| 0 | 2.0 | 3.0 | 1.0 |
+| 1 | 6.0 | 1.0 | 5.0 |
+| 2 | empty | 0 | — |
+| 3 | 5.0 | 4.0 | −1.0 |
+
+Which worker's output receives the largest weight in the merged answer?
+
+### Choices
+- [ ] Worker 0, because it reports the most keys with a moderate score.
+- [ ] Worker 1, because it holds the largest score.
+- [ ] Worker 2, because an empty worker resets the running maximum.
+- [x] Worker 3, because its mass is largest after moving to the global maximum.
+
+### Hints
+- Convert each mass to the global maximum 6: `l × exp(m − 6)`.
+
+### Explanation
+The weights are `3e⁻⁴ ≈ 0.055`, `1`, nothing for the empty worker and `4e⁻¹ ≈ 1.47`. Worker 3 dominates even though worker 1 holds the peak score. The merged output is `(0.055 × 1 + 1 × 5 + 1.47 × −1) / 2.53 ≈ 1.42`. When a merged answer looks wrong, print these converted weights per worker first. A weight far from the share of keys a worker holds is usually a real late maximum, a missing shift, or a worker that reported `l` relative to the wrong `m`.
+
+## Reproduce a streaming regression
+id: prefill_chunking
+difficulty: hard
+minutes: 20
+summary: Simulate a serving loop where one long prompt freezes every chat, then fix it with chunked prefill.
+concepts: LLM serving, chunked prefill, time to first token, inter-token latency, scheduling
+
+**One long prompt, every chat stalls.** A serving engine runs in steps. Each step processes one decode token for every request that is already generating, plus some prompt tokens (prefill) for requests that are waiting. A step costs `4 + tokens` ticks, so a step that reads a 400-token prompt takes 400 ticks longer for everyone in it.
+
+Implement `solve(requests, chunk)`. Each request is `[arrival, prompt_tokens, output_tokens]` with integer ticks and at least one prompt and one output token. Start the clock at 0 and repeat until every request has produced all its tokens:
+
+1. **Decode.** Every request whose prompt is fully read and that still owes tokens adds one token to this step.
+2. **Prefill.** Requests that have arrived (`arrival ≤ now`) and still have prompt left wait in order of arrival, ties by list position. If `chunk` is 0, read the whole remaining prompt of the first waiting request. Otherwise read up to `chunk` prompt tokens in total, in queue order, splitting a prompt across steps when needed.
+3. If the step has no work, jump the clock to the next arrival with prompt left. Otherwise advance the clock by `4 + tokens` and stamp the step's end time on one new token for each decoding request and for each request whose prompt finished in this step. That is its first token. It starts decoding in the next step.
+
+Return `[ttft, worst_gap]`, one entry per request: time from arrival to the first token, and the largest gap between consecutive tokens of that request (0 if it produces one token).
+
+For a chat `[0, 4, 6]` and a document `[10, 400, 2]`, the unchunked engine (`chunk=0`) returns `[[8, 408], [405, 6]]`. The chat's third token waits behind the whole document. With `chunk=64`, the chat's worst gap falls to 69 ticks and the document's first token arrives 27 ticks later: `[[8, 435], [69, 5]]`.
+
+**Compare fixes with the same workload.** Try `chunk` values of 32, 64 and 128 on the example. Which number would you report to a user who reads streamed text, and which to one who waits for a long summary?
+
+### Starter
+```python
+def solve(requests, chunk):
+    n = len(requests)
+    left = [r[1] for r in requests]
+    stamps = [[] for _ in requests]
+    queue = sorted(range(n), key=lambda i: (requests[i][0], i))
+    now = 0
+    while any(len(stamps[i]) < requests[i][2] for i in range(n)):
+        decoding = [i for i in range(n) if left[i] == 0 and len(stamps[i]) < requests[i][2]]
+        waiting = [i for i in queue if requests[i][0] <= now and left[i] > 0]
+        reads = {}
+        if waiting:
+            # The regression: one step swallows a whole prompt. Respect chunk.
+            reads[waiting[0]] = left[waiting[0]]
+        if not decoding and not reads:
+            now = min(requests[i][0] for i in range(n) if left[i] > 0)
+            continue
+        now += 4 + len(decoding) + sum(reads.values())
+        for i in decoding:
+            stamps[i].append(now)
+        for i, take in reads.items():
+            left[i] -= take
+            if left[i] == 0:
+                stamps[i].append(now)
+    ttft = [stamps[i][0] - requests[i][0] for i in range(n)]
+    gaps = [max((b - a for a, b in zip(s, s[1:])), default=0) for s in stamps]
+    return [ttft, gaps]
+```
+
+### Hints
+- Keep `chunk == 0` as it is. Otherwise keep a running budget of `chunk` tokens and walk the waiting queue.
+- Take `min(budget, left[i])` from each waiting prompt and stop when the budget reaches zero.
+- Only the step that reads the last prompt token stamps the first output token.
+
+### Solution
+```python
+def solve(requests, chunk):
+    n = len(requests)
+    left = [r[1] for r in requests]
+    stamps = [[] for _ in requests]
+    queue = sorted(range(n), key=lambda i: (requests[i][0], i))
+    now = 0
+    while any(len(stamps[i]) < requests[i][2] for i in range(n)):
+        decoding = [i for i in range(n) if left[i] == 0 and len(stamps[i]) < requests[i][2]]
+        waiting = [i for i in queue if requests[i][0] <= now and left[i] > 0]
+        reads = {}
+        if waiting and chunk == 0:
+            reads[waiting[0]] = left[waiting[0]]
+        elif waiting:
+            budget = chunk
+            for i in waiting:
+                if budget == 0:
+                    break
+                reads[i] = min(budget, left[i])
+                budget -= reads[i]
+        if not decoding and not reads:
+            now = min(requests[i][0] for i in range(n) if left[i] > 0)
+            continue
+        now += 4 + len(decoding) + sum(reads.values())
+        for i in decoding:
+            stamps[i].append(now)
+        for i, take in reads.items():
+            left[i] -= take
+            if left[i] == 0:
+                stamps[i].append(now)
+    ttft = [stamps[i][0] - requests[i][0] for i in range(n)]
+    gaps = [max((b - a for a, b in zip(s, s[1:])), default=0) for s in stamps]
+    return [ttft, gaps]
+```
+
+### Tests
+```python
+solve([[0, 4, 6], [10, 400, 2]], 0) == [[8, 408], [405, 6]]  # the regression
+solve([[0, 4, 6], [10, 400, 2]], 64) == [[8, 435], [69, 5]]  # chunked prefill
+solve([[0, 8, 3], [0, 8, 3]], 16) == [[20, 20], [6, 6]]  # one chunk reads both prompts
+solve([[5, 3, 2]], 2) == [[11], [5]]  # idle start, prompt split in two
+solve([[0, 4, 6], [10, 400, 2]], 128)  # bigger chunks
+solve([[0, 2, 5], [3, 30, 1], [4, 30, 4], [40, 5, 2]], 10)  # mixed traffic, late arrival
+solve([[0, 2, 5], [3, 30, 1], [4, 30, 4], [40, 5, 2]], 25)
+solve([[0, 8, 3], [0, 8, 3]], 0)  # unchunked queue
+```
+
+### Editorial
+Without chunking, a decode step that also reads a prompt of P tokens takes P + 5 ticks, so every streaming request sees a gap that grows with the longest prompt in the queue. Chunking caps that gap at about `chunk + 4 + decoders` ticks. It is not free: the long prompt now pays the fixed step cost once per chunk and shares each step with decodes, so its time to first token rises from 408 to 435 ticks at `chunk=64`. Smaller chunks protect streaming more and delay long prompts more. Report both numbers, measured on the same arrival trace, whenever you compare schedulers. Real engines (vLLM, SGLang, TensorRT-LLM) add a per-step token budget, prefix caching and separate prefill and decode machines, but the trade-off you measured here is the one they tune. To go from simulation to hardware, run [the Triton merge](#/gym/flash-kernels/shard_merge_triton) with your shard sizes and label every number with the GPU it came from.
+
 # Kernel lab · Put the versions side by side
 Take the CPU exercises into the existing GPU graders and compare changes under the same workload.
 
