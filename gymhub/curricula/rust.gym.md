@@ -7,140 +7,434 @@ gpu: false
 order: 2.3
 ---
 
-Start with a complete Rust program, then use ownership, borrowing, enums and traits to build a metrics processor. Compact slices in place, parse records, group points by key, compute a sliding maximum in amortized O(1) time per point and maintain alert state across batches. Test late samples, overflow and duplicate keys.
+Learn to read and write Rust with the standard library. Start with numbers, expressions and functions. Work with borrowed slices, UTF-8 text and collections, define your own types, handle errors and test a command-line program. Each lesson includes a complete example you can run with Cargo. The exercises use Rust 2021 and the standard library.
 
-The board compiles with `rustc --edition=2021` and the standard library only. Code must build on Rust 1.63.
+- [The Rust Programming Language](https://doc.rust-lang.org/book/): Language concepts and larger examples.
+- [Standard library](https://doc.rust-lang.org/std/): Search for a type or method, such as u8, str or split_once.
+- [Rust by Example](https://doc.rust-lang.org/rust-by-example/): Edit and run short programs online.
+- [Rustlings](https://rustlings.rust-lang.org/): Additional compiler-guided practice.
 
-- [The Rust Programming Language](https://doc.rust-lang.org/book/): Chapters 3–6 (syntax, ownership, structs and enums), 9 (errors), 10 (traits and lifetimes), 16 (concurrency).
-- [Rust standard library](https://doc.rust-lang.org/std/): `Vec`, `VecDeque`, `HashMap`, `BTreeMap`, `str`.
-- [InfluxDB line protocol](https://docs.influxdata.com/influxdb/v2/reference/syntax/line-protocol/): The full format the parsing lab simplifies.
-- [Prometheus alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): How `for` delays a firing alert.
+# 1 · Variables, functions and numbers
+Compile a small program, read its types and calculate with signed integers and floating-point numbers.
 
-# 1 · Rust syntax and control flow
-Read a complete program, then combine expressions, branches and loops to summarize a sensor packet.
-
-## From main to a return value
+## Your first Rust program
 id: rust_program
-minutes: 8
-summary: Read a function signature, follow a call and see how a block returns a value.
-concepts: Rust, syntax, functions, types, shadowing, expressions
+minutes: 7
+summary: Run a program with Cargo and follow a function call from its arguments to its return value.
+concepts: Rust, Cargo, fn, let, macros
 
-A sensor reads 7 degrees and its calibration offset is −2. The monitor cares about the amount **above** 4 degrees. Here is the whole program.
+Install Rust with [rustup](https://rustup.rs/) if you need a compiler. Run `rustc --version` and `cargo --version` in a terminal to check that both commands are available. Then create your first project.
+
+```sh
+cargo new --edition 2021 hello
+cd hello
+cargo run
+```
+
+Cargo creates a package. `Cargo.toml` gives its name, edition and dependencies. For now you only need `src/main.rs`. Replace that file with this program and run `cargo run` again.
 
 ```rust
-fn excess(raw: i32, offset: i32) -> i32 {
-    let corrected = raw + offset;
-    if corrected > 4 { corrected - 4 } else { 0 }
+fn area(width: i32, height: i32) -> i32 {
+    width * height
 }
 
 fn main() {
-    let raw: i32 = 7;
-    let delta = excess(raw, -2); // 5 degrees, 1 above the limit
-    println!("excess = {delta}");
-    assert_eq!(delta, 1);
+    let w = 6;
+    let h: i32 = 4;
+    let result = area(w, h);
+    println!("{w} by {h} = {result}");
+    assert_eq!(result, 24);
 }
 ```
 
-**Follow the call.** Execution starts in `main`. The keyword `fn` declares a function, parentheses hold its parameters and braces delimit its body. Each `name: type` pair gives a parameter its type. The arrow in `-> i32` specifies the result. At the call site, arguments line up by position. Here `raw` gets 7 and `offset` gets −2.
+The program prints `6 by 4 = 24`. Execution begins in `main` even though `area` appears first. Rust reads the function definitions before it checks the calls.
 
-**Read the punctuation.** A `let` statement binds a name to a value. Rust infers `corrected` and `delta` from the arithmetic and the function signature. The compiler still checks their types. A `//` comment runs to the end of the line. The `!` on `println!` marks a macro invocation. It prints `excess = 1` by inserting the value of `delta`. The assertion stops the program if the two values differ.
+| Syntax | Meaning here |
+|---|---|
+| `fn area` | Define a function named `area`. |
+| `(width: i32, height: i32)` | Two parameters, each a signed 32-bit integer. |
+| `-> i32` | The caller gets one signed integer back. |
+| `{ width * height }` | A block whose value is the product of its arguments. |
+| `let w = 6;` | Create a local binding. The call to `area` tells Rust that `w` must be an `i32`. |
+| `let h: i32 = 4;` | Write the type explicitly after the name. |
 
-**Follow the value out.** The condition must be a `bool`. The chosen brace block evaluates to 1 here, and either branch produces an `i32`. The entire `if` is the function's final expression. A trailing semicolon would discard its result and leave the block with the unit value `()`. If the compiler reports “expected `i32`, found `()`”, check the final line of each block. Use `return 0;` when you need to exit early.
+`area(w, h)` is a function call. The `!` in `println!` and `assert_eq!` marks a macro invocation. The first macro formats and prints its arguments. The second checks that two values compare equal and stops the program on a mismatch. A passing assertion prints nothing. Text after `//` is a comment.
 
-| Type | Example | Use in the monitor |
-|---|---|---|
-| `i32` | `-2` | Signed 32-bit reading |
-| `usize` | `5_usize` | Unsigned length or index |
-| `f64` | `2.5` | Fractional measurement |
-| `bool` | `raw > 4` | True or false condition |
-| `char` | `'C'` | One Unicode scalar value |
+**Make the compiler explain a semicolon.** Put a semicolon after `width * height` and run `cargo check`. The diagnostic contains `expected i32, found ()`. A semicolon turns that expression into a statement and discards its value. A block with no final expression produces `()`, called unit. Remove the semicolon or write `return width * height;`. Run `cargo fmt` to format the file.
 
-Rust keeps numeric types distinct. Integer division `5 / 2` yields 2. For a fractional mean, convert before dividing, as in `f64::from(5) / 2.0`. The `::` selects the conversion function `from` on the type `f64`. A dot calls a method on a value, as in `packet.len()` for the length of a packet.
+Each lesson has a complete program. Reuse this project or run the program in the [Rust Playground](https://play.rust-lang.org/). The graded exercises supply `main`, so keep the given function signature and edit its body. All examples use Rust 2021 and the standard library.
 
-**Run it.** With Rust installed, save the program as `sensor.rs` and run `rustc --edition=2021 sensor.rs && ./sensor`. In a Cargo project, put it in `src/main.rs` and use `cargo run`. The board supplies `main` for coding labs. Keep the starter signature and edit the function body. Later examples can go inside `main`, with blocks on the same page read in order.
+## Mutation, shadowing and scope
+id: bindings
+minutes: 6
+summary: Use mut to change a binding and a new let to introduce a name, even one of a different type.
+concepts: let, mut, const, blocks, shadowing, tuples
 
-## Bindings, arrays and loops
+```rust
+const SECONDS_PER_MINUTE: i32 = 60;
+
+fn split(total: i32) -> (i32, i32) {
+    let minutes = total / SECONDS_PER_MINUTE;
+    let seconds = total % SECONDS_PER_MINUTE;
+    (minutes, seconds)
+}
+
+fn main() {
+    let mut elapsed = 58;
+    elapsed += 5;
+    let pair = split(elapsed);
+    let (minutes, seconds) = pair;
+
+    let label = {
+        let seconds = format!("{seconds:02}");
+        format!("{minutes}:{seconds}")
+    };
+    assert_eq!(label, "1:03");
+    assert_eq!(seconds, 3);
+    assert_eq!(pair.0, 1);
+    println!("{pair:?} -> {label}");
+}
+```
+
+`let mut elapsed = 58;` creates one mutable integer. `elapsed += 5;` assigns 63 to that same variable. Take out `mut` and Rust rejects the assignment. A `const` has an explicit type and a value the compiler can evaluate. It can live outside a function.
+
+`split(63)` returns the tuple `(1, 3)`. The operator `/` divides integers and `%` gives the remainder. A tuple groups a fixed number of values whose types can differ. For example, `(42, true)` can have type `(i32, bool)`. Read a field by position, starting at `.0`, or unpack both fields with a pattern such as `let (minutes, seconds) = pair;`. A one-element tuple needs a comma, as in `(3,)`.
+
+The inner `let seconds` reads the outer integer on its right-hand side. `format!` creates a `String`, and `:02` pads to at least two digits with zeros. Inside the braces the name now refers to `"03"`. This is **shadowing**. The inner name goes out of scope at `}`, so the next assertion sees the integer 3 again.
+
+The last expression in the block supplies `label`. The semicolon **after** the closing brace ends the surrounding `let` statement. `:?` asks for the debug representation of the tuple. The output is `(1, 3) -> 1:03`.
+
+## Integer widths, division and floats
+id: numbers
+minutes: 10
+summary: Choose a numeric type, convert before arithmetic and specify how to handle overflow.
+concepts: i32, u8, usize, f64, casts, overflow, division
+
+| Types | What they represent |
+|---|---|
+| `i8 i16 i32 i64 i128` | Signed integers. An `i8` holds −128 through 127. |
+| `u8 u16 u32 u64 u128` | Unsigned integers. A `u8` holds 0 through 255. |
+| `usize isize` | Integers the width of a pointer. Lengths and indices use `usize`. |
+| `f32 f64` | Binary floating point with about 7 and 15 significant decimal digits respectively. |
+
+Without another constraint, an integer literal defaults to `i32` and a floating literal to `f64`. Write a suffix to choose a type, as in `42u8` or `1_000_i64`. Underscores separate digits for readability. A minus sign negates a value.
+
+```rust
+fn main() {
+    let a = 250u8;
+    let b = 10u8;
+    assert_eq!(u16::from(a) + u16::from(b), 260);
+    assert_eq!(a.checked_add(b), None);
+    assert_eq!(a.saturating_add(b), 255);
+    assert_eq!(a.wrapping_add(b), 4);
+
+    let n = -7i32;
+    assert_eq!((n / 3, n % 3), (-2, -1));
+    assert_eq!((n.div_euclid(3), n.rem_euclid(3)), (-3, 2));
+
+    let mean = f64::from(5) / 2.0;
+    assert_eq!(mean, 2.5);
+    assert_eq!(f64::from(5 / 2), 2.0);
+    assert!((0.1_f64 + 0.2 - 0.3).abs() < 1e-12);
+}
+```
+
+**Where does the calculation happen?** `u16::from(a)` calls a conversion function on the destination type. The sum is computed in `u16`. Writing `u16::from(a + b)` would add the bytes first. With overflow checks enabled, that addition panics. Use `checked_add` when the caller should handle failure, `saturating_add` to clamp at the type limit, or `wrapping_add` for arithmetic modulo 256. `None` represents the missing result of a checked operation.
+
+An explicit cast can lose information. `300u16 as u8` keeps the low eight bits, producing 44. `u8::try_from(300u16)` reports an error instead.
+
+**Negative time.** Integer division truncates toward zero. For −7 divided by 3, `-7 = -2 * 3 - 1`. Euclidean division chooses a nonnegative remainder, so `-7 = -3 * 3 + 2`. The dot in `n.rem_euclid(3)` calls a method on `n`.
+
+**Fractional time.** For a mean, convert before dividing. Once `5 / 2` has produced 2, the fraction is gone. The last assertion uses a tolerance because most decimal fractions have no exact finite binary representation. Choose a tolerance appropriate to the calculation.
+
+## Convert signed seconds to a time of day
+id: clock_parts
+difficulty: easy
+minutes: 12
+concepts: integers, tuples, rem_euclid
+
+Return `(hour, minute, second)` for a signed number of seconds relative to midnight. Use a 24-hour clock. A day has exactly 86,400 seconds. Accept every `i32` value.
+
+| Seconds | Result |
+|---|---|
+| `3_661` | `(1, 1, 1)` |
+| `-1` | `(23, 59, 59)` |
+| `86_401` | `(0, 0, 1)` |
+
+The grader displays tuples as lists. Run the starter once to see how it reports a mismatch.
+
+### Hints
+- Reduce the input to the range 0 through 86,399 with one method call.
+- Divide by 60 to get whole minutes since midnight. Use the remainder to keep only the minutes in this hour.
+
+### Starter
+```rust
+fn solve(seconds: i32) -> (i32, i32, i32) {
+    (0, 0, 0)
+}
+```
+
+### Solution
+```rust
+fn solve(seconds: i32) -> (i32, i32, i32) {
+    let day = seconds.rem_euclid(86_400);
+    (day / 3600, day / 60 % 60, day % 60)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(seconds):
+    hour, rest = divmod(seconds % 86400, 3600)
+    return [hour, *divmod(rest, 60)]
+
+
+def cases():
+    return [{'seconds': x} for x in [-2**31, -172801, -86400, -3601, -1, 0, 59, 60, 3661, 86399, 86401, 2**31 - 1]]
+
+
+def build():
+    return Problem(slug="clock_parts", title="Convert signed seconds to a time of day", difficulty="easy",
+                   summary="integers, tuples, rem_euclid", params=['seconds'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let seconds: i32 = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(seconds))
+    }));
+}
+```
+
+### Editorial
+For −1, the remainder is 86,399. That gives 23 whole hours, 1,439 whole minutes and 59 seconds. Only 59 of those minutes belong to the last hour. Reducing first avoids negating `i32::MIN`, whose positive counterpart cannot fit in `i32`.
+
+```rust
+fn solve(seconds: i32) -> (i32, i32, i32) {
+    let day = seconds.rem_euclid(86_400);
+    (day / 3600, day / 60 % 60, day % 60)
+}
+```
+
+# 2 · Control flow, bytes and arrays
+Use boolean expressions and patterns to select a branch, then repeat work with ranges and loops.
+
+## Booleans, if and match
+id: rust_branches
+minutes: 7
+summary: Use boolean conditions for decisions and match to unpack a value or select a range.
+concepts: bool, if, match, patterns, return
+
+```rust
+fn days(month: u8, year: u32) -> u8 {
+    let leap = year % 400 == 0 || (year % 4 == 0 && year % 100 != 0);
+    match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => 0,
+    }
+}
+
+fn main() {
+    assert_eq!(days(2, 1900), 28);
+    assert_eq!(days(2, 2000), 29);
+    assert_eq!(days(4, 2024), 30);
+    let d = days(13, 2024);
+    let label = if d == 0 { "invalid" } else { "valid" };
+    assert_eq!(label, "invalid");
+}
+```
+
+A `bool` has two values, `true` and `false`. Comparisons produce booleans. `==` compares, `!=` tests inequality, `!` negates. `a && b` skips `b` if `a` is false. `a || b` skips `b` if `a` is true. For example, `d != 0 && 60 / d > 1` avoids division by zero. Rust requires a boolean condition, so `if d` with an integer fails to compile.
+
+Both `if` and `match` can produce a value. The two branches that initialize `label` must have compatible types. Use `if month == 0 { return 0; }` for an early exit when the remaining code should run only for valid input.
+
+Read each `match` arm as `pattern => expression`. The first matching arm wins. February in 1900 matches the pattern `2`, fails the guard `if leap` and reaches the next arm. The vertical bar separates alternatives in a pattern. The inclusive range catches the remaining valid months. The wildcard `_` handles everything else. Remove it and the compiler lists uncovered values.
+
+Zero here is an agreed marker for an invalid month. Later we'll give that case its own type with `Option`.
+
+## Bytes, characters and bit operations
+id: rust_bytes
+minutes: 7
+summary: Read numeric literals in different bases and isolate fields using shifts and masks.
+concepts: u8, char, bool, binary, hexadecimal, bitwise operators
+
+```rust
+fn main() {
+    let letter: char = 'A';
+    let byte: u8 = b'A';
+    assert_eq!(byte, 65);
+    assert_eq!(byte, 0x41);
+    assert_eq!(byte, 0b0100_0001);
+    assert_eq!(char::from(byte), letter);
+
+    let pair = 0b1011_0100u8;
+    assert_eq!(pair >> 4, 11);
+    assert_eq!(pair & 0x0f, 4);
+    assert_eq!((11 << 4) | 4, pair);
+    assert_eq!(pair ^ 1, 0b1011_0101);
+    assert_eq!(!pair, 0b0100_1011);
+}
+```
+
+Single quotes denote a `char`, one Unicode scalar value. A `char` occupies four bytes in memory. `b'A'` is an ASCII byte literal. `"A"` is a string slice reference. The value `'é'` is a valid `char`, but `b'é'` is invalid because it isn't ASCII.
+
+One hexadecimal digit represents four bits. `0x41` is `4 * 16 + 1`. Rust also accepts binary with `0b` and octal with `0o`. These prefixes change how you write a number. The suffix in `0xffu8` chooses its type.
+
+In `1011_0100`, shifting right four places leaves `1011`. Bitwise AND with `0000_1111` keeps only the lower four bits. OR combines fields, XOR toggles selected bits and `!` flips every bit of an integer. The high bits of a right shift fill with zeros for unsigned integers. A signed negative integer keeps its sign.
+
+Use a wide enough type **before** shifting. A `u8` cannot hold a result with bits at positions 8 through 15.
+
+## Unpack a hexadecimal color
+id: rgb_bytes
+difficulty: easy
+minutes: 10
+concepts: u32, u8, casts, bit shifts
+
+A `u32` holds four bytes written `0xAARRGGBB` in hexadecimal. Return `(red, green, blue)` as three `u8` values. Ignore the high alpha byte.
+
+`0x8020C0FF` gives `(32, 192, 255)`. `0x00FF0000` gives `(255, 0, 0)`. The board supplies the integer value directly, so no text parsing is involved.
+
+### Hints
+- Each pair of hex digits occupies eight bits.
+- Move each desired byte to the low end of the integer, then convert it to a byte.
+
+### Starter
+```rust
+fn solve(color: u32) -> (u8, u8, u8) {
+    (0, 0, 0)
+}
+```
+
+### Solution
+```rust
+fn solve(color: u32) -> (u8, u8, u8) {
+    let red = (color >> 16) as u8;
+    let green = (color >> 8) as u8;
+    (red, green, color as u8)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(color):
+    return list(color.to_bytes(4, 'big')[1:])
+
+
+def cases():
+    return [{'color': x} for x in [0, 255, 0x00ff0000, 0x8000ff00, 0x8020c0ff, 0xff000000, 0x01020304, 0xffffffff]]
+
+
+def build():
+    return Problem(slug="rgb_bytes", title="Unpack a hexadecimal color", difficulty="easy",
+                   summary="u32, u8, casts, bit shifts", params=['color'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let color: u32 = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(color))
+    }));
+}
+```
+
+### Editorial
+The conversion to `u8` deliberately keeps the low eight bits. Shifting `0x8020C0FF` right by 16 gives `0x8020`, and its low byte is `0x20`. A second solution uses `let [_, r, g, b] = color.to_be_bytes();` to unpack a four-byte array.
+
+```rust
+fn solve(color: u32) -> (u8, u8, u8) {
+    let red = (color >> 16) as u8;
+    let green = (color >> 8) as u8;
+    (red, green, color as u8)
+}
+```
+
+## Arrays, ranges and loops
 id: rust_loops
 minutes: 8
-summary: Trace an accumulator, unpack a tuple and stop at the end of a packet.
-concepts: Rust, mutability, arrays, tuples, loops, ranges, control flow
-
-A fixed-size packet has room for five readings. The sensor writes −99 at the end of the valid data. Anything after that marker is stale. Compute the sum and count together so a real zero still counts as a sample.
+summary: Use for to visit a sequence, while to repeat a condition and break to return a value from loop.
+concepts: arrays, indexing, for, while, loop, break, continue
 
 ```rust
-fn summarize(packet: [i32; 5]) -> (i32, usize) {
-    let mut total = 0;
-    let mut count = 0;
-    for x in packet {
-        if x == -99 { break; }
-        total += x;
-        count += 1;
+fn main() {
+    let values: [i32; 5] = [4, -3, 0, 6, 9];
+    let mut positive = 0;
+    for x in values {
+        if x == 0 { break; }
+        if x < 0 { continue; }
+        positive += x;
     }
-    (total, count)
-}
+    assert_eq!(positive, 4);
 
-let packet = [7, -2, 0, -99, 12];
-let (sum, count) = summarize(packet);
-assert_eq!((sum, count), (5, 3));
-```
+    let mut squares = [0; 4];
+    for i in 0..squares.len() {
+        squares[i] = i * i;
+    }
+    assert_eq!(squares, [0, 1, 4, 9]);
 
-**Read the shapes.** The type `[i32; 5]` fixes both the element type and the length. The expression `[0; 5]` constructs five zeros. Indices start at zero, so `packet[4]` is 12. An out-of-bounds index panics. A tuple groups values that can have different types. The pattern `(sum, count)` unpacks the returned pair in order.
-
-**Follow the writes.** Bindings are immutable by default. `let mut total = 0;` allows `total += x;`, shorthand here for `total = total + x;`. The return type tells Rust to infer `i32` for the sum and `usize` for the count. Use `==` to compare and `=` to assign.
-
-| Current x | Running (total, count) | Decision |
-|---|---|---|
-| 7 | (7, 1) | Include |
-| −2 | (5, 2) | Include |
-| 0 | (5, 3) | Include |
-| −99 | (5, 3) | Stop before adding |
-
-`for x in packet` visits values in order. `break` exits the loop, so 12 is never read. `continue` skips just the current iteration. For an index range, `0..5` visits 0 through 4 and `0..=5` includes 5. Use `while` for a condition checked before each pass, or `loop` with an explicit exit.
-
-**Give a transformed value the same name.** A second `let` creates a new binding, called shadowing. It can change the type. Here `mean` starts as a number and ends as formatted text. The guard handles a packet that begins with the marker.
-
-```rust
-if count > 0 {
-    let mean = f64::from(sum) / count as f64;
-    let mean = format!("{mean:.2}");
-    assert_eq!(mean, "1.67");
+    let mut n = 120;
+    while n % 10 == 0 && n > 0 {
+        n /= 10;
+    }
+    let first_digit = loop {
+        if n < 10 { break n; }
+        n /= 10;
+    };
+    assert_eq!(first_digit, 1);
 }
 ```
 
-The `as` cast converts the count to a floating-point number. `format!` builds text in memory and `.2` requests two digits after the decimal point. Both `mean` bindings are local to the braces.
+The type `[i32; 5]` fixes one element type and a length. The expression `[0; 4]` builds four zeros. Here `i` is a `usize` because `len()` returns one. Assigning `i * i` lets Rust infer `[usize; 4]` for `squares`. In the first loop `continue` skips the negative number. `break` stops before 6 or 9 is visited.
 
-## Total the excess before the stop marker
-id: packet_excess
+`0..4` yields 0, 1, 2 and 3. `0..=4` includes 4, which would be outside a four-element array. Indexing outside the array panics. Prefer `for x in values` when you only need the elements.
+
+A `while` checks its condition before the first iteration. A `loop` enters unconditionally. The expression `break n` supplies its result. Here `n` goes from 120 to 12 in the `while` and from 12 to 1 in the `loop`. A plain `break` returns unit.
+
+## Count decimal digits and sum them
+id: digit_stats
 difficulty: easy
 minutes: 10
-summary: Combine early termination, a threshold and a running total in one pass.
-concepts: Rust, arrays, loops, conditions, accumulation
+concepts: loops, u32, tuples
 
-A packet holds five integers. Stop at the first −99. For each earlier reading above 4, add only the amount above 4. A lower reading contributes zero and processing continues. If the marker is absent, process all five values. All inputs are between −1000 and 1000.
+Return `(number_of_digits, sum_of_digits)` for a `u32`. Count zero as one digit. Work with integer arithmetic. The grader checks the returned pair.
 
-For `[7, 2, 6, -99, 20]` the contributions are 3, 0 and 2, so return 5. A marker in the first slot gives 0. The grader supplies `main` and calls `solve` with a new packet each time.
+`12003` gives `(5, 6)`, `10` gives `(2, 1)` and `0` gives `(1, 0)`.
 
 ### Hints
-- Decide when to stop before checking whether a reading contributes.
-- Keep a mutable total outside the loop. Subtract the threshold separately for each qualifying reading.
+- The remainder modulo ten is the last digit.
+- A loop that processes a digit before checking whether to stop handles zero naturally.
 
 ### Starter
 ```rust
-fn solve(packet: [i32; 5]) -> i32 {
-    // Replace this placeholder with your calculation.
-    0
+fn solve(mut n: u32) -> (u32, u32) {
+    (0, 0)
 }
 ```
 
 ### Solution
 ```rust
-fn solve(packet: [i32; 5]) -> i32 {
-    let mut total = 0;
-    for x in packet {
-        if x == -99 { break; }
-        if x > 4 { total += x - 4; }
+fn solve(mut n: u32) -> (u32, u32) {
+    let (mut count, mut sum) = (0, 0);
+    loop {
+        count += 1;
+        sum += n % 10;
+        n /= 10;
+        if n == 0 { break (count, sum); }
     }
-    total
 }
 ```
 
@@ -148,20 +442,18 @@ fn solve(packet: [i32; 5]) -> i32 {
 ```python file=problem.py
 from gymkit.spec import Problem
 
-def reference(packet):
-    end = packet.index(-99) if -99 in packet else len(packet)
-    return sum(max(0, x - 4) for x in packet[:end])
+
+def reference(n):
+    return [len(str(n)), sum(map(int, str(n)))]
+
 
 def cases():
-    return [{"packet": packet} for packet in [
-        [7, 2, 6, -99, 20], [-99, 9, 8, 7, 6], [4, 4, -1, 0, -99],
-        [5, 5, 5, 5, 5], [-1000, 1000, 4, -100, 6], [9, -99, 8, -99, 7],
-        [0, -3, 4, 5, -99], [8, 0, 0, 0, 9],
-    ]]
+    return [{'n': x} for x in [0, 1, 9, 10, 1000, 12003, 101010, 999999999, 4294967295]]
+
 
 def build():
-    return Problem(slug="packet_excess", title="Total the excess before the stop marker", difficulty="easy",
-                   summary="Rust, arrays, loops, conditions", params=["packet"], reference=reference, functional_cases=cases)
+    return Problem(slug="digit_stats", title="Count decimal digits and sum them", difficulty="easy",
+                   summary="loops, u32, tuples", params=['n'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
@@ -169,356 +461,135 @@ include!("solution.rs");
 
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        let packet: Vec<i32> = gym_io::arg(args, 0);
-        let packet = packet.try_into().unwrap();
-        gym_io::timed(move || solve(packet))
+        let n: u32 = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(n))
     }));
 }
 ```
 
 ### Editorial
-After each iteration, `total` holds the excess from the valid prefix seen so far. A low value leaves it unchanged. Only the marker ends the packet. Using `continue` at the marker would let stale values enter the sum. Each slot is visited at most once, with one integer of extra storage.
+Each pass removes one digit. For 10 the first pass adds zero and leaves 1. The second adds one and ends the loop. The loop runs once for zero and at most ten times for a `u32`.
 
 ```rust
-fn solve(packet: [i32; 5]) -> i32 {
-    let mut total = 0;
-    for x in packet {
-        if x == -99 { break; }
-        if x > 4 { total += x - 4; }
+fn solve(mut n: u32) -> (u32, u32) {
+    let (mut count, mut sum) = (0, 0);
+    loop {
+        count += 1;
+        sum += n % 10;
+        n /= 10;
+        if n == 0 { break (count, sum); }
     }
-    total
 }
 ```
 
-# 2 · Ownership, slices and optional values
-Borrow a batch, identify late samples and compact a time series in place.
+# 3 · Ownership, slices and Vec
+Follow a value through a move, edit part of an array by reference and resize a vector.
 
-## Who owns the buffer?
+## Copying, moving and borrowing
 id: ownership
 minutes: 9
-summary: Trace a vector from construction through a borrow, a mutation and a move.
-concepts: ownership, borrowing, moves, slices, vectors, Copy
-
-The five-slot packet had a fixed length. A live batch grows as readings arrive. `Vec<i32>` is a vector that owns storage for a sequence of integers. In `Vec<T>`, `T` stands for the element type. `vec!` initializes a vector with values. `Vec::new()` creates an empty one, and `batch.push(9)` appends a reading. The expression `&batch[..2]` borrows a view of the first two elements, called a slice.
+summary: Pass a String by value to transfer ownership or pass a reference to keep using it.
+concepts: ownership, Copy, Clone, String, references, drop
 
 ```rust
-let mut batch = vec![3, -2, 7];
-let first = batch[0];
-let head = &batch[..2];
-assert_eq!(head, &[3, -2]);
-batch.push(9);
-let sent = batch;
-assert_eq!(first, 3);
-assert_eq!(sent.len(), 4);
+fn length(text: &String) -> usize {
+    text.len()
+}
+
+fn finish(mut text: String) -> String {
+    text.push('!');
+    text
+}
+
+fn main() {
+    let a = 7;
+    let b = a;
+    assert_eq!(a + b, 14);
+
+    let name = String::from("Jo");
+    let size = length(&name);
+    let spare = name.clone();
+    let greeting = finish(name);
+    assert_eq!((size, greeting.as_str()), (2, "Jo!"));
+    assert_eq!(spare, "Jo");
+}
 ```
 
-| Line | What survives the operation? |
+An integer implements `Copy`. After `let b = a;` either name can still be used. A `String` owns a growable buffer of UTF-8 bytes. Moving a string transfers responsibility for releasing that buffer. Rust releases it when the owner is dropped, usually at the end of the owner's scope.
+
+| Operation | What happens to `name` |
 |---|---|
-| `let first = batch[0];` | An `i32` implements `Copy`. The integer now exists independently in both places. |
-| `let head = &batch[..2];` | The vector still owns all three elements. The shared reference sees indices 0 and 1. |
-| `batch.push(9);` | The last use of `head` has passed. The vector can now grow, even if growth relocates the elements. |
-| `let sent = batch;` | Ownership moves to `sent`. The allocation stays in place. The old name can no longer access it. |
+| `length(&name)` | The function borrows the string for reading. The caller can use it again. |
+| `name.clone()` | A second string gets its own copy of the text. |
+| `finish(name)` | The string moves into `text`. The returned string moves out to `greeting`. |
 
-**Read a compiler error as a timeline.** Insert `println!("{head:?}");` after the push. The `:?` requests debug formatting for the slice. Rust rejects the program because this later use keeps the shared borrow live across an operation that needs exclusive access. Print before the push, or take a fresh slice afterward. Reserving space cannot change the borrowing rule.
+Try adding `println!("{name}");` after the call to `finish`. The compiler reports a borrow of a moved value. The diagnostic points both to the move and to the later use. If you need to keep using the edited string under the same name, write `let name = finish(name);`.
 
-**Choose who cleans up.** When `sent` leaves scope, Rust drops the vector and releases its storage. Passing the vector to a function by value also moves it. If both sides need independent vectors, `batch.clone()` before the move copies the elements. If a function only needs to read them, a borrow avoids that copy. The next lesson applies this to arbitrary batch lengths.
+Here `&String` makes the borrow visible alongside its owned type. A more flexible parameter for reading text is `&str`. It accepts a view into a string as well as a literal. The text chapter shows why.
 
-## Repair the borrow
-id: last_use
-difficulty: easy
-minutes: 3
-concepts: borrowing, reallocation
-
-```rust
-let mut xs = vec![7, 8];
-let first = &xs[0];
-xs.push(9);
-println!("{}", first);
-```
-
-This fails to compile. Keep the print after the push. Which single change compiles and prints 7?
-
-### Choices
-- [ ] Call `xs.reserve(1)` before taking the reference.
-- [x] Replace the second line with `let first = xs[0];`.
-- [ ] Change the second line to `let first = &mut xs[0];`.
-- [ ] Add `'static` to the type of `first`.
-
-### Explanation
-Copying the `i32` ends the dependency on the vector. Reserving capacity makes the push safe at runtime, but the borrow checker reasons about types, not capacity, so the shared borrow still conflicts with `push`.
-
-## Read and edit a borrowed slice
+## Shared references and mutable slices
 id: first_reading
 minutes: 9
-summary: Read reference types and patterns, then update elements through an exclusive borrow.
-concepts: Rust, slices, references, dereferencing, loops, mutable borrows
-
-A fixed array and a growable vector can use the same counting function. A slice reference `&[i32]` carries a location and a length. The caller owns the elements. The function can inspect any contiguous part, including an empty one.
+summary: Borrow a contiguous region as &[T] for reading or &mut [T] for editing.
+concepts: slices, references, mutable borrows, dereferencing
 
 ```rust
-fn freezing(xs: &[i32]) -> usize {
-    let mut count = 0;
+fn total(xs: &[i32]) -> i32 {
+    let mut sum = 0;
     for &x in xs {
-        if x <= 0 { count += 1; }
+        sum += x;
     }
-    count
+    sum
 }
 
-let array = [3, -2, 0, 7];
-let mut batch = vec![3, -2, 0, 7];
-assert_eq!(freezing(&array), 2);
-assert_eq!(freezing(&batch[1..3]), 2);
-assert_eq!(freezing(&batch[..0]), 0);
-```
-
-**Three roles for `&`.** In the parameter type, `&[i32]` describes a shared reference. At the call site, `&array` borrows the array, which Rust can view as a slice. In `for &x in xs`, the loop receives each item as `&i32`. The pattern `&x` unpacks that reference and copies the integer into `x`. Equivalently, write `for r in xs` and compare `*r <= 0`. The `*` follows the reference to its value.
-
-**Change the access, keep the storage.** The counter moved through 0 → 0 → 1 → 2 → 2 without modifying the array. To change the caller’s readings, borrow the relevant region exclusively.
-
-```rust
-fn shift(xs: &mut [i32], offset: i32) {
+fn double(xs: &mut [i32]) {
     for x in xs {
-        *x += offset;
+        *x *= 2;
     }
 }
-
-shift(&mut batch[1..3], 2);
-assert_eq!(batch, [3, 0, 2, 7]);
-assert_eq!(freezing(&batch), 1);
-```
-
-Each `x` now has type `&mut i32`. Assignment through `*x` writes directly into the vector. `let mut batch` permits borrowing the local vector mutably, while `&mut [i32]` gives the function permission to edit its elements. The function has no `->` result because it returns `()`. Its effect is visible in the caller.
-
-You can have multiple shared borrows or one exclusive borrow of the same region at a time. A mutable slice still has a fixed length. A function that appends needs access to the vector itself, for example `fn append(xs: &mut Vec<i32>, x: i32) { xs.push(x); }`.
-
-The next examples also use `i64` for 64-bit timestamps. A pair `(i64, i64)` can hold a timestamp and a reading. Both integers implement `Copy`, so the pair does too.
-
-## Pick the parameter type
-id: slice_types
-difficulty: easy
-minutes: 3
-concepts: slices, ownership
-
-Match each function to the narrowest parameter that lets it do its job.
-
-### Match
-| Function | Parameter |
-|---|---|
-| `fn p99(xs: ?) -> i64` computes a percentile from a sorted batch | `&[i64]` |
-| `fn sort_batch(xs: ?)` sorts readings in place | `&mut [i64]` |
-| `fn drop_late(xs: ?)` removes some readings | `&mut Vec<i64>` |
-| `fn enqueue(xs: ?)` stores the batch in a queue | `Vec<i64>` |
-
-### Explanation
-Sorting reorders elements without changing the length, so a mutable slice is enough. Removing elements changes the length, which only the vector can do.
-
-## Sum deviations from a target
-id: rust_syntax
-difficulty: easy
-minutes: 3
-concepts: mutability, references, expressions
-
-The loop binds `reading` to a reference. Complete the function so it sums the absolute differences from a target without changing the batch. For `[3, -2, 0]` and target 1, the differences are 2, 3 and 1. Use `.abs()` for absolute value. Assume all intermediate results fit in `i32`.
-
-### Blanks
-```rust
-fn deviation(xs: &[i32], target: i32) -> i32 {
-    let [[mut]] sum = 0;
-    for reading in xs {
-        let value: i32 = [[*reading|reading.to_owned()|reading.clone()]];
-        sum += (value - target).abs();
-    }
-    [[sum|return sum|return sum;]]
-}
-```
-
-### Explanation
-`reading` has type `&i32`. Dereferencing copies its integer into `value`. Only the local sum changes. The final expression returns 6 for this batch and 0 for an empty slice.
-
-## Match enums and optional readings
-id: rust_option
-minutes: 8
-summary: Destructure variants, handle missing data and decide whether a result should borrow or own.
-concepts: enums, Option, match, pattern matching, if let
-
-A tuple stores several values together. An enum selects one variant at a time. A live sensor can carry a reading, while an offline sensor has no number to report.
-
-```rust
-enum Status {
-    Online(i32),
-    Offline,
-}
-
-fn display(status: Status) -> String {
-    match status {
-        Status::Online(x) if x > 4 => format!("high {x}"),
-        Status::Online(x) => format!("{x} degrees"),
-        Status::Offline => String::from("offline"),
-    }
-}
-
-assert_eq!(display(Status::Online(0)), "0 degrees");
-assert_eq!(display(Status::Online(7)), "high 7");
-assert_eq!(display(Status::Offline), "offline");
-```
-
-The return type `String` holds owned text. Both `format!` and `String::from` construct that type. A `match` tries arms from top to bottom. The pattern to the left of `=>` selects a variant and binds any data inside it. The optional `if` guard narrows the first arm. Even a guarded arm that handles most readings needs a fallback for the rest. The compiler checks coverage and requires compatible result types.
-
-**Use an existing enum when the only distinction is presence.** Rust provides `Option<T>` with variants `Some(T)` and `None`. A slice's `first()` returns `Option<&i32>` here. This makes the empty case explicit without reserving an integer as a marker.
-
-```rust
-fn first_status(xs: &[i32]) -> Status {
-    match xs.first() {
-        Some(&x) => Status::Online(x),
-        None => Status::Offline,
-    }
-}
-
-assert_eq!(display(first_status(&[])), "offline");
-assert_eq!(display(first_status(&[0])), "0 degrees");
-```
-
-The outer `Some` pattern selects the present case and the inner `&x` copies the integer, just as in the slice loop. The result owns its number. To handle only the present case, `if let Some(x) = xs.first() { println!("{x}"); }` skips an empty slice. If absence needs its own response, keep both arms visible.
-
-**Remember the newest timestamp.** The first point in a batch has no predecessor. Use `None` until a real timestamp arrives. The pattern `&(ts, _)` copies the timestamp from a borrowed pair and ignores its reading.
-
-```rust
-let mut newest: Option<i64> = None;
-for &(ts, _) in &[(4, 30), (2, 31), (7, 32)] {
-    match newest {
-        Some(n) if ts <= n => println!("{ts} is late"),
-        _ => newest = Some(ts),
-    }
-}
-assert_eq!(newest, Some(7));
-```
-
-The wildcard `_` matches both the initial `None` and any `Some` that failed the guard. The second point prints `2 is late`. It leaves the stored timestamp at 4. Even `i64::MIN` is a valid first timestamp, so a numeric minimum would make an ambiguous starting value.
-
-## Count retransmitted points
-id: count_late
-difficulty: easy
-minutes: 8
-concepts: Rust, slices, borrowing
-
-Borrow a slice of `(timestamp, value)` points. Count each point whose timestamp is less than or equal to the largest timestamp seen earlier in the batch. These points are retransmissions. The caller retains ownership of the slice.
-
-`[(1, 5), (3, 5), (2, 9), (3, 1), (4, 1)]` has 2: `(2, 9)` and `(3, 1)` arrive after 3.
-
-### Hints
-- Keep the largest timestamp seen so far in an `Option<i64>`. The first point is never late.
-- `for &(ts, _) in points` copies each tuple out of the borrowed slice.
-
-### Starter
-```rust
-fn solve(points: &[(i64, i64)]) -> usize {
-    0
-}
-```
-
-### Solution
-```rust
-fn solve(points: &[(i64, i64)]) -> usize {
-    let mut newest: Option<i64> = None;
-    let mut late = 0;
-    for &(ts, _) in points {
-        match newest {
-            Some(n) if ts <= n => late += 1,
-            _ => newest = Some(ts),
-        }
-    }
-    late
-}
-```
-
-### Files
-```python file=problem.py
-import random
-
-from gymkit.spec import Problem
-
-
-def reference(points):
-    late, newest = 0, None
-    for ts, _ in points:
-        if newest is not None and ts <= newest:
-            late += 1
-        else:
-            newest = ts
-    return late
-
-
-def cases():
-    fixed = [
-        [], [[7, 1]], [[1, 5], [3, 5], [2, 9], [3, 1], [4, 1]], [[2, 0], [2, 0], [2, 0]],
-        [[-9223372036854775808, 1], [-9223372036854775808, 2], [9223372036854775807, 3]],
-        [[5, 0], [4, 0], [3, 0], [6, 0]],
-    ]
-    rng = random.Random(4)
-    rand = [[rng.randrange(-20, 20), 0] for _ in range(500)]
-    return [{"points": p} for p in fixed] + [{"points": rand, "_name": "500 shuffled points"}]
-
-
-def build():
-    return Problem(slug="count_late", title="Count retransmitted points", difficulty="easy",
-                   summary="Rust, slices, borrowing", params=["points"], reference=reference, functional_cases=cases)
-```
-```rust file=rust/harness.rs
-mod gym_io;
-include!("solution.rs");
 
 fn main() {
-    std::process::exit(gym_io::serve(|args| {
-        let points: Vec<(i64, i64)> = gym_io::arg(args, 0);
-        gym_io::timed(move || solve(&points) as i64)
-    }));
+    let mut numbers = [2, 3, 4, 5];
+    let middle = &numbers[1..3];
+    assert_eq!(total(middle), 7);
+    double(&mut numbers[1..3]);
+    assert_eq!(numbers, [2, 6, 8, 5]);
+    assert_eq!(total(&numbers), 21);
 }
 ```
 
-### Editorial
-`&[(i64, i64)]` borrows the points for the call; the caller still owns the vector. Starting from `None` instead of `i64::MIN` matters: a first point at `i64::MIN` would otherwise count as late. This is the rule the compaction lab uses to drop late points.
+A slice reference contains a location and a length. `&numbers[1..3]` borrows elements 1 and 2. No elements are copied when the slice is created. The parameter `&[i32]` accepts slices of any length, including an empty slice.
 
-```rust
-fn solve(points: &[(i64, i64)]) -> usize {
-    let mut newest: Option<i64> = None;
-    let mut late = 0;
-    for &(ts, _) in points {
-        match newest {
-            Some(n) if ts <= n => late += 1,
-            _ => newest = Some(ts),
-        }
-    }
-    late
-}
-```
+`&` has three jobs in this program. In a **type**, `&[i32]` describes a shared reference. In an **expression**, `&numbers` borrows the array. In a **pattern**, `for &x in xs` takes each `&i32` yielded by the loop and copies its integer into `x`. You could also use `for x in xs { sum += *x; }`.
 
-## Apply a calibration offset
-id: calibrate
+The second loop binds `x` to an `&mut i32`. The dereference `*x` names the original element, so the assignment changes the array. `mut numbers` allows a mutable borrow of the array. `&mut [i32]` gives the function exclusive access to that region.
+
+**Reproduce a borrow conflict.** Move the first assertion below `double`. The shared reference would have to survive an overlapping mutable borrow. Keep its last use before the edit or take a fresh slice after it. For simultaneous edits to disjoint regions, `numbers.split_at_mut(2)` returns two mutable slices.
+
+## Reverse a half-open slice
+id: reverse_section
 difficulty: easy
 minutes: 10
-concepts: Rust, mutable slices, loops
+concepts: slices, usize, mutation
 
-Mutate the caller’s slice in place. Add 2 to every element and cap each result at 100. The grader reads the same slice after your function returns. Inputs range from −1000 to 1000.
+Reverse the elements of `xs[start..end]` in place. Leave everything else unchanged. The bounds satisfy `start <= end <= xs.len()`. An empty region does nothing.
 
-`[-4, 98, 99]` should become `[-2, 100, 100]`.
+For `[1, 2, 3, 4, 5]` with `start = 1` and `end = 4`, the caller should see `[1, 4, 3, 2, 5]`. The grader inspects the original slice after the call.
 
 ### Hints
-- Iterating over this slice gives you a mutable reference to each reading.
-- Use `*x` to read or assign the integer behind a reference.
+- The slice method reverse changes a slice in place.
+- Call the method on just the specified range. Rust borrows the receiver mutably for you.
 
 ### Starter
 ```rust
-fn solve(xs: &mut [i32]) {
-    // Update each reading.
+fn solve(xs: &mut [i32], start: usize, end: usize) {
 }
 ```
 
 ### Solution
 ```rust
-fn solve(xs: &mut [i32]) {
-    for x in xs {
-        *x = (*x + 2).min(100);
-    }
+fn solve(xs: &mut [i32], start: usize, end: usize) {
+    xs[start..end].reverse();
 }
 ```
 
@@ -526,17 +597,18 @@ fn solve(xs: &mut [i32]) {
 ```python file=problem.py
 from gymkit.spec import Problem
 
-def reference(xs):
-    return [min(x + 2, 100) for x in xs]
+
+def reference(xs, start, end):
+    return xs[:start] + xs[start:end][::-1] + xs[end:]
+
 
 def cases():
-    return [{"xs": xs} for xs in [
-        [], [-4, 98, 99], [100], [-1000, 1000], [0, 0, -2], list(range(90, 106)),
-    ]]
+    return [dict(zip(['xs', 'start', 'end'], row)) for row in [([],0,0), ([1],0,1), ([1,2,3,4,5],1,4), ([4,2,3,1],0,4), ([0,1],2,2), ([2,-3,9],1,3), ([1,2,4],0,2)]]
+
 
 def build():
-    return Problem(slug="calibrate", title="Apply a calibration offset", difficulty="easy",
-                   summary="Rust, mutable slices, loops", params=["xs"], reference=reference, functional_cases=cases)
+    return Problem(slug="reverse_section", title="Reverse a half-open slice", difficulty="easy",
+                   summary="slices, usize, mutation", params=['xs', 'start', 'end'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
@@ -545,371 +617,85 @@ include!("solution.rs");
 fn main() {
     std::process::exit(gym_io::serve(|args| {
         let xs: Vec<i32> = gym_io::arg(args, 0);
-        gym_io::timed(move || { let mut batch = xs; solve(&mut batch); batch })
+        let start: usize = gym_io::arg(args, 1);
+        let end: usize = gym_io::arg(args, 2);
+        gym_io::timed(move || { let mut xs = xs; solve(&mut xs, start, end); xs })
     }));
 }
 ```
 
 ### Editorial
-Each iteration borrows one element exclusively. Clamp after adding the offset. Time is linear and extra space is constant.
+The receiver of `reverse` is the selected slice. The method swaps opposite elements until it reaches the middle. It uses constant extra space. No subtraction from `end` is needed, so `0..0` is safe.
 
 ```rust
-fn solve(xs: &mut [i32]) {
-    for x in xs {
-        *x = (*x + 2).min(100);
-    }
+fn solve(xs: &mut [i32], start: usize, end: usize) {
+    xs[start..end].reverse();
 }
 ```
 
-## Trace the compaction
-id: compact_trace
-minutes: 5
-summary: One run of the write-index loop, step by step, and the bug that compares with the wrong point.
-concepts: in-place algorithms, invariants
-
-To shrink a vector in place, read each element once, write retained elements into the front of the same vector and call `truncate(w)` to discard the unused tail.
-
-Compact `[(1,5), (2,5), (3,5), (2,8), (4,8)]` with the rules of the next lab: drop late points, then keep only the first and last point of each run of equal values. `w` is the write index. `prev` is the last accepted point, held back until we know whether it ends its run.
-
-| r | point | decision | written so far | w | prev |
-|---|---|---|---|---|---|
-| 0 | (1,5) | first point: write it | (1,5) | 1 | (1,5), written |
-| 1 | (2,5) | same value: hold | (1,5) | 1 | (2,5), held |
-| 2 | (3,5) | same value: hold | (1,5) | 1 | (3,5), held |
-| 3 | (2,8) | 2 ≤ 3: late, skip | (1,5) | 1 | (3,5), held |
-| 4 | (4,8) | new value: write held (3,5), then (4,8) | (1,5) (3,5) (4,8) | 3 | (4,8), written |
-
-At the end `prev` is already written, so `truncate(3)` gives `[(1,5), (3,5), (4,8)]`. Writes never get ahead of reads: `w <= r` when row `r` starts and `w <= r + 1` when it ends (the table shows `w` after each row). A write at `r` only touches slots up to `r`, which the loop has already read.
-
-**The failure case.** A tempting shortcut checks lateness against `points[w - 1]`, the last point *written*. At r = 3 that is `(1,5)`, so `(2,8)` looks on time and the output becomes `[(1,5), (3,5), (2,8), (4,8)]`, with time going backwards. The held points (2,5) and (3,5) were accepted even though they weren't written.
-
-## Compact a time series in place
-id: compact_series
-difficulty: medium
-minutes: 25
-concepts: Rust, mutable borrows, in-place algorithms
-
-Compact a mutable slice of `(timestamp, value)` points in place using the following rules.
-
-1. **Drop late points.** A point whose timestamp is not greater than the last accepted point's timestamp is a retransmission. Drop it. Late points take no further part.
-2. **Deadband.** Among the accepted points, a run of consecutive equal values keeps only its **first and last** point, so a chart still draws the flat segment with the right length. A run of one point keeps that point.
-
-Modify the vector in place with O(1) extra memory. Timestamps and values are `i64`. The grader reads the vector back.
-
-`[(1, 5), (2, 5), (3, 5), (4, 7), (4, 9), (5, 7)]` becomes `[(1, 5), (3, 5), (4, 7), (5, 7)]`: `(4, 9)` is late, so `(4, 7)` and `(5, 7)` form one run.
-
-### Hints
-- Keep a write index. Everything before it is final.
-- Remember the previous accepted point and whether you already wrote it. When the value changes, the previous point closes its run.
-- Late detection compares with the last **accepted** timestamp, which may belong to a point the deadband removed.
-
-### Starter
-```rust
-fn solve(points: &mut Vec<(i64, i64)>) {
-    // Compact `points` in place.
-}
-```
-
-### Solution
-```rust
-fn solve(points: &mut Vec<(i64, i64)>) {
-    let mut w = 0;
-    let mut prev: Option<(i64, i64)> = None;
-    let mut prev_written = false;
-    for r in 0..points.len() {
-        let p = points[r];
-        if let Some(q) = prev {
-            if p.0 <= q.0 {
-                continue;
-            }
-            if p.1 == q.1 {
-                prev = Some(p);
-                prev_written = false;
-                continue;
-            }
-            if !prev_written {
-                points[w] = q;
-                w += 1;
-            }
-        }
-        points[w] = p;
-        w += 1;
-        prev = Some(p);
-        prev_written = true;
-    }
-    if let Some(q) = prev {
-        if !prev_written {
-            points[w] = q;
-            w += 1;
-        }
-    }
-    points.truncate(w);
-}
-```
-
-### Files
-```python file=problem.py
-import random
-
-from gymkit.spec import Problem
-
-
-def reference(points):
-    accepted = []
-    for ts, v in points:
-        if not accepted or ts > accepted[-1][0]:
-            accepted.append([ts, v])
-    out = []
-    for i, p in enumerate(accepted):
-        first = i == 0 or accepted[i - 1][1] != p[1]
-        last = i == len(accepted) - 1 or accepted[i + 1][1] != p[1]
-        if first or last:
-            out.append(p)
-    return out
-
-
-def rand(seed, n):
-    rng = random.Random(seed)
-    ts, pts = 0, []
-    for _ in range(n):
-        ts += rng.choice([-2, 0, 1, 1, 1, 3])
-        pts.append([ts, rng.choice([0, 0, 1, 2])])
-    return pts
-
-
-def cases():
-    fixed = [
-        [], [[5, 1]], [[1, 5], [2, 5]], [[1, 5], [2, 5], [3, 5]],
-        [[1, 5], [2, 5], [3, 5], [4, 7], [4, 9], [5, 7]],
-        [[1, 1], [2, 2], [3, 1], [4, 2]],
-        [[3, 0], [2, 1], [1, 2], [3, 3]],
-        [[1, 4], [1, 4], [1, 4]],
-        [[-5, 1], [-3, 1], [0, 1], [7, 2], [7, 3], [8, 2], [9, 2]],
-        [[1, -9223372036854775808], [2, 9223372036854775807], [3, 9223372036854775807]],
-    ]
-    return [{"points": p} for p in fixed] + [{"points": rand(s, 300), "_name": f"random {s}"} for s in range(8)] + [
-        {"points": rand(99, 200_000), "_name": "200k points"}]
-
-
-def build():
-    return Problem(slug="compact_series", title="Compact a time series in place", difficulty="medium",
-                   summary="Rust, mutable borrows, in-place algorithms", params=["points"], reference=reference,
-                   functional_cases=cases)
-```
-```rust file=rust/harness.rs
-mod gym_io;
-include!("solution.rs");
-
-fn main() {
-    std::process::exit(gym_io::serve(|args| {
-        let points: Vec<(i64, i64)> = gym_io::arg(args, 0);
-        gym_io::timed(move || { let mut v = points; solve(&mut v); v })
-    }));
-}
-```
-
-### Editorial
-The difficulty is that "is this the last point of its run" depends on the next accepted point, which you haven't seen yet. Hold the previous accepted point back: when the value changes or the input ends, write it if it wasn't already written as the first of its run.
-
-Writes never overtake reads (each accepted point is written at most once, after it was read), so overwriting `points[w]` never destroys a point you still need. One pass, O(1) extra memory, then `truncate`. `retain` alone can't express this, because keeping a point depends on its neighbors.
-
-A common bug compares the late-point timestamp with `points[w - 1]`, the last **written** point. A run's middle points are accepted but not written, so `(1,5) (2,5) (3,5) (2,8)` would wrongly accept `(2, 8)`.
-
-```rust
-fn solve(points: &mut Vec<(i64, i64)>) {
-    let mut w = 0;
-    let mut prev: Option<(i64, i64)> = None;
-    let mut prev_written = false;
-    for r in 0..points.len() {
-        let p = points[r];
-        if let Some(q) = prev {
-            if p.0 <= q.0 {
-                continue;
-            }
-            if p.1 == q.1 {
-                prev = Some(p);
-                prev_written = false;
-                continue;
-            }
-            if !prev_written {
-                points[w] = q;
-                w += 1;
-            }
-        }
-        points[w] = p;
-        w += 1;
-        prev = Some(p);
-        prev_written = true;
-    }
-    if let Some(q) = prev {
-        if !prev_written {
-            points[w] = q;
-            w += 1;
-        }
-    }
-    points.truncate(w);
-}
-```
-
-# 3 · Structs, errors and iterators
-Model a sensor, return useful errors and parse a line of metrics.
-
-## Store configuration and state in a struct
-id: rust_structs
+## Grow, sort and shorten a vector
+id: rust_vec
 minutes: 8
-summary: Construct a record, borrow text and choose a method receiver for each operation.
-concepts: structs, impl, methods, String, str, self
-
-A sensor has a name and a calibration offset. A tuple could store both, but names make the meaning of each field clear. A `struct` defines the fields. An `impl` block groups functions and methods for that type.
+summary: Choose Vec<T> for variable length and use slice methods for operations that keep the length fixed.
+concepts: Vec, push, pop, retain, dedup, sort
 
 ```rust
-struct Sensor {
-    name: String,
-    offset: i32,
-}
+fn main() {
+    let mut xs: Vec<i32> = Vec::with_capacity(4);
+    assert_eq!(xs.len(), 0);
+    xs.push(3);
+    xs.extend([1, 3, 1, 2]);
+    xs.dedup();
+    assert_eq!(xs, [3, 1, 3, 1, 2]);
 
-impl Sensor {
-    fn new(name: &str) -> Self {
-        Self { name: name.to_owned(), offset: 0 }
-    }
-
-    fn adjust(&mut self, delta: i32) {
-        self.offset += delta;
-    }
-
-    fn report(&self, raw: i32) -> String {
-        let corrected = raw + self.offset;
-        format!("{} = {corrected}", self.name)
-    }
-}
-
-let mut inlet = Sensor::new("inlet");
-inlet.adjust(-2);
-assert_eq!(inlet.report(7), "inlet = 5");
-assert_eq!(inlet.report(0), "inlet = -2");
-```
-
-**Trace the text.** A string literal such as `"inlet"` provides a borrowed UTF-8 string slice, `&str`. An owned `String` can grow and moves like a vector. `name.to_owned()` copies the text once so the sensor can keep it after the input borrow ends. Pass `&some_string` to a parameter of type `&str` to lend existing text. Both string types measure `.len()` in bytes. Use `.chars()` to iterate over Unicode scalar values.
-
-**Read the receiver.** `Self` means `Sensor` inside this block. Lowercase `self` names the instance. Rust borrows the receiver automatically for a method call.
-
-| Call | Equivalent form | Access |
-|---|---|---|
-| `Sensor::new("inlet")` | An associated function with no receiver | Constructs a value |
-| `inlet.adjust(-2)` | `Sensor::adjust(&mut inlet, -2)` | Changes the stored offset |
-| `inlet.report(7)` | `Sensor::report(&inlet, 7)` | Reads the same offset on every call |
-
-A method taking `self` by value would consume this sensor. For example, `fn into_name(self) -> String { self.name }` could hand the caller the existing name without allocating another string.
-
-## Parse a line and propagate errors
-id: rust_result
-minutes: 10
-summary: Translate a parser error with match, then use map_err and the question mark operator.
-concepts: Result, parsing, closures, error propagation, enumerate
-
-An absent reading and an unreadable packet call for different responses. In `Result<T, E>`, the success variant `Ok(value)` holds a value of type `T`. The failure variant `Err(reason)` holds an error of type `E`. Start by writing out the two paths.
-
-```rust
-#[derive(Debug, PartialEq)]
-enum Fault { Empty, Invalid }
-
-fn decode(line: &str) -> Result<i32, Fault> {
-    let s = line.trim();
-    if s.is_empty() { return Err(Fault::Empty); }
-    let x = match s.parse::<i32>() {
-        Ok(value) => value,
-        Err(_) => return Err(Fault::Invalid),
-    };
-    Ok(x)
-}
-
-assert_eq!(decode(" 0 "), Ok(0));
-assert_eq!(decode("  "), Err(Fault::Empty));
-assert_eq!(decode("3x"), Err(Fault::Invalid));
-```
-
-`#[derive(Debug, PartialEq)]` asks the compiler to generate formatting and equality implementations for the assertions. `trim()` borrows the text between leading and trailing whitespace. The `::<i32>` on `parse` specifies the desired type. The parser returns its own error type, so the `Err(_)` arm ignores those details and returns the sensor's error instead. The successful arm gives `x` its integer value.
-
-**Add context to a failure.** A caller that reads two lines may need to know which sensor failed. Preserve the name and the original fault in a tuple.
-
-```rust
-fn difference(a: &str, b: &str) -> Result<i32, (String, Fault)> {
-    let left = decode(a).map_err(|e| (String::from("inlet"), e))?;
-    let right = decode(b).map_err(|e| (String::from("outlet"), e))?;
-    Ok(left - right)
-}
-
-assert_eq!(difference("3", "-2"), Ok(5));
-assert_eq!(difference("3", "?"), Err((String::from("outlet"), Fault::Invalid)));
-```
-
-Read the first line of the body in three steps. `decode` returns a `Result<i32, Fault>`. The method `map_err` applies the small function `|e| (String::from("inlet"), e)` only on failure. This **closure** takes one argument between the bars and produces a pair. Finally, `?` extracts a successful integer or immediately returns the error from `difference`. If the first line fails, the second is never parsed. Here we assume the difference fits in `i32`.
-
-**Scale to a batch.** When the source is a list, use the packet position as context. The method `iter()` borrows each element and `enumerate()` pairs it with a zero-based `usize` index.
-
-```rust
-let packets = ["3", "?", "7"];
-for (i, line) in packets.iter().enumerate() {
-    let result = decode(line).map_err(|_| i);
-    println!("{result:?}");
+    xs.sort_unstable();
+    xs.dedup();
+    assert_eq!(xs, [1, 2, 3]);
+    let last = xs.pop();
+    assert_eq!(last, Some(3));
+    assert_eq!(xs.get(2), None);
+    xs.extend_from_slice(&[4, 5]);
+    xs.truncate(3);
+    assert_eq!(xs, vec![1, 2, 4]);
 }
 ```
 
-Here `|_| i` ignores the fault and uses the current index from the loop. Without `?` the loop prints all three results, `Ok(3)`, `Err(1)` and `Ok(7)`. In the lab, decide where to stop and return the index instead. Parse directly to enforce the lab's stricter whitespace rule.
+`Vec<T>` owns a sequence of elements of one type. `Vec::new()` starts empty. `vec![1, 2]` starts with two values and `vec![0; 8]` starts with eight zeros. Capacity counts available slots before growth needs more space. Length counts initialized elements. Reserving four slots gives no valid indices yet.
 
-## Trace two different failures
-id: early_exit
+`push` adds one element. `extend` accepts a sequence. `pop` removes the last element and returns `Some(value)` or `None` when empty. `xs.get(i)` returns a reference inside `Some` for a valid index and `None` otherwise. Later we'll take these results apart with patterns.
+
+`dedup` removes only consecutive repetitions. The first call changes nothing. Sorting puts equal values together. `sort_unstable` may reorder equal elements, which makes no observable difference for identical integers. Use `sort` when the order of equal records matters.
+
+A function that only reverses or sorts elements can accept `&mut [T]`. One that calls `push` or `truncate` needs access to the vector, for example `&mut Vec<i32>`. Growth may relocate its buffer. Copy an integer you need later before pushing, or borrow it again afterward.
+
+## Merge two vectors into sorted unique values
+id: vec_union
 difficulty: easy
-minutes: 3
-concepts: Result, short circuiting, closures
+minutes: 12
+concepts: Vec, ownership, sort_unstable, dedup
 
-`decode` trims whitespace, returns `Err(Fault::Empty)` for empty text and `Err(Fault::Invalid)` for a malformed integer. The function below adds a sensor name to each failure. What does `difference("  ", "oops")` return?
+Take ownership of two unsorted vectors. Return the distinct integers from either vector in ascending order. Reuse the first vector as your working storage.
 
-```rust
-fn difference(a: &str, b: &str) -> Result<i32, (String, Fault)> {
-    let left = decode(a).map_err(|e| (String::from("inlet"), e))?;
-    let right = decode(b).map_err(|e| (String::from("outlet"), e))?;
-    Ok(left - right)
-}
-```
-
-### Choices
-- [ ] `Err((String::from("outlet"), Fault::Invalid))`
-- [x] `Err((String::from("inlet"), Fault::Empty))`
-- [ ] `Err(Fault::Empty)`
-
-### Explanation
-Trimming leaves the inlet empty. The first `map_err` attaches the inlet name before `?` returns the pair. The outlet is never parsed. A bare fault would have the wrong error type.
-
-## Find the first broken packet
-id: packet_error
-difficulty: medium
-minutes: 15
-concepts: Rust, Result, parsing
-
-Implement `solve` to sum a slice of decimal strings. Return `Ok(total)` on success or `Err(index)` at the first invalid packet, counting from zero. Empty input sums to zero. Each packet is either an optional minus followed by digits within the range −1000 to 1000, or malformed text that fails Rust’s `parse::<i32>()`. There are at most 1000 packets. Do not trim whitespace.
-
-`["3", "-2"]` gives `Ok(1)`. `["3", "?", "5"]` gives `Err(1)`. The grader displays results as `[1, total]` or `[0, index]`.
+`[4, -1, 4]` and `[2, 4, -1]` give `[-1, 2, 4]`. Either input can be empty. The grader checks the values and order.
 
 ### Hints
-- Use `xs.iter().enumerate()` for index and packet together.
-- Convert a parse failure to its index with `map_err` before using `?`.
+- The first parameter is mutable and the second can be consumed by extend.
+- Duplicates may occur far apart. Bring equal values together before calling dedup.
 
 ### Starter
 ```rust
-fn solve(xs: &[String]) -> Result<i32, usize> {
-    Ok(0)
+fn solve(mut left: Vec<i32>, right: Vec<i32>) -> Vec<i32> {
+    left
 }
 ```
 
 ### Solution
 ```rust
-fn solve(xs: &[String]) -> Result<i32, usize> {
-    let mut sum = 0;
-    for (i, s) in xs.iter().enumerate() {
-        sum += s.parse::<i32>().map_err(|_| i)?;
-    }
-    Ok(sum)
+fn solve(mut left: Vec<i32>, right: Vec<i32>) -> Vec<i32> {
+    left.extend(right);
+    left.sort_unstable();
+    left.dedup();
+    left
 }
 ```
 
@@ -917,22 +703,18 @@ fn solve(xs: &[String]) -> Result<i32, usize> {
 ```python file=problem.py
 from gymkit.spec import Problem
 
-def reference(xs):
-    import re
-    for i, s in enumerate(xs):
-        if not re.fullmatch(r"-?[0-9]+", s):
-            return [0, i]
-    return [1, sum(map(int, xs))]
+
+def reference(left, right):
+    return sorted(set(left) | set(right))
+
 
 def cases():
-    return [{"xs": xs} for xs in [
-        [], ["3", "-2"], ["3", "?", "5"], [""], ["0", " 1"], ["7", "x", ""],
-        ["-1000", "0", "-03"], ["2", "3", "5a"], ["1000"] * 1000,
-    ]]
+    return [dict(zip(['left', 'right'], row)) for row in [([],[]), ([3,3,1],[]), ([],[5,2,5]), ([4,-1,4],[2,4,-1]), ([0],[0]), ([2,1,3],[3,4,0]), ([-2**31],[2**31-1,0])] ]
+
 
 def build():
-    return Problem(slug="packet_error", title="Find the first broken packet", difficulty="medium",
-                   summary="Rust, Result, parsing", params=["xs"], reference=reference, functional_cases=cases)
+    return Problem(slug="vec_union", title="Merge two vectors into sorted unique values", difficulty="easy",
+                   summary="Vec, ownership, sort_unstable, dedup", params=['left', 'right'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
@@ -940,989 +722,97 @@ include!("solution.rs");
 
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        let xs: Vec<String> = gym_io::arg(args, 0);
-        gym_io::timed(move || match solve(&xs) {
-            Ok(n) => vec![1, n],
-            Err(i) => vec![0, i as i32],
-        })
+        let left: Vec<i32> = gym_io::arg(args, 0);
+        let right: Vec<i32> = gym_io::arg(args, 1);
+        gym_io::timed(move || solve(left, right))
     }));
 }
 ```
 
 ### Editorial
-The index exists only while iterating, so convert the error there. The function reads at most all input bytes once and stores only the running sum and cursor.
+Passing `right` to `extend` consumes it. The first vector grows if necessary. Sorting takes O(n log n) time for n elements and the final scan takes O(n). Returning `left` transfers its buffer to the caller.
 
 ```rust
-fn solve(xs: &[String]) -> Result<i32, usize> {
-    let mut sum = 0;
-    for (i, s) in xs.iter().enumerate() {
-        sum += s.parse::<i32>().map_err(|_| i)?;
-    }
-    Ok(sum)
+fn solve(mut left: Vec<i32>, right: Vec<i32>) -> Vec<i32> {
+    left.extend(right);
+    left.sort_unstable();
+    left.dedup();
+    left
 }
 ```
 
-## Follow an item through an iterator
-id: rust_iterators
+# 4 · Strings and UTF-8
+Build owned text, borrow substrings and distinguish byte offsets from character positions.
+
+## String, &str and UTF-8 boundaries
+id: rust_text
 minutes: 10
-summary: Translate a loop into a lazy pipeline and track the type each closure receives.
-concepts: closures, iterators, filter, map, collect, ownership
-
-The monitor needs the sum of doubled nonnegative readings. Start with the loop so you can see when each operation runs.
+summary: Use byte offsets for slicing and chars or char_indices to walk Unicode scalar values.
+concepts: String, str, UTF-8, char, bytes, slices
 
 ```rust
-let xs = vec![3, -2, 0, 7];
-let floor = 0;
-let mut total = 0;
-for &x in &xs {
-    if x >= floor { total += x * 2; }
+fn main() {
+    let word: &str = "café";
+    assert_eq!(word.len(), 5);
+    assert_eq!(word.chars().count(), 4);
+    assert_eq!(word.as_bytes(), &[99, 97, 102, 195, 169]);
+    assert_eq!(&word[3..5], "é");
+    assert_eq!(word.get(..4), None);
+
+    let mut text = String::from(word);
+    text.push('!');
+    text.push_str(" ☕");
+    for (i, ch) in text.char_indices() {
+        println!("{i} {ch:?}");
+    }
+    assert_eq!(text.len(), 10);
 }
-assert_eq!(total, 20);
 ```
 
-The same calculation can describe the selection, transformation and reduction separately. The closure `|&x| x >= floor` borrows `floor` from its surroundings. The closure `|x| x * 2` needs only its argument.
+`str` is a sequence of valid UTF-8 bytes. A literal gives you a shared reference, `&str`. `String::from(word)` creates an owned, growable string. `push` appends a `char` while `push_str` appends borrowed text. To pass a `String` to a function taking `&str`, use `&text` or `text.as_str()`.
 
-```rust
-let doubled = xs.iter().copied()
-    .filter(|&x| x >= floor)
-    .map(|x| x * 2);
-
-let sum: i32 = doubled.sum();
-assert_eq!(sum, total);
-assert_eq!(xs.len(), 4);
-```
-
-| Stage | Type passed on | What happens to the input |
+| Letter | Byte range in `"café"` | Hex bytes |
 |---|---|---|
-| `xs.iter()` | `&i32` | Borrow each element |
-| `.copied()` | `i32` | Copy one integer at a time |
-| `.filter(...)` | `i32` | Test a reference to the item and keep 3, 0 and 7 |
-| `.map(...)` | `i32` | Take each survivor by value and yield 6, 0 and 14 |
-| `.sum()` | `i32` | Consume the iterator and return 20 |
+| c | 0..1 | 63 |
+| a | 1..2 | 61 |
+| f | 2..3 | 66 |
+| é | 3..5 | c3 a9 |
 
-**Read the table one item at a time.** Creating `doubled` performs no multiplications. The first request from `sum` produces 6. The next skips −2 and produces 0. The third produces 14. No intermediate vector is needed. Once `sum` consumes `doubled`, build a new iterator to traverse `xs` again.
+Byte 4 is inside `é`. `&word[..4]` would panic and `word.get(..4)` reports the invalid range as `None`. An integer index like `word[3]` is a compile error. Choose the unit you need. `as_bytes()[3]` gives 195. `chars().nth(3)` gives `Some('é')`. The latter walks the preceding characters.
 
-**Place the limit deliberately.** `take(n)` stops requesting items after receiving `n` of them. `collect` builds a collection, and the annotation `Vec<_>` lets Rust infer the element type.
+The loop prints byte positions 0, 1, 2, 3, 5, 6 and 7. A slice ends **before** its upper bound. Adding `ch.len_utf8()` to a character's starting offset gives the next valid boundary.
 
-```rust
-let a: Vec<_> = xs.iter().copied().take(2).filter(|&x| x >= floor).collect();
-let b: Vec<_> = xs.iter().copied().filter(|&x| x >= floor).take(2).collect();
-assert_eq!(a, [3]);
-assert_eq!(b, [3, 0]);
-```
+One visible symbol can contain multiple scalar values. `"e\u{301}"` combines an e with an accent. It has two `char` values, even though it can look like `"é"`. The exercises use scalar values or bytes explicitly.
 
-The first pipeline spends one of its two slots on −2. The second keeps looking until it finds the zero. Both leave the vector usable. To edit the original elements choose `xs.iter_mut()` on a mutable vector. To transfer ownership of the items, use `xs.into_iter()` on the owned vector. That distinction matters for `Vec<String>`, whose elements cannot be implicitly copied.
-
-## Extract the first three alerts
-id: alerts
-difficulty: medium
-minutes: 18
-concepts: Rust, iterators, closures
-
-Use a filter, transformation and limit to return the first three values strictly above 4, subtracting 4 from each. Preserve order and duplicates. If fewer than three values qualify, return all qualifying results. Inputs are within ±1000.
-
-`[3, 5, 4, 9, 5, 20]` gives `[1, 5, 1]`. Use `take(3)` to limit an iterator to three items. Decide where it belongs relative to `filter`.
-
-### Hints
-- Filter before limiting the number of outputs.
-- Collect into an owned vector so the result can outlive the input.
-
-### Starter
-```rust
-fn solve(xs: &[i32]) -> Vec<i32> {
-    Vec::new()
-}
-```
-
-### Solution
-```rust
-fn solve(xs: &[i32]) -> Vec<i32> {
-    xs.iter().copied().filter(|&x| x > 4)
-        .map(|x| x - 4).take(3).collect()
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(xs):
-    return [x - 4 for x in xs if x > 4][:3]
-
-def cases():
-    return [{"xs": xs} for xs in [
-        [], [4, -1], [3, 5, 4, 9, 5, 20], [4, 4, 4, 5], [6, 6], [9, 8, 7, 6],
-        [-1] * 100 + [1000, 10, 20],
-    ]]
-
-def build():
-    return Problem(slug="alerts", title="Extract the first three alerts", difficulty="medium",
-                   summary="Rust, iterators, closures", params=["xs"], reference=reference, functional_cases=cases)
-```
-```rust file=rust/harness.rs
-mod gym_io;
-include!("solution.rs");
-
-fn main() {
-    std::process::exit(gym_io::serve(|args| {
-        let xs: Vec<i32> = gym_io::arg(args, 0);
-        gym_io::timed(move || solve(&xs))
-    }));
-}
-```
-
-### Editorial
-The limit counts qualifying readings. The result owns at most three integers. The pipeline takes linear time in the worst case and constant space for this fixed limit.
-
-```rust
-fn solve(xs: &[i32]) -> Vec<i32> {
-    xs.iter().copied().filter(|&x| x > 4)
-        .map(|x| x - 4).take(3).collect()
-}
-```
-
-## Look up a tag value
-id: parse_field
+## Fit text into a byte limit
+id: utf8_prefix
 difficulty: medium
 minutes: 15
-concepts: Rust, Option, Result, split_once
+concepts: str, UTF-8, byte offsets, borrowing
 
-Tags arrive as `key=value` pairs joined by commas: `host=a,shard=12,retry=-1`. Write `solve(tags, key)`:
+Return the longest prefix of `text` occupying at most `limit` UTF-8 bytes. Return a borrowed `&str`. A limit greater than the input length is valid.
 
-- `Err(i)` if pair `i` (0-based) has no `=`. Check every pair, even after the key was found.
-- `Err(i)` if pair `i` is the **first** pair named `key` and its value doesn't parse as `i64`.
-- Otherwise `Ok(Some(value))` for the first pair named `key`, or `Ok(None)` if no pair has that name.
-
-An empty `tags` string has no pairs. Later pairs with the same key are not parsed.
-
-`("host=a,shard=12", "shard")` gives `Ok(Some(12))`. `("host=a,shard=12", "zone")` gives `Ok(None)`. `("host=7,oops,shard=1", "host")` gives `Err(1)`: `host` is found and parses, but checking continues and pair 1 has no `=`. `("host=a,oops,shard=1", "host")` gives `Err(0)`, because `a` is not a number. The grader shows `[1, value]`, `[0]` or `[-1, index]`.
+For `"café!"`, limits 4, 5 and 20 give `"caf"`, `"café"` and `"café!"`. For `"東京"`, a limit of 2 gives the empty string. Keep each Unicode scalar value intact.
 
 ### Hints
-- `pair.split_once('=')` returns `Option<(&str, &str)>`. `.ok_or(i)?` turns a missing `=` into `Err(i)` and returns.
-- `v.parse::<i64>().map_err(|_| i)?` does the same for a bad number.
-- Keep `found: Option<i64>` and fill it only while it is `None`.
+- Start at the smaller of the byte limit and the byte length.
+- `text.is_char_boundary(end)` is true at zero and at the end of a valid string.
 
 ### Starter
 ```rust
-fn solve(tags: &str, key: &str) -> Result<Option<i64>, usize> {
-    Ok(None)
+fn solve(text: &str, limit: usize) -> &str {
+    ""
 }
 ```
 
 ### Solution
 ```rust
-fn solve(tags: &str, key: &str) -> Result<Option<i64>, usize> {
-    if tags.is_empty() {
-        return Ok(None);
+fn solve(text: &str, limit: usize) -> &str {
+    let mut end = limit.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
     }
-    let mut found = None;
-    for (i, pair) in tags.split(',').enumerate() {
-        let (k, v) = pair.split_once('=').ok_or(i)?;
-        if k == key && found.is_none() {
-            found = Some(v.parse::<i64>().map_err(|_| i)?);
-        }
-    }
-    Ok(found)
-}
-```
-
-### Files
-```python file=problem.py
-import re
-
-from gymkit.spec import Problem
-
-
-def reference(tags, key):
-    if tags == "":
-        return [0]
-    found = None
-    for i, pair in enumerate(tags.split(",")):
-        if "=" not in pair:
-            return [-1, i]
-        k, v = pair.split("=", 1)
-        if k == key and found is None:
-            if not re.fullmatch(r"[+-]?[0-9]+", v) or not -2**63 <= int(v) < 2**63:
-                return [-1, i]
-            found = int(v)
-    return [0] if found is None else [1, found]
-
-
-def cases():
-    fixed = [
-        ("host=a,shard=12", "shard"), ("host=a,shard=12", "zone"), ("host=7,oops,shard=1", "host"),
-        ("host=a,oops,shard=1", "host"),
-        ("", "host"), ("shard=", "shard"), ("shard=+7", "shard"), ("shard= 7", "shard"),
-        ("shard=1,shard=x", "shard"), ("shard=x,shard=1", "shard"), ("a=1,b=2,", "a"),
-        ("x=9223372036854775807", "x"), ("x=9223372036854775808", "x"), ("=5", ""),
-        ("k=1=2", "k"), ("Host=1", "host"), ("a=b,c", "zzz"),
-    ]
-    assert reference("host=7,oops,shard=1", "host") == [-1, 1]
-    assert reference("host=a,oops,shard=1", "host") == [-1, 0]
-    return [{"tags": t, "key": k} for t, k in fixed]
-
-
-def build():
-    return Problem(slug="parse_field", title="Look up a tag value", difficulty="medium",
-                   summary="Rust, Option, Result, split_once", params=["tags", "key"], reference=reference,
-                   functional_cases=cases)
-```
-```rust file=rust/harness.rs
-mod gym_io;
-include!("solution.rs");
-
-fn main() {
-    std::process::exit(gym_io::serve(|args| {
-        let tags: String = gym_io::arg(args, 0);
-        let key: String = gym_io::arg(args, 1);
-        gym_io::timed(move || match solve(&tags, &key) {
-            Ok(Some(v)) => vec![1, v],
-            Ok(None) => vec![0],
-            Err(i) => vec![-1, i as i64],
-        })
-    }));
-}
-```
-
-### Editorial
-Three outcomes, three types: `Option` says "maybe absent", `Result` says "maybe broken", and `Result<Option<_>, _>` says both without inventing a sentinel value. `ok_or` and `map_err` convert each failure into the index, and `?` returns it. `"k=1=2"` splits at the first `=`, so the value `1=2` fails to parse. A trailing comma makes an empty last pair, which has no `=`.
-
-```rust
-fn solve(tags: &str, key: &str) -> Result<Option<i64>, usize> {
-    if tags.is_empty() {
-        return Ok(None);
-    }
-    let mut found = None;
-    for (i, pair) in tags.split(',').enumerate() {
-        let (k, v) = pair.split_once('=').ok_or(i)?;
-        if k == key && found.is_none() {
-            found = Some(v.parse::<i64>().map_err(|_| i)?);
-        }
-    }
-    Ok(found)
-}
-```
-
-## Trace one line through the parser
-id: line_trace
-minutes: 5
-summary: The intermediate values for one good line, and why the first error wins.
-concepts: parsing, Result, error ordering
-
-The next lab parses `measurement,tags fields timestamp`. Here is one good line, stage by stage:
-
-```text
-cpu,zone=b,host=a usage=0.5,n=3i 1700
-```
-
-| Stage | Value |
-|---|---|
-| `split(' ')` | `["cpu,zone=b,host=a", "usage=0.5,n=3i", "1700"]` |
-| measurement, raw tags | `"cpu"`, `["zone=b", "host=a"]` |
-| tags, sorted | `[("host","a"), ("zone","b")]` |
-| fields | `usage` → `0.5` (no `i`: f64), `n` → `"3"` after `strip_suffix('i')` → `3i64` → `3.0` |
-| fields, sorted | `[("n",3.0), ("usage",0.5)]` |
-| timestamp | `1700` |
-
-**Parse at string boundaries.** `split_once` and `strip_suffix` return slices at valid UTF-8 boundaries. Indexing a string with hand-computed byte offsets can panic if a boundary cuts through a character. `.ok_or(i)?` turns a missing part into an indexed failure, while `.map_err(|_| i)?` translates a parsing failure. For an expensive error value, `ok_or_else` builds it only when needed.
-
-A successful float parse can still produce infinity or NaN. Check `is_finite()` before aggregation. Integer parsing accepts `+5` but rejects surrounding spaces, underscores and out-of-range values.
-
-Every stage borrows from `line` until the final `Point` copies the strings it keeps.
-
-**The failure case.** `cpu,host=a,host=b usage=x 1e3` has three problems: a repeated tag, a bad field and a bad timestamp. Checking left to right, the parser returns `Tag(1)` and never looks at the rest. A parser that collects all parts first and validates the timestamp first would return `Timestamp` and send the operator to the wrong column. Note `1e3` is a valid `f64` but not an `i64`.
-
-## Parse a metrics line
-id: line_protocol
-difficulty: hard
-minutes: 40
-concepts: Rust, Result, enums, parsing, strings
-
-Write `parse(line)` for a simplified InfluxDB-style line protocol:
-
-```text
-cpu,host=a,region=eu usage=0.64,steal=12i 1700000000
-```
-
-The line has exactly three parts separated by single spaces: measurement with tags, fields, and timestamp. Return `Ok(Point)` or the **first** error, checking left to right:
-
-- `Shape`: not exactly three space-separated parts, any part empty, or empty measurement.
-- `Tag(i)`: tag number `i` (0-based) is not `key=value` with exactly one `=` and non-empty key and value, or repeats an earlier tag key.
-- `Field(name)`: a field has no `=` or an empty key (`name` is then the whole field text), repeats an earlier key, or has a bad value. A value ending in `i` is an `i64` (`12i`, `-3i`), otherwise an `f64` that must be finite.
-- `Timestamp`: the third part is not an `i64`.
-
-Return tags and fields **sorted by key**, the integer fields converted to `f64`. Use `str::parse` for numbers.
-
-### Hints
-- `line.split(' ')` keeps empty parts, so a double space produces an empty part. That is what you want here.
-- `split_once('=')` splits at the first `=`. Check the value for a second one.
-- `strip_suffix('i')` returns `Some(rest)` only for the integer form.
-- Collect into a `Vec`, then check for duplicates while you go, with a `HashSet<&str>` that borrows from `line`.
-
-### Starter
-```rust
-#[derive(Debug, PartialEq)]
-enum LineError {
-    Shape,
-    Tag(usize),
-    Field(String),
-    Timestamp,
-}
-
-struct Point {
-    measurement: String,
-    tags: Vec<(String, String)>,
-    fields: Vec<(String, f64)>,
-    timestamp: i64,
-}
-
-fn parse(line: &str) -> Result<Point, LineError> {
-    Err(LineError::Shape)
-}
-```
-
-### Solution
-```rust
-use std::collections::HashSet;
-
-#[derive(Debug, PartialEq)]
-enum LineError {
-    Shape,
-    Tag(usize),
-    Field(String),
-    Timestamp,
-}
-
-struct Point {
-    measurement: String,
-    tags: Vec<(String, String)>,
-    fields: Vec<(String, f64)>,
-    timestamp: i64,
-}
-
-fn parse(line: &str) -> Result<Point, LineError> {
-    let parts: Vec<&str> = line.split(' ').collect();
-    if parts.len() != 3 || parts.iter().any(|p| p.is_empty()) {
-        return Err(LineError::Shape);
-    }
-    let mut head = parts[0].split(',');
-    let measurement = head.next().unwrap_or("");
-    if measurement.is_empty() {
-        return Err(LineError::Shape);
-    }
-    let mut tags = Vec::new();
-    let mut seen = HashSet::new();
-    for (i, tag) in head.enumerate() {
-        match tag.split_once('=') {
-            Some((k, v)) if !k.is_empty() && !v.is_empty() && !v.contains('=') && seen.insert(k) => {
-                tags.push((k.to_string(), v.to_string()));
-            }
-            _ => return Err(LineError::Tag(i)),
-        }
-    }
-    let mut fields = Vec::new();
-    let mut seen = HashSet::new();
-    for field in parts[1].split(',') {
-        let (k, v) = match field.split_once('=') {
-            Some((k, v)) if !k.is_empty() => (k, v),
-            _ => return Err(LineError::Field(field.to_string())),
-        };
-        if !seen.insert(k) {
-            return Err(LineError::Field(k.to_string()));
-        }
-        let value = match v.strip_suffix('i') {
-            Some(int) => int.parse::<i64>().ok().map(|n| n as f64),
-            None => v.parse::<f64>().ok().filter(|x| x.is_finite()),
-        };
-        match value {
-            Some(x) => fields.push((k.to_string(), x)),
-            None => return Err(LineError::Field(k.to_string())),
-        }
-    }
-    let timestamp = parts[2].parse::<i64>().map_err(|_| LineError::Timestamp)?;
-    tags.sort();
-    fields.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(Point { measurement: measurement.to_string(), tags, fields, timestamp })
-}
-```
-
-### Files
-```python file=problem.py
-import random
-import re
-
-from gymkit.spec import Problem
-
-FLOAT = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[+-]?(?i:inf|infinity|nan)")
-INT = re.compile(r"[+-]?[0-9]+")
-I64 = (-(1 << 63), (1 << 63) - 1)
-
-
-def as_i64(text):
-    if not INT.fullmatch(text):
-        return None
-    n = int(text)
-    return n if I64[0] <= n <= I64[1] else None
-
-
-def reference(line):
-    parts = line.split(" ")
-    if len(parts) != 3 or any(p == "" for p in parts):
-        return ["shape"]
-    head = parts[0].split(",")
-    if head[0] == "":
-        return ["shape"]
-    tags, seen = [], set()
-    for i, tag in enumerate(head[1:]):
-        k, eq, v = tag.partition("=")
-        if not eq or not k or not v or "=" in v or k in seen:
-            return ["tag", i]
-        seen.add(k)
-        tags.append([k, v])
-    fields, seen = [], set()
-    for field in parts[1].split(","):
-        k, eq, v = field.partition("=")
-        if not eq or not k:
-            return ["field", field]
-        if k in seen:
-            return ["field", k]
-        seen.add(k)
-        if v.endswith("i"):
-            n = as_i64(v[:-1])
-            value = None if n is None else float(n)
-        else:
-            value = float(v) if FLOAT.fullmatch(v) else None
-            if value is not None and (value != value or value in (float("inf"), float("-inf"))):
-                value = None
-        if value is None:
-            return ["field", k]
-        fields.append([k, value])
-    ts = as_i64(parts[2])
-    if ts is None:
-        return ["timestamp"]
-    return ["ok", head[0], sorted(tags), sorted(fields, key=lambda f: f[0]), ts]
-
-
-ATOMS = ["cpu", "mem", "host=a", "host=b", "dc=eu", "=x", "k=", "a=b=c", "x", "usage=0.5", "idle=12i",
-         "load=-3e2", "n=+7i", "bad=1.2.3", "n=9223372036854775807i", "n=9223372036854775808i", "f=inf",
-         "f=.5", "f=5.", "f=1e", "g=0", "usage=1"]
-
-
-def rand(seed):
-    rng = random.Random(seed)
-    head = ",".join([rng.choice(["cpu", "mem", ""])] + rng.sample(ATOMS, rng.randrange(3)))
-    fields = ",".join(rng.choice(ATOMS) for _ in range(rng.randrange(1, 4)))
-    ts = rng.choice(["1700000000", "-1", "0", "17e8", "9223372036854775808", "+5", "x"])
-    sep = rng.choice([" ", " ", " ", "  "])
-    return {"line": head + sep + fields + " " + ts}
-
-
-def cases():
-    lines = [
-        "cpu,host=a,region=eu usage=0.64,steal=12i 1700000000",
-        "cpu usage=1 0",
-        "cpu,region=eu,host=a z=1,a=2i -1700000000",
-        "cpu usage=1",
-        "cpu usage=1 1 2",
-        "cpu  usage=1 1",
-        ",host=a usage=1 1",
-        "cpu, usage=1 1",
-        "cpu,host=a,host=b usage=1 1",
-        "cpu,host=a,dc usage=1 1",
-        "cpu,host=a,dc=x=y usage=1 1",
-        "cpu usage 1",
-        "cpu =3 1",
-        "cpu a=1,a=2 1",
-        "cpu a=1,b=1.2.3 1",
-        "cpu a=12i3 1",
-        "cpu a=9223372036854775807i 1",
-        "cpu a=9223372036854775808i 1",
-        "cpu a=-9223372036854775808i 1",
-        "cpu a=inf 1",
-        "cpu a=NaN 1",
-        "cpu a=1e308,b=-.5,c=7. 1",
-        "cpu a=1e309 1",
-        "cpu a=i 1",
-        "cpu a= 1",
-        "cpu a=1 9223372036854775808",
-        "cpu a=1 1.0",
-        "cpu,host=a,dc a=1,a=2 x",
-        "cpu,é=ü température=21.5 1",
-        "",
-    ]
-    return [{"line": l} for l in lines] + [{**rand(s), "_name": f"random {s}"} for s in range(150)]
-
-
-def build():
-    return Problem(slug="line_protocol", title="Parse a metrics line", difficulty="hard",
-                   summary="Rust, Result, enums, parsing, strings", params=["line"], reference=reference,
-                   functional_cases=cases)
-```
-```rust file=rust/harness.rs
-mod gym_io;
-include!("solution.rs");
-
-use gym_io::Json;
-
-fn main() {
-    std::process::exit(gym_io::serve(|args| {
-        let line: String = gym_io::arg(args, 0);
-        gym_io::timed(move || match parse(&line) {
-            Ok(p) => Json::Arr(vec![
-                Json::Str("ok".into()),
-                Json::Str(p.measurement),
-                Json::Arr(p.tags.into_iter().map(|(k, v)| Json::Arr(vec![Json::Str(k), Json::Str(v)])).collect()),
-                Json::Arr(p.fields.into_iter().map(|(k, v)| Json::Arr(vec![Json::Str(k), Json::Float(v)])).collect()),
-                Json::Int(p.timestamp),
-            ]),
-            Err(LineError::Shape) => Json::Arr(vec![Json::Str("shape".into())]),
-            Err(LineError::Tag(i)) => Json::Arr(vec![Json::Str("tag".into()), Json::Int(i as i64)]),
-            Err(LineError::Field(k)) => Json::Arr(vec![Json::Str("field".into()), Json::Str(k)]),
-            Err(LineError::Timestamp) => Json::Arr(vec![Json::Str("timestamp".into())]),
-        })
-    }));
-}
-```
-
-### Editorial
-Structure the parser exactly like the spec: split, then walk each part left to right and return the first error. Two `HashSet<&str>` borrow keys straight from `line`, so duplicate checks allocate no strings; `insert` returns `false` for a repeat, which folds the check into the match guard.
-
-The details graded here:
-
-- `split(' ')` (not `split_whitespace`) so that a double space is a shape error rather than silently accepted.
-- `split_once('=')` plus `!v.contains('=')` for tags. Fields allow `=` only once too, because `a=b=c` then fails to parse as a number.
-- `strip_suffix('i')` for integers. `"9223372036854775808i"` overflows `i64` and is an error, never a wrap.
-- `"inf"` and `"NaN"` parse as `f64`. `is_finite()` rejects them, and also `1e309`, which parses to infinity.
-- Sorting tags and fields gives the canonical series key a time-series database uses to find the series.
-
-The whole parse is linear in the line length plus the sort.
-
-```rust
-use std::collections::HashSet;
-
-#[derive(Debug, PartialEq)]
-enum LineError {
-    Shape,
-    Tag(usize),
-    Field(String),
-    Timestamp,
-}
-
-struct Point {
-    measurement: String,
-    tags: Vec<(String, String)>,
-    fields: Vec<(String, f64)>,
-    timestamp: i64,
-}
-
-fn parse(line: &str) -> Result<Point, LineError> {
-    let parts: Vec<&str> = line.split(' ').collect();
-    if parts.len() != 3 || parts.iter().any(|p| p.is_empty()) {
-        return Err(LineError::Shape);
-    }
-    let mut head = parts[0].split(',');
-    let measurement = head.next().unwrap_or("");
-    if measurement.is_empty() {
-        return Err(LineError::Shape);
-    }
-    let mut tags = Vec::new();
-    let mut seen = HashSet::new();
-    for (i, tag) in head.enumerate() {
-        match tag.split_once('=') {
-            Some((k, v)) if !k.is_empty() && !v.is_empty() && !v.contains('=') && seen.insert(k) => {
-                tags.push((k.to_string(), v.to_string()));
-            }
-            _ => return Err(LineError::Tag(i)),
-        }
-    }
-    let mut fields = Vec::new();
-    let mut seen = HashSet::new();
-    for field in parts[1].split(',') {
-        let (k, v) = match field.split_once('=') {
-            Some((k, v)) if !k.is_empty() => (k, v),
-            _ => return Err(LineError::Field(field.to_string())),
-        };
-        if !seen.insert(k) {
-            return Err(LineError::Field(k.to_string()));
-        }
-        let value = match v.strip_suffix('i') {
-            Some(int) => int.parse::<i64>().ok().map(|n| n as f64),
-            None => v.parse::<f64>().ok().filter(|x| x.is_finite()),
-        };
-        match value {
-            Some(x) => fields.push((k.to_string(), x)),
-            None => return Err(LineError::Field(k.to_string())),
-        }
-    }
-    let timestamp = parts[2].parse::<i64>().map_err(|_| LineError::Timestamp)?;
-    tags.sort();
-    fields.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(Point { measurement: measurement.to_string(), tags, fields, timestamp })
-}
-```
-
-# 4 · Collections and lifetimes
-Tie returned views to their inputs and group points using borrowed map keys.
-
-## Return a view without copying
-id: rust_lifetimes
-minutes: 9
-summary: Compare an inferred lifetime with a named one and decide when the caller needs ownership.
-concepts: lifetimes, borrowing, slices, elision, ownership
-
-The monitor can inspect just the first two readings of a large batch. Returning a slice avoids allocating or copying its contents.
-
-```rust
-fn preview(xs: &[i32]) -> &[i32] {
-    &xs[..xs.len().min(2)]
-}
-
-let batch = vec![3, 5, 7];
-assert_eq!(preview(&batch), &[3, 5]);
-assert_eq!(preview(&[]), &[]);
-```
-
-There is one input reference, so Rust can infer which borrow the output depends on. This is **lifetime elision**. The full signature is `fn preview<'a>(xs: &'a [i32]) -> &'a [i32]`. The name `'a` describes the span over which the reference must remain valid. It costs no runtime storage.
-
-**Two possible sources.** Now return the longer of two slices. With two input references, the compiler needs the relationship spelled out. Both inputs must remain valid for the time the caller uses the result.
-
-```rust
-fn longer<'a>(a: &'a [i32], b: &'a [i32]) -> &'a [i32] {
-    if a.len() >= b.len() { a } else { b }
-}
-
-let saved;
-{
-    let temporary = vec![8, 9];
-    let view = longer(&batch, &temporary);
-    saved = view.to_vec();
-}
-assert_eq!(saved, [3, 5, 7]);
-```
-
-The two vectors can live for different lengths of time. `'a` can fit inside the overlap. Inside the braces both vectors are alive, so the caller can read `view`. After the closing brace, `temporary` is gone. Replacing `saved = view.to_vec()` with `saved = view` would make the last assertion fail to compile, even though this batch wins the comparison. Callers rely on the signature, which permits either input to win.
-
-**Choose the contract.** Process a view inside the shared lifetime to avoid copying. If data must survive both inputs, return an owned vector or move an input into the function. A lifetime annotation cannot make local storage live longer. The same limit applies when sending work to a thread.
-
-## Maps that borrow
-id: rust_collections
-minutes: 8
-summary: HashMap vs BTreeMap, the entry API, borrowed keys and Euclidean division.
-concepts: HashMap, BTreeMap, entry API, lifetimes, integer division
-
-`HashMap` is O(1) expected per operation and iterates in an arbitrary order. `BTreeMap` is O(log n) and iterates sorted by key, which is what you want when the output must be ordered.
-
-The entry API does lookup and insert in one step:
-
-```rust
-use std::collections::HashMap;
-
-let names = [String::from("cpu"), String::from("gpu"), String::from("cpu")];
-let mut count: HashMap<&str, u64> = HashMap::new();
-for name in &names {
-    *count.entry(name.as_str()).or_insert(0) += 1;
-}
-assert_eq!(count.get("cpu"), Some(&2));
-```
-
-`use` brings `HashMap` into scope. The key is a text slice and the count is an unsigned 64-bit integer. `entry` locates the key. `or_insert(0)` initializes a missing count and returns a mutable reference either way. The `*` updates that slot directly.
-
-Keys can **borrow** from the input. `HashMap<&str, u64>` above stores no strings: each key points into `names`. The compiler checks that `count` doesn't outlive `names`. Clone to `String` only for what you return.
-
-Integer division truncates toward zero: `-7 / 60 == 0`. To put timestamp −7 in the bucket that starts at −60, use `div_euclid`: `(-7i64).div_euclid(60) * 60 == -60`. `rem_euclid` is the matching non-negative remainder.
-
-## Fill in the entry
-id: entry_api
-difficulty: easy
-minutes: 2
-concepts: entry API, HashMap
-
-Complete the line that counts each status code.
-
-### Blanks
-```rust
-let mut by_status: HashMap<u16, usize> = HashMap::new();
-for s in statuses {
-    *by_status.[[entry]](s).[[or_insert]](0) += 1;
-}
-```
-
-### Explanation
-`entry(key)` gives a handle to the slot, and `or_insert(0)` returns `&mut usize` to the existing or new value.
-
-## Roll points up into buckets
-id: rollup
-difficulty: medium
-minutes: 25
-concepts: Rust, BTreeMap, lifetimes, aggregation
-
-Downsample raw points before storage. Each point is `(series, timestamp, value)`. Bucket `b` of width `w` covers timestamps `[b, b + w)` with `b` a multiple of `w` (so a negative timestamp −7 with `w = 60` falls in the bucket starting at −60).
-
-Return one `Bucket` per (series, bucket start) that has points, ordered by series then start, with the count, minimum and maximum value. Input order is arbitrary. There can be 300 000 points across a few thousand series. Key your map with string slices borrowed from the input, and allocate one `String` per output bucket, not per point.
-
-### Hints
-- `BTreeMap<(&str, i64), (usize, i64, i64)>` iterates in exactly the output order.
-- `ts.div_euclid(w) * w` is the bucket start for negative timestamps too.
-- `entry(...).or_insert((0, i64::MAX, i64::MIN))` gives a neutral starting aggregate.
-
-### Starter
-```rust
-struct Bucket {
-    series: String,
-    start: i64,
-    count: usize,
-    min: i64,
-    max: i64,
-}
-
-fn solve(points: &[(String, i64, i64)], width: i64) -> Vec<Bucket> {
-    Vec::new()
-}
-```
-
-### Solution
-```rust
-use std::collections::BTreeMap;
-
-struct Bucket {
-    series: String,
-    start: i64,
-    count: usize,
-    min: i64,
-    max: i64,
-}
-
-fn solve(points: &[(String, i64, i64)], width: i64) -> Vec<Bucket> {
-    let mut agg: BTreeMap<(&str, i64), (usize, i64, i64)> = BTreeMap::new();
-    for (series, ts, value) in points {
-        let start = ts.div_euclid(width) * width;
-        let a = agg.entry((series.as_str(), start)).or_insert((0, i64::MAX, i64::MIN));
-        a.0 += 1;
-        a.1 = a.1.min(*value);
-        a.2 = a.2.max(*value);
-    }
-    agg.into_iter()
-        .map(|((series, start), (count, min, max))| Bucket { series: series.to_string(), start, count, min, max })
-        .collect()
-}
-```
-
-### Files
-```python file=problem.py
-import random
-from collections import defaultdict
-
-from gymkit.spec import Problem
-
-
-def reference(points, width):
-    agg = defaultdict(list)
-    for series, ts, value in points:
-        agg[(series, ts // width * width)].append(value)
-    return [[s, b, len(v), min(v), max(v)] for (s, b), v in sorted(agg.items())]
-
-
-def big(seed, n=300_000, width=60):
-    rng = random.Random(seed)
-    names = [f"node{i}.cpu.{k}" for i in range(500) for k in ("user", "sys", "idle", "steal")]
-    return {"points": [[rng.choice(names), rng.randrange(-3600, 86_400), rng.randrange(-1000, 1000)] for _ in range(n)],
-            "width": width}
-
-
-def cases():
-    fixed = [
-        ([], 60),
-        ([["a", 0, 5], ["a", 59, 7], ["a", 60, 1]], 60),
-        ([["a", -7, 5], ["a", -60, 3], ["a", -61, 9], ["a", 0, 1]], 60),
-        ([["b", 10, 1], ["a", 10, 2], ["B", 10, 3]], 60),
-        ([["a", 5, -9223372036854775808], ["a", 6, 9223372036854775807]], 10),
-        ([["x", 1, 4], ["x", 1, 4], ["x", 2, 4]], 1),
-        ([["x", 1000, 1], ["x", -1000, 2]], 7),
-    ]
-    return [{"points": p, "width": w} for p, w in fixed] + [{**big(3, 3000, 15), "_name": "3k points"},
-                                                           {**big(4), "_name": "300k points"}]
-
-
-def build():
-    return Problem(slug="rollup", title="Roll points up into buckets", difficulty="medium",
-                   summary="Rust, BTreeMap, lifetimes, aggregation", params=["points", "width"], reference=reference,
-                   functional_cases=cases, performance_case=big, time_limit_ms={"rust": 600})
-```
-```rust file=rust/harness.rs
-mod gym_io;
-include!("solution.rs");
-
-use gym_io::Json;
-
-fn main() {
-    std::process::exit(gym_io::serve(|args| {
-        let points: Vec<(String, i64, i64)> = gym_io::arg(args, 0);
-        let width: i64 = gym_io::arg(args, 1);
-        gym_io::timed(move || {
-            Json::Arr(solve(&points, width).into_iter().map(|b| Json::Arr(vec![
-                Json::Str(b.series), Json::Int(b.start), Json::Int(b.count as i64), Json::Int(b.min), Json::Int(b.max),
-            ])).collect())
-        })
-    }));
-}
-```
-
-### Editorial
-The map key `(&str, i64)` borrows each series name from `points`, so the hot loop does no allocation; the 300 000-point case clones about 30 000 strings instead of 300 000. A `BTreeMap` iterates in (series, start) order, so there's no separate sort. `HashMap` plus a final sort of the buckets is equally valid and faster when there are many points per bucket.
-
-`ts / width * width` puts −7 in bucket 0. `div_euclid` floors for a positive width. Seeding the aggregate with `i64::MAX` and `i64::MIN` works even when a value is itself one of the extremes.
-
-O(n log b) for n points and b buckets.
-
-```rust
-use std::collections::BTreeMap;
-
-struct Bucket {
-    series: String,
-    start: i64,
-    count: usize,
-    min: i64,
-    max: i64,
-}
-
-fn solve(points: &[(String, i64, i64)], width: i64) -> Vec<Bucket> {
-    let mut agg: BTreeMap<(&str, i64), (usize, i64, i64)> = BTreeMap::new();
-    for (series, ts, value) in points {
-        let start = ts.div_euclid(width) * width;
-        let a = agg.entry((series.as_str(), start)).or_insert((0, i64::MAX, i64::MIN));
-        a.0 += 1;
-        a.1 = a.1.min(*value);
-        a.2 = a.2.max(*value);
-    }
-    agg.into_iter()
-        .map(|((series, start), (count, min, max))| Bucket { series: series.to_string(), start, count, min, max })
-        .collect()
-}
-```
-
-# 5 · Traits and streaming state
-Apply interchangeable alarm rules and maintain a sliding maximum with a deque.
-
-## Make the alarm rule generic
-id: rust_traits
-minutes: 10
-summary: Turn a concrete method into a trait and use a bound to write one counter for several rules.
-concepts: structs, generics, traits, trait bounds, dynamic dispatch
-
-A closure works well for a local filter. A configurable alarm also needs a name, stored settings and a rule that several callers can reuse. Start with the one operation every alarm must provide.
-
-```rust
-trait Alarm {
-    fn fires(&self, x: i32) -> bool;
-}
-
-struct Below { limit: i32 }
-struct Equal { target: i32 }
-
-impl Alarm for Below {
-    fn fires(&self, x: i32) -> bool { x < self.limit }
-}
-
-impl Alarm for Equal {
-    fn fires(&self, x: i32) -> bool { x == self.target }
-}
-```
-
-The semicolon in the trait declares a required method. Each `impl Alarm for ...` supplies a body. Both methods inspect their own settings through `&self`. The caller can now ask any alarm about a reading without knowing which fields it has.
-
-```rust
-fn count<A: Alarm>(xs: &[i32], alarm: &A) -> usize {
-    xs.iter().filter(|&&x| alarm.fires(x)).count()
-}
-
-let xs = [-2, 0, 0, 7];
-let cold = Below { limit: 0 };
-let zero = Equal { target: 0 };
-assert_eq!(count(&xs, &cold), 1);
-assert_eq!(count(&xs, &zero), 2);
-```
-
-**Read the bound.** `<A>` introduces a type parameter. Adding `: Alarm` requires that type to implement the trait, so the compiler knows `alarm.fires(x)` is available. Rust infers `A = Below` for the first call and `A = Equal` for the second. It can generate specialized code for each concrete type. This is static dispatch.
-
-**Read the pattern.** This time `iter()` yields `&i32` directly. The filter borrows each item for its test, so the closure receives `&&i32`. The pattern `&&x` copies the integer through both layers. Inserting `.copied()` before the filter would leave just one layer.
-
-**Choose at runtime.** A single collection can hold references to different alarms through a trait object. A call through `&dyn Alarm` uses dynamic dispatch to select the implementation for that value.
-
-```rust
-let rules: [&dyn Alarm; 2] = [&cold, &zero];
-let hits: Vec<_> = rules.iter().map(|rule| rule.fires(0)).collect();
-assert_eq!(hits, [false, true]);
-```
-
-The next lab adds a third rule. The boolean operator `||` accepts either condition, `&&` requires both and `!` negates a boolean.
-
-For a stateful aggregator, replace `fires(&self, x)` with a method such as `push(&mut self, ts, value)` on a trait called `Aggregate`. The same distinction applies. A generic `A: Aggregate` fixes one concrete type for a call. A `Box<dyn Aggregate>` owns a dynamically chosen implementation, and a vector of those boxes can store different implementations together.
-
-## Choose the dispatch
-id: dispatch_match
-difficulty: medium
-minutes: 3
-concepts: traits, generics, dyn
-
-Match each situation to the better choice.
-
-### Match
-| Situation | Choice |
-|---|---|
-| Aggregator type comes from a YAML config at startup | `Box<dyn Aggregate>` |
-| Inner loop over 10⁸ points with one known aggregator | `A: Aggregate` generic |
-| A `Vec` holding a mix of max, min and mean aggregators | `Vec<Box<dyn Aggregate>>` |
-
-### Explanation
-Generics give one specialized, inlinable copy per type. A trait object gives one copy and a runtime choice, which is what a config file or a heterogeneous collection needs.
-
-## Count excursions with a trait
-id: outside_band
-difficulty: medium
-minutes: 15
-concepts: Rust, traits, iterators
-
-Use the supplied generic counter. Implement `Alarm` for `Outside` to count values strictly outside the inclusive interval from `lo` through `hi`. The grader varies both bounds, always with `lo <= hi`. For `[-3, 0, 2, 5]` with limits 0 and 2, the count is 2.
-
-### Hints
-- Use the instance fields through `self`.
-- Equality with either endpoint is allowed.
-
-### Starter
-```rust
-trait Alarm {
-    fn fires(&self, x: i32) -> bool;
-}
-
-struct Outside { lo: i32, hi: i32 }
-
-impl Alarm for Outside {
-    fn fires(&self, x: i32) -> bool {
-        false
-    }
-}
-
-fn count<A: Alarm>(xs: &[i32], alarm: &A) -> usize {
-    xs.iter().filter(|&&x| alarm.fires(x)).count()
-}
-```
-
-### Solution
-```rust
-trait Alarm {
-    fn fires(&self, x: i32) -> bool;
-}
-
-struct Outside { lo: i32, hi: i32 }
-
-impl Alarm for Outside {
-    fn fires(&self, x: i32) -> bool {
-        x < self.lo || x > self.hi
-    }
-}
-
-fn count<A: Alarm>(xs: &[i32], alarm: &A) -> usize {
-    xs.iter().filter(|&&x| alarm.fires(x)).count()
+    &text[..end]
 }
 ```
 
@@ -1930,19 +820,20 @@ fn count<A: Alarm>(xs: &[i32], alarm: &A) -> usize {
 ```python file=problem.py
 from gymkit.spec import Problem
 
-def reference(batch):
-    lo, hi, xs = batch
-    return sum(not lo <= x <= hi for x in xs)
+
+def reference(text, limit):
+    return text.encode('utf-8')[:limit].decode('utf-8', errors='ignore')
+
 
 def cases():
-    return [{"batch": batch} for batch in [
-        [0, 2, [-3, 0, 2, 5]], [1, 1, [1, 0, 2]], [-5, -1, [-3, 0]],
-        [-3, 3, []], [0, 3, [0, 1, 3]], [2, 4, [5, 5, -2, 6]],
-    ]]
+    return [dict(zip(['text', 'limit'], row)) for row in [("", 3), ("abc", 0), ("abc", 2), ("abc", 3), ("abc", 100),
+        ("café!", 4), ("café!", 5), ("東京", 2), ("東京", 4), ("a☕b", 3), ("e\u0301", 1),
+        ("Жук", 4), ("  a ", 2)]]
+
 
 def build():
-    return Problem(slug="outside_band", title="Count excursions with a trait", difficulty="medium",
-                   summary="Rust, traits, iterators", params=["batch"], reference=reference, functional_cases=cases)
+    return Problem(slug="utf8_prefix", title="Fit text into a byte limit", difficulty="medium",
+                   summary="str, UTF-8, byte offsets, borrowing", params=['text', 'limit'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
@@ -1950,572 +841,88 @@ include!("solution.rs");
 
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        let batch: (i32, i32, Vec<i32>) = gym_io::arg(args, 0);
-        gym_io::timed(move || count(&batch.2, &Outside { lo: batch.0, hi: batch.1 }))
+        let text: String = gym_io::arg(args, 0);
+        let limit: usize = gym_io::arg(args, 1);
+        gym_io::timed(move || solve(&text, limit).to_owned())
     }));
 }
 ```
 
 ### Editorial
-The generic function handles the traversal. The policy sees one reading at a time and can reuse its bounds across calls. Time is linear and extra space is constant.
+A UTF-8 scalar value occupies at most four bytes. The loop backs up at most three positions and stops at a boundary. Zero is always valid. The returned slice points into the original text and requires no allocation.
 
 ```rust
-trait Alarm {
-    fn fires(&self, x: i32) -> bool;
-}
-
-struct Outside { lo: i32, hi: i32 }
-
-impl Alarm for Outside {
-    fn fires(&self, x: i32) -> bool {
-        x < self.lo || x > self.hi
+fn solve(text: &str, limit: usize) -> &str {
+    let mut end = limit.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
     }
-}
-
-fn count<A: Alarm>(xs: &[i32], alarm: &A) -> usize {
-    xs.iter().filter(|&&x| alarm.fires(x)).count()
+    &text[..end]
 }
 ```
 
-## Keep candidates for a sliding maximum
-id: rust_deque
-minutes: 6
-summary: Update an aggregator with a double-ended queue and account for each discarded reading.
-concepts: traits, generics, VecDeque, amortized analysis
-
-The alarm counter borrowed a fixed rule. A streaming aggregator changes on every call. The pattern `&(t, v)` unpacks a borrowed pair. The closure borrows `agg` exclusively to update it as `collect` requests each result.
-
-```rust
-trait Aggregate {
-    fn push(&mut self, ts: i64, value: i64) -> i64;
-}
-
-fn run<A: Aggregate>(agg: &mut A, points: &[(i64, i64)]) -> Vec<i64> {
-    points.iter().map(|&(t, v)| agg.push(t, v)).collect()
-}
-
-struct Latest(i64);
-
-impl Aggregate for Latest {
-    fn push(&mut self, _ts: i64, value: i64) -> i64 {
-        self.0 = value;
-        self.0
-    }
-}
-
-let mut latest = Latest(0);
-assert_eq!(run(&mut latest, &[(0, 5), (3, 2)]), [5, 2]);
-```
-
-`Latest` is a tuple struct with one field, `self.0`. To remember more than one point, `std::collections::VecDeque` gives efficient access at both ends through `front`, `back`, `pop_front`, `pop_back` and `push_back`.
-
-A sliding-window maximum over the last `w` milliseconds needs only the points that could still become the maximum. Keep them in a `VecDeque` with values **strictly decreasing** from front to back:
-
-1. Pop from the front while the front timestamp is out of the window.
-2. Pop from the back while the back value is ≤ the new value. Those points are older and not larger, so they can never be the maximum again.
-3. Push the new point. The front is the maximum.
-
-Each point is pushed once and popped at most once, so the total cost over `n` points is O(n), even though one push can pop many points.
-
-## Sliding-window maximum
-id: window_max
-difficulty: hard
-minutes: 35
-concepts: Rust, traits, VecDeque, amortized analysis
-
-Implement `Aggregate` for `WindowMax`. `push(ts, value)` returns the maximum value among all pushed points with timestamps in `(ts − width, ts]`, including the new one. Timestamps never decrease, but can repeat. `width ≥ 1`.
-
-The grader pushes up to 1 000 000 points with windows holding up to 100 000 of them. Rescanning the window on every push is 10¹¹ steps.
-
-With width 10: pushing `(0, 5)`, `(3, 2)`, `(9, 4)`, `(10, 1)`, `(13, 3)` returns `5, 5, 5, 4, 4`.
-
-### Hints
-- Store `(ts, value)` pairs in a `VecDeque`.
-- Out of the window means `ts - front.ts >= width`. Timestamps can be anywhere in `i64`, so `ts - width` and `ts - front.ts` can overflow: compute the difference in `i128` (or use `checked_sub` and treat `None` as "far apart"). `saturating_sub` is wrong here: it clamps `ts - width` to `i64::MIN` and evicts a point at `i64::MIN` that is still inside the window.
-- Pop from the back while the back value is `<=` the new value. Using `<` keeps equal values and still works, but the deque can grow without bound on constant input.
-
-### Starter
-```rust
-use std::collections::VecDeque;
-
-trait Aggregate {
-    fn push(&mut self, ts: i64, value: i64) -> i64;
-}
-
-struct WindowMax {
-    width: i64,
-    // Add the state you need.
-}
-
-impl WindowMax {
-    fn new(width: i64) -> Self {
-        WindowMax { width }
-    }
-}
-
-impl Aggregate for WindowMax {
-    fn push(&mut self, ts: i64, value: i64) -> i64 {
-        value
-    }
-}
-```
-
-### Solution
-```rust
-use std::collections::VecDeque;
-
-trait Aggregate {
-    fn push(&mut self, ts: i64, value: i64) -> i64;
-}
-
-struct WindowMax {
-    width: i64,
-    live: VecDeque<(i64, i64)>,
-}
-
-impl WindowMax {
-    fn new(width: i64) -> Self {
-        WindowMax { width, live: VecDeque::new() }
-    }
-}
-
-impl Aggregate for WindowMax {
-    fn push(&mut self, ts: i64, value: i64) -> i64 {
-        while let Some(&(t, _)) = self.live.front() {
-            // Widen before subtracting: ts - width overflows i64 near i64::MIN.
-            if (ts as i128) - (t as i128) < self.width as i128 {
-                break;
-            }
-            self.live.pop_front();
-        }
-        while let Some(&(_, v)) = self.live.back() {
-            if v > value {
-                break;
-            }
-            self.live.pop_back();
-        }
-        self.live.push_back((ts, value));
-        self.live.front().unwrap().1
-    }
-}
-```
-
-### Files
-```python file=problem.py
-import random
-from collections import deque
-
-from gymkit.spec import Problem
-
-
-def reference(width, points):
-    live, out = deque(), []
-    for ts, v in points:
-        while live and live[0][0] <= ts - width:
-            live.popleft()
-        while live and live[-1][1] <= v:
-            live.pop()
-        live.append((ts, v))
-        out.append(live[0][1])
-    return out
-
-
-def big(seed, n=1_000_000, width=100_000):
-    rng = random.Random(seed)
-    ts, points = 0, []
-    for _ in range(n):
-        ts += rng.randrange(0, 2)
-        points.append([ts, rng.randrange(-10**9, 10**9)])
-    return {"width": width, "points": points}
-
-
-def brute(width, points):
-    return [max(v for t, v in points[: i + 1] if t > ts - width) for i, (ts, _) in enumerate(points)]
-
-
-def cases():
-    fixed = [
-        (10, []),
-        (10, [[0, 5], [3, 2], [9, 4], [10, 1], [13, 3]]),
-        (1, [[0, 1], [0, 3], [0, 2], [1, 0], [1, -1]]),
-        (5, [[0, 7], [0, 7], [4, 7], [5, 1], [9, 1], [10, 1]]),
-        (100, [[i, -i] for i in range(10)]),
-        (3, [[i, i % 4] for i in range(20)]),
-        (2, [[-10, 4], [-9, -4], [-8, -5], [100, -9223372036854775808]]),
-        (10, [[-9223372036854775808, 5], [-9223372036854775807, 1]]),
-        (3, [[-9223372036854775808, 2], [0, 1], [9223372036854775807, 0]]),
-        (9223372036854775807, [[-9223372036854775808, 9], [9223372036854775806, 1], [9223372036854775807, 0]]),
-    ]
-    assert reference(10, fixed[-3][1]) == [5, 5]
-    out = [{"width": w, "points": p} for w, p in fixed]
-    rng = random.Random(1)
-    for k in range(10):
-        pts, ts = [], rng.randrange(-50, 50)
-        for _ in range(60):
-            ts += rng.randrange(0, 4)
-            pts.append([ts, rng.randrange(-5, 6)])
-        out.append({"width": rng.randrange(1, 15), "points": pts, "_name": f"random {k}"})
-    assert all(reference(c["width"], c["points"]) == brute(c["width"], c["points"]) for c in out)
-    small = big(8, 200_000, 50_000)
-    return out + [{**small, "_name": "200k points, wide window"}]
-
-
-def build():
-    return Problem(slug="window_max", title="Sliding-window maximum", difficulty="hard",
-                   summary="Rust, traits, VecDeque, amortized analysis", params=["width", "points"],
-                   reference=reference, functional_cases=cases, performance_case=big, time_limit_ms={"rust": 120})
-```
-```rust file=rust/harness.rs
-mod gym_io;
-include!("solution.rs");
-
-fn run<A: Aggregate>(agg: &mut A, points: &[(i64, i64)]) -> Vec<i64> {
-    points.iter().map(|&(t, v)| agg.push(t, v)).collect()
-}
-
-fn main() {
-    std::process::exit(gym_io::serve(|args| {
-        let width: i64 = gym_io::arg(args, 0);
-        let points: Vec<(i64, i64)> = gym_io::arg(args, 1);
-        gym_io::timed(move || run(&mut WindowMax::new(width), &points))
-    }));
-}
-```
-
-### Editorial
-The deque holds the "candidates": points that are inside the window and larger than everything after them. Its values decrease from front to back, so the front is the answer. Expiry pops from the front, domination pops from the back, and each point enters and leaves once: O(n) total, O(window) memory in the worst case (strictly decreasing input).
-
-Popping on `<=` rather than `<` means a repeated value replaces the older copy, which keeps the deque small on flat series and still returns the right maximum, because the newer copy expires later.
-
-The expiry test is where the overflow hides. `t > ts - width` is the textbook form, but with `ts = i64::MIN + 1` and `width = 10` the subtraction overflows: a debug build panics and a release build wraps to a huge positive number and evicts everything, returning `[5, 1]` instead of `[5, 5]` for the points `(i64::MIN, 5), (i64::MIN + 1, 1)`. Comparing `ts - t` in `i128` can't overflow, because both values fit in 64 bits.
-
-`while let Some(&(t, _)) = self.live.front()` copies the pair out, so the shared borrow of the deque ends before `pop_front` borrows it mutably.
-
-```rust
-use std::collections::VecDeque;
-
-trait Aggregate {
-    fn push(&mut self, ts: i64, value: i64) -> i64;
-}
-
-struct WindowMax {
-    width: i64,
-    live: VecDeque<(i64, i64)>,
-}
-
-impl WindowMax {
-    fn new(width: i64) -> Self {
-        WindowMax { width, live: VecDeque::new() }
-    }
-}
-
-impl Aggregate for WindowMax {
-    fn push(&mut self, ts: i64, value: i64) -> i64 {
-        while let Some(&(t, _)) = self.live.front() {
-            // Widen before subtracting: ts - width overflows i64 near i64::MIN.
-            if (ts as i128) - (t as i128) < self.width as i128 {
-                break;
-            }
-            self.live.pop_front();
-        }
-        while let Some(&(_, v)) = self.live.back() {
-            if v > value {
-                break;
-            }
-            self.live.pop_back();
-        }
-        self.live.push_back((ts, value));
-        self.live.front().unwrap().1
-    }
-}
-```
-
-# 6 · Concurrency
-Split a batch safely across workers and check when shared state requires synchronization.
-
-## Borrow data across threads
-id: scoped_workers
-minutes: 11
-summary: Split a batch into disjoint slices and reason about when a worker must finish.
-concepts: threads, Send, Sync, borrowing
-
-A worker started with `std::thread::spawn` may outlive its caller. Its closure must satisfy `'static`, so it can own a vector but cannot depend on a short borrow of a local array. If the caller needs to reuse the array, define a scope that guarantees the worker finishes in time.
-
-`std::thread::scope` is a function in the standard library's `thread` module. It calls the closure `|scope| { ... }` with a handle for starting workers. A `use std::thread;` import would shorten the path to `thread::scope`.
-
-```rust
-let mut xs = [1, 2, 3, 4];
-std::thread::scope(|scope| {
-    let (left, right) = xs.split_at_mut(2);
-    scope.spawn(move || {
-        for x in left { *x *= 2; }
-    });
-    for x in right { *x += 1; }
-});
-assert_eq!(xs, [2, 4, 4, 5]);
-```
-
-**Track the two borrows.** `split_at_mut(2)` returns two exclusive references to disjoint regions. The worker doubles indices 0 and 1 while the calling thread increments indices 2 and 3. The `move ||` closure takes no arguments and captures `left` by value. What moves is the reference. The array stays with its owner.
-
-The scope joins any outstanding workers before returning. That makes both halves available to the final assertion. Two distinct guarantees matter here. The slices prevent overlapping writes, and the scope keeps their storage alive.
-
-**Read the thread bounds.** `Send` means ownership of a value can safely cross a thread boundary. `Sync` means a shared reference to the value can do so. When workers must update the same counter, `Arc<Mutex<T>>` combines shared ownership with a lock. This example needs neither because the workers have separate regions.
-
-**Scheduling** · Either half may finish first. The final assertion runs after both are done, so the result is deterministic. Thread startup can cost more than this small calculation.
-
-**Check the bounds on the container.**
-
-| Type | Is `Send` when | Is `Sync` when |
-|---|---|---|
-| `Arc<T>` | `T: Send + Sync` | `T: Send + Sync` |
-| `Mutex<T>` | `T: Send` | `T: Send` |
-| `RefCell<T>` | `T: Send` | never |
-| `Rc<T>` | never | never |
-
-`Arc<T>` needs `T: Sync` to be sent, because every clone hands another thread a shared `&T`. `Mutex<T>` needs only `T: Send`: the lock lets one thread at a time reach the value, so the value just has to be movable between threads. That is why `Arc<Mutex<T>>` works for any `T: Send`.
-
-For example, `Arc<RefCell<i32>>` fails the `Send` bound because `RefCell` tracks its borrows without synchronization. To share a mutable count, protect it with a mutex.
-
-```rust
-use std::sync::{Arc, Mutex};
-let hits = Arc::new(Mutex::new(0));
-let worker_hits = Arc::clone(&hits);
-let worker = std::thread::spawn(move || {
-    let mut guard = worker_hits.lock().unwrap();
-    *guard += 1;
-});
-worker.join().unwrap();
-assert_eq!(*hits.lock().unwrap(), 1);
-```
-
-`Arc::clone` shares ownership of the same allocation. The guard releases the lock when it leaves the closure. Here `unwrap` makes the demonstration fail immediately on a poisoned lock or a worker panic. In a service, decide how to handle both failures. Drop a guard before blocking on I/O or a channel send. A bounded `std::sync::mpsc::sync_channel(n)` makes senders wait when the consumer falls behind.
-
-## Divide the work without copying
-id: thread_order
-difficulty: medium
-minutes: 4
-concepts: threads, ownership, mutable slices, lifetimes
-
-A caller owns a local vector with an even number of readings. A worker must calibrate the first half in place while the caller calibrates the second half. The caller then needs the complete vector. Which design gives Rust enough information to verify both access and lifetime?
-
-### Choices
-- [ ] Use `split_at_mut`, move the left slice into `thread::spawn` and call `join` before the vector goes out of scope.
-- [x] Use `split_at_mut`, move the left slice into a scoped worker and use the right slice in the calling thread. Read the vector after the scope.
-- [ ] Create `&mut xs[..mid]` and `&mut xs[mid..]` separately, then pass the first to a scoped worker while using the second in the caller.
-
-### Explanation
-An ordinary `spawn` requires a `'static` closure even when the caller plans to join immediately. A scope handles the lifetime, but Rust cannot prove that two separate range indexing operations on the vector give disjoint mutable slices. `split_at_mut` supplies that guarantee in one operation.
-
-## Send or Sync
-id: send_sync
-difficulty: medium
-minutes: 3
-concepts: Send, Sync
-
-Match each type to what you can do with it across threads.
-
-### Match
-| Type | Across threads |
-|---|---|
-| `Rc<Vec<u8>>` | Neither send nor share |
-| `Arc<Vec<u8>>` | Send and share read-only |
-| `Arc<Mutex<Vec<u8>>>` | Send, share and mutate under a lock |
-| `RefCell<Vec<u8>>` | Send, but not share by reference |
-
-### Explanation
-`Rc` uses a non-atomic reference count, so it's neither `Send` nor `Sync`. `RefCell` tracks borrows non-atomically: moving it to one thread is fine, sharing `&RefCell` between two is not.
-
-# 7 · Project · Alert with hysteresis
-Detect incidents across batches, then handle noisy signals, gaps and late points.
-
-## Write the state machine first
-id: log_design
-minutes: 6
-summary: Trace a burst of high readings and define exactly when an event occurs.
-concepts: state machines, invariants, testing
-
-Use a boolean to detect a transition from inactive to active. A value **above 4** activates the detector, and a value at or below 4 resets it. For the first lab, each input is a complete recording. Start inactive and record only the first index of each consecutive run above the threshold. The next lab splits one recording into batches, so only the beginning of the stream resets the detector.
-
-| Index | Reading | Was active? | Action |
-|---|---|---|---|
-| 0 | 7 | No | Emit 0 |
-| 1 | 8 | Yes | Stay active |
-| 2 | 4 | Yes | Reset |
-| 3 | 5 | No | Emit 3 |
-| 4 | 2 | Yes | Reset |
-
-Before processing an element, `active` describes the previous reading or starts false. First decide whether a transition occurred. Then set `active` to the current reading’s status. This same rule works across empty batches.
-
-**Why the split matters.** Calibration can run on two independent halves. Incident detection depends on the preceding sample. Split `[7, 8, 4, 5, 2]` after the 7 and let both halves start inactive. The second half reports 8 as a new incident, giving the incorrect global indices `[0, 1, 3]`. Carrying one boolean across the split restores `[0, 3]`.
-
-**Connect the loop to the types.** In `for (i, &x) in xs.iter().enumerate()`, each item is a pair containing a `usize` index and a borrowed reading. The pattern copies the integer. The condition `x > 4 && !active` uses the prior state. The first lab returns `i32` indices, so `i as i32` is safe under the 10,000-reading limit. The streaming API keeps `usize` throughout.
-
-## Find every incident start
-id: transitions
-difficulty: medium
-minutes: 15
-concepts: Rust, state machines
-
-Return the zero-based index of the first element in each consecutive run of values above 4. Index 0 can start a run. Any value at or below 4 ends it. There are at most 10,000 readings.
-
-`[7, 8, 4, 5, 2]` gives `[0, 3]`. The next lab keeps this detector alive across batches.
-
-### Hints
-- Track a boolean for the previous reading.
-- In Rust, `enumerate()` supplies a `usize` index. Convert it with `as i32`.
-
-### Starter
-```rust
-fn solve(xs: &[i32]) -> Vec<i32> {
-    Vec::new()
-}
-```
-
-### Solution
-```rust
-fn solve(xs: &[i32]) -> Vec<i32> {
-    let mut events = Vec::new();
-    let mut active = false;
-    for (i, &x) in xs.iter().enumerate() {
-        if x > 4 && !active { events.push(i as i32); }
-        active = x > 4;
-    }
-    events
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(xs):
-    events = [i for i, x in enumerate(xs) if x > 4 and (i == 0 or xs[i - 1] <= 4)]
-    return events
-
-def cases():
-    return [{"xs": xs} for xs in [
-        [], [4, 4, -1], [7, 8, 4, 5, 2], [5], [8, 8, 8], [0, 5, 4, 9],
-        [5, 4] * 4, [5, 4] * 5 + [7, 8, 9], [9, 0] * 100, [4] * 500 + [5],
-    ]]
-
-def build():
-    return Problem(slug="transitions", title="Find every incident start", difficulty="medium",
-                   summary="Rust, state machines", params=["xs"], reference=reference, functional_cases=cases)
-```
-```rust file=rust/harness.rs
-mod gym_io;
-include!("solution.rs");
-
-fn main() {
-    std::process::exit(gym_io::serve(|args| {
-        let xs: Vec<i32> = gym_io::arg(args, 0);
-        gym_io::timed(move || solve(&xs))
-    }));
-}
-```
-
-### Editorial
-Use the old state to decide whether to append. Updating the state first would suppress every event. Time is linear with constant space beyond the output.
-
-```rust
-fn solve(xs: &[i32]) -> Vec<i32> {
-    let mut events = Vec::new();
-    let mut active = false;
-    for (i, &x) in xs.iter().enumerate() {
-        if x > 4 && !active { events.push(i as i32); }
-        active = x > 4;
-    }
-    events
-}
-```
-
-## Carry state across batches
-id: stream_state
+## Splitting, trimming and formatting
+id: rust_strings
 minutes: 7
-summary: Keep the detector alive while each borrowed batch comes and goes.
-concepts: Rust, structs, methods, streaming
-
-Split one input into `[5, 7]`, an empty batch and `[6, 4, 9]`. Resetting the detector at each call incorrectly counts 6 as a new incident. Store the active flag and position in a struct. Each method call borrows only its current input slice.
+summary: Choose a splitting rule based on whether repeated delimiters and empty fields matter.
+concepts: str, trim, split, lines, format, String
 
 ```rust
-#[derive(Default)]
-struct Cursor {
-    next: usize,
-}
+fn main() {
+    let text = "  red   blue\tgreen  ";
+    let words: Vec<&str> = text.split_whitespace().collect();
+    assert_eq!(words, ["red", "blue", "green"]);
+    assert_eq!(words.join(", "), "red, blue, green");
 
-impl Cursor {
-    fn advance(&mut self, xs: &[i32]) -> usize {
-        let start = self.next;
-        self.next += xs.len();
-        start
+    let fields: Vec<&str> = "a,,b,".split(',').collect();
+    assert_eq!(fields, ["a", "", "b", ""]);
+    assert_eq!("a=b=c".split_once('='), Some(("a", "b=c")));
+    assert_eq!(" x y ".trim(), "x y");
+
+    for (i, line) in "a\r\nb\n".lines().enumerate() {
+        println!("{:02} | {}", i + 1, line);
     }
 }
-
-let mut cursor = Cursor::default();
-assert_eq!(cursor.advance(&[5, 7]), 0);
-assert_eq!(cursor.advance(&[]), 2);
-assert_eq!(cursor.advance(&[6, 4, 9]), 2);
 ```
 
-`#[derive(Default)]` generates a `default()` constructor using each field’s default value. For `usize` that is zero, and for `bool` it is `false`. `&mut self` gives the method exclusive access to the cursor. After each call the caller can discard the slice. Add a boolean field to carry the last reading’s alarm status in the same way. An empty batch changes neither field.
+`split_whitespace` yields nonempty pieces separated by any amount of Unicode whitespace. `split(',')` preserves empty fields, including the one after a trailing comma. `split_once` stops at the first separator, so the second equals sign stays in the value. When the separator is absent it returns `None`.
 
-**Predict** · Which two global indices should appear in the log?
+Each split gives borrowed pieces. `collect` gathers them into the type named on the left. `Vec<&str>` stores views into the original text. `join` creates a new `String` with separators between the pieces. For text that must survive after the input drops, `piece.to_owned()` copies a single piece.
 
-<details><summary>Show the reasoning</summary>
+`lines()` removes LF and CRLF terminators. A final newline adds no extra line. `enumerate` pairs each line with an index starting at zero. The two output lines are `01 | a` and `02 | b`. Use `format!` in place of `println!` to keep the formatted text.
 
-Indices 0 and 4. The third batch starts at offset 2 and the last high reading has local index 2. Its global position is 2 + 2.
+## Number nonblank lines
+id: line_numbers
+difficulty: medium
+minutes: 14
+concepts: lines, trim, formatting, String
 
-</details>
+Trim both ends of each input line and omit empty results. Prefix the remaining lines with their **original** line numbers starting at 1, padded to at least two digits, then a space, a vertical bar and a space. Join the results with LF and leave off the final newline. Preserve spaces inside each line.
 
-## Stream events across batch boundaries
-id: stream_log
-difficulty: hard
-minutes: 22
-concepts: Rust, structs, borrowing, streaming
-
-Implement `Monitor::ingest`. The grader constructs one monitor per stream and calls the method once per batch. Return the global start indices for incidents that begin during this call. A reading above 4 starts an incident if the previous reading was at or below 4 or the stream was empty. Keep the detector active until a reading at or below 4 arrives.
-
-The downstream logger handles capacity. Emit **every** new start, retaining only the cursor and status between calls. There are at most 10,000 readings in total. For `[[5, 7], [], [6, 4, 9]]` the grader collects `[[0], [], [4]]`.
+`"  one  \n\n two   words\r\n"` becomes `"01 | one\n03 | two   words"`. A blank input gives an empty string.
 
 ### Hints
-- Use `self.next` as the index before incrementing it.
-- Update `self.active` after checking for a new incident. Leave both fields unchanged for an empty slice.
+- Enumerate the lines before removing blank ones.
+- Accumulate formatted strings in a vector. Join the vector with a single newline.
 
 ### Starter
 ```rust
-#[derive(Default)]
-struct Monitor {
-    next: usize,
-    active: bool,
-}
-
-impl Monitor {
-    fn ingest(&mut self, xs: &[i32]) -> Vec<usize> {
-        Vec::new()
-    }
+fn solve(text: &str) -> String {
+    String::new()
 }
 ```
 
 ### Solution
 ```rust
-#[derive(Default)]
-struct Monitor {
-    next: usize,
-    active: bool,
-}
-
-impl Monitor {
-    fn ingest(&mut self, xs: &[i32]) -> Vec<usize> {
-        let mut starts = Vec::new();
-        for &x in xs {
-            if x > 4 && !self.active {
-                starts.push(self.next);
-            }
-            self.active = x > 4;
-            self.next += 1;
+fn solve(text: &str) -> String {
+    let mut out = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if !line.is_empty() {
+            out.push(format!("{:02} | {line}", i + 1));
         }
-        starts
     }
+    out.join("\n")
 }
 ```
 
@@ -2524,26 +931,17 @@ impl Monitor {
 from gymkit.spec import Problem
 
 
-def reference(batches):
-    flat = [x for batch in batches for x in batch]
-    starts = {i for i, x in enumerate(flat) if x > 4 and (i == 0 or flat[i - 1] <= 4)}
-    out, offset = [], 0
-    for batch in batches:
-        out.append([i for i in range(offset, offset + len(batch)) if i in starts])
-        offset += len(batch)
-    return out
+def reference(text):
+    return '\n'.join(f'{i:02} | {line.strip()}' for i, line in enumerate(text.split('\n'), 1) if line.strip())
 
 
 def cases():
-    return [{"batches": batches} for batches in [
-        [], [[]], [[5, 7], [], [6, 4, 9]], [[4], [5], [6], [4], [5]],
-        [[5, 4] * 6], [[], [-1, 2], [7, 7], [], [9, 1, 5]], [[5, 4]] * 100,
-    ]]
+    return [{'text': x} for x in ["", "\n", " one  \n\n two   words\r\n", "x", "α\r\n\t\r\nβ", " \t ", "a\nb\n", "\n" * 100 + "done"]]
 
 
 def build():
-    return Problem(slug="stream_log", title="Stream events across batch boundaries", difficulty="hard",
-                   summary="Rust, structs, borrowing, streaming", params=["batches"], reference=reference, functional_cases=cases)
+    return Problem(slug="line_numbers", title="Number nonblank lines", difficulty="medium",
+                   summary="lines, trim, formatting, String", params=['text'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
@@ -2551,256 +949,225 @@ include!("solution.rs");
 
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        let batches: Vec<Vec<i32>> = gym_io::arg(args, 0);
-        gym_io::timed(move || {
-            let mut monitor = Monitor::default();
-            batches.iter().map(|batch| monitor.ingest(batch)).collect::<Vec<_>>()
-        })
+        let text: String = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(&text))
     }));
 }
 ```
 
-
 ### Editorial
-The monitor owns two scalars. Each incoming slice is borrowed only during the call. Incrementing the cursor once per reading keeps the global position correct across arbitrary batch boundaries. Processing takes linear time and constant memory beyond the output.
+If you remove empty lines first, line 3 becomes line 2. Enumerating the original lines preserves their positions. A minimum width of two still allows line 101. Joining inserts a separator only between consecutive results.
 
 ```rust
-#[derive(Default)]
-struct Monitor {
-    next: usize,
-    active: bool,
-}
-
-impl Monitor {
-    fn ingest(&mut self, xs: &[i32]) -> Vec<usize> {
-        let mut starts = Vec::new();
-        for &x in xs {
-            if x > 4 && !self.active {
-                starts.push(self.next);
-            }
-            self.active = x > 4;
-            self.next += 1;
+fn solve(text: &str) -> String {
+    let mut out = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if !line.is_empty() {
+            out.push(format!("{:02} | {line}", i + 1));
         }
-        starts
     }
+    out.join("\n")
 }
 ```
 
-## Design the alert state machine
-id: alert_design
-minutes: 8
-summary: Pending, firing and resolved states, hysteresis, staleness and late samples.
-concepts: state machines, hysteresis, streaming
+# 5 · Structs, enums and error handling
+Define types with named fields and variants. Make absence and failure explicit in a function signature.
 
-The simple monitor fires on the first high reading. A noisy signal can make that detector fire and clear repeatedly. The final monitor waits for a streak and uses a lower threshold to clear. Its alert has three states. Samples arrive in batches. The state, including the last accepted timestamp, survives between batches.
+## Fields, constructors and methods
+id: rust_structs
+minutes: 9
+summary: Use an associated function to construct a value and method receivers to control access to its fields.
+concepts: struct, impl, Self, self, derive, methods
 
-| State | Sample | Next state | Event |
-|---|---|---|---|
-| Ok | value > `fire_above` | Pending(1), or Firing if `for_samples` = 1 | `Firing(ts)` if it fired |
-| Pending(n) | value > `fire_above`, no gap | Pending(n + 1), or Firing at `for_samples` | `Firing(ts)` if it fired |
-| Pending(n) | value ≤ `fire_above` | Ok | none |
-| Firing | value < `clear_below` | Ok | `Resolved(ts)` |
-| Firing | otherwise | Firing | none |
+```rust
+#[derive(Debug, PartialEq)]
+struct Point {
+    x: i32,
+    y: i32,
+}
 
-Three details make it production-grade:
+impl Point {
+    fn new(x: i32, y: i32) -> Self {
+        Self { x, y }
+    }
 
-- **Hysteresis.** `clear_below ≤ fire_above`. Between the two thresholds the alert keeps its state, so a value oscillating around one line doesn't flap.
-- **Staleness.** If the gap between this sample and the previous accepted sample is greater than `stale_after`, a Pending streak restarts: the new sample counts as the first of a new streak (if it is above `fire_above`) or returns to Ok. A Firing alert stays firing across gaps.
-- **Late samples.** A sample whose timestamp is not greater than the last accepted one is dropped entirely: no state change, and it doesn't update the last timestamp.
+    fn is_origin(&self) -> bool {
+        self.x == 0 && self.y == 0
+    }
 
-With `fire_above = 90`, `clear_below = 70`, `for_samples = 3`, `stale_after = 60` and samples `(0, 95) (30, 97) (60, 99) (90, 80) (120, 60)`, the alert fires at 60 and resolves at 120.
+    fn translate(&mut self, dx: i32, dy: i32) {
+        self.x += dx;
+        self.y += dy;
+    }
 
-## Trace the gap
-id: alert_trace
+    fn into_pair(self) -> (i32, i32) {
+        (self.x, self.y)
+    }
+}
+
+fn main() {
+    let mut p = Point::new(1, -2);
+    p.translate(-1, 2);
+    assert!(p.is_origin());
+    assert_eq!(p, Point { x: 0, y: 0 });
+    assert_eq!(p.into_pair(), (0, 0));
+}
+```
+
+A struct groups named fields. `Self` means `Point` inside this `impl`. In the constructor, `Self { x, y }` abbreviates `Point { x: x, y: y }`. The name `new` is a convention. It is an ordinary associated function called through `Point::new` because there is no receiver.
+
+| Receiver | What the call does |
+|---|---|
+| `&self` | `p.is_origin()` borrows `p` for reading. |
+| `&mut self` | `p.translate(-1, 2)` passes `&mut p` and changes its coordinates. |
+| `self` | `p.into_pair()` takes ownership. This `Point` cannot be used afterward. |
+
+The compiler automatically borrows the receiver for the first two calls. `#[derive(Debug, PartialEq)]` generates the formatting and equality implementations used by `assert_eq!`. A struct with two integers only gains implicit copying if you choose to implement `Copy` as well.
+
+## Enum variants and Option
+id: rust_option
+minutes: 9
+summary: Destructure the data carried by an enum variant and handle every possible case.
+concepts: enum, Option, match, if let, patterns
+
+```rust
+enum Edit {
+    Insert(char),
+    Delete,
+    Replace { from: char, to: char },
+}
+
+fn apply(text: &mut String, edit: Edit) -> Option<char> {
+    match edit {
+        Edit::Insert(ch) => {
+            text.push(ch);
+            None
+        }
+        Edit::Delete => text.pop(),
+        Edit::Replace { from, to } => {
+            if text.ends_with(from) {
+                text.pop();
+                text.push(to);
+                Some(from)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn main() {
+    let mut s = String::new();
+    apply(&mut s, Edit::Insert('a'));
+    let old = apply(&mut s, Edit::Replace { from: 'a', to: 'é' });
+    if let Some(ch) = old {
+        println!("removed {ch}");
+    }
+    assert_eq!(apply(&mut s, Edit::Delete), Some('é'));
+    assert_eq!(apply(&mut s, Edit::Delete), None);
+}
+```
+
+An `Edit` holds one of three variants. `Delete` carries no data. `Insert` carries a tuple-like field. `Replace` has two named fields. A pattern both tests the variant and introduces local names for its contents. If you add a new variant, this `match` needs a new arm.
+
+`Option<T>` is the standard library enum for an optional value. Its variants `Some(T)` and `None` are in scope automatically. Here the function returns the character removed, if any. Inserting an a succeeds and returns `None` because no character was removed.
+
+Use `if let` when you only care about one pattern. Use `match` if the empty case also needs work. `if let Some(value) = stack.pop()` works the same way for a `Vec`. For a fallback value, `old.unwrap_or('?')` yields the character or a question mark. Calling `unwrap()` on `None` panics.
+
+`String::pop` removes a whole character even if it occupies more than one byte. The second delete sees an empty string, so it returns `None`.
+
+## Implement an undo stack
+id: edit_history
 difficulty: medium
-minutes: 4
-concepts: state machines, hysteresis
+minutes: 20
+concepts: struct, enum, Vec, methods, Option
 
-Same configuration: fire above 90, clear below 70, `for_samples` 3, `stale_after` 60. Samples: `(0, 95) (30, 96) (100, 97) (130, 98) (160, 99) (190, 75) (191, 69)`.
+Implement `History::apply`. The attribute `#[derive(Default)]` generates `History::default()` by using each field’s default value. The grader starts with empty text and an empty stack. `Append(s)` adds the whole string as one edit. `Backspace` removes one Unicode scalar value. `Undo` restores the exact text before the most recent edit that changed it, then removes that history entry. Undo itself creates no entry. An empty append, backspace on empty text and undo with no history all do nothing.
 
-At which timestamp does the alert fire?
-
-### Answer
-- 160
-
-### Explanation
-The gap from 30 to 100 is 70 > 60, so 100 starts a new streak: 100, 130, 160. At 190 the value is 75, between the thresholds, so it keeps firing. It resolves at 191.
-
-## Drive the alert across batches
-id: hysteresis
-difficulty: hard
-minutes: 40
-concepts: Rust, state machines, structs, streaming
-
-Implement `Alert::new(fire_above, clear_below, for_samples, stale_after)` and `Alert::ingest(&mut self, batch: &[(i64, i64)]) -> Vec<Event>` with the rules from the design lesson. The grader creates one alert per stream and calls `ingest` once per batch (batches can be empty). Return the events produced by each batch in order.
-
-`for_samples ≥ 1`, `stale_after ≥ 1`, `clear_below ≤ fire_above`. Timestamps and values are `i64`. Compute gaps without overflowing.
+After `Append("ab")`, `Append("é")`, `Backspace`, `Undo`, `Undo` the successive texts are `"ab"`, `"abé"`, `"ab"`, `"abé"`, `"ab"`. The grader records the text after each command. You may store a full copy before each change. Inputs have at most 100 commands.
 
 ### Hints
-- An `enum State { Ok, Pending(u32), Firing }` plus `last_ts: Option<i64>` is all the state you need.
-- Decide "late" and "gap" from `last_ts` before you change anything.
-- `ts - last` can overflow when `last` is very negative. `i64::checked_sub` or `i128` avoids it.
+- Match the command first. Use a guard to skip edits that would leave the text unchanged.
+- push a clone of the old text before a real edit. On Undo, pop returns an Option<String>.
 
 ### Starter
 ```rust
-#[derive(Debug, PartialEq)]
-enum Event {
-    Firing(i64),
-    Resolved(i64),
+#[derive(Default)]
+struct History {
+    text: String,
+    past: Vec<String>,
 }
 
-struct Alert {
-    // Add the state you need.
-}
+enum Edit { Append(String), Backspace, Undo }
 
-impl Alert {
-    fn new(fire_above: i64, clear_below: i64, for_samples: u32, stale_after: i64) -> Self {
-        Alert {}
-    }
-
-    fn ingest(&mut self, batch: &[(i64, i64)]) -> Vec<Event> {
-        Vec::new()
+impl History {
+    fn apply(&mut self, edit: Edit) {
     }
 }
 ```
 
 ### Solution
 ```rust
-#[derive(Debug, PartialEq)]
-enum Event {
-    Firing(i64),
-    Resolved(i64),
+#[derive(Default)]
+struct History {
+    text: String,
+    past: Vec<String>,
 }
 
-#[derive(Clone, Copy)]
-enum State {
-    Ok,
-    Pending(u32),
-    Firing,
-}
+enum Edit { Append(String), Backspace, Undo }
 
-struct Alert {
-    fire_above: i64,
-    clear_below: i64,
-    for_samples: u32,
-    stale_after: i64,
-    state: State,
-    last_ts: Option<i64>,
-}
-
-impl Alert {
-    fn new(fire_above: i64, clear_below: i64, for_samples: u32, stale_after: i64) -> Self {
-        Alert { fire_above, clear_below, for_samples, stale_after, state: State::Ok, last_ts: None }
-    }
-
-    fn ingest(&mut self, batch: &[(i64, i64)]) -> Vec<Event> {
-        let mut events = Vec::new();
-        for &(ts, value) in batch {
-            let stale = match self.last_ts {
-                Some(last) if ts <= last => continue,
-                Some(last) => (ts as i128) - (last as i128) > self.stale_after as i128,
-                None => false,
-            };
-            self.last_ts = Some(ts);
-            let streak = match self.state {
-                State::Pending(n) if !stale => n,
-                _ => 0,
-            };
-            self.state = match self.state {
-                State::Firing if value < self.clear_below => {
-                    events.push(Event::Resolved(ts));
-                    State::Ok
+impl History {
+    fn apply(&mut self, edit: Edit) {
+        match edit {
+            Edit::Append(s) if !s.is_empty() => {
+                self.past.push(self.text.clone());
+                self.text.push_str(&s);
+            }
+            Edit::Backspace if !self.text.is_empty() => {
+                self.past.push(self.text.clone());
+                self.text.pop();
+            }
+            Edit::Undo => {
+                if let Some(old) = self.past.pop() {
+                    self.text = old;
                 }
-                State::Firing => State::Firing,
-                _ if value > self.fire_above => {
-                    if streak + 1 >= self.for_samples {
-                        events.push(Event::Firing(ts));
-                        State::Firing
-                    } else {
-                        State::Pending(streak + 1)
-                    }
-                }
-                _ => State::Ok,
-            };
+            }
+            _ => {}
         }
-        events
     }
 }
 ```
 
 ### Files
 ```python file=problem.py
-import random
-
 from gymkit.spec import Problem
 
 
-def reference(config, batches):
-    fire, clear, need, stale_after = config
-    state, streak, last, out = "ok", 0, None, []
-    for batch in batches:
-        events = []
-        for ts, v in batch:
-            if last is not None and ts <= last:
-                continue
-            stale = last is not None and ts - last > stale_after
-            last = ts
-            if state == "firing":
-                if v < clear:
-                    events.append(["resolved", ts])
-                    state = "ok"
-                continue
-            if state == "pending" and stale:
-                state, streak = "ok", 0
-            if v > fire:
-                streak = streak + 1 if state == "pending" else 1
-                if streak >= need:
-                    events.append(["firing", ts])
-                    state, streak = "firing", 0
-                else:
-                    state = "pending"
-            else:
-                state, streak = "ok", 0
-        out.append(events)
+def reference(commands):
+    text, past, out = "", [], []
+    for op, s in commands:
+        if op == 2:
+            if past:
+                text = past.pop()
+        else:
+            new = text + s if op == 0 else text[:-1]
+            if new != text:
+                past.append(text)
+                text = new
+        out.append(text)
     return out
 
 
-def rand(seed, n=400):
-    rng = random.Random(seed)
-    ts, flat = rng.randrange(-100, 100), []
-    for _ in range(n):
-        ts += rng.choice([-5, 0, 10, 10, 10, 30, 80])
-        flat.append([ts, rng.choice([50, 65, 70, 75, 89, 90, 91, 95, 99])])
-    batches, i = [], 0
-    while i < len(flat):
-        k = rng.randrange(0, 7)
-        batches.append(flat[i:i + k])
-        i += k
-    config = [90, rng.choice([70, 90]), rng.randrange(1, 4), rng.choice([20, 60])]
-    return {"config": config, "batches": batches}
-
-
 def cases():
-    cfg = [90, 70, 3, 60]
-    fixed = [
-        (cfg, []),
-        (cfg, [[]]),
-        (cfg, [[[0, 95], [30, 97], [60, 99], [90, 80], [120, 60]]]),
-        (cfg, [[[0, 95], [30, 96]], [], [[100, 97], [130, 98]], [[160, 99], [190, 75], [191, 69]]]),
-        (cfg, [[[0, 95], [30, 96]], [[30, 99], [20, 99], [60, 91]]]),
-        (cfg, [[[0, 91], [10, 90], [20, 91], [30, 91], [40, 91]]]),
-        ([90, 70, 1, 60], [[[0, 91], [1, 70], [2, 69], [3, 91], [1000, 50]]]),
-        ([90, 90, 2, 10], [[[0, 91], [5, 92], [6, 90], [7, 89], [8, 91]]]),
-        (cfg, [[[-9223372036854775808, 95], [9223372036854775807, 95]]]),
-        ([0, -10, 2, 5], [[[-20, 1], [-15, 2], [-10, -10], [-5, -11]]]),
-    ]
-    return [{"config": c, "batches": b} for c, b in fixed] + [{**rand(s), "_name": f"random {s}"} for s in range(40)]
+    return [{'commands': x} for x in [[], [(2,""), (1,"")], [(0,"ab"),(0,"é"),(1,""),(2,""),(2,"")],
+        [(0,"abc"),(0,""),(2,""),(2,"")], [(0,"東京"),(1,""),(1,""),(1,""),(2,""),(2,"")],
+        [(0,"a"),(0,"b"),(2,""),(0,"c"),(2,""),(2,"")], [(0,"x")]*50 + [(2,"")]*50]]
 
 
 def build():
-    return Problem(slug="hysteresis", title="Drive the alert across batches", difficulty="hard",
-                   summary="Rust, state machines, structs, streaming", params=["config", "batches"],
-                   reference=reference, functional_cases=cases)
+    return Problem(slug="edit_history", title="Implement an undo stack", difficulty="medium",
+                   summary="struct, enum, Vec, methods, Option", params=['commands'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
@@ -2808,15 +1175,12 @@ include!("solution.rs");
 
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        let config: Vec<i64> = gym_io::arg(args, 0);
-        let batches: Vec<Vec<(i64, i64)>> = gym_io::arg(args, 1);
+        let commands: Vec<(i32, String)> = gym_io::arg(args, 0);
         gym_io::timed(move || {
-            let mut alert = Alert::new(config[0], config[1], config[2] as u32, config[3]);
-            batches.iter().map(|batch| {
-                alert.ingest(batch).into_iter().map(|e| match e {
-                    Event::Firing(ts) => ("firing".to_string(), ts),
-                    Event::Resolved(ts) => ("resolved".to_string(), ts),
-                }).collect::<Vec<_>>()
+            let mut h = History::default();
+            commands.into_iter().map(|(op, s)| {
+                h.apply(match op { 0 => Edit::Append(s), 1 => Edit::Backspace, _ => Edit::Undo });
+                h.text.clone()
             }).collect::<Vec<_>>()
         })
     }));
@@ -2824,77 +1188,1263 @@ fn main() {
 ```
 
 ### Editorial
-Order the checks the way the spec does: late samples first (skip entirely), then staleness computed from the previous accepted timestamp, then the state transition. Putting the transition in one `match` on the current state, with guards, makes every row of the design table one arm, and the compiler checks that no state is forgotten.
-
-The bugs these tests catch:
-
-- Updating `last_ts` for a late sample, which hides the next real gap.
-- Resetting a Firing alert on a gap. Missing data is not recovery.
-- Treating `value == fire_above` as above, or `value == clear_below` as below.
-- `ts - last` with `last = i64::MIN` overflows: in debug builds that panics, in release it wraps and turns a huge gap into a negative one. Widening to `i128` makes the subtraction exact.
-- Keeping the streak on the struct but forgetting to reset it when the alert fires, so after it resolves the next single high sample fires again.
-
-Each sample is O(1) and the alert stores five scalars, however long the stream runs.
+`Default` constructs empty strings and vectors here. The last element of `past` is always the text to restore on the next undo. Restoring it moves a string out of the vector. Cloning a snapshot costs time and space proportional to the old text length. Storing inverse edits would use less space for long documents.
 
 ```rust
-#[derive(Debug, PartialEq)]
-enum Event {
-    Firing(i64),
-    Resolved(i64),
+#[derive(Default)]
+struct History {
+    text: String,
+    past: Vec<String>,
 }
 
-#[derive(Clone, Copy)]
-enum State {
-    Ok,
-    Pending(u32),
-    Firing,
-}
+enum Edit { Append(String), Backspace, Undo }
 
-struct Alert {
-    fire_above: i64,
-    clear_below: i64,
-    for_samples: u32,
-    stale_after: i64,
-    state: State,
-    last_ts: Option<i64>,
-}
-
-impl Alert {
-    fn new(fire_above: i64, clear_below: i64, for_samples: u32, stale_after: i64) -> Self {
-        Alert { fire_above, clear_below, for_samples, stale_after, state: State::Ok, last_ts: None }
-    }
-
-    fn ingest(&mut self, batch: &[(i64, i64)]) -> Vec<Event> {
-        let mut events = Vec::new();
-        for &(ts, value) in batch {
-            let stale = match self.last_ts {
-                Some(last) if ts <= last => continue,
-                Some(last) => (ts as i128) - (last as i128) > self.stale_after as i128,
-                None => false,
-            };
-            self.last_ts = Some(ts);
-            let streak = match self.state {
-                State::Pending(n) if !stale => n,
-                _ => 0,
-            };
-            self.state = match self.state {
-                State::Firing if value < self.clear_below => {
-                    events.push(Event::Resolved(ts));
-                    State::Ok
+impl History {
+    fn apply(&mut self, edit: Edit) {
+        match edit {
+            Edit::Append(s) if !s.is_empty() => {
+                self.past.push(self.text.clone());
+                self.text.push_str(&s);
+            }
+            Edit::Backspace if !self.text.is_empty() => {
+                self.past.push(self.text.clone());
+                self.text.pop();
+            }
+            Edit::Undo => {
+                if let Some(old) = self.past.pop() {
+                    self.text = old;
                 }
-                State::Firing => State::Firing,
-                _ if value > self.fire_above => {
-                    if streak + 1 >= self.for_samples {
-                        events.push(Event::Firing(ts));
-                        State::Firing
-                    } else {
-                        State::Pending(streak + 1)
-                    }
-                }
-                _ => State::Ok,
-            };
+            }
+            _ => {}
         }
-        events
     }
 }
 ```
+
+## Parsing and returning Result
+id: rust_result
+minutes: 10
+summary: Distinguish missing text from malformed numbers and propagate errors with the question mark operator.
+concepts: Result, parse, map_err, ok_or, question mark, errors
+
+```rust
+#[derive(Debug, PartialEq)]
+enum Error {
+    MissingEquals,
+    BadNumber(String),
+}
+
+fn read_count(line: &str) -> Result<u32, Error> {
+    let (_, raw) = line.split_once('=').ok_or(Error::MissingEquals)?;
+    let number = raw.trim().parse::<u32>()
+        .map_err(|_| Error::BadNumber(raw.to_owned()))?;
+    Ok(number)
+}
+
+fn main() {
+    assert_eq!(read_count("n= 12"), Ok(12));
+    assert_eq!(read_count("n"), Err(Error::MissingEquals));
+    assert_eq!(read_count("n=-1"), Err(Error::BadNumber("-1".into())));
+}
+```
+
+`Result<T, E>` is an enum. `Ok(value)` contains a `T`. `Err(reason)` contains an `E`. A caller can handle different failures separately.
+
+1. `split_once('=')` returns `Option<(&str, &str)>`. `ok_or` turns `None` into an error and wraps a present pair in `Ok`.
+2. `?` extracts that pair on success. On failure it returns from `read_count` immediately. The pattern `(_, raw)` ignores the first field.
+3. `parse::<u32>()` selects the target type explicitly. A negative number or a number larger than `u32::MAX` fails to parse.
+4. `map_err` applies the closure `|_| Error::BadNumber(raw.to_owned())` only on failure. The bars enclose the parameter. Here `_` discards the parser's error while the body copies the bad field for the caller. The final `?` extracts the integer or returns the new error.
+
+Here is the equivalent `match` for the first line of `read_count`.
+
+```text
+let (_, raw) = match line.split_once('=') {
+    Some(pair) => pair,
+    None => return Err(Error::MissingEquals),
+};
+```
+
+When error types differ, `?` can convert them using `From` if an implementation exists. Use `map_err` to add context, such as which field failed. In the assertion, `"-1".into()` converts the literal into the `String` expected by the variant.
+
+## Parse an inclusive byte range
+id: parse_range
+difficulty: medium
+minutes: 17
+concepts: Result, Option, split_once, u8, enum
+
+Parse text of the form `start..end` into a pair of `u8` values. First split once on `".."`. Return `Missing` if it is absent. Trim both fields, parse the left and then the right with `parse::<u8>()`, returning `Left` or `Right` at the first failure. Return `Reversed` if both values are valid and the first exceeds the second.
+
+`" 3 .. 9 "` gives `Ok((3, 9))`. `"7..7"` is valid. `"260..x"` gives `Err(Error::Left)`, `"8..1..2"` gives `Err(Error::Right)`. The grader displays the pair as `"3..9"` or the name of the error.
+
+### Hints
+- Convert split_once's Option to a Result with ok_or.
+- Use two map_err calls to preserve which side failed. Only compare after both parses succeed.
+
+### Starter
+```rust
+#[derive(Debug)]
+enum Error { Missing, Left, Right, Reversed }
+
+fn solve(text: &str) -> Result<(u8, u8), Error> {
+    Err(Error::Missing)
+}
+```
+
+### Solution
+```rust
+#[derive(Debug)]
+enum Error { Missing, Left, Right, Reversed }
+
+fn solve(text: &str) -> Result<(u8, u8), Error> {
+    let (a, b) = text.split_once("..").ok_or(Error::Missing)?;
+    let a = a.trim().parse::<u8>().map_err(|_| Error::Left)?;
+    let b = b.trim().parse::<u8>().map_err(|_| Error::Right)?;
+    if a > b { return Err(Error::Reversed); }
+    Ok((a, b))
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(text):
+    import re
+    if '..' not in text:
+        return 'Missing'
+    a, b = text.split('..', 1)
+    values = []
+    for s, side in [(a.strip(), "Left"), (b.strip(), "Right")]:
+        if not re.fullmatch(r'\+?[0-9]+', s) or int(s) > 255:
+            return side
+        values.append(int(s))
+    a, b = values
+    return 'Reversed' if a > b else f'{a}..{b}'
+
+
+def cases():
+    return [{'text': x} for x in ["", "12", " 3 .. 9 ", "7..7", "260..x", "8..1..2", "0..255", "1..256", "-1..2", "9..0",
+        "..2", "2..", "12..a", " +1 .. 03 ", "2..9_9", "bad..bad", "٣..4"]]
+
+
+def build():
+    return Problem(slug="parse_range", title="Parse an inclusive byte range", difficulty="medium",
+                   summary="Result, Option, split_once, u8, enum", params=['text'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let text: String = gym_io::arg(args, 0);
+        gym_io::timed(move || match solve(&text) {
+            Ok((a,b)) => format!("{a}..{b}"),
+            Err(e) => format!("{e:?}"),
+        })
+    }));
+}
+```
+
+### Editorial
+A split failure occurs before either parse. Splitting once leaves a second delimiter in the right field, which fails integer parsing. The `u8` parser checks bounds, accepts a leading plus and rejects separators such as underscores in input text.
+
+```rust
+#[derive(Debug)]
+enum Error { Missing, Left, Right, Reversed }
+
+fn solve(text: &str) -> Result<(u8, u8), Error> {
+    let (a, b) = text.split_once("..").ok_or(Error::Missing)?;
+    let a = a.trim().parse::<u8>().map_err(|_| Error::Left)?;
+    let b = b.trim().parse::<u8>().map_err(|_| Error::Right)?;
+    if a > b { return Err(Error::Reversed); }
+    Ok((a, b))
+}
+```
+
+# 6 · Iterators and collections
+Transform a sequence, count words and choose a collection by the operations you need.
+
+## Closures and iterator pipelines
+id: rust_iterators
+minutes: 10
+summary: Track the item type through iter, copied, filter and map, then drive the iterator with a consumer.
+concepts: Iterator, closures, iter, map, filter, collect, fold
+
+```rust
+fn main() {
+    let xs = vec![2, -1, 0, 3, 4];
+    let min = 0;
+    let mut calls = 0;
+    let squares = xs.iter().copied()
+        .filter(|&x| x >= min)
+        .map(|x| {
+            calls += 1;
+            x * x
+        });
+
+    let first: Vec<i32> = squares.take(2).collect();
+    assert_eq!(first, [4, 0]);
+    assert_eq!(calls, 2);
+    assert_eq!(xs.iter().sum::<i32>(), 8);
+
+    let digits = [2, 0, 7];
+    let number = digits.into_iter().fold(0, |acc, d| 10 * acc + d);
+    assert_eq!(number, 207);
+}
+```
+
+A closure is a function value written with parameters between vertical bars. It can use local variables from the surrounding scope. The filter reads `min` and the mapping closure mutably borrows `calls`. Rust infers the parameter types from the iterator.
+
+| Expression | What one call receives or produces |
+|---|---|
+| `xs.iter()` | Produces `&i32` and leaves the vector in place. |
+| `.copied()` | Copies an integer from each reference. |
+| `.filter(...)` | The predicate borrows each item to test it. The pattern copies the integer from `&i32`. |
+| `.map(...)` | The closure takes the surviving integer by value. |
+| `.take(2)` | Stops after the first two outputs. |
+
+Constructing `squares` does no multiplication. `collect` asks for an item. The first request produces 4. The second skips −1 and produces 0. Neither 3 nor 4 reaches the closure. Move `take(2)` before `filter` and the output becomes `[4]`.
+
+Use `iter_mut()` for mutable references and `into_iter()` to consume an owned vector. For `Vec<String>` the respective items are `&String`, `&mut String` and `String`. Choose `collect::<Vec<_>>()` to gather results, `sum` for a total or `fold` for an accumulator of your own. The last fold goes through 0 → 2 → 20 → 207.
+
+## Parse a column without losing errors
+id: parse_columns
+difficulty: medium
+minutes: 17
+concepts: iterators, collect, Result, enumerate
+
+Read a string of lines. Ignore whitespace-only lines. Trim each remaining line and parse it as `i32`. Return the values in order, or `Err(n)` for the first failed parse where n is the original one-based line number. Try using an iterator and `collect`.
+
+`"12\n\n -3\n"` gives `Ok(vec![12, -3])`. `"12\n\n?\n7"` gives `Err(3)`. The grader displays the values or the failing line as a string such as `"line 3"`.
+
+### Hints
+- Call enumerate before filtering so blank lines still count toward line numbers.
+- An iterator of `Result<T, E>` can collect into `Result<Vec<T>, E>`. Map a parse error to its original line number.
+
+### Starter
+```rust
+fn solve(text: &str) -> Result<Vec<i32>, usize> {
+    Ok(Vec::new())
+}
+```
+
+### Solution
+```rust
+fn solve(text: &str) -> Result<Vec<i32>, usize> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| !line.trim().is_empty())
+        .map(|(i, line)| line.trim().parse::<i32>().map_err(|_| i + 1))
+        .collect()
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(text):
+    import re
+    out = []
+    for i, line in enumerate(text.split('\n'), 1):
+        s = line.strip()
+        if not s:
+            continue
+        if not re.fullmatch('[+-]?[0-9]+', s) or not -2**31 <= int(s) < 2**31:
+            return f'line {i}'
+        out.append(int(s))
+    return str(out)
+
+
+def cases():
+    return [{'text': x} for x in ["", "12\n\n -3\n", "12\n\n?\n7", "  \n ", "x\n2\ny", "0\r\n+7\r\n", "1\n2147483648", "1_0", "-2147483648\n2147483647", "5\n5"]]
+
+
+def build():
+    return Problem(slug="parse_columns", title="Parse a column without losing errors", difficulty="medium",
+                   summary="iterators, collect, Result, enumerate", params=['text'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let text: String = gym_io::arg(args, 0);
+        gym_io::timed(move || match solve(&text) {
+            Ok(xs) => format!("{xs:?}"),
+            Err(i) => format!("line {i}"),
+        })
+    }));
+}
+```
+
+### Editorial
+The return type determines what `collect` builds. With `Result<Vec<i32>, usize>` it stops at the first error. With `Vec<Result<i32, usize>>` it would retain every success and failure. Using `filter_map` with `.ok()` would quietly lose invalid rows.
+
+```rust
+fn solve(text: &str) -> Result<Vec<i32>, usize> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| !line.trim().is_empty())
+        .map(|(i, line)| line.trim().parse::<i32>().map_err(|_| i + 1))
+        .collect()
+}
+```
+
+## Maps, sets and queues
+id: rust_collections
+minutes: 10
+summary: Use entry for counting, a set for membership and a deque for a queue.
+concepts: HashMap, BTreeMap, HashSet, VecDeque, entry, collections
+
+```rust
+use std::collections::{HashMap, HashSet, VecDeque};
+
+fn main() {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let mut seen = HashSet::new();
+    let mut queue = VecDeque::new();
+
+    for word in "pear apple pear".split_whitespace() {
+        *counts.entry(word).or_insert(0) += 1;
+        if seen.insert(word) {
+            queue.push_back(word);
+        }
+    }
+
+    assert_eq!(counts.get("pear"), Some(&2));
+    assert_eq!(counts.get("plum"), None);
+    assert_eq!(queue.pop_front(), Some("pear"));
+    assert_eq!(queue.pop_front(), Some("apple"));
+    assert_eq!(queue.pop_front(), None);
+}
+```
+
+`use` brings names from a module into scope. `std::collections::{HashMap, HashSet}` imports two names with a shared path. Common types including `Vec` and `String` are in the prelude and usually need no import.
+
+**Follow the first pear.** `entry("pear")` identifies the slot for its key. `or_insert(0)` puts zero there if the slot is vacant and returns `&mut usize` either way. The leading `*` writes through that reference. The second pear finds 1 and changes it to 2.
+
+`HashSet::insert` returns true for a new value. The queue therefore sees only the first occurrence of each word. `push_back` and `pop_front` give first-in, first-out order. A `Vec` with `push` and `pop` gives last-in, first-out order. Removing index 0 from a vector shifts the remaining items.
+
+| Requirement | Collection |
+|---|---|
+| Look up a value by key | `HashMap<K, V>` with keys that implement `Eq` and `Hash` |
+| Visit entries in key order | `BTreeMap<K, V>` with keys that implement `Ord` |
+| Check membership | `HashSet<T>` or `BTreeSet<T>` for sorted iteration |
+| Insert and remove at either end | `VecDeque<T>` |
+
+Hash table iteration order is unspecified. To print reproducible output, sort the entries explicitly or choose an ordered collection.
+
+## Print an ordered word count
+id: word_counts
+difficulty: medium
+minutes: 18
+concepts: BTreeMap, entry, split_whitespace, String
+
+Split the input on whitespace. Convert ASCII uppercase letters to lowercase and keep punctuation and non-ASCII characters unchanged. Return one `word count` row per distinct word in Rust string order. Separate rows with LF and omit the final newline.
+
+`"Tea tea coffee Tea!"` gives `"coffee 1\ntea 2\ntea! 1"`. If there are no words, return an empty string.
+
+### Hints
+- to_ascii_lowercase returns an owned String suitable for use as a key.
+- BTreeMap already iterates in key order. Build a vector of rows and join them.
+
+### Starter
+```rust
+use std::collections::BTreeMap;
+
+fn solve(text: &str) -> String {
+    String::new()
+}
+```
+
+### Solution
+```rust
+use std::collections::BTreeMap;
+
+fn solve(text: &str) -> String {
+    let mut counts = BTreeMap::new();
+    for word in text.split_whitespace() {
+        *counts.entry(word.to_ascii_lowercase()).or_insert(0usize) += 1;
+    }
+    let rows: Vec<_> = counts.into_iter()
+        .map(|(word, n)| format!("{word} {n}"))
+        .collect();
+    rows.join("\n")
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(text):
+    from collections import Counter
+    import string
+    counts = Counter(text.translate(str.maketrans(string.ascii_uppercase, string.ascii_lowercase)).split())
+    return '\n'.join(f'{word} {counts[word]}' for word in sorted(counts))
+
+
+def cases():
+    return [{'text': x} for x in ["", "  ", "Tea tea coffee Tea!", "b a b c a b", "A\na\tB", "Ä ä A", "2 10 2", "x "*12, "hi, hi HI hi!"]]
+
+
+def build():
+    return Problem(slug="word_counts", title="Print an ordered word count", difficulty="medium",
+                   summary="BTreeMap, entry, split_whitespace, String", params=['text'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let text: String = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(&text))
+    }));
+}
+```
+
+### Editorial
+Each normalized word becomes an owned key. The entry API increments existing counts without a separate lookup. A tree stores k distinct keys and needs O(log k) comparisons per update. Lexicographic order places `10` before `2`.
+
+```rust
+use std::collections::BTreeMap;
+
+fn solve(text: &str) -> String {
+    let mut counts = BTreeMap::new();
+    for word in text.split_whitespace() {
+        *counts.entry(word.to_ascii_lowercase()).or_insert(0usize) += 1;
+    }
+    let rows: Vec<_> = counts.into_iter()
+        .map(|(word, n)| format!("{word} {n}"))
+        .collect();
+    rows.join("\n")
+}
+```
+
+# 7 · Generics, traits and lifetimes
+Write functions over several types, return borrowed data and implement standard traits.
+
+## Generic parameters and returned references
+id: rust_lifetimes
+minutes: 10
+summary: Use a trait bound for an operation and a lifetime parameter to say which input a result can borrow.
+concepts: generics, lifetimes, references, Ord, Option
+
+```rust
+fn first<T>(xs: &[T]) -> Option<&T> {
+    xs.first()
+}
+
+fn smaller<'a, T: Ord>(a: &'a T, b: &'a T) -> &'a T {
+    if a <= b { a } else { b }
+}
+
+fn main() {
+    let nums = [9, 2, 4];
+    assert_eq!(first(&nums), Some(&9));
+    assert_eq!(*smaller(&nums[0], &nums[1]), 2);
+
+    let a = String::from("apple");
+    let saved;
+    {
+        let b = String::from("pear");
+        let answer = smaller(&a, &b);
+        saved = answer.to_owned();
+    }
+    assert_eq!(saved, "apple");
+}
+```
+
+`<T>` introduces a type parameter. The compiler substitutes the element type of the input slice at a call to `first`. The function borrows the first element. It needs no comparison or copying, so `T` needs no explicit trait bound.
+
+`smaller` needs comparison. `T: Ord` requires a total ordering. Both integers and strings satisfy the bound. Ordinary floating-point types only provide a partial order because of NaN. For several bounds you can put `where T: Ord + Clone` after the return type and before the function body.
+
+The compiler can infer the relationship in `first` because it has one borrowed input. Its full signature is `fn first<'a, T>(xs: &'a [T]) -> Option<&'a T>`. This omission is called lifetime elision.
+
+With two possible sources, `'a` tells the caller that both inputs must stay valid for as long as it uses the returned reference. Replace `answer.to_owned()` with `answer` and the last assertion fails to compile. Even though apple sorts first, the signature permits either result and `b` is dropped at the inner brace. A lifetime annotation describes a relationship. It cannot keep a local variable alive.
+
+## Borrow a value from a table
+id: lookup_borrow
+difficulty: medium
+minutes: 15
+concepts: lifetimes, slices, String, Option
+
+Return a borrowed view of the value in the **first** pair whose key equals `key`. Return `None` when the key is absent. The result must remain usable after the search key is dropped. Read the supplied lifetime annotation before writing the body. Only the table and result share `'a`.
+
+For `[("x", "one"), ("x", "two"), ("empty", "")]`, searching for `"x"` returns `Some("one")` and searching for `"empty"` returns `Some("")`. The grader shows missing values as an empty list and present ones as a list with one string.
+
+### Hints
+- The shared lifetime on the table and the output lets you return a view into any value in that table.
+- Iterate with for (name, value) in table. value.as_str() borrows the String.
+
+### Starter
+```rust
+fn solve<'a>(table: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    None
+}
+```
+
+### Solution
+```rust
+fn solve<'a>(table: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    for (name, value) in table {
+        if name == key {
+            return Some(value.as_str());
+        }
+    }
+    None
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(table, key):
+    return next(([v] for k, v in table if k == key), [])
+
+
+def cases():
+    return [dict(zip(['table', 'key'], row)) for row in [([], "x"), ([("x","one"),("x","two")],"x"), ([("empty","")],"empty"),
+        ([("x","one")],"y"), ([("","blank"),("a","B")],""), ([("a","A"),("β","two")],"β")]]
+
+
+def build():
+    return Problem(slug="lookup_borrow", title="Borrow a value from a table", difficulty="medium",
+                   summary="lifetimes, slices, String, Option", params=['table', 'key'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let table: Vec<(String, String)> = gym_io::arg(args, 0);
+        let key: String = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            let found = solve(&table, &key);
+            drop(key);
+            found.into_iter().map(str::to_owned).collect::<Vec<_>>()
+        })
+    }));
+}
+```
+
+### Editorial
+Only the table owns the matched value. The signature gives `key` an independent, shorter borrow. The grader drops the key before reading the result. Tying both parameters to `'a` would unnecessarily prevent that use. A successful search allocates no string in `solve`.
+
+```rust
+fn solve<'a>(table: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    for (name, value) in table {
+        if name == key {
+            return Some(value.as_str());
+        }
+    }
+    None
+}
+```
+
+## Implement Display for your own type
+id: rust_traits
+minutes: 10
+summary: Define behavior with a trait, implement it for a type and choose how a caller selects the implementation.
+concepts: traits, Display, Debug, fmt, impl, dyn
+
+```rust
+use std::fmt::{self, Display, Formatter};
+
+#[derive(Debug)]
+struct HexByte(u8);
+
+impl Display for HexByte {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write!(f, "{:02X}", self.0)
+    }
+}
+
+fn bracket<T: Display>(value: T) -> String {
+    format!("[{value}]")
+}
+
+fn main() {
+    let byte = HexByte(10);
+    assert_eq!(format!("{byte:?}"), "HexByte(10)");
+    assert_eq!(bracket(byte), "[0A]");
+    assert_eq!(bracket(42), "[42]");
+    let items: [&dyn Display; 2] = [&HexByte(15), &42];
+    assert_eq!(items[0].to_string(), "0F");
+}
+```
+
+A trait specifies methods a type must provide. For example, `trait Label { fn label(&self) -> String; }` declares a method without a body. `impl Label for HexByte` would supply it. Standard traits let your values work with existing Rust functions and operators.
+
+`HexByte(u8)` is a tuple struct with one field, accessed as `self.0`. The lowercase `self` in the import brings the module name `fmt` into scope. `Formatter<'_>` uses an inferred lifetime. `write!` writes to the supplied formatter and returns a result that the method passes back. In `:02X`, the zero requests padding, 2 is the minimum width and X selects uppercase hexadecimal.
+
+`Debug` supplies `{:?}` for inspecting values. `Display` supplies `{}` and gives the type a `to_string()` method. You can implement a standard trait here because the wrapper type belongs to your crate.
+
+`bracket` is generic. The compiler knows the concrete type at each call. The array holds different types behind `&dyn Display`. A call through one of these references selects the implementation at runtime. Use `Box<dyn Display>` when the collection should own those values.
+
+## Format a duration with Display
+id: format_time
+difficulty: medium
+minutes: 16
+concepts: Display, Formatter, tuples, integers
+
+Implement `Display` for `Duration(u32)`. The field counts whole seconds. Output `HH:MM:SS` with at least two digits in each field. Hours may exceed 23. Use the supplied formatter so both `format!` and `to_string` work. The grader checks both.
+
+`Duration(65)` prints `00:01:05` and `Duration(360001)` prints `100:00:01`.
+
+### Hints
+- Access the inner seconds as self.0. This time hours accumulate across days.
+- write!(f, ...) returns the fmt::Result required by the method.
+
+### Starter
+```rust
+use std::fmt;
+
+struct Duration(u32);
+
+impl fmt::Display for Duration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+```
+
+### Solution
+```rust
+use std::fmt;
+
+struct Duration(u32);
+
+impl fmt::Display for Duration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let n = self.0;
+        write!(f, "{:02}:{:02}:{:02}", n / 3600, n / 60 % 60, n % 60)
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(seconds):
+    h, rem = divmod(seconds, 3600)
+    m, s = divmod(rem, 60)
+    return f'{h:02}:{m:02}:{s:02}'
+
+
+def cases():
+    return [{'seconds': x} for x in [0, 1, 59, 65, 3599, 3600, 86399, 86400, 360001, 4294967295]]
+
+
+def build():
+    return Problem(slug="format_time", title="Format a duration with Display", difficulty="medium",
+                   summary="Display, Formatter, tuples, integers", params=['seconds'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let seconds: u32 = gym_io::arg(args, 0);
+        gym_io::timed(move || {
+            let d = Duration(seconds);
+            let text = d.to_string();
+            assert_eq!(format!("{d}"), text);
+            text
+        })
+    }));
+}
+```
+
+### Editorial
+Reuse the integer decomposition from the clock exercise. A duration keeps all its hours. A field width is a minimum, so `100` prints in full. Writing to `f` sends the characters to the caller's chosen destination.
+
+```rust
+use std::fmt;
+
+struct Duration(u32);
+
+impl fmt::Display for Duration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let n = self.0;
+        write!(f, "{:02}:{:02}:{:02}", n / 3600, n / 60 % 60, n % 60)
+    }
+}
+```
+
+# 8 · Modules, tests and files
+Organize a small crate, test its public functions and handle file paths without splitting strings by hand.
+
+## Crates, modules and unit tests
+id: rust_modules
+minutes: 9
+summary: Control visibility with pub and run unit tests beside the functions they exercise.
+concepts: Cargo, crate, mod, use, pub, tests
+
+```rust
+mod names {
+    fn valid(s: &str) -> bool {
+        !s.is_empty() && !s.contains('/')
+    }
+
+    pub fn cleaned(raw: &str) -> Option<&str> {
+        let s = raw.trim();
+        if valid(s) { Some(s) } else { None }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn rejects_empty_and_nested_names() {
+            assert!(!valid(""));
+            assert_eq!(cleaned("  "), None);
+            assert_eq!(cleaned("a/b"), None);
+        }
+    }
+}
+
+use crate::names::cleaned;
+
+fn main() {
+    assert_eq!(cleaned(" lib.rs "), Some("lib.rs"));
+}
+```
+
+A package has a `Cargo.toml` manifest. A crate is a unit the compiler builds. A package can contain a library crate rooted at `src/lib.rs` and a binary crate rooted at `src/main.rs`. Here the entire example is one binary crate.
+
+`mod names { ... }` creates a module. Items are private by default. The parent can call `names::cleaned` because it is public. Calling `names::valid` from `main` fails because `valid` is private to the module and its descendants. The nested tests can use both functions.
+
+`crate::` begins at the crate root. `super::` begins in the parent module and `self::` in the current module. `use super::*;` brings the accessible names in the parent into the test module.
+
+**Run both paths.** Use `cargo run` to exercise `main` and `cargo test` for the function marked `#[test]`. The test module is compiled only for tests because of `#[cfg(test)]`. Change `!s.is_empty()` to `true` and run `cargo test` again. The assertion for the empty name now identifies the regression.
+
+**Move the module to a file.** Copy everything inside the outer `mod names` braces to `src/names.rs`. Replace the original block in `src/main.rs` with `mod names;`. Keep the import and `main` unchanged. The module path stays the same.
+
+## Path, PathBuf and std::fs
+id: rust_paths
+minutes: 8
+summary: Use Path for borrowed paths, PathBuf for owned paths and std::fs for file operations that can fail.
+concepts: Path, PathBuf, OsStr, fs, io::Result
+
+```rust
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+fn output(input: &Path) -> PathBuf {
+    input.with_extension("txt")
+}
+
+fn main() -> io::Result<()> {
+    let path = Path::new("src").join("main.rs");
+    assert_eq!(path.file_stem().unwrap(), "main");
+    assert_eq!(path.extension().unwrap(), "rs");
+    assert_eq!(output(&path), Path::new("src/main.txt"));
+
+    let manifest = fs::read_to_string("Cargo.toml")?;
+    assert!(manifest.contains("[package]"));
+    println!("{} bytes", manifest.len());
+    Ok(())
+}
+```
+
+Run this example from the directory of the Cargo project you created. Relative paths start at the process's working directory. `Path::new` borrows a path. `join` builds an owned `PathBuf`. `with_extension` constructs a new path and leaves the original unchanged. Neither method opens a file.
+
+The two `unwrap` calls are justified by the literal file name above. With arbitrary input, `file_stem` and `extension` return `Option<&OsStr>`. For `notes.old.txt` the stem is `notes.old`. The file `.gitignore` has no extension. OS paths may contain non-UTF-8 data. A borrowed `OsStr` has a `to_str()` method that returns `Option<&str>`.
+
+`fs::read_to_string` opens a file, reads it into a `String` and checks for valid UTF-8. `fs::read` gives you a `Vec<u8>` for binary files. `fs::write` creates a file or replaces its existing contents. For large text files, use a buffered reader instead of loading the whole file.
+
+`io::Result<()>` abbreviates `Result<(), std::io::Error>`. Returning it from `main` lets `?` propagate an I/O error to the runtime, which reports it and exits unsuccessfully. `Ok(())` means success with no extra value.
+
+## Extract Rust source names
+id: rust_filenames
+difficulty: medium
+minutes: 15
+concepts: Path, file_stem, extension, Option
+
+Given UTF-8 file paths, return the base names of those whose final extension is exactly `rs`, without that extension. Ignore directories in the result. Keep the input order and duplicates. Compare case sensitively. Treat the paths as names only, with no filesystem access.
+
+`["src/main.rs", "data.csv", "a/test.unit.rs", ".rs", "LIB.RS"]` gives `["main", "test.unit"]`. Use `std::path::Path`.
+
+### Hints
+- `Path::new` borrows each string. Compare `path.extension().and_then(|s| s.to_str())` with `Some("rs")`.
+- A stem excludes only the last extension. Convert accepted stems to owned strings before returning.
+
+### Starter
+```rust
+use std::path::Path;
+
+fn solve(files: &[String]) -> Vec<String> {
+    Vec::new()
+}
+```
+
+### Solution
+```rust
+use std::path::Path;
+
+fn solve(files: &[String]) -> Vec<String> {
+    let mut names = Vec::new();
+    for file in files {
+        let path = Path::new(file);
+        if path.extension().and_then(|s| s.to_str()) == Some("rs") {
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                names.push(stem.to_owned());
+            }
+        }
+    }
+    names
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(files):
+    from pathlib import PurePosixPath
+    return [PurePosixPath(f).stem for f in files if PurePosixPath(f).suffix == '.rs']
+
+
+def cases():
+    return [{'files': x} for x in [[], ["src/main.rs", "data.csv", "a/test.unit.rs", ".rs", "LIB.RS"],
+        ["a.rs", "b/a.rs", "test.c", "a.rs.txt"], ["src.rs/lib", "", "lib.rs", "π.rs", "a."],
+        ["lib.rs.rs", ".hidden.rs", "dir.with.dots/a.rs"]]]
+
+
+def build():
+    return Problem(slug="rust_filenames", title="Extract Rust source names", difficulty="medium",
+                   summary="Path, file_stem, extension, Option", params=['files'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let files: Vec<String> = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(&files))
+    }));
+}
+```
+
+### Editorial
+`Option::and_then` only runs the conversion on a present path component. If either step fails, the result is `None`. A plain suffix check would incorrectly accept the name `.rs`. Only the output stems are copied.
+
+```rust
+use std::path::Path;
+
+fn solve(files: &[String]) -> Vec<String> {
+    let mut names = Vec::new();
+    for file in files {
+        let path = Path::new(file);
+        if path.extension().and_then(|s| s.to_str()) == Some("rs") {
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                names.push(stem.to_owned());
+            }
+        }
+    }
+    names
+}
+```
+
+# 9 · Smart pointers and threads
+Compare shared ownership with borrowing. Use scoped workers to read slices and channels to transfer owned values.
+
+## Box, Rc and RefCell
+id: rust_pointers
+minutes: 10
+summary: Decide who owns a value, then decide how access to that value is checked.
+concepts: Box, Rc, RefCell, ownership, interior mutability
+
+```rust
+use std::cell::RefCell;
+use std::rc::Rc;
+
+fn main() {
+    let boxed = Box::new(42);
+    assert_eq!(*boxed, 42);
+
+    let a = Rc::new(RefCell::new(vec![1, 2]));
+    let b = Rc::clone(&a);
+    assert_eq!(Rc::strong_count(&a), 2);
+
+    {
+        let mut values = b.borrow_mut();
+        values.push(3);
+        assert!(a.try_borrow().is_err());
+    }
+
+    assert_eq!(a.borrow().len(), 3);
+    drop(b);
+    assert_eq!(Rc::strong_count(&a), 1);
+}
+```
+
+A `Box<T>` owns a heap allocation. Moving the box transfers ownership. The pointer has a known size even when the structure it points to is recursive. For instance, `enum List { End, Node(i32, Box<List>) }` can have a finite size because the next node lives behind a pointer.
+
+`Rc<T>` provides shared ownership on one thread. `Rc::clone(&a)` creates another handle to the same allocation. The two handles see the same vector. The value is dropped when the last strong handle goes away. For links that should allow the target to be dropped, use `Rc::downgrade` to make a `Weak` handle.
+
+`RefCell<T>` checks the usual many-readers-or-one-writer rule at runtime. `borrow_mut()` returns a guard. The write borrow lasts until that guard is dropped at the inner closing brace. A call to `borrow()` inside the block would panic. `try_borrow()` reports a conflict through a `Result` instead. After the block, the reader sees the new length.
+
+If one owner can pass `&mut T` directly, the compiler can check the borrow without those runtime guards.
+
+## Scoped threads, locks and channels
+id: scoped_workers
+minutes: 12
+summary: Borrow local data within a thread scope or move an owned value to a worker and receive a result.
+concepts: threads, Send, Sync, Arc, Mutex, channels
+
+```rust
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
+
+fn main() {
+    let mut xs = [1, 2, 3, 4];
+    thread::scope(|scope| {
+        let (left, right) = xs.split_at_mut(2);
+        scope.spawn(move || {
+            for x in left { *x *= 2; }
+        });
+        for x in right { *x += 1; }
+    });
+    assert_eq!(xs, [2, 4, 4, 5]);
+
+    let (tx, rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        tx.send(String::from("done")).unwrap();
+    });
+    assert_eq!(rx.recv().unwrap(), "done");
+    worker.join().unwrap();
+
+    let shared = Arc::new(Mutex::new(0));
+    let other = Arc::clone(&shared);
+    thread::spawn(move || {
+        let mut guard = other.lock().unwrap();
+        *guard += 1;
+    }).join().unwrap();
+    assert_eq!(*shared.lock().unwrap(), 1);
+}
+```
+
+**Borrow the data.** `split_at_mut` gives two disjoint mutable slices. The closure `move ||` takes no arguments and captures the left reference by value. The array stays with the caller. The scope waits for outstanding workers. Both halves are available after it returns.
+
+**Transfer a value.** An ordinary `thread::spawn` can outlive its caller. Its closure must satisfy `'static`, so moving a short-lived reference into the closure is insufficient. Here the closure owns the sender. Sending a `String` transfers ownership through the channel. `recv` blocks until a message arrives or every sender is dropped. `join` waits for the worker and reports a panic as an error.
+
+**Share one value.** `Arc` counts owners atomically. `Mutex::lock` grants one holder access to the protected integer. Dropping the guard releases the lock. Keep that scope short, particularly before waiting for another thread. The example uses `unwrap` to surface unexpected thread, channel or lock failures.
+
+`Send` means ownership can move between threads. `Sync` means a shared reference can cross threads. `Rc` has neither property. `RefCell<i32>` is `Send` but lacks `Sync`. `Arc<RefCell<i32>>` still cannot be shared safely. `Arc<Mutex<i32>>` can.
+
+## Sum two borrowed halves
+id: parallel_totals
+difficulty: hard
+minutes: 22
+concepts: thread::scope, split_at, i64, join
+
+Split the input at `xs.len() / 2`. Sum the left half in a scoped worker and the right half on the calling thread. Return `(left_sum, right_sum)` as `i64` values. Borrow the input without copying its elements into new vectors. The grader checks the two sums. Inspect your implementation separately for the use of a worker.
+
+`[1, 2, 3, 4, 5]` gives `(3, 12)`. Both halves of an empty slice sum to 0. Include odd lengths and values near the limits of `i32`. For small inputs a serial sum is usually faster.
+
+### Hints
+- split_at returns two shared slices. Convert each integer to i64 before adding.
+- Inside thread::scope, save the handle returned by scope.spawn. Compute the other sum before joining.
+
+### Starter
+```rust
+fn solve(xs: &[i32]) -> (i64, i64) {
+    (0, 0)
+}
+```
+
+### Solution
+```rust
+fn solve(xs: &[i32]) -> (i64, i64) {
+    fn total(part: &[i32]) -> i64 {
+        part.iter().map(|&x| i64::from(x)).sum()
+    }
+    let (left, right) = xs.split_at(xs.len() / 2);
+    std::thread::scope(|s| {
+        let task = s.spawn(move || total(left));
+        let b = total(right);
+        (task.join().unwrap(), b)
+    })
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(xs):
+    mid = len(xs)//2
+    return [sum(xs[:mid]), sum(xs[mid:])]
+
+
+def cases():
+    return [{'xs': x} for x in [[], [7], [-1,2], [1,2,3,4,5], [-2**31,-2**31,2**31-1,2**31-1], list(range(-23, 100)), [1]*2001]]
+
+
+def build():
+    return Problem(slug="parallel_totals", title="Sum two borrowed halves", difficulty="hard",
+                   summary="thread::scope, split_at, i64, join", params=['xs'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let xs: Vec<i32> = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(&xs))
+    }));
+}
+```
+
+### Editorial
+Both slices are read-only. The two sums can run independently, and joining returns the worker's value. The order of the pair depends on the slice boundaries, regardless of which computation finishes first. Each element is widened before addition.
+
+```rust
+fn solve(xs: &[i32]) -> (i64, i64) {
+    fn total(part: &[i32]) -> i64 {
+        part.iter().map(|&x| i64::from(x)).sum()
+    }
+    let (left, right) = xs.split_at(xs.len() / 2);
+    std::thread::scope(|s| {
+        let task = s.spawn(move || total(left));
+        let b = total(right);
+        (task.join().unwrap(), b)
+    })
+}
+```
+
+# 10 · Buffered I/O and a command-line program
+Write a reusable text counter, test it with in-memory input and connect it to a file or standard input.
+
+## Read a line without losing its terminator
+id: rust_reader
+minutes: 9
+summary: Reuse a String with read_line and distinguish an empty line from the end of input.
+concepts: std::io, BufRead, Read, Write, EOF, String
+
+```rust
+use std::io::{self, BufRead, Write};
+
+fn copy_numbered<R: BufRead, W: Write>(mut input: R, mut output: W) -> io::Result<()> {
+    let mut line = String::new();
+    let mut n = 0;
+    loop {
+        line.clear();
+        let bytes = input.read_line(&mut line)?;
+        if bytes == 0 { break; }
+        n += 1;
+        write!(output, "{n} {line}")?;
+    }
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    let mut output = Vec::new();
+    copy_numbered(&b"a\n\nb"[..], &mut output)?;
+    assert_eq!(output, b"1 a\n2 \n3 b");
+    Ok(())
+}
+```
+
+`Read` supplies bytes. `BufRead` adds operations such as `read_line` for buffered input. `Write` accepts bytes. Each is a trait, so the same function works with files, the terminal or an in-memory buffer.
+
+The program passes a borrowed byte slice as input. The expression `b"a\n\nb"` is a byte string literal, and `[..]` selects its full range. `Vec<u8>` implements `Write`. Passing `&mut output` lets the caller inspect the bytes after the function returns.
+
+| Call | Contents after `read_line` | Bytes returned |
+|---|---|---|
+| 1 | `"a\n"` | 2 |
+| 2 | `"\n"` | 1 |
+| 3 | `"b"` | 1 |
+| 4 | `""` | 0 |
+
+`read_line` appends to its string and preserves the newline. `clear` resets the length while retaining the allocated storage. Without it the third line would contain all the earlier text too. We use `write!` because `writeln!` would add another newline. The last read returns zero at end of input.
+
+## Count lines, words and UTF-8 bytes
+id: text_stats
+difficulty: hard
+minutes: 25
+concepts: BufRead, io::Result, UTF-8, split_whitespace
+
+Implement `count` for any buffered reader containing valid UTF-8. Return the number of logical lines, whitespace-separated words and bytes, in that order. Count a final unterminated line. Include line endings in the byte count. A trailing newline contributes no extra empty line. Propagate I/O failures with `?`. Read one line at a time.
+
+| Input | Result |
+|---|---|
+| `""` | `(0, 0, 0)` |
+| `"\n"` | `(1, 0, 1)` |
+| `"a\r\nb"` | `(2, 2, 4)` |
+| `"café au\nlait"` | `(2, 3, 13)` |
+
+The grader supplies the reader and checks the tuple. The next lesson puts this function in a command-line program.
+
+### Hints
+- read_line returns bytes including the terminator. Stop when it returns zero.
+- Reuse one string. split_whitespace().count() counts words without copying them.
+
+### Starter
+```rust
+use std::io::{self, BufRead};
+
+fn count<R: BufRead>(mut input: R) -> io::Result<(usize, usize, usize)> {
+    Ok((0, 0, 0))
+}
+```
+
+### Solution
+```rust
+use std::io::{self, BufRead};
+
+fn count<R: BufRead>(mut input: R) -> io::Result<(usize, usize, usize)> {
+    let mut line = String::new();
+    let (mut lines, mut words, mut bytes) = (0, 0, 0);
+    loop {
+        line.clear();
+        let n = input.read_line(&mut line)?;
+        if n == 0 { break; }
+        lines += 1;
+        words += line.split_whitespace().count();
+        bytes += n;
+    }
+    Ok((lines, words, bytes))
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(text):
+    lines = text.count('\n') + int(bool(text) and not text.endswith('\n'))
+    return [lines, len(text.split()), len(text.encode('utf-8'))]
+
+
+def cases():
+    return [{'text': x} for x in ["", "\n", "a\r\nb", "café au\nlait", "東京\t京都\n", "  x   y \n\n", "a\nb\n", "a\u2003b", "one\rword", "x "*10000 + "\nend"]]
+
+
+def build():
+    return Problem(slug="text_stats", title="Count lines, words and UTF-8 bytes", difficulty="hard",
+                   summary="BufRead, io::Result, UTF-8, split_whitespace", params=['text'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let text: String = gym_io::arg(args, 0);
+        gym_io::timed(move || count(std::io::BufReader::with_capacity(3, text.as_bytes())).unwrap())
+    }));
+}
+```
+
+### Editorial
+Count each successful nonzero read once, even when it lacks a trailing LF. A CRLF adds two bytes. The word count uses Unicode whitespace, and the byte count uses the reader's return value. The running time is linear in the input bytes and the reusable buffer grows only to accommodate the longest line.
+
+```rust
+use std::io::{self, BufRead};
+
+fn count<R: BufRead>(mut input: R) -> io::Result<(usize, usize, usize)> {
+    let mut line = String::new();
+    let (mut lines, mut words, mut bytes) = (0, 0, 0);
+    loop {
+        line.clear();
+        let n = input.read_line(&mut line)?;
+        if n == 0 { break; }
+        lines += 1;
+        words += line.split_whitespace().count();
+        bytes += n;
+    }
+    Ok((lines, words, bytes))
+}
+```
+
+## Run the counter on stdin or a file
+id: rust_cli
+minutes: 12
+summary: Separate command-line arguments from the counting function so files and standard input use the same code.
+concepts: Cargo, args_os, stdin, File, BufReader, tests
+
+Put this program in `src/main.rs`. The `count` function is the solution from the previous exercise. Keep your own implementation if you already wrote it.
+
+```rust
+use std::env;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader};
+
+fn count<R: BufRead>(mut input: R) -> io::Result<(usize, usize, usize)> {
+    let mut line = String::new();
+    let (mut lines, mut words, mut bytes) = (0, 0, 0);
+    loop {
+        line.clear();
+        let n = input.read_line(&mut line)?;
+        if n == 0 { break; }
+        lines += 1;
+        words += line.split_whitespace().count();
+        bytes += n;
+    }
+    Ok((lines, words, bytes))
+}
+
+fn main() -> io::Result<()> {
+    let totals = match env::args_os().nth(1) {
+        Some(path) => count(BufReader::new(File::open(path)?))?,
+        None => count(io::stdin().lock())?,
+    };
+    let (lines, words, bytes) = totals;
+    println!("{lines} {words} {bytes}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn final_line_without_newline() {
+        let input = "café au\nlait".as_bytes();
+        assert_eq!(count(input).unwrap(), (2, 3, 13));
+    }
+
+    #[test]
+    fn invalid_utf8_is_an_error() {
+        assert!(count(&[0xffu8][..]).is_err());
+    }
+}
+```
+
+`args_os` yields operating-system strings, which lets the program accept file names that aren't UTF-8. Argument zero normally identifies the executable. `nth(1)` gets the first user argument, if any. `File::open` returns a file handle or an I/O error. `BufReader` buffers reads from that handle. With no argument, `stdin().lock()` provides a buffered reader for standard input.
+
+Run these commands in a POSIX shell from the package directory. Both invocations of the counter print `2 3 13`.
+
+```sh
+cargo test
+printf 'café au\nlait' | cargo run --quiet
+printf 'café au\nlait' > sample.txt
+cargo run --quiet -- sample.txt
+```
+
+The `--` separates Cargo's arguments from your program's arguments. With no pipe and no file, the program waits for keyboard input until EOF. On macOS and Linux, press Ctrl-D on an empty line.
+
+Add a newline after `lait` in the test input. The expected tuple becomes `(2, 3, 14)`. A missing file fails in `File::open` before counting begins. Invalid UTF-8 fails inside `read_line`. Both errors reach `main` through `?`.
