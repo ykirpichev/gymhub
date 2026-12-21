@@ -304,6 +304,17 @@ async function renderQuestion(gymId, slug, data) {
       button.disabled = false;
     }
   };
+  if (gymId === "golang" && isGoLab(problem)) {
+    const form = $("q-form");
+    import("./go-lab/editor.js")
+      .then(({mount}) => mount(form, slug, state.guest))
+      .catch(() => {
+        const link = document.createElement("a");
+        link.href = "/static/go-lab/ferry.zip";
+        link.textContent = "Editor unavailable. Download the Go labs to run locally.";
+        form.before(link);
+      });
+  }
   $("q-submit").addEventListener("click", () => send(readResponse(problem.kind)));
   $("q-answer")?.addEventListener("keydown", (event) => {
     if (event.key === "Enter") send(readResponse(problem.kind));

@@ -3,6 +3,19 @@
 // The course packages have independent release cycles. Anchor each chapter to an
 // activity so a renamed or reordered track keeps its introduction.
 const courseStories = {
+  golang: {
+    hook: "The ferry is nearly full. Can the ticket desk accept the next group without overselling a single seat?",
+    journey: "Calculate fares, track passes and process a stream of boarding requests. Bring the pieces together in a Go booking ledger.",
+    reflect: "Which sequence of cancellations and repeated requests would convince you that the manifest is correct?",
+    chapters: {
+      crossing: "The ticket desk needs a reliable price. Start by turning passenger counts into cents.",
+      slice_loop: "Sailings fill up at different times. Scan the queue and decide when a change should be visible to another clerk.",
+      pass_map: "A pass may be scanned twice. Use its ID to decide whether a passenger is already on board.",
+      ferry_methods: "The crew must board a whole group or leave everyone waiting. Decide which operations can change the ferry.",
+      channel: "The gate sends one update at a time. Find a way for the reader and writer to agree that the day is over.",
+      ledger_design: "Reconcile the remaining seats with the active reservations after every event.",
+    },
+  },
   python: {
     hook: "A service team needs small tools that survive production input: quoted commas, escaped quotes, late logs and retry storms.",
     journey: "Write a duration parser, a strict CSV splitter, log and latency reports, a log merger, a rate limiter and a build-order resolver.",

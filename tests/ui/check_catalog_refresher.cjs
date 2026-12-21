@@ -4,7 +4,7 @@ const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 const base = process.argv[2];
 const samples = {
-  "python":"build_order", "rust":"hysteresis", "cpp":"order_book",
+  "python":"build_order", "rust":"hysteresis", "cpp":"order_book", "golang":"fare",
   "memory-systems":"lru", "slo":"retry_amplification", "consensus":"quorum_size", "chip-design":"worst_slack",
   "computer-architecture":"stall_unit", "digital-design":"round_even", "quantum-computing":"reduced_qubit",
   "llm":"rms_norm", "llm-fundamentals":"kv_capacity", "ml-system-design":"point_in_time_join",
@@ -79,9 +79,27 @@ async function check(browser) {
         assert.equal(await heading.innerText(), title);
       }
       await page.keyboard.press("Escape");
+      if (gym === "golang" && slug === "fare") {
+        const lab = require("../../gymhub/board/static/go-lab/labs.json").fare;
+        const box = page.locator("input[name=q-item]");
+        const run = page.locator(".go-lab [data-run]");
+        await run.click();
+        await page.locator(".go-result .bad").waitFor();
+        assert.equal(await box.isChecked(), false);
+        await page.setViewportSize({width:390, height:844});
+        await page.locator("#go-source").fill(lab.solution);
+        assert.equal(await page.evaluate(() => readDraft("golang", "fare", "go")?.code), lab.solution);
+        await run.click();
+        await page.locator(".go-result .good").waitFor();
+        assert.equal(await box.isChecked(), true);
+        await page.locator("#q-submit").click();
+        await page.locator(".q-head .mark.good").waitFor();
+        assert.ok(await page.locator(".go-lab").evaluate(el => el.getBoundingClientRect().right <= innerWidth));
+        await page.setViewportSize({width:1280, height:860});
+      }
     }
   }
-  assert.equal(count, 1761);
+  assert.equal(count, 1786);
   await page.setViewportSize({width:390, height:844});
   await page.goto(base + "/#/gym/pytorch-numpy/idioms_lesson");
   const download = page.getByRole("link", {name:"Download the idioms notebook"});
