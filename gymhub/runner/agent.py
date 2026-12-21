@@ -39,7 +39,7 @@ from gymhub import poolview, routing
 from gymhub.gymversions import VALIDATE_TIMEOUT, bundle_for_job
 from gymhub.jobqueue import empty_progress
 from gymhub.runner.adapters import REPO, GymAdapter, all_adapters, bundle_adapter
-from gymhub.runner import bundles, pooled
+from gymhub.runner import bundles, modal_rattle, pooled
 from gymhub.runner.capabilities import probe
 from gymhub.runner.backends import ApiBackend, DirectBackend, TokenRevoked, trusts_jobs
 from gymhub.store import open_store
@@ -331,7 +331,15 @@ class Runner:
             return
         self.log(f"job {job_id}: {action} {adapter.id}/{slug} [{lang}]")
         try:
-            if action == "validate":
+            if routing.modal_rattle_job(job) and modal_rattle.image_ref():
+                output, ok, exit_code, data = modal_rattle.run(adapter, job, self._pool_output(job_id), TIMEOUTS[action])
+                self.job_hardware = "CPU x86_64"
+                self.job_host = "Modal Rattle"
+                if action == "validate":
+                    self.job_result = data
+                elif action == "test":
+                    self.user_progress = data
+            elif action == "validate":
                 output, ok, exit_code = self._execute_validation(job_id, job, adapter)
             else:
                 output, ok, exit_code = self._execute(job_id, job, adapter, slug, lang, action)

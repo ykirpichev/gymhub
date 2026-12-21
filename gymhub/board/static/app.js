@@ -890,7 +890,7 @@ function createPlainEditor(host, { value = "", label = "Code", minHeight = 200, 
     if (mod && language && !event.altKey && !event.isComposing &&
         (event.key === "/" || (event.code === "Slash" && !event.shiftKey))) {
       event.preventDefault();
-      toggleComments(["cpp", "cuda", "rust"].includes(language()) ? "//" : "#");
+      toggleComments(["cpp", "cuda", "rust", "rattle"].includes(language()) ? "//" : "#");
     } else if (mod && event.key === "Enter") {
       event.preventDefault();
       (event.shiftKey ? commands.test : commands.run)?.();

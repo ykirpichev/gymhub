@@ -3,6 +3,7 @@
 # runner on top of a grader image (deploy/grader/), so it has the same toolchain the pool's jobs use:
 #
 #   FLAVOR=cpu       g++, rustc, numpy                   amd64 + arm64
+#   FLAVOR=rattle    Rattle and AnTT proofs             amd64 Linux with AVX2
 #   FLAVOR=cuda      nvcc, PyTorch, Triton (CUDA 13)     amd64 + arm64 (driver >= 580, RTX 20 series and newer,
 #                                                        DGX Spark; Windows through Docker Desktop's WSL 2 backend)
 #   FLAVOR=cuda12    nvcc, PyTorch 2.14, Triton (CUDA 12.6) amd64 (driver >= 525, GTX 10 series, Titan V / V100)

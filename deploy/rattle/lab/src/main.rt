@@ -1,0 +1,12 @@
+#[total]
+pub fn receive(stock: u8) -> u8
+    requires { stock < 255 }
+    ensures { result ≡ stock + 1 }
+{
+    stock + 1
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", receive(254));
+}

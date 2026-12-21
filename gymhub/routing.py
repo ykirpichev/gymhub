@@ -42,8 +42,8 @@ def trusts_jobs() -> bool:
     return os.environ.get("GYMHUB_TRUST_JOBS", "").strip().lower() in ("1", "true", "yes")
 
 
-LANG_TOOLS = {"cuda": ["nvcc"], "cpp": ["g++"], "rust": ["rustc"]}
-TOOL_NAMES = {"nvcc": "the CUDA toolkit (nvcc)", "g++": "a C++ compiler (g++)", "rustc": "the Rust compiler (rustc)"}  # in messages
+LANG_TOOLS = {"cuda": ["nvcc"], "cpp": ["g++"], "rust": ["rustc"], "rattle": ["rattle"]}
+TOOL_NAMES = {"rattle": "the native Rattle proof grader", "nvcc": "the CUDA toolkit (nvcc)", "g++": "a C++ compiler (g++)", "rustc": "the Rust compiler (rustc)"}  # in messages
 GPU_GYMS = {"gpu", "llm"}  # used when a gym document does not say (published before requirements existed)
 BENCHMARK_CAPABILITIES = frozenset({"benchmark/snapshot@1", "benchmark/git_patch@1", "benchmark/native_solution@1"})
 BENCHMARK_UNAVAILABLE = "Benchmark execution is not available on this worker."
@@ -81,7 +81,28 @@ def benchmark_job(job: dict) -> bool:
 def requirements(gym_id: str, gym_doc: dict | None, lang: str) -> dict:
     declared = (gym_doc or {}).get("requires")
     gpu = bool(declared.get("gpu")) if isinstance(declared, dict) else gym_id in GPU_GYMS
-    return {"gpu": gpu, "tools": list(LANG_TOOLS.get(lang, []))}
+    return tool_requirements(gpu, list(LANG_TOOLS.get(lang, [])))
+
+
+def tool_requirements(gpu: bool, tools: list[str]) -> dict:
+    result = {"gpu": gpu, "tools": tools}
+    if "rattle" in tools:
+        result.update(arch="amd64", os="linux", avx2=True)
+    return result
+
+
+def needs_rattle(job: dict) -> bool:
+    requires = job.get("requires")
+    tools = requires.get("tools") if isinstance(requires, dict) else None
+    return isinstance(tools, list) and "rattle" in tools
+
+
+def modal_rattle_job(job: dict) -> bool:
+    """Only the uploaded course's proof checks may use the opt-in Modal runner."""
+    return bool(job.get("bundle") and job.get("gym") == "rattle" and not target_machine(job)
+                and needs_rattle(job) and job.get("requires") == tool_requirements(False, ["rattle"])
+                and (job.get("action") == "validate" or
+                     (job.get("action") in ("test", "run") and job.get("lang") == "rattle")))
 
 
 def serves(runner: dict, gym_id: str, bundle: bool) -> bool:
@@ -99,6 +120,8 @@ def on_pool(capabilities: dict | None, job: dict) -> bool:
     bridge = (capabilities or {}).get("pool")
     if not isinstance(bridge, dict):
         return False
+    if capabilities.get("rattle_modal") and modal_rattle_job(job):
+        return False  # the runner uses its dedicated Modal Sandbox for this course
     if job.get("action") not in (bridge.get("actions") or []):
         return False
     # A job pinned to a pool machine goes to the pool, the owner's own too.
@@ -113,6 +136,8 @@ def refuses(capabilities: dict | None, job: dict) -> bool:
     capabilities) never takes a job it would not grade on the pool: it has nowhere else to run it.
     Benchmark envelopes are reserved until an executor exists. Every other runner takes what its
     capabilities allow."""
+    if job.get("lang") == "rattle" and job.get("action") in ("test", "run", "bench") and not needs_rattle(job):
+        return True  # do not lease a queued job from the old Rust practice grader
     return benchmark_job(job) or (is_dispatcher(capabilities) and not on_pool(capabilities, job)
                                   and not file_edit(capabilities, job))
 
@@ -154,7 +179,20 @@ def for_job(capabilities: dict | None, job: dict) -> dict | None:
         if name:
             machine = pool_machine(bridge, job, name)
             bridge = {**bridge, "machines": 1 if machine else 0, "gpus": (machine or {}).get("gpus") or []}
+        if needs_rattle(job):
+            # The bridge can have both ARM and x86 machines. The selected
+            # machine itself must satisfy the same constraints as the pool job.
+            eligible = any(m.get("rattle") and (not name or name == m["name"])
+                           and (job.get("gym_public") or m.get("own") is True)
+                           for m in pool_machines(bridge))
+            if eligible:
+                bridge = {**bridge, "arch": "amd64", "os": "linux", "avx2": True,
+                          "tools": [*bridge.get("tools", []), "rattle"]}
+            else:
+                bridge = {**bridge, "avx2": False}
         return {**bridge, "bundles": bool(capabilities.get("bundles")), "sandbox": True}
+    if (capabilities or {}).get("rattle_modal") and modal_rattle_job(job):
+        return {**capabilities, "arch": "amd64", "os": "linux", "avx2": True, "tools": ["rattle"]}
     if file_edit(capabilities, job):
         return None  # a dispatcher saves or resets the owner's file: no GPU or compiler involved
     return capabilities
@@ -225,6 +263,10 @@ def unmet(capabilities: dict | None, requires: dict | None) -> str | None:
         return "a task host (a worker with Docker access for environment tasks)"
     if requires.get("remote_sessions") and not (capabilities or {}).get("remote_sessions"):
         return "a task host that runs browser workspaces (the Modal task host)"
+    if requires.get("os") and str((capabilities or {}).get("os", "")).lower() != requires["os"]:
+        return "a Linux worker with native Rattle"
+    if requires.get("avx2") and (capabilities or {}).get("avx2") is not True:
+        return "an x86-64 worker with AVX2 and the Rattle grader"
     if "arch" in requires:  # never trusted to an older runner that reports nothing
         wanted = arch_name(requires["arch"])
         if wanted is None:

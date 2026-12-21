@@ -45,6 +45,8 @@ def report(gym, problem, lang, path) -> None:
     from gymkit.runner import COMPILED, _args, _invoke, _plain_args, _torch, load_module
 
     # Capture the host peak before tracemalloc adds any bookkeeping overhead.
+    if gym.lang(lang).kind == "rattle":
+        return  # proof checking and executable timing are separate
     toolchain = COMPILED.get(gym.lang(lang).kind)
     if toolchain is None:
         print(f"  peak    rss {_rss_bytes(resource.RUSAGE_SELF)} bytes")

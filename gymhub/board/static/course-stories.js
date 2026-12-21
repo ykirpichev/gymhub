@@ -16,6 +16,17 @@ const courseStories = {
       ledger_design: "Use a map to process booking events in order. Test that the running total always equals the sum of the active bookings.",
     },
   },
+  rattle: {
+    hook: "Write and verify Rattle contracts for operations on bounded integers.",
+    journey: "Specify preconditions, check arithmetic for overflow and verify how a transfer changes the stored values.",
+    reflect: "Would a capacity bound alone rule out a function that rejects every valid input?",
+    chapters: {
+      dock_contract: "Write a precondition that tells the caller when an update is safe.",
+      byte_math: "Find the first intermediate result that could overflow a byte.",
+      dock_borrow: "Track which values remain available after a borrow and use them to verify the transfer.",
+      admission_policy: "Check whether a contract guarantees both a capacity bound and acceptance of the largest valid amount.",
+    },
+  },
   python: {
     hook: "Learn Python by writing tools that handle real production input: quoted CSV, escaped log lines and late, retried requests.",
     journey: "Start with short functions, then parse text, choose collections, write generators and model state with classes. Finish with a build-order resolver that reports missing targets and cycles.",

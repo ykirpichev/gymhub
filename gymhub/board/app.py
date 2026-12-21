@@ -1698,8 +1698,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         if gpufallback.chosen(routed):  # "Run on: Cloud T4": start the on-demand host now
             gpufallback.wake_if_needed(store, {**routed, "id": job_id})
     else:
-        warning = _no_machine_warning(user, request.gym, requires, bool(bundle),
-                                      job={"isolated": isolated, "bundle": bundle, "action": request.action})
+        warning = _no_machine_warning(user, request.gym, requires, bool(bundle), job=routed)
         if warning and request.action in gpufallback.ACTIONS:
             # None of their machines can grade it: the cloud grader may (gymhub/gpufallback.py), started now.
             routed_job = {**routed, "id": job_id}

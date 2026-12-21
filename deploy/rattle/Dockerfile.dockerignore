@@ -1,0 +1,6 @@
+*
+!gymkit
+!gymhub
+!deploy/rattle
+**/__pycache__
+**/*.pyc

@@ -13,7 +13,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from gymkit import cpp, rust
+from gymkit import cpp, rattle, rust
 from gymkit.compare import _compare_array, _numpy, _short, _torch, default_compare  # noqa: F401 (graders import default_compare from here)
 from gymkit.gym import Gym, same_code
 from gymkit.progress import Progress
@@ -88,7 +88,7 @@ def run_functional(gym: Gym, problem: Problem, lang: str, record: bool = True, p
         print(f"{tag}  not started")
         print(f"  Edit {path.relative_to(gym.root.parent.parent) if path.is_relative_to(gym.root.parent.parent) else path.name}")
         return False
-    if gym.lang(lang).kind in COMPILED:
+    if gym.lang(lang).kind in COMPILED or gym.lang(lang).kind == "rattle":
         return _cpp_functional(gym, problem, lang, path, progress, tag, record)
     try:
         module = load_module(path)
@@ -171,7 +171,7 @@ def _time_tests(gym: Gym, problem: Problem, lang: str, path: Path, runs: int) ->
         return False
     compiled = gym.lang(lang).kind in COMPILED
     if compiled:
-        exe = _cpp_build(problem, path, "bench", f"{problem.slug}  [{lang}]")
+        exe = _compiled_build(gym, problem, lang, path, "bench")
         if exe is None:
             return False
         inputs = [_plain_args(problem, case) for case in cases]
@@ -204,6 +204,11 @@ def _time_tests(gym: Gym, problem: Problem, lang: str, path: Path, runs: int) ->
 
 def run_bench(gym: Gym, problem: Problem, lang: str, runs: int = 7, compare: bool = True,
               path: Path | None = None, *, time_tests: bool = False) -> bool:
+    if gym.lang(lang).kind == "rattle":
+        if time_tests or problem.performance_case is not None:
+            print("Timing is unavailable for Rattle proof jobs.")
+            return False
+        return run_functional(gym, problem, lang, path=path)
     if problem.performance_case is None and not time_tests:
         print(f"{problem.slug} has no benchmark input. Tests passing is the whole exercise.")
         return run_functional(gym, problem, lang, path=path)
@@ -291,31 +296,42 @@ def _finish_bench(gym: Gym, problem: Problem, lang: str, median: float, ref_ms: 
     return ok
 
 
-# ---- compiled languages: C++ and Rust -----------------------------------------------------------
-# Both build a per-exercise harness around the solution and speak one JSON protocol (gymkit/cpp/gym_io.hpp,
-# gymkit/rust/gym_io.rs), so they share everything below but the build.
+# ---- compiled languages: C++, Rust and Rattle labs -----------------------------------------------------------
+# C++ and Rust use JSON harnesses. The proof grader generates a Rattle driver
+# and returns case results in the same format after verification.
 
 COMPILED = {"cpp": cpp, "rust": rust}
-
-
-def _toolchain(path: Path):
-    return rust if path.suffix == ".rs" else cpp
-
 
 
 def _plain_args(problem: Problem, case: dict) -> list:
     return [case[name] for name in problem.params]
 
 
-def _cpp_build(problem: Problem, path: Path, mode: str, tag: str):
+def _compiled_build(gym: Gym, problem: Problem, lang: str, path: Path, mode: str):
     assert problem.directory is not None
     try:
-        return _toolchain(path).build(problem.directory, path, mode)
+        return COMPILED[gym.lang(lang).kind].build(problem.directory, path, mode)
     except cpp.CompileError as exc:
-        print(f"{tag}  compile error")
+        print(f"{problem.slug}  [{lang}]  compile error")
         for line in str(exc).splitlines():
             print(f"  {line}")
         return None
+
+
+def _compiled_cases(gym, problem, lang, path, cases, capture_dir=None):
+    inputs = [_plain_args(problem, case) for case in cases]
+    try:
+        if gym.lang(lang).kind == "rattle":
+            return rattle.grade(problem, path, inputs), None
+        exe = _compiled_build(gym, problem, lang, path, "test")
+        if exe is None:
+            return None, None
+        return cpp.run(exe, inputs, timeout=60, capture_dir=capture_dir), None
+    except cpp.CompileError as exc:
+        print(f"{problem.slug}  [{lang}]  {exc}")
+        return None, None
+    except cpp.RunError as exc:
+        return exc.results, exc
 
 
 def _cpp_functional(gym: Gym, problem: Problem, lang: str, path: Path, progress: Progress, tag: str, record: bool) -> bool:
@@ -324,15 +340,10 @@ def _cpp_functional(gym: Gym, problem: Problem, lang: str, path: Path, progress:
             progress.record_test(problem.slug, lang, passed=False)
         return False
 
-    exe = _cpp_build(problem, path, "test", tag)
-    if exe is None:
-        return failed()
     cases = problem.functional_cases()
-    crash = None
-    try:
-        results = cpp.run(exe, [_plain_args(problem, case) for case in cases], timeout=60)
-    except cpp.RunError as exc:
-        results, crash = exc.results, exc
+    results, crash = _compiled_cases(gym, problem, lang, path, cases)
+    if results is None:
+        return failed()
     for index, case in enumerate(cases):
         name = str(case.get("_name", f"case {index + 1}"))
         header = f"{tag}  FAIL  {index}/{len(cases)} passed, failed on {name}"
@@ -387,7 +398,7 @@ def _cpp_time(exe: Path, problem: Problem, case: dict, deadline_ms: float | None
 def _cpp_bench(gym: Gym, problem: Problem, lang: str, runs: int, compare: bool, path: Path) -> bool:
     assert problem.performance_case is not None and problem.directory is not None
     tag = f"{problem.slug}  [{lang}]"
-    exe = _cpp_build(problem, path, "bench", tag)
+    exe = _compiled_build(gym, problem, lang, path, "bench")
     if exe is None:
         return False
     limit = problem.limit_for(lang)
@@ -425,7 +436,7 @@ def _cpp_bench(gym: Gym, problem: Problem, lang: str, runs: int, compare: bool, 
     print(f"  input   {_describe(problem, probe)}")
 
     ref_ms = None
-    toolchain = _toolchain(path)
+    toolchain = COMPILED[gym.lang(lang).kind]
     reference = toolchain.reference_path(problem.directory)
     if compare and reference.is_file():
         try:
@@ -539,18 +550,13 @@ def run_debug(
         print(f"── case {index + 1}/{len(cases)}: {name}")
         print(f"  inputs:   {_describe(problem, case)}", flush=True)
 
-    if gym.lang(lang).kind in COMPILED:
-        exe = _cpp_build(problem, path, "test", tag)
-        if exe is None:
-            return False
+    if gym.lang(lang).kind in COMPILED or gym.lang(lang).kind == "rattle":
         import tempfile
 
         with tempfile.TemporaryDirectory() as capture_dir:
-            crash = None
-            try:
-                results = cpp.run(exe, [_plain_args(problem, case) for case in cases], timeout=60, capture_dir=Path(capture_dir))
-            except cpp.RunError as exc:
-                results, crash = exc.results, exc
+            results, crash = _compiled_cases(gym, problem, lang, path, cases, Path(capture_dir))
+            if results is None:
+                return False
             for index, case in enumerate(cases):
                 header(index, case)
                 if index >= len(results):
