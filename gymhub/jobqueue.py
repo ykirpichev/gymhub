@@ -261,6 +261,11 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
         from gymhub.envtasks import spend
 
         spend.bind_workspace(store, doc["session_id"], lease_id, str(info["sandbox_id"]))
+    if (doc.get("action") == "validate" and routing.modal_rattle_job(doc)
+            and isinstance(final.get("usage"), dict) and final["usage"].get("kind") == "cpu"):
+        from gymhub.envtasks import spend
+
+        spend.charge(store, final["usage"], doc["gym"])
     if final.get("usage") and doc.get("action") in ("verify_env", "session_snapshot", "session_stop"):
         from gymhub.envtasks import spend
 

@@ -1750,9 +1750,14 @@ def _gradable(user: User, gym_id: str, doc: dict, runners: list) -> bool:
     grades only on the pool, which brings its own image."""
     bundle = doc.get("bundle") if gymversions.is_bundle_gym(doc) else None
     job = {"isolated": uses_workspace(user, doc), "action": "test", "gym_public": gymaccess.public(doc)}
-    requires = routing.requirements(gym_id, doc, "")
+    if gym_id == "rattle" and bundle:
+        job.update(gym=gym_id, uid=user.uid, bundle=bundle, lang="rattle")
+    requires = routing.requirements(gym_id, doc, job.get("lang", ""))
     grader, *_ = _find_grader(user, gym_id, requires, bool(bundle), job, runners, listed_doc=doc)
     if grader is None:
+        if job.get("lang") == "rattle":
+            option = gpufallback.choice(store, {**job, "requires": requires})
+            return bool(option and not option["blocked"])
         if requires.get("gpu"):
             return gpufallback.available(store)
         if not any(isinstance(lang, dict) and lang.get("id") == "python" for lang in doc.get("langs") or []):

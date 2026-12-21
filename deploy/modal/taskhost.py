@@ -36,6 +36,15 @@ SECRET = os.environ.get("GYMHUB_MODAL_SECRET") or ("gymhub-staging-taskhost" if 
 # host" workflow, which also builds it on Modal before the first run needs it. Unset: no GPU grading here.
 GPU_IMAGE = os.environ.get("GYMHUB_GPU_FALLBACK_IMAGE", "")
 BAKED = {"GYMHUB_MODAL_APP": NAME, "GYMHUB_MODAL_SECRET": SECRET, **({"GYMHUB_GPU_FALLBACK_IMAGE": GPU_IMAGE} if GPU_IMAGE else {})}
+# Resolve the shared toolchain on the deploy machine, where the recipe is
+# present. A deployed host only needs its ID and the current GymKit package.
+if modal.is_local() and GPU_IMAGE and NAME in ("gymhub-taskhost-staging", "gymhub-taskhost-prod"):
+    sys.path.insert(0, str(REPO))
+    from gymhub.runner import modal_rattle
+
+    prepared = modal_rattle._prepared_image(modal, modal_rattle._app(modal))
+    BAKED.update(GYMHUB_RATTLE_MODAL_IMAGE="prebuilt", GYMHUB_RATTLE_PREBUILT_ID=prepared.object_id)
+
 SKIP = ["**/__pycache__/**", "**/solution/**", "**/wrong/**", "**/solutions/**", "**/progress.json"]
 
 

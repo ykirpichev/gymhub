@@ -27,7 +27,7 @@ from __future__ import annotations
 import os
 import time
 
-from gymhub import flashgpu
+from gymhub import flashgpu, routing
 from gymhub.store import Store, now
 
 ACTIONS = {"run", "test", "bench"}
@@ -64,10 +64,19 @@ def scratchpad(job: dict) -> bool:
     return job.get("action") == "run" and (job.get("options") or {}).get("scratchpad") is True
 
 
-def wants_cpu(job: dict) -> bool:
-    """Python grading requires a published bundle. A scratchpad needs only its own source."""
+def wants_rattle(job: dict) -> bool:
     from gymhub.gymversions import bundle_for_job
 
+    return (job.get("action") in ("run", "test") and routing.modal_rattle_job(job)
+            and job.get("isolated") is True and bundle_for_job(job) is not None)
+
+
+def wants_cpu(job: dict) -> bool:
+    """Rattle and Python use published bundles. Python scratchpads carry their own source."""
+    from gymhub.gymversions import bundle_for_job
+
+    if wants_rattle(job):
+        return True
     return (os.environ.get("GYMHUB_PYTHON_FALLBACK") == "1" and job.get("action") in ACTIONS
             and job.get("lang") == "python" and (job.get("requires") or {}).get("gpu") is False
             and (scratchpad(job) or bundle_for_job(job) is not None))
@@ -188,6 +197,8 @@ def _scratch_device(store: Store, job: dict, host: dict) -> str | None:
 
 def _job_hosts(store: Store, job: dict, cpu: bool) -> list[dict]:
     hosts = _ready(store, cpu)
+    if wants_rattle(job):
+        return [host for host in hosts if host.get("rattle_modal") is True]
     if scratchpad(job):
         from gymhub.envtasks import remote
 
@@ -199,6 +210,8 @@ def _job_hosts(store: Store, job: dict, cpu: bool) -> list[dict]:
 def takes(store: Store, job: dict, host_id: str, cache: dict | None = None, *, host: dict | None = None) -> bool:
     """May the fallback host grade this job now? (The rest of the lease rules do not apply to it.)"""
     host = host or {}
+    if wants_rattle(job) and host.get("rattle_modal") is not True:
+        return False
     if not enabled() or not (wants_gpu(job) or (host.get("python_fallback") is True and wants_cpu(job))):
         return False
     target = job.get("target")
@@ -234,6 +247,8 @@ def choice(store: Store, job: dict) -> dict | None:
     left = max(0.0, limit - spent_today(store, uid))
     allowance = "board budget applies" if is_admin(store, uid) else f"${left:.2f} of ${limit:.2f} left today"
     hardware = "Python on CPU" if cpu else f"{device} GPU"
+    if wants_rattle(job):
+        hardware = "Rattle proofs on Linux x86-64"
     return {"target": {"cloud": device}, "name": f"Cloud {device} (Modal)", "kind": "cloud",
             "hardware": f"{hardware}, {allowance}", "blocked": over_limit(store, job.get("uid") or "")}
 
@@ -252,7 +267,7 @@ def note(store: Store, job: dict) -> str | None:
     """What to tell the submitter when the fallback would grade their job, or None when it would not.
     `job` is the routed job (gym, uid, requires, action, bundle)."""
     cpu = wants_cpu(job)
-    if not (wants_gpu(job) or cpu) or not available(store, cpu=cpu):
+    if not (wants_gpu(job) or cpu) or not _job_hosts(store, job, cpu):
         return None
     if flashgpu.targets(job):
         if device := flashgpu.selected(job):
@@ -263,6 +278,8 @@ def note(store: Store, job: dict) -> str | None:
     blocked = over_limit(store, job.get("uid") or "")
     if blocked:
         return blocked
+    if wants_rattle(job):
+        return "Checking the proof and running Rattle on a cloud CPU (Modal)."
     if cpu:
         return ("Running Python on the cloud CPU (Modal), as you chose in Run on." if chosen(job) else
                 "No compatible worker is online. Running Python on the cloud CPU (Modal).")

@@ -43,3 +43,9 @@ You can also set `GYMHUB_RATTLE_MODAL_IMAGE` to a Modal image ID or registry dig
 Only bundled Rattle run, test and validation jobs use this path. The board's existing worker ownership and sharing checks still apply. Per-job Sandboxes request and limit four cores and 16 GiB, have no network or shared volume and terminate after grading or cancellation. The runner sends the gym slice and learner submission for run/test, or the whole course including solutions for validation. This option incurs Modal charges and is disabled by default.
 
 Restart the board and runner with the updated code. Seed a local board with `python -m gymhub.cli gym seed rattle`. On a machine without the toolchain, seeding queues validation for a capable worker. An earlier live version stays visible until validation passes.
+
+## Hosted board
+
+The Modal task host resolves the prebuilt image during deployment and retains its image ID. Deploy the board and the **Modal task host** workflow from the same tested commit. Production requires the workflow's production target. Its initial drain picks up pending repository validation. For later course updates, wake the host after the board queues validation.
+
+With cloud fallback enabled, **Auto** uses Modal when the learner has no eligible worker. **Run on → Cloud CPU (Modal)** explicitly selects it. Both use the existing member and board allowances. The admin host accepts only repository-seeded Rattle validation jobs, and charges those to the board. Successful proof jobs report **Modal Rattle** and **CPU x86_64 (Modal)**. Each sandbox is tagged with the board job ID.

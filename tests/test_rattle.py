@@ -244,3 +244,22 @@ def test_modal_runner_keeps_pool_for_other_languages(monkeypatch):
     assert routing.on_pool(caps, {**job, "gym": "algo", "lang": "python", "requires": {}})
     monkeypatch.setenv("GYMHUB_DISPATCH_ONLY", "1")
     assert not modal_rattle.image_ref()
+
+
+@pytest.mark.parametrize("action", ["run", "test", "validate"])
+def test_hosted_rattle_leases_use_the_proof_grader(course, action, monkeypatch):
+    from gymhub.envtasks import modalhost
+    from gymhub.runner import bundles, modal_rattle
+
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_IMAGE", "enabled")
+    monkeypatch.setenv("GYMHUB_RATTLE_MODAL_IMAGE", "prebuilt")
+    monkeypatch.setenv("GYMHUB_RATTLE_PREBUILT_ID", "im-prepared")
+    job = {"id": "id", "action": action, "gym": "rattle", "lang": "rattle" if action != "validate" else "",
+           "isolated": True, "requires": packages.requirements(course), "bundle": {"sha": "a" * 64}}
+    monkeypatch.setattr(bundles, "ensure", lambda *args: course.root)
+    monkeypatch.setattr(modal_rattle, "run", lambda *args: ("verified", True, 0, {"ok": True}))
+    final = modalhost._run(job, None, course.root, None, print)
+    assert final["ok"] and final["host"] == "Modal Rattle"
+    assert final["usage"]["kind"] == "cpu" and final["usage"]["memory_mb"] == 16384
+    assert ("result" in final) == (action == "validate")
+    assert ("user_progress" in final) == (action == "test")

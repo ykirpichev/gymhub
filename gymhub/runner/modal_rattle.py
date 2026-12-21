@@ -35,6 +35,11 @@ def _app(modal):
 
 @lru_cache(maxsize=1)
 def _prepared_image(modal, app):
+    # Hosted workers receive an immutable image ID resolved during deploy.
+    # Only a runner in a local checkout should build from local recipe files.
+    image_id = os.environ.get("GYMHUB_RATTLE_PREBUILT_ID")
+    if image_id:
+        return modal.Image.from_id(image_id)
     return _toolchain(modal).build(app)
 
 
@@ -97,6 +102,7 @@ def run(adapter, job, on_output, timeout: int):
             image = modal.Image.from_id(ref) if ref.startswith("im-") else modal.Image.from_registry(ref)
         box = modal.Sandbox.create(
             "sleep", "infinity", app=app,
+            tags={"gymhub": "rattle", "job": str(job.get("id") or "local")[:60]},
             image=image, block_network=True, cpu=(4, 4), memory=(16384, 16384), timeout=timeout,
         )
         try:
@@ -118,3 +124,42 @@ def run(adapter, job, on_output, timeout: int):
             return output, code == 0, code, result
         finally:
             box.terminate()
+
+
+def grade(job: dict, backend) -> dict:
+    """Process one Rattle lease on the hosted Modal task host."""
+    from gymhub import gymversions, routing
+    from gymhub.runner import bundles
+    from gymhub.runner.adapters import bundle_adapter
+
+    bundle = gymversions.bundle_for_job(job)
+    if not bundle or not routing.modal_rattle_job(job) or not job.get("isolated"):
+        raise ValueError("Expected an isolated Rattle bundle job")
+    adapter = bundle_adapter(bundles.ensure(backend, job, bundle))
+    action = job["action"]
+    timeout = gymversions.VALIDATE_TIMEOUT if action == "validate" else 300
+    started = time.monotonic()
+    last = 0.0
+
+    def update(text):
+        nonlocal last
+        if time.monotonic() - last >= 3:
+            last = time.monotonic()
+            return backend.update(job["id"], text)
+        return False
+
+    try:
+        output, ok, code, data = run(adapter, job, update, timeout)
+        status = "done"
+    except Exception as exc:
+        status, ok, code, data = "error", False, None, None
+        output = f"Rattle cloud grading failed ({type(exc).__name__}). Please retry.\n"
+    final = {"status": status, "ok": ok, "output": output, "exit_code": code,
+             "host": "Modal Rattle", "hardware": "CPU x86_64 (Modal)",
+             "usage": {"kind": "cpu", "cpu": 4, "memory_mb": 16384,
+                       "seconds": round(time.monotonic() - started, 3)}}
+    if action == "validate":
+        final["result"] = data
+    elif action == "test":
+        final["user_progress"] = data
+    return final

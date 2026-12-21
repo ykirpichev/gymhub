@@ -627,3 +627,48 @@ def test_sandbox_runs_scratch_source_without_grader(fake_modal, tmp_path, gpu):
     pytest.importorskip("numpy")
     result = subprocess.check_output([sys.executable, "-I", "-u", "scratch.py"], cwd=tmp_path, text=True)
     assert result.strip() == "array([0, 1, 2])"
+
+
+@pytest.mark.parametrize("action", ["run", "test"])
+def test_rattle_needs_prepared_host_and_member_allowance(gpu_board, monkeypatch, action):
+    from gymhub import routing
+
+    owner, ann = _people(gpu_board)
+    req = routing.requirements("rattle", None, "rattle")
+    gym = {"title": "Rattle", "source": "bundle", "visibility": "public", "requires": req,
+           "langs": [{"id": "rattle"}], "bundle": {"sha": "a" * 64, "key": "k"}}
+    gpu_board.store.set("gyms", "rattle", gym)
+    gpu_board.store.set("problems", "rattle__p", {"gym": "rattle", "slug": "p", "title": "P", "langs": ["rattle"]})
+    path = "/api/run-targets?gym=rattle&slug=p&lang=rattle"
+    old = _host(gpu_board, owner)
+    assert ann.get(path).json()["choices"] == []
+    monkeypatch.setenv("GYMHUB_RATTLE_MODAL_IMAGE", "prebuilt")
+    monkeypatch.setenv("GYMHUB_RATTLE_PREBUILT_ID", "im-prepared")
+    host = _host(gpu_board, owner)
+    cloud, = ann.get(path).json()["choices"]
+    assert cloud["target"] == {"cloud": "CPU"} and "Rattle" in cloud["hardware"]
+    body = {"gym": "rattle", "slug": "p", "lang": "rattle", "action": action, "code": "source"}
+    if action == "run":
+        body["target"] = cloud["target"]
+    reply = ann.post("/api/jobs", json=body, headers=H).json()
+    assert "Rattle" in reply["warning"] and gpu_board.pings
+    assert not _lease(old)
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0")
+    assert not _lease(host)
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0.10")
+    assert _lease(host)["id"] == reply["id"]
+
+
+def test_rattle_host_only_validates_board_seed(gpu_board, monkeypatch):
+    from gymhub import courses, gymversions
+
+    owner, _ = _people(gpu_board)
+    monkeypatch.setenv("GYMHUB_RATTLE_MODAL_IMAGE", "prebuilt")
+    monkeypatch.setenv("GYMHUB_RATTLE_PREBUILT_ID", "im-prepared")
+    host = _host(gpu_board, owner)
+    data = courses._pack(courses.courses(only=["rattle"])[0])
+    from unittest.mock import Mock
+    version = gymversions.upload(gpu_board.store, Mock(), data, "u", "owner@example.com")
+    assert not _lease(host)
+    gpu_board.store.set("gym_versions", version["id"], {"source": courses.HOSTED_SOURCE}, merge=True)
+    assert _lease(host)["id"] == version["job"]
