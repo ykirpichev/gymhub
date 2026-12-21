@@ -48,7 +48,7 @@ const courseStories = {
   },
   rust: {
     hook: "Learn Rust by writing programs with the standard library, from an integer calculator to a line search tool.",
-    journey: "Start with expressions, ownership, strings and collections. Build a word counter, then implement your own iterators, macros and futures. Read binary data and coordinate workers through channels.",
+    journey: "Start with expressions, ownership, strings and collections. Read compiler diagnostics, test a library through its public API and build a word counter. Implement your own iterators, macros and futures. Read binary data and coordinate workers through channels.",
     reflect: "How would you test a search that matches the last line of a file and then fails while flushing its output?",
     chapters: {
       rust_program: "Compile a small program, read its types and calculate with signed integers and floating-point numbers.",
