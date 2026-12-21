@@ -7,7 +7,11 @@ gpu: false
 order: 2.3
 ---
 
-Learn Rust with runnable Cargo examples and 16 coding exercises. Practice ownership, borrowing, lifetimes and traits as you build a command-line word counter. Start with functions and numbers, then work with UTF-8 strings, collections, error handling and threads. The exercises use Rust 2021 and the standard library.
+Learn Rust ownership, borrowing, lifetimes and traits with 48 runnable Cargo programs and 28 coding exercises. Build a word counter and a file search tool using Rust 2021 and the standard library.
+
+**Chapters 1–10** start with expressions, functions and primitive types. Learn how ownership affects strings, slices and collections. Define types, implement traits and test a command-line word counter.
+
+**Chapters 11–22** start with a choice between borrowing and allocating. Write an iterator, a macro and a future. Read binary records, handle errors, coordinate threads and build a line search tool that reads files or standard input.
 
 - [The Rust Programming Language](https://doc.rust-lang.org/book/): Language concepts and larger examples.
 - [Standard library](https://doc.rust-lang.org/std/): Search for a type or method, such as u8, str or split_once.
@@ -2464,3 +2468,2429 @@ cargo run --quiet -- sample.txt
 The `--` separates Cargo's arguments from your program's arguments. With no pipe and no file, the program waits for keyboard input until EOF. On macOS and Linux, press Ctrl-D on an empty line.
 
 Add a newline after `lait` in the test input. The expected tuple becomes `(2, 3, 14)`. A missing file fails in `File::open` before counting begins. Invalid UTF-8 fails inside `read_line`. Both errors reach `main` through `?`.
+
+# 11 · Borrowed and owned data
+Return text without unnecessary copies and move values out of a borrowed struct without leaving a hole.
+
+## Return either a slice or a new string
+id: borrow_or_own
+minutes: 10
+summary: Use Cow when a function can usually borrow its input but sometimes needs new storage.
+concepts: Cow, ToOwned, AsRef, str, borrowing
+
+The counter in chapter 10 reused a string for each line. Suppose you want to clean up a label from that line before printing it. A function that removes a prefix can return `&str`. A function that replaces a character in the middle may need a new string. What should a function return when it can do either?
+
+```rust
+use std::borrow::Cow;
+
+fn label(raw: &str) -> Cow<'_, str> {
+    let s = raw.trim();
+    if s.contains('_') {
+        Cow::Owned(s.replace('_', " "))
+    } else {
+        Cow::Borrowed(s)
+    }
+}
+
+fn main() {
+    let plain = label("  red  ");
+    assert!(matches!(plain, Cow::Borrowed("red")));
+
+    let mut edited = label("red_fox");
+    assert_eq!(edited, "red fox");
+    edited.to_mut().push('!');
+    assert_eq!(edited.into_owned(), "red fox!");
+
+    let mut copy = plain;
+    copy.to_mut().make_ascii_uppercase();
+    assert_eq!(copy, "RED");
+    assert!(matches!(copy, Cow::Owned(_)));
+}
+```
+
+`Cow` means clone on write. Its two variants here contain `&str` and `String`. The trait `ToOwned` associates the borrowed type `str` with its owned counterpart. The lifetime `'_` is inferred from `raw`.
+
+| Input | Operation | Storage returned |
+|---|---|---|
+| `"  red  "` | Move the start and end of the view | A slice of the input |
+| `"red_fox"` | Replace an interior character | A new string |
+| Borrowed `"red"` followed by `to_mut()` | Request mutable access | An owned copy |
+
+`to_mut` obtains a mutable reference to the owned form, cloning only when needed. `into_owned` consumes the enum and moves out an existing string or copies a borrowed one. If every caller immediately calls `into_owned`, consider returning `String` directly.
+
+`AsRef<str>` solves a different problem. A parameter such as `s: impl AsRef<str>` lets a function inspect several input types through `s.as_ref()`. Returning a view into an owned argument would still be invalid once the function drops it.
+
+[Read the Cow methods](https://doc.rust-lang.org/std/borrow/enum.Cow.html)
+
+## Normalize CRLF without copying unchanged text
+id: normalize_lines
+summary: Normalize Windows line endings and borrow unchanged text with Cow.
+difficulty: medium
+minutes: 15
+concepts: Cow, str, UTF-8
+
+Replace every CRLF pair with one LF. Preserve isolated carriage returns, lone newlines and all other text. Return `Cow::Borrowed` when the input has no CRLF pair and `Cow::Owned` otherwise. The grader checks the variant as well as the text.
+
+`"a\r\nb\rc\n"` becomes owned `"a\nb\rc\n"`. The input `"a\rb"` stays borrowed. In `"\r\r\n"` only the last two bytes form a pair.
+
+### Hints
+- Search for the complete two-character sequence.
+- Use str::replace only on the branch that needs new storage.
+
+### Starter
+```rust
+use std::borrow::Cow;
+
+fn solve(text: &str) -> Cow<'_, str> {
+    Cow::Borrowed(text)
+}
+```
+
+### Solution
+```rust
+use std::borrow::Cow;
+
+fn solve(text: &str) -> Cow<'_, str> {
+    if text.contains("\r\n") {
+        Cow::Owned(text.replace("\r\n", "\n"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(text):
+    return ["\r\n" in text, text.replace("\r\n", "\n")]
+
+
+def cases():
+    return [{'text': x} for x in ["", "\n", "\r", "a\rb", "a\r\nb\rc\n",
+        "\r\r\n", "é\r\n東京\r\n", "\r\n\r\n", "plain" * 500]]
+
+
+def build():
+    return Problem(slug="normalize_lines", title="Normalize CRLF without copying unchanged text", difficulty="medium",
+                   summary="Cow, str, UTF-8", params=['text'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let text: String = gym_io::arg(args, 0);
+        gym_io::timed(move || {
+            let result = solve(&text);
+            (matches!(result, Cow::Owned(_)), result.into_owned())
+        })
+    }));
+}
+```
+
+### Editorial
+Testing only for a carriage return would allocate on `"a\rb"`. The search and the replacement both use the full pair. Unchanged input takes one scan and no new string.
+
+```rust
+use std::borrow::Cow;
+
+fn solve(text: &str) -> Cow<'_, str> {
+    if text.contains("\r\n") {
+        Cow::Owned(text.replace("\r\n", "\n"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+```
+
+## Move a field through &mut self
+id: take_replace
+minutes: 9
+summary: Use take or replace to transfer ownership while leaving a valid value in the original field.
+concepts: mem::take, mem::replace, Option::take, Drop
+
+```rust
+use std::mem;
+
+#[derive(Default)]
+struct Draft {
+    title: String,
+    lines: Vec<String>,
+    footer: Option<String>,
+}
+
+impl Draft {
+    fn finish(&mut self) -> (String, Vec<String>) {
+        let title = mem::replace(&mut self.title, "Untitled".into());
+        let mut lines = mem::take(&mut self.lines);
+        if let Some(footer) = self.footer.take() {
+            lines.push(footer);
+        }
+        (title, lines)
+    }
+}
+
+fn main() {
+    let mut draft = Draft {
+        title: "Plan".into(),
+        lines: vec!["Read".into()],
+        footer: Some("End".into()),
+    };
+    let (name, lines) = draft.finish();
+    assert_eq!(name, "Plan");
+    assert_eq!(lines, ["Read", "End"]);
+    assert_eq!(draft.finish(), ("Untitled".into(), vec![]));
+}
+```
+
+Replace `mem::take(&mut self.lines)` with `self.lines`. The compiler reports a move out of a borrowed field. The caller still owns the draft and can call `finish` again, so every field must remain initialized.
+
+`mem::replace` installs the value you provide and returns the old one. `mem::take` chooses `Default::default()` as the replacement. For a vector that means an empty vector, while the returned vector keeps the original allocation. `Option::take` leaves `None`. None of these operations needs to clone the old contents.
+
+If you want the draft to keep its allocation, `clear()` drops its elements and retains capacity. If you already have two buffers, `mem::swap` exchanges them without dropping either. For an operation that permanently consumes the draft, a receiver of `self` lets you move its fields directly, provided the struct has no custom `Drop` implementation.
+
+# 12 · Closures and custom iterators
+Choose a closure bound and implement an iterator that yields borrowed pieces of its input.
+
+## Fn, FnMut and FnOnce
+id: closure_bounds
+minutes: 10
+summary: Choose a closure bound from how the callee uses the callback and how the callback uses its captures.
+concepts: Fn, FnMut, FnOnce, move, impl Trait
+
+```rust
+fn twice<F: FnMut() -> i32>(mut next: F) -> (i32, i32) {
+    (next(), next())
+}
+
+fn prefixer(prefix: String) -> impl Fn(&str) -> String {
+    move |word| format!("{prefix}{word}")
+}
+
+fn main() {
+    let mut n = 0;
+    let pair = twice(|| {
+        n += 1;
+        n
+    });
+    assert_eq!(pair, (1, 2));
+    assert_eq!(n, 2);
+
+    let tag = prefixer("v".into());
+    assert_eq!(tag("1"), "v1");
+    assert_eq!(tag("2"), "v2");
+
+    let spare = String::from("fallback");
+    let give = move || spare;
+    let answer = None::<String>.unwrap_or_else(give);
+    assert_eq!(answer, "fallback");
+}
+```
+
+Read a closure bound as a promise about how the caller can invoke it.
+
+| Bound | Receiver for a call | Example |
+|---|---|---|
+| `Fn` | Shared access | `tag` reads its owned prefix on each call. |
+| `FnMut` | Mutable access | `next` updates a captured counter. |
+| `FnOnce` | Can consume the closure | `give` moves the captured string out. |
+
+Every `Fn` also satisfies `FnMut`, and every `FnMut` satisfies `FnOnce`. A function calling a callback at most once can accept `FnOnce`, which admits all three examples. Try passing `give` to a function that needs to call it twice. The first call would already have transferred the string.
+
+`move` controls how the closure captures variables. `tag` owns its prefix but only borrows it during formatting. That is why a `move` closure can still implement `Fn`. The return type `impl Fn` hides the concrete closure type. All return paths must still select the same concrete type.
+
+## Implement Iterator and DoubleEndedIterator
+id: iter_impl
+minutes: 12
+summary: Maintain one region of remaining items so calls from either end can never yield the same item twice.
+concepts: Iterator, associated types, DoubleEndedIterator, FusedIterator
+
+```rust
+struct Span {
+    front: i32,
+    end: i32,
+}
+
+impl Iterator for Span {
+    type Item = i32;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.front >= self.end { return None; }
+        let n = self.front;
+        self.front += 1;
+        Some(n)
+    }
+}
+
+impl DoubleEndedIterator for Span {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        if self.front >= self.end { return None; }
+        self.end -= 1;
+        Some(self.end)
+    }
+}
+
+impl std::iter::FusedIterator for Span {}
+
+fn main() {
+    let mut it = Span { front: 3, end: 7 };
+    assert_eq!(it.next_back(), Some(6));
+    assert_eq!(it.next(), Some(3));
+    assert_eq!(it.by_ref().take(1).collect::<Vec<_>>(), [4]);
+    assert_eq!(it.rev().collect::<Vec<_>>(), [5]);
+}
+```
+
+The standard range `3..7` already does this work. Writing out its two operations exposes the contract that makes `rev`, `take` and `collect` work together.
+
+`type Item` is an associated type chosen by the implementation. The bound `I: Iterator<Item = i32>` requires that particular choice. Each call to `next` gets exclusive access to the iterator and returns one item or `None`.
+
+Start with the half-open interval `[3, 7)`. Calling `next_back` decrements the exclusive end before yielding 6. The remaining interval is `[3, 6)`. Calling `next` returns 3 and leaves `[4, 6)`. Both methods must consult both boundaries.
+
+`take` consumes its receiver. `by_ref` lets it consume a temporary mutable reference so the original iterator remains available. `FusedIterator` promises that once `next` returns `None` it will keep returning `None`. The base `Iterator` trait alone permits an iterator to resume.
+
+For a borrowed iterator such as the next exercise, the lifetime in `type Item = &'a [i32]` comes from the input slice. It allows previously yielded items to remain usable across later calls.
+
+## Yield adjacent runs as borrowed slices
+id: slice_runs
+summary: Implement an iterator that borrows consecutive runs of equal values from a slice.
+difficulty: hard
+minutes: 25
+concepts: Iterator, lifetimes, slices, position
+
+Implement `Iterator` for `Runs`. Each call returns the longest nonempty prefix of equal values still remaining and advances past it. Borrow from the original input. An empty remainder always returns `None`.
+
+For `[2, 2, 1, 2, 2, 2]` the successive results contain `[2, 2]`, `[1]` and `[2, 2, 2]`. The grader keeps earlier slices alive and checks where each begins. Do not sort or allocate a copy.
+
+### Hints
+- Use first()? for the empty case. In a function returning Option, ? propagates None.
+- Find the first different value with position. If there is none, the whole remainder is one run.
+
+### Starter
+```rust
+struct Runs<'a> { rest: &'a [i32] }
+
+impl<'a> Iterator for Runs<'a> {
+    type Item = &'a [i32];
+
+    fn next(&mut self) -> Option<Self::Item> {
+        None
+    }
+}
+```
+
+### Solution
+```rust
+struct Runs<'a> { rest: &'a [i32] }
+
+impl<'a> Iterator for Runs<'a> {
+    type Item = &'a [i32];
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let first = self.rest.first()?;
+        let end = self.rest.iter().position(|x| x != first)
+            .unwrap_or(self.rest.len());
+        let (run, rest) = self.rest.split_at(end);
+        self.rest = rest;
+        Some(run)
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(xs):
+    from itertools import groupby
+    return [list(group) for _, group in groupby(xs)]
+
+
+def cases():
+    return [{'xs': x} for x in [[], [0], [2, 2, 1, 2, 2, 2], [7]*128, [1,2]*30,
+        [-1,-1,0,1,1], [-2**31,2**31-1]]]
+
+
+def build():
+    return Problem(slug="slice_runs", title="Yield adjacent runs as borrowed slices", difficulty="hard",
+                   summary="Iterator, lifetimes, slices, position", params=['xs'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let xs: Vec<i32> = gym_io::arg(args, 0);
+        gym_io::timed(move || {
+            let mut it = Runs { rest: &xs };
+            let runs: Vec<_> = it.by_ref().take(xs.len() + 1).collect();
+            let mut pos = 0;
+            for run in &runs {
+                assert!(!run.is_empty() && run.as_ptr() == xs[pos..].as_ptr());
+                pos += run.len();
+            }
+            assert_eq!(pos, xs.len());
+            assert!(it.next().is_none() && it.next().is_none());
+            runs.into_iter().map(|r| r.to_vec()).collect::<Vec<_>>()
+        })
+    }));
+}
+```
+
+### Editorial
+The first item equals itself, so a successful call advances at least one element. An element can be inspected at the end of one run and again at the beginning of the next. Across the entire slice this takes linear time and constant iterator storage.
+
+```rust
+struct Runs<'a> { rest: &'a [i32] }
+
+impl<'a> Iterator for Runs<'a> {
+    type Item = &'a [i32];
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let first = self.rest.first()?;
+        let end = self.rest.iter().position(|x| x != first)
+            .unwrap_or(self.rest.len());
+        let (run, rest) = self.rest.split_at(end);
+        self.rest = rest;
+        Some(run)
+    }
+}
+```
+
+# 13 · Ordered collections and priority queues
+Find boundaries in sorted data, ask a tree for neighboring keys and keep a bounded heap.
+
+## Find the last key at or before a value
+id: range_queries
+minutes: 9
+summary: Use partition_point for a sorted slice and a double-ended BTreeMap range for changing keys.
+concepts: BTreeMap, range, partition_point, binary_search
+
+```rust
+use std::collections::BTreeMap;
+use std::ops::Bound::{Excluded, Unbounded};
+
+fn main() {
+    let keys = [2, 5, 5, 9];
+    let lo = keys.partition_point(|&k| k < 5);
+    let hi = keys.partition_point(|&k| k <= 5);
+    assert_eq!(&keys[lo..hi], &[5, 5]);
+    assert_eq!(keys.binary_search(&7), Err(3));
+
+    let mut chapters = BTreeMap::from([(1, "Intro"), (8, "Types"), (15, "I/O")]);
+    assert_eq!(chapters.range(..=10).next_back(), Some((&8, &"Types")));
+    assert_eq!(chapters.range(..=0).next_back(), None);
+    let next = chapters.range((Excluded(8), Unbounded)).next();
+    assert_eq!(next, Some((&15, &"I/O")));
+    assert_eq!(chapters.insert(8, "Values"), Some("Types"));
+}
+```
+
+A partition point is the first position where a predicate changes from true to false. The predicate must already divide the slice into those two groups. For `k < 5` the boundary is 1. For `k <= 5` it is 3. Their difference counts equal elements. A successful `binary_search` may return any matching position when duplicates exist. On failure it returns the insertion position in `Err`.
+
+The tree stores chapter start pages. To find the chapter containing page 10, restrict the keys to `..=10` and ask for the last one. To get the next start strictly after page 8, use `Excluded(8)`. This also works at the largest representable key, where adding one could overflow.
+
+A sorted slice retains duplicates. A map associates one value with each key. The last assertion shows how to recover a value displaced by insertion.
+
+## BinaryHeap and Reverse
+id: heap_order
+minutes: 9
+summary: Choose which item a heap should evict by deciding which one must compare greatest.
+concepts: BinaryHeap, Reverse, Ord, tuples
+
+```rust
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+fn main() {
+    let mut pending = BinaryHeap::new();
+    pending.push(Reverse((12, "b")));
+    pending.push(Reverse((5, "z")));
+    pending.push(Reverse((12, "a")));
+    assert_eq!(pending.peek(), Some(&Reverse((5, "z"))));
+    assert_eq!(pending.pop(), Some(Reverse((5, "z"))));
+    assert_eq!(pending.pop(), Some(Reverse((12, "a"))));
+
+    let scores = BinaryHeap::from([(90, Reverse(4)), (90, Reverse(1))]);
+    assert_eq!(scores.peek(), Some(&(90, Reverse(1))));
+}
+```
+
+`BinaryHeap` is a max-heap. `peek` borrows the greatest item and `pop` removes it. Wrapping a whole tuple in `Reverse` gives the smallest pair first. Tuples compare lexicographically, so the earlier timestamp wins and equal timestamps use the name.
+
+In the second heap, a larger score wins but a smaller ID breaks a tie. Only the second component has its order reversed. This is often simpler than implementing `Ord` by hand. A custom order must agree with equality and be transitive.
+
+There is no general sorted order when you iterate over a heap. Repeated `pop` calls return greatest first. `into_sorted_vec` consumes the heap and returns ascending order under the heap's comparison, including any `Reverse` wrappers.
+
+## Keep the k smallest values and their indices
+id: smallest_positions
+summary: Use a bounded heap to find the k smallest values and retain their original indices.
+difficulty: hard
+minutes: 22
+concepts: BinaryHeap, tuples, enumerate
+
+Return up to `k` original indices, ordered by ascending value and then ascending index. Retain duplicates. For `[5, 2, 2, 1]` and `k = 3` return `[3, 1, 2]`. For `k = 0` return an empty vector. If k exceeds the length, include every index.
+
+Use a single pass over the input and store at most k candidates between iterations. The grader checks the output. Use the heap size to verify the storage bound yourself.
+
+### Hints
+- Store pairs of (value, index) so the largest pair is the worst candidate.
+- After each push remove the largest pair if the heap grew beyond k. Finish in ascending order.
+
+### Starter
+```rust
+use std::collections::BinaryHeap;
+
+fn solve(xs: &[i32], k: usize) -> Vec<usize> {
+    Vec::new()
+}
+```
+
+### Solution
+```rust
+use std::collections::BinaryHeap;
+
+fn solve(xs: &[i32], k: usize) -> Vec<usize> {
+    let mut kept = BinaryHeap::new();
+    for (i, &x) in xs.iter().enumerate() {
+        kept.push((x, i));
+        if kept.len() > k { kept.pop(); }
+    }
+    kept.into_sorted_vec().into_iter().map(|(_, i)| i).collect()
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(xs, k):
+    return sorted(range(len(xs)), key=lambda i: (xs[i], i))[:k]
+
+
+def cases():
+    return [dict(zip(['xs', 'k'], row)) for row in [([], 4), ([5,2,2,1],3), ([2,1],0), ([7,7,7],2),
+        ([-2,0,-2,4],9), ([1,-3,-3],1), (list(range(500,-1,-1)),7),
+        ([-2**31,2**31-1,0],2)]]
+
+
+def build():
+    return Problem(slug="smallest_positions", title="Keep the k smallest values and their indices", difficulty="hard",
+                   summary="BinaryHeap, tuples, enumerate", params=['xs', 'k'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let xs: Vec<i32> = gym_io::arg(args, 0);
+        let k: usize = gym_io::arg(args, 1);
+        gym_io::timed(move || solve(&xs, k))
+    }));
+}
+```
+
+### Editorial
+The ordinary max-heap exposes the largest retained pair. If two candidates have the same value it discards the later one first. An evicted pair already has k better alternatives, so it can never become eligible again. For positive k the time is O(n log(k + 1)).
+
+```rust
+use std::collections::BinaryHeap;
+
+fn solve(xs: &[i32], k: usize) -> Vec<usize> {
+    let mut kept = BinaryHeap::new();
+    for (i, &x) in xs.iter().enumerate() {
+        kept.push((x, i));
+        if kept.len() > k { kept.pop(); }
+    }
+    kept.into_sorted_vec().into_iter().map(|(_, i)| i).collect()
+}
+```
+
+# 14 · Conversions and error types
+Define which conversions can fail and preserve the underlying error when you add context.
+
+## From, TryFrom and FromStr
+id: rust_conversions
+minutes: 10
+summary: Keep a type valid by routing construction through one checked conversion.
+concepts: From, TryFrom, FromStr, newtype, validation
+
+```rust
+use std::str::FromStr;
+
+#[derive(Debug, PartialEq)]
+struct Percent(u8);
+
+impl TryFrom<u8> for Percent {
+    type Error = &'static str;
+
+    fn try_from(n: u8) -> Result<Self, Self::Error> {
+        if n <= 100 { Ok(Self(n)) } else { Err("range") }
+    }
+}
+
+impl From<Percent> for u8 {
+    fn from(value: Percent) -> Self { value.0 }
+}
+
+impl FromStr for Percent {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let n = s.parse::<u8>().map_err(|_| "number")?;
+        n.try_into()
+    }
+}
+
+fn main() {
+    let p: Percent = "75".parse().unwrap();
+    assert_eq!(u8::from(p), 75);
+    assert_eq!("101".parse::<Percent>(), Err("range"));
+    assert_eq!("300".parse::<Percent>(), Err("number"));
+}
+```
+
+A type alias such as `type Percent = u8` would accept every byte. A tuple struct introduces a distinct type. Put it in a module, make the struct public and keep its field private to control construction outside the module.
+
+Converting any valid percentage into a byte is infallible, so that direction implements `From`. Going the other way can fail and uses `TryFrom`. These implementations also supply `Into` and `TryInto` in their respective directions. The return type of `from_str` tells Rust what `n.try_into()` must produce.
+
+`"101"` is a byte but outside the chosen range. `"300"` cannot even be represented by a byte. If both should be reported as range failures, choose a wider intermediate type and define what happens beyond its limits.
+
+`FromStr` does not tie the lifetime of its output to the input text. Use an ordinary function with an explicit input lifetime when the parsed value should retain a borrowed field.
+
+## Implement FromStr for a version number
+id: parse_version
+summary: Parse a two-part version with FromStr and report which field failed.
+difficulty: medium
+minutes: 20
+concepts: FromStr, TryFrom, Result, parsing
+
+Implement `FromStr` for `Version(major, minor)`. Accept exactly two nonempty fields separated by one period. Check that shape first. Then parse each field as ASCII decimal digits fitting in `u8`. Leading zeros are allowed. Reject signs and whitespace. Report the first invalid field, starting on the left.
+
+`"02.010"` gives `Version(2, 10)`. `"2."` and `"x.1.2"` give `Shape`. `"+1.0"` gives `Major`. `"1.256"` gives `Minor`. The grader prints a normalized version or the error name.
+
+### Hints
+- Use split_once and reject empty fields and extra periods before parsing.
+- Rust accepts a leading plus in an unsigned parse. Check bytes with is_ascii_digit before parsing.
+
+### Starter
+```rust
+use std::str::FromStr;
+
+struct Version(u8, u8);
+#[derive(Debug)]
+enum Error { Shape, Major, Minor }
+
+impl FromStr for Version {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Err(Error::Shape)
+    }
+}
+```
+
+### Solution
+```rust
+use std::str::FromStr;
+
+struct Version(u8, u8);
+#[derive(Debug)]
+enum Error { Shape, Major, Minor }
+
+impl FromStr for Version {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        fn field(s: &str) -> Option<u8> {
+            if !s.bytes().all(|b| b.is_ascii_digit()) { return None; }
+            s.parse().ok()
+        }
+        let (a, b) = s.split_once('.').ok_or(Error::Shape)?;
+        if a.is_empty() || b.is_empty() || b.contains('.') {
+            return Err(Error::Shape);
+        }
+        Ok(Self(field(a).ok_or(Error::Major)?, field(b).ok_or(Error::Minor)?))
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(text):
+    parts = text.split('.')
+    if len(parts) != 2 or not all(parts):
+        return 'Shape'
+    for p, error in zip(parts, ['Major', 'Minor']):
+        if not p.isascii() or not p.isdigit() or int(p) > 255:
+            return error
+    return '.'.join(str(int(p)) for p in parts)
+
+
+def cases():
+    return [{'text': x} for x in ["02.010", "255.0", "0.255", "2.", ".3", "1", "x.1.2", "+1.0",
+        "1.256", " 1.2", "1. 2", "1.-3", "١.2", "256.x", "a.", "1.1."]]
+
+
+def build():
+    return Problem(slug="parse_version", title="Implement FromStr for a version number", difficulty="medium",
+                   summary="FromStr, TryFrom, Result, parsing", params=['text'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let text: String = gym_io::arg(args, 0);
+        gym_io::timed(move || match text.parse::<Version>() {
+            Ok(Version(a, b)) => format!("{a}.{b}"),
+            Err(err) => format!("{err:?}"),
+        })
+    }));
+}
+```
+
+### Editorial
+A helper returns `Option<u8>` because the caller, which knows the field position, chooses the error. Converting a failed parse with `.ok()` intentionally discards its details here. The next example preserves them.
+
+```rust
+use std::str::FromStr;
+
+struct Version(u8, u8);
+#[derive(Debug)]
+enum Error { Shape, Major, Minor }
+
+impl FromStr for Version {
+    type Err = Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        fn field(s: &str) -> Option<u8> {
+            if !s.bytes().all(|b| b.is_ascii_digit()) { return None; }
+            s.parse().ok()
+        }
+        let (a, b) = s.split_once('.').ok_or(Error::Shape)?;
+        if a.is_empty() || b.is_empty() || b.contains('.') {
+            return Err(Error::Shape);
+        }
+        Ok(Self(field(a).ok_or(Error::Major)?, field(b).ok_or(Error::Minor)?))
+    }
+}
+```
+
+## Keep a chain of errors
+id: error_source
+minutes: 10
+summary: Keep the original error as data while attaching the position where it occurred.
+concepts: std::error::Error, Display, source, dyn, map_err
+
+```rust
+use std::{error::Error, fmt, num::ParseIntError};
+
+#[derive(Debug)]
+struct BadLine {
+    line: usize,
+    cause: ParseIntError,
+}
+
+impl fmt::Display for BadLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "invalid integer on line {}", self.line)
+    }
+}
+
+impl Error for BadLine {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&self.cause)
+    }
+}
+
+fn numbers(input: &str) -> Result<Vec<i32>, BadLine> {
+    input.lines().enumerate().map(|(i, line)| {
+        line.parse().map_err(|cause| BadLine { line: i + 1, cause })
+    }).collect()
+}
+
+fn main() {
+    let e = numbers("42\nx\n7").unwrap_err();
+    assert_eq!(e.line, 2);
+    assert_eq!(e.to_string(), "invalid integer on line 2");
+    let cause = e.source().unwrap();
+    assert!(cause.is::<ParseIntError>());
+    println!("{e}: {cause}");
+}
+```
+
+The parser knows why a number failed. The loop knows which line was being read. The closure in `map_err` has access to both. It constructs a `BadLine` only when parsing fails.
+
+`Debug` supports diagnostics during development. `Display` gives a short message. `source` lets a caller inspect the underlying cause without parsing that message. The outer message omits the cause so a reporter walking the chain can print each level once.
+
+The `'static` bound here applies to the underlying error type. The returned reference still borrows `self`. A library caller can inspect `BadLine.line` directly, while an application that simply reports many different failures can use `Result<(), Box<dyn Error>>` and propagate them with `?`.
+
+# 15 · Const generics and state in types
+Use the type system to enforce array dimensions and restrict which methods are available at each stage.
+
+## Make dimensions part of the signature
+id: array_sizes
+minutes: 11
+summary: Use const parameters to preserve the length of an array across a generic function.
+concepts: const generics, arrays, std::array::from_fn, generic types
+
+```rust
+fn pairs<T, U, const N: usize>(a: [T; N], b: [U; N]) -> [(T, U); N] {
+    let mut iter = a.into_iter().zip(b);
+    std::array::from_fn(|_| iter.next().unwrap())
+}
+
+fn main() {
+    let entries = pairs([String::from("a"), String::from("b")], [7, 9]);
+    assert_eq!(entries[1], ("b".to_owned(), 9));
+    let empty: [(i32, bool); 0] = pairs([], []);
+    assert!(empty.is_empty());
+
+    let labels: [String; 3] = std::array::from_fn(|i| format!("x{i}"));
+    assert_eq!(labels, ["x0", "x1", "x2"]);
+}
+```
+
+The parameters `T` and `U` stand for types. `const N: usize` stands for a value known at compile time. Both parameters use the same `N`. Try changing the right input to `[7]`. Rust rejects the call before the function runs.
+
+`zip` normally ends when the shorter iterator ends. Here both inputs contain exactly N items. `from_fn` calls its closure once per index in ascending order, so all N calls to `next` succeed. For length zero the closure is never called. This is the reason the `unwrap` is justified.
+
+The inputs move into the iterators. The output owns the original strings without cloning. To create several independent empty strings use `std::array::from_fn(|_| String::new())` with a length supplied by the expected array type.
+
+## Rotate a fixed array without cloning
+id: rotate_array
+summary: Rotate a fixed-size array of any length without copying or cloning its elements.
+difficulty: hard
+minutes: 20
+concepts: const generics, moves, arrays, rotation
+
+Implement `rotate` for any element type and any array length, including zero. Move the first `amount` items to the end, wrapping the amount by the array length. Preserve the array type. Avoid `Copy`, `Clone` and heap allocation. The grader instantiates several lengths and a type that implements neither copying nor cloning.
+
+Rotating `["a","b","c"]` left by 4 gives `["b","c","a"]`. Rotating an empty array by 3 returns an empty array.
+
+### Hints
+- Array methods include the methods of slices. Look at rotate_left.
+- A rotation by more than the slice length panics. Guard zero length before computing the remainder.
+
+### Starter
+```rust
+fn rotate<T, const N: usize>(mut xs: [T; N], amount: usize) -> [T; N] {
+    xs
+}
+```
+
+### Solution
+```rust
+fn rotate<T, const N: usize>(mut xs: [T; N], amount: usize) -> [T; N] {
+    if N != 0 {
+        xs.rotate_left(amount % N);
+    }
+    xs
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(xs, amount):
+    n = amount % len(xs) if xs else 0
+    return xs[n:] + xs[:n]
+
+
+def cases():
+    return [dict(zip(['xs', 'amount'], row)) for row in [([], 3), (["x"], 400), (["a","b","c"], 4), (["1","2","3"], 0),
+        (["a","b","c"], 3), (["a","b","c","d","e"], 12)]]
+
+
+def build():
+    return Problem(slug="rotate_array", title="Rotate a fixed array without cloning", difficulty="hard",
+                   summary="const generics, moves, arrays, rotation", params=['xs', 'amount'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let xs: Vec<String> = gym_io::arg(args, 0);
+        let amount: usize = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            struct Token(String);
+            fn run<const N: usize>(xs: Vec<String>, amount: usize) -> Vec<String> {
+                let array: [String; N] = xs.try_into().unwrap();
+                rotate(array.map(Token), amount).into_iter().map(|t| t.0).collect()
+            }
+            match xs.len() {
+                0 => run::<0>(xs, amount),
+                1 => run::<1>(xs, amount),
+                3 => run::<3>(xs, amount),
+                5 => run::<5>(xs, amount),
+                _ => unreachable!(),
+            }
+        })
+    }));
+}
+```
+
+### Editorial
+Rotation rearranges values inside the same array. The slice method works on any T, and the input parameter owns the array, so mutating it requires no extra trait bounds. The empty case skips the division.
+
+```rust
+fn rotate<T, const N: usize>(mut xs: [T; N], amount: usize) -> [T; N] {
+    if N != 0 {
+        xs.rotate_left(amount % N);
+    }
+    xs
+}
+```
+
+## Make an invalid method call a compile error
+id: typed_state
+minutes: 10
+summary: Consume a value when its state changes and expose operations only on the type that supports them.
+concepts: typestate, generics, ownership, impl
+
+```rust
+struct Draft;
+struct Signed { author: String }
+struct Letter<S> { body: String, state: S }
+
+impl Letter<Draft> {
+    fn new(body: String) -> Self {
+        Self { body, state: Draft }
+    }
+
+    fn sign(self, author: String) -> Letter<Signed> {
+        Letter { body: self.body, state: Signed { author } }
+    }
+}
+
+impl<S> Letter<S> {
+    fn len(&self) -> usize { self.body.len() }
+}
+
+impl Letter<Signed> {
+    fn render(&self) -> String {
+        format!("{}\n— {}", self.body, self.state.author)
+    }
+}
+
+fn main() {
+    let draft = Letter::new("Hello".into());
+    assert_eq!(draft.len(), 5);
+    let signed = draft.sign("Sam".into());
+    assert_eq!(signed.render(), "Hello\n— Sam");
+}
+```
+
+`Letter<Draft>` and `Letter<Signed>` are different types. The empty struct `Draft` needs no data. The signed state contains a real name, so `render` can access it without unwrapping an optional field.
+
+Try `draft.render()` before signing. No such method exists for that type. Try `draft.len()` after signing. The method exists, but signing already moved the draft. These are different diagnostics with different fixes.
+
+This technique is called typestate. It works well when the order of operations is fixed in the program. If a file contains a mixture of drafts and signed letters, an enum and a runtime `match` may be a better fit. A signature here records a name only. If an empty name is invalid, the transition must validate it too.
+
+# 16 · Declarative macros and testing
+Read macro patterns, expand repetitions and test that an expression is evaluated exactly once.
+
+## Read a macro_rules definition
+id: macro_syntax
+minutes: 10
+summary: Match expressions as syntax and expand them into an ordinary Rust block.
+concepts: macro_rules, metavariables, repetition, hygiene
+
+```rust
+macro_rules! strings {
+    ($($item:expr),* $(,)?) => {{
+        let mut out: Vec<String> = Vec::new();
+        $(out.push(($item).to_string());)*
+        out
+    }};
+}
+
+fn main() {
+    let out = 10;
+    let labels = strings![out + 1, true, "end",];
+    assert_eq!(labels, ["11", "true", "end"]);
+    assert_eq!(out, 10);
+}
+```
+
+`macro_rules!` defines a macro by matching tokens. The outer parentheses on the left delimit one pattern. `$item:expr` captures one expression. `$(...),*` repeats it zero or more times separated by commas. `$(,)?` accepts one optional trailing comma. The names after `$` in this example belong to the macro language.
+
+On the right, the outer braces delimit the expansion. The inner braces produce a scope and make the expansion a single expression. The repetition generates one `push` per captured expression. Each call to `to_string` is checked separately, so the three arguments need not have the same type.
+
+The temporary `out` inside the expansion is distinct from the caller's `out`. This is an example of macro hygiene. The caller's `out + 1` still evaluates to 11. If the inputs all share one type and the number of arguments is fixed, an ordinary function is often easier to read and test.
+
+## Test evaluation order and short-circuiting
+id: macro_tests
+minutes: 9
+summary: Use a side effect in a test to detect duplicate evaluation in a macro expansion.
+concepts: macros, cfg(test), assertions, side effects
+
+```rust
+macro_rules! square {
+    ($value:expr) => {{
+        let once = $value;
+        once * once
+    }};
+}
+
+fn main() {
+    assert_eq!(square!(1 + 2), 9);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn evaluates_once() {
+        let mut calls = 0;
+        let result = square!({ calls += 1; 4 });
+        assert_eq!((result, calls), (16, 1));
+    }
+}
+```
+
+Replace the expansion body with `$value * $value`. The arithmetic check in `main` passes. Run `cargo test` and the call count becomes 2. The block that increments `calls` was inserted twice.
+
+Binding a temporary works because this example multiplies integers, which are `Copy`. For a type whose multiplication consumes both operands, using the temporary twice can still be a move error. A macro expands before type checking. It cannot make an invalid move legal.
+
+A second useful test puts a side effect in a branch that must stay unevaluated. The operators `&&` and `||` have this property. A call to a function taking two ordinary boolean arguments evaluates both arguments before the function starts.
+
+## Write a short-circuiting all! macro
+id: all_macro
+summary: Write a declarative macro that stops evaluating boolean expressions at the first false value.
+difficulty: hard
+minutes: 20
+concepts: macro_rules, repetition, boolean logic
+
+Implement `all!` for zero or more comma-separated boolean expressions with an optional trailing comma. Evaluate each expression once in order and stop at the first false one. The empty invocation evaluates to true.
+
+For `all!(true, false, true)` the grader expects false and observes calls 0 and 1 only. It also tries a single block expression and a variable number of arguments. The grader displays the result together with the indices evaluated.
+
+### Hints
+- The identity value for logical AND is true.
+- Repeat an operator and its following expression together so the empty case has no dangling operator.
+
+### Starter
+```rust
+macro_rules! all {
+    ($($item:expr),* $(,)?) => { true };
+}
+```
+
+### Solution
+```rust
+macro_rules! all {
+    ($($item:expr),* $(,)?) => { true $(&& ($item))* };
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(xs):
+    visited = []
+    for i, x in enumerate(xs):
+        visited.append(i)
+        if not x:
+            return [False, visited]
+    return [True, visited]
+
+
+def cases():
+    return [{'xs': x} for x in [[], [True], [False], [True,False,True], [False,True,True],
+        [True,True,True], [True,True,True,False,True]]]
+
+
+def build():
+    return Problem(slug="all_macro", title="Write a short-circuiting all! macro", difficulty="hard",
+                   summary="macro_rules, repetition, boolean logic", params=['xs'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let xs: Vec<bool> = gym_io::arg(args, 0);
+        gym_io::timed(move || {
+            let mut visited: Vec<usize> = vec![];
+            let mut get = |i: usize| { visited.push(i); xs[i] };
+            let result = match xs.len() {
+                0 => all!(),
+                1 => all!({ get(0) }),
+                3 => all!(get(0), get(1), get(2),),
+                5 => all!(get(0), get(1), get(2), get(3), get(4)),
+                _ => unreachable!(),
+            };
+            (result, visited)
+        })
+    }));
+}
+```
+
+### Editorial
+For three arguments the expansion is `true && (a) && (b) && (c)`. Rust's own short-circuit rule prevents later evaluations. An empty repetition leaves just `true`. Each captured expression appears once.
+
+```rust
+macro_rules! all {
+    ($($item:expr),* $(,)?) => { true $(&& ($item))* };
+}
+```
+
+# 17 · Binary I/O and byte order
+Read and write fixed-width integers, seek inside a buffer and distinguish end of input from a truncated record.
+
+## Read a binary header with Cursor
+id: byte_order
+minutes: 10
+summary: Use explicit byte order for binary data and read_exact for a fixed-size field.
+concepts: std::io, Cursor, Seek, Read, endianness
+
+```rust
+use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
+
+fn main() -> io::Result<()> {
+    let mut file = Cursor::new(Vec::new());
+    file.write_all(b"RS")?;
+    file.write_all(&0u16.to_be_bytes())?;
+    file.write_all(b"cat")?;
+
+    file.seek(SeekFrom::Start(2))?;
+    file.write_all(&3u16.to_be_bytes())?;
+    assert_eq!(file.position(), 4);
+    assert_eq!(file.get_ref(), b"RS\x00\x03cat");
+
+    file.seek(SeekFrom::Start(2))?;
+    let mut bytes = [0; 2];
+    file.read_exact(&mut bytes)?;
+    assert_eq!(u16::from_be_bytes(bytes), 3);
+    assert_eq!(u16::from_le_bytes(bytes), 768);
+
+    let mut payload = [0; 3];
+    file.read_exact(&mut payload)?;
+    assert_eq!(&payload, b"cat");
+    Ok(())
+}
+```
+
+A `Cursor<Vec<u8>>` stores bytes and a position. Its `Read`, `Write` and `Seek` implementations let us exercise file operations in memory. Start with a two-byte tag and leave a two-byte placeholder for the length. After writing the payload, seek back and overwrite just the length.
+
+| Offset | Bytes in hex | Meaning |
+|---|---|---|
+| 0..2 | 52 53 | ASCII letters R and S |
+| 2..4 | 00 03 | Length, most significant byte first |
+| 4..7 | 63 61 74 | Payload |
+
+Reading `00 03` in big-endian order gives `0 × 256 + 3`. Little-endian gives `0 + 3 × 256`. Use the format's specified order even when your machine uses the other one.
+
+`write_all` keeps writing until all bytes have been accepted or an error occurs. `read_exact` fills the supplied buffer or reports failure. Use `get_ref` to inspect the storage without moving the cursor, or `into_inner` to take ownership when finished.
+
+## Short reads and the end of a stream
+id: read_records
+minutes: 10
+summary: Separate a clean end between records from a short read inside a record.
+concepts: Read, ErrorKind, UnexpectedEof, BufReader
+
+```rust
+use std::io::{self, Read, BufReader, ErrorKind};
+
+fn byte<R: Read>(input: &mut R) -> io::Result<Option<u8>> {
+    let mut b = [0; 1];
+    loop {
+        match input.read(&mut b) {
+            Ok(0) => return Ok(None),
+            Ok(_) => return Ok(Some(b[0])),
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn main() -> io::Result<()> {
+    let mut r = BufReader::with_capacity(2, &b"abc"[..]);
+    assert_eq!(byte(&mut r)?, Some(b'a'));
+    let mut pair = [0; 2];
+    r.read_exact(&mut pair)?;
+    assert_eq!(&pair, b"bc");
+    assert_eq!(byte(&mut r)?, None);
+
+    let mut short = &b"x"[..];
+    let err = short.read_exact(&mut pair).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::UnexpectedEof);
+    Ok(())
+}
+```
+
+A request for 4,096 bytes can succeed with just ten. Process only the first `n` bytes returned by `read`. A successful short read is not by itself evidence that the next read will be empty. When a nonempty buffer receives zero bytes, this reader treats it as the end of input.
+
+The one-byte helper has three outcomes. `Ok(Some(b))` starts a record. `Ok(None)` ends the loop between records. `Err(e)` carries an actual read failure. The `Interrupted` case retries because no result was delivered. Once the first byte has arrived, use `read_exact` for the rest of a fixed-size record. It retries interrupted reads internally.
+
+After a failed `read_exact`, do not interpret the partially filled buffer. A reader may already have consumed some input, so blindly retrying the entire record can lose alignment.
+
+## Read length-prefixed UTF-8 records
+id: decode_records
+summary: Read length-prefixed UTF-8 records while handling short reads, size limits and truncated input.
+difficulty: hard
+minutes: 28
+concepts: Read, read_exact, UTF-8, byte order
+
+A record begins with a two-byte big-endian length followed by exactly that many bytes of UTF-8 text. Implement `decode` for any `Read`. An empty stream returns an empty list, and a zero-length record returns an empty string. Read until EOF between records.
+
+Report the first error. A partial header or payload gives `"short"`. A length over 1024 gives `"large"` before reading its payload. A complete invalid UTF-8 payload gives `"utf8"`. Return `"io"` for other I/O errors and retry interrupted reads. The grader supplies the helper `first` in your starter. The bytes `[0, 2, 195, 169, 0, 0]` give `["é", ""]`. The grader displays an error as a single string prefixed with `error:`.
+
+### Hints
+- After first returns a byte, read exactly one more byte and use u16::from_be_bytes.
+- Check the size before allocating. String::from_utf8 takes ownership of a Vec<u8>.
+
+### Starter
+```rust
+use std::io::{Read, ErrorKind};
+
+fn first<R: Read>(r: &mut R) -> Result<Option<u8>, &'static str> {
+    let mut b = [0];
+    loop {
+        match r.read(&mut b) {
+            Ok(0) => return Ok(None),
+            Ok(_) => return Ok(Some(b[0])),
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => return Err("io"),
+        }
+    }
+}
+
+fn decode<R: Read>(mut r: R) -> Result<Vec<String>, &'static str> {
+    Ok(Vec::new())
+}
+```
+
+### Solution
+```rust
+use std::io::{Read, ErrorKind};
+
+fn first<R: Read>(r: &mut R) -> Result<Option<u8>, &'static str> {
+    let mut b = [0];
+    loop {
+        match r.read(&mut b) {
+            Ok(0) => return Ok(None),
+            Ok(_) => return Ok(Some(b[0])),
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => return Err("io"),
+        }
+    }
+}
+
+fn decode<R: Read>(mut r: R) -> Result<Vec<String>, &'static str> {
+    let kind = |e: std::io::Error| {
+        if e.kind() == ErrorKind::UnexpectedEof { "short" } else { "io" }
+    };
+    let mut out = Vec::new();
+    while let Some(high) = first(&mut r)? {
+        let mut low = [0];
+        r.read_exact(&mut low).map_err(kind)?;
+        let n = u16::from_be_bytes([high, low[0]]) as usize;
+        if n > 1024 { return Err("large"); }
+        let mut data = vec![0; n];
+        r.read_exact(&mut data).map_err(kind)?;
+        out.push(String::from_utf8(data).map_err(|_| "utf8")?);
+    }
+    Ok(out)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(data):
+    raw = bytes(data)
+    out, pos = [], 0
+    while pos < len(raw):
+        if len(raw) - pos < 2:
+            return ['error:short']
+        n = int.from_bytes(raw[pos:pos+2], 'big')
+        pos += 2
+        if n > 1024:
+            return ['error:large']
+        if pos+n > len(raw):
+            return ['error:short']
+        try:
+            out.append(raw[pos:pos+n].decode())
+        except UnicodeDecodeError:
+            return ['error:utf8']
+        pos += n
+    return out
+
+
+def cases():
+    return [{'data': x} for x in [[], [0,0], [0], [1,0,1], [0,2,195,169,0,0], [0,1,255],
+        [0,2,255], [0,1,65,0], [4,1], [4,0]+[65]*1024, [0,1,255,255,255],
+        [0,3,97,98,99,0,1,120], [0,3,230,157,177]]]
+
+
+def build():
+    return Problem(slug="decode_records", title="Read length-prefixed UTF-8 records", difficulty="hard",
+                   summary="Read, read_exact, UTF-8, byte order", params=['data'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let data: Vec<u8> = gym_io::arg(args, 0);
+        gym_io::timed(move || {
+            struct Short<'a>(&'a [u8], bool);
+            impl std::io::Read for Short<'_> {
+                fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                    self.1 = !self.1;
+                    if self.1 { return Err(std::io::ErrorKind::Interrupted.into()); }
+                    let n = buf.len().min(1);
+                    std::io::Read::read(&mut self.0, &mut buf[..n])
+                }
+            }
+            decode(Short(&data, false)).unwrap_or_else(|e| vec![format!("error:{e}")])
+        })
+    }));
+}
+```
+
+### Editorial
+A one-byte read decides whether another header exists. Once it does, EOF means truncation. The size limit is enforced before allocation. `read_exact` works even when a reader supplies only one byte per successful call. UTF-8 validation happens after the full payload arrives.
+
+```rust
+use std::io::{Read, ErrorKind};
+
+fn first<R: Read>(r: &mut R) -> Result<Option<u8>, &'static str> {
+    let mut b = [0];
+    loop {
+        match r.read(&mut b) {
+            Ok(0) => return Ok(None),
+            Ok(_) => return Ok(Some(b[0])),
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => return Err("io"),
+        }
+    }
+}
+
+fn decode<R: Read>(mut r: R) -> Result<Vec<String>, &'static str> {
+    let kind = |e: std::io::Error| {
+        if e.kind() == ErrorKind::UnexpectedEof { "short" } else { "io" }
+    };
+    let mut out = Vec::new();
+    while let Some(high) = first(&mut r)? {
+        let mut low = [0];
+        r.read_exact(&mut low).map_err(kind)?;
+        let n = u16::from_be_bytes([high, low[0]]) as usize;
+        if n > 1024 { return Err("large"); }
+        let mut data = vec![0; n];
+        r.read_exact(&mut data).map_err(kind)?;
+        out.push(String::from_utf8(data).map_err(|_| "utf8")?);
+    }
+    Ok(out)
+}
+```
+
+# 18 · Time and child processes
+Measure elapsed time, calculate deadlines and run a program with explicit arguments.
+
+## Duration, Instant and SystemTime
+id: rust_time
+minutes: 10
+summary: Represent intervals with Duration, measure elapsed time with Instant and use SystemTime for wall-clock timestamps.
+concepts: std::time, Duration, Instant, SystemTime
+
+```rust
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+fn main() {
+    let budget = Duration::from_millis(1250);
+    assert_eq!(budget.as_secs(), 1);
+    assert_eq!(budget.subsec_millis(), 250);
+    assert_eq!(budget.as_millis(), 1250);
+
+    let start = Instant::now();
+    let deadline = start.checked_add(budget).unwrap();
+    let now = start + Duration::from_millis(900);
+    assert_eq!(deadline.checked_duration_since(now),
+               Some(Duration::from_millis(350)));
+    assert_eq!(now.checked_duration_since(deadline), None);
+
+    let before = UNIX_EPOCH - Duration::from_secs(3);
+    let error = before.duration_since(UNIX_EPOCH).unwrap_err();
+    assert_eq!(error.duration().as_secs(), 3);
+}
+```
+
+A `Duration` is nonnegative. `as_secs` gives whole seconds, `subsec_millis` gives the millisecond part within a second, and `as_millis` returns the total whole milliseconds as `u128`. A 1,250 ms delay has a fractional component of 250 ms.
+
+`Instant` is for elapsed time within a running program. There is no portable calendar date to extract from it. The example constructs a later instant by addition, which makes the assertion independent of scheduling. In real code, `start.elapsed()` measures how long the work took.
+
+`SystemTime` can represent a date relative to the Unix epoch. The wall clock can move backward. Its `duration_since` therefore returns a `Result`. For a deadline stored as an `Instant`, use `checked_duration_since` if you need to distinguish a past instant from an exactly equal one. Use `saturating_duration_since` if both mean zero time left.
+
+## Fit retry delays into a time budget
+id: retry_delays
+summary: Calculate capped retry delays that fit within a time budget using Duration.
+difficulty: medium
+minutes: 20
+concepts: Duration, checked_sub, saturating_mul, min
+
+Return the delays in whole milliseconds for up to `attempts` retries. Start at `min(initial, cap)`. Double each delay up to the cap. Include a delay only when it fits in the remaining budget. Stop on the first one that would exceed it. Exact fits count. Use `Duration` for the calculation.
+
+For `initial = 3`, `cap = 10`, `budget = 29` and `attempts = 8` return `[3, 6, 10, 10]`. Inputs are nonnegative, each millisecond argument fits in `u32` and there are at most 100 attempts. A zero delay still consumes one attempt.
+
+### Hints
+- Use a bounded for loop so a zero delay cannot make the loop infinite.
+- Use checked_sub on the remaining Duration before appending a delay.
+
+### Starter
+```rust
+use std::time::Duration;
+
+fn solve(initial: u64, cap: u64, budget: u64, attempts: usize) -> Vec<u64> {
+    Vec::new()
+}
+```
+
+### Solution
+```rust
+use std::time::Duration;
+
+fn solve(initial: u64, cap: u64, budget: u64, attempts: usize) -> Vec<u64> {
+    let cap = Duration::from_millis(cap);
+    let mut delay = Duration::from_millis(initial).min(cap);
+    let mut left = Duration::from_millis(budget);
+    let mut out = Vec::new();
+    for _ in 0..attempts {
+        match left.checked_sub(delay) {
+            Some(rest) => left = rest,
+            None => break,
+        }
+        out.push(delay.as_millis() as u64);
+        delay = delay.saturating_mul(2).min(cap);
+    }
+    out
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(initial, cap, budget, attempts):
+    out = []
+    for _ in range(attempts):
+        delay = min(initial, cap)
+        if delay > budget:
+            break
+        out.append(delay)
+        initial = 2 * delay
+        budget -= delay
+    return out
+
+
+def cases():
+    return [dict(zip(['initial', 'cap', 'budget', 'attempts'], row)) for row in [(3,10,29,8),(3,10,28,8),(8,5,10,9),(1,4,0,3),(0,5,1,4),
+        (1,0,0,2),(1,100,9,0),(1,10,1,1),(2**31,2**32-1,2**32-1,3)]]
+
+
+def build():
+    return Problem(slug="retry_delays", title="Fit retry delays into a time budget", difficulty="medium",
+                   summary="Duration, checked_sub, saturating_mul, min", params=['initial', 'cap', 'budget', 'attempts'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let initial: u64 = gym_io::arg(args, 0);
+        let cap: u64 = gym_io::arg(args, 1);
+        let budget: u64 = gym_io::arg(args, 2);
+        let attempts: usize = gym_io::arg(args, 3);
+        gym_io::timed(move || solve(initial, cap, budget, attempts))
+    }));
+}
+```
+
+### Editorial
+The budget after each accepted delay is the previous remainder minus that delay. A failed subtraction ends the schedule. Converting the millisecond count to `u64` is safe because each delay is at most the given cap. No real sleeping is necessary.
+
+```rust
+use std::time::Duration;
+
+fn solve(initial: u64, cap: u64, budget: u64, attempts: usize) -> Vec<u64> {
+    let cap = Duration::from_millis(cap);
+    let mut delay = Duration::from_millis(initial).min(cap);
+    let mut left = Duration::from_millis(budget);
+    let mut out = Vec::new();
+    for _ in 0..attempts {
+        match left.checked_sub(delay) {
+            Some(rest) => left = rest,
+            None => break,
+        }
+        out.push(delay.as_millis() as u64);
+        delay = delay.saturating_mul(2).min(cap);
+    }
+    out
+}
+```
+
+## Pass arguments to a child process
+id: rust_process
+minutes: 9
+summary: Distinguish failure to start a process from an unsuccessful exit after it starts.
+concepts: std::process, Command, ExitStatus, OsString, env
+
+This example starts a second copy of its own executable. The child branch exits before it can start another copy.
+
+```rust
+use std::{env, io, process::Command};
+
+fn main() -> io::Result<()> {
+    let mut args = env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--child")) {
+        let value = args.next().unwrap();
+        println!("{}", value.to_string_lossy());
+        return Ok(());
+    }
+
+    let output = Command::new(env::current_exe()?)
+        .arg("--child")
+        .arg("two words")
+        .output()?;
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim_end(), "two words");
+    assert!(output.stderr.is_empty());
+    Ok(())
+}
+```
+
+`Command::new` takes the executable path. Each `arg` supplies one argument. `"two words"` reaches the child as one value. Putting quote characters around it yourself would change the argument. No shell is needed here.
+
+`output()?` waits for the program and captures stdout and stderr as separate byte vectors. The `?` handles an operating-system failure such as a missing executable. A child can run successfully from the operating system's perspective and still return exit code 1. Check `output.status.success()` before using the result.
+
+Use `status` when the child should inherit the terminal and you only need the exit status. Use `spawn` for a `Child` handle when you need to do other work before calling `wait`. Capturing all output in memory is appropriate here because the child prints one short line.
+
+# 19 · Network addresses and streams
+Parse numeric endpoints and exchange messages using the same Read and Write traits as files.
+
+## IPv4, IPv6 and SocketAddr
+id: socket_addresses
+minutes: 9
+summary: Parse an endpoint as a typed value so formatting, comparison and port access work for either address family.
+concepts: std::net, IpAddr, SocketAddr, FromStr
+
+```rust
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+
+fn main() {
+    let a: SocketAddr = "127.0.0.1:8080".parse().unwrap();
+    let b: SocketAddr = "[0:0:0:0:0:0:0:1]:8080".parse().unwrap();
+    assert!(a.ip().is_loopback());
+    assert_eq!(b.ip(), IpAddr::V6(Ipv6Addr::LOCALHOST));
+    assert_eq!(b.to_string(), "[::1]:8080");
+    assert_eq!(a.port(), b.port());
+    assert_ne!(a, b);
+    assert!("localhost:8080".parse::<SocketAddr>().is_err());
+    assert!("127.0.0.1:65536".parse::<SocketAddr>().is_err());
+}
+```
+
+An `IpAddr` selects an IPv4 or IPv6 address. A `SocketAddr` adds a `u16` port. In endpoint text the brackets separate the IPv6 address from its port. Splitting on every colon would break `[::1]:8080`.
+
+`parse::<SocketAddr>` checks numeric syntax locally. It does not resolve hostnames or open a connection. The trait `ToSocketAddrs` also accepts some hostname forms and may involve name resolution. A hostname can resolve to several addresses.
+
+Two strings spelling the same IPv6 address can compare unequal as strings. Compare the parsed values first and use `Display` when converting them back to text. IPv4 and IPv6 loopback addresses remain distinct even when the ports match.
+
+## Deduplicate numeric endpoints
+id: endpoint_list
+summary: Parse and deduplicate IPv4 and IPv6 socket addresses in input order.
+difficulty: medium
+minutes: 18
+concepts: SocketAddr, HashSet, Result
+
+Parse each entry with `SocketAddr::from_str`, without trimming. Keep the first occurrence of each distinct socket address in input order. Format each retained endpoint using its `Display` implementation. Return the zero-based index of the first invalid entry as `Err(index)`. No hostname lookup or network access is needed.
+
+`["[::1]:8", "[0:0:0:0:0:0:0:1]:8", "[::1]:9"]` gives two strings, `"[::1]:8"` and `"[::1]:9"`. The grader displays a failed parse as a one-element list such as `["error 2"]`.
+
+### Hints
+- Use an explicitly typed SocketAddr binding so parse can infer its target.
+- HashSet::insert returns true the first time. Store the formatted results in a separate vector.
+
+### Starter
+```rust
+use std::net::SocketAddr;
+use std::collections::HashSet;
+
+fn solve(entries: &[String]) -> Result<Vec<String>, usize> {
+    Ok(Vec::new())
+}
+```
+
+### Solution
+```rust
+use std::net::SocketAddr;
+use std::collections::HashSet;
+
+fn solve(entries: &[String]) -> Result<Vec<String>, usize> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for (i, text) in entries.iter().enumerate() {
+        let addr: SocketAddr = text.parse().map_err(|_| i)?;
+        if seen.insert(addr) {
+            out.push(addr.to_string());
+        }
+    }
+    Ok(out)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(entries):
+    import ipaddress
+    out = []
+    for i, text in enumerate(entries):
+        try:
+            host, port = text.rsplit(':', 1)
+            ip = ipaddress.ip_address(host.strip('[]'))
+            if (ip.version == 6) != (host.startswith('[') and host.endswith(']')):
+                raise ValueError
+            if not port.isdigit() or int(port) > 65535:
+                raise ValueError
+        except ValueError:
+            return [f'error {i}']
+        s = f'[{ip}]:{int(port)}' if ip.version == 6 else f'{ip}:{int(port)}'
+        if s not in out:
+            out.append(s)
+    return out
+
+
+def cases():
+    return [{'entries': x} for x in [[], ["[::1]:8","[0:0:0:0:0:0:0:1]:8","[::1]:9"],
+        ["127.0.0.1:1","127.0.0.1:0","127.0.0.1:1"], ["localhost:8080"], ["[::1]:65535","[::1]:65536"],
+        ["127.0.0.1:8","[::1]:8","bad","x"], [" 127.0.0.1:1"], ["::1:4"], ["[2001:db8::2]:17"]]]
+
+
+def build():
+    return Problem(slug="endpoint_list", title="Deduplicate numeric endpoints", difficulty="medium",
+                   summary="SocketAddr, HashSet, Result", params=['entries'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let entries: Vec<String> = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(&entries).unwrap_or_else(|i| vec![format!("error {i}")]))
+    }));
+}
+```
+
+### Editorial
+The set records equality of typed endpoints. The vector separately preserves first-seen order. Formatting happens only for newly inserted values. Failure returns immediately, so later input cannot change the reported index.
+
+```rust
+use std::net::SocketAddr;
+use std::collections::HashSet;
+
+fn solve(entries: &[String]) -> Result<Vec<String>, usize> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for (i, text) in entries.iter().enumerate() {
+        let addr: SocketAddr = text.parse().map_err(|_| i)?;
+        if seen.insert(addr) {
+            out.push(addr.to_string());
+        }
+    }
+    Ok(out)
+}
+```
+
+## Where does a message end?
+id: stream_protocol
+minutes: 13
+summary: Define a length prefix and test the same message functions on an in-memory stream.
+concepts: TcpStream, Read, Write, framing, BufWriter
+
+```rust
+use std::io::{self, Read, Write, ErrorKind};
+
+fn send(mut w: impl Write, data: &[u8]) -> io::Result<()> {
+    let n = u8::try_from(data.len())
+        .map_err(|_| io::Error::new(ErrorKind::InvalidInput, "over 255 bytes"))?;
+    w.write_all(&[n])?;
+    w.write_all(data)?;
+    w.flush()
+}
+
+fn receive(mut r: impl Read) -> io::Result<Vec<u8>> {
+    let mut n = [0];
+    r.read_exact(&mut n)?;
+    let mut data = vec![0; usize::from(n[0])];
+    r.read_exact(&mut data)?;
+    Ok(data)
+}
+
+fn loopback() -> io::Result<()> {
+    use std::net::{Ipv4Addr, TcpListener, TcpStream};
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let mut client = TcpStream::connect(listener.local_addr()?)?;
+    let (mut server, peer) = listener.accept()?;
+    assert!(peer.ip().is_loopback());
+
+    send(&mut client, b"ping")?;
+    assert_eq!(receive(&mut server)?, b"ping");
+    send(&mut server, b"pong")?;
+    assert_eq!(receive(&mut client)?, b"pong");
+    println!("ping -> pong");
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--loopback") {
+        return loopback();
+    }
+    let mut wire = Vec::new();
+    send(&mut wire, b"hi")?;
+    send(&mut wire, b"bye")?;
+    assert_eq!(wire, b"\x02hi\x03bye");
+    let mut r = wire.as_slice();
+    assert_eq!(receive(&mut r)?, b"hi");
+    assert_eq!(receive(&mut r)?, b"bye");
+    assert!(r.is_empty());
+    assert!(send(&mut wire, &[0; 256]).is_err());
+    Ok(())
+}
+```
+
+A TCP stream carries ordered bytes. Two writes can arrive together, and one write can require several reads. The first byte in this format specifies the number of bytes to read next. Compared with chapter 17 this format deliberately uses a smaller, one-byte length.
+
+Run the program without arguments first. It uses a vector as the writer and a byte slice as the reader. Passing `&mut r` lets the first call advance the slice used by the second. Insert `wire[3] = 4;` just before `let mut r` and the last read fails with `UnexpectedEof`.
+
+**Try a real connection.** Run `cargo run -- --loopback` in a new project or `cargo run --example stream_protocol -- --loopback` in the course package. It prints `ping -> pong`. Both ends run on your own machine. Port zero asks the operating system to choose an available port. `local_addr` gives the client the address with that port filled in.
+
+`TcpListener::accept` yields a connected `TcpStream` and the peer's address. Each stream implements both `Read` and `Write`. The client sends first, the server reads and replies, then the client reads. With both ends in one thread, trying to receive before the matching send would block the very thread that must write the bytes.
+
+`flush` pushes buffered output toward the underlying writer. It does not confirm that the receiving program processed the message. For a request and response, flushing a `BufWriter` before waiting for a reply can prevent both sides from waiting on one another.
+
+A UDP socket exposes individual datagrams. Its receive buffer must be large enough for one datagram. A byte-stream framing rule and a datagram boundary solve different problems.
+
+# 20 · Channels and atomic operations
+Send results from several workers to one receiver, handle channel shutdown and count events across threads.
+
+## Bounded channels and shutdown
+id: rust_channels
+minutes: 12
+summary: A receiver can finish iterating after every sender has been dropped and all queued messages have been read.
+concepts: mpsc, sync_channel, Send, thread::scope, drop
+
+The parallel sums exercise in chapter 9 collected results by joining workers. What if the caller needs each result as soon as it arrives? A channel transfers ownership of a message from a sender to a receiver. `mpsc` means multiple producers, single consumer.
+
+```rust
+use std::{sync::mpsc, thread};
+
+fn main() {
+    let words = [String::from("São"), String::from("東京"), String::from("A")];
+    let (tx, rx) = mpsc::sync_channel(1);
+    let mut counts = [0; 3];
+
+    thread::scope(|s| {
+        for (i, word) in words.iter().enumerate() {
+            let sender = tx.clone();
+            s.spawn(move || {
+                let len = word.chars().count();
+                sender.send((i, len)).unwrap();
+            });
+        }
+        drop(tx);
+        for (i, n) in rx {
+            counts[i] = n;
+        }
+    });
+    assert_eq!(counts, [3, 2, 1]);
+}
+```
+
+`move` takes a sender handle, the index and a borrowed `&String` into each closure. The scope guarantees the words live until all workers finish. Only the receiving thread writes to `counts`. Messages can arrive in any order, so each one carries its original position.
+
+[`sync_channel(1)`](https://doc.rust-lang.org/std/sync/mpsc/fn.sync_channel.html) can hold one queued message. Another `send` waits for space if the queue is full. With capacity zero, sender and receiver meet for each transfer. The ordinary `channel()` has no fixed capacity, so a fast producer can get far ahead of a slow consumer.
+
+**Trace two possible hangs.** Leaving `tx` alive keeps the loop waiting after the third message. Moving the loop outside the scope lets the queue fill while the scope waits for the blocked workers. Both problems follow from which operation waits for which other operation.
+
+Here the receiver stays alive for every send. In a program where the consumer can quit early, handle `send` returning `Err` and stop producing work.
+
+## Reassemble a batch from a channel
+id: ordered_messages
+summary: Reassemble indexed messages from a channel and detect duplicate or missing entries.
+difficulty: hard
+minutes: 23
+concepts: Receiver, Option, Result, ownership
+
+The receiver yields pairs of an index and an owned string. Collect exactly one string for each index in `0..n` and return the strings in index order. An empty string is a valid message.
+
+Return `Err("range")` on the first out-of-range index or `Err("duplicate")` on the first repeated index, whichever arrives first. Continue checking even after all slots are filled. Only after the channel closes, return `Err("missing")` if any slot is empty.
+
+For `n = 2`, messages `(1, "b"), (0, "")` give `Ok(["", "b"])`. One more message `(1, "c")` would make the batch invalid. The grader sends a finite batch and drops its sender.
+
+### Hints
+- Start with a Vec<Option<String>>. None marks an unfilled position.
+- Use get_mut to check the index, then collect the options into Option<Vec<String>>.
+
+### Starter
+```rust
+use std::sync::mpsc::Receiver;
+
+fn solve(rx: Receiver<(usize, String)>, n: usize) -> Result<Vec<String>, &'static str> {
+    todo!()
+}
+```
+
+### Solution
+```rust
+use std::sync::mpsc::Receiver;
+
+fn solve(rx: Receiver<(usize, String)>, n: usize) -> Result<Vec<String>, &'static str> {
+    let mut slots = vec![None; n];
+    for (i, text) in rx {
+        let slot = slots.get_mut(i).ok_or("range")?;
+        if slot.is_some() {
+            return Err("duplicate");
+        }
+        *slot = Some(text);
+    }
+    slots.into_iter().collect::<Option<Vec<_>>>().ok_or("missing")
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(n, messages):
+    slots = [None] * n
+    for i, text in messages:
+        if i >= n:
+            return ['range']
+        if slots[i] is not None:
+            return ['duplicate']
+        slots[i] = text
+    return ['missing'] if None in slots else ['ok'] + slots
+
+
+def cases():
+    return [dict(zip(['n', 'messages'], row)) for row in [(0, []), (0, [(0,"x")]), (2, [(1,"b"),(0,"")]), (2, [(1,"b"),(0,""),(1,"c")]),
+        (3, [(2,"z")]), (1, []), (1, [(0,""),(0,""),(1,"x")]), (4, [(3,"x"),(4,"y"),(3,"z")]),
+        (3, [(2,"東京"),(0,"a"),(1,"b")]), (2, [(0,"a"),(1,"b"),(8,"x")])]]
+
+
+def build():
+    return Problem(slug="ordered_messages", title="Reassemble a batch from a channel", difficulty="hard",
+                   summary="Receiver, Option, Result, ownership", params=['n', 'messages'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let n: usize = gym_io::arg(args, 0);
+        let messages: Vec<(usize, String)> = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            let (tx, rx) = std::sync::mpsc::channel();
+            for pair in messages { tx.send(pair).unwrap(); }
+            drop(tx);
+            match solve(rx, n) {
+                Ok(mut values) => { values.insert(0, "ok".into()); values }
+                Err(e) => vec![e.to_owned()],
+            }
+        })
+    }));
+}
+```
+
+### Editorial
+The receiver owns every incoming string. Move each into its indexed slot and preserve the distinction between Some(empty string) and None. Collecting an iterator of options succeeds only if all positions are present. The final pass takes O(n) time and uses no string clones.
+
+```rust
+use std::sync::mpsc::Receiver;
+
+fn solve(rx: Receiver<(usize, String)>, n: usize) -> Result<Vec<String>, &'static str> {
+    let mut slots = vec![None; n];
+    for (i, text) in rx {
+        let slot = slots.get_mut(i).ok_or("range")?;
+        if slot.is_some() {
+            return Err("duplicate");
+        }
+        *slot = Some(text);
+    }
+    slots.into_iter().collect::<Option<Vec<_>>>().ok_or("missing")
+}
+```
+
+## What does an atomic increment guarantee?
+id: atomic_count
+minutes: 11
+summary: Use a single atomic read-modify-write operation when several threads update an independent counter.
+concepts: AtomicUsize, Ordering, Relaxed, Sync, Mutex
+
+Suppose each worker counts positive measurements. The caller needs only the total after the workers have finished. It can share a counter by reference because `AtomicUsize` implements `Sync`, the trait that permits sharing `&T` between threads.
+
+```rust
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+
+fn main() {
+    let values = [-1, 2, 0, 4, 7, 3, -8];
+    let total = AtomicUsize::new(0);
+    thread::scope(|s| {
+        for chunk in values.chunks(3) {
+            let counter = &total;
+            s.spawn(move || {
+                let local = chunk.iter().filter(|&&x| x > 0).count();
+                counter.fetch_add(local, Ordering::Relaxed);
+            });
+        }
+    });
+    assert_eq!(total.load(Ordering::Relaxed), 4);
+}
+```
+
+The three chunks contribute 1, 3 and 0. Each `fetch_add` reads the previous value and writes the sum as a single atomic operation. It returns the old value. Here we ignore that return value and do just one shared update per chunk.
+
+Why not `load`, add locally, then `store`? Two workers could both read 0. One could write 1 and the other 3, losing the first contribution. Even the strongest memory ordering would still leave two separate operations.
+
+[`Relaxed`](https://doc.rust-lang.org/std/sync/atomic/enum.Ordering.html) ensures atomic access to this counter. It gives no ordering guarantee for unrelated memory. The scope joins the workers before the final load. Reading the total inside the scope could give an intermediate count.
+
+If the count and a list of matching positions must always agree, put both behind one `Mutex` and update them under the same guard. An atomic count alone cannot enforce that relationship.
+
+# 21 · Futures and async Rust
+Follow an async function through suspension and resumption, then implement and test a Future with the standard library.
+
+## Calling an async function and polling its future
+id: rust_await
+minutes: 12
+summary: Calling an async function builds a future. Its body starts when the future is polled.
+concepts: async fn, await, Future, Pin, Context, Waker
+
+`async fn double(n: u32) -> u32` describes the eventual output. The caller receives a type implementing `Future<Output = u32>`. Inside another async function, `.await` asks that future for its result. If the result is pending, the outer function suspends at that point.
+
+```rust
+use std::future::Future;
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
+
+struct Noop;
+impl Wake for Noop {
+    fn wake(self: Arc<Self>) {}
+}
+
+async fn double(n: u32) -> u32 {
+    println!("doubling {n}");
+    n * 2
+}
+
+fn main() {
+    let mut task = Box::pin(async {
+        let a = double(3).await;
+        double(a).await
+    });
+    println!("created");
+    let waker = Waker::from(Arc::new(Noop));
+    let mut cx = Context::from_waker(&waker);
+    assert_eq!(task.as_mut().poll(&mut cx), Poll::Ready(12));
+}
+```
+
+The output is `created`, `doubling 3`, then `doubling 6`. Both inner futures finish immediately. There are two await expressions and zero suspensions. An await point permits suspension when the operation needs to wait.
+
+`Future::poll` takes `self: Pin<&mut Self>` and `&mut Context<'_>`. A suspended function can hold references into its own state. `Box::pin` gives the future a stable location, and `as_mut()` lends a pinned mutable reference for one poll. The context supplies the waker a pending operation can use to tell its executor to poll again.
+
+This one-poll test uses a waker that ignores notifications because both calculations finish immediately. It would lose wakeups from a pending future. Rust's standard library supplies the [`Future` interface](https://doc.rust-lang.org/std/future/trait.Future.html). An executor schedules tasks and polls them when they can make progress. Calling a blocking operation like `thread::sleep` inside `async` still blocks the thread polling it.
+
+## Observe a suspension and a wakeup
+id: rust_wake
+minutes: 13
+summary: Before returning Pending, arrange for the task to be woken when another poll can make progress.
+concepts: Wake, Waker, Poll, Pin, Unpin, async
+
+A future that yields once makes the scheduling contract visible. Its first poll records that it has yielded, requests another poll and returns `Pending`. On the next poll it can complete. The code after `.await` runs only then.
+
+```rust
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::task::{Context, Poll, Wake, Waker};
+
+struct YieldOnce(bool);
+
+impl Future for YieldOnce {
+    type Output = u32;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<u32> {
+        if self.0 {
+            return Poll::Ready(41);
+        }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+
+struct Flag(AtomicBool);
+impl Wake for Flag {
+    fn wake(self: Arc<Self>) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+fn main() {
+    let flag = Arc::new(Flag(AtomicBool::new(false)));
+    let waker = Waker::from(Arc::clone(&flag));
+    let mut cx = Context::from_waker(&waker);
+    let mut task = Box::pin(async { YieldOnce(false).await + 1 });
+    assert_eq!(task.as_mut().poll(&mut cx), Poll::Pending);
+    assert!(flag.0.swap(false, Ordering::Relaxed));
+    assert_eq!(task.as_mut().poll(&mut cx), Poll::Ready(42));
+    assert!(!flag.0.load(Ordering::Relaxed));
+}
+```
+
+`YieldOnce` holds only a boolean and automatically implements `Unpin`. That lets this implementation mutate its field through `Pin<&mut Self>`. The outer async block can keep the inner future between calls to `poll`.
+
+Implementing [`Wake`](https://doc.rust-lang.org/std/task/trait.Wake.html) lets `Waker::from` turn an `Arc<Flag>` into a safe waker. The default `wake_by_ref` implementation clones the handle and calls `wake`. The flag records a request to run again. The test itself performs the second poll. Once a future returns `Ready`, the caller must stop polling it.
+
+A real socket waiting for bytes would register the current waker with an event source. Waking itself repeatedly before bytes arrive would waste CPU. Here the state change makes another poll useful immediately.
+
+## Implement a future that yields n times
+id: countdown_poll
+summary: Implement a future and check each wakeup as it counts down to completion.
+difficulty: hard
+minutes: 22
+concepts: Future, Pin, Waker, Poll
+
+Implement `Future<Output = ()>` for `Countdown`. If `remaining` is positive, decrement it, wake the current task exactly once and return `Pending`. When a poll starts with zero remaining, return `Ready(())` without waking. Each call must return immediately.
+
+For an initial count of 2 the grader expects three polls. The first two leave counts of 1 and 0 with one wake each. The last returns ready with zero wakes. The grader supplies a new waker for each poll and stops at completion or after `n + 1` polls.
+
+### Hints
+- Branch on zero before subtracting. The last decrement still yields Pending.
+- Use cx.waker().wake_by_ref() to request another poll through the borrowed waker.
+
+### Starter
+```rust
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+
+struct Countdown { remaining: u32 }
+
+impl Future for Countdown {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        todo!()
+    }
+}
+```
+
+### Solution
+```rust
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+
+struct Countdown { remaining: u32 }
+
+impl Future for Countdown {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        if self.remaining == 0 {
+            return Poll::Ready(());
+        }
+        self.remaining -= 1;
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(n):
+    return [[False, i, 1] for i in reversed(range(n))] + [[True, 0, 0]]
+
+
+def cases():
+    return [{'n': x} for x in [0, 1, 2, 5, 17, 32]]
+
+
+def build():
+    return Problem(slug="countdown_poll", title="Implement a future that yields n times", difficulty="hard",
+                   summary="Future, Pin, Waker, Poll", params=['n'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let n: u32 = gym_io::arg(args, 0);
+        gym_io::timed(move || {
+            use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+            use std::task::{Wake, Waker};
+            struct Count(AtomicUsize);
+            impl Wake for Count {
+                fn wake(self: Arc<Self>) {
+                    self.0.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            let mut task = Box::pin(Countdown { remaining: n });
+            let mut trace = Vec::new();
+            for _ in 0..=n {
+                let hits = Arc::new(Count(AtomicUsize::new(0)));
+                let waker = Waker::from(Arc::clone(&hits));
+                let mut cx = Context::from_waker(&waker);
+                let ready = task.as_mut().poll(&mut cx).is_ready();
+                trace.push((ready, task.remaining, hits.0.load(Ordering::Relaxed)));
+                if ready { break; }
+            }
+            trace
+        })
+    }));
+}
+```
+
+### Editorial
+Each pending poll spends one unit and schedules the next poll. Checking zero at entry keeps the final pending poll separate from the ready poll. The test records readiness, the remaining count and notifications sent to the current waker.
+
+```rust
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+
+struct Countdown { remaining: u32 }
+
+impl Future for Countdown {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        if self.remaining == 0 {
+            return Poll::Ready(());
+        }
+        self.remaining -= 1;
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+```
+
+# 22 · A line search tool
+Build a command-line search program with numbered matches, bounded output buffering and tests for read and write failures.
+
+## Read lines without losing significant whitespace
+id: line_endings
+minutes: 10
+summary: Remove only the line terminator so a search can distinguish spaces, blank lines and an unterminated last line.
+concepts: BufRead, read_line, strip_suffix, UTF-8, Write
+
+Chapter 10 counted bytes, including line endings. For a search tool, the ending should stay out of the match and the printed line. A file can contain both LF and CRLF. A lone carriage return at the end of a file is data.
+
+```rust
+use std::io::{self, BufRead, Write};
+
+fn content(raw: &str) -> &str {
+    match raw.strip_suffix('\n') {
+        Some(s) => s.strip_suffix('\r').unwrap_or(s),
+        None => raw,
+    }
+}
+
+fn main() -> io::Result<()> {
+    let mut input = "  red \r\n\ncafé\r".as_bytes();
+    let mut buf = String::new();
+    let mut out = Vec::new();
+    let mut number = 0;
+    loop {
+        buf.clear();
+        if input.read_line(&mut buf)? == 0 { break; }
+        number += 1;
+        writeln!(out, "{number}:{}", content(&buf))?;
+    }
+    assert_eq!(out, "1:  red \n2:\n3:café\r\n".as_bytes());
+    Ok(())
+}
+```
+
+`read_line` appends to its string and returns the number of bytes read. A blank LF line reads one byte. EOF reads zero. `clear` resets the length and retains capacity for the next read. The slice from `content` lives only until the write finishes, so the next iteration can modify the buffer.
+
+`trim_end` would discard the space after `red`. Stripping a carriage return unconditionally would change the third line. Removing a CR only when it precedes an LF preserves both cases. The output always adds one LF per printed record.
+
+`writeln!` accepts a writer and format arguments. A `Vec<u8>` implements `Write`, so the assertion checks the exact output bytes with no temporary file. The same code can write to a locked standard output handle.
+
+## Search a UTF-8 stream and number the matches
+id: stream_search
+summary: Search a UTF-8 stream, print numbered matching lines and propagate read and write errors.
+difficulty: hard
+minutes: 30
+concepts: BufRead, Write, Result, str, testing
+
+Implement `search` for a buffered reader and a writer. For each line that contains `needle` as a case-sensitive literal substring, write the original one-based line number, a colon, the line content and one LF. Return the number of matching lines. Print each matching line once even if the pattern occurs twice.
+
+Remove LF and CRLF terminators before matching. Keep all other whitespace. Include a final unterminated line. An empty needle matches every line. Empty input has zero lines. For `"tea\ncafé\r\ntea tea"` with `"tea"` write `"1:tea\n3:tea tea\n"` and return `Ok(2)`.
+
+Use one reusable line buffer. Propagate the first reader or writer error with `?`. Leave flushing to the caller. The grader passes invalid UTF-8 and a writer with limited capacity as well as ordinary text. It shows either the count and captured output or the I/O error kind.
+
+### Hints
+- Increment the line number after every successful nonempty read. Increment the match count only after a successful write.
+- Use str::contains on the line content. Borrow the buffer for the match and the write before clearing it again.
+
+### Starter
+```rust
+use std::io::{self, BufRead, Write};
+
+fn search<R: BufRead, W: Write>(
+    mut input: R, mut out: W, needle: &str,
+) -> io::Result<usize> {
+    todo!()
+}
+```
+
+### Solution
+```rust
+use std::io::{self, BufRead, Write};
+
+fn search<R: BufRead, W: Write>(
+    mut input: R, mut out: W, needle: &str,
+) -> io::Result<usize> {
+    let mut buf = String::new();
+    let (mut number, mut hits) = (0usize, 0usize);
+    loop {
+        buf.clear();
+        if input.read_line(&mut buf)? == 0 { break; }
+        number += 1;
+        let line = match buf.strip_suffix('\n') {
+            Some(s) => s.strip_suffix('\r').unwrap_or(s),
+            None => &buf,
+        };
+        if line.contains(needle) {
+            writeln!(out, "{number}:{line}")?;
+            hits += 1;
+        }
+    }
+    Ok(hits)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(data, needle, limit):
+    out = b''
+    hits = 0
+    data = bytes(data)
+    i = 0
+    while data:
+        raw, sep, data = data.partition(b'\n')
+        if sep and raw.endswith(b'\r'):
+            raw = raw[:-1]
+        i += 1
+        try:
+            line = raw.decode()
+        except UnicodeDecodeError:
+            return ['InvalidData']
+        if needle in line:
+            hits += 1
+            out += f'{i}:{line}\n'.encode()
+            if len(out) > limit:
+                return ['WriteZero']
+    return [str(hits), out.decode()]
+
+
+def cases():
+    return [dict(zip(['data', 'needle', 'limit'], row)) for row in [([], "", 0), ([255], "", 64), (list(b"a\n\xff"),"a",0),
+        (list(b"a\n\xff"),"a",8), (list(b"a\n"),"a",3), (list(b"a\n"),"a",4),
+        (list("tea\ncafé\r\ntea tea".encode()),"tea",90),
+        (list("café\nCafé\ncafe".encode()),"fé",60), (list(b"\n\n"),"",90),
+        (list(b"x\r\n\t \ny\r"),"",90), (list(b"abc\r\n"),"\r",90),
+        (list(b"abc\n"),"\n",90), (list(b"ABC\n"),"a",0), (list(b"\n"*11+b"x"),"x",90)]]
+
+
+def build():
+    return Problem(slug="stream_search", title="Search a UTF-8 stream and number the matches", difficulty="hard",
+                   summary="BufRead, Write, Result, str, testing", params=['data', 'needle', 'limit'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let data: Vec<u8> = gym_io::arg(args, 0);
+        let needle: String = gym_io::arg(args, 1);
+        let limit: usize = gym_io::arg(args, 2);
+        gym_io::timed(move || {
+            let mut out = vec![0u8; limit];
+            let mut sink = out.as_mut_slice();
+            match search(data.as_slice(), &mut sink, &needle) {
+                Ok(n) => {
+                    let written = limit - sink.len();
+                    vec![n.to_string(), String::from_utf8_lossy(&out[..written]).into_owned()]
+                }
+                Err(e) => vec![format!("{:?}", e.kind())],
+            }
+        })
+    }));
+}
+```
+
+### Editorial
+A read advances the source line number even if the match fails. A successful write advances the hit count. The search holds one line at a time, so its own buffer scales with the longest line. If an error occurs, earlier bytes may already have reached the writer. Returning Err cannot undo those writes.
+
+```rust
+use std::io::{self, BufRead, Write};
+
+fn search<R: BufRead, W: Write>(
+    mut input: R, mut out: W, needle: &str,
+) -> io::Result<usize> {
+    let mut buf = String::new();
+    let (mut number, mut hits) = (0usize, 0usize);
+    loop {
+        buf.clear();
+        if input.read_line(&mut buf)? == 0 { break; }
+        number += 1;
+        let line = match buf.strip_suffix('\n') {
+            Some(s) => s.strip_suffix('\r').unwrap_or(s),
+            None => &buf,
+        };
+        if line.contains(needle) {
+            writeln!(out, "{number}:{line}")?;
+            hits += 1;
+        }
+    }
+    Ok(hits)
+}
+```
+
+## Wire the search function to files, stdin and stdout
+id: search_cli
+minutes: 15
+summary: Keep operating-system arguments and buffered output in main so the search function can be tested with ordinary byte slices.
+concepts: args_os, OsString, BufWriter, flush, tests, CLI
+
+Put this program in `src/main.rs`. The middle function is the solution from the preceding exercise. Substitute your implementation to test it as part of a complete program. The first argument is a UTF-8 pattern, the second an optional file path. With no arguments the program prints all standard input lines with numbers.
+
+```rust
+use std::env;
+use std::fs::File;
+use std::io::{BufReader, BufWriter, ErrorKind};
+
+use std::io::{self, BufRead, Write};
+
+fn search<R: BufRead, W: Write>(
+    mut input: R, mut out: W, needle: &str,
+) -> io::Result<usize> {
+    let mut buf = String::new();
+    let (mut number, mut hits) = (0usize, 0usize);
+    loop {
+        buf.clear();
+        if input.read_line(&mut buf)? == 0 { break; }
+        number += 1;
+        let line = match buf.strip_suffix('\n') {
+            Some(s) => s.strip_suffix('\r').unwrap_or(s),
+            None => &buf,
+        };
+        if line.contains(needle) {
+            writeln!(out, "{number}:{line}")?;
+            hits += 1;
+        }
+    }
+    Ok(hits)
+}
+
+fn main() -> io::Result<()> {
+    let mut args = env::args_os().skip(1);
+    let needle = args.next().unwrap_or_default().into_string()
+        .map_err(|_| io::Error::new(ErrorKind::InvalidInput, "pattern must be UTF-8"))?;
+    let path = args.next();
+    if args.next().is_some() {
+        return Err(io::Error::new(ErrorKind::InvalidInput, "expected [pattern] [path]"));
+    }
+
+    let mut out = BufWriter::new(io::stdout().lock());
+    match path {
+        Some(p) => search(BufReader::new(File::open(p)?), &mut out, &needle)?,
+        None => search(io::stdin().lock(), &mut out, &needle)?,
+    };
+    out.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_source_positions() {
+        let mut out = Vec::new();
+        let n = search("a\ncafé\r\nb\ncafé".as_bytes(), &mut out, "fé").unwrap();
+        assert_eq!(n, 2);
+        assert_eq!(out, "2:café\n4:café\n".as_bytes());
+    }
+
+    #[test]
+    fn detects_a_full_writer() {
+        let mut storage = [0u8; 3];
+        let error = search(&b"x"[..], &mut storage[..], "x").unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::WriteZero);
+    }
+}
+```
+
+The pattern must become a `String` for `str::contains`. The path stays an `OsString` all the way to `File::open`. Each arm of `match` instantiates `search` with a different reader type. Both calls return a `usize` after `?`, and the semicolon after `match` discards that count. Only matching lines go to stdout.
+
+The function borrows `&mut out`. Passing the writer by value would move it, leaving `main` unable to call `flush`. A buffered write can succeed before the underlying device sees the bytes. An explicit final flush makes a delayed error visible to the caller.
+
+Run the tests and both input modes from a POSIX shell. In the downloadable Cargo package add `--example search_cli` immediately after `cargo test` or `cargo run`.
+
+```sh
+cargo test
+printf 'tea\ncafé\r\ntea tea' | cargo run --quiet -- tea
+printf 'tea\ncafé\r\ntea tea' > drinks.txt
+cargo run --quiet -- tea drinks.txt
+```
+
+Both searches print `1:tea` and `3:tea tea` on separate lines. The second test offers three bytes of space for the four bytes in `"1:x\n"`. The writer accepts a prefix, then runs out of space. This is why testing only with a growing vector could miss a dropped write error.
+
+To extend the program, add a `-v` flag that prints nonmatching lines. Keep argument parsing in `main` and pass a boolean to `search`. Before changing the loop, write a test for the inverted empty pattern. The expected output is empty because every line contains the empty string.
