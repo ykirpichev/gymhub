@@ -21,7 +21,7 @@ from tests.test_benchmark_completion_v2 import HELD, RECEIVED, S, V, VD
 from tests.test_benchmark_contracts import task  # noqa: F401
 from tests.test_benchmark_firestore import backend  # noqa: F401
 from tests.test_benchmark_pricing import plan, source
-from tests.test_benchmark_pricing_registry import race
+from tests.test_benchmark_pricing_registry import independent_rounds, race
 from tests.test_benchmark_profile_controls import Probe
 
 PROVIDER = "synthetic-contract"
@@ -414,7 +414,8 @@ def test_launch_request_is_built_only_from_an_unfenced_permit(world):
 def test_fence_permit_and_fence_begin_races_have_one_order(world):
     template = world.prepare()["launch"]
     grant = template["authorization"]["grant_id"]
-    for n in range(16):
+
+    def check(n):
         job_id, record = clone(template, 100 + n)
         permitted = n % 2 == 1
         if permitted:
@@ -437,6 +438,8 @@ def test_fence_permit_and_fence_begin_races_have_one_order(world):
         assert (final["start"] if permitted else final["permit"]) is not None if won else True
         assert final["fence"]["permitted"] is (final["permit"] is not None)
         assert (final["stop"] is None) is final["fence"]["permitted"]
+
+    independent_rounds(check)
 
 
 # Purity (test 14) and lost responses.

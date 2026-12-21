@@ -19,8 +19,9 @@ pip install -e ".[hub]" pytest pytest-xdist httpx "psycopg[binary]"
 
 ### Tests
 ```bash
-python -m pytest -q -n auto                      # all tests, one worker per core (pytest-xdist; as CI runs them)
-python -m pytest -q                              # all tests, serially
+python -m pytest -q -m "not slow"                # pull-request selection
+python -m pytest -q                              # all tests, up to 12 workers with pytest-xdist
+python -m pytest -q -n 0                         # all tests, serially
 python -m pytest -q tests/test_pool.py           # single module
 python -m pytest -q tests/test_ui.py              # board pages in headless Chromium (needs node + playwright)
 POOL_TEST_POSTGRES=postgresql://postgres:pool@localhost:5432/postgres python -m pytest -q -n auto tests/test_pool.py tests/test_pool_migrations.py

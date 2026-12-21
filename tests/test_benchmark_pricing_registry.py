@@ -34,6 +34,16 @@ def published(store, candidate=None, at=120):
     return r.publish_profile(store, candidate, approved(store, candidate), at=at)
 
 
+def independent_rounds(check):
+    """Each round races operations on its own launch or registration document.
+
+    Overlap the emulator's transaction lock waits across unrelated documents.
+    Consume every result so an assertion in a worker fails the test.
+    """
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(check, range(16)))
+
+
 def race(calls):
     """Return contract refusals; retry only actual Firestore ABORTED after other calls settle."""
     def run(call):

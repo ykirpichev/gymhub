@@ -45,6 +45,7 @@ def solve(intervals):
 def pool_settings(monkeypatch):
     monkeypatch.setenv("GYMHUB_EXECUTOR", "pool")
     monkeypatch.setenv("GYMHUB_POOL_IMAGE", "unused-by-the-process-runtime")
+    monkeypatch.setattr(pooled, "POLL_SECONDS", 0.1)
 
 
 def _grade(code: str, action: str = "test"):

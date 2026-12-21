@@ -48,7 +48,8 @@ async function check(browser, width, ide = false) {
     assert.equal(await button.count(), 1);
   };
   const shot = async label => {
-    assert(await drawer.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth));
+    await page.waitForFunction(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth,
+      await drawer.elementHandle());
     if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({
       path:process.env.GYMHUB_UI_SCREENSHOTS + "/quick-" + label + width + ".png"
     });

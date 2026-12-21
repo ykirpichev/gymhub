@@ -16,6 +16,8 @@ import subprocess
 import sys
 import time
 import urllib.request
+from contextlib import closing
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -27,6 +29,7 @@ REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "tests" / "ui" / "check_pages.cjs"
 
 
+@cache
 def _playwright_ready() -> str | None:
     """Why the browser check cannot run here, or None when it can."""
     if not shutil.which("node"):
@@ -53,15 +56,7 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-@pytest.fixture()
-def live_board(tmp_path, request):
-    reason = _playwright_ready()
-    if reason and os.environ.get("GYMHUB_UI_CHECKS") == "required":  # CI: a missing browser is a failure
-        pytest.fail(reason)
-    if reason:
-        pytest.skip(reason)
-    db = tmp_path / "board.sqlite"
-    store = SqliteStore(db)
+def _populate(store, tmp_path, request, env):
     code = _seed(store, "algo")
     questions = _seed(store, "ml-fundamentals")
     store.set("jobs", "seeded", {"gym": "algo", "slug": code["problems"][0]["slug"], "problem": problem_id("algo", code["problems"][0]["slug"]),
@@ -82,8 +77,6 @@ def live_board(tmp_path, request):
     for worker_id, name in (("w-mine", "jetson"), ("w-other", "spark-10dc")):
         store.set("runners", worker_id, {"name": name, "worker_id": worker_id, "gpu": "GPU", "platform": "Linux aarch64",
                                          "gyms": ["algo"], "capabilities": caps, "heartbeat_at": now()})
-    port = _free_port()
-    env = {**os.environ, "GYMHUB_STORE": f"sqlite:{db}", "GYMHUB_AUTH": "dev", "GYMHUB_TRUST_JOBS": "1"}
     built_in = {"diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
                 "catalog": None, "kernels": "flash-kernels", "chip-design": "chip-design", "distributed": "distributed-gpu"}
     if getattr(request, "param", None) in built_in:
@@ -171,6 +164,26 @@ def live_board(tmp_path, request):
         for gym in (("terminal", "teams", "terminal-bench") if request.param == "catalog" else ("terminal", "teams")):
             catalog.publish(store, packages.load(gym))
         env["GYMHUB_ENV_TASKS"] = "1"
+    return code, questions
+
+
+@pytest.fixture()
+def live_board(tmp_path, request):
+    reason = _playwright_ready()
+    if reason and os.environ.get("GYMHUB_UI_CHECKS") == "required":
+        pytest.fail(reason)
+    if reason:
+        pytest.skip(reason)
+    db = tmp_path / "board.sqlite"
+    env = {**os.environ, "GYMHUB_STORE": f"sqlite:{db}", "GYMHUB_AUTH": "dev", "GYMHUB_TRUST_JOBS": "1"}
+    # Seeding is single-threaded. Reuse one connection for the hundreds of
+    # catalog entries, then close it before uvicorn opens its own store.
+    store = SqliteStore(db)
+    with closing(store._connect()) as connection:
+        connection.execute("pragma synchronous=off")
+        store._connect = lambda: connection
+        code, questions = _populate(store, tmp_path, request, env)
+    port = _free_port()
     for name in ("GYMHUB_STORE_PREFIX", "K_SERVICE"):
         env.pop(name, None)
     server = subprocess.Popen(

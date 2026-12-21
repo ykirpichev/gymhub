@@ -1724,6 +1724,10 @@ def _find_grader(user: User, gym: str, requires: dict, bundle: bool = False, job
     for runner_id, runner in runners:
         if time.time() - runner.get("heartbeat_at", 0) >= RUNNER_ONLINE_SECONDS or workers.legacy_runner(runner):
             continue
+        # A fallback host still needs a wake-up and an allowance check. Counting its
+        # heartbeat as a regular worker would bypass the automatic fallback path.
+        if gpufallback.is_fallback_host(runner.get("capabilities")):
+            continue
         online += 1
         # Whose jobs it takes (private unless shared, gymhub/board/workers.py), which gyms may reach it.
         if not runtargets.allowed(store, runner_id, runner, job, listed_doc=listed_doc):
