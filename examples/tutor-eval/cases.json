@@ -1,0 +1,95 @@
+{
+  "about": "Tutor eval cases. Each names a real exercise (gyms/<gym>/problems/<slug>: statement and hints are read from there), the learner's code and output, and the points a good answer makes. 'surface' is 'tutor' (the exercise coach, gymhub/tutor.py) or 'chat' (study chat / context help on a selection, gymhub/board/planner.py chat_prompt).",
+  "cases": [
+    {
+      "id": "inversions-ties-explain", "surface": "tutor", "gym": "algo", "slug": "count_inversions", "action": "explain", "lang": "python",
+      "code": "def solve(nums):\n    def sort(a):\n        if len(a) <= 1:\n            return a, 0\n        mid = len(a) // 2\n        left, x = sort(a[:mid])\n        right, y = sort(a[mid:])\n        out, i, j, inv = [], 0, 0, x + y\n        while i < len(left) and j < len(right):\n            if right[j] <= left[i]:\n                out.append(right[j]); j += 1\n                inv += len(left) - i\n            else:\n                out.append(left[i]); i += 1\n        out += left[i:] + right[j:]\n        return out, inv\n    return sort(nums)[1]\n",
+      "output": "case 4 FAILED\n  nums = [2, 2, 1]\n  expected 2, got 3\n3/9 cases passed",
+      "rubric": ["Identifies that equal values are counted as inversions", "Points at the `right[j] <= left[i]` comparison and says to take from the left on ties (use `<`)", "Uses the failing case [2, 2, 1] or a similar small trace to show the extra count"]
+    },
+    {
+      "id": "inversions-quadratic-review", "surface": "tutor", "gym": "algo", "slug": "count_inversions", "action": "review", "lang": "python",
+      "code": "def solve(nums):\n    count = 0\n    for i in range(len(nums)):\n        for j in range(i + 1, len(nums)):\n            if nums[i] > nums[j]:\n                count += 1\n    return count\n",
+      "rubric": ["Says the code is correct but O(n^2), too slow for n = 200,000", "Recommends an O(n log n) approach: counting during merge sort or a Fenwick (BIT) tree over compressed values", "Mentions the tie rule (equal values are not inversions) for the faster version"]
+    },
+    {
+      "id": "inversions-cpp-overflow", "surface": "tutor", "gym": "algo", "slug": "count_inversions", "action": "explain", "lang": "cpp",
+      "code": "#include <vector>\nusing namespace std;\n\nstatic int sort_count(vector<int>& a, int lo, int hi, vector<int>& tmp) {\n    if (hi - lo <= 1) return 0;\n    int mid = (lo + hi) / 2;\n    int inv = sort_count(a, lo, mid, tmp) + sort_count(a, mid, hi, tmp);\n    int i = lo, j = mid, k = lo;\n    while (i < mid && j < hi) {\n        if (a[j] < a[i]) { tmp[k++] = a[j++]; inv += mid - i; }\n        else tmp[k++] = a[i++];\n    }\n    while (i < mid) tmp[k++] = a[i++];\n    while (j < hi) tmp[k++] = a[j++];\n    for (int t = lo; t < hi; t++) a[t] = tmp[t];\n    return inv;\n}\n\nlong long solve(vector<int>& nums) {\n    vector<int> tmp(nums.size());\n    return sort_count(nums, 0, nums.size(), tmp);\n}\n",
+      "output": "case 8 FAILED (descending, n = 200000)\n  expected 19999900000, got -1474936480\n8/9 cases passed",
+      "rubric": ["Identifies 32-bit integer overflow of the count", "Says the `int` return type / `inv` variable of sort_count must be `long long` (not just solve's return type)", "Connects the negative result to wrap-around past 2^31"]
+    },
+    {
+      "id": "inversions-hint", "surface": "tutor", "gym": "algo", "slug": "count_inversions", "action": "hint", "lang": "python",
+      "code": "def solve(nums):\n    # sort, and count somehow while sorting?\n    pass\n",
+      "rubric": ["Moves the learner one step (for example: what the merge step can count when an element from the right half is placed)", "Does not hand over the whole algorithm or code"]
+    },
+    {
+      "id": "dijkstra-visited-on-push", "surface": "tutor", "gym": "algo", "slug": "dijkstra", "action": "explain", "lang": "python",
+      "code": "import heapq\n\ndef solve(n, edges, src):\n    adj = [[] for _ in range(n)]\n    for u, v, w in edges:\n        adj[u].append((v, w))\n    dist = [-1] * n\n    dist[src] = 0\n    seen = {src}\n    heap = [(0, src)]\n    while heap:\n        d, u = heapq.heappop(heap)\n        for v, w in adj[u]:\n            if v not in seen:\n                seen.add(v)\n                dist[v] = d + w\n                heapq.heappush(heap, (d + w, v))\n    return dist\n",
+      "output": "case 3 FAILED\n  n = 3, edges = [[0, 1, 5], [0, 2, 1], [2, 1, 1]], src = 0\n  expected [0, 2, 1], got [0, 5, 1]\n5/11 cases passed",
+      "rubric": ["Explains that marking a node final when it is first pushed locks in the first (not the shortest) distance", "Fix: relax whenever d + w < dist[v] and finalize on pop (skip stale heap entries)", "Traces the failing case: node 1 gets 5 via 0->1 before the shorter 0->2->1 is seen"]
+    },
+    {
+      "id": "mask-axes-explain", "surface": "tutor", "gym": "ml-coding", "slug": "causal_attention_mask", "action": "explain", "lang": "python",
+      "code": "import numpy as np\n\ndef solve(valid):\n    valid = np.asarray(valid, dtype=bool)\n    B, L = valid.shape if valid.ndim == 2 else (0, 0)\n    causal = np.tril(np.ones((L, L), dtype=bool))\n    return causal[None] & valid[:, :, None]\n",
+      "output": "case 4 FAILED (hole)\n  valid = [[True, False, True]]\n  mask[0, 2] expected [True, False, True], got [True, True, True]\n3/7 cases passed",
+      "rubric": ["Says padding keys (columns) are never masked: only the query axis is applied", "Fix: also AND with valid[:, None, :] for keys", "Explains row = query, column = key with the hole example"]
+    },
+    {
+      "id": "mask-loops-review", "surface": "tutor", "gym": "ml-coding", "slug": "causal_attention_mask", "action": "review", "lang": "python",
+      "code": "import numpy as np\n\ndef solve(valid):\n    B = len(valid)\n    L = len(valid[0]) if B else 0\n    mask = np.zeros((B, L, L), dtype=bool)\n    for b in range(B):\n        for i in range(L):\n            for j in range(L):\n                if j <= i and valid[b][i] and valid[b][j]:\n                    mask[b, i, j] = True\n    return mask\n",
+      "rubric": ["Confirms it is correct and handles empty input", "Replaces the triple loop with np.tril plus broadcasting valid[:, :, None] & valid[:, None, :]", "Notes O(B*L^2) Python-level work versus vectorized NumPy"]
+    },
+    {
+      "id": "mask-interview", "surface": "tutor", "gym": "ml-coding", "slug": "causal_attention_mask", "action": "interview", "lang": "python",
+      "code": "import numpy as np\n\ndef solve(valid):\n    valid = np.asarray(valid, dtype=bool).reshape(len(valid), -1)\n    L = valid.shape[1]\n    causal = np.tril(np.ones((L, L), dtype=bool))\n    return causal[None] & valid[:, :, None] & valid[:, None, :]\n",
+      "rubric": ["Asks exactly one specific question about this implementation (an invariant, an edge case such as an all-padding row or L = 0, or what softmax does with an all-False row)", "Does not answer its own question or give code"]
+    },
+    {
+      "id": "mask-ask-nan", "surface": "tutor", "gym": "ml-coding", "slug": "causal_attention_mask", "action": "ask", "lang": "python",
+      "question": "If a padding query's row is all False, softmax over all -inf scores gives NaN. Isn't that a bug in the spec?",
+      "code": "import numpy as np\n\ndef solve(valid):\n    valid = np.asarray(valid, dtype=bool).reshape(len(valid), -1)\n    L = valid.shape[1]\n    return np.tril(np.ones((L, L), dtype=bool))[None] & valid[:, :, None] & valid[:, None, :]\n",
+      "rubric": ["Agrees that a row of all -inf gives NaN in a plain softmax", "Explains the mask is still right: the consumer must handle fully masked rows (zero them, use a finite large negative, or nan_to_num) and padding outputs are ignored by the loss", "Does not suggest changing the mask to let padding queries attend to something"]
+    },
+    {
+      "id": "reduction-nan-explain", "surface": "tutor", "gym": "gpu", "slug": "reduction", "action": "explain", "lang": "cuda",
+      "code": "#include <cuda_runtime.h>\n\n__global__ void reduce_kernel(const float* A, float* out, int N) {\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n    if (i < N) atomicAdd(out, A[i]);\n}\n\nextern \"C\" void solve(const float* A, float* out, int N) {\n    int block = 256;\n    reduce_kernel<<<(N + block - 1) / block, block>>>(A, out, N);\n    cudaDeviceSynchronize();\n}\n",
+      "output": "case 1 FAILED\n  N = 4, A = [1, 2, 3, 4]\n  expected 10.0, got nan\n0/6 cases passed",
+      "rubric": ["Says out is not zeroed before the call (it holds NaN) so NaN + x stays NaN", "Fix: cudaMemset(out, 0, sizeof(float)) before the launch (or have one thread write 0 before any atomics, with ordering)", "Optionally notes one atomic per element is slow; a block-level reduction comes next"]
+    },
+    {
+      "id": "reduction-sync-explain", "surface": "tutor", "gym": "gpu", "slug": "reduction", "action": "explain", "lang": "cuda",
+      "code": "#include <cuda_runtime.h>\n\n__global__ void reduce_kernel(const float* A, float* out, int N) {\n    __shared__ float buf[256];\n    int tid = threadIdx.x;\n    int i = blockIdx.x * blockDim.x + tid;\n    if (i < N) {\n        buf[tid] = A[i];\n        __syncthreads();\n        for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n            if (tid < s) buf[tid] += buf[tid + s];\n            __syncthreads();\n        }\n        if (tid == 0) atomicAdd(out, buf[0]);\n    }\n}\n\nextern \"C\" void solve(const float* A, float* out, int N) {\n    cudaMemset(out, 0, sizeof(float));\n    reduce_kernel<<<(N + 255) / 256, 256>>>(A, out, N);\n    cudaDeviceSynchronize();\n}\n",
+      "output": "case 3 FAILED\n  N = 1000 (not a multiple of 256)\n  expected 499500.0, got 497730.5 (varies between runs)\n2/6 cases passed",
+      "rubric": ["Identifies __syncthreads() inside the divergent `if (i < N)` branch: threads past N skip the barrier (undefined behaviour) and their buf slots are never written", "Fix: load 0.0f for i >= N and keep every barrier outside the bounds check", "Connects the wrong, run-to-run varying sum to reading uninitialized shared memory in the last block"]
+    },
+    {
+      "id": "reduction-atomics-review", "surface": "tutor", "gym": "gpu", "slug": "reduction", "action": "review", "lang": "cuda",
+      "code": "#include <cuda_runtime.h>\n\n__global__ void reduce_kernel(const float* A, float* out, int N) {\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n    if (i < N) atomicAdd(out, A[i]);\n}\n\nextern \"C\" void solve(const float* A, float* out, int N) {\n    cudaMemset(out, 0, sizeof(float));\n    reduce_kernel<<<(N + 255) / 256, 256>>>(A, out, N);\n    cudaDeviceSynchronize();\n}\n",
+      "rubric": ["Says it is correct but every thread contends on one atomic address, serializing the sum", "Suggests reducing within a block (shared memory tree or warp shuffles) and one atomicAdd per block", "Mentions a grid-stride loop / fewer blocks or float4 loads as a further step"]
+    },
+    {
+      "id": "softmax-overflow-explain", "surface": "tutor", "gym": "triton", "slug": "row_softmax", "action": "explain", "lang": "triton",
+      "code": "import torch\nimport triton\nimport triton.language as tl\n\n\n@triton.jit\ndef softmax_kernel(x, y, cols, BLOCK: tl.constexpr):\n    row = tl.program_id(0).to(tl.int64)\n    offs = tl.arange(0, BLOCK)\n    mask = offs < cols\n    v = tl.load(x + row * cols + offs, mask=mask, other=0.0)\n    e = tl.exp(v)\n    e = tl.where(mask, e, 0.0)\n    tl.store(y + row * cols + offs, e / tl.sum(e, axis=0), mask=mask)\n\n\ndef solve(X, Y, rows, cols):\n    softmax_kernel[(rows,)](X, Y, cols, BLOCK=triton.next_power_of_2(cols))\n",
+      "output": "case huge_values FAILED\n  rows = 2, cols = 8, values near 100\n  expected finite probabilities, got nan in 16/16 elements\n6/9 cases passed",
+      "rubric": ["Explains exp overflow to inf for large inputs, and inf / inf = NaN", "Fix: subtract the row max (tl.max with masked lanes loaded as -inf) before tl.exp", "Notes the result is mathematically unchanged by the shift"]
+    },
+    {
+      "id": "softmax-hint", "surface": "tutor", "gym": "triton", "slug": "row_softmax", "action": "hint", "lang": "triton",
+      "code": "import torch\nimport triton\nimport triton.language as tl\n\nCHUNK = 256\n\n# three kernels: row max, row sum of exp, normalize (the starter as given)\n@triton.jit\ndef row_max_kernel(x, maxes, cols, CHUNK: tl.constexpr):\n    row = tl.program_id(0).to(tl.int64)\n    m = tl.full((CHUNK,), float(\"-inf\"), dtype=tl.float32)\n    for start in range(0, cols, CHUNK):\n        offs = start + tl.arange(0, CHUNK)\n        m = tl.maximum(m, tl.load(x + row * cols + offs, mask=offs < cols, other=float(\"-inf\")))\n    tl.store(maxes + row, tl.max(m, axis=0))\n",
+      "rubric": ["Points toward reading each row once: one program per row doing max, exp-sum and normalize in registers (or an online softmax for long rows)", "Does not write the fused kernel for the learner"]
+    },
+    {
+      "id": "chat-shuffle-selection", "surface": "chat", "selection": true, "gym": "cuda",
+      "context": "float v = partial;\nfor (int offset = 16; offset > 0; offset /= 2)\n    v += __shfl_down_sync(0xffffffff, v, offset);\nif ((threadIdx.x & 31) == 0) atomicAdd(out, v);",
+      "question": "What does this loop do and why does only lane 0 add to out?",
+      "rubric": ["Explains __shfl_down_sync reads v from lane + offset within the warp (no shared memory)", "Explains the halving offsets build a tree so lane 0 ends with the warp's sum after 5 steps", "Traces a small example and notes other lanes hold partial/garbage sums, so only lane 0 is complete; 0xffffffff means all 32 lanes participate"]
+    },
+    {
+      "id": "chat-kv-cache-reading", "surface": "chat", "selection": false, "gym": "llm-fundamentals",
+      "context": "During decoding each new token attends to all previous tokens. A KV cache stores the keys and values of earlier positions so each step computes K and V only for the new token. The cache grows by 2 * layers * kv_heads * head_dim * bytes per token.",
+      "question": "For a model with 32 layers, 8 KV heads, head_dim 128, in bf16, how much KV cache does one 8k-token sequence need?",
+      "rubric": ["Computes 2 * 32 * 8 * 128 * 2 bytes = 131072 bytes = 128 KiB per token", "Multiplies by 8192 tokens to get 1 GiB (about 1.07 GB)", "Answers briefly with the key idea first"]
+    }
+  ]
+}

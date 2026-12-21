@@ -1,0 +1,234 @@
+{
+  "id": "superart",
+  "title": "SuperArt",
+  "full": "SuperArt: Articulated Object Decomposition with Consistent Superquadrics",
+  "authors": "Daeun Lee, Minkyun Seo et al.",
+  "arxiv": "2612.10413",
+  "pdf": "https://arxiv.org/pdf/2612.10413",
+  "topic": "vision",
+  "blurb": "SuperArt takes several point clouds of the same articulated object (a laptop at different opening angles, say) and predicts, in one forward pass, a single set of superquadric parts shared across all states plus a screw joint per group of parts that move together. It matters for anyone who needs compact, simulator-ready models of doors, drawers and lids from scans.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "One decomposition for all articulation states",
+      "minutes": 6,
+      "read": [
+        [
+          "Section 1, Introduction",
+          1
+        ],
+        [
+          "Figure 1",
+          1
+        ]
+      ],
+      "claims": [
+        [
+          "Existing optimization-based superquadric articulation methods require expensive per-instance optimization for each new sequence.",
+          1,
+          "these methods require expensive per-instance optimization for each new sequence."
+        ],
+        [
+          "SuperArt assumes neither temporal ordering nor point correspondences across articulation states.",
+          3,
+          "We assume neither temporal ordering nor point correspondences across articulation states."
+        ]
+      ],
+      "aid": "A superquadric is a primitive shape (box, cylinder, ellipsoid and in-betweens) described by a handful of numbers; a union of them gives a compact, interpretable model of an object. Feed-forward methods such as SuperDec and SuperFlex predict such decompositions from a point cloud, but they treat each input independently.\n\nFor an articulated object that is a problem. Scan a laptop at four lid angles and a per-state method may give 9 primitives in one state and 10 in the next, with different shapes and identities (Figure 1). Then you cannot tell which primitive in state 2 corresponds to which in state 1, so you cannot recover how the lid moves.\n\nOptimization-based methods (Articulation in Prime, D-Prism) do model geometry and motion jointly with superquadrics, but they need expensive per-object optimization over a video.\n\nSuperArt's idea: feed all states in together, predict **one** shared set of superquadrics, group the ones that move together, and give each group a screw axis plus per-state joint values. Inputs are unordered point clouds with no point correspondences across states. A short test-time optimization then refines the result.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why can't you simply run SuperDec on each of the K scans and then compute the joint motion between them?",
+        "why": "The paper's motivation is inconsistent decompositions across states, which breaks correspondence and therefore motion recovery; speed is not the issue (SuperDec is fast).",
+        "choices": [
+          [
+            "SuperDec needs the scans to be temporally ordered.",
+            false
+          ],
+          [
+            "SuperDec cannot handle point clouds of articulated objects at all.",
+            false
+          ],
+          [
+            "Running K forward passes is too slow to be practical.",
+            false
+          ],
+          [
+            "Per-state decompositions can differ in number, shape and identity of primitives, so there is no reliable correspondence between states to derive a motion from.",
+            true
+          ]
+        ]
+      }
+    },
+    {
+      "id": "method",
+      "title": "Alternating attention, motion groups, screw joints",
+      "minutes": 12,
+      "read": [
+        [
+          "Section 3.2, Screw Theory",
+          3
+        ],
+        [
+          "Section 4.2, Cross-state Feature Alignment",
+          3
+        ],
+        [
+          "Figure 4, Motion Module",
+          4
+        ]
+      ],
+      "claims": [],
+      "aid": "Pipeline (Figure 3):\n\n1. **Encode each state.** A PVCNN point encoder and a transformer query decoder (as in SuperDec) turn each point cloud into P superquadric tokens. Slot p uses the same positional encoding in every state, so slot p means the same part everywhere.\n2. **Align across states.** Motion tokens are copied from the superquadric tokens. L blocks alternate *frame attention* (tokens of one state attend to each other) and *slot-wise attention* (the same slot attends to itself across states).\n3. **Predict shared geometry** from the reference state's aligned tokens: 19 parameters per superquadric (pose, scale, shape, taper, bend) plus an existence probability.\n4. **Group and move.** A decoder predicts a soft matrix M (P superquadrics x G groups). Motion tokens are pooled per group; a head predicts one screw axis $S_g$ per group and a joint value $\\theta_g^{(k)}$ per state:\n\n$$\\Delta T_g^{(k)} = \\exp([S_g]\\,\\theta_g^{(k)})$$\n\nA screw covers both joint types: revolute when the linear part is zero-ish ($v=0$), prismatic when $\\omega=0$. The reference state gets $\\theta=0$.\n5. **Test-time optimization** refines geometry and motion jointly against all states with a Chamfer loss plus a penalty for drifting from the network prediction.",
+      "check": {
+        "kind": "choice",
+        "prompt": "In the ablation, removing the motion group decoder and grouping loss collapses mIoU from 0.707 to 0.293 while L1-w barely changes. What best explains this?",
+        "why": "Section 5.4 says that without the group decoder motion is predicted independently for each superquadric, which hurts motion group segmentation; reconstruction is a separate branch.",
+        "choices": [
+          [
+            "The grouping loss is what supervises the screw axis direction.",
+            false
+          ],
+          [
+            "Without groups the model cannot predict superquadric shapes, so reconstruction fails.",
+            false
+          ],
+          [
+            "Without groups, motion is predicted per superquadric, so parts of one rigid body get slightly different motions and segment into many groups; geometry is still fitted well.",
+            true
+          ],
+          [
+            "Removing the decoder removes cross-state attention.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "results",
+      "title": "Reconstruction, consistency and articulation",
+      "minutes": 10,
+      "read": [
+        [
+          "Table 1, Reconstruction on PartNet-Mobility",
+          6
+        ],
+        [
+          "Table 2, Articulated Motion Recovery",
+          7
+        ],
+        [
+          "Section 5.4, Test-time optimization",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "SuperArt achieves competitive whole-object reconstruction and the lowest static- and moving-part L1 among learning-based methods.",
+          6,
+          "Table 1 shows that SUPERARTachieves competitive whole-object reconstruction and the lowest L1-s and L1-m among learning-based methods."
+        ],
+        [
+          "It achieves the highest motion group mIoU and the lowest EPE, with joint axis success comparable to Particulate.",
+          7,
+          "achieves the highest motion group mIoU and the lowest EPE, while attaining joint axis success rates comparable to Particulate"
+        ],
+        [
+          "Test-time optimization reduces L1-w from 2.621 to 1.740 and EPE from 6.641 to 5.278.",
+          8,
+          "It reduces L1-w from2.621to1.740and EPE from6.641to5.278"
+        ]
+      ],
+      "aid": "Setup: about 1.9K objects in 36 categories, 12 fixed articulation states per object at evaluation. Numbers below are L1 Chamfer x100 on PartNet-Mobility.\n\n**Reconstruction (Table 1).** Whole-object L1 is 1.740, close to SuperFlex's 1.718 (the best learning-based), so call it competitive rather than better. SuperArt is best among learning-based methods on static parts (2.268) and moving parts (2.865). The clearest win is **consistency**: the per-object standard deviation of whole-object L1 across states is 0.038 versus 0.134 for SuperDec. It uses slightly more primitives than SuperFlex (5.824 vs 4.863).\n\n**Articulation (Table 2).** Against non-primitive baselines it has the best motion-group mIoU (0.720) and lowest endpoint error on moving points (5.278). Axis-direction success is 0.815 versus 0.778 for Particulate, while origin success (0.833) is a little below Particulate's 0.856. Particulate needs only a single state and reports no EPE.\n\n**TTO matters:** it lowers L1-w from 2.621 to 1.740 and EPE from 6.641 to 5.278; without TTO the network alone is not competitive on whole-object L1.\n\nNot shown: real noisy scans at scale (only a laptop demo), or categories far outside training.",
+      "check": {
+        "kind": "number",
+        "prompt": "From Table 1, by what factor is SuperArt's whole-object consistency (Std-w) lower than SuperDec's? (0.134 / 0.038, one decimal)",
+        "why": "0.134 / 0.038 is about 3.5: one shared decomposition varies far less across states than per-state fitting.",
+        "answer": 3.5,
+        "tolerance": 0.1,
+        "hint": "Use the Std-w column, not L1-w."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, what is incremental",
+      "minutes": 6,
+      "read": [
+        [
+          "Section 2.2, Superquadric-based Articulation Modeling",
+          2
+        ],
+        [
+          "Section 2.3, Screw-based Articulation Modeling",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "Prior superquadric decomposition methods still process each articulation state independently, while SuperArt jointly predicts a shared decomposition.",
+          2,
+          "In contrast, SUPERARTjointly predicts a shared superquadric decomposition across multi-ple states of the same object."
+        ],
+        [
+          "Prior superquadric articulation methods recover geometry and motion through per-instance optimization over video.",
+          2,
+          "These methods, however, recover geometry and motion through per-instance optimization over video sequences."
+        ]
+      ],
+      "aid": "Each ingredient exists already:\n\n- Feed-forward superquadric prediction with a PVCNN encoder and query decoder: SuperDec. Tapering and bending and several loss terms: SuperFlex.\n- Grouping superquadrics under screw joints: Articulation in Prime, but by per-video optimization.\n- Screw-based unified joints: ScrewNet, ReArt, ScrewSplat.\n- Alternating within-frame and across-frame attention: a standard video-transformer pattern the paper cites.\n\nThe new part is the combination: a **feed-forward** model that takes **unordered multi-state** point clouds and outputs **one shared** superquadric set with group-wise screw motion, then refines it with a fast multi-state TTO. The slot-indexed tokens shared across states are the simple trick that makes correspondence come for free.\n\nIncremental by nature: reconstruction accuracy is on par with SuperFlex, not better; the gain is consistency and getting joints at all. Articulation is compared to non-primitive baselines, and Particulate, which takes a single state, stays comparable on axis success and slightly better on origin success. Manipulation and generation are demonstrations, not measured studies.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Compared with Articulation in Prime, what is the main practical difference SuperArt offers?",
+        "why": "Both group superquadrics under screw motions; the difference is feed-forward prediction from multi-state point clouds versus per-video optimization.",
+        "choices": [
+          [
+            "It is the first method to use screw axes for articulated objects.",
+            false
+          ],
+          [
+            "It recovers appearance with 3D Gaussians while Articulation in Prime does not.",
+            false
+          ],
+          [
+            "It predicts the shared superquadrics and screw joints with a trained network in one pass (plus a few seconds of TTO) instead of per-instance optimization over a video.",
+            true
+          ],
+          [
+            "It needs only a single articulation state as input.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer without notes. Think about what the shared decomposition and the per-group screw parameters each control.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You scan a drawer cabinet in three states and SuperArt returns one group with a screw axis whose angular part is (near) zero. A colleague moves the drawer to a fourth position you never scanned. What do you need to change in SuperArt's output to model it?",
+        "why": "Geometry is shared across states and each group has one screw axis; a state is just a joint value theta (a translation distance for a prismatic joint).",
+        "choices": [
+          [
+            "Change the screw axis to a revolute one, since a new state means new motion.",
+            false
+          ],
+          [
+            "Add new superquadrics for the drawer in the new state.",
+            false
+          ],
+          [
+            "Only that group's scalar joint value theta; the shared superquadrics and the screw axis stay the same.",
+            true
+          ],
+          [
+            "Re-run the network, because superquadric shapes are predicted per state.",
+            false
+          ]
+        ]
+      }
+    }
+  ]
+}

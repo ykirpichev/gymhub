@@ -26,3 +26,4 @@ compile_commands.json
 # The gyms live in ykirpichev/gymhub-gyms: `python -m gymhub.gymsfetch` puts the commit gyms.lock pins here
 /gyms
 .gyms-*/
+papers/import/pages/

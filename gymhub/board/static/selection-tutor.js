@@ -2,6 +2,56 @@
 
 // Use the board's Markdown parser, with a smaller vocabulary for model replies.
 // Escape raw HTML and suppress images before parsing the result into a DOM.
+// Math in model answers: $$…$$ and \[…\] on their own, $…$ and \(…\) inline. Some models (DeepSeek) also
+// lose the backslash before the brackets, so "[ \frac{…}{…} ]" on one line, or a "[" line, TeX lines and a "]"
+// line, count as display math when the inside has a TeX command. Math is cut out before Markdown sees it,
+// so \[ is not unescaped to [, \\ stays a line break, "=" lines are not headings and _ stays math, then put
+// back as KaTeX's own output. Code keeps its text.
+const ANSWER_MATH = new RegExp([
+  /(```[\s\S]*?```|`[^`\n]*`)/.source,                                  // 1 code
+  /\$\$([\s\S]+?)\$\$/.source,                                          // 2 $$…$$
+  /\\\[([\s\S]+?)\\\]/.source,                                          // 3 \[…\]
+  /^[ \t]*\[[ \t]*\n((?:[^\n]*\S[^\n]*\n)+?)[ \t]*\][ \t]*[.,;:]?[ \t]*$/.source, // 4 "[" lines "]"
+  /^[ \t]*\[[ \t]+([^\n]*?)[ \t]+\][ \t]*$/.source,                    // 5 [ … ] on one line
+  /\\\(([\s\S]+?)\\\)/.source,                                          // 6 \(…\)
+  /\$(?![\s\d])([^$\n]+?)(?<!\s)\$/.source,                             // 7 $…$
+].join("|"), "gm");
+const TEX_COMMAND = /\\[a-zA-Z]+|[_^]\{/;
+// An opener whose closer has not streamed in yet (not inside code, even a fence still streaming).
+const OPEN_MATH = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)|\\\[|\$\$/g;
+
+function cutAnswerMath(text, complete = true) {
+  const formulas = [];
+  let source = String(text || "").replace(ANSWER_MATH, (whole, code, dollars, brackets, bareBlock, bareLine, parens, inline) => {
+    if (code) return code;
+    const bare = bareBlock ?? bareLine;
+    if (bare != null && !TEX_COMMAND.test(bare)) return whole;  // [a, b] and other plain text
+    const display = dollars ?? brackets ?? bare;
+    formulas.push({tex: (display ?? parens ?? inline).trim(), display: display != null});
+    return display != null ? `\n\n@@MATH${formulas.length - 1}@@\n\n` : `@@MATH${formulas.length - 1}@@`;
+  });
+  if (!complete) {
+    // Show a formula that is still streaming as its source in a block, instead of letting Markdown mangle it.
+    let start = -1;
+    for (const match of source.matchAll(OPEN_MATH)) if (!match[1]) { start = match.index; break; }
+    if (start >= 0) {
+      formulas.push({tex: source.slice(start), display: true, pending: true});
+      source = source.slice(0, start) + `\n\n@@MATH${formulas.length - 1}@@\n\n`;
+    }
+  }
+  return {source, formulas};
+}
+
+function putAnswerMath(html, formulas) {
+  return html.replace(/@@MATH(\d+)@@/g, (whole, index) => {
+    const formula = formulas[Number(index)];
+    if (!formula) return whole;
+    if (formula.pending) return `<pre class="math-pending"><code>${esc(formula.tex)}</code></pre>`;
+    if (!window.katex) return `<code>${esc(formula.tex)}</code>`;  // KaTeX did not load: show the source
+    return katex.renderToString(formula.tex, {displayMode: formula.display, throwOnError: false, output: "htmlAndMathml"});
+  });
+}
+
 function renderSelectionAnswer(host, text, complete) {
   if (!window.marked || !window.DOMPurify) {
     host.textContent = text;
@@ -10,13 +60,15 @@ function renderSelectionAnswer(host, text, complete) {
   const renderer = new marked.Renderer();
   renderer.html = token => esc(token.text);
   renderer.image = token => esc(token.text);
-  host.innerHTML = DOMPurify.sanitize(marked.parse(text, {renderer}), {
+  const {source, formulas} = cutAnswerMath(text, complete);
+  // KaTeX output goes in after sanitizing: it is built from the formula text, never from model HTML.
+  host.innerHTML = putAnswerMath(DOMPurify.sanitize(marked.parse(source, {renderer}), {
     ALLOWED_TAGS:["p","br","em","strong","del","ul","ol","li","h1","h2","h3","h4","h5","h6",
       "pre","code","blockquote","table","thead","tbody","tr","th","td","hr"],
     ALLOWED_ATTR:["class","start"], ALLOW_DATA_ATTR:false, ALLOW_ARIA_ATTR:false
-  });
+  }), formulas);
   host.classList.add("markdown");
-  for (const code of host.querySelectorAll("pre > code")) {
+  for (const code of host.querySelectorAll("pre:not(.math-pending) > code")) {
     const language = code.className.replace(/^language-/, "").toLowerCase();
     // Avoid dispatching generated code to the board's diagram renderer.
     code.className = /^[a-z0-9_+#.-]+$/.test(language) && language !== "mermaid" ? "language-" + language : "";
@@ -139,7 +191,7 @@ function wireTutorWindow(panel) {
 // The tutor only receives the excerpt shown in the preview. Never snapshot the
 // page, look inside workspace frames, or include agent connection instructions.
 function mountSelectionTutor(gym, tutorReply, addExamples) {
-  const excluded = ".editor-chat, .pair-chat, .study-chat, [data-agent-cmd], [data-setup-out], .env-swarm, input[type=password], iframe";
+  const excluded = ".editor-chat, .pair-chat, .study-chat, .ps-dialog, [data-agent-cmd], [data-setup-out], .env-swarm, input[type=password], iframe";
   const lifetime = new AbortController();
   const {signal} = lifetime;
   const root = document.createElement("div");
@@ -188,7 +240,7 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
           <button class="primary" type="submit">Send</button>
         </div>
         <div role="status"></div>
-        <small>Paid DeepSeek chat. Sending shares this selection, your question and up to four exchanges on this branch. History stays in this tab.</small>
+        <small>Sending shares this selection, your question and up to four exchanges on this branch with the model you pick. History stays in this tab.</small>
       </form>
     </aside></template>`;
   document.body.append(root);
@@ -264,10 +316,10 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
   function refresh() {
     const ready = topics.some(topic => topic.unread);
     const count = topics.length;
-    const text = count ? `Tutors (${count})` : nodes.length ? "Tutor history" : "Select area";
+    const text = count ? `Tutors (${count})` : nodes.length || studySelect ? "Tutor history" : "Select area";
     launcher.title = launcher.ariaLabel = ready ? "Reply ready" : text;
     launcher.lastElementChild.textContent = ready ? "Reply ready" : text;
-    launcher.classList.toggle("resume", !!count || !!nodes.length);
+    launcher.classList.toggle("resume", !!count || !!nodes.length || !!studySelect);
     launcher.classList.toggle("ready", ready);
     clear.disabled = !nodes.length || topics.some(topic => topic.request);
     if (history.open) drawTree();
@@ -335,6 +387,11 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
   };
   history.querySelector("header button").onclick = () => history.close();
   history.querySelector(".excerpt-new").onclick = startPick;
+  const studySelect = view.querySelector(".study-nav .study-select");
+  if (studySelect) {
+    studySelect.hidden = false;
+    studySelect.addEventListener("click", startPick, {signal});
+  }
   clear.onclick = () => {
     if (!confirm("Clear all saved branches and close their tutor windows?")) return;
     history.close();
@@ -376,7 +433,9 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     const [toggle, pick] = panel.querySelectorAll(".excerpt-nav button");
     wireTutorWindow(panel);
     const title = panel.querySelector("header strong");
+    const picker = aiPicker.mount(form.querySelector(".excerpt-input"), "chat", {before:send});
     const topic = {panel, input, title, context, active:id, request:null, unread:false, close:() => {
+      picker.forget();
       topic.request?.abort();
       panel.remove();
       topics.splice(topics.indexOf(topic), 1);
@@ -437,7 +496,15 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     updateControls();
     show(topic);
     scroll.scrollTop = log.lastElementChild?.offsetTop || 0;
-    ["Explain this in simple terms.", "Walk me through this in more detail.", "Show me a small example."].forEach((prompt, i) => {
+    const prompts = ["Explain this in simple terms.", "Walk me through this in more detail.", "Show me a small example."];
+    if (state.selectionScope?.coding) {
+      const simplify = document.createElement("button");
+      simplify.type = "button";
+      simplify.textContent = "Simplify";
+      presets.append(simplify);
+      prompts.push("How can I simplify this code? Show a concrete replacement and explain the tradeoffs.");
+    }
+    prompts.forEach((prompt, i) => {
       presets.children[i].onclick = () => {
         input.value = prompt;
         input.focus({preventScroll:true});
@@ -478,8 +545,11 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
           status.textContent = "Replying…";
           cancelAnimationFrame(frame);
           frame = requestAnimationFrame(() => renderFollowing(() => renderSelectionAnswer(answer, partial, false)));
-        }, current.signal);
+        }, current.signal, left => {
+          if (!current.signal.aborted) status.textContent = left ? `Sending in ${left} s…` : "Thinking…";
+        });
         if (current.signal.aborted) return;
+        aiPicker.answered("chat");
         if (parent < 0) nodes.push({context});
         const id = nodes.length;
         nodes.push({parent:parent < 0 ? id - 1 : parent, question, answer:text});
@@ -535,11 +605,14 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
       return;
     }
     if (view.contains(active) && active.matches("textarea, input") && active.selectionEnd > active.selectionStart) {
+      // The scratchpad already offers this action directly below the editor.
+      if (active.id === "scratch-code" && view.querySelector("#scratch-ask:not([hidden])")) return;
       return offer(active.value.slice(active.selectionStart, active.selectionEnd), active.getBoundingClientRect());
     }
     const selection = window.getSelection();
     if (!selection?.rangeCount || selection.isCollapsed || !view.contains(selection.anchorNode) || !view.contains(selection.focusNode)) return;
     const range = selection.getRangeAt(0);
+    if (selection.anchorNode.parentElement?.closest("[data-paper-selection],.ps-text")) return;
     if ([...view.querySelectorAll(excluded)].some(el => range.intersectsNode(el))) return;
     offer(selection.toString(), range.getBoundingClientRect());
   }
@@ -572,6 +645,11 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     const target = tap ? document.elementFromPoint(rect.x, rect.y) : view;
     if (!view.contains(target) || target.closest(excluded)) return "";
     if (tap && target.matches("img[alt]")) return target.alt;
+    // KaTeX splits one expression into many positioned symbols. Quote the
+    // original TeX once, even when the user taps a single exponent or fraction.
+    const formulaSource = el => el?.querySelector('.katex-mathml annotation[encoding="application/x-tex"]')?.textContent;
+    const tappedFormula = tap && formulaSource(target.closest(".katex"));
+    if (tappedFormula) return tappedFormula;
     if (tap) rect = target.getBoundingClientRect();
     const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
@@ -610,10 +688,26 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
       read(0, node.length);
       if (text.trim()) parts.push(text.trim());
     }
+    const formulas = new Set();
     for (let node; (node = walker.nextNode());) {
       const parent = node.parentElement;
       if (tap && parent !== target && !target.matches("button, label, p, th, td, pre, code, a")) continue;
-      if (!node.data.trim() || parent.closest(excluded + ", script, style, textarea, select, .katex-mathml")) continue;
+      if (!node.data.trim() || parent.closest(excluded + ", script, style, textarea, select, .katex-mathml, .scratch-highlight, .scratch-lines")) continue;
+      const formula = parent.closest(".katex");
+      if (formula) {
+        if (formulas.has(formula)) continue;
+        const source = formulaSource(formula);
+        if (source) {
+          formulas.add(formula);
+          const bounds = formula.getBoundingClientRect();
+          if (intersects(bounds)) {
+            const x = (Math.max(bounds.left, rect.left) + Math.min(bounds.right, rect.right)) / 2;
+            const y = (Math.max(bounds.top, rect.top) + Math.min(bounds.bottom, rect.bottom)) / 2;
+            if (formula.contains(document.elementFromPoint(x, y))) parts.push(source);
+          }
+          continue;
+        }
+      }
       readText(node, parent);
     }
     // Plain editors keep their value outside the text tree. Measure it in an
@@ -644,14 +738,14 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     windows.hidden = true;
     button.hidden = true;
     launcher.style.visibility = "hidden";
-    picker.firstElementChild.firstChild.textContent = "Tap a label or drag over text ";
+    picker.firstElementChild.firstChild.textContent = "Tap a formula or label, or drag over text ";
     picker.hidden = false;
     cancel.focus({preventScroll:true});
   }
   launcher.onclick = () => {
     const ready = topics.filter(t => t.unread);
     if (ready.length === 1) show(ready[0]);
-    else if (topics.length || nodes.length) browse();
+    else if (topics.length || nodes.length || studySelect) browse();
     else startPick();
   };
   cancel.onclick = cancelPick;

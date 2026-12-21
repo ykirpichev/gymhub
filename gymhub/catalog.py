@@ -14,11 +14,16 @@ Callers get shallow copies: they may set keys on what they receive, not change n
 """
 
 import json
+import logging
 import os
+import re
 import threading
 import time
 from functools import lru_cache
 from pathlib import Path
+
+from gymhub import gymversions
+from gymhub.blobs import bundle_key, open_blobs
 
 WATCHED = ("gyms", "problems")
 GYMS_SECONDS = 300
@@ -48,17 +53,60 @@ def _packed(folder):
     return data if isinstance(data, dict) else {}
 
 
-def browse(store, gym_id, doc):
+def _valid_rows(rows, count):
+    return (isinstance(rows, list) and len(rows) == count
+            and all(isinstance(r, dict) and isinstance(r.get("slug"), str) and r["slug"] for r in rows)
+            and len({r["slug"] for r in rows}) == count)
+
+
+def _uploaded_rows(store, gym_id, doc, sha):
+    """A different version may be live, or a course may not ship in this image.
+    Upload saves its immutable catalog before validation. Only retain list fields.
+    """
+    bundle = doc["bundle"]
+    if (not re.fullmatch("[0-9a-f]{64}", sha) or not isinstance(doc.get("version"), int)
+            or bundle.get("key") != bundle_key(gym_id, sha)
+            or bundle.get("version") != doc.get("version")):
+        return None
+    cache = _entry(store).setdefault("browse", {})
+    key = (sha, doc.get("version"), doc.get("problems"))
+    cached = cache.get(gym_id)
+    if cached and cached[0] == key and time.monotonic() < cached[1]:
+        return cached[2]
+
+    rows = None
+    try:
+        raw = open_blobs().get(gymversions.catalog_key(gym_id, sha), timeout=3)
+        data = json.loads(raw)
+        if isinstance(data, dict) and _valid_rows(data.get("problems"), doc.get("problems")):
+            rows = browse_rows(data["problems"])
+    except (Exception, SystemExit) as exc:
+        # open_blobs raises SystemExit for unconfigured storage on standalone boards.
+        # A missing or unreadable object must not break navigation.
+        logging.getLogger(__name__).warning("Using live exercise list for %s (%s)", gym_id, type(exc).__name__)
+    # Briefly remember failures too, so a broken object does not delay every visit.
+    cache[gym_id] = (key, time.monotonic() + (PROBLEMS_SECONDS if rows is not None else GYMS_SECONDS), rows)
+    return rows
+
+
+def browse(store, gym_id, doc, *, published_only=False):
     """Call after checking visibility on the current board. Never infer availability from the image."""
-    folder = os.environ.get("GYMHUB_COURSES_DIR")
-    if folder and doc.get("source") == "bundle":
-        entry = _packed(folder).get(gym_id)
+    if doc.get("source") == "bundle":
+        folder = os.environ.get("GYMHUB_COURSES_DIR")
+        entry = _packed(folder).get(gym_id) if folder else None
         sha = (doc.get("bundle") or {}).get("sha")
-        if isinstance(entry, dict) and sha and entry.get("sha") == sha:
-            rows = entry.get("problems")
-            if (isinstance(rows, list) and len(rows) == doc.get("problems")
-                    and all(isinstance(row, dict) and row.get("slug") for row in rows)):
-                return browse_rows(rows)
+        if isinstance(sha, str) and sha:
+            if (isinstance(entry, dict) and entry.get("sha") == sha
+                    and _valid_rows(entry.get("problems"), doc.get("problems"))):
+                return browse_rows(entry["problems"])
+            rows = _uploaded_rows(store, gym_id, doc, sha)
+            if rows is not None:
+                return [dict(row) for row in rows]
+    if published_only:
+        # The live collection can contain rows from a publish still in progress.
+        # Unlike the immutable catalogs above it must be filtered by version.
+        return browse_rows(p for _, p in store.where("problems", "gym", gym_id)
+                           if p.get("version") == doc["version"])
     return browse_rows(p for _, p in problems(store, gym_id))
 
 
@@ -67,12 +115,30 @@ class Watched:
 
     def __init__(self, inner):
         self.inner = inner
+        self._work_lock = threading.Lock()
+        self._work_until = 0.0
+        self._work_revision = None
         self.catalog_cache: dict = {"gyms": None, "gyms_at": 0.0, "problems": {}}
+
+    def work_revision(self):
+        """One bounded cross-instance check for the dispatcher and all idle machines.
+        Source writes replace the marker in their transaction. Force a full recovery
+        scan every six hours even for out-of-band writes that bypass the store.
+        """
+        with self._work_lock:
+            stamp = time.monotonic()
+            if stamp >= self._work_until:
+                self._work_revision = (self.inner.get("board_cache", "work") or {}).get("rev")
+                self._work_until = stamp + 300
+            return self._work_revision, int(stamp // 21600)
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
 
     def _wrote(self, collection: str, doc_id: str) -> None:
+        if collection == "users":
+            with self._work_lock:
+                self._work_until = 0.0
         if collection not in WATCHED:
             return
         gym_id = doc_id if collection == "gyms" else doc_id.split("__", 1)[0]  # problems/{gym}__{slug}
@@ -80,6 +146,7 @@ class Watched:
             if collection == "gyms":
                 self.catalog_cache["gyms"] = None
             self.catalog_cache["problems"].pop(gym_id, None)
+            self.catalog_cache.get("browse", {}).pop(gym_id, None)
 
     def set(self, collection, doc_id, data, merge=False):
         result = self.inner.set(collection, doc_id, data, merge=merge)
@@ -90,6 +157,12 @@ class Watched:
         result = self.inner.delete(collection, doc_id)
         self._wrote(collection, doc_id)
         return result
+
+    def delete_older(self, collection, doc_id, gym, version):
+        deleted = self.inner.delete_older(collection, doc_id, gym, version)
+        if deleted:
+            self._wrote(collection, doc_id)
+        return deleted
 
     def claim(self, collection, doc_id, expect, update):
         result = self.inner.claim(collection, doc_id, expect, update)

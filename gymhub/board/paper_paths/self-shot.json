@@ -1,0 +1,278 @@
+{
+  "id": "self-shot",
+  "title": "Self-Shot",
+  "full": "Self-Shot In-Context Learning for Robot-Use Agents",
+  "authors": "Qihao Zhao, Zeyang Guan et al. · 2026",
+  "arxiv": "2612.20074",
+  "pdf": "https://arxiv.org/pdf/2612.20074",
+  "topic": "robotics",
+  "blurb": "What can a robot-use agent put in its demonstration context when no expert trajectory exists? Self-Shot builds examples from the agent’s own attempts and revises them as it works.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "What if there is no demo?",
+      "minutes": 5,
+      "read": [
+        [
+          "Introduction",
+          1
+        ],
+        [
+          "The setting and challenges",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "The authors propose building a demonstration from the policy’s own deployment experience.",
+          1,
+          "self-shot uses a demonstration assembled from the policy’s own interactions."
+        ],
+        [
+          "The authors evaluate the method over a stream that includes episodes before a demonstration is available.",
+          2,
+          "All the episodes contribute to the reported result, even those before a demonstration becomes available."
+        ]
+      ],
+      "aid": "Suppose you are deploying a robot to sort objects, but you cannot record an expert example for every task and robot. You can run the controller **zero-shot**, meaning it gets the instruction but no demonstration, or provide a demonstration in its context without changing its weights. The puzzle is whether the robot’s own attempts can supply that example.\n\nSelf-Shot treats a deployment as a stream of different layouts. After each attempt, it reviews what happened and may retain useful interactions, even if the overall attempt failed. For example, placing one object correctly can be useful even if the robot later drops another. The next attempt can read those observations and actions as a demonstration. The method must judge its own progress from observations rather than using an environment-provided success label. All attempts count in evaluation, including the initial one before any self-shot exists.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A sorting attempt places one object correctly but fails overall. Why might Self-Shot still use it?",
+        "why": "The builder can retain a useful part without claiming that the entire task succeeded or updating the policy weights.",
+        "choices": [
+          [
+            "Its simulator reward can be used to train the controller.",
+            false
+          ],
+          [
+            "The failed episode can be relabeled as a complete success.",
+            false
+          ],
+          [
+            "The completed placement can become an example for a later attempt.",
+            true
+          ],
+          [
+            "The next attempt must repeat the whole trajectory unchanged.",
+            false
+          ]
+        ],
+        "hint": "Distinguish the outcome of one interaction from the outcome of the entire episode."
+      }
+    },
+    {
+      "id": "method",
+      "title": "How is a self-shot built?",
+      "minutes": 9,
+      "read": [
+        [
+          "Builder overview and Slice",
+          5
+        ],
+        [
+          "Judge, Compose, and Revise",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "The authors distinguish partial examples from a continuous trajectory.",
+          6,
+          "The self-shot thus contains examples, not a single continuous trajectory."
+        ],
+        [
+          "The authors retain the policy’s issued action rows in the self-shot.",
+          6,
+          "the self-shot contains the exact action rows that the policy issued during each shown interaction"
+        ]
+      ],
+      "aid": "In episode k, the policy receives the instruction, the current self-shot, and live episode memory:\n\n$$C_t = (\\ell, S_{k-1}, M_t),\\qquad S_0=\\varnothing.$$\n\nA zero-shot baseline has no retained demonstration; Self-Shot can add one after review. **Toy example:** a robot picks up a block, places it correctly, then fails at a second block. Slice locates gripper close-to-open interactions from robot state. Judge compares before-and-after images and marks the first interaction done, not done, or unsure; it separately checks the final scene against every requirement. Compose can retain the first interaction’s images and executed action rows without adding a successful ending. If no complete episode exists, partial examples can come from different episodes; their order is occurrence order, not guaranteed task-step identity.\n\nRevise prefers better-ranked candidates and retires a demonstration after three consecutive misses: episodes judged incomplete with fewer done interactions than the demonstration shows. Judgments can be wrong.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The model judges one placement done, but the final scene fails a requirement. What can Compose show?",
+        "why": "Interaction and episode judgments are separate. A useful local interaction can be retained even when the final scene is incomplete.",
+        "choices": [
+          [
+            "The entire episode with its ending labeled complete.",
+            false
+          ],
+          [
+            "The completed placement as a partial example, without a successful episode ending.",
+            true
+          ],
+          [
+            "Only a verbal lesson, because action rows require a fully successful episode.",
+            false
+          ],
+          [
+            "Nothing until the environment supplies a success label.",
+            false
+          ]
+        ],
+        "hint": "Consider the two levels at which Judge evaluates the recording."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Before reading the comparison: on Arrange Largest Number, GPT-6 Astra at xhigh is tested with RoboICL on the same five layouts. Does adding its expert demonstration raise or lower mean progress relative to zero-shot?",
+        "options": [
+          "Raise it",
+          "Lower it"
+        ],
+        "correct": 1,
+        "why": "One-shot scores 58 versus 71 for zero-shot. The authors suggest that copying an expert’s order for one layout can mislead the policy on other layouts; this is a proposed explanation, not a demonstrated causal result."
+      },
+      "id": "results",
+      "title": "Does a demo always help?",
+      "minutes": 8,
+      "read": [
+        [
+          "Main benchmark results",
+          8
+        ],
+        [
+          "Expert versus zero-shot comparison",
+          10
+        ],
+        [
+          "Arrange Largest Number scores",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "The authors report higher mean progress with Self-Shot across all 42 tasks in the medium-effort experiment.",
+          8,
+          "Self-Shot raises the mean progress score of zero-shot RoboICL from 40.91 to 53.82."
+        ],
+        [
+          "The authors suggest that an expert trajectory’s order can mislead the policy on different layouts.",
+          10,
+          "A likely reason is that the demonstration shows one layout solved in one order, and the policy follows it on layouts where its own way works better."
+        ],
+        [
+          "For Arrange Largest Number, the published zero-shot and one-shot mean progress scores were 71.00 and 58.00.",
+          9,
+          "Arrange Largest Number 4.11 4.36 57.00 71.00 58.00 80.00"
+        ]
+      ],
+      "aid": "The expert demonstration is not uniformly beneficial: on Arrange Largest Number, published RoboICL scores 71 zero-shot versus 58 one-shot on five layouts, using GPT-6 Astra at xhigh. The authors suggest that following the demonstration’s order can be a poor fit for a different layout. Testing that explanation would require varying the expert trajectory or its order while holding layouts and controller fixed.\n\nThe broader matched-harness result uses GPT-6.2 Astra at medium effort: over all 42 RoboDojo tasks, mean progress rises from 40.91 zero-shot to 53.82 with Self-Shot. Progress is not the same as task success, and the mean does not imply every task improves: four fall below zero-shot. The real-robot study covers only three tasks and 20 layouts each, so it establishes feasibility more clearly than a precise real-world gain. Also, the paper’s Self-Shot score on the nine-task published comparison uses ten layouts rather than the baselines’ five.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What can you conclude from the 42-task mean progress comparison?",
+        "why": "The reported metric is mean progress, not success rate, and the paper reports four tasks below zero-shot.",
+        "choices": [
+          [
+            "The comparison isolates exactly which builder component caused the gain.",
+            false
+          ],
+          [
+            "Self-Shot is proven better than an expert demonstration on every task.",
+            false
+          ],
+          [
+            "Self-Shot improved the aggregate progress score in this setup, but did not improve every task.",
+            true
+          ],
+          [
+            "Self-Shot completed 53.82% of all episodes successfully.",
+            false
+          ]
+        ],
+        "hint": "Separate an aggregate progress metric from per-task outcomes and causal attribution."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What changed from RoboICL?",
+      "minutes": 6,
+      "read": [
+        [
+          "Related robot-use agents",
+          3
+        ],
+        [
+          "Cross-episode experience",
+          4
+        ],
+        [
+          "Builder ablation",
+          11
+        ]
+      ],
+      "claims": [
+        [
+          "The authors describe Self-Shot as building on RoboICL’s controller and replacing its expert example.",
+          3,
+          "Self-Shot builds upon the controller of RoboICL and substitutes the expert demonstration with experience from the episodes of the policy itself."
+        ],
+        [
+          "The authors say the method assembles and revises demonstrations including useful interactions from failed episodes.",
+          4,
+          "Self-Shot assembles an in-context demonstration from recorded images and action rows, including useful interactions from failed episodes, and revises it during deployment."
+        ]
+      ],
+      "aid": "The closest predecessor is RoboICL: it already uses a foundation model as a low-level controller, with current-episode memory and, when available, an expert demonstration. Self-Shot keeps that controller and replaces the expert demonstration slot with selected experience from the policy’s own previous episodes. The incremental contribution is the review-and-revision harness around an existing in-context controller, not a new trained robot policy or a new action interface.\n\nReusing rollouts is not itself new. The cited systems also carry text memories, code, skills, or successful executions across episodes. The authors’ particular combination retains images and action rows, can use parts of failed episodes, and selects them without environment success signals. A simpler zero-shot controller may be enough when no useful interaction is likely to emerge, when there are too few attempts to amortize review, or when the task is already reliably solved. Those are engineering considerations, not universal thresholds established by this paper.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which description best separates Self-Shot from its closest predecessor?",
+        "why": "RoboICL already supplies the controller and current-episode memory; the new harness creates and maintains the demonstration.",
+        "choices": [
+          [
+            "It introduces current-episode memory to a controller that previously had none.",
+            false
+          ],
+          [
+            "It keeps RoboICL’s controller but builds and revises its demonstration from the policy’s own experience.",
+            true
+          ],
+          [
+            "It trains a new low-level policy from simulator rewards after every episode.",
+            false
+          ],
+          [
+            "It replaces all action examples with a fixed library of expert skills.",
+            false
+          ]
+        ],
+        "hint": "Ask which part of the controller’s context changes across episodes."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you transfer it?",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "Without notes: a robot is assembling a new fixture. Its current self-shot shows two interactions judged done. Three consecutive later episodes are each judged incomplete and have only one interaction judged done. What should the builder do next?",
+        "why": "Each episode is a miss under the paper’s rule, triggering retirement after three consecutive misses. Recomposition may produce an empty self-shot if no eligible experience remains.",
+        "choices": [
+          [
+            "Declare the latest episode complete because one interaction succeeded.",
+            false
+          ],
+          [
+            "Retire the current self-shot’s source episodes and recompose from remaining eligible experience.",
+            true
+          ],
+          [
+            "Keep the self-shot indefinitely because its original rank cannot change.",
+            false
+          ],
+          [
+            "Update the model weights using the three failed episodes.",
+            false
+          ]
+        ],
+        "hint": "Consider both the episode verdict and the number of done interactions relative to the current example."
+      }
+    }
+  ],
+  "submitted": "2026-12-12",
+  "drafted": {
+    "model": "gpt-6.1-terra"
+  }
+}

@@ -29,14 +29,16 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 
 from typing import Any
 
-from gymhub import catalog, gymaccess, gymdraft, gymversions, jobqueue, kinds, leaderboard, packages, quotas, reviews, tutor
+from gymhub import catalog, gymaccess, gymdraft, gymversions, jobqueue, kinds, leaderboard, llm, packages, quotas, reviews, tutor
 from gymhub.blobs import BlobMissing, open_blobs
-from gymhub.board import auth
+from gymhub.board import auth, previews
 from gymhub.board.auth import User, can_run, current_user, require_admin
 from gymhub.store import new_id, now, problem_id
 
@@ -118,84 +120,103 @@ def guest_page():
 _GUEST_INDEX = json.loads(Path(__file__).with_name("guest-index.json").read_text())
 
 
-def _guest_course(store, gym: str, doc: dict | None) -> bool:
-    # "Public" community uploads are public to members. Only the board's own
-    # repository bundles may opt in through the course seeder (source=repo).
+def _guest_version(store, gym: str, doc: dict | None) -> dict | None:
+    # Public community uploads still require membership. Check visibility on each call.
     if not doc or doc.get("visibility") != "public" or doc.get("hidden") or not gymversions.is_bundle_gym(doc):
-        return False
+        return None
     version = doc.get("version")
     sha = (doc.get("bundle") or {}).get("sha")
     if not isinstance(version, int) or not sha:
-        return False
-    # Cache immutable provenance, never an access decision. A replacement
-    # bundle at the same course URL needs its own provenance check.
-    cache = getattr(store, "catalog_cache", {}).setdefault("guest_versions", {})
-    if cache.get(gym, ())[:2] == (version, sha):
-        return cache[gym][2]
+        return None
     record = store.get("gym_versions", gymversions.version_id(gym, version)) or {}
-    if record.get("status") != "published" or record.get("sha") != sha:
-        return False
-    trusted = record.get("source") == "repo"
-    cache[gym] = (version, sha, trusted)
-    return trusted
+    if record.get("status") != "published" or record.get("sha") != sha or record.get("source") != "repo":
+        return None
+    return record
 
 
-def _guest_activity(problem: dict, version: int) -> bool:
-    if problem.get("version") != version or not problem.get("slug"):
-        return False
-    kind = problem.get("kind")
-    if kind in ("lesson", "checklist"):
-        return True
-    if kind != "code" or not (problem.get("starters") or {}).get("python"):
-        return False
-    try:
-        cases = json.loads(problem.get("examples") or "{}").get("cases")
-    except (ValueError, TypeError, AttributeError):
-        return False
-    return isinstance(cases, list) and bool(cases)
+def _guest_course(store, gym, doc):
+    record = _guest_version(store, gym, doc)
+    if not record:
+        return None
+    # The image also contains summaries for versions published before this field existed.
+    packed = _GUEST_INDEX.get(gym, {})
+    if "guest_steps" in record:
+        return json.loads(record["guest_steps"])
+    if packed.get("sha") == record["sha"]:
+        return packed["steps"]
+    return gymversions.guest_steps((p for _, p in store.where("problems", "gym", gym)), doc["version"])
+
+
+def _guest_index(store):
+    # The store replaces this document atomically on gym/version changes. Fill it
+    # once on first demand. Never install a stale snapshot over a newer revision.
+    for _ in range(3):
+        marker = store.get("board_cache", "guest")
+        if marker is None:  # migration of existing boards
+            marker = store.transact("board_cache", "guest", lambda doc: doc or {"rev": "initial"})
+        if marker.get("index"):
+            return json.loads(marker["index"])
+        courses = []
+        # Bypass instance caches while building the shared snapshot.
+        for gym, doc in store.recent("gyms", "updated_at", catalog.MAX_GYMS):
+            steps = _guest_course(store, gym, doc)
+            if steps:
+                courses.append({"id": gym, "title": doc.get("title", gym),
+                                "steps": sorted(steps, key=lambda p: p.get("order", 0)),
+                                "version": doc["version"], "sha": doc["bundle"]["sha"]})
+        courses.sort(key=lambda c: c["title"])
+        encoded = json.dumps(courses, separators=(",", ":"))
+        if len(encoded) > 900_000:  # serve oversized catalogs without storing them
+            if (store.get("board_cache", "guest") or {}).get("rev") == marker["rev"]:
+                return courses
+        elif store.claim("board_cache", "guest", {"rev": marker["rev"]}, {"index": encoded}):
+            return courses
+    raise HTTPException(503, "Courses are being updated. Please retry.")
+
+
+def _practice_index(store):
+    # Cached indexes can outlive a deployment. Apply the current preview policy on read.
+    from gymhub.board import library
+
+    courses = None
+    for course in _guest_index(store):
+        gym = course["id"]
+        if not previews.limited(gym):
+            yield course
+            continue
+        if courses is None:
+            courses = library._courses()
+        doc, steps = courses.get(gym, ({}, []))
+        if doc.get("version") != course["version"] or doc["bundle"]["sha"] != course["sha"]:
+            continue
+        allowed = previews.samples(gym, steps)
+        visible = [s for s in course["steps"] if s["slug"] in allowed]
+        if visible:
+            yield {**course, "steps": visible}
 
 
 @router.get("/api/guest/courses")
 def guest_courses():
-    store = _board().store
-    courses = []
-    for gym, doc in catalog.gyms(store):
-        if not _guest_course(store, gym, doc):
-            continue
-        packed = _GUEST_INDEX.get(gym)
-        if packed and packed["sha"] == doc["bundle"]["sha"]:
-            steps = packed["steps"]
-        else:
-            steps = [{k: p[k] for k in ("slug", "title", "kind", "minutes", "difficulty", "track", "order") if k in p}
-                 for _, p in catalog.problems(store, gym) if _guest_activity(p, doc["version"])]
-        if steps:
-            steps = sorted(steps, key=lambda p: p.get("order", 0))
-            courses.append({"id": gym, "title": doc.get("title", gym), "steps": steps})
-    return {"courses": sorted(courses, key=lambda c: c["title"])}
+    return {"courses": [{k: course[k] for k in ("id", "title", "steps")}
+                        for course in _practice_index(_board().store)]}
 
 
 @router.get("/api/guest/courses/{gym}/{slug}")
 def guest_step(gym: str, slug: str):
     store = _board().store
     missing = HTTPException(404, "This activity is unavailable for guest practice.")
-    # Look up candidates in the bounded public index, not arbitrary document IDs.
-    doc = next((d for key, d in catalog.gyms(store) if key == gym), None)
-    if not _guest_course(store, gym, doc):
+    doc = next((course for course in _practice_index(store) if course["id"] == gym), None)
+    if not doc or not any(s["slug"] == slug for s in doc["steps"]):
         raise missing
-    packed = _GUEST_INDEX.get(gym)
-    if packed and packed["sha"] == doc["bundle"]["sha"]:
-        if not any(s["slug"] == slug for s in packed["steps"]):
-            raise missing
-        problem = store.get("problems", problem_id(gym, slug))
-        if not problem or problem.get("gym") != gym or problem.get("slug") != slug:
-            raise missing
-    else:
-        problem = next((p for _, p in catalog.problems(store, gym) if p.get("slug") == slug), None)
-    if not problem or not _guest_activity(problem, doc["version"]):
+    problem = store.get("problems", problem_id(gym, slug))
+    if not problem or problem.get("gym") != gym or problem.get("slug") != slug:
+        raise missing
+    if not gymversions.guest_activity(problem, doc["version"]):
         raise missing
     # Another board instance may have changed visibility since the index was built.
     live = store.get("gyms", gym)
-    if not _guest_course(store, gym, live) or live["bundle"]["sha"] != doc["bundle"]["sha"]:
+    if (not _guest_version(store, gym, live) or live["version"] != doc["version"]
+            or live["bundle"]["sha"] != doc["sha"]):
         raise missing
     result = {k: problem[k] for k in ("slug", "title", "kind", "statement", "hints") if k in problem}
     if problem["kind"] == "code":
@@ -233,14 +254,14 @@ def explore(q: str = "", tag: str = "", user: User = Depends(current_user)):
     return {"gyms": gyms, "tags": [name for name, _count in tags.most_common(20)]}
 
 
-def _settings(gym: str, doc: dict, current: str) -> dict:
+def _settings(gym: str, doc: dict, current: str, *, is_admin: bool) -> dict:
     reply = {
         "role": current, "visibility": gymaccess.visibility(doc), "allow_fork": bool(doc.get("allow_fork")),
         "tags": doc.get("tags") or [], "editors": _emails(doc.get("editors") or []),
         "learners": _emails(doc.get("learners") or []), "uploaded": doc.get("source") == "bundle",
         **{f"pending_{role}s": emails for role, emails in gymaccess.pending(_board().store, gym).items()},
         "has_draft": _board().store.get("gym_drafts", gym) is not None,
-        "tutor": doc.get("tutor", True), "tutor_available": tutor.enabled(), "leaderboard": bool(doc.get("leaderboard")),
+        "tutor": doc.get("tutor", True), "tutor_available": tutor.enabled(_board().store, is_admin=is_admin), "leaderboard": bool(doc.get("leaderboard")),
         "visibility_requested": doc.get("visibility_requested"),
         "public_needs_review": bool(auth.auth_settings().get("public_gyms_need_review")),
         "hidden": doc.get("hidden"),
@@ -254,7 +275,7 @@ def _settings(gym: str, doc: dict, current: str) -> dict:
 def gym_settings(gym: str, user: User = Depends(current_user)):
     board = _board()
     doc = board.require_gym(user, gym, "editor")
-    return _settings(gym, doc, board.gym_role(user, doc))
+    return _settings(gym, doc, board.gym_role(user, doc), is_admin=user.is_admin)
 
 
 class GymSettings(BaseModel):
@@ -316,7 +337,7 @@ def update_gym_settings(gym: str, body: GymSettings, user: User = Depends(curren
         fields["share_code"] = gymaccess.new_share_code()
     board.store.set("gyms", gym, fields, merge=True)
     doc = board.store.get("gyms", gym)
-    return {**_settings(gym, doc, "owner"), "kept_learners": kept}
+    return {**_settings(gym, doc, "owner", is_admin=user.is_admin), "kept_learners": kept}
 
 
 @router.post("/api/gyms/{gym}/share-code")
@@ -614,7 +635,7 @@ def gym_stats(gym: str, user: User = Depends(current_user)):
     progresses = [(item.get("data") or {}) for _id, item in store.where("user_progress", "gym", gym)]
     if doc.get("source") != "bundle":
         progresses.append((store.get("progress", gym) or {}).get("data") or {})  # the owner's local files
-    problems = sorted((item for _id, item in store.where("problems", "gym", gym)), key=lambda item: item.get("order", 0))
+    problems = sorted(catalog.browse(store, gym, doc), key=lambda item: item.get("order") or 0)
     rows = []
     for problem in problems:
         slug = problem["slug"]
@@ -637,7 +658,7 @@ def gym_stats(gym: str, user: User = Depends(current_user)):
             else:
                 attempts_stuck.append(attempts)
         rows.append({
-            "slug": slug, "title": problem.get("title", slug), "started": started, "solved": solved,
+            "slug": slug, "title": problem.get("title") or slug, "started": started, "solved": solved,
             "stuck": started - solved, "solve_rate": round(solved / started, 2) if started else None,
             "attempts_to_solve": round(sum(attempts_solved) / len(attempts_solved), 1) if attempts_solved else None,
             "attempts_while_stuck": round(sum(attempts_stuck) / len(attempts_stuck), 1) if attempts_stuck else None,
@@ -686,7 +707,9 @@ def _grade_answer(gym: str, slug: str, body: Answer, user: User, *, practice: bo
     if len(json.dumps(body.response)) > kinds.MAX_RESPONSE + 1000:
         raise HTTPException(413, "That answer is too long")
     ai_grading = not practice and not tutor.board_cap_reached(store)
-    essay_by_llm = kind == "essay" and not isinstance(body.response, dict) and ai_grading and tutor.enabled()
+    if kind == "essay" and isinstance(body.response, dict) and not isinstance(body.response.get("self_assessed"), bool):
+        raise HTTPException(400, "Submit essay text or a self-assessment.")
+    essay_by_llm = kind == "essay" and not isinstance(body.response, dict) and ai_grading and tutor.claude_enabled()
     if essay_by_llm and not user.is_admin:
         try:
             quotas.check_and_count(store, user.uid)  # an essay costs a model call
@@ -702,7 +725,8 @@ def _grade_answer(gym: str, slug: str, body: Answer, user: User, *, practice: bo
     if practice and not key:
         raise HTTPException(503, "The answer key is unavailable. Try again later.")
     try:
-        result = kinds.grade(kind, problem, key, body.response, problem.get("statement", ""), ai=ai_grading)
+        result = kinds.grade(kind, problem, key, body.response, problem.get("statement", ""),
+                             ai=ai_grading, is_admin=user.is_admin)
     except kinds.BadResponse as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # the essay grader's API failed: nothing recorded, try again
@@ -781,17 +805,25 @@ class TutorRequest(BaseModel):
     lang: str = Field(default="", max_length=20)
     code: str | None = Field(default=None, max_length=200_000)
     job_id: str | None = Field(default=None, max_length=80)
+    provider: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")  # the assistant's model picker
+    effort: str | None = Field(default=None, pattern=r"^(fast|balanced|deep)$")
 
 
 @router.get("/api/my/tutor")
 def my_tutor(user: User = Depends(current_user)):
     store = _board().store
-    return {"enabled": tutor.enabled(), "budget": None if user.is_admin else tutor.monthly_budget(),
-            "usage": tutor.usage(store, user.uid), "paused": tutor.board_cap_reached(store)}
+    chosen = tutor.provider(store, is_admin=user.is_admin)
+    reply = {"enabled": chosen is not None, "budget": None if user.is_admin else tutor.monthly_budget(),
+             "usage": tutor.usage(store, user.uid), "paused": tutor.board_cap_reached(store)}
+    if chosen is not None:  # learners see whose model reads their code
+        reply["provider_label"] = chosen.label
+    reply["providers"] = [p.public() for p in llm.choices(is_admin=user.is_admin)]
+    reply["provider"] = chosen.id if chosen else None
+    return reply
 
 
 @router.post("/api/gyms/{gym}/problems/{slug}/tutor")
-def ask_tutor(gym: str, slug: str, body: TutorRequest, user: User = Depends(current_user)):
+def ask_tutor(request: Request, gym: str, slug: str, body: TutorRequest, user: User = Depends(current_user)):
     board = _board()
     store = board.store
     gym_doc = board.require_gym(user, gym)
@@ -824,15 +856,55 @@ def ask_tutor(gym: str, slug: str, body: TutorRequest, user: User = Depends(curr
     if body.question:
         prompt += f"\n<learner_message>{body.question}</learner_message>"
     try:
-        reply = tutor.ask(store, user.uid, user.is_admin, body.action, prompt)
+        stream = "application/x-ndjson" in request.headers.get("accept", "") and body.action not in tutor.GUIDED_ACTIONS
+        reply = tutor.ask(store, user.uid, user.is_admin, body.action, prompt, provider_name=body.provider,
+                          effort=body.effort, stream=stream)
+        if stream:
+            return _tutor_stream(reply, lambda: reviews.assisted(store, user.uid, gym, slug))
         reviews.assisted(store, user.uid, gym, slug)
         return reply
+    except tutor.ModelNotAllowed as exc:
+        raise HTTPException(403, str(exc)) from exc
     except tutor.TutorUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except tutor.BudgetExceeded as exc:
         raise HTTPException(429, str(exc)) from exc
     except Exception as exc:  # the API failed; nothing was charged
         raise HTTPException(502, f"The tutor is unavailable right now ({type(exc).__name__}). Try again in a minute.") from exc
+
+
+def _tutor_stream(chunks, assisted):
+    """Send only visible text. The final event includes the authoritative answer, usage and model stats."""
+    started = False
+
+    def events():
+        nonlocal started
+        try:
+            while True:
+                try:
+                    text = next(chunks)
+                except StopIteration as done:
+                    yield json.dumps({"done": True, **done.value}) + "\n"
+                    return
+                if not started:
+                    assisted()
+                    started = True
+                yield json.dumps({"text": text}) + "\n"
+        except Exception:
+            yield '{"error":"The tutor could not finish the reply. Please try again."}\n'
+        finally:
+            chunks.close()
+
+    output = events()
+
+    def finish():
+        # A disconnected browser must not skip the provider's final usage event.
+        if started:
+            for _ in output:
+                pass
+
+    return StreamingResponse(output, media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"},
+                             background=BackgroundTask(finish))
 
 
 # ---- leaderboards (gymhub/leaderboard.py) -----------------------------------------------------------

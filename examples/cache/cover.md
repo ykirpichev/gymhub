@@ -1,0 +1,3 @@
+Built-in image generation prompt
+
+Create one panoramic ultra-wide 2.5:1 editorial cover for an advanced course on memory systems. A cinematic microscopic oblique view of an exposed silicon die. Across the center and right, precise rectangular banks of finely gridded violet SRAM cells and gold-copper interconnects. One selected slender row of cells glows bright turquoise and a luminous fine bus runs into it from left center. Shallow macro depth of field at the far edges, inky midnight shadows, restrained rich color, believable material and elegant geometry. Quiet dark left edge. Edge to edge image only. No labels, letters, numbers, logos, symbols or borders.

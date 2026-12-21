@@ -1,0 +1,297 @@
+{
+  "short": "JiT-World",
+  "topic": "vision",
+  "blurb": "JiT-World splits a generated, explorable world into two jobs: coding agents and a world engine keep an explicit state of 3D boxes (what exists, where, what NPCs do), and a streaming video model paints the view from the projected 2D boxes. Worth reading if you care about how to make video world models remember things that happen off screen.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Video worlds forget, agent worlds are slow",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 1, Introduction (three challenges)",
+          "page": 2,
+          "find": "Meeting these requirements is challenging for three reasons"
+        },
+        {
+          "label": "Section 3.1, Boxes as an interface for world intent",
+          "page": 3,
+          "find": "Boxes as an Interface for World Intent"
+        }
+      ],
+      "aid": "The goal is a world nobody authored in advance: it is built just ahead of where the user walks, it remembers what the user and NPCs did, and it keeps changing while you are not looking.\n\nTwo tools each solve half of this. A **video world model** produces realistic pixels, but its only memory is past frames. If an NPC moves a stool while the camera faces away, no frame ever showed the move, so there is nothing to recall. A **coding agent** driving a 3D engine keeps explicit state, but writing geometry for every leaf, cloth fold and hand pose in real time is impractical.\n\nThe paper's answer is a division of labour with a deliberately thin interface: **boxes**. Each entity has a persistent id, a text description and a 3D bounding box. Agents only say *where things are and how big*, which is a few numbers per object. The video model decides *what they look like and how they move in detail*. A second reason for boxes is training data: 2D boxes can be detected and tracked in ordinary videos, so the video model can be trained without paired 3D scenes.",
+      "claims": [
+        {
+          "text": "The authors argue that memory in video models cannot capture an object moved while it was out of view.",
+          "page": 2,
+          "quote": "but an object moved while out of view leaves no observation to recall"
+        },
+        {
+          "text": "Their key insight is that agents need only state object-level spatial intent and can leave geometry, appearance and motion to the video model.",
+          "page": 2,
+          "quote": "Our key insight is that agents only need to specify object-level spatial intent, leaving detailed geometry, appearance, and motion to video priors."
+        },
+        {
+          "text": "They say box-video training pairs come directly from detection and tracking, with no reconstructed scenes or paired 3D annotations.",
+          "page": 3,
+          "quote": "Corresponding 2D box–video pairs can be obtained directly through detection and tracking."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "A pure video world model with pose-based frame memory is used. While the camera looks away, the story says an NPC moved a stool. Why will the returning view most likely show the stool in its old place?",
+        "choices": [
+          [
+            "Its memory can only recall frames it generated, and no frame ever showed the move.",
+            true
+          ],
+          [
+            "Pose-based retrieval is too slow to run when the camera turns back.",
+            false
+          ],
+          [
+            "Video models cannot render the same object twice in one session.",
+            false
+          ],
+          [
+            "The stool's text description was deleted when it left the view.",
+            false
+          ]
+        ],
+        "why": "Frame memory recalls observations. A change that happened off screen produces no observation, so only an explicit world state can carry it.",
+        "hint": "Ask what a frame memory can contain if the event never appeared on screen."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Agents, a box world, and a box-conditioned video model",
+      "minutes": 14,
+      "read": [
+        {
+          "label": "Figure 2, overview",
+          "page": 4,
+          "find": "Overview of JiT-World"
+        },
+        {
+          "label": "Section 3.3, agentic world construction",
+          "page": 4,
+          "find": "Agentic World Construction and Interaction"
+        },
+        {
+          "label": "Section 3.4, regional attention and history retrieval",
+          "page": 5,
+          "find": "Binding descriptions to moving entities"
+        }
+      ],
+      "aid": "One loop per video **block** (17 frames):\n\n1. A **construction agent** plans regions (object list + box templates + layout) and fills nearby unbuilt **chunks** asynchronously, ahead of the user's direction of travel and outside the viewing range. The engine fixes support/collision problems.\n2. **NPC agents** (LLMs) read a structured state of nearby objects, independent of the camera, and write programs (navigate, carry, talk). The engine executes them and stores results, even off screen.\n3. The engine projects each 3D box under the user's camera, removes occluded parts, and takes the tight 2D rectangle, matching how training boxes were made from tracked masks.\n4. The video model generates block $X_k$ from boxes $B_k$, the global prompt $s$, entity descriptions $D_k$ and history $H_k$ (first frame, previous block, two earlier blocks chosen by camera-pose closeness).\n\nBoxes enter in two ways: as a box-outline video encoded with the VAE and concatenated as tokens, and through **regional attention** that ties each description to the tokens its box covers. Both live in one masked attention:\n\n$$O=\\mathrm{softmax}\\left(\\frac{QK^\\top}{\\sqrt{d_h}}+M^{reg}+M^{temp}\\right)V$$\n\n$M^{reg}$ allows a query-key pair only if they share a group (global, or one entity's text + region); $M^{temp}$ lets the current block see history but not the reverse. Text and scene prompts stay fixed across blocks, so world changes reach the video model only through boxes.",
+      "claims": [
+        {
+          "text": "The visual history for each block is the first frame, the preceding generated block, and two earlier blocks retrieved by camera pose.",
+          "page": 4,
+          "quote": "contains the first frame, the preceding generated block, and two earlier generated blocks retrieved by camera pose"
+        },
+        {
+          "text": "World construction runs asynchronously while the user explores already built regions.",
+          "page": 4,
+          "quote": "Planning and construction run asynchronously while users explore completed regions, so new regions can be ready before users arrive"
+        },
+        {
+          "text": "The video model learns of an NPC's change only through the projected boxes, since scene and entity text stay fixed.",
+          "page": 5,
+          "quote": "The video model receives this change only through the projected boxes, because scene and entity text remain fixed across blocks."
+        },
+        {
+          "text": "Entity descriptions do not attend to the global prompt or to each other, so they stay separate.",
+          "page": 5,
+          "quote": "Entity text has no direct connection to global or other entity text, so the descriptions stay separate."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "An NPC carries a stool off screen. When the camera returns, which input tells the video model where the stool is now?",
+        "choices": [
+          [
+            "The stool's current projected 2D box in this block's box condition.",
+            true
+          ],
+          [
+            "An updated entity description saying the stool has moved.",
+            false
+          ],
+          [
+            "The pose-retrieved history blocks, which show the stool's location.",
+            false
+          ],
+          [
+            "The first frame, which the engine regenerates after every change.",
+            false
+          ]
+        ],
+        "why": "Text is fixed across blocks and retrieved history shows the scene before the move; the box from the engine's state carries the new position, while history supplies appearance.",
+        "hint": "Recall which inputs stay fixed across blocks and which come from the engine's current state."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "JiT-World leads Table 1 on box IoU and both GPT ratings. On the VBench-I2V quality score, against the five video baselines, which direction do you expect?",
+        "options": [
+          "It also has the highest VBench quality score.",
+          "It falls below the best baseline on VBench quality score."
+        ],
+        "correct": 1,
+        "why": "Following boxes and completing actions is not the same as VBench's generic image and motion quality. The authors report that its VBench quality score is within 1.61 points of the best baseline, not above it."
+      },
+      "id": "results",
+      "title": "What the experiments show",
+      "minutes": 12,
+      "read": [
+        {
+          "label": "Table 1, video model comparison",
+          "page": 6,
+          "find": "Video model comparison on 30 scenes"
+        },
+        {
+          "label": "Section 4.3, boxes versus coarse meshes",
+          "page": 7,
+          "find": "Benefit of Boxes as a Proxy"
+        },
+        {
+          "label": "Table 4, history retrieval ablation",
+          "page": 8,
+          "find": "History retrieval ablation"
+        }
+      ],
+      "aid": "Three questions, three kinds of evidence.\n\n**Does the video model follow boxes?** On 30 scenes, JiT-World gets the highest box IoU (0.691) and the highest GPT-rated action completion and visual quality (0-4 scale). Two baselines (LingBot-World-Fast, SANA-WM) take camera trajectories, not boxes, so they are references rather than equal comparisons. On the VBench quality score it is *not* the best.\n\n**Are boxes cheaper than meshes?** With the same LLM and constraints, boxes need far fewer output tokens and much less time per chunk; in the forest walk the user waits 0 s at a new region's boundary with boxes and 7.69 s with coarse meshes. Layout quality was judged by another LLM.\n\n**Does off-screen state persist?** Shown qualitatively (Fig. 5, S1): NPCs and a duck appear in updated positions on return. There is no quantitative metric for this.\n\nAblations: the box-outline video gives most of the spatial control; regional attention adds the rest (these use bidirectional models, not the final streaming one). Pose-based retrieval wins on appearance consistency metrics but not on IoU. Speed: about 1.26 s per 17-frame block on four GPUs, so not yet real time. The authors note limited training scale causes appearance and motion flaws.",
+      "claims": [
+        {
+          "text": "JiT-World obtains the highest IoU, action-completion and visual-quality ratings, with visual quality 3.53 against 3.33 for the strongest baseline.",
+          "page": 7,
+          "quote": "obtains the highest IoU, action-completion rating, and visual-quality rating, with a visual-quality rating of 3.53 compared with 3.33 for the strongest baseline"
+        },
+        {
+          "text": "Its VBench quality score is not the best; it is within 1.61 points of the best baseline.",
+          "page": 7,
+          "quote": "Its VBench quality score is within 1.61 points of the best baseline."
+        },
+        {
+          "text": "A chunk takes 1.52 s to build with boxes versus 14.09 s with coarse meshes on average.",
+          "page": 7,
+          "quote": "a chunk takes 1.52 s to construct with boxes and 14.09 s with coarse meshes on average"
+        },
+        {
+          "text": "Removing regional attention lowers keyframe IoU from 0.960 to 0.874, and removing the box-outline video lowers it to 0.695.",
+          "page": 7,
+          "quote": "Removing regional attention lowers keyframe IoU from 0.960 to 0.874, and removing the box-outline video lowers it to 0.695"
+        },
+        {
+          "text": "The video model generates a 17-frame block in 1.26 s when distributed across four GPUs.",
+          "page": 13,
+          "quote": "In a distributed deployment across four GPUs, JiT-World’s video model generates a 17-frame block in 1.26 s"
+        }
+      ],
+      "check": {
+        "kind": "number",
+        "prompt": "Using the average chunk construction times in Section 4.3, how many times faster is building a chunk with boxes than with coarse meshes? (one decimal)",
+        "answer": 9.3,
+        "tolerance": 0.1,
+        "why": "14.09 s / 1.52 s ≈ 9.3. That gap is why boxes can stay ahead of a walking user while meshes cause a wait at region boundaries.",
+        "hint": "Divide the mesh time by the box time, not the other way round."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, what is borrowed",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 2.3, proxy-conditioned generation",
+          "page": 3,
+          "find": "Proxy-Conditioned Generation"
+        },
+        {
+          "label": "Supplement C, ambiguity of coarse mesh proxies",
+          "page": 12,
+          "find": "Ambiguity of Coarse Mesh Proxies"
+        }
+      ],
+      "aid": "Most building blocks exist already: box- and trajectory-controlled video generation, regional attention that binds text to image regions, camera-pose retrieval of past frames for consistency, few-step distillation (DMD), and LoRA on a pretrained video model (MiniMax-H3). LLM agents that build scenes or drive characters are also prior work.\n\nWhat the paper adds is the **system design**: an explicit, agent-maintained box world that grows as the user explores, NPC programs that change it off screen, and a video model that sees that world only as projected 2D boxes, trained on boxes tracked in in-the-wild video. Compared with MagPie (renders designer-built scenes) and Code World Model (trains on paired gameplay proxies), the world here is not fixed in advance and the training data need no 3D pairing. The concurrent Programmable World Model also renders engine boxes, but per the authors it controls only objects seen in the first frame.\n\nThe argument against meshes (Supplement C) is conceptual: a coarse mesh mixes geometry to keep with placeholder geometry to fix, and the model cannot tell which. Note the demonstration uses an image model, not their video model.",
+      "claims": [
+        {
+          "text": "The authors say MagPie generates frames from white-box renders of designer-built scenes, unlike a world that grows during exploration.",
+          "page": 3,
+          "quote": "MagPie generates game frames from white-box renders of designer-built scenes"
+        },
+        {
+          "text": "They describe the concurrent Programmable World Model as controlling only entities detected in the first frame.",
+          "page": 3,
+          "quote": "but its controls cover only entities detected in the first frame, leaving the background uncontrolled and the world fixed to that initial scene"
+        },
+        {
+          "text": "They keep pose-based retrieval from prior work and add an explicit world state of boxes.",
+          "page": 3,
+          "quote": "JiT-World keeps pose-based retrieval and adds an explicit world state whose boxes specify where entities are now."
+        },
+        {
+          "text": "They argue a coarse mesh gives no signal about which geometry is intended and which is a placeholder.",
+          "page": 12,
+          "quote": "Nothing in the mesh indicates which is which."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which part of JiT-World is closest to existing prior work rather than new?",
+        "choices": [
+          [
+            "Retrieving earlier generated blocks by camera pose to keep revisited views consistent.",
+            true
+          ],
+          [
+            "Keeping an agent-maintained box world that NPC programs change while off screen.",
+            false
+          ],
+          [
+            "Growing the world chunk by chunk ahead of the user, with every element including background as boxes.",
+            false
+          ],
+          [
+            "Training the box-conditioned video model on boxes tracked in in-the-wild videos instead of paired 3D scenes.",
+            false
+          ]
+        ],
+        "why": "The paper cites pose-based retrieval from earlier memory work and keeps it; the explicit box world, on-demand growth and tracked-box training are what it contributes.",
+        "hint": "Look at which techniques the related-work section attributes to earlier papers."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you apply it?",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "A team copies JiT-World but, to save effort, does not move boxes when an NPC acts. Instead they append a sentence such as \"the lamp is now on the shelf\" to the entity description. The NPC moves the lamp while the camera looks away. What is the most likely result when the camera returns?",
+        "choices": [
+          [
+            "The lamp may appear where its unchanged box and the retrieved history put it, because the spatial condition never changed.",
+            true
+          ],
+          [
+            "The lamp will be on the shelf, since regional attention binds the new text to the shelf region.",
+            false
+          ],
+          [
+            "The lamp will vanish, because entities with edited text are omitted from projection.",
+            false
+          ],
+          [
+            "Generation will fail, because the temporal mask forbids text changes between blocks.",
+            false
+          ]
+        ],
+        "why": "In the design, descriptions are bound to the tokens inside an entity's own box, and location is carried only by boxes; text that says \"moved\" without a moved box gives the video model no new place to draw it.",
+        "hint": "Ask which input in the design actually encodes position."
+      }
+    }
+  ]
+}

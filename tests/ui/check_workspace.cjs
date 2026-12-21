@@ -30,6 +30,41 @@ async function check(page, base) {
   await page.locator("#editor .monaco-editor").waitFor();
   await page.locator(".course-nav").waitFor();
   await layout("focus").waitFor();
+  const complete = async (source, suffix, expected, key = "Enter") => {
+    await page.evaluate(source => {
+      state.editor.setValue(source);
+      state.editor.setPosition(state.editor.getModel().getFullModelRange().getEndPosition());
+      state.editor.focus();
+    }, source);
+    await page.keyboard.type(suffix);
+    await page.locator(".suggest-widget.visible .monaco-list-row.focused .label-name")
+      .filter({hasText:expected}).first().waitFor();
+    await page.keyboard.press(key);
+    assert.equal(await code(), source + expected);
+  };
+  await page.locator("#lang").selectOption("python");
+  await complete("import numpy as n\nresult = n.", "args", "argsort");
+  await page.keyboard.press("ControlOrMeta+Slash");
+  assert.equal(await code(), "import numpy as n\n# result = n.argsort");
+  await page.keyboard.press("ControlOrMeta+Slash");
+  assert.equal(await code(), "import numpy as n\nresult = n.argsort");
+  await page.keyboard.press("Enter");
+  assert((await code()).endsWith("n.argsort\n"));
+  await page.keyboard.press("Tab");
+  assert.match(await code(), /n\.argsort\n[ \t]+$/);
+  await complete("values = []\nvalues.", "app", "append", "Tab");
+  await complete("from collections import Counter\ncounts = Counter()\ncounts.", "most_", "most_common");
+  await complete("import torch.nn.functional as F\nF.", "cosine_sim", "cosine_similarity");
+  await page.locator("#lang").selectOption("cpp");
+  await complete("std::", "vec", "vector", "Tab");
+  await complete("std::vector<int> values;\nvalues.", "pu", "push_back");
+  await page.keyboard.press("ControlOrMeta+Slash");
+  assert.equal(await code(), "std::vector<int> values;\n// values.push_back");
+  await page.keyboard.press("ControlOrMeta+Slash");
+  await complete("const std::string& name = value;\nname.", "subs", "substr");
+  await complete("std::optional<int> item;\nitem.", "has_v", "has_value");
+  await complete("std::filesystem::", "is_direc", "is_directory");
+  await page.locator("#lang").selectOption("python");
   const initial = await box("#editor");
   await drag("#problem-grip", -90, 0);
   await drag("#output-grip", 0, 75);
@@ -169,6 +204,34 @@ async function check(page, base) {
   await page.evaluate(() => { state.editor.focus(); state.editor.setPosition({lineNumber:1,column:1}); });
   await page.keyboard.type("k");
   assert.equal(await code(), "kalpha\njbXeta");
+
+  const coachGrip = page.getByRole("separator", {name:"Resize Coach"});
+  const coachToggle = page.locator("#ide-coach-toggle");
+  const coachWidth = async () => (await box("#ide-coach")).width;
+  assert(await coachGrip.isHidden());
+  await coachToggle.click();
+  const initialCoach = await coachWidth();
+  await drag('[data-resize="coach"]', -100, 0);
+  const wider = await coachWidth();
+  assert(Math.abs(wider - initialCoach - 100) < 2);
+  await coachGrip.press("ArrowRight");
+  assert.equal(await coachWidth(), wider - 16);
+  await page.locator("#ide-coach-close").click();
+  assert(await coachGrip.isHidden());
+  await page.reload();
+  await page.locator("#ide-editor .monaco-editor").waitFor();
+  await coachToggle.click();
+  await page.waitForFunction(width => document.querySelector("#ide-coach").offsetWidth === width, wider - 16);
+  await coachGrip.press("End");
+  assert((await box("#ide-editor")).width >= 400);
+  await page.setViewportSize({width:800, height:760});
+  await coachGrip.press("Enter");
+  assert.equal(await coachWidth(), 300);
+  await drag('[data-resize="coach"]', -60, 0);
+  assert.equal(await coachWidth(), 360);
+  await page.setViewportSize({width:1512, height:940});
+  await coachGrip.dblclick();
+  assert.equal(await coachWidth(), initialCoach);
   assert.deepEqual(errors, []);
 }
 

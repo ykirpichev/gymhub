@@ -18,23 +18,25 @@ async function check(browser, width) {
     {id: "other", title: "Other", gradable: true, problem_list: [{slug: "prime", title: "Primes", kind: "code", minutes: 9}]},
   ];
   const origin = "http://gymhub.test";
-  let uid = "alice", can_generate_plans = false;
+  let uid = "alice", can_generate_plans = false, reviews;
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.fulfill({body: ""});
     const key = url.pathname;
+    if (key === "/api/home" && !url.searchParams.has("view")) errors.push("Home requested full history");
     if (key === "/" || key.startsWith("/static/")) return route.fulfill({path: path.join(process.argv[2], key === "/" ? "index.html" : path.basename(key))});
     if (route.request().method() !== "GET" || key.startsWith("/api/env/")) errors.push(key);
     const fixtures = {
       "/api/me": {user: {name: "Maya", uid}, can_run: true, can_generate_plans, env_tasks: false, auth: "local"},
-      "/api/home": {gyms, runners: []}, "/api/runners": {runners: []}, "/api/my/drafts": {drafts: []},
+      "/api/home": {gyms, reviews, runners: []}, "/api/runners": {runners: []}, "/api/my/drafts": {drafts: []},
     };
     return route.fulfill({json: fixtures[key] || {}});
   });
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  const pick = page.locator(".home-resume");
+  const courses = page.locator(".home-courses .home-resume");
+  const pick = courses.first();
   const goal = page.locator("#week-goal");
-  const input = page.getByLabel("What would you like to learn or practice?");
+  const input = page.getByLabel("What do you want to learn?");
   const find = async text => { await input.fill(text); await input.press("Enter"); };
   const choices = page.locator(".goal-list > a");
   const shot = async name => {
@@ -42,23 +44,31 @@ async function check(browser, width) {
   };
   await page.goto(origin);
   await input.waitFor();
-  assert(!await pick.count());
+  assert.equal(await page.locator(".home-courses").count(), 0);
+  assert.equal(await page.locator('.compute-links a[href="#/compute"]').count(), 1);
+  assert.equal(await page.locator(".learning-preview").count(), 0);
   assert(!await goal.isVisible());
   assert(await page.locator("#week-count").isVisible());
-  await page.locator(".story-jump").click();
-  assert(await page.locator("#story-title").evaluate(el => el === document.activeElement));
+  // The front door leads with papers; Arena and the agent story are no longer linked from Home.
   assert(!await choices.count());
   await shot("start");
-  const seats = page.locator(".agent-story");
-  assert.equal(await seats.locator("h2").innerText(), "Last 100 Seats");
-  assert.deepEqual(await seats.locator("a").evaluateAll(links => links.map(a => a.getAttribute("href"))),
-    ["pair", "team", "solo"].map(mode => "#/tasks/boxoffice/1/"+mode));
-  await find("Arena leaderboard");
-  assert.equal(await choices.first().getAttribute("href"), "#/arena");
+  assert.equal(await page.locator(".agent-story, .story-jump, .goal-links a[href='#/arena']").count(), 0);
+  assert.equal(await page.locator(".main-nav a[href='#/arena']").count(), 0);
+  assert.equal(await page.locator(".main-nav a[href='#/papers']").innerText(), "Papers");
+  const paper = page.locator(".paper-feature");
+  assert.equal(await paper.locator("h2").innerText(), "FlashAttention · 20-minute reading path");
+  assert.equal(await paper.locator("a.button").getAttribute("href"), "#/papers/flash-attention/quick");
+  await find("FlashAttention paper");
+  assert.equal(await choices.first().getAttribute("href"), "#/papers/flash-attention/quick");
+  const quick = page.locator('.goal-list a[href="#/papers/flash-attention/quick"]');
+  await page.locator("#session-length").selectOption("20");
+  assert.equal(await quick.count(), 1, "The quick reader fits a 20-minute session");
+  assert.match(await quick.locator("small").innerText(), /20 min$/);
+  await page.locator("#session-length").selectOption("10");
+  assert.equal(await quick.count(), 0);
   await find("Solve hard problems with AI agents");
-  assert.equal(await choices.first().getAttribute("href"), "#/tasks/boxoffice/1/pair");
-  await find("Human + agent collaboration");
-  assert.equal(await choices.first().getAttribute("href"), "#/tasks/boxoffice/1/pair");
+  assert.equal(await page.locator('a[href*="tasks/boxoffice"]').count(), 0);
+  assert.doesNotMatch(await page.locator(".goal-results").innerText(), /simulat/i);
   await find("I want to practice graphs");
   assert.equal(await choices.first().getAttribute("href"), "#/gym/algo/walk");
   assert.equal(await page.locator(".goal-list graph").count(), 0);
@@ -78,7 +88,9 @@ async function check(browser, width) {
   await find("Build a neural classifier");
   assert.equal(await choices.first().getAttribute("href"), "#/plans/numpy/network");
   await find("I want to practice code review");
-  assert.match(await choices.first().innerText(), /Code review/);
+  assert.equal(await page.locator('a[href="#/tasks/drill/stream"]').count(), 0);
+  await find("GPU programming");
+  assert.equal(await choices.first().getAttribute("href"), "#/tasks/drill/gpu-layout");
   await find("unknown_keyword");
   await page.locator(".goal-list").getByText(/No matches/).waitFor();
   await input.fill("I want to count edges");
@@ -88,13 +100,16 @@ async function check(browser, width) {
   await page.locator("#plan-preview").getByText("Count edges", {exact:true}).first().waitFor();
   can_generate_plans = true;
   await page.locator('[data-nav="home"]').click();
+  await page.locator(".learning-preview").getByRole("button", {name: /Agentic study plans/}).click();
+  assert.match(await page.locator(".preview-window article:visible").innerText(), /15 minutes/);
+  assert.equal(await page.locator(".learning-preview a").getAttribute("href"), "#/plans/numpy");
   const sentence = "Help me get better at graph algorithms";
   await input.fill(sentence);
   await page.locator(".goal-plan").click();
   assert.equal(await page.locator("#agent-goal").inputValue(), sentence);
   assert(!page.url().includes("graph"));
   await page.getByRole("link", {name:"My plans"}).click();
-  await page.getByRole("link", {name:"Generate with DeepSeek"}).click();
+  await page.getByRole("link", {name:"Generate with AI"}).click();
   await page.locator("#plan-generate").waitFor();
   can_generate_plans = false;
   await page.locator('[data-nav="home"]').click();
@@ -105,6 +120,7 @@ async function check(browser, width) {
   gyms[1].progress = {exercises: {intro: {langs: {lesson: {first_solved: new Date(Date.now() - 8 * 86400000).toISOString()}}}, walk: {langs: {python: {last_run: now}}}}};
   await page.reload();
   assert.match(await pick.innerText(), /Resume/);
+  assert.equal(await page.locator(".compute-preview, .learning-preview").count(), 0);
   assert.equal(await pick.getAttribute("href"), "#/gym/algo/walk");
   assert.equal(await page.locator(".home-resume graph").count(), 0);
   assert.equal(await goal.inputValue(), "3");
@@ -120,6 +136,14 @@ async function check(browser, width) {
   await page.reload();
   assert.equal(await pick.getAttribute("href"), "#/gym/gpu/vector");
   assert.match(await pick.innerText(), /Resume/);
+  assert.equal(await courses.count(), 2);
+  assert.equal(await courses.nth(1).getAttribute("href"), "#/gym/algo/edges");
+  assert.match(await courses.nth(1).innerText(), /2 of 3 complete/);
+  await fits();
+  gyms[0].progress.exercises.vector.langs.choice.first_solved = later;
+  await page.reload();
+  assert.equal(await pick.getAttribute("href"), "#/gym/algo/edges");
+  assert.equal(await courses.count(), 1);
   delete gyms[0].progress;
   const plans = "gymhub:plans:v1:alice";
   const save = async records => page.evaluate(([key, records]) => localStorage.setItem(key, JSON.stringify(records)), [plans, records]);
@@ -146,7 +170,16 @@ async function check(browser, width) {
   await page.locator(".plan-focus").waitFor();
   assert.equal(await followup.count(),0);
   gyms.pop();
+  const extras = ["PyTorch and NumPy", "ML fundamentals", "Distributed GPU programming", "Python"];
+  extras.forEach((title, i) => gyms.push({
+    id: "course-" + i, title,
+    problem_list: [{slug:"intro", title:"Introduction", kind:"lesson"}, {slug:"task", title:"Practice", kind:"code"}],
+    progress: {exercises: {intro: {langs: {lesson: {last_attempt: new Date(Date.now() - (i+1)*86400000).toISOString()}}}}},
+  }));
   await save([second,first]);
+  reviews = {due_count: 2, due: gyms[1].problem_list.slice(1).map(({slug, title}) => ({
+    gym: "algo", gym_title: "Algorithms", slug, title, stage: 0, of: 3, solved_at: Date.now() / 1000 - 172800,
+  }))};
   await page.reload();
   const action = page.locator(".plan-focus .button");
   assert.equal(await action.getAttribute("href"), "#/plans/p/second/step/1");
@@ -157,8 +190,27 @@ async function check(browser, width) {
   const shortcuts = await studyTools.evaluateAll(links => links.map(a => a.hash));
   assert.equal(shortcuts.length, 5);
   assert(shortcuts.includes("#/plans/retention"));
+  const lesson = await page.locator(".plan-focus").boundingBox();
+  const tools = await page.locator(".plan-tools").boundingBox();
+  const [left, right] = await page.locator(".review-card").evaluateAll(cards => cards.map(c => c.getBoundingClientRect().toJSON()));
+  if (width >= 1200) {
+    const daily = await page.locator("[data-today]").boundingBox();
+    assert(daily.y + daily.height <= lesson.y && daily.width > lesson.width);
+    assert(tools.x > lesson.x + lesson.width && tools.y === lesson.y);
+    assert(left.y === right.y && right.right === tools.x + tools.width);
+    assert.equal(lesson.x, (await page.locator(".app-header .brand").boundingBox()).x);
+  } else {
+    assert(right.y >= left.bottom && tools.y >= right.bottom);
+  }
+  reviews = undefined;
   await fits();
   await shot("plan");
+  assert.equal(await page.locator(".home-courses .home-resume:visible").count(), 4);
+  await page.locator(".home-courses summary").click();
+  assert(await courses.last().isVisible());
+  assert.equal(await courses.last().getAttribute("href"), "#/gym/course-3/intro");
+  await fits();
+  gyms.splice(-extras.length);
   await page.locator(".other-goal summary").click();
   await find("count edges");
   assert.equal(await choices.first().getAttribute("href"), "#/gym/algo/edges");
@@ -194,7 +246,9 @@ async function check(browser, width) {
   await save([second,first]);
   await page.reload();
   assert.equal(await action.getAttribute("href"), "#/plans/p/second/step/1");
-  assert.equal(await pick.count(), 0);
+  assert.equal(await courses.count(), 2);
+  assert.equal(await pick.getAttribute("href"), "#/gym/gpu/vector");
+  await fits();
   delete gyms[0].progress;
   second.done = [0,1,2];
   await save([second]);
@@ -233,15 +287,15 @@ async function check(browser, width) {
   await page.getByText(/No matches/).waitFor();
   await page.locator("#clear-search").click();
   assert.equal(await page.locator(".catalog-grid .gym-row").count(), 3);
-  await page.locator("[data-tag=graphs]").click();
+  await page.locator("#learn-topic").selectOption("graphs");
   assert.equal(await page.locator(".catalog-grid .gym-row").count(), 1);
   await fits();
-  await page.locator('[data-nav="tasks"]').click();
-  await page.locator("#demo-budget").press("Home");
-  await page.locator("#demo-budget").press("ArrowRight");
-  assert.match(await page.locator("#demo-tail").innerText(), /116 ms/);
-  await page.locator(".try-link").click();
+  await page.locator("#clear-search").click();
+  await page.locator("#gym-search").fill("retry storm");
+  await page.locator('.task-card[href="/static/try.html"]').click();
   await page.locator("#budget[aria-valuetext]").waitFor();
+  await page.locator("#budget").press("Home");
+  await page.locator("#budget").press("ArrowRight");
   assert.equal(await page.locator("#budget").inputValue(), "5");
   assert.equal(await page.locator("#tail").innerText(), "116 ms");
   await page.locator("#reset-policy").click();
@@ -252,6 +306,6 @@ async function check(browser, width) {
 
 (async () => {
   const browser = await chromium.launch();
-  try { for (const width of [1260, 390, 320]) await check(browser, width); }
+  try { for (const width of [2048, 1260, 390, 320]) await check(browser, width); }
   finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -262,8 +262,9 @@ def test_end_to_end_with_docker_a_real_task_host(board, tmp_path, monkeypatch):
     assert verdicts["reference"]["result"]["tier"] == "trusted_worker"
 
 
-def test_practice_and_public_arena_are_visible(board):
+def test_learn_replaces_practice_in_main_navigation(board):
     index = (Path(board.STATIC) / "index.html").read_text()
-    assert '/static/envtasks.js' in index and 'id="nav-tasks">Practice' in index
-    assert 'href="#/arena" data-nav="challenge" id="nav-challenge">Arena' in index
+    assert '/static/envtasks.js' in index and 'data-nav="gyms">Learn' in index and 'data-nav="tasks"' not in index
+    # Arena left the top nav (#358); its pages stay reachable by URL.
+    assert 'id="nav-challenge"' not in index and 'href="#/papers" data-nav="papers"' in index
     assert "envtasks.js?v=" in board.INDEX_HTML  # cache-busted like the other assets

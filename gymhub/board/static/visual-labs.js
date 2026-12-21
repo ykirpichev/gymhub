@@ -358,17 +358,14 @@ self.onmessage = ({data}) => {
   const labs=[road,dive];
   const items=() => labs.map(lab => ({...lab,format:"Interactive lab",href:"#/tasks/lab/"+lab.id,
     best:drillBest(lab),steps:lab.cases()}));
-  function preview(canvas) {
-    if (canvas) drawRoad(canvas.getContext("2d"),0,59,road.expected(road.frames[0][59]));
-  }
   function render(id) {
     const lab=labs.find(l=>l.id===id);
-    if (!lab) return location.replace("#/tasks");
+    if (!lab) return location.replace(activityCrumb()[1]);
     const next=lab===road?dive:road;
     const cases=lab.cases();
-    setCrumbs([["Practice","#/tasks"],[lab.title,null]]);
+    setCrumbs([activityCrumb(),[lab.title,null]]);
     view.innerHTML=`<div class="studio visual-lab">
-      <a href="#/tasks">← All tasks</a>
+      ${activityBack()}
       <div class="pair-label">${studioIcon("bot")} Interactive lab · JavaScript · ${lab.minutes} min</div>
       <h1>${esc(lab.title)}</h1><p>${esc(lab.goal)}</p>
       <div class="lab-columns">
@@ -536,5 +533,5 @@ self.onmessage = ({data}) => {
       }
     };
   }
-  return {items,render,preview};
+  return {items,render};
 })();

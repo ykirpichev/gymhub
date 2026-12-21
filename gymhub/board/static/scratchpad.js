@@ -85,21 +85,123 @@ import {mountGraph} from "./study-graph.js";
 import {mountDebugger} from "./study-debug.js";
 import {mountInspector, mountPrediction, snapshot} from "./study-tools.js";
 import {mountVisuals} from "./study-visuals.js";
+import {highlightPython} from "./python-highlight.js";
 
-export function mountScratchpad(host, value, title, onOutput) {
+function mountEditorControls(host, editor) {
+  const area = editor.textarea;
+  area.id = "scratch-code";
+  bindResizeGrip(host.querySelector("#scratch-grip"), area, "scratchpad height", {
+    horizontal: true, min: 120,
+    total: () => window.innerHeight,
+    limit: height => Math.max(120, Math.floor(height * .8)),
+    apply(value) {
+      host.classList.toggle("scratch-auto", !value);
+      if (value) area.style.setProperty("--scratch-height", value);
+      // A short draft's scrollHeight still includes the manual minimum until it's removed.
+      else if (area.style.removeProperty("--scratch-height")) editor.layout();
+    },
+  });
+
+  const toggle = host.querySelector("#scratch-numbers");
+  const key = "gymhub:scratch:line-numbers";
+  toggle.checked = !matchMedia("(max-width: 640px)").matches;
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved !== null) toggle.checked = saved === "1";
+  } catch {}
+  const gutter = document.createElement("div");
+  gutter.className = "scratch-lines";
+  gutter.setAttribute("aria-hidden", "true");
+  const lines = document.createElement("span");
+  gutter.append(lines);
+  area.before(gutter);
+  highlightPython(editor);
+  let count = 0;
+  function scroll() {
+    lines.style.transform = `translateY(${-area.scrollTop}px)`;
+  }
+  function update() {
+    gutter.hidden = !toggle.checked;
+    if (gutter.hidden) return;
+    const next = area.value.split("\n").length;
+    if (next !== count) {
+      count = next;
+      gutter.style.width = Math.max(2, String(count).length) + "ch";
+      lines.textContent = Array.from({length:count}, (_, i) => i + 1).join("\n");
+    }
+    scroll();
+  }
+  toggle.onchange = () => {
+    try { localStorage.setItem(key, toggle.checked ? "1" : "0"); } catch {}
+    update();
+  };
+  area.addEventListener("scroll", scroll);
+  editor.onDidChangeModelContent(update);
+  update();
+}
+
+// Keep scratch runs out of submission notifications and course review tracking.
+// A Stop or navigation can race the initial POST. Cancel even if the ID arrives later.
+function modalRun({gym, slug}, target, source, receive) {
+  let id, closed = false, timer;
+  const cancel = () => api(`/api/jobs/${id}/cancel`, {method:"POST", keepalive:true}).catch(() => {});
+  async function poll() {
+    const job = await api(`/api/jobs/${id}`);
+    if (closed) return;
+    if (["done","error","cancelled"].includes(job.status)) {
+      closed = true;
+      receive({output:job.output || (job.ok ? "Done." : "Run stopped."), failed:!job.ok});
+    } else {
+      receive({stage:job.output || (job.status === "queued" ? "Waiting for Modal…" : "Starting sandbox…")});
+      timer = setTimeout(() => poll().catch(fail), 1000);
+    }
+  }
+  function close() {
+    clearTimeout(timer);
+    if (!closed && id) cancel();
+    closed = true;
+  }
+  function fail(error) {
+    if (closed) return;
+    close();
+    receive({failed:true, output:error.message || "Modal run failed. Try Browser."});
+  }
+  api("/api/jobs", {method:"POST", body:JSON.stringify({gym, slug, action:"scratch", lang:"python", code:source, target})})
+    .then(job => {
+      id = job.id;
+      return closed ? cancel() : poll();
+    }).catch(fail);
+  return {close};
+}
+
+export function mountScratchpad(host, value, title, onOutput, exercise) {
   host.innerHTML = `<div class="scratch-bar"><h2>Python scratchpad</h2>
-      <button type="button" id="scratch-reset" disabled title="Clear variables and output, keep your code">Reset session</button></div>
-    <p class="small muted">NumPy is ready as <code>np</code>. Variables stay until you leave this step or reset.</p>
-    <details class="api-explorer"><summary>API explorer</summary><div></div></details>
+      <div class="scratch-bar">
+        <label class="scratch-number-toggle"><input type="checkbox" id="scratch-numbers" aria-controls="scratch-code">Line numbers</label>
+        <button type="button" id="scratch-reset" disabled title="Clear variables and output, keep your code">Reset session</button>
+      </div></div>
     <div id="scratch"></div>
+    <div id="scratch-grip"></div>
     <div class="scratch-bar">
       <button type="button" class="primary" id="scratch-run">Run</button>
       <span class="small muted scratch-key">${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+"}Enter</span>
-      <button type="button" id="scratch-predict">Predict</button>
-      <button type="button" id="scratch-debug">Debug</button>
+      <label class="scratch-runtime">Run on
+        <select id="scratch-run-on" aria-label="Run on" disabled><option value="">Browser</option></select>
+      </label>
       <button type="button" id="scratch-ask" hidden>Ask about line</button>
-      <button type="button" id="scratch-example">Try NumPy strides</button>
+      <details class="menu scratch-more">
+        <summary>More <span aria-hidden="true">▾</span></summary>
+        <div>
+          <button type="button" id="scratch-debug">Debug</button>
+          <button type="button" id="scratch-predict">Predict</button>
+          <hr>
+          <button type="button" aria-controls="scratch-api">API explorer</button>
+          <button type="button" aria-controls="scratch-viz">Visualize arrays &amp; gradients</button>
+          <button type="button" aria-controls="scratch-packages">Python packages</button>
+        </div>
+      </details>
     </div>
+    <p class="small muted" id="scratch-remote" hidden></p>
     <section class="scratch-debugger" hidden></section>
     <form class="scratch-prediction" hidden></form>
     <div class="scratch-result">
@@ -112,17 +214,22 @@ export function mountScratchpad(host, value, title, onOutput) {
     </div>
     <details class="scratch-variables"><summary>Variables</summary><div></div></details>
     <details class="study-graph"><summary>PyTorch computation graph</summary><div></div></details>
-    <details class="study-visuals"><summary>Visualize arrays &amp; gradients</summary><div></div></details>
-    <p class="small">${typeof mistakeBook !== "undefined" ? mistakeBook.links() : ""}</p>
-    <p id="scratch-status" class="small muted" role="status">${host.closest(".lesson-tools") ? "Draft lasts until you leave this lesson." : "Saved in this browser only. No submissions."}</p>
-    <details class="small muted"><summary>Python packages &amp; torch preview</summary>
-      <p>Python runs here in your browser. The first run downloads Python and NumPy. Import other packages available in Pyodide as needed.</p>
+    <details class="scratch-tool api-explorer" id="scratch-api" name="scratch-tool"><summary>API explorer</summary><div></div></details>
+    <details class="scratch-tool study-visuals" id="scratch-viz" name="scratch-tool"><summary>Visualize arrays &amp; gradients</summary><div></div></details>
+    <details class="scratch-tool small muted" id="scratch-packages" name="scratch-tool"><summary>Python packages &amp; torch preview</summary>
+      <p>NumPy is ready as <code>np</code>. In Browser, variables stay until you leave this step, change runtimes or reset.</p>
+      <p>The first browser run downloads Python and NumPy. Import other packages available in Pyodide as needed.</p>
       <p>Use <code>import torch</code> to try a subset of PyTorch with torch-pyodide. Requires WebGPU and a compatible browser. Some APIs and results differ from native PyTorch.</p>
-    </details>`;
+    </details>
+    <p id="scratch-status" class="small muted" role="status">${host.closest(".lesson-tools") ? "Draft lasts until you leave this lesson." : "Draft saved in this browser. No submissions."}</p>`;
   const runButton = host.querySelector("#scratch-run");
   const reset = host.querySelector("#scratch-reset");
   const output = host.querySelector("#scratch-output");
-  const editor = createPlainEditor(host.querySelector("#scratch"), {label:"Private scratchpad", value, commands:{run}});
+  const runtime = new Map();
+  const editor = createPlainEditor(host.querySelector("#scratch"), {
+    label:"Private scratchpad", language:() => "python", runtime, value, commands:{run},
+  });
+  mountEditorControls(host, editor);
   const area = editor.textarea;
   area.placeholder = "a = np.arange(12).reshape(3, 4)\na.shape\na.T";
   const askLine = host.querySelector("#scratch-ask");
@@ -133,20 +240,63 @@ export function mountScratchpad(host, value, title, onOutput) {
   const prediction = mountPrediction(host, execute, title);
   const predictButton = host.querySelector("#scratch-predict");
   const debugButton = host.querySelector("#scratch-debug");
-  const graph = mountGraph(host.querySelector(".study-graph"), insert, debug);
+  const graph = mountGraph(host.querySelector(".study-graph"), insert, debug, editor, title);
   const trace = mountDebugger(host.querySelector(".scratch-debugger"), action => {
     limit(20);
     active.resume(action);
   }, graph.update);
-  let active = null, busy = false, timer, lastSource = "", tutor, documentation;
+  let active = null, busy = false, timer, lastSource = "", tutor, documentation, remote;
   mountExplorer(host.querySelector(".api-explorer"), {runExample, insert, predict, lookup});
+
+  const runOn = host.querySelector("#scratch-run-on");
+  const remoteNote = host.querySelector("#scratch-remote");
+  runOn.title = "Runs in this browser without a worker.";
+  function updatePill() {
+    if (state.guest) return;
+    state.scratchRuntime = runOn.value ? "Modal · " + runOn.value : "Browser · Python";
+    renderRunnerPill();
+  }
+  updatePill();
+  if (!state.guest && state.me?.can_run && exercise?.gym && exercise.slug) {
+    const params = new URLSearchParams({...exercise, lang:"python", scratch:"true"});
+    api("/api/run-targets?" + params).then(({scratch, choices}) => {
+      if (!host.isConnected || !scratch) return;
+      const choice = choices.find(item => item.kind === "cloud" && item.target?.cloud);
+      if (!choice) {
+        runOn.add(Object.assign(new Option("Modal unavailable", ""), {disabled:true}));
+        runOn.title = "Browser Python is available. No Modal sandbox is available for this step.";
+        label();
+        return;
+      }
+      const device = choice.target.cloud;
+      const option = new Option("Modal · " + device + (choice.blocked ? " (limit reached)" : ""), device);
+      option.disabled = Boolean(choice.blocked);
+      option.title = choice.blocked || choice.hardware;
+      runOn.add(option);
+      runOn.title = choice.blocked || "Choose Browser or a fresh Modal sandbox for each run.";
+      remoteNote.textContent = `${choice.hardware}. Run sends the selected code or draft to a fresh Modal sandbox. Variables reset each run. Debug and Predict use Browser.`;
+      label();
+    }).catch(() => { runOn.title = "Couldn’t check Modal availability. Browser Python is available."; });
+  }
+  runOn.onchange = () => {
+    remoteNote.hidden = !runOn.value;
+    updatePill();
+    stop(runOn.value ? "Run to start a fresh Modal sandbox." : "Run to start a browser session.");
+  };
+  function useBrowser() {
+    if (runOn.value) {
+      runOn.value = "";
+      runOn.onchange();
+    }
+  }
 
   function lookup(name) {
     if (busy) return Promise.reject(new Error("Finish the current run first."));
+    useBrowser();
     busy = true;
     reset.disabled = debugButton.disabled = predictButton.disabled = true;
     label();
-    limit(90);
+    prepare();
     return new Promise(resolve => {
       documentation = resolve;
       dispatch({lookup:name});
@@ -172,6 +322,7 @@ export function mountScratchpad(host, value, title, onOutput) {
   }
 
   function label() {
+    runOn.disabled = busy || runOn.options.length === 1;
     askLine.textContent = area.selectionStart !== area.selectionEnd ? "Ask about selection" : "Ask about line";
     runButton.textContent = busy ? "Stop" : area.selectionStart !== area.selectionEnd ? "Run selection" : "Run";
   }
@@ -197,8 +348,11 @@ export function mountScratchpad(host, value, title, onOutput) {
   }
 
   function stop(message, failed = false) {
+    remote?.close();
+    remote = null;
     active?.close();
     active = null;
+    runtime.clear();
     documentation?.(message);
     documentation = null;
     explain.hidden = true;
@@ -215,6 +369,14 @@ export function mountScratchpad(host, value, title, onOutput) {
   function limit(seconds) {
     clearTimeout(timer);
     timer = setTimeout(() => stop(`Stopped after ${seconds} seconds. Session reset. Your code is still here.`), seconds * 1000);
+  }
+
+  function prepare() {
+    // The first load downloads the Python runtime and NumPy. The worker starts
+    // a separate 20-second execution limit once those downloads finish.
+    if (active) return limit(90);
+    clearTimeout(timer);
+    timer = setTimeout(() => stop("Python couldn’t finish downloading. Check your connection and run again.", true), 300000);
   }
 
   function receive(data) {
@@ -239,6 +401,13 @@ export function mountScratchpad(host, value, title, onOutput) {
       trace.finish(data);
       explain.hidden = !tutor || !data.failed;
       const values = snapshot(data.preview);
+      runtime.clear();
+      for (const [name, entry] of Object.entries(data.completions || {}).slice(0,128)) {
+        if (!Array.isArray(entry) || !/^[a-zA-Z]\w{0,99}$/.test(name)) continue;
+        const [type, names] = entry;
+        if (typeof type !== "string" || typeof names !== "string" || names.length > 96000) continue;
+        runtime.set(name, {type:type.slice(0,100), members:names.split(" ",1536).filter(s => /^[a-zA-Z]\w{0,99}$/.test(s))});
+      }
       variables.update(values);
       visuals.update(values);
       prediction.finish(String(data.output || ""), values, data.failed);
@@ -254,6 +423,7 @@ export function mountScratchpad(host, value, title, onOutput) {
   function predict(snippet) {
     reveal();
     if (busy) return output.scrollIntoView({block:"nearest"});
+    useBrowser();
     const source = snippet ?? (area.value.slice(area.selectionStart, area.selectionEnd) || area.value);
     if (!source.trim()) return area.focus();
     prediction.open(source, snippet);
@@ -265,6 +435,7 @@ export function mountScratchpad(host, value, title, onOutput) {
       return;
     }
     if (!source.trim()) { area.focus(); return; }
+    if (debug || guess) useBrowser();
     prediction.start(guess);
     predictButton.disabled = debugButton.disabled = true;
     if (debug) trace.start(source);
@@ -277,8 +448,18 @@ export function mountScratchpad(host, value, title, onOutput) {
     busy = true;
     label();
     reset.disabled = true;
-    show(active ? "Preparing imports…" : "Loading Python and NumPy…");
-    limit(90);
+    if (runOn.value) {
+      show("Requesting Modal sandbox…");
+      limit(120);
+      remote = modalRun(exercise, {cloud:runOn.value}, source, data => {
+        if (data.stage) return show(data.stage);
+        remote = null;
+        receive(data);
+      });
+      return;
+    }
+    show(active ? "Preparing imports…" : "Loading Python and NumPy in your browser… The first download can take a few minutes.");
+    prepare();
     dispatch({source, debug});
   }
 
@@ -308,17 +489,50 @@ export function mountScratchpad(host, value, title, onOutput) {
   }
 
   example.querySelector("button").onclick = () => insert(lastSource);
-  predictButton.onclick = () => predict();
   function debug(snippet) {
     reveal();
     execute(snippet ?? (area.value.slice(area.selectionStart, area.selectionEnd) || area.value), snippet, null, true);
   }
-  debugButton.onclick = () => debug();
-  runButton.onclick = () => busy ? stop("Stopped. Session reset.") : run();
+  const more = host.querySelector(".scratch-more");
+  const summary = more.querySelector("summary");
+  more.ontoggle = () => {
+    if (more.open) more.querySelector("div").scrollIntoView({block:"nearest"});
+  };
+  more.onkeydown = event => {
+    if (event.key === "Escape") {
+      more.open = false;
+      summary.focus();
+    }
+  };
+  const dismiss = event => {
+    if (!more.contains(event.target)) more.open = false;
+  };
+  document.addEventListener("click", dismiss);
+  state.disposers.push(() => document.removeEventListener("click", dismiss));
+  more.querySelector("div").onclick = event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    more.open = false;
+    summary.focus({preventScroll:true});
+    if (button === debugButton) return debug();
+    if (button === predictButton) return predict();
+    const panel = host.querySelector("#" + button.getAttribute("aria-controls"));
+    panel.open = true;
+    panel.querySelector("summary").focus({preventScroll:true});
+    panel.scrollIntoView({block:"nearest"});
+  };
+  runButton.onclick = () => busy ? stop(remote ? "Cancellation requested." : "Stopped. Session reset.") : run();
   reset.onclick = () => stop("Session reset. Run your code to start again.");
-  host.querySelector("#scratch-example").onclick = () => insert(
-    "a = np.arange(12, dtype=np.float32).reshape(3, 4)\na.strides\na.T.strides\na[:, 1].strides\na[::2].strides");
-  state.disposers.push(() => { clearTimeout(timer); active?.close(); editor.dispose(); });
+  state.disposers.push(() => {
+    clearTimeout(timer);
+    remote?.close();
+    active?.close();
+    editor.dispose();
+    if (!state.guest) {
+      delete state.scratchRuntime;
+      renderRunnerPill();
+    }
+  });
   requestAnimationFrame(() => {
     if (host.isConnected && typeof mistakeBook !== "undefined") mistakeBook.resume((source, kind, target) => {
       reveal();

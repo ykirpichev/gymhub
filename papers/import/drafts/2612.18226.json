@@ -1,0 +1,127 @@
+{
+  "short": "CoWISE: agent + world model co-training",
+  "topic": "agents",
+  "blurb": "CoWISE trains one small LLM to act both as an agent and as its own world model, and rewards the world model's predictions by whether they help the agent finish the task instead of by how faithfully they copy the next observation. Worth reading if you build tool-using or embodied text agents and wonder what a world model should actually predict.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "What should a world model predict?",
+      "minutes": 6,
+      "read": [
+        {"label": "Abstract and Section 1, Introduction", "page": 1, "find": "However, when world-model predictions are used to guide agent decisions, matching the environment is costly for the world model and not necessarily helpful for the agent."},
+        {"label": "Section 1, the three questions", "page": 2, "find": "First, how can the task outcome tell which world-model predictions are useful?"}
+      ],
+      "aid": "An LLM agent acting in a text environment (a household simulator, a shopping site) can ask a **world model** \"what happens if I do this?\" before acting. Most world models are trained to reproduce the exact next observation. The authors argue that this is the wrong target when the prediction only exists to help the agent decide: copying a long web page wastes capacity on details and can hide the one fact the agent needs.\n\nTheir idea: let the **task outcome** decide what the world model should say and in what form (full state, a diff, a list of facts, a summary, or Python code that computes the next state). The loop per step is: agent proposes an action, world model predicts its outcome, agent keeps or revises the action. Because the prediction changes which action is executed, success or failure of the episode becomes a reward signal for the prediction.\n\nA second idea: both roles are one model (one set of weights, two prompts), so whatever the world model learns about which information matters can also help the agent read real observations.",
+      "claims": [
+        {"text": "The authors argue that the content and form of world-model predictions should be learned from the agent's task outcome rather than predefined.", "page": 1, "quote": "We argue that the content and form of world-model predictions should instead be learned from the agent’s task outcome."},
+        {"text": "In prior joint training the world model's objective stays fixed to reproducing the environment, so it improves mainly from more data rather than from the agent's needs.", "page": 2, "quote": "The world model thus improves mainly from additional training data rather than from pressure imposed by the improving agent."}
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why do the authors expect a world model trained to copy the exact next observation to be a poor helper on WebShop specifically?",
+        "choices": [
+          ["Pages are long and noisy, so a faithful copy spends effort on irrelevant text and can bury the few attributes the agent must check.", true],
+          ["WebShop observations are images, which a text world model cannot reproduce.", false],
+          ["WebShop has no notion of a next observation, because each episode is a single step.", false],
+          ["Faithful copies are always shorter than summaries, so they carry too little information.", false]
+        ],
+        "why": "The motivation is that exact prediction wastes capacity on details that do not matter and can hide what does; WebShop pages are the paper's example of long, noisy observations."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Rollout loop, cold start and joint GRPO",
+      "minutes": 12,
+      "read": [
+        {"label": "Section 4.1, Rollout Procedure", "page": 3, "find": "Each rollout step has three parts: the agent proposes a candidate action, the world model predicts its outcome, and the agent keeps or revises it."},
+        {"label": "Section 4.2 and 4.3, cold start and joint RL", "page": 4, "find": "Since reinforcement learning only reinforces behaviors the model already produces"},
+        {"label": "Section 4.3, rollout penalties and joint objective", "page": 5, "find": "We further apply four penalties during rollouts, starting with the most severe."}
+      ],
+      "aid": "**Rollout.** At each step the agent proposes action $a^{(0)}_t$; the world model writes a prediction as text, or edits and runs a small Python program plus a JSON belief kept in its workspace; the agent outputs KEEP or REVISE. Up to $K$ revisions per step; only the final action runs in the environment.\n\n**Cold start (SFT).** RL can only reinforce behavior the model already shows, so they first fine-tune on: expert imitation, keep-or-revise labels (built by branching from a candidate vs. the expert action), and world-model targets rewritten by a stronger LLM into five text forms plus code. Code programs are kept only if they run and agree with the real next state.\n\n**Joint RL.** GRPO with a binary task reward. Every generation in trajectory $i$ gets the group-normalized advantage; world-model generations that the agent reviewed get a scaled copy:\n\n$$\\tilde A_g = \\begin{cases} A_i & \\text{agent generation} \\\\ \\lambda A_i & \\text{reviewed world-model generation}\\end{cases}$$\n\nThere is **no term comparing the prediction to the real observation**. Penalties: invalid output gets advantage $-1$; small deductions for environment rejection, a REVISE that repeats the candidate, and a first proposal that gets revised (to push the agent to be right the first time). Each role's loss is averaged per trajectory, then the two are summed.",
+      "claims": [],
+      "check": {
+        "kind": "choice",
+        "prompt": "A world-model prediction is fluent, accurate about the real next state, but leads the agent to keep a bad action, and the episode fails. Under CoWISE's reward, what happens to that prediction?",
+        "choices": [
+          ["It shares the failed trajectory's low (negative, relative to the group) advantage, so it is discouraged even though it was accurate.", true],
+          ["It is rewarded, because accuracy against the real observation is part of the world-model reward.", false],
+          ["It gets advantage -1, because any prediction in a failed episode is treated as invalid.", false],
+          ["It receives no gradient, because world-model generations are frozen during joint RL.", false]
+        ],
+        "why": "World-model credit is lambda times the trajectory advantage; there is no fidelity term. The -1 is only for malformed outputs or programs that fail to run."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Main results, agent alone, noise",
+      "minutes": 12,
+      "read": [
+        {"label": "Table 1, results on four benchmarks", "page": 6, "find": "Table 1: Results on four benchmarks."},
+        {"label": "Figure 3 and Table 2, agent-only and noisy observations", "page": 7, "find": "Figure 3: Success rates (%) of GRPO and CoWISE with clean and noisy observations."},
+        {"label": "Table 3, ablations", "page": 8, "find": "Table 3: Ablation results (%) on ALFWorld (Qwen2.5-7B-Instruct) and WebShop (Qwen3.5-9B)."}
+      ],
+      "aid": "Benchmarks: ALFWorld, ScienceWorld, WebShop, HotpotQA, with Qwen2.5-7B-Instruct and Qwen3.5-9B backbones. Baselines include prompting methods, GRPO, GiGPO, both with PaW (a shared-backbone world model trained to predict the real observation), WKM and COMAP.\n\nWhat the tables show: CoWISE has the best number in every column for both backbones; the averaged score is 73.78 vs 65.90 (GiGPO) on the 7B model and 78.55 vs 72.99 (GiGPO + PaW) on the 9B model. Adding a fidelity-trained world model (PaW) to GRPO/GiGPO gives small, mixed changes. The agent acting **without** the world model at test time keeps most of the gain (Table 2), so the improvement is mostly baked into the policy. With distractor text added to observations, GRPO drops sharply on WebShop while the CoWISE agent drops little.\n\nWhat it does not show: only four text environments, only 7B/9B models, no spread over seeds or runs reported. The cold start uses data rewritten by a much stronger LLM, which baselines like GRPO do not get, and CoWISE starts training from a higher point (Figure 4). The ablations are reported on two benchmarks only, and the largest drop is from removing joint RL entirely.",
+      "claims": [
+        {"text": "CoWISE raises the average over the strongest baseline by 7.9 points with Qwen2.5-7B-Instruct and 5.6 points with Qwen3.5-9B.", "page": 6, "quote": "raising the average over the strongest baseline by 7.9 and 5.6 points with Qwen2.5-7B-Instruct and Qwen3.5-9B"},
+        {"text": "Adding a world model trained to predict the real next observation (PaW) to GRPO or GiGPO gives only small and inconsistent gains.", "page": 6, "quote": "PaW trains the world model within the same backbone to predict the real next observation, and adding it to GRPO or GiGPO yields small and inconsistent gains."},
+        {"text": "The agent acting alone retains most of CoWISE's gains over GRPO.", "page": 7, "quote": "Acting alone retains most of CoWISE’s gains over GRPO, and in several settings even matches or exceeds joint inference."},
+        {"text": "Observation noise cuts GRPO's success by nearly 29 points on WebShop while the CoWISE agent alone is barely affected.", "page": 7, "quote": "the noise sharply reduces the success rate of GRPO, by nearly 29 points on WebShop, while the CoWISE agent alone is barely affected"}
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Table 2 shows the CoWISE agent alone nearly matching agent+world model at test time. Which conclusion does that support best?",
+        "choices": [
+          ["Most of the gain comes from what training put into the shared weights, not from test-time revisions.", true],
+          ["The world model is useless and could be dropped from training without loss.", false],
+          ["Test-time revisions hurt performance on every benchmark.", false],
+          ["The gain comes from the stronger LLM used for the cold-start data, not from RL.", false]
+        ],
+        "why": "Agent-only close to joint inference means the policy itself improved. The ablation (w/o WM task reward, w/o joint RL) shows the world model still matters during training."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, what is incremental",
+      "minutes": 7,
+      "read": [
+        {"label": "Section 2, Related Work", "page": 2, "find": "Existing work explores two forms of joint training for agents and world models"},
+        {"label": "Section 5.4, What the World Model Learns", "page": 8, "find": "Among text predictions, the preferred forms vary across environments but agree across backbones."}
+      ],
+      "aid": "Most pieces exist already: alternative prediction forms (state diffs, abstract states, code world models), keep-or-revise data built as in COMAP, a shared backbone for agent and world model (as in PaW), and GRPO. The paper's new step is narrow but clear: **the world model's training signal is only the agent's task outcome**, with a cold start that offers many forms so RL has something to choose between. Prior joint training still supervised the world model with the real next state.\n\nThe analysis of what the world model ends up producing is the most interesting evidence for the idea: code predictions almost vanish after RL (they fail and get penalized; text rarely fails), and the preferred text form differs by environment (state changes on ScienceWorld, facts and summaries on WebShop, full state on HotpotQA) but is similar for the two backbones.\n\nIncremental parts: the RL machinery is standard GRPO with hand-set penalties; the code-prediction branch mostly dies out, so its value is unclear; the claim that the agent \"reuses the world model's sense of what matters\" is supported indirectly (noise robustness, shared-backbone ablation), not shown mechanistically.",
+      "claims": [
+        {"text": "Prior joint-training work still supervises the world model with real next states rather than the agent's task outcome.", "page": 2, "quote": "However, the world models are still super-vised by real next states rather than by the agent’s task outcome"},
+        {"text": "After joint RL, code predictions almost disappear in most settings because programs often fail and get penalized.", "page": 8, "quote": "as programs often fail and get penalized whereas text rarely fails to parse."},
+        {"text": "Removing joint RL causes the largest drop in the ablation.", "page": 8, "quote": "Removing joint RL causes the largest drop, since the cold start alone does not teach either role which world information matters."}
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "The world model prefers different prediction forms on different environments, but the same forms for both backbones. Why do the authors find the cross-backbone agreement important?",
+        "choices": [
+          ["It suggests the preference comes from the environment and task outcome, not from quirks of one model, which supports learning the form instead of fixing it.", true],
+          ["It proves that code predictions are better than text predictions.", false],
+          ["It shows the cold-start mixture was copied unchanged into the RL policy.", false],
+          ["It shows that one backbone was distilled from the other.", false]
+        ],
+        "why": "If two different models converge on the same form per environment, the choice is plausibly driven by what the task needs, which is the paper's thesis."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer without looking back. Think about what signal trains the world model, and what would happen if you added a fidelity term.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You apply CoWISE to a coding agent whose 'environment' is a test runner with very long logs. You add a reward term for world-model predictions that score high BLEU against the real log. Based on the paper, what is the most likely effect?",
+        "choices": [
+          ["It pulls the world model back toward copying long logs, the setting the paper argues is wasteful; the ablation suggests outcome-driven forms work better than reproducing the real observation.", true],
+          ["It has no effect, because world-model generations are not trained in CoWISE.", false],
+          ["It makes code predictions dominate, because BLEU favors programs.", false],
+          ["It removes the need for the cold start, because the BLEU term supplies diverse forms.", false]
+        ],
+        "why": "CoWISE deliberately has no fidelity term; the 'w/o Diverse WM' variant, which predicts only the real next observation, scored lower than full CoWISE on both ablation benchmarks."
+      }
+    }
+  ]
+}

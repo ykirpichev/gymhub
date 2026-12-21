@@ -152,7 +152,7 @@ const boxOffice = (() => {
     const seed=["1","2","3"].includes(id)?Number(id):1;
     const keyFor=m=>(state.guest?"gymhub:guest:v1:":"gymhub:"+state.me.user.uid+":")+"box-office-1:"+m+":"+seed;
     const key=keyFor(mode);
-    setCrumbs([[arena?"Arena":"Practice","#/"+area],["Last 100 Seats",null]]);
+    setCrumbs([arena ? ["Arena","#/arena"] : activityCrumb(),["Last 100 Seats",null]]);
     view.innerHTML=`<div class="studio bo">
       <header class="studio-head"><h1>Last 100 Seats</h1>
         <div class="practice-links"><a href="#/${area}/review">Release reviews</a>

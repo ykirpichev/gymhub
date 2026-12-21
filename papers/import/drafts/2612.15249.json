@@ -1,0 +1,196 @@
+{
+  "short": "HarnessWorld",
+  "topic": "rsi",
+  "blurb": "Can an agent look several edits ahead but pay to test just one? Compare predicted improvements with the cost and accuracy of real executions.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Put a price on an edit",
+      "minutes": 3,
+      "read": [
+        {
+          "label": "Figure 1",
+          "page": 1,
+          "find": "model calls and environment interactions"
+        }
+      ],
+      "aid": "An agent harness controls tools, memory and the sequence of calls. Testing ten revisions on a hundred tasks can require a thousand executions in a single round. A world model forecasts the consequences of an edit so that only a promising candidate needs a real trial.",
+      "claims": [
+        {
+          "text": "Testing proposed changes consumes both model and environment resources.",
+          "page": 1,
+          "quote": "model calls and environment interactions"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "What does the world model forecast?",
+        "choices": [
+          [
+            "The next user request.",
+            false
+          ],
+          [
+            "How a change affects behavior and task scores.",
+            true
+          ],
+          [
+            "The size of the base model.",
+            false
+          ]
+        ],
+        "why": "The forecast ranks alternative versions of the software.",
+        "hint": "Focus on what changes between candidates."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Look ahead, then take one step",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Planning loop",
+          "page": 2,
+          "find": "first edit of the highest-scoring path"
+        },
+        {
+          "label": "Path scoring and retention",
+          "page": 5,
+          "find": "weighted average"
+        }
+      ],
+      "aid": "A useful logging change might earn little today yet make a later repair possible. The proposer builds follow-up edits from predicted states. A weighted average scores each path. Only its first edit faces real tasks before the next round of planning.",
+      "claims": [
+        {
+          "text": "Real evaluation begins with one edit from the winning path.",
+          "page": 2,
+          "quote": "first edit of the highest-scoring path"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "A path contains edits A, B and C. What runs first on actual tasks?",
+        "choices": [
+          [
+            "The current harness with A applied.",
+            true
+          ],
+          [
+            "All three edits together.",
+            false
+          ],
+          [
+            "C alone.",
+            false
+          ]
+        ],
+        "why": "B and C influence the forecast. The first observation comes from A.",
+        "hint": "Separate the forecast horizon from the execution horizon."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Check the held-out column",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Table 1, AppWorld",
+          "page": 7,
+          "find": "lower held-out TGC than Full Evaluation"
+        }
+      ],
+      "aid": "HarnessWorld used 90.7 GPU hours against 162.6 for full evaluation. Overall task goal completion rose from 61.9% to 63.6%. Yet held-out completion was 71.1% against 71.9%. On ScienceWorld the overall and held-out scores also move in opposite directions. Decide which split matters for deployment before selecting a winner.",
+      "claims": [
+        {
+          "text": "Full evaluation retains a small held-out advantage on AppWorld.",
+          "page": 7,
+          "quote": "lower held-out TGC than Full Evaluation"
+        }
+      ],
+      "check": {
+        "kind": "number",
+        "prompt": "What was the reduction in GPU hours on AppWorld?",
+        "answer": 71.9,
+        "tolerance": 0.001,
+        "why": "162.6 minus 90.7 is 71.9 GPU hours. The held-out percentage happens to share that number.",
+        "hint": "Use the GPU columns."
+      },
+      "prediction": {
+        "prompt": "On AppWorld, HarnessWorld improves the overall score while spending less GPU time. Does it also beat full evaluation on held-out tasks?",
+        "options": [
+          "Yes, it wins there too.",
+          "No, it trails slightly."
+        ],
+        "correct": 1,
+        "why": "A larger gain on familiar tasks can lift an aggregate while held-out performance slips."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Learn from a rejected edit",
+      "minutes": 4,
+      "read": [
+        {
+          "label": "Online updates",
+          "page": 6,
+          "find": "accepted and rejected edits"
+        }
+      ],
+      "aid": "Rejecting an edit keeps it out of the working harness. Its observed effects still show where the forecast was wrong. Training the predictor on that transition can help it recognize similar proposals in later rounds.",
+      "claims": [
+        {
+          "text": "Both successful and unsuccessful proposals supply feedback.",
+          "page": 6,
+          "quote": "accepted and rejected edits"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "What can change after an edit fails the retention test?",
+        "choices": [
+          [
+            "The rejected edit must go live.",
+            false
+          ],
+          [
+            "The evaluation tasks must change.",
+            false
+          ],
+          [
+            "The world model can learn from the failed trial.",
+            true
+          ]
+        ],
+        "why": "Keeping a software change and using its observation are separate decisions.",
+        "hint": "Which component made the prediction?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "With equal weights, path X predicts 50 then 90, and Y predicts 65 then 67. Which path supplies the first real edit?",
+        "choices": [
+          [
+            "X, with a mean of 70.",
+            true
+          ],
+          [
+            "Y, with a better first score.",
+            false
+          ],
+          [
+            "Both paths run in full.",
+            false
+          ]
+        ],
+        "why": "X averages 70 and Y averages 66. Only the first edit of X is tried.",
+        "hint": "Compare path means first."
+      }
+    }
+  ]
+}

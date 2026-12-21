@@ -30,7 +30,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch numpy --index-url https://download.pytorch.org/whl/cpu
           pip install -r deploy/requirements-board.txt
-          pip install -e ".[hub]" pytest pytest-xdist httpx "psycopg[binary]"
+          pip install -e ".[hub]" pytest pytest-xdist httpx PyYAML "psycopg[binary]"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"

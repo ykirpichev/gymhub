@@ -15,6 +15,8 @@ import math
 import os
 import re
 import secrets
+import threading
+import time
 from decimal import Decimal, ROUND_CEILING
 from fractions import Fraction
 from urllib.parse import urlsplit
@@ -112,7 +114,8 @@ def eligible(store, session_id: str, run: dict) -> tuple[dict, dict]:
     if session.get("deadline") and session["deadline"] <= now():
         raise Error(409, "The attempt deadline has passed")
     entrant = store.get("entrants", session.get("entrant_id", "")) or {}
-    hosted.preview(session, entrant, uid, {"agents": [{"seat": run["seat"], "model": run["model"]}]})
+    hosted.preview(session, entrant, uid, {"agents": [{"seat": run["seat"], "model": run["model"]}]},
+                   is_admin=user.is_admin)
     if run.get("review_by"):
         hosted.require_team_lead(session, uid, [run["seat"]])
     return session, user
@@ -140,7 +143,7 @@ def launch(store, session_id: str, uid: str, body: dict, key: str) -> dict:
         raise Error(400, "Supply an Idempotency-Key of 1–128 characters")
     session = store.get("sessions", session_id) or {}
     entrant = store.get("entrants", session.get("entrant_id", "")) or {}
-    plan = hosted.preview(session, entrant, uid, body)
+    plan = hosted.preview(session, entrant, uid, body)  # eligible() checks the current sponsor role below.
     for agent in plan["agents"]:
         eligible(store, session_id, {"sponsor": uid, "seat": agent["seat"], "model": agent["model"]["id"],
                                      "review_by": agent.get("review_by")})
@@ -188,6 +191,7 @@ def launch(store, session_id: str, uid: str, body: dict, key: str) -> dict:
         return doc
 
     result = store.transact(COLLECTION, session_id, apply)
+    _wake_dispatcher()
     return view(result, result["launches"][identity]["runs"])
 
 
@@ -448,6 +452,7 @@ def heartbeat(store, sid: str, rid: str, sandbox_id: str = "", finished: bool = 
         doc["open"] = _watching(doc)
         return doc
     saved = store.transact(COLLECTION, sid, apply)
+    _wake_dispatcher()
     if finished:
         _flush_charges(store, sid, saved)
     result = saved["runs"][rid]
@@ -458,10 +463,42 @@ def _needs_watch(run: dict) -> bool:
     return run["state"] in ACTIVE or bool(run.get("sandbox_id") and not run.get("cleaned"))
 
 
-def sweep(store) -> list[dict]:
+# One board store per process. Only an empty outbox may be skipped. A launch
+# invalidates the hint immediately here, and other instances retry within five minutes.
+IDLE_SWEEP_SECONDS = 300
+_poll_lock = threading.Lock()
+_empty_until = None
+_generation = 0
+
+
+def _wake_dispatcher():
+    global _empty_until, _generation
+    with _poll_lock:
+        _empty_until = None
+        _generation += 1
+
+
+def sweep(store, *, idle_backoff=False) -> list[dict]:
     """Watchdog and durable outbox. Safe to repeat, including after dispatcher crashes."""
+    global _empty_until
+    revision = store.work_revision() if idle_backoff and hasattr(store, "work_revision") else None
+    with _poll_lock:
+        generation = _generation
+        if idle_backoff and _empty_until and _empty_until[0] is store:
+            if revision is not None and revision == _empty_until[2]:
+                return []
+            if revision is None and time.monotonic() < _empty_until[1]:
+                return []
+    attempts = store.where(COLLECTION, "open", True)
+    if attempts:
+        _wake_dispatcher()
+    elif idle_backoff:
+        with _poll_lock:
+            # A launch can commit while the query is in flight.
+            if generation == _generation:
+                _empty_until = (store, time.monotonic() + IDLE_SWEEP_SECONDS, revision)
     pending = []
-    for sid, doc in store.where(COLLECTION, "open", True):
+    for sid, doc in attempts:
         _flush_charges(store, sid, doc)
         still_open = False
         held = None
@@ -600,4 +637,6 @@ def settle(store, sid: str, request_id: str, usage: dict | None) -> None:
             run.update(state="completed", finished_at=now())
         return doc
     result = store.transact(COLLECTION, sid, apply)
+    if result.get("pending_spend"):
+        _wake_dispatcher()
     _flush_charges(store, sid, result)

@@ -17,11 +17,29 @@ class FakeClaude:
             stop_reason=stop, content=[SimpleNamespace(type="text", text=text)],
             usage=SimpleNamespace(input_tokens=input_tokens, output_tokens=output_tokens, cache_read_input_tokens=0, cache_creation_input_tokens=0),
         )
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create, stream=self._stream))
 
     def _create(self, **kwargs):
         self.calls.append(kwargs)
         return self.reply
+
+    def _stream(self, **kwargs):
+        self.calls.append(kwargs)
+        reply = self.reply
+
+        class Stream:
+            text_stream = [b.text for b in reply.content if b.type == "text"]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def get_final_message(self):
+                return reply
+
+        return Stream()
 
 
 @pytest.fixture()
@@ -55,7 +73,7 @@ def test_review_and_hint_see_only_what_the_learner_sees(board, people, claude):
     reply = _ask(eve, "review", code="def solve(a): return a")
     assert reply.status_code == 200 and reply.json()["text"] == "Look at the loop bound."
     request = claude.calls[-1]
-    assert request["model"] == "claude-sonnet-5-5" and request["fallbacks"] == "default"
+    assert request["model"] == "claude-haiku-5-5" and "fallbacks" not in request
     assert request["system"][0]["cache_control"] == {"type": "ephemeral"}
     prompt = request["messages"][0]["content"]
     assert "def solve(a): return a" in prompt and "Return the sum." in prompt and "Use a loop." in prompt
@@ -95,13 +113,13 @@ def test_owner_can_turn_it_off_and_private_gyms_stay_private(board, people, clau
 
 def test_monthly_budget(board, people, claude, monkeypatch):
     _setup(board)
-    monkeypatch.setenv("GYMHUB_TUTOR_MONTHLY_USD", "0.025")
+    monkeypatch.setenv("GYMHUB_TUTOR_MONTHLY_USD", "0.00125")
     eve = people["eve"]
-    # Sonnet 5.5: 2000 input + 500 output tokens = $0.004 + $0.005 = $0.009 per request.
+    # Haiku costs $0.00045 for 2000 input and 500 output tokens.
     for _ in range(3):
         assert _ask(eve, "hint").status_code == 200
     usage = eve.get("/api/my/tutor").json()
-    assert usage["budget"] == 0.025 and usage["usage"]["requests"] == 3 and usage["usage"]["usd"] == pytest.approx(0.027)
+    assert usage["budget"] == 0.00125 and usage["usage"]["requests"] == 3 and usage["usage"]["usd"] == pytest.approx(0.0014)
     over = _ask(eve, "hint")
     assert over.status_code == 429 and "budget" in over.json()["detail"]
     assert len(claude.calls) == 3
@@ -119,10 +137,10 @@ def test_refusals_are_explained(board, people, monkeypatch):
 
 def test_board_wide_monthly_cap(board, people, claude, monkeypatch):
     _setup(board)
-    monkeypatch.setenv("GYMHUB_AI_MONTHLY_USD", "0.02")
-    # Two requests at $0.009 each stay under $0.02; the third passes it, by one request at most.
+    monkeypatch.setenv("GYMHUB_AI_MONTHLY_USD", "0.001")
+    # Two requests at $0.00045 each stay under $0.001; the third passes it, by one request at most.
     assert [_ask(people[name], "hint").status_code for name in ("eve", "bob", "eve")] == [200, 200, 200]
-    assert tutor.board_usage(board.store)["usd"] == pytest.approx(0.027)
+    assert tutor.board_usage(board.store)["usd"] == pytest.approx(0.0014)
     for name in ("eve", "bob", "owner"):  # admins too: the cap protects the bill
         over = _ask(people[name], "hint")
         assert over.status_code == 429 and "paused until the 1st" in over.json()["detail"]
@@ -131,7 +149,7 @@ def test_board_wide_monthly_cap(board, people, claude, monkeypatch):
     # An admin raises the cap on the Admin page; that setting wins over the env var.
     owner = people["owner"]
     ai = owner.get("/api/admin/users").json()["ai"]
-    assert ai["monthly_usd"] == 0.02 and ai["spent"]["requests"] == 3
+    assert ai["monthly_usd"] == 0.001 and ai["spent"]["requests"] == 3
     assert people["eve"].put("/api/admin/ai", json={"monthly_usd": 5}, headers=H).status_code == 403
     assert owner.put("/api/admin/ai", json={"monthly_usd": -1}, headers=H).status_code == 422
     assert owner.put("/api/admin/ai", json={"monthly_usd": 5}, headers=H).status_code == 200

@@ -116,6 +116,37 @@ occupancy arch=h100 threads=256 regs=64 smem=48
 
 | widget | shows | starting values |
 |---|---|---|
+| `fused-path` | Exact and rounded products through two multiply-add paths | |
+| `clock-window` | Clock skew, setup and hold margins with optional buffering | |
+| `mos-section` | A planar nMOS channel and electron flow at different gate and drain voltages | |
+| `logic-lab` | A counter with feedback or a CMOS switch network | `mode=counter\|nand` |
+| `mini-float` | Edit two 8-bit operands and follow rounding | |
+| `rv-core` | Step through the register and memory effects of a RISC-V sum loop | `step=2` |
+| `rv-fields` | Encode a signed BNE displacement and check target alignment | `offset=-12` |
+| `cache-machine` | Step through a persistent RISC-V pipeline and cache | `scene=sum` |
+| `cache-cell` | SRAM cell read | — |
+| `cache-charge` | DRAM charge sharing | — |
+| `cache-ways` | Compare replacement policies | — |
+| `cache-ahead` | Prefetch lead time | — |
+| `cache-window` | Miss concurrency | — |
+| `cache-share` | MSI coherence | — |
+| `cache-pages` | VIPT indexing | — |
+| `cache-lanes` | GPU bank map | — |
+| `cache-walk` | Follow readings between CPU registers and RAM | `step=0` |
+| `cache-cost` | Compare direct and cached read time | `count=3 setup=5` |
+| `cache-map` | Split a byte address into cache fields | `addr=92` |
+| `cache-trace` | Step through a write-back cache | `case=conflict step=2` |
+| `cache-stride` | Compare matrix layouts at fixed capacity | `stride=4 ways=1` |
+| `cache-dram` | Schedule an open DRAM row | `grouped=0 pre=3` |
+| `cache-bus` | Clock a dirty miss under backpressure | `dirty=1 gap=1 cycle=3` |
+| `rv-pipeline` | Compare two schedules on a five-stage CPU | `cycle=4 scheduled=0` |
+| `mul-pipeline` | Clock transactions through a stalled multiplier | `mode=global\|elastic` |
+| `cmos-inverter` | Switch paths and the output voltage after an input step | `input=0\|1` (new input), `r` (kΩ), `c` (fF) |
+| `counter-trace` | Editable enable and reset sequences for a two-bit event counter | `mode=saturate\|wrap` |
+| `quantum` | Step through real-amplitude circuits and sample 100 independent measurements | `mode=shots\|gates\|bell\|search`, `step` (initial step, starting at 0) |
+| `quantum` | Explore phase estimation with adjustable precision or a two-level energy spectrum | `mode=phase\|spectrum` |
+| `quantum` | Compare site and energy measurements on two molecular models | `mode=sites` |
+| `quantum` | Test a Bell fidelity certificate against sample size and readout bias | `mode=certificate` |
 | `thread-index` | blocks, threads and the element each thread takes; grid-stride loops | `blocks`, `threads`, `n`, `mode=single\|stride` |
 | `divergence` | lanes of a warp taking both sides of a branch, SIMT efficiency | `cond=even\|half\|warp\|data\|tail`, `then`, `else` |
 | `occupancy` | resident warps per SM and the resource that limits them | `arch=a100\|orin\|rtx4090\|h100\|b200`, `threads`, `regs`, `smem` (KB) |
@@ -126,6 +157,7 @@ occupancy arch=h100 threads=256 regs=64 smem=48
 | `roofline` | attainable FLOP/s for a kernel on a GPU and number format | `gpu=a100\|rtx4090\|h100\|h200\|b200`, `precision`, `kernel`, `n` |
 | `streams` | copy/compute overlap on a stream timeline | `chunks`, `engines`, `h2d`, `kernel`, `d2h` |
 | `formats` | a value stored in FP32, TF32, BF16, FP16, FP8 and FP4 | `value` |
+| `distributed-gpu` | Compare two-worker collectives, select ranks, trace a ring all-reduce or follow an expert route | `mode=counts\|mesh\|groups\|ring\|route` |
 | `flash-attention` | Explore online softmax, score gradients, score memory or FA4 conditional rescaling | `mode=forward\|backward\|memory\|rescale` |
 | `block-scale` | FP4 quantization with per-tensor, MXFP4 and NVFP4 scales | `outlier`, `scheme=tensor\|mxfp4\|nvfp4` |
 

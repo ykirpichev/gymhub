@@ -1,4 +1,4 @@
-"""Carry an existing in-app production pilot through a full Cloud Run rebuild."""
+"""Check the serving production planner and preserve the hosted pilot through Cloud Run rebuilds."""
 
 import json
 import re
@@ -30,7 +30,7 @@ def settings(revision, origin):
     return "".join(f"|{key}={value}" for key, value in fields.items()), ",".join(refs)
 
 
-def main(project, region):
+def main(project, region, mode=None):
     def get(*args):
         return json.loads(subprocess.check_output([
             "gcloud", "run", *args, "--project", project, "--region", region, "--format=json",
@@ -41,10 +41,23 @@ def main(project, region):
     if not boards:  # First deploy.
         return
     status = boards[0]["status"]
-    serving = [t["revisionName"] for t in status["traffic"] if t.get("percent") == 100]
-    if len(serving) != 1:
-        raise ValueError("Cannot infer production pilot settings from split traffic")
+    serving = [t.get("revisionName") or (status["latestReadyRevisionName"] if t.get("latestRevision") else None)
+               for t in status["traffic"] if t.get("percent") == 100]
+    if len(serving) != 1 or not serving[0]:
+        raise ValueError("Cannot infer production settings from split traffic")
     revision = get("revisions", "describe", serving[0])
+    if mode == "--daily-reads":
+        env = revision["spec"]["containers"][0].get("env", [])
+        for item in env:
+            if item["name"] == "GYMHUB_DAILY_READS":
+                print(item.get("value", "invalid"))
+        return
+    if mode == "--check-planner":
+        env = revision["spec"]["containers"][0].get("env", [])
+        if any(e["name"] == "GYMHUB_PLANNER_ENDPOINT" for e in env):
+            sys.exit("Not deploying: production uses the study planner. Set PRODUCTION_PLANNER_ENDPOINT and "
+                     "PRODUCTION_PLANNER_SECRET in deploy/gcp.env or Actions secrets, or set PRODUCTION_PLANNER=off.")
+        return
     fields, refs = settings(revision, status["url"])
     if fields:
         print(fields)

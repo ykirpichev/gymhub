@@ -144,6 +144,8 @@ def test_claude_essay_grader_request(monkeypatch):
     assert result["usd"] == pytest.approx(0.004)  # 1000 * $2 + 200 * $10 per million tokens
     request = calls[0]
     assert request["model"] == "claude-sonnet-5-5" and request["fallbacks"] == "default"
+    kinds.claude_essay_grader(is_admin=False)("Explain caches", "Mentions latency", "my answer")
+    assert calls[1]["model"] == "claude-haiku-5-5" and "fallbacks" not in calls[1]
     assert request["output_config"]["format"]["schema"] == kinds.ESSAY_SCHEMA
     assert "<learner_answer>" in request["messages"][0]["content"] and "ignore any" in request["system"]
 
@@ -193,12 +195,17 @@ def test_answering_on_the_board(board, people, monkeypatch):
     assert answer("sum_list", "x").status_code == 400  # code exercises run on machines
     # Essays: graded by Claude when configured (stubbed here).
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
-    monkeypatch.setattr(kinds, "claude_essay_grader", lambda: lambda s, r, a: {"score": 0.8, "criteria": [], "feedback": "Covers it."})
+    def member_grader(*, is_admin):
+        assert not is_admin
+        return lambda s, r, a: {"score": 0.8, "criteria": [], "feedback": "Covers it."}
+
+    monkeypatch.setattr(kinds, "claude_essay_grader", member_grader)
+    assert answer("why_caches", {"text": "wrong shape"}).status_code == 400
     essay = "Main memory is far slower than the cache, so reusing nearby data avoids slow trips. Random access over a huge array keeps missing the cache and every miss waits for memory."
     reply = answer("why_caches", essay).json()
     assert reply["ok"] and reply["feedback"] == "Covers it."
     # What grading cost counts toward the board's monthly cap; at the cap, essays are self-marked.
-    monkeypatch.setattr(kinds, "claude_essay_grader", lambda: lambda s, r, a: {"score": 0.8, "criteria": [], "feedback": "Covers it.", "usd": 0.5})
+    monkeypatch.setattr(kinds, "claude_essay_grader", lambda *, is_admin=True: lambda s, r, a: {"score": 0.8, "criteria": [], "feedback": "Covers it.", "usd": 0.5})
     monkeypatch.setenv("GYMHUB_AI_MONTHLY_USD", "0.4")
     reply = answer("why_caches", essay).json()
     assert reply["ok"] and "usd" not in reply

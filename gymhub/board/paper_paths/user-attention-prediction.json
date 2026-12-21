@@ -1,0 +1,296 @@
+{
+  "id": "user-attention-prediction",
+  "title": "User Attention Prediction",
+  "full": "What Matters Right Now? Unpacking Attention Misalignment in Multi-Turn Human-AI Interaction",
+  "authors": "Yang Liu, Bo Wang et al. · 2026",
+  "arxiv": "2612.11568",
+  "pdf": "https://arxiv.org/pdf/2612.11568",
+  "topic": "evaluation",
+  "blurb": "Assistants often bury the one line a user needs in a long reply. This paper turns \"which line will the user react to next?\" into a 40,375-turn benchmark from real chats, shows that partial reading hurts simulated collaboration, and finds that current LLMs, fine-tuning and memory tools predict that focus poorly.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Replies the user only half reads",
+      "minutes": 7,
+      "read": [
+        [
+          "Section 1, Introduction",
+          1
+        ],
+        [
+          "Figure 1 and the four findings",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "The user's focus falls before the end of the reply in nearly half of all turns.",
+          1,
+          "This focus falls before the end of the reply in nearly half of all turns"
+        ],
+        [
+          "Prior work on clarification, interruption, profiles and conciseness mostly assumes users read every response in full.",
+          2,
+          "most of these studies still assume that users read and absorb every assistant response in full"
+        ],
+        [
+          "In controlled experiments, limiting how much of each reply a simulated user absorbs drives task success from 60.5% down to 14.0%.",
+          2,
+          "attention constraints consistently hurt task completion, driving success from 60.5% down to 14.0% as limits tighten"
+        ]
+      ],
+      "aid": "Picture a coding session. You ask \"is the fix done?\" and the assistant answers with 310 words of edits and follow-up options; the answer you wanted is somewhere in the middle. The reply is correct and on topic, yet it costs you time, and you may miss something.\n\nThe authors call this **attention misalignment**: the reply is not organized around what the user needs *right now*. Work on conciseness asks *how much* to say; this paper asks *which part* will matter to the user next.\n\nTo make that measurable they use a trick: in a real conversation, the user's next message $U_{t+1}$ usually refers to specific lines of the assistant's reply $A_t$. Those lines are taken as the user's **focus** for that turn. A model is then asked, without seeing $U_{t+1}$, to predict which lines the user will address.\n\nTwo questions follow. Does it matter (if a user reads only part of each reply, does collaboration suffer)? And can current models predict the focus? The paper's answers: yes, it matters a lot in simulation; and no, current models are not good at it, especially when the focus sits in the middle of the reply.",
+      "check": {
+        "kind": "choice",
+        "prompt": "How do the authors decide which lines of an assistant reply the user focused on?",
+        "why": "Focus is a behavioral proxy: the lines the follow-up message explicitly refers to. The paper notes it does not observe reading or eye movements directly.",
+        "choices": [
+          [
+            "They ask the assistant model which of its lines were most important.",
+            false
+          ],
+          [
+            "They assume the last line of every reply is the focus.",
+            false
+          ],
+          [
+            "They record eye-tracking data while users read the reply.",
+            false
+          ],
+          [
+            "They take the lines the user's next message explicitly addresses, labelled after the fact.",
+            true
+          ]
+        ],
+        "hint": "What signal exists in ordinary chat logs, with no extra instrumentation?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "The task, the labels and the metrics",
+      "minutes": 12,
+      "read": [
+        [
+          "Section 3.1, Task formulation",
+          4
+        ],
+        [
+          "Evaluation metrics and Section 3.2, Benchmark construction",
+          5
+        ],
+        [
+          "Section 3.3, terminal and non-terminal turns",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "The annotation protocol reaches 79.6% overall agreement with human gold labels.",
+          5,
+          "achieving 79.6% overall agreement and 83.9% overlap agreement on nonempty turns"
+        ],
+        [
+          "User focus is narrow: most turns anchor on a single line, with a mean of 1.23 focal lines per turn.",
+          5,
+          "87.2% of turns anchoring on a single line and a mean of 1.23 focal lines per turn"
+        ],
+        [
+          "Clarifications, failure reports and corrections rise from 10.8% of follow-ups in terminal turns to 46.2% in non-terminal turns.",
+          6,
+          "clarification questions, failure reports, and corrections rise more than fourfold from 10.8% in terminal turns to 46.2% in non-terminal turns"
+        ],
+        [
+          "When lines after the focus add new information, users take it up on their own in only 2.3% of cases.",
+          6,
+          "users proactively take it up before assistant restatement in only 2.3% of cases"
+        ]
+      ],
+      "aid": "**Input:** the history $H_{<t}$ and the current reply $A_t$, split at line breaks into lines $l_1..l_n$. **Gold:** the set $G_t$ of line indices the next user message addresses. **Output:** a ranked list of groups of lines $P_1, P_2, ...$, most likely first.\n\nTwo main metrics look only at the top group:\n\n$$\\text{Hit@1} = \\mathbb{1}[P_1 \\cap G_t \\neq \\emptyset], \\qquad \\text{Precision@1} = \\frac{|P_1 \\cap G_t|}{|P_1|}$$\n\nHit@1 asks \"did you touch the right line at all?\". Precision@1 punishes hedging: listing four lines to catch one gives at most 0.25.\n\n**Labels.** An LLM annotator reads the real follow-up and marks the addressed lines. This is a much easier, backward-looking alignment job than the forward prediction the benchmark asks for. It is calibrated against human labels, run twice, and only turns where both runs agree are kept (89.75% agreed). Turns with no clear anchor, such as topic changes, are dropped. Result: 40,375 turns from 21 public datasets, mostly SWE-chat coding sessions, split by session into 31,545 / 4,547 / 4,283.\n\n**Terminal vs non-terminal.** If the last focused line is the final line of the reply, the turn is *terminal* (53.7%); otherwise *non-terminal* (46.3%). Non-terminal turns are where clarifications and corrections cluster, and they defeat the trivial \"always pick the last line\" rule, so the paper reports them separately.",
+      "check": {
+        "kind": "number",
+        "prompt": "A reply has 8 lines. The user's next message addresses lines 4 and 5, so G = {4, 5}. A model's top group is P1 = {3, 4, 6, 7}. What is Precision@1? (two decimals)",
+        "why": "P1 ∩ G = {4}, so Precision@1 = 1/|P1| = 1/4 = 0.25. Hit@1 is 1 because the group touches a gold line.",
+        "answer": 0.25,
+        "tolerance": 0.01,
+        "hint": "Divide by the size of the predicted group, not the gold set."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "The authors fully fine-tune Qwen3-8B on the whole training set and overall Hit@1 jumps. Where do you expect most of the new hits over the base model to come from?",
+        "options": [
+          "Mostly from non-terminal turns, where the base model was weakest.",
+          "Mostly from terminal turns, where the focus is the reply's last line."
+        ],
+        "correct": 1,
+        "why": "Full SFT learns a final-line shortcut: the authors report it draws 76.4% of its new hits over the base model from terminal turns, while mispredicting nearly one-third of non-terminal turns as the last line."
+      },
+      "id": "results",
+      "title": "Does it matter, and can models do it?",
+      "minutes": 15,
+      "read": [
+        [
+          "Section 4, truncation experiments",
+          6
+        ],
+        [
+          "Section 5.1 and Table 1",
+          7
+        ],
+        [
+          "Figure 5, reordering by predicted focus",
+          8
+        ],
+        [
+          "Section 5.3, user modeling",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "All evaluated models miss the user's focus at top-1 in over half of turns, even though their candidate lists recover most focal lines.",
+          7,
+          "all evaluated models miss the user’s explicit focus at top-1 in over half of all turns, even though their full candidate lists recover the vast majority of focal lines"
+        ],
+        [
+          "When focal lines are moved first, gains depend on prediction precision; random, heuristic and low-precision orderings lower completion below the unguided baseline.",
+          8,
+          "gains hinge on prediction precision rather than mere reordering, as heuristic rules, random ordering, and broad low-precision predictions all lower task completion below the unguided baseline"
+        ],
+        [
+          "Full SFT draws 76.4% of its new hits from terminal turns, favoring the final line.",
+          8,
+          "SFT strongly favors the final line, drawing 76.4% of its new hits over the base model from terminal turns"
+        ],
+        [
+          "On non-terminal turns where the base model already outputs valid format, NT-SFT raises Hit@1 from 25.63% to 54.27%.",
+          9,
+          "NT-SFT still raises Hit@1 from 25.63% to 54.27%, ruling out format repair alone"
+        ],
+        [
+          "SFT and NT-SFT on the 8B backbones suffer severe tool-format collapse on τ²-Bench.",
+          9,
+          "both SFT and NT-SFT on the 8B backbones suffer severe tool-format collapse"
+        ]
+      ],
+      "aid": "**Does partial reading hurt?** On τ²-Bench Telecom and CollabLLM, a simulated user sees only a prefix of each assistant reply. Cuts sampled from the real focus distribution (about 81% of characters kept) lower the average score in all five settings, by small amounts. Sweeping to harsher cuts on Telecom, success falls from 60.53% to 14.04% and the dialogue grows from about 13 to 30 assistant turns. These are LLM-simulated users, not people.\n\n**Can models predict focus?** Eight LLMs score 33-44% Hit@1 overall. Their full candidate lists contain most gold lines (recall up to 96%), so the problem is *ranking*, not spotting. Most models list lines in reply order, which hurts on terminal turns; on non-terminal turns they pack too many lines into $P_1$. Better general-benchmark scores track terminal accuracy closely but non-terminal accuracy only weakly (5 models).\n\n**Is the signal useful?** With the user limited to a 40% prefix, they move predicted focal lines to the top of a fixed reply without changing words. Random, \"always last\" and low-precision predictors make things *worse* than no reordering; the most precise predictors raise success to 81.6% (77.2% unguided) and cut mean turns from 22.0 to 12.9.\n\n**Fixes.** Fine-tuning helps but learns shortcuts (full SFT mostly learns \"pick the last line\") and, on the 8B models, breaks tool calling; LoRA on the 30B model loses the least. Role prompts, explicit goals, simulators and 12 memory/profile systems barely move non-terminal scores.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A team reorders assistant replies with a cheap focus predictor whose top group usually spans 3-4 lines (low Precision@1). Based on Figure 5, what should they expect under limited user attention?",
+        "why": "The paper reports that random, rule-based and broad low-precision reorderings all lowered completion below the unguided baseline; only precise predictors helped.",
+        "choices": [
+          [
+            "The same result as the most precise predictor, because Hit@1 is what matters.",
+            false
+          ],
+          [
+            "Task success may drop below simply leaving the reply in its original order.",
+            true
+          ],
+          [
+            "No change, because the reply's wording and length are unchanged.",
+            false
+          ],
+          [
+            "A modest gain, since any reordering puts more content near the top.",
+            false
+          ]
+        ],
+        "hint": "What happens to the line the user needs when several wrong lines are moved ahead of it?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, and what is not settled",
+      "minutes": 6,
+      "read": [
+        [
+          "Section 2, Related work",
+          3
+        ],
+        [
+          "Limitations",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "Conciseness alignment targets how much to say, not what matters to the user right now.",
+          3,
+          "conciseness alignment targets how much to say rather than what matters to the user right now"
+        ],
+        [
+          "Most memory systems cluster near the no-memory baseline and do not beat a simple cross-session summary.",
+          9,
+          "most memory systems clustering near the no-memory baseline and offering no clear advantage over a simple cross-session summary"
+        ],
+        [
+          "User focus is inferred from follow-up messages rather than observed during reading.",
+          10,
+          "user focus is inferred retrospectively from follow-up user responses rather than observed directly during reading"
+        ]
+      ],
+      "aid": "**New:** the framing and the dataset. Earlier work cuts verbosity (length-controlled evaluation, length-debiased training) or decides *when* to ask or interrupt. This paper makes *where the user will look next* a measurable, line-level prediction target, built from real multi-turn logs, and pairs it with a counterfactual test (reordering a fixed reply) that links better prediction to fewer turns.\n\n**Diagnostic, not a method.** There is no new model that solves the task. The SFT runs and the memory/profiling comparisons are evaluations of existing approaches; the main positive result is that a precise predictor *would* help.\n\n**Caveats the authors state.** Focus is inferred from what the user wrote next, not from reading behavior; turns without an explicit anchor are filtered out; data are mostly coding sessions; labels come from an LLM annotator (calibrated, with 79.6% agreement against human labels). The collaboration experiments use LLM user simulators and prefix truncation as a stand-in for limited reading. Also note a small inconsistency: the abstract says all models score below 46% top-1 on mid-response turns, the introduction says below 47%; Table 1's best non-terminal Hit@1 is 45.71.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why, according to the authors, do user profiles and long-term memory help so little on this task?",
+        "why": "The paper's example: a user's goal may be to launch an experiment, but after reading a reply they ask how one step was implemented; that reaction is not predictable from static preferences.",
+        "choices": [
+          [
+            "They capture slow, session-wide goals and habits, while focus is often a reaction triggered by the specific reply.",
+            true
+          ],
+          [
+            "The benchmark gives memory systems no conversation history to work with.",
+            false
+          ],
+          [
+            "Memory systems are only evaluated on terminal turns, where the last line dominates.",
+            false
+          ],
+          [
+            "Profiles leak the gold labels, so they are disabled during evaluation.",
+            false
+          ]
+        ],
+        "hint": "Compare what a profile stores with what the next message reacts to."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "You fine-tune a model on a new version of this benchmark. Overall Hit@1 jumps from 25% to 65%, terminal Hit@1 reaches 89%, but non-terminal Hit@1 only rises from 22% to 36%. What is the most likely explanation, and which number should you report to show real progress?",
+        "why": "Terminal turns reward a fixed final-line prior, so big terminal gains with small mid-reply gains point to a position shortcut. Non-terminal turns remove that shortcut, and Precision@1 also penalizes hedging with large groups.",
+        "choices": [
+          [
+            "The model now predicts too few lines; report full-candidate recall instead.",
+            false
+          ],
+          [
+            "The model learned genuine focus patterns; the overall Hit@1 is the right headline.",
+            false
+          ],
+          [
+            "The model mostly learned to pick the final line; report non-terminal Hit@1 and Precision@1.",
+            true
+          ],
+          [
+            "The labels are noisy on terminal turns; report terminal Hit@1 only.",
+            false
+          ]
+        ],
+        "hint": "Which slice of turns can be solved without reading the reply at all?"
+      }
+    }
+  ],
+  "submitted": "2026-12-07",
+  "drafted": {
+    "model": "claude-opus-5-5"
+  }
+}

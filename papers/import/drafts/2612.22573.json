@@ -1,0 +1,280 @@
+{
+  "short": "360°-JEPA",
+  "topic": "vision",
+  "blurb": "360°-JEPA adapts an ordinary pretrained image encoder (DINOv3, V-JEPA 2.1 and others) to 360° panoramas by making it predict, for each physical viewing ray, what an upright teacher sees there. One cheap unlabeled pass makes the encoder far more robust to tilted cameras, with no change to the model you deploy.",
+  "drafted": {
+    "model": "claude-opus-5-5"
+  },
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Why tilted panoramas break planar encoders",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 1, Introduction",
+          "page": 2,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Section 3, Panoramic Vision through the Lens of JEPA",
+          "page": 3,
+          "find": "3 Panoramic Vision through the Lens of JEPA"
+        }
+      ],
+      "aid": "A 360° panorama records every viewing direction from one point. To feed it to a normal Vision Transformer (ViT) it is unwrapped into an **equirectangular projection (ERP)**: longitude becomes x, latitude becomes y, like a world map. On the sphere, rotating the camera changes nothing physical: no surface is revealed or hidden, every ray keeps its identity. On the ERP grid, though, a tilt drags equator content up toward the poles, where it gets stretched horizontally, and a yaw slides content across the left/right seam. Encoders pretrained on ordinary photos have only seen upright images, so their features drift when the same object shows up warped near a pole.\n\nThe key observation: because a rotation about the optical center needs no depth, no motion estimate and has no occlusion, you know *exactly* which pixel in the rotated panorama corresponds to which pixel in the upright one. That gives free, dense supervision: ask the encoder seeing the rotated (and masked) panorama to predict the features an upright teacher computes for the same physical ray. Prior fixes either redesign the backbone with spherical operators (losing web-scale pretraining) or distill pseudo-labels from perspective-view specialists (costly, and still biased toward upright).",
+      "claims": [
+        {
+          "text": "Planar encoders degrade substantially when the camera is not upright, because rotation warps content on the ERP grid.",
+          "page": 2,
+          "quote": "Consequently, planar encoders degrade substantially when camera orientation departs from an upright horizon."
+        },
+        {
+          "text": "Because a spherical rotation gives an exact ray-to-ray mapping, the projection distortion itself can be used as a supervision signal.",
+          "page": 2,
+          "quote": "Projection distortion under orientation change can therefore serve directly as a dense predictive supervision signal."
+        },
+        {
+          "text": "The predictor and the higher-resolution teacher are only used during adaptation; the deployed student ViT keeps its original inference cost.",
+          "page": 2,
+          "quote": "Both the predictor and the higher-resolution teacher are used only during adaptation; deployment retains the unmodified student ViT at its exact original inference cost."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why can 360°-JEPA get exact student-teacher correspondences for free, while a method that relates two frames of ordinary perspective video cannot?",
+        "choices": [
+          [
+            "Rotating a camera about a fixed optical center only re-labels rays, so the mapping is known in closed form with no depth, motion or occlusion to estimate.",
+            true
+          ],
+          [
+            "Panoramas are higher resolution than video frames, so feature matching is more accurate.",
+            false
+          ],
+          [
+            "The teacher is trained with semantic labels that identify the same object in both views.",
+            false
+          ],
+          [
+            "Equirectangular images have no distortion, so pixels line up directly.",
+            false
+          ]
+        ],
+        "why": "A pure rotation of a full sphere is a bijection over rays (u → Ru). Perspective video involves translation, scene depth and disocclusion, so correspondences must be estimated.",
+        "hint": "Think about what a pure rotation does to the set of viewing rays, and what moving the camera would add."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Predict the teacher's feature at the same physical ray",
+      "minutes": 12,
+      "read": [
+        {
+          "label": "Section 4.2, Target Frames and Physical-Ray Correspondence",
+          "page": 4,
+          "find": "4.2 Target Frames and Physical-Ray Correspondence"
+        },
+        {
+          "label": "Fig. 3 and Section 4.4, Spherical Predictive Objectives",
+          "page": 5,
+          "find": "4.4 Spherical Predictive Objectives"
+        }
+      ],
+      "aid": "Setup (a JEPA: predict in feature space, not pixels):\n\n- **Student**: the pretrained ViT. It sees a *rotated* panorama ($R_S$) at 256×512, with patch size 16 (a 16×32 token grid), and four-block quadrant masking hides half the patches.\n- **Predictor**: a small transformer that outputs a prediction for every patch, masked or visible.\n- **Teacher**: an exponential moving average (EMA) copy of the student. It sees the *complete, upright* panorama ($R_T = I$) at a denser 384×768.\n\nFor student patch ray $u_i$, the same physical ray in the teacher frame is $R_T^{-1}R_S u_i$. Convert it to ERP coordinates, bilinearly sample the teacher's feature map there (wrapping across the seam), and that is the target $t_i$. Because targets are indexed by direction, not patch index, the two grids can differ in resolution.\n\nThe loss averages per-patch errors with weight $w_i = \\cos\\phi_i$ (ERP over-samples the poles):\n\n$$\\mathcal{L} = D(M) + \\lambda D(C), \\quad D(S) = \\frac{\\sum_{i\\in S} w_i \\ell_i}{\\sum_{i\\in S} w_i}$$\n\nwhere $M$ = masked patches, $C$ = visible ones. Two target forms: **C** regresses the normalized teacher vector with an L1 loss; **P** matches a distribution over 8,192 learned prototypes (DINO/iBOT style) with cross-entropy. After training, predictor and teacher are discarded.",
+      "claims": [
+        {
+          "text": "The teacher stays upright while the student is rotated; the default rotation uses a uniform axis and an angle between 0° and 90°.",
+          "page": 5,
+          "quote": "The teacher remains in a canonical upright frame while the student is rotated."
+        },
+        {
+          "text": "The student encodes a masked, rotated 256×512 panorama while the momentum teacher encodes the complete panorama at 384×768.",
+          "page": 5,
+          "quote": "The student encodes a masked, rotated panorama at256 × 512resolution"
+        }
+      ],
+      "check": {
+        "kind": "number",
+        "prompt": "The teacher sees the panorama at 384×768 with the same patch size of 16. How many tokens are in the teacher's grid? (integer)",
+        "answer": 1152,
+        "tolerance": 0,
+        "why": "384/16 = 24 rows and 768/16 = 48 columns, so 24 × 48 = 1,152 tokens, versus 16 × 32 = 512 for the student. Targets are sampled by ray direction, so the grids need not match.",
+        "hint": "Divide each side by the patch size, then multiply."
+      }
+    },
+    {
+      "id": "results",
+      "title": "What moves: polar regions, depth, and visible rays",
+      "minutes": 14,
+      "read": [
+        {
+          "label": "Section 5.2, Effectiveness and Efficiency (Table 2)",
+          "page": 7,
+          "find": "Lightweight adaptation and zero inference overhead"
+        },
+        {
+          "label": "Section 5.3.1, Predicting the Visible versus the Unseen",
+          "page": 8,
+          "find": "5.3.1 Predicting the Visible versus the Unseen"
+        },
+        {
+          "label": "Section 5.5, Scaling Panoramic Latent Prediction",
+          "page": 13,
+          "find": "5.5 Scaling Panoramic Latent Prediction"
+        }
+      ],
+      "aid": "All results are **frozen-encoder** probes: adapt once on 85k unlabeled panoramas (2,656 updates, about 1.5 GPU-hours), freeze, then train small readout heads on Stanford2D3D and other sets. Main numbers on DINOv3-L: polar mIoU (how well segmentation survives near the poles) roughly doubles, and linear-probe depth δ1 rises by about 11 points.\n\nThe most useful finding is the ablation on *which* patches matter. You might expect the gain to come from filling in masked regions, as in classic masked prediction. Instead, most of it comes from **visible** patches predicted *across frames*: the student sees the patch, but warped, and must output the upright teacher's feature for it. That directly penalizes projection-induced feature drift. It even works with 0% masking. Rotating student and teacher together (plain rotation augmentation) helps far less.\n\nWhat it does not show: everything is linear/light readouts on frozen features, mostly indoor data, and many deltas are single-pass, small-seed experiments. Restoration tracks are a probe of retained detail, not a competitive denoiser. Gains for the largest models are smaller in absolute terms (about 4 rotated mIoU points from 300M up).",
+      "claims": [
+        {
+          "text": "On DINOv3-L, 360°-JEPA-P more than doubles polar semantic retention, from 19.72 to 46.78 mIoU.",
+          "page": 7,
+          "quote": "more than doubles polar semantic retention (19.72→ 46.78)"
+        },
+        {
+          "text": "On V-JEPA 2.1-L, transporting only the visible targets to the upright frame adds 13.06 rotated mIoU points over shared rotation, more than masked-only transport (8.99).",
+          "page": 8,
+          "quote": "visible targets alone adds+13.06± 0.80rotated mIoU points"
+        },
+        {
+          "text": "Even with 0% masking, switching from same-frame to cross-frame targets raises DINOv3-L rotated mIoU from 39.24 to 48.82.",
+          "page": 15,
+          "quote": "Even at0%masking—when every patch is visible to the student—switching from same-frame to cross-frame targets"
+        },
+        {
+          "text": "Across six DINOv3 sizes from 21M to 6.7B parameters, adapted rotated mIoU grows from 38.26 to 54.49, leaving a 0.49-point upright-to-rotated gap.",
+          "page": 13,
+          "quote": "rotated segmentation (38.26→ 54.49)"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "In the target-frame factorial, which change produced most of the rotated-segmentation gain over rotating student and teacher together?",
+        "choices": [
+          [
+            "Predicting the upright teacher's features at patches the student can already see (visible-ray transport).",
+            true
+          ],
+          [
+            "Predicting the teacher's features at masked patches far from the visible context.",
+            false
+          ],
+          [
+            "Switching from continuous targets to prototype distributions.",
+            false
+          ],
+          [
+            "Using a higher-resolution teacher grid.",
+            false
+          ]
+        ],
+        "why": "Visible-only transport added +13.06 of the +13.65 rotated mIoU gain on V-JEPA 2.1-L; adding masked transport on top added only about +0.6. Seeing a patch is not enough: the encoder must map its warped look to the upright feature.",
+        "hint": "Compare the visible-only and masked-only rows against the shared-rotation baseline."
+      },
+      "prediction": {
+        "prompt": "On V-JEPA 2.1-L, compare transporting targets from an upright teacher with rotating student and teacher together, broken down by rotation axis. Which direction do you expect?",
+        "options": [
+          "The gain is much larger for 90° yaw (spinning around the vertical axis) than for 90° tilts.",
+          "The gain is much larger for 90° tilts than for 90° yaw."
+        ],
+        "correct": 1,
+        "why": "Yaw only slides content across the ERP seam, while tilts warp equatorial content into the stretched polar latitudes. The authors report +3.49 points for ±90° yaw versus +33.95 and +34.57 points for the two 90° tilts."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, and what is borrowed",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 2, Related Work",
+          "page": 3,
+          "find": "2.2 Self-Supervised Visual Representation Learning"
+        },
+        {
+          "label": "Section 6, Discussion",
+          "page": 14,
+          "find": "Why a single latent prediction objective suffices"
+        },
+        {
+          "label": "Section 7, Limitations and Future Work",
+          "page": 16,
+          "find": "7 Limitations and Future Work"
+        }
+      ],
+      "aid": "**Borrowed**: the JEPA recipe (student, predictor, EMA teacher, predicting features instead of pixels) comes from I-JEPA / V-JEPA and data2vec; the P variant's prototype head and centering/sharpening come from DINO and iBOT; cos-latitude weighting of ERP pixels is standard in panoramic work (e.g. WS-PSNR).\n\n**New**: the target construction. The teacher is kept upright while the student is rotated, and targets are fetched by exact physical-ray transport, at mismatched resolutions, for both masked *and* visible patches. The paper's controlled ablations isolating visible-ray transport are the most informative contribution. Compared with spherical architectures such as EquiSSL, it keeps a plain ViT (so it can start from DINOv3); compared with MTPano-style distillation, it needs no external specialists, and it can be applied on top of such a model as a continuation stage. They also release a 14-track benchmark (360RepBench) and a 30,000-pair restoration dataset (PanoEnhance-10K).\n\n**Incremental / limits**: it is a fine-tuning recipe, not a new architecture; it does not guarantee equivariance of the bare encoder (they measure it instead); it relies on pure rotation, so video with camera translation is untouched. The authors also report that extra regularizers and relational losses did not consistently help.",
+      "claims": [
+        {
+          "text": "The authors argue that adapting a plain pretrained encoder needs neither spherical operators, nor task pseudo-labels, nor pixel reconstruction.",
+          "page": 2,
+          "quote": "requiring neither specialized spherical operators, nor external task pseudo-labels, nor pixel reconstruction"
+        },
+        {
+          "text": "EquiSSL, a gauge-equivariant spherical baseline, matches rays well but reaches only 7.70 upright mIoU because it gives up web-scale ViT pretraining.",
+          "page": 6,
+          "quote": "forfeiting web-scale ViT pretraining limits its dense semantic discrimination"
+        },
+        {
+          "text": "The method depends on the occlusion-free ray bijection from pure camera rotation; video with camera translation and parallax is left as future work.",
+          "page": 16,
+          "quote": "exploits the exact, occlusion-free ray bijection induced by 3D camera rotations about a fixed optical center"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which statement best describes what 360°-JEPA adds over prior work it cites?",
+        "choices": [
+          [
+            "A new way to build JEPA targets: an upright teacher's features fetched by exact ray transport for a rotated student, including at visible patches, applied to unmodified pretrained ViTs.",
+            true
+          ],
+          [
+            "A new spherical backbone with gauge-equivariant attention on icosahedral meshes.",
+            false
+          ],
+          [
+            "The first use of an EMA teacher and a predictor for self-supervised learning.",
+            false
+          ],
+          [
+            "A distillation pipeline that renders depth and normal pseudo-labels from perspective specialists.",
+            false
+          ]
+        ],
+        "why": "EMA teachers, predictors and prototype heads are borrowed from I-JEPA, DINO and iBOT; spherical backbones are EquiSSL; pseudo-label distillation is MTPano. The ray-aligned, cross-frame target is the new part.",
+        "hint": "Sort the ingredients into those taken from cited earlier work and the one introduced here."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall: does it transfer to a moving camera?",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "A team wants to reuse 360°-JEPA on 360° video from a car, pairing frame t (student) with frame t+1 (teacher) after the car has driven 2 m forward and turned. What breaks first?",
+        "choices": [
+          [
+            "The exact ray correspondence: with camera translation, where a ray lands depends on scene depth and parts of the scene become hidden or revealed, so targets can no longer be fetched in closed form.",
+            true
+          ],
+          [
+            "The cos-latitude weighting, which only works for indoor scenes.",
+            false
+          ],
+          [
+            "The EMA teacher, which cannot be used on video frames.",
+            false
+          ],
+          [
+            "Nothing: any two panoramas are related by a known SO(3) rotation.",
+            false
+          ]
+        ],
+        "why": "The method relies on pure rotation about a fixed optical center, where u ↦ R⁻¹u is exact. Translation brings parallax and occlusion; the authors list this as future work.",
+        "hint": "Ask whether the student-to-teacher mapping can still be written down without knowing scene depth."
+      }
+    }
+  ]
+}

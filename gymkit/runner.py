@@ -163,13 +163,55 @@ def _time_once(fn, deadline_ms: float | None = None) -> float:
             signal.signal(signal.SIGALRM, previous)
 
 
-def run_bench(gym: Gym, problem: Problem, lang: str, runs: int = 7, compare: bool = True, path: Path | None = None) -> bool:
-    if problem.performance_case is None:
+def _time_tests(gym: Gym, problem: Problem, lang: str, path: Path, runs: int) -> bool:
+    """Median total solve time over the built-in cases. Setup and checks stay outside the timer."""
+    cases = problem.functional_cases()
+    if not cases or runs < 1:
+        print("No test cases to time.")
+        return False
+    compiled = gym.lang(lang).kind in COMPILED
+    if compiled:
+        exe = _cpp_build(problem, path, "bench", f"{problem.slug}  [{lang}]")
+        if exe is None:
+            return False
+        inputs = [_plain_args(problem, case) for case in cases]
+    else:
+        module = load_module(path)
+    expected = [problem.reference(*_args(problem, case)) for case in cases]
+    samples = []
+    try:
+        for _ in range(runs):
+            if compiled:
+                results = cpp.run(exe, inputs, timeout=60)
+                if len(results) != len(cases):
+                    raise ValueError("Incomplete test results")
+                elapsed = sum(float(row["ms"]) for row in results)
+                answers = [row["result"] for row in results]
+            else:
+                inputs = [_args(problem, case) for case in cases]
+                answers = []
+                elapsed = _time_once(lambda: answers.extend(_invoke(problem, module, args) for args in inputs))
+            for case, got, want in zip(cases, answers, expected, strict=True):
+                _check(problem, got, want, case)
+            samples.append(elapsed)
+    except Exception as exc:
+        print(f"Test suite failed during timing: {exc}")
+        return False
+    print(f"  suite   {statistics.median(samples):.4f} ms median   min {min(samples):.4f}  "
+          f"max {max(samples):.4f}  {runs} runs on {len(cases)} tests")
+    return True
+
+
+def run_bench(gym: Gym, problem: Problem, lang: str, runs: int = 7, compare: bool = True,
+              path: Path | None = None, *, time_tests: bool = False) -> bool:
+    if problem.performance_case is None and not time_tests:
         print(f"{problem.slug} has no benchmark input. Tests passing is the whole exercise.")
         return run_functional(gym, problem, lang, path=path)
     if not run_functional(gym, problem, lang, path=path):
         return False
     path = path or gym.solution_path(problem.slug, lang)
+    if problem.performance_case is None:
+        return _time_tests(gym, problem, lang, path, runs)
     if gym.lang(lang).kind in COMPILED:
         return _cpp_bench(gym, problem, lang, runs, compare, path)
     module = load_module(path)

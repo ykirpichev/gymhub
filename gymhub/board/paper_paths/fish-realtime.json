@@ -1,0 +1,196 @@
+{
+  "id": "fish-realtime",
+  "title": "Fish Audio Realtime1-Mini",
+  "full": "Fish Audio Realtime1-Mini Technical Report",
+  "authors": "Yifan Cheng, Shijia Liao et al. · 2026",
+  "arxiv": "2612.21664",
+  "pdf": "https://arxiv.org/pdf/2612.21664",
+  "topic": "reports",
+  "blurb": "A streaming speech model learns from simulated phone calls. Which parts of the system train, and does shorter reasoning per turn translate to the same savings per call?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Read speech as it arrives",
+      "minutes": 3,
+      "read": [
+        [
+          "Causal audio encoder",
+          4
+        ],
+        [
+          "Speech and text components",
+          1
+        ]
+      ],
+      "claims": [
+        [
+          "The engine can process audio before the speaker finishes.",
+          4,
+          "Because the encoder is causal"
+        ]
+      ],
+      "aid": "A caller can pause or interrupt a reply. If earlier audio features depend on future speech, more audio can force the system to revisit past work. A causal encoder lets the system process the incoming stream incrementally. The reasoning model produces text and a separate speech engine voices the response.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What lets an earlier feature stay valid as more speech arrives?",
+        "why": "Later samples cannot change a feature computed only from earlier evidence.",
+        "choices": [
+          [
+            "It depends only on audio available up to that point.",
+            true
+          ],
+          [
+            "It uses the final transcript.",
+            false
+          ],
+          [
+            "The entire call is re-encoded after each word.",
+            false
+          ]
+        ],
+        "hint": "Consider which frames the encoder can see."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Track which weights move",
+      "minutes": 5,
+      "read": [
+        [
+          "Figure 3",
+          5
+        ],
+        [
+          "Agentic reinforcement learning",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "The encoder remains fixed after alignment.",
+          5,
+          "audio encoder stays frozen"
+        ]
+      ],
+      "aid": "The team aligns the encoder while the Thinker stays fixed. The encoder then freezes. The 35B mixture-of-experts Thinker, with 3B active parameters per token, undergoes audio-text mid-training, supervised fine-tuning and three reinforcement learning stages. The final stage uses simulated calls with interruptions and noise.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which component learns in the final call-based stage?",
+        "why": "The policy can learn to use audio evidence differently while its encoder remains fixed.",
+        "choices": [
+          [
+            "The speech synthesizer alone.",
+            false
+          ],
+          [
+            "The audio encoder alone.",
+            false
+          ],
+          [
+            "The Thinker.",
+            true
+          ]
+        ],
+        "hint": "Follow the frozen modules in Figure 3."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Thinking per turn fell by about 21%. Calls became slightly longer in turns. Which reduction would you expect per call?",
+        "options": [
+          "Less than 21%.",
+          "More than 21%."
+        ],
+        "correct": 0,
+        "why": "More turns offset some savings. The report gives about 17% per call."
+      },
+      "id": "results",
+      "title": "Compare turns with calls",
+      "minutes": 5,
+      "read": [
+        [
+          "Held-out calls",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "The team observes a 21% reduction in mean thinking per turn.",
+          6,
+          "model turn was 21% shorter"
+        ]
+      ],
+      "aid": "Across 352 held-out calls from the training environment, average thinking fell from 179 to 142 tokens per turn. Per call it fell from 4,090 to 3,379 tokens. Calls had about 4% more turns, so the per-call reduction was smaller. These counts measure reasoning tokens, only one contributor to the delay a caller experiences.",
+      "check": {
+        "kind": "number",
+        "prompt": "How many thinking tokens did the average call save?",
+        "why": "4,090 minus 3,379 gives 711 tokens per call.",
+        "answer": 711.0,
+        "tolerance": 0.001,
+        "hint": "Choose the whole-call numbers."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Test the reason for shorter turns",
+      "minutes": 4,
+      "read": [
+        [
+          "Thinking cost and limitations",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "The authors did not run a separate training condition that removed the cost.",
+          6,
+          "the stage without the cost"
+        ]
+      ],
+      "aid": "The final stage uses a call outcome reward and penalizes reasoning beyond a turn budget. Even the median fell, from 97 to 85 tokens. To measure how much the penalty itself contributed, train another version with the same calls and outcome reward but remove only that penalty.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What can the before-and-after comparison establish?",
+        "why": "Training changed more than the length incentive, and the measurement counts tokens.",
+        "choices": [
+          [
+            "The penalty explains the entire change.",
+            false
+          ],
+          [
+            "Turns were shorter after this stage.",
+            true
+          ],
+          [
+            "Audio playback latency fell exactly 21%.",
+            false
+          ]
+        ],
+        "hint": "Separate observation from attribution."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A voice agent goes from 10 turns of 200 thinking tokens each to 12 turns of 150 each. What percentage of the original per-call tokens does it save?",
+        "why": "Total use falls from 2,000 to 1,800. The 200 saved tokens are 10% of 2,000.",
+        "answer": 10.0,
+        "tolerance": 0.001,
+        "hint": "Multiply turns by tokens per turn in each version."
+      }
+    }
+  ],
+  "submitted": "2026-12-14",
+  "tags": [
+    "audio"
+  ],
+  "drafted": {
+    "model": "Codex"
+  }
+}

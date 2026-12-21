@@ -6,7 +6,7 @@ Three layers, cheapest first:
    machine or caller address gets GYMHUB_REQUESTS_PER_MINUTE requests a minute (default 300), and a
    caller who is not signed in GYMHUB_ANON_WRITES_PER_MINUTE writes (default 30: signing in).
 2. `Fuse`, shared by every instance through one document a day (board_usage/{UTC day}, written about
-   once a minute while there is traffic): the board counts its Firestore reads and writes, the bytes
+   once a minute under load or every fifteen minutes when quiet): the board counts its Firestore reads and writes, the bytes
    it sends and the requests it answers. Past a daily limit it rests until 00:00 UTC: admins and
    their machines are served on production. Staging pauses admin work and idle workers as well.
    An admin can give it another day's
@@ -30,9 +30,14 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from gymhub.store import expires_in
+from gymhub.store import change_marker, expires_in
 
 FLUSH_SECONDS = 60
+# Two idle machines and the hosted dispatcher issue about 81 requests per
+# quarter-hour. Keep one metering transaction per interval when well below limits.
+IDLE_FLUSH_SECONDS = 900
+# Maximum unreported cost per quiet instance before returning to the normal cadence.
+IDLE_BATCH = {"reads": 20, "writes": 20, "requests": 90, "egress": 100_000}
 STAGING_REST_SECONDS = 15 * 60
 USAGE = "board_usage"  # board_usage/{YYYYMMDD}: reads, writes, egress, requests, signups, extra, resting, close_sent
 
@@ -170,15 +175,26 @@ class Metered:
                 self.fuse.add("reads", max(1, len(result["items"])))
                 return result
             return page
+        if name == "delete_older":
+            def remove(*args, **kwargs):
+                self.fuse.add("reads", 1)
+                deleted = attr(*args, **kwargs)
+                if deleted:
+                    self.fuse.add("writes", 1)
+                return deleted
+            return remove
         if name in ("set", "delete"):
             def write(*args, **kwargs):
-                self.fuse.add("writes", 1)
+                data = args[2] if len(args) > 2 else kwargs.get("data")
+                marker = change_marker(*args[:2], data) if len(args) >= 2 else None
+                self.fuse.add("writes", 1 + bool(marker))
                 return attr(*args, **kwargs)
             return write
         if name in ("claim", "transact"):
             def read_write(*args, **kwargs):
                 self.fuse.add("reads", 1)
-                self.fuse.add("writes", 1)
+                marker = change_marker(*args[:2], args[3] if len(args) > 3 else None) if len(args) >= 2 else None
+                self.fuse.add("writes", 1 + bool(marker))
                 return attr(*args, **kwargs)
             return read_write
         if name in ("watch", "watch_doc"):
@@ -197,8 +213,9 @@ class Fuse:
     """The board's usage today, from every instance, and whether it is resting.
 
     Each instance counts what it did since its last flush and adds that to board_usage/{day} in one
-    transaction about once a minute, learning the board's total in the same step. Staging
-    also flushes on bursts and backs off while paused. In-flight work can still overshoot.
+    transaction about once a minute under load or every fifteen minutes when quiet, learning the
+    board's total in the same step. Staging also flushes on bursts and backs off while paused.
+    In-flight work can still overshoot.
     """
 
     KINDS = ("reads", "writes", "egress", "requests")
@@ -222,6 +239,12 @@ class Fuse:
                 counts = self.by_route.setdefault(_endpoint(), {"reads": 0, "writes": 0})
                 counts[kind] += amount
 
+    def route_request(self) -> None:
+        # The router has resolved the template by now, including for zero-read requests.
+        with self._lock:
+            counts = self.by_route.setdefault(_endpoint(), {"reads": 0, "writes": 0})
+            counts["requests"] = counts.get("requests", 0) + 1
+
     @staticmethod
     def staging() -> bool:
         return os.environ.get("GYMHUB_STORE_PREFIX") == "staging-"
@@ -240,7 +263,13 @@ class Fuse:
             if self.resting and max(self.pending["reads"], self.pending["writes"]) < 10:
                 # Idle polls should not trigger a transaction every minute per instance.
                 interval = STAGING_REST_SECONDS
-        return time.monotonic() - self.flushed_at > interval
+        elif not self.resting and all(self.pending[k] < n for k, n in IDLE_BATCH.items()):
+            # Keep checking once a minute near any limit, including small custom budgets.
+            scale = 1 + self.totals.get("extra", 0)
+            if all(not limit or self.totals.get(k, 0) + 2 * IDLE_BATCH[k] < limit * scale
+                   for k, limit in daily_limits().items()):
+                interval = IDLE_FLUSH_SECONDS
+        return time.monotonic() - self.flushed_at >= interval
 
     def flush(self, *, if_due: bool = False) -> None:
         """Add this instance's counts to today's document and decide whether the board rests."""
@@ -255,7 +284,7 @@ class Fuse:
                 by_route, self.by_route = self.by_route, {}
                 self.pending = dict.fromkeys(self.KINDS, 0)
                 self.flushed_at = time.monotonic()
-                if today() != day:  # a new UTC day: yesterday's last minute is dropped
+                if today() != day:  # a new UTC day: yesterday's last batch is dropped
                     self.day, day = today(), today()
                     self.resting, self.reason, self.totals = False, "", {}
                     pending = dict.fromkeys(self.KINDS, 0)
@@ -270,7 +299,11 @@ class Fuse:
                 routes = dict(doc.get("by_route") or {})
                 for route, counts in by_route.items():
                     previous = routes.get(route, {})
-                    routes[route] = {k: previous.get(k, 0) + n for k, n in counts.items()}
+                    merged = {**previous, **{k: previous.get(k, 0) + n for k, n in counts.items()}}
+                    # Exclude traffic recorded before request counting was deployed.
+                    if "requests" in counts and "requests" not in previous and previous.get("reads"):
+                        merged["prior_reads"] = previous["reads"]
+                    routes[route] = merged
                 doc["by_route"] = routes
                 over = over_limits(doc, limits)
                 doc["resting"] = bool(over)
@@ -329,16 +362,21 @@ class Fuse:
         return totals
 
     def report(self) -> dict:
-        """For the Admin page: today's usage against the limits (this instance's view, up to a minute old)."""
+        """For the Admin page: today's usage against the limits (this instance's view, up to fifteen minutes old when quiet)."""
         doc = self._store_fn().get(USAGE, today()) or {}
         limits = daily_limits()
         extra = doc.get("extra", 0)
+        routes = doc.get("by_route") or {}
+        for counts in routes.values():
+            if counts.get("requests"):
+                reads = counts["reads"] - counts.get("prior_reads", 0)
+                counts["reads_per_request"] = round(reads / counts["requests"], 3)
         return {
             "day": today(), "resting": bool(doc.get("resting")), "reason": doc.get("reason") or "",
             "used": {kind: doc.get(kind, 0) for kind in self.KINDS}, "signups": doc.get("signups", 0),
             "limits": {kind: limit * (1 + extra) for kind, limit in limits.items()}, "extra": extra,
             "closing": os.environ.get("GYMHUB_GUARD_TOPIC", "") != "",
-            "by_route": dict(sorted((doc.get("by_route") or {}).items(),
+            "by_route": dict(sorted(routes.items(),
                                     key=lambda item: -item[1]["reads"])),
         }
 

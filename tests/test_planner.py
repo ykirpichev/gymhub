@@ -5,6 +5,7 @@ import json
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 from starlette.requests import Request
 
 from gymhub.board import planner
@@ -154,12 +155,12 @@ def test_study_chat(monkeypatch, tmp_path):
     @contextlib.contextmanager
     def stub(method, url, *, json, headers, **options):
         assert method == "POST" and url == planner.UPSTREAM and json["stream"]
-        assert headers == {"Authorization": "Bearer test"}
+        assert headers["Authorization"] == "Bearer test" and len(headers["Modal-Routing-Affinity-Key"]) == 32
         prompts.append(json["messages"][0]["content"])
         yield Reply()
 
     monkeypatch.setattr(planner, "token", lambda config: "test")
-    monkeypatch.setattr(planner.httpx, "stream", stub)
+    monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: stub("POST", planner.UPSTREAM, json=payload, headers=headers, timeout=timeout))
     data = dict(context="Transpose axes", history=[{"question": "Why?", "answer": "Check the dtype."}],
                 question="How big is float32?")
     body = planner.Question(**data)
@@ -174,6 +175,11 @@ def test_study_chat(monkeypatch, tmp_path):
     assert "Markdown" in prompts[-1] and "Use plain text" not in prompts[-1]
     assert "language tag" in prompts[-1] and "expected output" in prompts[-1]
     assert json.loads(prompts[-1].splitlines()[-1]) == data
+    for paper in ("loopserve", "rsi-drift", "lento-1-0", "arxiv-2701-10000"):
+        rules, material, _ = planner.chat_prompt(planner.Question(**data, selection=True, paper=paper))
+        assert "reading companion" in rules and "[p. N]" in rules and json.loads(material) == data
+    with pytest.raises(ValidationError):
+        planner.Question(**data, selection=True, paper="../invalid")
     req = request()
     req.scope["headers"].append((b"accept", b"application/x-ndjson"))
     finished.clear()
@@ -294,7 +300,6 @@ def test_member_plan_grant(monkeypatch, production_planner, board, people):
     response = member.post(path, json=goal, headers=headers)
     assert response.status_code == 200 and response.json()["days"][0]["steps"] == ["algo/p"]
     assert member.post(path, json=goal, headers=headers).status_code == 429
-    assert member.post("/api/plans/chat", json={**chat, "gym": "algo"}, headers=headers).status_code == 429
     board.store.set("study_chat_access", UIDS["bob"], {"gyms": ["algo"]})
     assert member.post(path, json=goal, headers=headers).status_code == 403
     assert len(calls) == 1
@@ -316,7 +321,7 @@ def test_member_chat_is_course_scoped(monkeypatch, production_planner, board, pe
         calls.append(options["json"]["model"])
         yield planner.httpx.Response(200, text='data: {"choices":[{"delta":{"content":"A hint."}}]}\ndata: [DONE]\n')
 
-    monkeypatch.setattr(planner.httpx, "stream", stream)
+    monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: stream("POST", planner.UPSTREAM, json=payload, headers=headers, timeout=timeout))
     path = "/api/plans/chat"
     board.store.set("study_chat_access", UIDS["bob"], {"gyms": ["g1"]})
     me = member.get("/api/me").json()
@@ -332,8 +337,228 @@ def test_member_chat_is_course_scoped(monkeypatch, production_planner, board, pe
     assert member.post(path, json=body, headers=headers).status_code == 403
     board.store.set("gyms", "g1", {"tutor": True}, merge=True)
     assert member.post(path, json=body, headers=headers).json() == {"text": "A hint."}
-    assert member.post(path, json=body, headers=headers).status_code == 429
+    # A member waits a few seconds between questions; the reply says how long, for the page's countdown.
+    waited = member.post(path, json=body, headers=headers)
+    assert waited.status_code == 429 and 1 <= int(waited.headers["Retry-After"]) <= planner.CHAT_COOLDOWN
+    assert waited.json()["detail"]["retry_after"] == int(waited.headers["Retry-After"])
+    assert "ready again in" in waited.json()["detail"]["message"]
+    # Admins have no chat cooldown (the per-account gate still allows one question at a time).
     assert people["owner"].post(path, json=body, headers=headers).status_code == 200
-    assert calls == ["test.us-west.modal.direct"] * 2
+    assert people["owner"].post(path, json=body, headers=headers).status_code == 200
+    assert calls == ["test.us-west.modal.direct"] * 3
+    # A request that fails gives its window back, so the learner can send it again at once.
+    board.store.delete("throttle", f"deepseek-chat-{UIDS['bob']}")
+
+    @contextlib.contextmanager
+    def failing(method, url, **options):
+        calls.append("failed")
+        yield planner.httpx.Response(503, text="cold start")
+
+    monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: failing("POST", planner.UPSTREAM))
+    failed = member.post(path, json=body, headers=headers)
+    assert failed.status_code == 502 and "HTTP 503" in failed.json()["detail"]
+    monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: stream("POST", planner.UPSTREAM, json=payload, headers=headers, timeout=timeout))
+    assert member.post(path, json=body, headers=headers).json() == {"text": "A hint."}
+    calls[:] = calls[:3]
     board.store.set("study_chat_access", UIDS["bob"], {"gyms": []})
     assert member.post(path, json=body, headers=headers).status_code == 403
+
+
+def _prod(monkeypatch, tmp_path):
+    """A production-shaped board where the owner may generate plans; returns (request, owner, store)."""
+    from gymhub.store import SqliteStore
+
+    owner = planner.auth.User("1", "owner@example.com", role="admin")
+    monkeypatch.setattr(planner, "BINARY", tmp_path)
+    secret = tmp_path / "inference"
+    secret.write_text("test-key")
+    monkeypatch.setattr(planner, "PROVIDER_KEY", secret)
+    monkeypatch.delenv("GYMHUB_STORE_PREFIX", raising=False)
+    monkeypatch.delenv("GYMHUB_PLAN_MODELS", raising=False)
+    for name, value in {"GYMHUB_AUTH": "app", "GYMHUB_PUBLIC_URL": "https://gymhub.dev", "K_SERVICE": "gymhub-board",
+                        "GYMHUB_ADMIN_EMAILS": owner.email, "GYMHUB_PLANNER_ENDPOINT": "test.us-west.modal.direct",
+                        "ANTHROPIC_API_KEY": "sk-test", "OPENAI_API_KEY": "sk-test"}.items():
+        monkeypatch.setenv(name, value)
+    req = Request({"type": "http", "scheme": "https", "path": "/api/plans/generate",
+                   "headers": [(b"host", b"gymhub.dev"), (b"origin", b"https://gymhub.dev")]})
+    monkeypatch.setattr(planner, "choices", lambda *_: {"gym/a": ["gym"], "gym/b": ["gym"]})
+    monkeypatch.setattr(planner, "PLAN_COOLDOWN", 0)
+    return req, owner, SqliteStore(str(tmp_path / "test.db"))
+
+
+def _reply(p, text, **kw):
+    reply = planner.llm.Reply(text=text, provider=p.id, model=p.model, input_tokens=4000, output_tokens=900,
+                              seconds=12.5, first_token_seconds=1.0, **kw)
+    reply.usd = planner.llm.cost(p, reply)
+    return reply
+
+
+@pytest.mark.parametrize("option, invalid", [
+    ("days", 0), ("days", 31), ("days", True), ("days", 2.5),
+    ("minutes_per_day", 4), ("minutes_per_day", 241), ("minutes_per_day", "20"),
+])
+def test_schedule_bounds(option, invalid):
+    with pytest.raises(ValidationError):
+        planner.Goal(goal="attention", **{option: invalid})
+
+
+def test_schedule_counts_repeated_steps_and_checks_cards():
+    items = {"gym/a": ["gym", "Tile", "code", 10]}
+    card = dict(title="Recall", minutes=10, lesson="Review", question="Why?", answer="Because")
+    goal = planner.Goal(goal="attention", days=3, minutes_per_day=20)
+
+    def decode(steps):
+        days = [{"title": "Practice", "steps": values} for values in steps]
+        return planner.decode_text(json.dumps({"title": "Plan", "days": days}), items, request_goal=goal)
+
+    assert decode([[1, card], [1, "1"], [card]])["days"][1]["steps"] == ["gym/a", "gym/a"]
+    with pytest.raises(HTTPException) as missed:
+        decode([[1]])
+    assert "requested 3" in missed.value.detail
+    with pytest.raises(HTTPException) as over:
+        decode([[1], [1, {**card, "minutes": 11}], [1]])
+    assert "21 minutes for day 2" in over.value.detail
+    for bad in ({"minutes": False}, {"minutes": -1}, {"minutes": 1.5}, {"lesson": "  "}, {"other": 1}):
+        with pytest.raises(HTTPException) as invalid:
+            decode([[1], [{**card, **bad}], [1]])
+        assert invalid.value.status_code == 502
+
+
+@pytest.mark.parametrize("fallback_minutes", [20, 21])
+def test_planner_applies_limits_to_every_provider(monkeypatch, tmp_path, fallback_minutes):
+    req, owner, store = _prod(monkeypatch, tmp_path)
+    monkeypatch.setattr(planner, "choices", lambda *_: {"gym/a": ["gym", "Tile", "code", 15]})
+    monkeypatch.setenv("GYMHUB_PLAN_MODELS", "claude-haiku")
+    prompts = []
+
+    def paid(p, system, prompt, **kw):
+        prompts.append(prompt)
+        return _reply(p, json.dumps({"title": "Too long", "days": [{"title": "A", "steps": [1, 1]}]}))
+
+    def fallback(config, prompt):
+        prompts.append(prompt)
+        card = dict(title="One", minutes=fallback_minutes, lesson="Read", question="Why?", answer="Because")
+        plan = {"title": "Plan", "days": [{"title": "A", "steps": [card]}]}
+        return json.dumps({"type": "text", "part": {"text": json.dumps(plan)}})
+
+    monkeypatch.setattr(planner.llm, "complete", paid)
+    monkeypatch.setattr(planner, "run", fallback)
+    goal = planner.Goal(goal="attention", minutes_per_day=20)
+    if fallback_minutes == 20:
+        assert planner.generate(req, goal, store, owner)["model"]["provider"] == "planner"
+    else:
+        with pytest.raises(HTTPException) as over:
+            planner.generate(req, goal, store, owner)
+        assert "20-minute limit" in over.value.detail
+    assert len(prompts) == 2 and all("at most 20 minutes" in p for p in prompts)
+    assert "exactly 3 study days" in planner.Goal(goal="attention", days=3).schedule()
+    assert planner.Goal(goal="attention").schedule() == ""
+    runs = [doc for _, doc in store.recent("plan_runs", "at", 10)]
+    assert len(runs) == 2 and sum(r["ok"] for r in runs) == int(fallback_minutes == 20)
+
+
+def test_plan_models_random_requested_and_fallbacks(monkeypatch, tmp_path):
+    import random
+
+    _, _, store = _prod(monkeypatch, tmp_path)
+    monkeypatch.delenv("OPENAI_API_KEY")
+    seen = {tuple(p.id for p in planner.plan_models(store, rng=random.Random(seed))) for seed in range(30)}
+    assert all(len(ids) == planner.PLAN_TRIES and len(set(ids)) == len(ids) for ids in seen)
+    assert {ids[0] for ids in seen} == {"claude", "claude-opus", "claude-haiku"}  # no OpenAI key: never GPT
+    assert planner.plan_models(store, "claude-haiku")[0].id == "claude-haiku"
+    assert planner.plan_models(store, "planner") == []
+    with pytest.raises(HTTPException) as err:
+        planner.plan_models(store, "openai")
+    assert err.value.status_code == 400
+    monkeypatch.setenv("GYMHUB_PLAN_MODELS", "claude-haiku")
+    assert [p.id for p in planner.plan_models(store)] == ["claude-haiku"]
+    monkeypatch.setenv("GYMHUB_PLAN_MODELS", "planner")
+    assert planner.plan_models(store) == []
+    monkeypatch.delenv("GYMHUB_PLAN_MODELS")
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert planner.plan_models(store) == []  # no keys: DeepSeek
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    store.set("settings", "ai", {"monthly_usd": 1})
+    planner.tutor.charge_board(store, 1.5)
+    assert planner.plan_models(store) == []  # the board's monthly cap: DeepSeek
+
+
+def test_paid_plan_is_recorded_and_charged_to_the_board(monkeypatch, tmp_path):
+    req, owner, store = _prod(monkeypatch, tmp_path)
+    plan = {"title": "Graphs", "days": [{"title": "BFS", "steps": [2, 1]}]}
+    calls = []
+
+    def complete(p, system, prompt, **kw):
+        calls.append((p.id, kw["effort"], kw["max_tokens"]))
+        return _reply(p, "```json\n" + json.dumps(plan) + "\n```")
+
+    monkeypatch.setattr(planner.llm, "complete", complete)
+    monkeypatch.setattr(planner, "run", lambda *_: pytest.fail("DeepSeek must not run when a paid model answered"))
+    out = planner.generate(req, planner.Goal(goal="graphs", provider="claude-haiku"), store, owner)
+    assert out["days"][0]["steps"] == ["gym/b", "gym/a"]
+    assert out["model"]["provider"] == "claude-haiku" and out["model"]["label"] == "Claude Haiku 5.5"
+    assert calls == [("claude-haiku", "fast", planner.OUTPUT_TOKENS)]
+    assert planner.tutor.board_usage(store)["usd"] == pytest.approx(out["model"]["usd"], abs=1e-4)
+    runs = [doc for _, doc in store.recent("plan_runs", "at", 10)]
+    assert len(runs) == 1 and runs[0]["ok"] and runs[0]["goal"] == "graphs" and "uid" not in runs[0]
+    assert json.loads(runs[0]["plan"])["title"] == "Graphs" and runs[0]["expire_at"]
+    summary = planner.plan_summary(store)
+    assert summary["models"] == [{"id": "claude-haiku", "label": "Claude Haiku 5.5", "model": "claude-haiku-5-5",
+                                  "plans": 1, "failed": 0, "seconds": 12.5, "usd": round(out["model"]["usd"], 4), "days": 1.0}]
+    assert set(summary["choices"]) == {"claude", "claude-opus", "claude-haiku", "openai"}
+
+
+def test_failed_paid_models_fall_back_to_deepseek(monkeypatch, tmp_path):
+    req, owner, store = _prod(monkeypatch, tmp_path)
+    tried = []
+
+    def complete(p, system, prompt, **kw):
+        tried.append(p.id)
+        if len(tried) == 1:
+            raise planner.llm.ProviderError("busy", 529)
+        return _reply(p, "not a plan")
+
+    monkeypatch.setattr(planner.llm, "complete", complete)
+    monkeypatch.setattr(planner, "run", lambda config, prompt: json.dumps(
+        {"type": "text", "part": {"text": json.dumps({"title": "T", "days": [{"title": "D", "steps": [1]}]})}}))
+    out = planner.generate(req, planner.Goal(goal="graphs"), store, owner)
+    assert len(tried) == planner.PLAN_TRIES and len(set(tried)) == len(tried)
+    assert out["model"]["provider"] == "planner" and out["days"][0]["steps"] == ["gym/a"]
+    runs = sorted((doc for _, doc in store.recent("plan_runs", "at", 10)), key=lambda d: d["at"])
+    assert [(r["ok"], r["error"]) for r in runs] == [(False, "ProviderError"), (False, "unusable plan"), (True, "")]
+    assert runs[-1]["fallback"] is True
+    rows = {r["id"]: r for r in planner.plan_summary(store)["models"]}
+    assert rows["planner"]["plans"] == 1 and rows["planner"]["usd"] is None
+    assert sum(r["failed"] for r in rows.values()) == 2
+
+
+def test_deepseek_only_without_keys(monkeypatch, tmp_path):
+    req, owner, store = _prod(monkeypatch, tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.setattr(planner.llm, "complete", lambda *a, **k: pytest.fail("no paid model without keys"))
+    monkeypatch.setattr(planner, "run", lambda config, prompt: json.dumps(
+        {"type": "text", "part": {"text": json.dumps({"title": "T", "days": [{"title": "D", "steps": [2]}]})}}))
+    out = planner.generate(req, planner.Goal(goal="graphs"), store, owner)
+    assert out["model"]["label"] == planner.PLANNER_LABEL and out["days"][0]["steps"] == ["gym/b"]
+
+
+def test_member_grants_do_not_allow_premium_models(monkeypatch, production_planner, board, people):
+    from tests.test_board_auth import H
+    from tests.test_gym_access import UIDS, _gym
+
+    _gym(board, visibility="public")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    board.store.set("study_chat_access", UIDS["bob"], {"can_generate_plans": True, "gyms": ["g1"]})
+    board.store.set("settings", "ai", {"chat_provider": "claude-opus", "tutor_provider": "claude-opus"})
+    member = people["bob"]
+    assert member.get("/api/ai/models").json()["defaults"] == {"chat": "planner", "tutor": "claude-haiku"}
+    headers = {**H, "Origin": "https://testserver", "Accept": "application/x-ndjson"}
+    for path, data in (
+        ("/api/plans/chat", {"gym": "g1", "context": "example", "question": "Why?"}),
+        ("/api/plans/generate", {"goal": "Study algorithms"}),
+        ("/api/gyms/g1/problems/p/tutor", {"action": "review", "code": "my draft"}),
+    ):
+        reply = member.post(path, json={**data, "provider": "claude-opus"}, headers=headers)
+        assert reply.status_code == 403 and "model" in reply.text, reply.text
+    assert member.get("/api/my/tutor").json()["usage"]["requests"] == 0

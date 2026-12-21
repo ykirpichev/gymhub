@@ -33,9 +33,42 @@ def empty_progress() -> dict:
     return {"version": 1, "exercises": {}}
 
 
+def comparison(job: dict) -> bool:
+    return job.get("action") == "bench" and (job.get("options") or {}).get("comparison") is True
+
+
+# GymKit and gpu_gym print the same timing line. Only accept the full summary,
+# never an elapsed job duration, a reference time or a partial result.
+_TIMING = re.compile(
+    r"^  (time|suite) +(\d{1,12}\.\d{4}) ms median +min (\d{1,12}\.\d{4}) +max (\d{1,12}\.\d{4}) +(\d{1,3}) runs(?: on .*)?$",
+    re.M,
+)
+_PEAK = re.compile(r"^  peak +([a-z]+) ([0-9]{1,15}) bytes$", re.M)
+
+
+def _measurement(output: str, runs: int) -> dict | None:
+    output = output.replace("\r", "")
+    matches = _TIMING.findall(output)
+    if len(matches) != 1:
+        return None
+    kind, median, low, high, count = matches[0]
+    if int(count) != runs or not float(low) <= float(median) <= float(high):
+        return None
+    result = {"kind": kind, "ms": float(median), "min": float(low), "max": float(high), "runs": runs}
+    peaks = _PEAK.findall(output)
+    if peaks and len(dict(peaks)) == len(peaks):
+        memory = {name: int(value) for name, value in peaks
+                  if name in {"python", "cuda", "rss"} and (name != "rss" or int(value) > 0)}
+        if memory:
+            result["peak_bytes"] = memory
+    return result
+
+
 def _end_without_result(store: Store, doc_id: str, doc: dict, expires, status: str, note: str) -> None:
     """Close a running job whose lease expired, and fail the gym version a validation job was for."""
     end = {"status": status, "ok": False, "finished_at": now(), "lease_expires_at": None}
+    if comparison(doc) or gpufallback.scratchpad(doc):
+        end["code"] = None
     claimed = store.claim(
         "jobs", doc_id, {"status": "running", "lease_expires_at": expires}, {**end, "output": (doc.get("output") or "") + note},
     )
@@ -112,7 +145,10 @@ def lease(
         # An environment task's verification needs no gym files from the list: a task host has them.
         env_job = ((doc.get("action") == "verify_env" and bool((capabilities or {}).get("task_host")))
                    or (str(doc.get("action", "")).startswith("session_") and bool((capabilities or {}).get("remote_sessions"))))
-        if doc.get("gym") not in gyms and not (doc.get("bundle") and takes_bundles) and not env_job:
+        if gpufallback.scratchpad(doc):
+            if not (capabilities or {}).get("python_scratch") or not gpufallback.chosen(doc):
+                continue
+        elif doc.get("gym") not in gyms and not (doc.get("bundle") and takes_bundles) and not env_job:
             continue
         # Whether the gym's content may reach any pool machine (gymhub/gymaccess.py): decided here,
         # from the gym's current visibility, never by the runner; not stored with the job.
@@ -158,7 +194,7 @@ def lease(
         if reason := gpufallback.reserve_native(store, job):
             complete(store, doc_id, worker, {"status": "error", "ok": False, "output": reason}, lease_id=job["lease_id"])
             continue
-        if job.get("isolated") and job.get("action") not in {"run", "validate"}:
+        if job.get("isolated") and job.get("action") not in {"run", "validate"} and not comparison(job):
             key = f"{job['uid']}__{job['gym']}"
             job["user_progress"] = (store.get("user_progress", key) or {}).get("data") or empty_progress()
         return job
@@ -264,8 +300,10 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
     fields["output"] = str(fields.get("output") or "")[-MAX_OUTPUT:]
     fields["finished_at"] = now()
     fields["lease_expires_at"] = None
-    if doc.get("action") == "run":
+    if doc.get("action") == "run" or comparison(doc):
         fields["code"] = None  # run mode keeps nothing
+    if comparison(doc) and fields["status"] == "done" and fields.get("ok"):
+        fields["measurement"] = _measurement(fields["output"], doc["options"]["runs"])
     if doc.get("check") and doc.get("action") == "test" and fields["status"] == "done" and fields.get("ok"):
         from gymhub import reviews
 
@@ -276,6 +314,8 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
         from gymhub.quotas import add_machine_time
 
         add_machine_time(store, doc.get("uid", ""), fields["finished_at"] - doc["started_at"])
+    if comparison(doc):
+        return True  # Bill machine time above, but never save progress, scores or medals.
     if doc.get("action") == "bench" and fields.get("ok"):
         record_best(store, {**doc, "id": job_id, "hardware": fields.get("hardware", doc.get("hardware"))}, fields["output"])
     if doc.get("action") == "test" and fields.get("ok"):

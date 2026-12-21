@@ -12,8 +12,14 @@ from pathlib import Path
 import modal
 
 REPO = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/repo")
-app = modal.App(os.environ.get("GYMHUB_HOSTED_MODAL_APP", "gymhub-hosted-agents-staging"))
+sys.path.insert(0, str(REPO))
+from gymhub.board import background_budget
+
+background_budget.check()
+APP_NAME = os.environ.get("GYMHUB_HOSTED_MODAL_APP", "gymhub-hosted-agents-staging")
+app = modal.App(APP_NAME)
 image = (modal.Image.debian_slim(python_version="3.12").pip_install("modal==1.7.0", "httpx==0.29.0")
+         .add_local_file(REPO / "gymhub/board/background_budget.py", "/repo/gymhub/board/background_budget.py")
          .add_local_file(REPO / "gymhub/envtasks/hosted_worker.py", "/repo/hosted_worker.py"))
 secret = modal.Secret.from_name("gymhub-hosted-controller")
 
@@ -44,8 +50,8 @@ def supervise(session_id: str, run_id: str):
         raise RuntimeError("Hosted worker failed; inspect its run state") from None
 
 
-@app.function(image=image, secrets=[secret], schedule=modal.Period(seconds=60), timeout=55,
-              max_containers=1, cpu=0.125, memory=256)
+@app.function(image=image, secrets=[secret], schedule=modal.Period(seconds=background_budget.POLL_INTERVAL.get(APP_NAME, 300)),
+              **background_budget.POLL_RESOURCES)
 def poll():
     sys.path.insert(0, "/repo")
     from hosted_worker import stop_confirmed

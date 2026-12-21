@@ -23,6 +23,36 @@ async function check(browser, width) {
   await el(".goal-drills a[href='#/plans/numpy']").click();
   await el(".np-hero").waitFor();
   await shot("start");
+  await el('.np-library a[href="#/plans/numpy/sliding-windows"]').click();
+  const demo = el(".windows");
+  await demo.waitFor();
+  const shape = demo.locator(".window-shape");
+  const position = demo.getByRole("slider");
+  const cells = selector => demo.locator(selector).allTextContents();
+  assert.equal(await shape.textContent(), "(3, 4, 2, 2)");
+  await demo.getByRole("button", {name:"Next window"}).click();
+  assert.deepEqual(await cells(".input-grid .inside"), ["2", "3", "7", "8"]);
+  assert.deepEqual(await cells(".patch-grid span"), await cells(".input-grid .inside"));
+  assert.equal(await demo.locator(".window-slice").textContent(), "out[0, 1] = x[0:2, 1:3]");
+  await shot("patch");
+  await demo.getByLabel("Step").selectOption("2");
+  assert.equal(await shape.textContent(), "(2, 2, 2, 2)");
+  assert.match(await demo.locator(".window-numpy").textContent(), /\[::2, ::2\]/);
+  await position.press("End");
+  assert.deepEqual(await cells(".patch-grid span"), ["13", "14", "18", "19"]);
+  await demo.getByLabel("Slide over").selectOption("row");
+  assert.equal(await shape.textContent(), "(4, 2, 2)");
+  assert.match(await demo.locator(".window-torch").textContent(), /x\.unfold\(1, 2, 2\)/);
+  await demo.getByRole("button", {name:"Play"}).click();
+  await demo.locator(".window-index").getByText("out[0, 1]", {exact:true}).waitFor();
+  await demo.getByRole("button", {name:"Pause"}).click();
+  await demo.getByLabel("Width").selectOption("3");
+  assert.equal(await shape.textContent(), "(4, 2, 3)");
+  await demo.getByLabel("Slide over").selectOption("both");
+  await demo.getByLabel("Height").selectOption("3");
+  assert.equal(await shape.textContent(), "(1, 2, 3, 3)");
+  await el(".np-detail header a").first().click();
+  await el(".np-hero").waitFor();
   await page.getByLabel("Practice format").selectOption("Mini project");
   assert.equal(await el(".np-library a:visible").count(),3);
   await el(".np-hero a").click();
@@ -151,7 +181,7 @@ async function check(browser, width) {
   await input.waitFor();
   assert.equal(page.url(),daily);
   if (width!==390) {
-    await el('[data-nav="tasks"]').click();
+    await el('[data-nav="gyms"]').click();
     await el("#task-format").selectOption("Skill round");
     assert.equal(await el(".task-card").count(),4);
     for (const [slug,answers] of Object.entries({"torch-grad":[1,0,1], "ml-threshold":[0,1,0], "algo-bound":[1,0,1], "gpu-layout":[0,1,0]})) {

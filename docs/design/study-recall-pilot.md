@@ -97,3 +97,31 @@ From day 7 until day 30, check a sensor calibration. From day 30, check a video 
 **Offline analysis.** The optional download includes relative times and outcomes. The board sends nothing. With consent, use one final file per participant at the same cut-off and run `python examples/compare_recall.py exports/*.json`. Inspect both denominators, the assignment mix, missingness, help, baseline accuracy, active time and overruns. Compare day 30 first and day 7 second. The return flag counts an additional broadcasting check after 24 hours outside the two assigned visits. It cannot establish intent. Independently count people who never return an export. Exports alone cannot estimate attrition or voluntary returns across all invitees. Keep skips, assistance and missing results separate. No effect on learning or time savings has been measured.
 
 **Technology update review.** The optional three-minute exercise uses the [PyTorch announcement](https://pytorch.org/blog/flexattention-flashattention-4-fast-and-flexible/) for its supported hardware and the limits of the comparison. The fixture in `daily.js` is reviewed against the primary source and checked with `tests/ui/check_daily.cjs`. It uses local topic preferences. There is no crawler or scheduled ingestion. A review expires after 30 days. To withdraw a lesson, remove its version from the release manifest or mark it retracted. Increase the version after revising and checking an answer key. Preserve prior scores separately from current recommendations.
+
+## FlashAttention comparison for [#353](https://github.com/ykirpichev/gymhub/issues/353)
+
+Open **Papers → FlashAttention → Try the short learning pilot**. Bookmark
+`#/papers/flash-attention/pilot` for the delayed check so the learner sees the question before any review.
+Enrollment is optional. Each browser profile keeps one local run per signed-in account, separate from guest
+progress. People sharing a browser profile can inspect local storage. Use separate profiles for a study.
+
+1. Ask the learner to predict how an increase in the maximum changes the previous softmax mass, then choose a reason.
+2. Each enrollment gets a random assignment. Both groups have the same three-minute maximum. The reading group gets the written explanation and a worked example. The guided group also gets diagnostic feedback and a targeted practice question with different numbers. A correct unaided diagnosis lets either group skip the walkthrough. Record actual study time separately because learners can finish early.
+3. Test a fresh tile update, then ask how to merge results from devices reporting log-sum-exp. Require both the prediction and the reason. Withhold solutions until both answers are committed. Reopening the page preserves previous attempts and hint use. A practice retry never counts as an independent pass.
+4. Return seven days after the device question for an unseen streaming-mass calculation. Record the actual delay. Accept attempts outside the window as practice and report them separately.
+
+### Collect and compare
+
+Obtain consent and agree on a cutoff and retention period before recruiting. Use **Download results** immediately after enrollment, again after the first visit, and after follow-up. Collect only volunteered files via a private channel. The random ID links snapshots without an account name. Exports contain outcomes, timing and assistance flags. No prompts, typed answers, code, or chats are exported. Keep the initial snapshots so participants who stop early still count. People who never export are invisible to this analysis.
+
+```sh
+python examples/compare_flash_pilot.py /path/to/consented-exports/*.json
+```
+
+The report keeps the most complete snapshot per ID and rejects conflicting attempts. For each arm:
+
+- **First independent pass** measures median active seconds from enrollment through the first correct unaided application or transfer attempt. Show the observed and unobserved counts beside it. The study clock excludes hidden time and caps long idle intervals. Study allowance uses wall time, including time away from the page.
+- **Transfer and seven-day recall** report correct independent responses divided by independent responses, with null for no observations. Report assisted outcomes, out-of-window attempts and missing observations separately. The recall window is [168, 192) hours from the end of the first visit.
+- **Example with synthetic data** — Three guided enrollments yield one correct unaided transfer, one unaided miss and one missing transfer. Accuracy is 1/2. One correct day-seven return, one late return and one absence yield recall of 1/1, with only one of three learners measured on time. The example is covered by `tests/test_flash_pilot.py`.
+
+Review baseline differences, assistance, participation and time together. An independent response means no recorded hint and no self-reported outside help. The browser cannot verify external assistance, enforce a single enrollment across devices or establish prior exposure. Small cohorts, selective return and a single structured item per outcome limit interpretation. Faster successful attempts alone cannot establish better retention or independent kernel-writing ability.

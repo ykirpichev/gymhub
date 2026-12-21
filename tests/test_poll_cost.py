@@ -1,4 +1,4 @@
-"""An idle machine polling for work should cost about one Firestore read per poll, not four."""
+"""An idle machine polling for work should cost less than the daily idle read budget."""
 
 from gymhub.store import SqliteStore
 from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
@@ -118,7 +118,7 @@ def test_an_idle_workers_polls_read_nothing_until_its_owner_works(board, monkeyp
 
     _owner, ann, bob, machine, worker_id = _setup(board)
     reply = machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]}).json()
-    assert reply["poll_ms"] == workers.IDLE_POLL_MS and reply["heartbeat_ms"] == workers.HEARTBEAT_MS
+    assert reply["poll_ms"] == workers.IDLE_POLL_MS and reply["heartbeat_ms"] == workers.IDLE_HEARTBEAT_MS
     _lease(machine)  # the first idle lease still looks at the queue (and then every IDLE_LEASE_CHECK_SECONDS)
     bob.post("/api/jobs", json=JOB, headers=H)  # someone else working does not wake Ann's machine
     counter = _counting(board, monkeypatch)
@@ -210,6 +210,65 @@ def test_a_busy_owners_polls_read_only_their_own_queued_jobs(board, monkeypatch)
     assert _lease(machine)["id"] == own
 
 
+@pytest.mark.workers_only
+@pytest.mark.parametrize("view", ["home", "learn"])
+@pytest.mark.parametrize("who", ["owner", "ann"])
+def test_navigation_read_budget_on_cold_and_warm_instances(board, tmp_path, monkeypatch, view, who):
+    """Count metered reads for both roles, including admins who can see the full job history."""
+    import json
+
+    from gymhub import catalog
+
+    owner = client(board)
+    sign_in(owner, "owner")
+    owner.put("/api/admin/settings", json={"open_signup": True}, headers=H)
+    visitor = client(board)
+    assert sign_in(visitor, who).status_code == 200
+    uid = "g_1" if who == "owner" else "g_2"
+    items = [{"slug": f"p{n}", "title": f"Problem {n}", "order": n} for n in range(80)]
+    gyms = ["algo", *(f"course{n}" for n in range(19))]
+    packed = {gym: {"sha": gym, "problems": items} for gym in gyms}
+    (tmp_path / catalog.BROWSE_FILE).write_text(json.dumps(packed))
+    monkeypatch.setenv("GYMHUB_COURSES_DIR", str(tmp_path))
+    for gym in gyms:
+        board.store.set("gyms", gym, {"title": gym, "visibility": "public", "updated_at": 1,
+                                      "source": "bundle", "bundle": {"sha": gym}, "problems": len(items)})
+    for n in range(100):
+        board.store.set("jobs", f"j{n}", {"uid": uid, "action": "test", "created_at": n, "isolated": True})
+
+    # A cold instance reads the gym documents once. On both paths leave a small
+    # allowance for authentication, progress, reviews, runners and tutor settings.
+    for visit, budget in (("cold", len(gyms) + 8), ("warm", 8)):
+        before = board.fuse.pending["reads"]
+        response = visitor.get(f"/api/home?view={view}")
+        reads = board.fuse.pending["reads"] - before
+        assert 0 < reads <= budget, f"{visit} {view} for {who} used {reads} reads"
+        assert response.status_code == 200
+        data = response.json()
+        assert "jobs" not in data and ("reviews" in data) == (view == "home")
+        assert {g["id"] for g in data["gyms"]} == set(gyms)
+        assert all(len(g["problem_list"]) == len(items) for g in data["gyms"])
+
+
+def test_listing_checks_the_tutor_setting_once_per_request(board, monkeypatch):
+    owner = client(board)
+    sign_in(owner, "owner")
+    for n in range(20):
+        board.store.set("gyms", f"course{n}", {"title": "Course", "updated_at": n, "langs": []})
+    checks = []
+
+    def enabled(store, *, is_admin):
+        checks.append((store, is_admin))
+        return True
+
+    monkeypatch.setattr(board.tutor, "enabled", enabled)
+    for path in ("/api/home?view=home", "/api/home?view=learn", "/api/overview?view=gyms"):
+        checks.clear()
+        gyms = owner.get(path).json()["gyms"]
+        assert len(gyms) == 21 and all(gym["tutor"] for gym in gyms)
+        assert checks == [(board.store, True)]
+
+
 def test_the_exercise_pages_gym_menu_reads_no_jobs(board, monkeypatch):
     for n in range(150):
         board.store.set("jobs", f"j{n}", {"gym": "algo", "uid": "g_1", "action": "test", "status": "done", "created_at": n})
@@ -222,3 +281,264 @@ def test_the_exercise_pages_gym_menu_reads_no_jobs(board, monkeypatch):
     before = counter.reads
     assert len(owner.get("/api/overview").json()["jobs"]) == 15
     assert counter.reads - before <= 35  # the Compute page's 15 newest jobs, not the board's newest 100
+
+
+@pytest.mark.workers_only
+@pytest.mark.parametrize("worker_count", [0, 1, 2])
+def test_whole_idle_day_read_budget(board, monkeypatch, worker_count):
+    """One warm production instance, minute watchdog and staggered idle admin machines."""
+    from fastapi import Request
+
+    from gymhub import guard
+    from gymhub.board import workers
+    from gymhub.envtasks import hosted_execution
+
+    owner = client(board)
+    sign_in(owner, "owner")
+    tokens = [owner.post("/api/workers", json={"name": f"idle-{i}"}, headers=H).json()["token"]
+              for i in range(worker_count)]
+
+    def request(path, token):
+        headers = [(b"authorization", f"Bearer {token}".encode())]
+        return Request({"type": "http", "path": "/v1/worker/" + path, "headers": headers})
+
+    # Drive the real handlers and meter synchronously. Offset heartbeats from lease requests.
+    monkeypatch.setattr(workers, "_activity", dict.fromkeys(("written", "read", "at"), 0))
+    monkeypatch.setattr(workers, "_sweep", {"at": 0})
+    monkeypatch.setattr(guard, "today", lambda: "20300101")
+    elapsed = 0
+    monkeypatch.setattr(time, "time", lambda: 1893456000 + elapsed)
+    monkeypatch.setattr(time, "monotonic", lambda: elapsed)
+    meter = guard.Fuse(lambda: board.store)
+    monkeypatch.setattr(board, "fuse", meter)
+    monkeypatch.setattr(board.store.inner, "fuse", meter)
+    beat = [90 * i for i in range(worker_count)]
+    for elapsed in range(86400):
+        if elapsed % 60 == 0:
+            meter.add("requests", 1)
+            assert hosted_execution.poll() == {"runs": []}
+        for i, token in enumerate(tokens):
+            if elapsed == beat[i]:
+                meter.add("requests", 1)
+                reply = workers.report_heartbeat(workers.Heartbeat(gyms=["algo"]), request("heartbeat", token))
+                beat[i] += reply["heartbeat_ms"] // 1000 + 2
+            if elapsed % 30 == i * 10:
+                meter.add("requests", 1)
+                worker = workers._lease_worker(request("lease", token))
+                reply = workers.lease(workers.LeaseRequest(gyms=["algo"]), worker)
+                assert reply == {"job": None, "poll_ms": 30_000}
+        if meter.due():
+            meter.flush()
+    meter.flush()  # include the final partial batch and its metering transaction
+    reads = meter.totals["reads"] + meter.pending["reads"]
+    print("Idle daily reads", reads)
+    assert 384 <= reads < 500  # five-minute work checks and quarter-hour accounting
+    assert not meter.resting
+
+
+@pytest.mark.workers_only
+def test_idle_lease_still_checks_tokens_and_rechecks_owner_before_work(board):
+    from gymhub.board import auth
+
+    _owner, ann, _bob, machine, worker_id = _setup(board)
+    assert _lease(machine) is None
+    bad = {"Authorization": f"Bearer gw_{worker_id}_wrong"}
+    assert machine.post("/v1/worker/lease", json={"gyms": []}, headers=bad).status_code == 401
+    assert ann.post("/api/jobs", json=JOB, headers=H).status_code == 200
+    board.store.set("users", "g_2", {"status": "disabled"}, merge=True)
+    auth.forget_user("g_2")
+    assert machine.post("/v1/worker/lease", json={"gyms": ["algo"]}).status_code == 403
+
+
+@pytest.mark.workers_only
+def test_live_bundle_missing_from_image_uses_one_upload_catalog_and_fresh_progress(board, tmp_path, monkeypatch):
+    import json
+    from gymhub import catalog, gymversions
+    from gymhub.blobs import bundle_key, open_blobs
+
+    owner, ann, bob, _machine, _id = _setup(board)
+    monkeypatch.setenv("GYMHUB_COURSES_DIR", str(tmp_path))
+    monkeypatch.setenv("GYMHUB_BLOBS", f"file:{tmp_path}/blobs")
+    blobs = open_blobs()
+    n = 198
+    rows = [{"slug": f"step{i}", "title": "Exercise", "order": i, "tests_hash": "current",
+             "editorial": "hidden solution", "starters": {"python": "code"}} for i in range(n)]
+    (tmp_path / catalog.BROWSE_FILE).write_text(json.dumps({"algo": {"sha": "old", "problems": rows}}))
+
+    def publish(version, sha):
+        rows[0]["title"] = f"Version {version}"
+        blobs.put(gymversions.catalog_key("algo", sha), json.dumps({"problems": rows[::-1]}).encode())
+        board.store.set("gyms", "algo", {"title": "Algo", "source": "bundle", "visibility": "shared",
+            "learners": ["g_2"], "version": version, "updated_at": version, "problems": n,
+            "bundle": {"key": bundle_key("algo", sha), "version": version, "sha": sha}})
+
+    publish(1, "a" * 64)
+    fetched = []
+    get = blobs.get
+    def counted(key, **kwargs):
+        fetched.append(key)
+        return get(key, **kwargs)
+    monkeypatch.setattr(blobs, "get", counted)
+    assert bob.get("/api/gyms/algo?view=progress").status_code == 404
+    assert bob.get("/api/home?view=learn").json()["gyms"] == []
+    assert not fetched
+
+    counter = _counting(board, monkeypatch)
+    for view in ["home", "learn"]:
+        before = counter.reads
+        res = ann.get("/api/home?view=" + view)
+        [gym] = res.json()["gyms"]
+        assert len(gym["problem_list"]) == n and gym["problem_list"][0]["title"] == "Version 1"
+        assert "hidden solution" not in res.text and "starters" not in res.text
+        assert counter.reads - before <= 9
+    for view in ["course", "progress"]:
+        res = ann.get("/api/gyms/algo?view=" + view)
+        assert res.json()["problems"] == gym["problem_list"]
+        assert "hidden solution" not in res.text
+    assert fetched == [gymversions.catalog_key("algo", "a" * 64)]
+    marks = {"exercises": {"step1": {"langs": {"python": {"first_solved": 123}}}}}
+    board.store.set("user_progress", "g_2__algo", {"uid": "g_2", "gym": "algo", "data": marks})
+    assert ann.get("/api/gyms/algo?view=progress").json()["progress"]["exercises"] == marks["exercises"]
+    assert not owner.get("/api/gyms/algo?view=progress").json()["progress"]["exercises"]
+    publish(2, "b" * 64)
+    assert ann.get("/api/gyms/algo?view=course").json()["problems"][0]["title"] == "Version 2"
+    board.store.set("gyms", "algo", {"visibility": "private"}, merge=True)
+    for view in ("course", "progress"):
+        assert ann.get("/api/gyms/algo?view=" + view).status_code == 404
+
+
+@pytest.mark.parametrize("bad", [None, b"not JSON", b'{"problems":[]}',
+                                 b'{"problems":[{"slug":"dup"},{"slug":"dup"}]}'])
+def test_unusable_upload_catalog_falls_back_to_live_once(board, monkeypatch, bad):
+    from gymhub import gymversions
+    from gymhub.blobs import bundle_key, open_blobs
+
+    owner = client(board)
+    sign_in(owner, "owner")
+    sha = "c" * 64
+    board.store.set("gyms", "algo", {"source": "bundle", "problems": 2, "version": 1,
+        "bundle": {"key": bundle_key("algo", sha), "version": 1, "sha": sha}}, merge=True)
+    board.store.set("problems", "algo__q", {"gym": "algo", "slug": "q", "order": 1})
+    blobs = open_blobs()
+    if bad is not None:
+        blobs.put(gymversions.catalog_key("algo", sha), bad)
+    fetched = []
+    get = blobs.get
+    def counted(key, **kw):
+        fetched.append(key)
+        return get(key, **kw)
+    monkeypatch.setattr(blobs, "get", counted)
+    for _ in range(2):
+        data = owner.get("/api/gyms/algo?view=progress").json()
+        assert [row["slug"] for row in data["problems"]] == ["p", "q"]
+    assert len(fetched) == 1
+
+
+@pytest.mark.workers_only
+def test_course_reads_ignore_unrelated_solves_and_use_packed_rows(board, monkeypatch, tmp_path):
+    import json
+    from gymhub import catalog
+
+    owner = client(board)
+    sign_in(owner, "owner")
+    monkeypatch.setenv("GYMHUB_COURSES_DIR", str(tmp_path))
+    items = [{"slug": f"p{i}", "title": "Exercise", "order": i, "tests_hash": "new"} for i in range(80)]
+    (tmp_path / catalog.BROWSE_FILE).write_text(json.dumps({"algo": {"sha": "v1", "problems": items}}))
+    board.store.set("gyms", "algo", {"source": "bundle", "bundle": {"sha": "v1"}, "problems": len(items)}, merge=True)
+    board.store.delete("problems", "algo__p")
+    for item in items:
+        board.store.set("problems", "algo__" + item["slug"], {**item, "gym": "algo", "benchable": True})
+    for i in range(100):
+        board.store.set("solves", str(i), {"uid": "g_1", "gym": "elsewhere", "slug": "p0", "lang": "cpp"})
+    board.store.set("solves", "mine", {"uid": "g_1", "gym": "algo", "slug": "p0", "lang": "python", "tests_hash": "old"})
+    board.store.set("solves", "theirs", {"uid": "g_2", "gym": "algo", "slug": "p0", "lang": "cpp"})
+    board.store.set("reviews", "check", {"uid": "g_1", "gym": "algo", "slug": "p1", "independent_at": 1})
+    counter = _counting(board, monkeypatch)
+    data = owner.get("/api/gyms/algo?view=course").json()
+    assert counter.reads <= 7 and len(data["problems"]) == 80
+    assert data["tests_changed"] == {"p0": ["python"]} and "p1" in data["mastery"]
+    before = counter.reads
+    progress = owner.get("/api/gyms/algo?view=progress").json()
+    assert counter.reads - before == 2
+    assert set(progress) == {"gym", "problems", "progress"} and progress["problems"] == data["problems"]
+    board.store.set("solves", "mine", {"tests_hash": "new"}, merge=True)
+    assert owner.get("/api/gyms/algo?view=course").json()["tests_changed"] == {}
+    full = owner.get("/api/gyms/algo").json()
+    assert full["problems"][0]["benchable"] and full["tests_changed"] == {}
+
+
+@pytest.mark.workers_only
+def test_home_with_online_member_worker_does_not_reread_every_gym(board, monkeypatch, tmp_path):
+    import json
+    from gymhub import catalog
+
+    _owner, ann, _bob, machine, worker_id = _setup(board)
+    machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"], "capabilities": {"bundles": True}})
+    gyms = ["algo"] + [f"course{i}" for i in range(20)]
+    monkeypatch.setenv("GYMHUB_COURSES_DIR", str(tmp_path))
+    packed = {g: {"sha": g, "problems": [{"slug": "p", "order": 1}]} for g in gyms}
+    (tmp_path / catalog.BROWSE_FILE).write_text(json.dumps(packed))
+    for gym in gyms:
+        board.store.set("gyms", gym, {"source": "bundle", "title": gym, "updated_at": 1,
+                         "visibility": "public", "bundle": {"sha": gym}, "problems": 1})
+    counter = _counting(board, monkeypatch)
+    for budget in (len(gyms) + 8, 8):
+        before = counter.reads
+        response = ann.get("/api/home?view=home").json()
+        assert len(response["gyms"]) == len(gyms)
+        assert counter.reads - before <= budget
+
+    # The display hint cannot grant a lease after access changes on a different instance.
+    from gymhub.board import workers
+
+    doc = board.store.get("gyms", "algo")
+    board.store.set("gyms", "algo", {"visibility": "private", "owner_uid": "g_1"}, merge=True)
+    worker = workers.worker_from_doc(worker_id, workers.worker_doc(worker_id))
+    job = {"uid": worker.owner_uid, "gym": "algo", "bundle": doc["bundle"], "action": "test"}
+    skip = workers._lease_rules(board.store, worker, {"bundles": True}, listing=("algo", doc))
+    assert skip(job)
+
+
+@pytest.mark.workers_only
+@pytest.mark.parametrize("change", ["disabled", "revoked", "job"])
+def test_idle_worker_sees_remote_changes_within_five_minutes(board, monkeypatch, change):
+    from gymhub import catalog
+    from gymhub.board import workers
+
+    tick = 0
+    monkeypatch.setattr(time, "monotonic", lambda: tick)
+    _owner, ann, _bob, machine, wid = _setup(board)
+    assert _lease(machine) is None
+    assert wid in workers._empty_queues
+    remote = catalog.Watched(board.store.inner)
+    if change == "disabled":
+        remote.set("users", "g_2", {"status": "disabled"}, merge=True)
+    elif change == "revoked":
+        remote.set("workers", wid, {"revoked": True}, merge=True)
+    else:
+        remote.set("workers", wid, {"owner_active_at": time.time()}, merge=True)
+        remote.set("jobs", "remote", {**JOB, "uid": "g_2", "status": "queued", "created_at": time.time()})
+    tick = 300
+    if change == "job":
+        assert _lease(machine)["id"] == "remote"
+    else:
+        response = machine.post("/v1/worker/lease", json={"gyms": ["algo"]})
+        assert response.status_code == (401 if change == "revoked" else 403)
+        assert machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]}).status_code == response.status_code
+
+
+def test_work_and_guest_markers_are_scoped_and_heartbeats_do_not_wake(tmp_path):
+    from gymhub.store import PrefixedStore
+    raw = SqliteStore(tmp_path / "markers.db")
+    staging = PrefixedStore(raw, "staging-")
+    staging.set("gyms", "gym", {"visibility": "public"})
+    rev = staging.get("board_cache", "guest")
+    assert rev and raw.get("board_cache", "guest") is None
+    assert staging.claim("gyms", "gym", {"visibility": "public"}, {"hidden": True})
+    assert staging.get("board_cache", "guest") != rev
+    staging.set("workers", "w", {"revoked": False})
+    rev = staging.get("board_cache", "work")
+    staging.set("workers", "w", {"last_seen": 1}, merge=True)
+    assert rev and staging.get("board_cache", "work") == rev
+    staging.transact("users", "u", lambda _: {"status": "disabled"})
+    assert staging.get("board_cache", "work") != rev and raw.get("board_cache", "work") is None

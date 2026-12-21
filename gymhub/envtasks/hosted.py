@@ -68,9 +68,9 @@ def estimate_usd(model_id: str, *, input_tokens: int, cached_input_tokens: int =
             + Decimal(item.output) * output_tokens) / 1_000_000
 
 
-def catalog() -> dict:
+def catalog(*, is_admin: bool = True) -> dict:
     return {"revision": CATALOG_REVISION, "harness": "opencode", "provider": "modal",
-            "launch_available": False, "models": [item.public() for item in MODELS],
+            "launch_available": False, "models": [item.public() for item in MODELS if is_admin or item.id == DEFAULT_MODEL],
             "defaults": dict(DEFAULT_LIMITS), "max_agents": MAX_AGENTS,
             "pricing_source": "https://modal.com/docs/guide/model-api-pricing"}
 
@@ -92,7 +92,7 @@ def require_team_lead(session: dict, uid: str, seats: list[str]) -> None:
         raise PlanError(409, "Choose worker seats without review permissions for Team lead")
 
 
-def preview(session: dict, entrant: dict, uid: str, body: dict) -> dict:
+def preview(session: dict, entrant: dict, uid: str, body: dict, *, is_admin: bool = True) -> dict:
     """Validate a sponsor's proposed seats against both frozen and current rosters.
 
     The HTTP layer separately checks session visibility, human identity, and can_run. A preview
@@ -133,6 +133,8 @@ def preview(session: dict, entrant: dict, uid: str, body: dict) -> dict:
         if "lead" in seat_roles or not set(seat_roles) & {"worker", "reviewer"}:
             raise PlanError(409, "Hosted seats must be workers or reviewers; the human lead submits")
         selected = model(requested.get("model", DEFAULT_MODEL))
+        if not is_admin and selected.id != DEFAULT_MODEL:
+            raise PlanError(403, "This model is unavailable for your account.")
         seats.append({"seat": seat, "name": member.get("name") or seat, "roles": list(seat_roles),
                       "harness": "opencode", "model": selected.public()})
         seen.add(seat)

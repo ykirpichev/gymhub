@@ -41,7 +41,7 @@ function releaseCommands(design) {
 }
 
 export function renderPrefix(storageKey) {
-  setCrumbs([["Practice","#/tasks"],["Prefix cache",null]]);
+  setCrumbs([activityCrumb(),["Prefix cache",null]]);
   const lab = "#/tasks/engineering/prefix/lab";
   let design = {airline:false,model:true}, stage = 0, busy = false;
   // This walkthrough never overwrites an independent test-design run.
@@ -56,7 +56,7 @@ export function renderPrefix(storageKey) {
     }
   } catch {}
   view.innerHTML = `<div class="studio pc-mission">
-    <header class="pc-top"><h1>Fix the baggage bot</h1><a href="#/tasks">All practice →</a></header>
+    <header class="pc-top"><h1>Fix the baggage bot</h1>${activityBack()}</header>
     <div class="pc-play"></div>
     <footer>Guided simulation · Two simulated agents · No model calls
       <a data-lab href="${lab}">Open the advanced lab →</a></footer>

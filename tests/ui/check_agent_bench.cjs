@@ -26,8 +26,11 @@ async function check(browser, width) {
   await el("#task-format").selectOption("Agent benchmark");
   assert.equal(await el(".task-card").count(),6);
   if (!offline) {
-    await el("#nav-challenge").click();
+    // Arena left the top nav (#358); it stays reachable by URL.
+    assert.equal(await el("#nav-challenge").count(), 0);
+    await page.goto(base+"/#/arena");
     await el(".arena-row").first().waitFor();
+    assert.equal(await el('[data-legacy-bench] a').getAttribute("href"), "#/plans");
     assert.equal(await el('.open-arena header a[href^="#/arena/"]').getAttribute("href"), "#/arena/boxoffice");
     await el('.arena-seeds a[href="#/arena/reward/3"]').click();
     await el('.arena-seeds a[aria-current="page"][href="#/arena/reward/3"]').waitFor();
@@ -42,9 +45,10 @@ async function check(browser, width) {
     await el(".arena-mine").getByText("You", {exact:true}).waitFor();
     await page.reload();
     await el(".arena-mine").getByText("You", {exact:true}).waitFor();
-    await el('[data-nav="tasks"]').click();
+    await el('[data-nav="gyms"]').click();
     await el("#task-format").selectOption("Agent benchmark");
     await el('.task-card[href="#/tasks/benchmarks/reward"]').click();
+    await el('[data-legacy-bench]').getByText(/Explore study plans/).waitFor();
     await el("#bench-human [data-setup] button").click();
     const send = async cmd=>{
       const input = el("#bench-action");

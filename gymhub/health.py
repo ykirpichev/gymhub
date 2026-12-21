@@ -127,7 +127,8 @@ ONLINE_SLOT = 600
 ONLINE_KEEP = 25 * 3600
 # A machine's heartbeat is written when its status changes and otherwise every HEARTBEAT_WRITE_SECONDS
 # (gymhub/board/workers.py), so it counts as online for RUNNER_ONLINE_SECONDS after the last write: that
-# interval, plus a heartbeat (every 120 s, or 30 s from older runners), plus slack.
+# interval, plus an active heartbeat (120 s), plus slack. Before a 300 s idle
+# heartbeat the board refreshes early if the existing write is already 120 s old.
 HEARTBEAT_WRITE_SECONDS = 300
 RUNNER_ONLINE_SECONDS = 480
 ONLINE_GAP = RUNNER_ONLINE_SECONDS  # longest gap between written heartbeats that still counts as online

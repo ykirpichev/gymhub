@@ -22,13 +22,13 @@ Compute one attention row by hand, then see why a GPU benefits from working in t
 
 ## What does attention compute?
 id: attention_basics
-minutes: 6
-summary: Turn queries and keys into weights and use them to mix values.
-concepts: self-attention, QKV, softmax, causal masking
+minutes: 10
+summary: Turn queries and keys into weights, use them to mix values, then stream one row a tile at a time.
+concepts: self-attention, QKV, softmax, causal masking, online softmax
 
 **FlashAttention computes exact attention in small blocks.** A straightforward implementation writes a score for every pair of tokens to GPU memory. FlashAttention uses each block of scores immediately and keeps just enough information to finish each row. Both methods include every allowed key. Different rounding can produce small numerical differences.
 
-Start with one row. By the end of this lesson you should be able to explain why its output is 7, and why hiding a key changes the weights of the other keys.
+Start with one row. By the end of this lesson you should be able to explain why its output is 7, why hiding a key changes the weights of the other keys, and how to reach 7 while reading one key at a time.
 
 #### One token asks a question
 
@@ -70,7 +70,77 @@ output = weights @ V                  # [N, D]
 
 In **full attention**, every query sees every key. In **causal attention**, query i can see only keys j ≤ i. Exclude future positions before the softmax. Setting their scores to zero would still give them weight because exp(0) = 1.
 
-**Try a six-token example.** Choose Q0 and Causal. Predict which tiles you can skip, then step through them. Why is the final output exactly 2? Switch to Full and watch the old weights change. Each score is already scaled. P shows rounded weights over the keys read so far. Dense gives the target after all tiles.
+<figure class="diagram">
+<svg role="img" aria-label="Causal attention: mask the future keys, softmax each row, weight the values" viewBox="0 0 480 170" width="480" style="max-width:100%" text-anchor="middle">
+<text x="70" y="18" class="d-muted d-bold">1 · Scores Q·Kᵀ/√D</text>
+<rect x="15" y="30" width="20" height="20" rx="3" class="d-a"/><rect x="37" y="30" width="20" height="20" rx="3" class="d-fill"/><text x="47.0" y="45" class="d-muted">×</text><rect x="59" y="30" width="20" height="20" rx="3" class="d-fill"/><text x="69.0" y="45" class="d-muted">×</text><rect x="81" y="30" width="20" height="20" rx="3" class="d-fill"/><text x="91.0" y="45" class="d-muted">×</text><rect x="103" y="30" width="20" height="20" rx="3" class="d-fill"/><text x="113.0" y="45" class="d-muted">×</text>
+<rect x="15" y="52" width="20" height="20" rx="3" class="d-b"/><rect x="37" y="52" width="20" height="20" rx="3" class="d-b"/><rect x="59" y="52" width="20" height="20" rx="3" class="d-fill"/><text x="69.0" y="67" class="d-muted">×</text><rect x="81" y="52" width="20" height="20" rx="3" class="d-fill"/><text x="91.0" y="67" class="d-muted">×</text><rect x="103" y="52" width="20" height="20" rx="3" class="d-fill"/><text x="113.0" y="67" class="d-muted">×</text>
+<rect x="15" y="74" width="20" height="20" rx="3" class="d-a"/><rect x="37" y="74" width="20" height="20" rx="3" class="d-a"/><rect x="59" y="74" width="20" height="20" rx="3" class="d-a"/><rect x="81" y="74" width="20" height="20" rx="3" class="d-fill"/><text x="91.0" y="89" class="d-muted">×</text><rect x="103" y="74" width="20" height="20" rx="3" class="d-fill"/><text x="113.0" y="89" class="d-muted">×</text>
+<rect x="15" y="96" width="20" height="20" rx="3" class="d-a"/><rect x="37" y="96" width="20" height="20" rx="3" class="d-a"/><rect x="59" y="96" width="20" height="20" rx="3" class="d-a"/><rect x="81" y="96" width="20" height="20" rx="3" class="d-a"/><rect x="103" y="96" width="20" height="20" rx="3" class="d-fill"/><text x="113.0" y="111" class="d-muted">×</text>
+<rect x="15" y="118" width="20" height="20" rx="3" class="d-a"/><rect x="37" y="118" width="20" height="20" rx="3" class="d-a"/><rect x="59" y="118" width="20" height="20" rx="3" class="d-a"/><rect x="81" y="118" width="20" height="20" rx="3" class="d-a"/><rect x="103" y="118" width="20" height="20" rx="3" class="d-a"/>
+<text x="70" y="160" class="d-muted">× = future key, masked</text>
+<path class="d-line" d="M135 85L168 85" marker-end="url(#d-arrow)"/>
+<text x="225" y="18" class="d-muted d-bold">2 · Softmax row 1 (green)</text>
+<rect x="182" y="105" width="34" height="25" rx="3" class="d-b"/><text x="199" y="148" class="d-muted">0.25</text>
+<rect x="232" y="55" width="34" height="75" rx="3" class="d-b"/><text x="249" y="148" class="d-muted">0.75</text>
+<text x="225" y="160" class="d-muted">two visible keys</text>
+<path class="d-line" d="M282 85L312 85" marker-end="url(#d-arrow)"/>
+<text x="395" y="18" class="d-muted d-bold">3 · Weight the values</text>
+<rect x="322" y="58" width="146" height="56" rx="7" class="d-c"/>
+<text x="395" y="81" class="d-text">0.25 × 2 + 0.75 × 6</text>
+<text x="395" y="102" class="d-text d-bold">= 5</text>
+<text x="395" y="140" class="d-muted">output = weights · V</text>
+</svg>
+<figcaption>Mask before the softmax, then normalize each row and mix the values. Here a row sees two keys with scores 0 and log(3), so their weights are ¼ and ¾. Adapted from Chapter 32 of <a href="https://ykirpichev.github.io/llm-book-site/32-flashattention-and-io-aware-exact-attention.html">Engineering Large Language Models</a>.</figcaption>
+</figure>
+
+#### Stream the row one tile at a time
+
+With 4,096 tokens, each query has 4,096 scores. FlashAttention never keeps the whole row. It reads the keys a **tile** (a few keys) at a time and carries just three numbers per query from one tile to the next.
+
+| State | Meaning | Start |
+|---|---|---|
+| m | Largest score read so far | −∞ |
+| z | Sum of exp(score − m) over the keys read | 0 |
+| a | Sum of exp(score − m) × value over the keys read | 0 |
+
+At any moment the output is **a ÷ z**. Subtracting m keeps every exponential at most 1, so nothing overflows, and the shift cancels in the division. There is one rule. **When a tile brings a score above m, first multiply the old z and a by exp(old m − new m)**, because the old terms were measured against the old maximum. Then add the tile's own terms.
+
+Here is “The cat slept” again, one key per tile.
+
+| Tile | Score | m | Old z and a × | z | a | a ÷ z |
+|---|---|---|---|---|---|---|
+| 1 · The | 0 | 0 | nothing yet | 1 | 2 | 2 |
+| 2 · cat | 0 | 0 | 1 (m unchanged) | 1 + 1 = 2 | 2 + 6 = 8 | 4 |
+| 3 · slept | log(2) | log(2) | exp(0 − log(2)) = ½ | 2 × ½ + 1 = 2 | 8 × ½ + 10 = 14 | 7 |
+
+After two tiles the running answer is 4, the hidden-key answer. The third tile raises m, halves both old sums and adds its own weight exp(log(2) − log(2)) = 1. The result 14 ÷ 2 = 7 equals the dense answer, and no old score was stored.
+
+<figure class="diagram">
+<svg role="img" aria-label="Two tile states merged under one maximum give 5, not the average 4" viewBox="0 0 480 194" width="480" style="max-width:100%" text-anchor="middle">
+<rect x="4" y="14" width="176" height="62" rx="7" class="d-a"/>
+<text x="92" y="36" class="d-text d-bold">Tile A · score 0, V 2</text>
+<text x="92" y="58" class="d-text">m = 0, z = 1, a = 2</text>
+<rect x="4" y="96" width="176" height="62" rx="7" class="d-b"/>
+<text x="92" y="118" class="d-text d-bold">Tile B · score log 3, V 6</text>
+<text x="92" y="140" class="d-text">m = log 3, z = 1, a = 6</text>
+<path class="d-line" d="M182 45L214 76" marker-end="url(#d-arrow)"/>
+<path class="d-line" d="M182 127L214 98" marker-end="url(#d-arrow)"/>
+<rect x="220" y="34" width="256" height="96" rx="7" class="d-c"/>
+<text x="348" y="56" class="d-text d-bold">Common max m = log 3</text>
+<text x="348" y="78" class="d-text">scale A by exp(0 − log 3) = ⅓, B by 1</text>
+<text x="348" y="100" class="d-text">z = ⅓ + 1 = 4/3,  a = ⅔ + 6 = 20/3</text>
+<text x="348" y="122" class="d-text d-bold">output a ÷ z = 5</text>
+<text x="240" y="182" class="d-muted">Wrong: averaging the tiles' own outputs, (2 + 6) ÷ 2 = 4, ignores that B carries 3× the weight.</text>
+</svg>
+<figcaption>Each tile keeps m, z and a. To combine them, rescale both to the larger maximum, add the sums and divide once. Adapted from Chapter 31 of <a href="https://ykirpichev.github.io/llm-book-site/31-softmax-normalization-top-k-and-sampling.html">Engineering Large Language Models</a>.</figcaption>
+</figure>
+
+For a longer treatment with derivations, see [Chapter 32, FlashAttention and IO-Aware Exact Attention](https://ykirpichev.github.io/llm-book-site/32-flashattention-and-io-aware-exact-attention.html), of Yury Kirpichev's *Engineering Large Language Models* (free, CC BY 4.0). The diagrams in this lesson are adapted from it.
+
+**Try a six-token example.** The widget streams a longer row. It has six tokens, numbered 0 to 5, and each token has a query, a key and a value. To keep the arithmetic visible, each of these is a single number instead of a vector. **Q4** means the query of token 4: the widget computes token 4's output, so its scores are Q4 × K0, Q4 × K1 and so on up to K5, already scaled. The K row shows the keys and V the values. The outlined columns are the next tile. Before each *Next tile*, predict what the tile will do to m, then read the step box to see how z and a changed. P shows each read key's current share of the weight, exp(score − m) ÷ z. Watch the old shares shrink when a larger score arrives. After the last tile, a ÷ z equals *Dense*, the answer computed with every key at once.
+
+Then choose Q0 and Causal. Which tiles can you skip? Why is the final output exactly 2?
 
 ```widget
 flash-attention
@@ -85,6 +155,8 @@ summary: Compare materialized attention with tiled attention and account for the
 concepts: GPU memory, tiling, fusion, online softmax, recomputation
 
 **The output has N rows, but a straightforward implementation writes N² scores.** With 4,096 tokens, one head produces 16,777,216 scores. At two bytes each, that is 32 MiB for one matrix. Writing a second matrix of probabilities costs another 32 MiB of storage if both are live at once.
+
+Scale that to a model. With 2,048 tokens and 32 heads, one FP16 score or probability tensor across all heads is 256 MiB. Writing scores and probabilities and reading each back moves at least 1 GiB before Q, K, V or the output are counted. FlashAttention keeps a few numbers per row and a small output accumulator on chip, so what it saves grows with N, not N². Total traffic can still be larger than the inputs, because different query tiles reread K and V.
 
 #### Follow the data
 
@@ -149,9 +221,40 @@ concepts: FlashAttention, softmax, tiling
 
 Return to “The cat slept.” The scores are `[0, 0, log(2)]` and the values are `[2, 6, 10]`. The first tile has two keys and an average of 4. The second has one key with value 10. Averaging 4 and 10 gives 7. That happens to work because the two tiles carry equal weight. If the last score were zero, the correct answer would be 6.
 
+<figure class="diagram">
+<svg role="img" aria-label="Three equal-score keys split over parts: merged sums give 2, averaged local means give 1.5" viewBox="0 0 480 208" width="480" style="max-width:100%" text-anchor="middle">
+<rect x="10" y="10" width="140" height="56" rx="7" class="d-a"/>
+<text x="80" y="32" class="d-text d-bold">Part A · 1 key</text>
+<text x="80" y="54" class="d-text">V: 0</text>
+<path class="d-line" d="M80 68L80 88" marker-end="url(#d-arrow)"/>
+<rect x="10" y="92" width="140" height="30" rx="7" class="d-fill"/>
+<text x="80" y="112" class="d-text">z = 1, a = 0</text>
+<rect x="170" y="10" width="140" height="56" rx="7" class="d-a"/>
+<text x="240" y="32" class="d-text d-bold">Part B · 2 keys</text>
+<text x="240" y="54" class="d-text">V: 3, 3</text>
+<path class="d-line" d="M240 68L240 88" marker-end="url(#d-arrow)"/>
+<rect x="170" y="92" width="140" height="30" rx="7" class="d-fill"/>
+<text x="240" y="112" class="d-text">z = 2, a = 6</text>
+<rect x="330" y="10" width="140" height="56" rx="7" class="d-b"/>
+<text x="400" y="32" class="d-text d-bold">Part C · 0 keys</text>
+<text x="400" y="54" class="d-text">all masked</text>
+<path class="d-line" d="M400 68L400 88" marker-end="url(#d-arrow)"/>
+<rect x="330" y="92" width="140" height="30" rx="7" class="d-fill"/>
+<text x="400" y="112" class="d-text">z = 0, a = 0</text>
+<rect x="10" y="140" width="225" height="36" rx="7" class="d-box"/>
+<text x="122" y="163" class="d-text">✗ Local means (0 + 3) ÷ 2 = 1.5</text>
+<rect x="245" y="140" width="225" height="36" rx="7" class="d-c"/>
+<text x="357" y="163" class="d-text d-bold">✓ Merged sums (0 + 6) ÷ 3 = 2</text>
+<text x="240" y="198" class="d-muted">All scores are 0, so every visible key has the same weight. An empty part adds nothing.</text>
+</svg>
+<figcaption>Part A carries a third of the weight and part B two thirds, so their local answers cannot be averaged. Adding z and a, then dividing once, gives the true answer 2. Adapted from Chapter 32 of <a href="https://ykirpichev.github.io/llm-book-site/32-flashattention-and-io-aware-exact-attention.html">Engineering Large Language Models</a>.</figcaption>
+</figure>
+
+The same rule lets independent programs each process part of a row and merge later. Skip an empty part before rescaling, since its m is −∞.
+
 #### What survives between tiles?
 
-A large score can make exp overflow. Subtract the same number m from every score. This multiplies every exponential by the same factor, so it cancels in the final division. Keep three quantities per query.
+You streamed this state in [the first lesson](#/gym/flash-attention/attention_basics). Here the first tile holds two keys, the second holds one, and you can see what breaks when the rescale is wrong. Recall why m exists: a large score can make exp overflow. Subtracting the same m from every score multiplies every exponential by the same factor, so it cancels in the final division.
 
 | State | Meaning | After the first two keys |
 |---|---|---|
@@ -190,12 +293,16 @@ With the first visible tile, alpha is zero. Later, a constant maximum gives alph
 
 #### How the versions fit together
 
-| Version | What to practice | What to check |
-|---|---|---|
-| FA1 | Keep a normalized output between visits to a query | Can you recover the old weighted sum? |
-| FA2 | Assign each program a query tile and divide once | Can you skip future keys and still include the diagonal? |
-| FA3 | Start the next score product during softmax | Which operations can run together? |
-| FA4 | Allow small increases in the score maximum | Do you know the scale of the stored sums? |
+Each version removes a different bottleneck in the same row calculation.
+
+| Version | What held the row up | What to practice | What to check |
+|---|---|---|---|
+| FA1 | Writing the score and probability matrices to memory | Keep a normalized output between visits to a query | Can you recover the old weighted sum? |
+| FA2 | Too few independent blocks, and warps sharing partial rows | Assign each program a query tile and divide once | Can you skip future keys and still include the diagonal? |
+| FA3 | Hopper matrix units waiting on loads and softmax | Start the next score product during softmax | Which operations can run together? |
+| FA4 | Blackwell matrix units outpacing exponentials | Allow small increases in the score maximum | Do you know the scale of the stored sums? |
+
+The bottleneck column follows the FA1 to FA4 summary in [Chapter 32 of *Engineering Large Language Models*](https://ykirpichev.github.io/llm-book-site/32-flashattention-and-io-aware-exact-attention.html).
 
 The math target stays `softmax(Q Kᵀ / √d) V`. The FP32 exercises model selected ideas from each paper. The [FP16 hardware lab](#/gym/flash-kernels/fp16_tiles) explores the instructions and scheduling choices available on H100 and B200. The paper names describe the ideas being studied, so a higher version number alone cannot predict the winner.
 
@@ -262,6 +369,69 @@ solve([-5,-2,-9,-6,-2,-2,-1], [1,-1,2,4,0,6,7], 3)  # tied maximum
 
 ### Editorial
 Think of the previous answer as one extra value whose weight is `z × exp(m − new_m)`. In the opening example the old weight falls from 2 to 1, the new key contributes weight 1, and `(4 + 10) / 2 = 7`. This costs linear time, with one tile of scratch space. In FA1 a key/value tile can serve many query tiles as their states are read and written back.
+
+## Merge attention across devices
+id: shard_merge
+difficulty: medium
+minutes: 12
+summary: Combine per-device attention results for one query row without the full score row.
+concepts: FlashAttention, online softmax, distributed inference, KV cache sharding
+
+**The same idea, one level up.** Long-context serving often splits one sequence's KV cache across several GPUs. Each GPU attends the same query to its own keys and sends back three numbers per row: its maximum score `m`, its shifted mass `l = Σ exp(score − m)` and its **normalized** output `out`. Every partial answer is correct on its own device. The merged answer is not their average.
+
+Implement `solve(shards)`. Each shard is `[m, l, out]`, where `out` is a list of floats (one value per feature, the same width for every nonempty shard). A device that holds no keys for this row sends `[None, 0, None]`. Return the merged `[m, l, out]` in the same format, so your function could merge the results of earlier merges. If every shard is empty, return `[None, 0, None]`.
+
+For `[[0, 2, [4]], [0, 1, [10]]]` return `[0, 3, [6]]`. Averaging the two outputs gives 7, which is wrong: the first device saw two keys and the second saw one.
+
+### Starter
+```python
+def solve(shards):
+    # Averaging the outputs ignores how much mass each device saw.
+    # Fix the weights, then make the result safe for very large scores.
+    full = [s for s in shards if s[0] is not None]
+    if not full:
+        return [None, 0, None]
+    m = max(s[0] for s in full)
+    l = sum(s[1] for s in full)
+    width = len(full[0][2])
+    out = [sum(s[2][i] for s in full) / len(full) for i in range(width)]
+    return [m, l, out]
+```
+
+### Hints
+- Give each device a weight equal to its mass expressed in the units of the global maximum: `l × exp(m − global_m)`.
+- The merged output is the weighted average of the normalized outputs, and the merged `l` is the sum of those weights.
+- Subtract the global maximum before calling `exp`, or a score near 1000 overflows.
+
+### Solution
+```python
+from math import exp
+
+def solve(shards):
+    full = [s for s in shards if s[0] is not None and s[1] > 0]
+    if not full:
+        return [None, 0, None]
+    m = max(s[0] for s in full)
+    weights = [s[1] * exp(s[0] - m) for s in full]
+    l = sum(weights)
+    width = len(full[0][2])
+    out = [sum(w * s[2][i] for w, s in zip(weights, full)) / l for i in range(width)]
+    return [m, l, out]
+```
+
+### Tests
+```python
+solve([[0, 2, [4]], [0, 1, [10]]]) == [0, 3, [6]]  # averaging fails here
+solve([[None, 0, None], [2, 1, [7, 1]]]) == [2, 1, [7, 1]]  # empty partition
+solve([[None, 0, None], [None, 0, None]]) == [None, 0, None]  # no keys at all
+solve([[3, 2, [5]], [5, 1, [1]]])  # uneven mass, later maximum
+solve([[-1000, 1, [3, -2]], [1000, 2, [5, 4]], [None, 0, None]])  # overflow without a shift
+solve([[1, 4, [0.5, 2]], [1, 4, [0.5, 2]], [4, 0.5, [-3, 8]], [2, 7, [1, 1]]])  # four devices, late peak
+solve([[0.25, 1.5, [2]]])  # one device
+```
+
+### Editorial
+Write each device's partial result as mass and an average. Device i holds mass `l_i` measured relative to its own peak `m_i`. In the units of the global peak `m`, that mass is `l_i exp(m_i − m)`. The merged output is the mass-weighted average of the device outputs. The merged mass is the sum of the converted masses. This is the same correction FA1 applies between key tiles (Algorithm 1, line 11 of the FlashAttention paper), so a tile, a GPU or a whole node can be treated as one shard. Averaging only works when every device happens to hold the same mass. In the first test the devices hold masses 2 and 1, so the answer is (2 × 4 + 1 × 10) / 3 = 6, not 7. Only `[m, l, out]` crosses the network, so communication per row grows with the head width, not with the sequence length.
 
 # FA2 · Own a query tile
 Move the query loop into the launch grid. Practice the exact tile boundaries before writing the inner loop in Triton or CUDA.
@@ -625,6 +795,200 @@ solve([-3,1,0,-2,2,4], [[5],[1],[-3],[4],[9],[6]], 2, 5)  # finish below thresho
 
 ### Editorial
 A common shift cancels in a normalized average. Keeping it fixed leaves the previous sums intact and bounds new weights by `exp(tau)`. Skipping the multiply is useful only if the hardware actually avoids work. A branchless select that evaluates both branches can preserve the result while saving no instructions. A production implementation also has to choose a safe threshold for its precision and account for how rows share execution resources.
+
+# Serving lab · Sharded attention under traffic
+Take the device merge into a serving loop. Size a sharded KV cache, read a per-worker trace and reproduce a scheduling regression on CPU before you touch a GPU.
+
+## Size a sharded KV cache
+id: kv_shard_cost
+difficulty: easy
+minutes: 8
+summary: Count the KV cache each worker holds and the bytes it sends per generated token.
+concepts: KV cache, context parallelism, distributed inference, communication
+
+**Memory moves, the answer does not.** Split one long sequence's KV cache across workers by token. Every worker keeps keys and values for its tokens in every layer. When the model generates the next token, each worker attends the new query to its own keys and sends back the summary from [Merge attention across devices](#/gym/flash-attention/shard_merge): `m` and `l` as two 4-byte floats, plus one output vector of `head_dim` values per query head.
+
+Implement `solve(tokens, workers, layers, q_heads, kv_heads, head_dim, dtype_bytes)`. Deal the tokens as evenly as possible, so no two workers differ by more than one token. Return `[largest_worker_bytes, sent_bytes]`:
+
+- `largest_worker_bytes`: KV cache bytes on the busiest worker. One token stores a key and a value for every layer and KV head.
+- `sent_bytes`: bytes all workers send for one generated token, summed over layers and query heads. A worker that holds no tokens sends nothing.
+
+For 128,000 tokens on 4 workers with 32 layers, 32 query heads, 8 KV heads, width 128 and FP16 values, return `[4194304000, 1081344]`. Each worker holds about 3.9 GiB, and the whole cluster sends about 1 MiB per token.
+
+### Starter
+```python
+def solve(tokens, workers, layers, q_heads, kv_heads, head_dim, dtype_bytes):
+    per_token = layers * kv_heads * head_dim * dtype_bytes
+    largest = tokens * per_token // workers
+    # Each worker returns m, l and an output vector for every query head.
+    sent = 0
+    return [largest, sent]
+```
+
+### Hints
+- One token stores two vectors per layer and KV head: the key and the value.
+- With 10 tokens on 4 workers, the busiest worker holds 3 tokens.
+- With 3 tokens on 4 workers, one worker is empty. Count only the workers that hold at least one token.
+
+### Solution
+```python
+def solve(tokens, workers, layers, q_heads, kv_heads, head_dim, dtype_bytes):
+    per_token = 2 * layers * kv_heads * head_dim * dtype_bytes
+    busiest = -(-tokens // workers)
+    senders = min(tokens, workers)
+    per_head = 8 + head_dim * dtype_bytes
+    return [busiest * per_token, senders * layers * q_heads * per_head]
+```
+
+### Tests
+```python
+solve(128000, 4, 32, 32, 8, 128, 2) == [4194304000, 1081344]  # 8B-class model, 128k context
+solve(10, 4, 1, 1, 1, 4, 4) == [96, 96]  # uneven split
+solve(3, 4, 2, 4, 2, 8, 2) == [128, 576]  # one worker is empty
+solve(0, 4, 2, 4, 2, 8, 2) == [0, 0]  # no context yet
+solve(256000, 4, 32, 32, 8, 128, 2)  # context doubles, traffic stays put
+solve(131072, 8, 80, 64, 8, 128, 1)  # FP8 cache on eight workers
+```
+
+### Editorial
+The cache grows with the context and shrinks with the number of workers: `ceil(tokens / workers) × 2 × layers × kv_heads × head_dim × dtype_bytes`. The traffic per generated token is `workers × layers × q_heads × (8 + head_dim × dtype_bytes)` and does not depend on the context length at all. Doubling 128,000 tokens to 256,000 doubles each worker's cache and leaves the 1 MiB per token unchanged. Grouped-query attention shrinks the cache by sharing KV heads, but every query head still sends its own output. The trade-off at small contexts runs the other way: with 2,000 tokens a 4-way split saves about 190 MiB per worker and adds the same 1 MiB per token, plus a round trip on every step.
+
+## Read a per-worker trace
+id: shard_trace
+difficulty: medium
+minutes: 3
+summary: Find the worker that dominates a merge when the maximum score is not the whole story.
+concepts: online softmax, distributed inference, debugging
+
+Four workers report their summaries for one query row. Width is 1.
+
+| Worker | `m` | `l` | `out` |
+|---|---|---|---|
+| 0 | 2.0 | 3.0 | 1.0 |
+| 1 | 6.0 | 1.0 | 5.0 |
+| 2 | empty | 0 | — |
+| 3 | 5.0 | 4.0 | −1.0 |
+
+Which worker's output receives the largest weight in the merged answer?
+
+### Choices
+- [ ] Worker 0, because it reports the most keys with a moderate score.
+- [ ] Worker 1, because it holds the largest score.
+- [ ] Worker 2, because an empty worker resets the running maximum.
+- [x] Worker 3, because its mass is largest after moving to the global maximum.
+
+### Hints
+- Convert each mass to the global maximum 6: `l × exp(m − 6)`.
+
+### Explanation
+The weights are `3e⁻⁴ ≈ 0.055`, `1`, nothing for the empty worker and `4e⁻¹ ≈ 1.47`. Worker 3 dominates even though worker 1 holds the peak score. The merged output is `(0.055 × 1 + 1 × 5 + 1.47 × −1) / 2.53 ≈ 1.42`. When a merged answer looks wrong, print these converted weights per worker first. A weight far from the share of keys a worker holds is usually a real late maximum, a missing shift, or a worker that reported `l` relative to the wrong `m`.
+
+## Reproduce a streaming regression
+id: prefill_chunking
+difficulty: hard
+minutes: 20
+summary: Simulate a serving loop where one long prompt freezes every chat, then fix it with chunked prefill.
+concepts: LLM serving, chunked prefill, time to first token, inter-token latency, scheduling
+
+**One long prompt, every chat stalls.** A serving engine runs in steps. Each step processes one decode token for every request that is already generating, plus some prompt tokens (prefill) for requests that are waiting. A step costs `4 + tokens` ticks, so a step that reads a 400-token prompt takes 400 ticks longer for everyone in it.
+
+Implement `solve(requests, chunk)`. Each request is `[arrival, prompt_tokens, output_tokens]` with integer ticks and at least one prompt and one output token. Start the clock at 0 and repeat until every request has produced all its tokens:
+
+1. **Decode.** Every request whose prompt is fully read and that still owes tokens adds one token to this step.
+2. **Prefill.** Requests that have arrived (`arrival ≤ now`) and still have prompt left wait in order of arrival, ties by list position. If `chunk` is 0, read the whole remaining prompt of the first waiting request. Otherwise read up to `chunk` prompt tokens in total, in queue order, splitting a prompt across steps when needed.
+3. If the step has no work, jump the clock to the next arrival with prompt left. Otherwise advance the clock by `4 + tokens` and stamp the step's end time on one new token for each decoding request and for each request whose prompt finished in this step. That is its first token. It starts decoding in the next step.
+
+Return `[ttft, worst_gap]`, one entry per request: time from arrival to the first token, and the largest gap between consecutive tokens of that request (0 if it produces one token).
+
+For a chat `[0, 4, 6]` and a document `[10, 400, 2]`, the unchunked engine (`chunk=0`) returns `[[8, 408], [405, 6]]`. The chat's third token waits behind the whole document. With `chunk=64`, the chat's worst gap falls to 69 ticks and the document's first token arrives 27 ticks later: `[[8, 435], [69, 5]]`.
+
+**Compare fixes with the same workload.** Try `chunk` values of 32, 64 and 128 on the example. Which number would you report to a user who reads streamed text, and which to one who waits for a long summary?
+
+### Starter
+```python
+def solve(requests, chunk):
+    n = len(requests)
+    left = [r[1] for r in requests]
+    stamps = [[] for _ in requests]
+    queue = sorted(range(n), key=lambda i: (requests[i][0], i))
+    now = 0
+    while any(len(stamps[i]) < requests[i][2] for i in range(n)):
+        decoding = [i for i in range(n) if left[i] == 0 and len(stamps[i]) < requests[i][2]]
+        waiting = [i for i in queue if requests[i][0] <= now and left[i] > 0]
+        reads = {}
+        if waiting:
+            # The regression: one step swallows a whole prompt. Respect chunk.
+            reads[waiting[0]] = left[waiting[0]]
+        if not decoding and not reads:
+            now = min(requests[i][0] for i in range(n) if left[i] > 0)
+            continue
+        now += 4 + len(decoding) + sum(reads.values())
+        for i in decoding:
+            stamps[i].append(now)
+        for i, take in reads.items():
+            left[i] -= take
+            if left[i] == 0:
+                stamps[i].append(now)
+    ttft = [stamps[i][0] - requests[i][0] for i in range(n)]
+    gaps = [max((b - a for a, b in zip(s, s[1:])), default=0) for s in stamps]
+    return [ttft, gaps]
+```
+
+### Hints
+- Keep `chunk == 0` as it is. Otherwise keep a running budget of `chunk` tokens and walk the waiting queue.
+- Take `min(budget, left[i])` from each waiting prompt and stop when the budget reaches zero.
+- Only the step that reads the last prompt token stamps the first output token.
+
+### Solution
+```python
+def solve(requests, chunk):
+    n = len(requests)
+    left = [r[1] for r in requests]
+    stamps = [[] for _ in requests]
+    queue = sorted(range(n), key=lambda i: (requests[i][0], i))
+    now = 0
+    while any(len(stamps[i]) < requests[i][2] for i in range(n)):
+        decoding = [i for i in range(n) if left[i] == 0 and len(stamps[i]) < requests[i][2]]
+        waiting = [i for i in queue if requests[i][0] <= now and left[i] > 0]
+        reads = {}
+        if waiting and chunk == 0:
+            reads[waiting[0]] = left[waiting[0]]
+        elif waiting:
+            budget = chunk
+            for i in waiting:
+                if budget == 0:
+                    break
+                reads[i] = min(budget, left[i])
+                budget -= reads[i]
+        if not decoding and not reads:
+            now = min(requests[i][0] for i in range(n) if left[i] > 0)
+            continue
+        now += 4 + len(decoding) + sum(reads.values())
+        for i in decoding:
+            stamps[i].append(now)
+        for i, take in reads.items():
+            left[i] -= take
+            if left[i] == 0:
+                stamps[i].append(now)
+    ttft = [stamps[i][0] - requests[i][0] for i in range(n)]
+    gaps = [max((b - a for a, b in zip(s, s[1:])), default=0) for s in stamps]
+    return [ttft, gaps]
+```
+
+### Tests
+```python
+solve([[0, 4, 6], [10, 400, 2]], 0) == [[8, 408], [405, 6]]  # the regression
+solve([[0, 4, 6], [10, 400, 2]], 64) == [[8, 435], [69, 5]]  # chunked prefill
+solve([[0, 8, 3], [0, 8, 3]], 16) == [[20, 20], [6, 6]]  # one chunk reads both prompts
+solve([[5, 3, 2]], 2) == [[11], [5]]  # idle start, prompt split in two
+solve([[0, 4, 6], [10, 400, 2]], 128)  # bigger chunks
+solve([[0, 2, 5], [3, 30, 1], [4, 30, 4], [40, 5, 2]], 10)  # mixed traffic, late arrival
+solve([[0, 2, 5], [3, 30, 1], [4, 30, 4], [40, 5, 2]], 25)
+solve([[0, 8, 3], [0, 8, 3]], 0)  # unchunked queue
+```
+
+### Editorial
+Without chunking, a decode step that also reads a prompt of P tokens takes P + 5 ticks, so every streaming request sees a gap that grows with the longest prompt in the queue. Chunking caps that gap at about `chunk + 4 + decoders` ticks. It is not free: the long prompt now pays the fixed step cost once per chunk and shares each step with decodes, so its time to first token rises from 408 to 435 ticks at `chunk=64`. Smaller chunks protect streaming more and delay long prompts more. Report both numbers, measured on the same arrival trace, whenever you compare schedulers. Real engines (vLLM, SGLang, TensorRT-LLM) add a per-step token budget, prefix caching and separate prefill and decode machines, but the trade-off you measured here is the one they tune. To go from simulation to hardware, run [the Triton merge](#/gym/flash-kernels/shard_merge_triton) with your shard sizes and label every number with the GPU it came from.
 
 # Kernel lab · Put the versions side by side
 Take the CPU exercises into the existing GPU graders and compare changes under the same workload.

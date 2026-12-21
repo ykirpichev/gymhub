@@ -1,6 +1,8 @@
 # Creating a private study plan
 
-On a configured single-user board, [Create a plan](http://localhost:8080/#/plans/agent) accepts a goal in plain language. Choose **Generate plan with DeepSeek** to start a paid Modal request through OpenCode. Include any time limits or prerequisites in the prompt. The planner sends your goal and selected public catalog metadata to the model. Leave private material out of the goal. GymHub validates the result, saves it in browser storage and opens it automatically. Notes, solutions and progress stay separate.
+On a configured board, [Create a plan](http://localhost:8080/#/plans/agent) accepts a goal in plain language. Include your background and the skill you want to demonstrate. Set **Study days** (1–30) and **Minutes per day** (5–240) if you have a fixed schedule. Either field can be left blank. A supplied field takes precedence over the goal text.
+
+Choose **Generate plan** to start generation, which may incur inference charges. The planner sends your goal, selected schedule and public catalog metadata to a configured model. Leave private material out of the goal. If the first attempt fails, another provider may try. GymHub checks the day count and the sum of estimated activity minutes on each day. A valid plan opens automatically and is saved in browser storage. If the plan misses your limits, you can retry or change the schedule. Notes, solutions and progress stay separate.
 
 The local pilot requires dev authentication, a loopback address, OpenCode 2.5.1 at `.tools/opencode` and an operator-provisioned `.cache/gymhub/planner.json`. Its fields are `project` (Google Cloud project ID), `gcloud` (absolute CLI path) and `endpoint` (the staging DeepSeek model identifier). These files are local and ignored by Git. The operator needs approved access to the staging inference secret. The board reads version 1 of `gymhub-hosted-staging-inference` on demand. No key goes into the configuration, browser or OpenCode. The harness runs in a temporary directory with tools, MCP, plugins and title generation disabled. A single-use loopback provider limits each generation to one upstream request and 16,384 output tokens, including reasoning. This uses the staging inference account directly, outside Arena budgets and reservations.
 
@@ -15,7 +17,13 @@ Repository assistance remains restricted to the owner.
 
 A sent question includes up to 16,000 characters of the current reading and up to four recent exchanges. For selection questions, the previewed excerpt is the entire reading context. Only exchanges on the current branch are shared. The browser keeps completed selection conversations in the current tab, scoped to the account and gym, until the learner clears that history or closes the tab. Study questions go directly to the configured Modal endpoint with a 4,096-token limit including reasoning. The board streams visible text to the browser and filters out provider metadata and reasoning. Only plan generation launches OpenCode. Chat has no tools. The server does not save the conversation or automatically include scratchpad contents, submissions or locked editorials.
 
-For future releases with `deploy/gcp.sh`, include `PRODUCTION_PLANNER_ENDPOINT` (the existing production service’s `GYMHUB_PLANNER_ENDPOINT` value) and `PRODUCTION_PLANNER_SECRET` (the approved Secret Manager name and numeric version, separated by a colon) in the protected deployment settings. These settings enable the pinned Linux OpenCode build, 1 GiB of memory and the secret mount for production. Omitting them disables the integration on a fresh deploy. Keep credential values out of the build and source tree.
+### Deploying the study planner
+
+Set both repository secrets in GitHub Actions. Use `PRODUCTION_PLANNER_ENDPOINT` for the existing production `GYMHUB_PLANNER_ENDPOINT` host and `PRODUCTION_PLANNER_SECRET` for the Secret Manager reference in `name:version` form with a numeric version. Keep the inference key in Secret Manager. The pair overrides values in `GCP_ENV`. Local deployments read the same two names from `deploy/gcp.env`.
+
+Deploy staging after enabling the planner. Its image includes the pinned OpenCode executable. Only production receives the planner endpoint, the credential mount and 1 GiB of memory. Promotion rejects older staging images without the executable marker. For those images, redeploy staging first or select **rebuild** in the production workflow. Set `PRODUCTION_PLANNER=off` in the deployment settings to disable the planner explicitly.
+
+The optional Actions secret `PRODUCTION_QWEN4_ENDPOINT` preserves a production-only Qwen model endpoint when the shared settings omit it.
 
 For an external chat, [Copy a prompt](http://localhost:8080/#/plans/export) includes topics, schedule, optional instructions and matching public exercise IDs. Paste it into the chat and bring its response back to **Import a plan**. The chat needs no board credentials, repository access or tools.
 
@@ -46,7 +54,7 @@ Plans support up to 30 days and 12 steps a day. A day may include a short `goal`
 
 ## Agent benchmarks
 
-[Read a paper with an agent or run a controlled comparison](agent-benchmarks.md) in **Practice → Agent benchmarks**. Run the same seed twice, first solo and again with your experimental suggestion. Compare the commands, observations and checks.
+[Read a paper with an agent or run a controlled comparison](agent-benchmarks.md) in **Learn → Agent benchmarks**. Run the same seed twice, first solo and again with your experimental suggestion. Compare the commands, observations and checks.
 
 ## Team chat
 
@@ -80,7 +88,7 @@ Review both changes. When the first patch lands, the second may have been checke
 
 # Play a task with your own agent: any model, any harness
 
-Every repository task on the Practice page (Terminal-Bench, the terminal gym, team tasks) can be played by an agent you
+Every repository task in Learn (Terminal-Bench, the terminal gym, team tasks) can be played by an agent you
 run yourself. The agent can be any program that speaks MCP. Its model can be a hosted one, or an
 open-weight model you serve yourself (vLLM, Ollama, SGLang, llama.cpp, LM Studio...) or reach through another
 provider. GymHub never sees the model, its address or its key. The board never contacts your model
@@ -92,7 +100,7 @@ These steps cover browser workspaces. If a team task uses local Docker, install 
 your agent's CLI first. **Connect** then shows a local join command for each agent. A single task
 requires a browser workspace for agent play.
 
-1. Open [Practice](http://localhost:8080/#/tasks) and choose a **Repository** or **Team workspace** task.
+1. Open [Learn](http://localhost:8080/#/gyms) and choose a **Repository** or **Team workspace** task.
    Select **Human + agent** to work together or **Agent only** (on a team, **Agents only**) to watch.
    Pick the program and optionally add a model label for the scoreboard. **Another MCP client or harness**
    also lets you name the program. If a weekly challenge is open, select **Practice** for an unranked attempt.

@@ -28,12 +28,14 @@ export function mountInspector(panel, visualize) {
   const body = panel.lastElementChild;
   let selected;
   function update({items, truncated}) {
-    summary.textContent = "Variables" + (items.length ? " · " + items.length + (truncated ? "+" : "") : "");
+    panel.hidden = !items.length;
     if (!items.length) {
       selected = null;
-      body.textContent = "Run code to inspect NumPy arrays and torch tensors.";
+      panel.open = false;
+      body.replaceChildren();
       return;
     }
+    summary.textContent = "Variables · " + items.length + (truncated ? "+" : "");
     body.innerHTML = `<div class="variable-list">${items.map(item => `<button type="button">
       <b>${esc(item.name)}</b> ${esc(tuple(item.shape))}</button>`).join("")}</div>
       <div class="variable-info"></div>${truncated ? '<p>Showing up to 128 variables with names up to 128 characters.</p>' : ""}`;

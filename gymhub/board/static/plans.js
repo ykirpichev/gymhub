@@ -318,7 +318,7 @@ const studySkills = (() => {
   function clearHistory() {
     if (!key()) return;
     try {
-      for (const suffix of ["",":pending",":retention",":shown:7",":shown:30"]) localStorage.removeItem(key()+suffix);
+      for (const suffix of ["",":pending",":retention",":shown:7",":shown:30",":flash-pilot"]) localStorage.removeItem(key()+suffix);
       return true;
     } catch { return false; }
   }
@@ -359,9 +359,6 @@ const mistakeBook = (() => {
   }
   function link(icon = "") {
     return `<a href="#/plans/mistakes" data-book-link>${icon}${label(read())}</a>`;
-  }
-  function links() {
-    return link() + ' · <a href="#/plans/map">Knowledge map</a> · <a href="#/plans/practice">Adaptive practice</a>';
   }
   function advance(item) {
     item.stage++;
@@ -479,7 +476,7 @@ const mistakeBook = (() => {
     studySkills.removePlan(id);
     save(read().filter(x => !x.route.startsWith("#/plans/p/"+id+"/")));
   }
-  return {answer, prediction, render, link, links, resume, removePlan, entries:read, practice:record};
+  return {answer, prediction, render, link, resume, removePlan, entries:read, practice:record};
 })();
 
 
@@ -596,7 +593,7 @@ const studyPlans = (() => {
       return {...day, steps: parts, next: parts.find(s => !s.done), minutes: parts.reduce((sum, s) => sum+s.minutes, 0)};
     });
     return {id: record.id, title: record.doc.title, root: root(record.id), sessions, steps,
-      minutes:record.minutes, recall:record.recall,
+      minutes:record.minutes, recall:record.recall, by:record.by,
       next: sessions.find(day => day.next), done: steps.filter(s => s.done).length};
   }
 
@@ -801,7 +798,7 @@ Available IDs:
 ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   }
 
-  function save(doc,minutes) {
+  function save(doc,minutes,by) {
     try {
       const records = read();
       const existing = records.find(r => JSON.stringify(r.doc) === JSON.stringify(doc));
@@ -813,7 +810,9 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         return root(existing.id);
       }
       const id = Array.from(crypto.getRandomValues(new Uint32Array(3)), x => x.toString(16)).join("");
-      localStorage.setItem(libraryKey(), JSON.stringify([{id, doc, minutes, done: []}, ...records]));
+      const record = {id, doc, minutes, done: []};
+      if (typeof by === "string" && by) record.by = by.slice(0, 120);
+      localStorage.setItem(libraryKey(), JSON.stringify([record, ...records]));
       return root(id);
     } catch { throw new Error("Couldn’t save. Check that this browser allows site storage and has enough space."); }
   }
@@ -827,22 +826,28 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   }
 
   const canGeneratePlans = () => state.me?.plan_agent || state.me?.can_generate_plans;
-  let pending = null, lastGoal = "", lastError = "";
+  let pending = null, lastGoal = "", lastError = "", lastDays = "", lastMinutes = "";
   function agentBuilder(items, goal) {
     if (goal !== undefined && !pending) {
       lastGoal = goal;
+      lastDays = lastMinutes = "";
       lastError = "";
     }
     setCrumbs([]);
     view.innerHTML = `<div class="plans agent-planner">
       <div class="page-head"><h1>Create a plan</h1><a href="#/plans">My plans</a></div>
-      <p class="muted">DeepSeek via OpenCode · GymHub study planner</p>
+      <p class="muted">GymHub study planner · Claude or GPT writes each plan</p>
       <form class="panel" id="agent-form">
         <label for="agent-goal">What do you want to learn?</label>
-        <textarea id="agent-goal" required maxlength="3000" rows="5" placeholder="Describe your goal, what you already know and how much time you have."></textarea>
-        <p class="small muted">DeepSeek uses your goal and public exercise details to build daily sessions. Your notes, solutions and progress stay in this browser.</p>
+        <textarea id="agent-goal" required maxlength="3000" rows="5" placeholder="I know Python. Help me understand FlashAttention and implement online softmax."></textarea>
+        <div class="agent-schedule">
+          <label>Study days<input name="days" type="number" min="1" max="30" placeholder="1–30" aria-describedby="plan-limits"></label>
+          <label>Minutes per day<input name="minutes_per_day" type="number" min="5" max="240" placeholder="5–240" aria-describedby="plan-limits"></label>
+        </div>
+        <p class="small" id="plan-limits">Both fields are optional. GymHub checks the exact day count and caps each day’s estimated activity time. These settings take priority over the goal text.</p>
+        <p class="small muted">The planner sends your goal, schedule and public exercise details to an AI model. If generation fails, another model may try. GymHub keeps the goal and the plan for 180 days, without your name, to compare models. Your notes, solutions and progress stay in this browser.</p>
         <p role="alert" id="plan-error" hidden></p>
-        <button type="submit" class="primary" id="plan-generate">Generate plan with DeepSeek →</button>
+        <button type="submit" class="primary" id="plan-generate">Generate plan →</button>
         <p role="status" id="plan-status" class="small muted"></p>
       </form>
       <a href="#/plans/manual">Choose topics and time manually</a>
@@ -853,12 +858,21 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     const status = form.querySelector("#plan-status");
     const error = form.querySelector("#plan-error");
     input.value = lastGoal;
-    input.oninput = () => { lastGoal = input.value; lastError = ""; error.hidden = true; };
+    const days = form.elements.days, minutes = form.elements.minutes_per_day;
+    days.value = lastDays;
+    minutes.value = lastMinutes;
+    form.oninput = () => {
+      lastGoal = input.value;
+      lastDays = days.value;
+      lastMinutes = minutes.value;
+      lastError = "";
+      error.hidden = true;
+    };
     function busy(active) {
-      input.readOnly = button.disabled = active;
-      button.textContent = active ? "Generating your plan…" : "Generate plan with DeepSeek →";
-      status.textContent = active ? "DeepSeek is choosing exercises and writing your sessions. You can keep browsing GymHub in this tab." :
-        "Uses paid Modal inference. Your plan opens automatically and is saved in My plans.";
+      days.readOnly = minutes.readOnly = input.readOnly = button.disabled = active;
+      button.textContent = active ? "Generating your plan…" : "Generate plan →";
+      status.textContent = active ? "The planner is choosing exercises and writing your sessions, usually in under a minute. You can keep browsing GymHub in this tab." :
+        "Your plan opens automatically and is saved in My plans.";
     }
     function watch(job) {
       busy(true);
@@ -885,14 +899,25 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       error.hidden = true;
       lastGoal = goal;
       lastError = "";
-      pending = api("/api/plans/generate", {method: "POST", body: JSON.stringify({goal})})
-        .then(raw => {
+      const request = {goal};
+      if (days.value) request.days = days.valueAsNumber;
+      if (minutes.value) request.minutes_per_day = minutes.valueAsNumber;
+      pending = api("/api/plans/generate", {method: "POST", body: JSON.stringify(request)})
+        .then(({model, ...raw}) => {
           const doc = validate(raw, items);
-          const href = save(doc);
+          // Recheck the visible catalog before saving, including replies from older boards.
+          if (request.days) check(doc.days.length === request.days, "The plan missed your day count. Try again or adjust study days.");
+          if (request.minutes_per_day) {
+            const preview = resolve({id:"preview",doc,done:[]},items);
+            const over = preview.sessions.findIndex(day => day.minutes > request.minutes_per_day);
+            check(over < 0, "Day " + (over+1) + " exceeds your daily limit. Try again or adjust minutes per day.");
+          }
+          const by = model?.label ? model.label + (model.seconds ? ` in ${Math.round(model.seconds)} s` : "") : undefined;
+          const href = save(doc, request.minutes_per_day, by);
           const notice = view.querySelector("#plan-pending");
           if (notice) {
             notice.href = href;
-            notice.textContent = "Your plan is ready · " + doc.title;
+            notice.textContent = "Your plan is ready · " + doc.title + (model?.label ? " · by " + model.label : "");
           }
           return href;
         }).finally(() => { pending = null; });
@@ -998,6 +1023,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     const featured = index === 0;
     return `<article class="plan-row ${featured ? "studio-feature studio-banner" : "panel"}" aria-labelledby="plan-title-${index}">
       <h2 id="plan-title-${index}">${esc(plan.title)}</h2>
+      ${typeof plan.by === "string" ? `<p class="small muted plan-by">Written by ${esc(plan.by)}</p>` : ""}
       <p>${step ? `<strong>${resume ? "In progress" : "Next up"}</strong> ${esc(step.title)}
         <span class="plan-timing">Day ${day+1} of ${plan.sessions.length} · ${esc(step.minutes)} min</span>`
         : complete ? "Plan complete" : "Remaining activities are unavailable. You can still review your notes."}</p>
@@ -1042,7 +1068,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           <h2>Create your first study plan</h2>
           <p>Choose a goal and how much time you have each day. GymHub will organize your practice into daily sessions.</p>
           <div class="studio-actions">
-            <a class="button primary" href="#/plans/new">${canGeneratePlans() ? "Generate with DeepSeek" : "Create plan"} ${studioIcon("arrow")}</a>
+            <a class="button primary" href="#/plans/new">${canGeneratePlans() ? "Generate with AI" : "Create plan"} ${studioIcon("arrow")}</a>
             ${canGeneratePlans() ? '<a href="#/plans/manual">Choose topics manually</a>' : ""}
           </div>
         </section>`}
@@ -1133,19 +1159,43 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       '<pre><code class="language-python">$1</code></pre>');
   }
 
-  async function tutorReply(body, update, signal) {
+  // onWait(seconds) shows a short cooldown counting down; the question is then sent by itself (app.js).
+  // A reply that shows nothing new for this long has stalled (a model that never answers, a stream that never
+  // ends): stop waiting and say so, instead of "Thinking…" forever. A thinking effort reasons silently first.
+  const tutorStallMs = effort => !effort || effort === "fast" ? 75000 : 180000;
+  async function tutorReply(body, update, signal, onWait) {
+    body = {...aiPicker.choice("chat"), ...body};  // the assistant's model and effort picker (ai-picker.js)
     const scope = state.selectionScope;
-    if (scope?.coding && scope.gym === body.gym) body = {...body, exercise:scope.reading.slug};
-    const response = await api("/api/plans/chat", {method:"POST", body:JSON.stringify(body),
-      signal, headers:{Accept:"application/x-ndjson"}}, true);
-    if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
-      return (await response.json()).text;
-    }
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = "", text = "";
+    if (!body.exercise && scope?.coding && scope.gym === body.gym) body = {...body, exercise:scope.reading.slug};
+    return (await requestTutor("/api/plans/chat", body, update, signal, onWait)).text;
+  }
+
+  // Both coach endpoints keep the model and billing details in their final event.
+  async function requestTutor(path, body, update, signal, onWait) {
+    const stop = new AbortController();
+    const abort = () => stop.abort();
+    signal?.addEventListener("abort", abort);
+    let timer, stalled = false;
+    const watch = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { stalled = true; stop.abort(); }, tutorStallMs(body.effort));
+    };
+    const stallError = () => new Error("The model did not answer in time. Send it again, or pick another model in the model menu.");
+    let reader;
     try {
+      const response = await afterCooldown(() => {
+        watch();
+        return api(path, {method:"POST", body:JSON.stringify(body),
+          signal:stop.signal, headers:{Accept:"application/x-ndjson"}}, true);
+      }, left => { clearTimeout(timer); onWait?.(left); }, signal);
+      if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
+        return await response.json();
+      }
+      reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "", text = "";
       while (true) {
         const chunk = await reader.read();
+        watch();
         if (chunk.done) throw new Error("Reply interrupted. Please try again.");
         const lines = (buffer + chunk.value).split("\n");
         buffer = lines.pop();
@@ -1153,12 +1203,20 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           if (!line) continue;
           const event = JSON.parse(line);
           if (event.error) throw new Error(event.error);
-          if (event.done) return text;
+          if (event.done) return {text, ...event};
           text += event.text;
           update(text);
         }
       }
-    } finally { reader.releaseLock(); }
+    } catch (error) {
+      if (stalled && !signal?.aborted) throw stallError();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      reader?.releaseLock();
+      if (stalled) stop.abort();
+    }
   }
 
   function canAsk(gym) {
@@ -1195,7 +1253,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           <span role="status" class="small muted"></span>
           <button type="button" hidden>Clear chat</button>
         </div>
-        <p class="small muted">Send shares this ${topic}, your message and up to four recent exchanges with DeepSeek. Only code or output you add to the message is shared. Uses paid Modal inference.</p>
+        <p class="small muted">Send shares this ${topic}, your message and up to four recent exchanges with the model you pick. Only code or output you add to the message is shared.</p>
       </form>`;
     host.prepend(panel);
     const form = panel.querySelector("form");
@@ -1204,6 +1262,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     const status = form.querySelector("[role=status]");
     const send = form.querySelector("[type=submit]");
     const clear = form.querySelector("[type=button]");
+    aiPicker.mount(form.querySelector(".scratch-bar"), "chat", {before:status});
     const coach = ["problem", "lesson"].includes(topic) && roundReview.supports(gym)
       ? roundCoach.mount(form, input) : null;
     const history = [];
@@ -1243,14 +1302,15 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       try {
         const text = await tutorReply({gym, context:context().slice(0, 16000), history, question}, partial => {
           if (!reply) {
-            reply = message("DeepSeek", "");
+            reply = message(aiPicker.label("chat") || "Tutor", "");
             status.textContent = "Replying…";
           }
           const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 28;
           reply.lastElementChild.textContent = partial;
           if (follow) log.scrollTop = log.scrollHeight;
-        }, signal);
-        reply ||= message("DeepSeek", "");
+        }, signal, left => { status.textContent = left ? `Sending in ${left} s…` : "Thinking…"; });
+        reply ||= message(aiPicker.label("chat") || "Tutor", "");
+        aiPicker.answered("chat");
         reply.lastElementChild.innerHTML = cardText(text);
         if (pad) exampleButtons(reply, pad);
         history.push({question, answer:text.slice(0, 4000)});
@@ -1312,7 +1372,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     tools.innerHTML = '<summary>Python scratchpad &amp; visualizations</summary><div class="study-scratch"></div>';
     lesson.after(tools);
     const host = tools.lastElementChild;
-    const pad = mountScratchpad(host, "", problem.title);
+    const pad = mountScratchpad(host, "", problem.title, null, {gym, slug:problem.slug});
     if (!separateChat) chat(host, problem, "lesson", () => problem.statement, gym, pad);
     Object.assign(state.selectionScope, {pad, lesson});
     tools.ontoggle = () => { if (tools.open) pad.editor.layout(); };
@@ -1411,22 +1471,46 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     }
     setCrumbs([["Plans", "#/plans"], [data.title, data.root], [day.title, back]]);
     view.innerHTML = `<div class="plans study">
-      <nav class="prep-bar course-nav"><a href="${back}">← Day ${dayIndex+1} plan</a>
-        <span class="spacer"></span><a class="button" href="${next?.href || data.root}">${next ? "Next step" : "View plan"} →</a></nav>
       <div class="study-grid">
-      <section class="panel study-lesson">
-        <span class="eyebrow">Private study · ${step.minutes} min · Step ${step.index+1} of ${data.steps.length}</span>
+      <section class="panel study-lesson" id="study-lesson">
+        <nav class="study-nav" aria-label="Private study">
+          <a href="${back}" aria-label="Day ${dayIndex+1} plan">← Day ${dayIndex+1}<span> plan</span></a>
+          <span class="muted">Step ${step.index+1} of ${data.steps.length}<span> · ${step.minutes} min</span></span>
+          <a href="${next?.href || data.root}" aria-label="${next ? "Next step" : "View plan"}">${next ? "Next<span> step</span>" : "View plan"} →</a>
+          ${step.missing || step.card ? "" : quickRefresher.button(step.key, "python")}
+          <button type="button" class="study-select" hidden aria-label="Select for tutor" title="Pick a formula or drag over text to ask the tutor">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+              <rect x="3" y="3" width="16" height="16" rx="3" stroke-dasharray="4 3"/>
+              <path fill="var(--panel)" d="m10 10 11 4-5 2-2 5z"/>
+            </svg><span>Select for tutor</span>
+          </button>
+        </nav>
         <h1>${esc(step.title)}</h1>${body}
         <div class="study-actions"><button id="plan-done" type="button" class="primary">${step.done ? "Undo completion" : "Mark complete"}</button>
           <a class="button" href="${next?.href || data.root}">${next ? "Next step" : "View plan"} →</a></div>
+        <nav class="study-links small" aria-label="Study tools">
+          ${mistakeBook.link()}<a href="#/plans/map">Knowledge map</a><a href="#/plans/practice">Adaptive practice</a>
+        </nav>
       </section>
+      <div id="study-grip"></div>
       <section class="panel study-scratch" aria-label="Python scratchpad"></section></div></div>`;
+    const lesson = view.querySelector(".study-lesson");
+    if (!state.guest && state.selectionScope) {
+      // The plan URL, goal, scratchpad, and lesson text stay in this browser.
+      const fingerprint = value => studySkills.fingerprint(value) >>> 0;
+      state.selectionScope.report = step.key && reading.report_version
+        ? {activity: "gym/" + step.key, version: reading.report_version}
+        : {activity: "plan/" + fingerprint(record.id) + "/" + step.index,
+           version: fingerprint(JSON.stringify([step.title, step.lesson, step.question, step.answer])).toString(16)};
+    }
+    bindPaneGrip(view.querySelector("#study-grip"), lesson, "study prompt", 360, 480);
     if (!state.guest) wirePractice(view.querySelector(".plan-check"), step.key, reading);
     interviewPrep.wireFlashLab();
     const key = scratchKey(record.id, step.index);
-    const pad = mountScratchpad(view.querySelector(".study-scratch"), localStorage.getItem(key) ?? starter, step.title);
+    const [gym, slug] = step.key?.split("/") || [];
+    const pad = mountScratchpad(view.querySelector(".study-scratch"), localStorage.getItem(key) ?? starter,
+      step.title, null, step.missing ? null : {gym, slug});
     const {editor} = pad;
-    const lesson = view.querySelector(".study-lesson");
     if (!state.guest && !step.missing) {
       const context = () => {
         const text = [step.title, step.lesson || reading.statement, step.question];
@@ -1434,7 +1518,6 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         if (lesson.querySelector(".plan-editorial[open]")) text.splice(1, 0, reading.editorial);
         return text.filter(Boolean).join("\n\n");
       };
-      const gym = step.key?.split("/")[0];
       chat(view.querySelector(".study-scratch"), reading, "step", context, gym, pad);
       Object.assign(state.selectionScope, {gym, reading, pad, lesson});
     }
@@ -1443,7 +1526,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       try {
         if (!read().some(r => r.id === record.id)) throw new Error();
         localStorage.setItem(key, editor.getValue());
-        status.textContent = "Saved in this browser only.";
+        status.textContent = "Draft saved in this browser.";
       } catch { status.textContent = "Couldn’t save locally. Copy your notes before leaving."; }
     });
     view.querySelector("#plan-done").onclick = event => {
@@ -1476,7 +1559,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       if (location.hash === hash) return renderCases(parts);
       return;
     }
-    const gyms = state.guest ? guestGyms : (await api("/api/home")).gyms;
+    const gyms = state.guest ? guestGyms : (await api("/api/home?view=learn")).gyms;
     if (location.hash !== hash) return;
     if (parts[1] === "numpy") {
       const {renderLab} = await import("./numpy-lab.js");
@@ -1537,5 +1620,5 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     if (lesson) exampleButtons(lesson, pad, ask);
   }
 
-  return {canAsk, render, chat, problemChat, lessonTools, selectionTools, tutorReply, homePlan, rememberPlan, reviewLink, tools};
+  return {canAsk, render, chat, problemChat, lessonTools, selectionTools, tutorReply, requestTutor, homePlan, rememberPlan, reviewLink, tools};
 })();

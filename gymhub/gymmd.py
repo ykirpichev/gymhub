@@ -58,6 +58,8 @@ LANGS = {
     "pytorch": {"id": "pytorch", "label": "PyTorch", "editor": "python", "file": "solution.py"},
     "triton": {"id": "triton", "label": "Triton", "editor": "python", "file": "triton_solution.py"},
 }
+# These languages can describe a course without native code submissions.
+BROWSER_LANGS = {"go": {"id": "go", "label": "Go", "editor": "go", "file": "solution.go"}}
 LANG_ALIASES = {"py": "python", "python3": "python", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "rs": "rust", "cu": "cuda", "torch": "pytorch"}
 
 GYM_KEYS = {"id", "title", "description", "runtime", "gpu", "langs", "order", "publish", "prerequisites", "next", "medals", "levels"}
@@ -68,8 +70,12 @@ EXERCISE_KEYS = {
 }
 # Interactive widgets the board draws for a ```widget block (gymhub/board/static/widgets.js). The block's
 # first line names one and sets its starting values: occupancy arch=h100 threads=256.
-WIDGETS = ("thread-index", "coalescing", "bank-conflicts", "occupancy", "roofline", "divergence", "reduction",
-           "tiling", "streams", "formats", "block-scale", "flash-attention")
+WIDGETS = ("quantum", "thread-index", "coalescing", "bank-conflicts", "occupancy", "roofline", "divergence", "reduction",
+           "tiling", "streams", "formats", "block-scale", "flash-attention", "distributed-gpu", "cmos-inverter", "counter-trace",
+           "logic-lab", "mini-float", "mul-pipeline",
+           "cache-machine", "cache-cell", "cache-charge", "cache-ways", "cache-ahead", "cache-window", "cache-share", "cache-pages", "cache-lanes",
+           "cache-walk", "cache-cost", "cache-map", "cache-trace", "cache-stride", "cache-bus", "cache-dram",
+           "rv-core", "rv-fields", "rv-pipeline", "mos-section", "clock-window", "fused-path")
 SECTIONS = {"hints", "choices", "order", "match", "blanks", "answer", "explanation", "rubric", "checklist",
             "starter", "solution", "tests", "files", "editorial", "ladder"}
 # A section that only one kind has decides the kind, so "kind:" is rarely needed.
@@ -660,9 +666,6 @@ def compile_text(text: str) -> Gym:
             errors.extend({"line": values[key][1], "exercise": None, "message": message}
                           for message in packages.path_errors({"id": gym_id, key: manifest[key]}))
     lang_ids = [LANG_ALIASES.get(lang.lower(), lang.lower()) for lang in _list(get("langs", ""))]
-    for lang in lang_ids:
-        if lang not in LANGS:
-            errors.append({"line": values["langs"][1], "exercise": None, "message": f"language {lang!r}: use {', '.join(LANGS)}"})
     if len(raws) > MAX_EXERCISES:
         errors.append({"line": None, "exercise": None, "message": f"at most {MAX_EXERCISES} exercises"})
         raws = raws[:MAX_EXERCISES]
@@ -684,8 +687,12 @@ def compile_text(text: str) -> Gym:
     has_code = any(item.meta["kind"] == "code" for item in exercises)
     if has_code and not lang_ids:
         lang_ids = ["python"]
+    available = LANGS if has_code else {**LANGS, **BROWSER_LANGS}
+    for lang in lang_ids:
+        if lang not in available:
+            errors.append({"line": values["langs"][1], "exercise": None, "message": f"language {lang!r}: use {', '.join(available)}"})
     if lang_ids:
-        manifest["langs"] = [dict(LANGS[lang]) for lang in lang_ids if lang in LANGS]
+        manifest["langs"] = [dict(available[lang]) for lang in lang_ids if lang in available]
     for item in exercises:
         for path in item.files:
             found = re.fullmatch(r"(starter|solution)/\{(\w+)\}", path)

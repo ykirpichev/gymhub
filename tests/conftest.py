@@ -12,6 +12,12 @@ def _trust_runner_sandbox(monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
+def _no_openai_model_list(monkeypatch):
+    """The board lists the GPT models an OpenAI key can use (gymhub/llm.py discovered_gpts); tests never call OpenAI."""
+    monkeypatch.setenv("GYMHUB_OPENAI_DISCOVER", "0")
+
+
+@pytest.fixture(autouse=True)
 def _pools_on(monkeypatch, request):
     """The board grades with workers only unless GYMHUB_POOLS=1 (gymhub/board/workers.py
     `pools_enabled`). The pool, bridge and sharing tests need it on; tests marked `workers_only`

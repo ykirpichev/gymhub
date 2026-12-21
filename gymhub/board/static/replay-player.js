@@ -217,7 +217,7 @@ function replayShareWire(root, sessionId) {
 
 async function renderSharedReplay(shareId) {
   const here = location.hash;
-  setCrumbs([["Practice", "#/tasks"], ["Shared replay", null]]);
+  setCrumbs([["Learn", "#/gyms"], ["Shared replay", null]]);
   try {
     const data = await api(`/api/env/replay-shares/${encodeURIComponent(shareId)}`);
     if (location.hash !== here) return;

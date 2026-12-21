@@ -4,13 +4,21 @@
 // their own space, so a saved proportion still fits when those change.
 function bindPaneGrip(grip, pane, label, min, reserve, above = null) {
   const other = above || grip.nextElementSibling;
-  const dimension = above ? "height" : "width";
-  const coordinate = above ? "clientY" : "clientX";
-  const direction = above ? -1 : 1;
+  bindResizeGrip(grip, pane, label, {
+    horizontal: !!above, reverse: !!above, min, other,
+    total: size => size(pane) + size(other),
+    limit: space => Math.max(min, space - reserve),
+    apply: value => { pane.style.flexBasis = value; },
+  });
+}
+
+// Standalone editors can use the viewport as their available space.
+function bindResizeGrip(grip, pane, label, {horizontal, reverse, min, other, total, limit, apply}) {
+  const dimension = horizontal ? "height" : "width";
+  const coordinate = horizontal ? "clientY" : "clientX";
+  const direction = reverse ? -1 : 1;
   const key = "gymhub:split:" + pane.id;
   const size = node => node.getBoundingClientRect()[dimension];
-  const total = () => size(pane) + size(other);
-  const limit = space => Math.max(min, space - reserve);
   const clamp = (px, space) => Math.max(min, Math.min(px, limit(space)));
   let ratio = null;
   try {
@@ -24,20 +32,20 @@ function bindPaneGrip(grip, pane, label, min, reserve, above = null) {
   grip.setAttribute("role", "separator");
   grip.setAttribute("aria-label", "Resize " + label);
   grip.setAttribute("aria-controls", pane.id);
-  grip.setAttribute("aria-orientation", above ? "horizontal" : "vertical");
+  grip.setAttribute("aria-orientation", horizontal ? "horizontal" : "vertical");
   grip.setAttribute("aria-valuemin", min);
 
   function layout() {
     if (!grip.getClientRects().length) return;
-    const space = total();
+    const space = total(size);
     const px = ratio === null ? size(pane) : clamp(space * ratio, space);
-    pane.style.flexBasis = ratio === null ? "" : Math.round(px) + "px";
+    apply(ratio === null ? "" : Math.round(px) + "px");
     grip.setAttribute("aria-valuemax", Math.round(Math.max(px, limit(space))));
     grip.setAttribute("aria-valuenow", Math.round(px));
     grip.setAttribute("aria-valuetext", Math.round(px) + " pixels");
   }
   function resize(px) {
-    const space = total();
+    const space = total(size);
     ratio = px === null ? null : clamp(px, space) / space;
     layout();
   }
@@ -65,13 +73,13 @@ function bindPaneGrip(grip, pane, label, min, reserve, above = null) {
   };
   grip.ondblclick = () => { resize(null); save(); };
   grip.onkeydown = event => {
-    const arrows = above ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
+    const arrows = horizontal ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
     if (arrows.includes(event.key)) {
       const step = event.shiftKey ? 64 : 16;
       resize(size(pane) + direction * (event.key === arrows[0] ? -step : step));
     } else if (event.key === "Enter") resize(null);
     else if (event.key === "Home") resize(min);
-    else if (event.key === "End") resize(limit(total()));
+    else if (event.key === "End") resize(limit(total(size)));
     else return;
     event.preventDefault();
     save();
@@ -82,8 +90,15 @@ function bindPaneGrip(grip, pane, label, min, reserve, above = null) {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(layout);
   });
-  for (const node of [pane, other, grip]) observer.observe(node);
-  state.disposers.push(() => { observer.disconnect(); cancelAnimationFrame(frame); });
+  observer.observe(pane);
+  observer.observe(grip);
+  if (other) observer.observe(other);
+  else window.addEventListener("resize", layout);
+  state.disposers.push(() => {
+    observer.disconnect();
+    window.removeEventListener("resize", layout);
+    cancelAnimationFrame(frame);
+  });
   layout();
 }
 
@@ -236,3 +251,165 @@ function mountEditorLayout(editor, monaco, anchor, {problem, output, extras = []
     wide.removeEventListener("change", onWidthChange);
   });
 }
+
+// Only register practice activities here. The content is loaded on first use.
+// A second topic is a method to reveal explicitly, never a search prefill.
+const quickRefresher = (() => {
+  const courses = new Set([
+    "algo", "ml-coding", "ml-fundamentals",
+    "slo", "consensus", "memory-systems", "terminal", "terminal-bench", "teams",
+    "python", "rust", "cpp", "golang",
+    "chip-design", "computer-architecture", "digital-design", "quantum-computing",
+    "llm", "llm-fundamentals", "ml-system-design", "usaaio-round-1", "usaaio-round-2",
+    "gpu", "cuda", "triton", "gpu-interview", "distributed-gpu", "flash-attention", "flash-kernels",
+  ]);
+  const selector = "[data-quick-refresher]";
+  function resolve(key) {
+    const [gym, slug] = key.split("/");
+    let enabled = true;
+    try { enabled = localStorage.getItem("gymhub:refresher-pilot") !== "off"; } catch {}
+    if (enabled && slug && courses.has(gym)) return {gym, slug};
+    if (gym === "pytorch-numpy" || gym === "ml-coding") {
+      return {gym, tensor:true, slug: enabled ? slug : null};
+    }
+  }
+
+  function button(key, lang = "") {
+    if (!key || !resolve(key)) return "";
+    return `<button type="button" data-quick-refresher="${esc(key)}" data-language="${esc(lang)}"
+      class="small-button ide-switch" aria-haspopup="dialog" aria-label="Quick refresher"
+      title="Quick refresher (Alt+Shift+R)" aria-keyshortcuts="Alt+Shift+R">${studioIcon("book")}<span>Quick refresher</span></button>`;
+  }
+
+  // Some browsers cache rejected imports. Retry only failed URLs so successful
+  // modules (including the tensor custom element) are never initialized twice.
+  const retries = new Map();
+  async function loadModule(path) {
+    const attempt = retries.get(path) || 0;
+    try {
+      return await import(attempt ? path + "?retry=" + attempt : path);
+    } catch (error) {
+      retries.set(path, attempt + 1);
+      throw error;
+    }
+  }
+
+  async function load(panel, trigger, context) {
+    panel.innerHTML = '<p role="status">Loading quick refresher…</p><button type="button" aria-label="Close quick refresher">Close ×</button>';
+    panel.querySelector("button").onclick = () => panel.close();
+    try {
+      if (context.tensor) {
+        const [, course] = await Promise.all([
+          loadModule("./tensor-refresher.js"),
+          context.slug && loadModule("./refresher-pytorch-numpy.js"),
+        ]);
+        if (!panel.isConnected) return;
+        const sheet = document.createElement("tensor-refresher");
+        sheet.setAttribute("embedded", "");
+        if (course) {
+          sheet.library = course.default;
+          sheet.slug = context.slug;
+        }
+        panel.replaceChildren(sheet);
+      } else {
+        const [{mount}, module] = await Promise.all([
+          loadModule("./refresher-cards.js"),
+          loadModule(`./refresher-${context.gym}.js`),
+        ]);
+        if (!panel.isConnected) return;
+        const library = module.default || module;
+        const assignment = library.assignment?.(context.slug);
+        panel.updateLanguage = mount(panel, library, {...context, ...assignment}, trigger.dataset.language);
+      }
+      if (panel.open && panel.contains(document.activeElement) && !smallScreen()) {
+        const input = panel.firstElementChild.shadowRoot.querySelector("input");
+        input.focus({preventScroll:true});
+        input.select();
+      }
+    } catch (error) {
+      if (!panel.isConnected) return;
+      console.warn("Quick refresher unavailable", error);
+      const tip = context.tensor ? "Align shapes from the right. Equal sizes or a size of 1 can broadcast."
+        : context.gym === "algo" ? "Trace a tiny input. Write down what each stored value represents and which operation changes it."
+        : context.gym === "ml-coding" ? "Trace one small input. Label the axes, check intermediate shapes and compare against a hand calculation."
+        : "Identify the quantity being estimated, its units and the assumptions behind it.";
+      panel.innerHTML = `<section class="panel"><button type="button" aria-label="Close quick refresher">Close ×</button>
+        <h3>Course basics</h3><p>${tip}</p><p role="alert">The full reference couldn’t load.</p>
+        <button type="button" data-retry>Retry</button></section>`;
+      panel.querySelector("button").onclick = () => panel.close();
+      panel.querySelector("[data-retry]").onclick = () => load(panel, trigger, context);
+    }
+  }
+
+  function toggle(trigger, returnTo = trigger) {
+    let panel = view.querySelector(".refresher-panel");
+    if (panel?.open) return panel.close();
+    const context = resolve(trigger.dataset.quickRefresher);
+    if (!context) return;
+    const fresh = !panel;
+    if (fresh) {
+      panel = document.createElement("dialog");
+      panel.className = "refresher-panel";
+      panel.setAttribute("aria-label", "Quick refresher");
+      panel.tabIndex = -1;
+      view.append(panel);
+    }
+    panel.onclose = () => {
+      if (!panel.isConnected || panel.open) return;
+      if (state.editor) state.editor.focus();
+      else (returnTo?.isConnected ? returnTo : trigger).focus({preventScroll:true});
+    };
+    const editor = view.querySelector("#editor, #ide-editor, #guest-editor, .study-grid #scratch");
+    const width = editor?.getBoundingClientRect().left || 0;
+    panel.classList.toggle("over-problem", width >= 320);
+    panel.style.setProperty("--pane-width", width + "px");
+    if (matchMedia("(max-width: 900px)").matches) panel.showModal();
+    else panel.show();
+    if (fresh) load(panel, trigger, context);
+    else if (!smallScreen()) {
+      const input = panel.firstElementChild.shadowRoot?.querySelector("input");
+      input?.focus({preventScroll:true});
+      input?.select();
+    }
+  }
+
+  // Keep a reference tied to the editor model, even when the IDE previews another problem.
+  function language(lang) {
+    const trigger = view.querySelector(selector);
+    if (!trigger || trigger.dataset.language === lang) return;
+    trigger.dataset.language = lang;
+    view.querySelector(".refresher-panel")?.updateLanguage?.(lang);
+  }
+  function activate(slot, key, lang) {
+    if (!slot?.isConnected) return;
+    if (slot.firstElementChild?.dataset.quickRefresher === key && key) return language(lang);
+    const panel = view.querySelector(".refresher-panel");
+    const open = panel?.open;
+    panel?.remove();
+    slot.innerHTML = button(key, lang);
+    if (open && slot.firstElementChild) toggle(slot.firstElementChild);
+  }
+
+  document.addEventListener("click", event => {
+    const trigger = event.target.closest(selector);
+    if (trigger) toggle(trigger);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && view.querySelector(".refresher-panel[open]")) {
+      event.preventDefault();
+      event.stopPropagation();
+      view.querySelector(".refresher-panel").close();
+      return;
+    }
+    if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.code !== "KeyR") return;
+    const trigger = view.querySelector(selector);
+    if (!trigger || event.repeat) return;
+    event.preventDefault();
+    toggle(trigger, document.activeElement);
+  }, true);
+  // Public library links are rewritten in the page, but its observer cannot see into shadow roots.
+  function href(hash) {
+    return state.guest ? publicLibrary.href(hash) : hash;
+  }
+  return {button, language, activate, href};
+})();

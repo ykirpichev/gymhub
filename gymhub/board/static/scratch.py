@@ -8,6 +8,7 @@ import json
 import math
 import sys
 import traceback
+import types
 
 import numpy as np
 
@@ -83,6 +84,47 @@ def run(source, debug=None):
                 sys.settrace(previous_trace)
             sys.displayhook = display
     return failed, output.getvalue()
+
+
+def completion_snapshot():
+    """Bounded public names only. Avoid dir(), properties and user attribute hooks."""
+    def public(name):
+        return type(name) is str and len(name) <= 100 and not name.startswith("_") and name.isidentifier()
+
+    result = {}
+    remaining = 96_000
+    for name, obj in itertools.islice(reversed(namespace.items()), 128):
+        if not public(name):
+            continue
+        cls = type(obj)
+        # Read built-in descriptors directly so a custom __getattribute__, __dir__
+        # or a property masquerading as __dict__ cannot run during completion.
+        mro = type.__dict__["__mro__"].__get__(cls)
+        is_class = any(base is type for base in mro)
+        if is_class:
+            cls = obj
+            mro = type.__dict__["__mro__"].__get__(cls)
+        seen = set()
+        fields = []
+        for base in mro[:32]:
+            attrs = type.__dict__["__dict__"].__get__(base)
+            descriptor = attrs.get("__dict__")
+            if not is_class and type(descriptor) in (types.GetSetDescriptorType, types.MemberDescriptorType):
+                values = descriptor.__get__(obj, cls)
+                if type(values) is dict:
+                    fields.append(values)
+            fields.append(attrs)
+        for mapping in fields:
+            for key in itertools.islice(mapping, 2048):
+                if public(key):
+                    seen.add(key)
+        label = type.__dict__["__name__"].__get__(cls)[:100]
+        members = " ".join(sorted(seen)[:1536])
+        remaining -= len(name) + len(members) + len(label)
+        if remaining < 0:
+            break
+        result[name] = [label, members]
+    return json.dumps(result)
 
 
 def _array_info(name, value):

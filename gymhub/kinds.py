@@ -253,7 +253,8 @@ def _explained(feedback: str, ok: bool, key: dict) -> str:
     return f"{feedback} {key['explanation']}" if ok and key.get("explanation") else feedback
 
 
-def grade(kind: str, meta: dict, key: dict | None, response, statement: str = "", essay_grader=None, ai: bool = True) -> dict:
+def grade(kind: str, meta: dict, key: dict | None, response, statement: str = "", essay_grader=None, ai: bool = True,
+          *, is_admin: bool = False) -> dict:
     """{"ok": True/False/None, "feedback": str, ...}. ok None: recorded, waiting for the learner's self-check."""
     key = key or {}
     if kind == "answer":
@@ -326,7 +327,7 @@ def grade(kind: str, meta: dict, key: dict | None, response, statement: str = ""
             return {"ok": False, "feedback": f"Write at least {meta['min_words']} words (you have {words})."}
         if meta.get("max_words") and words > int(meta["max_words"]):
             return {"ok": False, "feedback": f"Keep it to {meta['max_words']} words (you have {words})."}
-        grader = essay_grader if essay_grader is not None else (claude_essay_grader() if os.environ.get("ANTHROPIC_API_KEY") else None)
+        grader = essay_grader if essay_grader is not None else (claude_essay_grader(is_admin=is_admin) if os.environ.get("ANTHROPIC_API_KEY") else None)
         if grader is None or not ai:
             paused = " AI grading is paused for the rest of the month." if grader is not None else ""
             return _with_model({"ok": None, "rubric": key.get("rubric", ""),
@@ -368,7 +369,7 @@ ESSAY_SYSTEM = (
 )
 
 
-def claude_essay_grader():
+def claude_essay_grader(*, is_admin: bool = True):
     """Grades with Claude (structured output). Needs the anthropic package and ANTHROPIC_API_KEY.
 
     Each result carries "usd", the request's cost, for the board's monthly cap."""
@@ -376,14 +377,14 @@ def claude_essay_grader():
 
     from gymhub import tutor
 
+    model = ESSAY_MODEL if is_admin else "claude-haiku-5-5"
     client = anthropic.Anthropic(timeout=60, max_retries=2)
 
     def grade_essay(statement: str, rubric: str, answer: str) -> dict:
         response = client.beta.messages.create(
-            model=ESSAY_MODEL,
+            model=model,
             max_tokens=4000,
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",  # a declined request is retried on a fallback model in the same call
+            **({"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if is_admin else {}),
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": ESSAY_SCHEMA}},
             system=ESSAY_SYSTEM,
             messages=[{"role": "user", "content": (
@@ -392,7 +393,7 @@ def claude_essay_grader():
             )}],
         )
         served = getattr(response, "model", None)
-        usd = tutor.cost(getattr(response, "usage", None), served if isinstance(served, str) else ESSAY_MODEL)
+        usd = tutor.cost(getattr(response, "usage", None), served if isinstance(served, str) else model)
         if response.stop_reason == "refusal":
             return {"score": 0, "criteria": [], "feedback": "The grader could not assess this answer. Try rephrasing it.", "usd": usd}
         text = next((block.text for block in response.content if block.type == "text"), "{}")

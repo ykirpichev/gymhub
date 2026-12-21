@@ -7,7 +7,7 @@ dependencies = ["rich>=13"]
 
 [project.optional-dependencies]
 # The runner (on your GPU machine) and the board (local dev). The Cloud Run image pins its own list.
-hub = ["google-cloud-firestore>=2.20", "google-auth>=2.30", "requests>=2.32", "fastapi>=0.115", "uvicorn>=0.30", "psycopg[binary]>=3.2", "cryptography>=44", "httpx>=0.28,<1"]
+hub = ["google-cloud-firestore>=2.20", "google-auth>=2.30", "requests>=2.32", "fastapi>=0.115", "uvicorn>=0.30", "psycopg[binary]>=3.2", "cryptography>=44", "httpx>=0.28,<1", "pypdf>=5", "markdown-it-py>=4.3"]
 
 [project.scripts]
 gpu-gym = "gpu_gym.cli:main"
@@ -25,7 +25,7 @@ build-backend = "setuptools.build_meta"
 include = ["gpu_gym*", "gymkit*", "gymhub*", "pool*"]
 
 [tool.setuptools.package-data]
-gymhub = ["GYM_MARKDOWN.md", "curricula/*.gym.md", "board/static/*.ipynb", "board/static/flash_attention.py", "board/static/flash_attention.cu"]
+gymhub = ["GYM_MARKDOWN.md", "board/practice.json", "curricula/*.gym.md", "board/static/*.ipynb", "board/static/flash_attention.py", "board/static/flash_attention.cu", "board/static/event_counter.sv", "board/static/mini_float.sv", "board/static/elastic_lab.sv", "board/static/wafer-probe.webp", "board/static/gpu-die.webp", "board/static/rv32-core.webp", "board/static/rv32-lab.zip", "board/static/cache-array.webp", "board/static/cache-lab.zip"]
 gymkit = ["cpp/gym_io.hpp", "rust/gym_io.rs"]  # harness support compiled with every C++ and Rust solution
 
 [tool.pytest.ini_options]

@@ -29,13 +29,23 @@ import tempfile
 import time
 from pathlib import Path
 
-from gymhub import flashgpu
+from gymhub import flashgpu, gpufallback
 
 from . import staging_limits
 
 CPU, MEMORY_MB = 1.0, 4096
 TIMEOUTS = {"run": 300, "test": 300, "bench": 600}
 GRACE_S = 60
+SCRATCH_SECONDS = 20
+# Run only inside the sandbox. Like Pyodide, display every expression in a
+# multi-statement cell. The source travels as a file, never a shell argument.
+SCRATCH_MAIN = """import ast
+from pathlib import Path
+import numpy as np
+
+tree = ast.parse(Path("cell.py").read_text(encoding="utf-8"), "cell.py")
+exec(compile(ast.Interactive(tree.body), "cell.py", "single"), {"__name__": "__main__", "np": np})
+"""
 MAX_OUTPUT = 150_000
 UPDATE_EVERY_S = 1.0
 GPU_NAMES = {"T4": "Tesla T4", "L4": "NVIDIA L4", "A10": "NVIDIA A10"}
@@ -62,7 +72,8 @@ def hardware() -> str:
 def capabilities() -> dict:
     """What the host adds to its heartbeat when it grades GPU runs (the board routes by these)."""
     return {"gpus": [{"name": hardware(), "compute_capability": None, "memory_gb": None}], "tools": ["nvcc"],
-            "bundles": True, "gpu_fallback": gpu(), "flash_gpus": list(flashgpu.DEVICES), "python_fallback": True}
+            "bundles": True, "gpu_fallback": gpu(), "flash_gpus": list(flashgpu.DEVICES), "python_fallback": True,
+            "python_scratch": True}
 
 
 def _tar(folder: Path) -> bytes:
@@ -97,13 +108,7 @@ def grade(job: dict, backend, log=print) -> dict:
         return _error(f"The cloud grader accepts runs, tests and benches, not {action!r}.\n")
     if job.get("code") is None:
         return _error("No code was sent with this job.\n")
-    bundle = gymversions.bundle_for_job(job)
-    if bundle is None:
-        return _error("The cloud grader accepts only the board's published gyms.\n")
-    try:
-        adapter = bundle_adapter(bundles.ensure(backend, job, bundle))
-    except Exception as exc:  # noqa: BLE001
-        return _error(f"Could not get this gym's files: {exc}\n")
+    scratch = gpufallback.scratchpad(job)
     native = flashgpu.selected(job)
     if flashgpu.targets(job) and not native:
         return _error("Choose a compatible GPU for this lab in Run on.\n")
@@ -122,8 +127,25 @@ def grade(job: dict, backend, log=print) -> dict:
     with tempfile.TemporaryDirectory(prefix="gymhub-grade-") as tmp:
         folder = Path(tmp) / "work"
         folder.mkdir()
-        command = pooled.stage(adapter, slug, lang, job["code"], options,
-                               job.get("user_progress") if action != "run" else None, folder, graders=False)
+        if scratch:
+            if (lang != "python" or not job.get("isolated") or native
+                    or job.get("target") != {"cloud": "CPU" if cpu_only else gpu()}):
+                return _error("Invalid Python scratchpad target.\n")
+            timeout = SCRATCH_SECONDS
+            header = f"[Python scratchpad · {label}]\n"
+            (folder / "cell.py").write_text(job["code"], encoding="utf-8")
+            (folder / "scratch.py").write_text(SCRATCH_MAIN, encoding="utf-8")
+            script = "exec python3 -I -u scratch.py"
+        else:
+            bundle = gymversions.bundle_for_job(job)
+            if bundle is None:
+                return _error("The cloud grader accepts only the board's published gyms.\n")
+            try:
+                adapter = bundle_adapter(bundles.ensure(backend, job, bundle))
+            except Exception as exc:  # noqa: BLE001
+                return _error(f"Could not get this gym's files: {exc}\n")
+            script = pooled.stage(adapter, slug, lang, job["code"], options,
+                                  job.get("user_progress") if action != "run" else None, folder, graders=bool(options.get("comparison")))[2]
         work = _tar(folder)
     env = {"POOL_WORK": "/work", "POOL_OUTPUTS": "/outputs", "PYTHONDONTWRITEBYTECODE": "1", "GYM_SANDBOX": "1",
            "NO_COLOR": "1", "TERM": "dumb", "GPU_GYM_CACHE": "/tmp/cache/gpu", "TRITON_CACHE_DIR": "/tmp/cache/triton",
@@ -145,7 +167,7 @@ def grade(job: dict, backend, log=print) -> dict:
         sandbox.exec("mkdir", "-p", "/in", "/work", "/outputs").wait()
         sandbox.filesystem.write_bytes(work, "/in/work.tar")
         sandbox.exec("tar", "-xf", "/in/work.tar", "-C", "/work").wait()
-        process = sandbox.exec("sh", "-c", command[2] + " 2>&1", env=env, workdir="/work", timeout=timeout)
+        process = sandbox.exec("sh", "-c", script + " 2>&1", env=env, workdir="/work", timeout=timeout)
         sent = 0.0
         for chunk in process.stdout:
             text = (text + chunk)[-MAX_OUTPUT:]

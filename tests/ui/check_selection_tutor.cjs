@@ -18,7 +18,20 @@ async function check(browser, base, width) {
   const code = 'if (attempt < 3) {\n    retry("order");\n}';
   const formatted = ["### Retry safely", "**Reuse** the `key`.", "1. Save it.\n2. Retry.",
     "```javascript\n" + code + "\n```", "```text\n" + "result ".repeat(30) + "\n```",
-    '<img src=x onerror="alert(1)"> ![image](/tracking) [link](https://example.org)'].join("\n\n");
+    '<img src=x onerror="alert(1)"> ![image](/tracking) [link](https://example.org)',
+    // DeepSeek-style math: \[…\] over lines (aligned with \\, "=" lines), \(…\), and brackets that lost their backslash.
+    String.raw`Substitute \(p = \sigma(z)\):
+\[
+\begin{aligned}
+\ell &= -y\log p - (1-y)\log(1-p) \\
+&= \log(1+e^z) - yz
+\end{aligned}
+\]
+[
+\frac{\partial \ell}{\partial z}
+=
+\sigma(z) - y
+]`, String.raw`[ \nabla_w = \frac{1}{N} X^\top (p - y), \qquad \nabla_b = \operatorname{mean}(p - y). ]`].join("\n\n");
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", {value:{writeText:async text => window.copied = text}});
   });
@@ -156,6 +169,11 @@ async function check(browser, base, width) {
   assert.equal(await reply.locator("p > code").innerText(), "key");
   assert.equal(await reply.locator("ol li").count(), 2);
   assert.equal(await reply.locator("img, a, script").count(), 0);
+  assert.equal(await reply.locator(".katex-display").count(), 3);
+  assert.equal(await reply.locator(".katex").count(), 4);
+  assert.equal(await reply.locator(".katex-error, h1, h2").count(), 0);
+  assert.equal(await reply.locator(".katex-display").first().locator(".mtable").count(), 1);  // \\ kept the aligned rows
+  assert.doesNotMatch(await reply.innerText(), /\\(frac|begin|nabla|sigma)|@@MATH/);
   assert.equal(await reply.locator("pre code").first().textContent(), code + "\n");
   assert(await reply.locator("pre").last().evaluate(el => el.scrollWidth > el.clientWidth));
   assert(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
