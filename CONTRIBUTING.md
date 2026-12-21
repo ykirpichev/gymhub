@@ -29,10 +29,59 @@ Python 3.10 or newer is required. CI runs Python 3.12.
 ## Run the tests
 
 ```bash
-python -m pytest -q -n auto        # everything, in parallel, as CI runs it
+python -m pytest -q -m "not slow"        # all fast tests
+python -m pytest -q -m slow              # remaining tests, up to 6 workers
+python -m pytest -q                      # include slow tests
+python -m pytest -q -n 0                 # full suite, serially
 python -m pytest -q tests/test_pool.py   # one module
 python -m gymhub.packages validate       # every gym package in gyms/
 ```
+
+With pytest-xdist installed, suite runs use up to 12 workers. Use `-n 4` to set a different count.
+Single-file runs stay serial unless you pass `-n`. Local workers use the CI timing files to start
+the longest cases early. The `slow` marker follows `tests/durations.json` and the post-merge workflow.
+
+### Which tests run on a pull request?
+
+CI compares the proposed merge with the PR base. It follows Python imports back to test modules,
+including tests that reuse fixtures defined in other tests. Shared board assets run the browser
+and static-file checks. Changes confined to directly referenced browser scripts run their pytest
+wrappers, including slow ones. Other PRs keep the usual `not slow` filter.
+
+Small selections use fewer runners. Postgres and Firestore run the selected modules from their
+respective suites. Docker acceptance checks run as complete groups when affected. Documentation-only
+changes to Markdown in `docs/` or standard repository guides skip these jobs.
+
+Static imports cannot describe every runtime dependency. Shared test configuration, package pins,
+removed code, unknown paths and unavailable diffs trigger full checks. Pushes to main keep the
+complete fast and integration suites, and slow tests still run after merge and daily.
+
+Preview the CI plan for committed changes from the repository root with
+`PR_BASE=$(git merge-base origin/main HEAD) python tests/ci_selection.py`.
+
+### Optional local integration tests
+
+Pytest never downloads these tools. To enable the extra checks on Python 3.12, install the groups
+you want in the active virtual environment. Use Go on PATH for the Go course.
+
+```bash
+python -m pip install PyYAML verilator==5.54.0
+npm install --no-save --no-package-lock --prefix .cache/pytest-pw playwright@1.63.0
+.cache/pytest-pw/node_modules/.bin/playwright install chromium
+
+# Firestore uses a temporary loopback server and a demo project.
+python -m pip install --target .cache/pytest-java 'jdk4py>=21'
+curl -fL https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.23.0.jar \
+  -o .cache/cloud-firestore-emulator-v1.23.0.jar
+
+# The SWE-bench tests use synthetic logs and check the exact upstream revision.
+git clone --depth=1 --revision=87ab1f6ced28f75ba73ca899dc759b019310944a \
+  https://github.com/SWE-bench/SWE-bench.git .cache/pytest-swebench
+python -m pip install -e .cache/pytest-swebench
+```
+
+Pytest verifies the emulator checksum before launch and stops the process at exit.
+Existing `FIRESTORE_EMULATOR_HOST`, `NODE_PATH` and `GYMHUB_SWEBENCH_CHECKOUT` settings take precedence.
 
 Tests that need CUDA skip themselves. `tests/test_ui.py` opens the board in headless Chromium and needs Node and Playwright. The pool's Postgres tests run when `POOL_TEST_POSTGRES` points at a database (see `CLAUDE.md`).
 

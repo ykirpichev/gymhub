@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 
@@ -66,14 +67,14 @@ def test_pool_agent_update_in_a_container_points_at_the_installer(tmp_path, monk
 
 
 def test_job_sockets_go_where_the_host_can_mount_them(tmp_path, monkeypatch):
-    sockets = tmp_path / "run"
-    sockets.mkdir()
-    monkeypatch.setenv("POOL_SOCKET_DIR", str(sockets))
-    job_socket = jobsocket.JobSocket(None, {"id": "j1"}, tmp_path / "job", container_paths=True)
-    try:
-        assert job_socket.dir.parent == sockets and job_socket.path.exists()
-    finally:
-        job_socket.close()
+    # macOS's pytest temp path alone can exceed the Unix socket path limit.
+    with TemporaryDirectory(dir="/tmp") as sockets:
+        monkeypatch.setenv("POOL_SOCKET_DIR", sockets)
+        job_socket = jobsocket.JobSocket(None, {"id": "j1"}, tmp_path / "job", container_paths=True)
+        try:
+            assert job_socket.dir.parent == Path(sockets) and job_socket.path.exists()
+        finally:
+            job_socket.close()
 
 
 def test_islands_in_a_container_need_only_docker(monkeypatch):

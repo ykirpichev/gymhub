@@ -2,7 +2,48 @@ import json
 import os
 from pathlib import Path
 import time
+
 import pytest
+
+from tests import pytest_tools
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionstart(session):
+    # Set up optional tools once, before xdist copies the environment to workers.
+    config = session.config
+    if not config.option.collectonly and not hasattr(config, "workerinput"):
+        pytest_tools.configure(config)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_cmdline_main(config):
+    """Use xdist for the full suite. Keep targeted runs and explicit -n choices intact."""
+    opts = config.option
+    if hasattr(config, "workerinput") or "PYTEST_XDIST_WORKER" in os.environ:
+        return
+    if not config.pluginmanager.hasplugin("xdist") or config.args not in (["tests"], ["tests/"]):
+        return
+    if opts.keyword or opts.markexpr not in ("", "not slow", "slow") or config.getoption("lf", False):
+        return
+    if opts.collectonly or opts.tx or os.environ.get("GYMHUB_TEST_SHARD"):
+        return
+    if opts.numprocesses == 0 or opts.usepdb:
+        return
+    if opts.numprocesses is None:
+        opts.numprocesses = "auto"
+    if opts.numprocesses == "auto" and opts.maxprocesses is None:
+        # The slow-only selection runs Chromium and multi-process PyTorch
+        # graders together. Leave cores available for their child processes.
+        opts.maxprocesses = 6 if opts.markexpr == "slow" else 12
+    if opts.dist == "no":
+        opts.dist = "worksteal"
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node):
+    # xdist resets --dist inside workers. Pass the controller's choice along.
+    node.workerinput["balance_by_time"] = node.config.option.dist == "worksteal"
 
 
 @pytest.fixture(autouse=True)
@@ -75,6 +116,25 @@ def _recorded():
         return {}
 
 
+def _balance_workers(items, known, workers):
+    """Start the longest tests early, keeping short tests with nearby fixtures."""
+    long, short = [], []
+    for item in items:
+        (long if known.get(item.nodeid, 0) >= 5 else short).append(item)
+    long.sort(key=lambda item: -known[item.nodeid])
+    # Work-stealing initially divides the list into contiguous, equal chunks.
+    # Assign the remainder to the last workers, as xdist does.
+    size, extra = divmod(len(items), workers)
+    items.clear()
+    offset = 0
+    for i in range(workers):
+        share = long[workers - i - 1::workers]
+        end = offset + size + (i >= workers - extra) - len(share)
+        items.extend(share)
+        items.extend(short[offset:end])
+        offset = end
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_collection_modifyitems(config, items):
     known = _recorded()
@@ -84,6 +144,11 @@ def pytest_collection_modifyitems(config, items):
     yield  # `-m` drops the tests this run skips
     spec = os.environ.get("GYMHUB_TEST_SHARD", "")
     if not spec:
+        worker = getattr(config, "workerinput", {})
+        if worker.get("balance_by_time") and known:
+            if os.environ.get("FIRESTORE_EMULATOR_HOST"):
+                known.update(json.loads(DURATIONS.with_name("durations-firestore.json").read_text()))
+            _balance_workers(items, known, worker["workercount"])
         return
     index, count = (int(part) for part in spec.split("/"))
     loads = [0.0] * count

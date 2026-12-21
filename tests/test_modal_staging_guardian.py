@@ -510,8 +510,9 @@ def test_launcher_status_pipe_failure_kills_leftover_descendant(tmp_path):
                                  str(status_w), str(lock), str(script)],
                                 pass_fds=(life_r, status_w, lock), start_new_session=True,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL)
-        assert proc.wait(timeout=5) == -signal.SIGKILL
+                                stderr=subprocess.PIPE)
+        _, stderr = proc.communicate(timeout=5)
+        assert proc.returncode == -signal.SIGKILL, stderr
         descendant_pid = int(pidfile.read_text())
         wait_until(lambda: not alive(descendant_pid), timeout=5, what='leftover descendant exit')
     finally:

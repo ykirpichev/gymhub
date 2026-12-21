@@ -98,10 +98,9 @@ def start_agent(env, name="box1", pool=None, member=None, **kwargs) -> Agent:
                   cache_gb=kwargs.pop("cache_gb", 1), **kwargs)
     threading.Thread(target=agent.run_forever, daemon=True).start()
     env["agents"].append(agent)
-    for _ in range(200):
-        if member.call("GET", f"/v1/machines?pool={pool or ''}")["machines"]:
-            break
-        time.sleep(0.05)
+    # Registration already lists the machine as online. The peer key arrives
+    # with this agent's first heartbeat response, before it starts leasing.
+    wait_for(lambda: agent.peer_key is not None, timeout=10, step=0.01)
     return agent
 
 

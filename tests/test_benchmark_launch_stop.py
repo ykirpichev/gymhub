@@ -22,7 +22,7 @@ from tests.test_benchmark_firestore import backend  # noqa: F401
 from tests.test_benchmark_launch_flow import start
 from tests.test_benchmark_launches import (LAUNCHER, PERMITTED, PROVIDER, LossyLaunches, clone, descriptor,  # noqa: F401
                                            world)
-from tests.test_benchmark_pricing_registry import race
+from tests.test_benchmark_pricing_registry import independent_rounds, race
 from tests.test_benchmark_profile_controls import Probe
 
 CREATE_BY = PERMITTED + 300
@@ -270,7 +270,8 @@ def test_reschedule_bounds_monotonic_due_and_replay(world):
 
 def test_confirm_and_reschedule_races_have_one_order(world):
     template = permitted(world)
-    for n in range(16):
+
+    def check(n):
         job_id, record = clone(template, 400 + n)
         world.store.set(l.LAUNCHES, job_id, record)
         first = inventory(record, ("r0", "terminated"), as_of=HORIZON + n)
@@ -287,6 +288,8 @@ def test_confirm_and_reschedule_races_have_one_order(world):
         assert final["stop"]["inventory_digest"] in digests
         assert all(not isinstance(outcome, Exception) for outcome in outcomes), outcomes
         assert all(outcome["stop"] in (None, final["stop"]) for outcome in outcomes)
+
+    independent_rounds(check)
 
 
 def test_callbacks_are_pure_and_read_only_their_document(world):
@@ -637,7 +640,8 @@ def test_expire_transition_and_its_race_with_permit(world):
         l.expire(world.store, world.job_id, at=S)
     template = world.prepare()["launch"]
     assert l.expire(world.store, world.job_id, at=S - 1) == template == world.stored()  # not due
-    for n in range(16):
+
+    def check(n):
         job_id, record = clone(template, 600 + n)
         world.store.set(l.LAUNCHES, job_id, record)
         calls = [lambda: l.permit(world.store, job_id, launcher_id=LAUNCHER, at=S - 1),
@@ -650,6 +654,8 @@ def test_expire_transition_and_its_race_with_permit(world):
             assert final["fence"] is None and final["due_at"] == VD
         else:
             assert final["fence"]["reason"] == "expired" and final["stop"]["evidence"] == "never_permitted"
+
+    independent_rounds(check)
     tombstone = {"schema": 1, "kind": l.TOMBSTONE, "job_id": world.job_id}
     world.store.set(l.LAUNCHES, world.job_id, tombstone)
     assert l.expire(world.store, world.job_id, at=VD) == tombstone == world.stored()

@@ -1,0 +1,23 @@
+name: Select affected tests
+on:
+  workflow_call:
+    outputs:
+      plan:
+        description: Pytest modules, shard lists and integration jobs for this change
+        value: ${{ jobs.select.outputs.plan }}
+permissions:
+  contents: read
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.select.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: select
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 tests/ci_selection.py
