@@ -89,6 +89,7 @@ async function check(browser) {
         assert.equal(await box.isChecked(), false);
         await page.setViewportSize({width:390, height:844});
         await page.locator("#go-source").fill(lab.solution);
+        assert.equal(await page.evaluate(() => readDraft("golang", "fare", "go")?.code), lab.solution);
         await run.click();
         await page.locator(".go-result .good").waitFor();
         assert.equal(await box.isChecked(), true);
@@ -129,6 +130,7 @@ async function check(browser) {
   await page.locator('[data-quick-refresher="pytorch-numpy/packed_sums"]').waitFor();
   await page.locator(".cn-top").waitFor();
   assert.match(await page.locator(".chapter-opening").innerText(), /sequence boundaries/);
+  assert.match(await page.locator("#tab-statement").innerText(), /second sequence end/);
   await page.goto(base + "/#/gym/usaaio-round-2/drill_2_11");
   await page.locator('[data-quick-refresher="usaaio-round-2/drill_2_11"]').click();
   assert.match(await heading.innerText(), /odds/);

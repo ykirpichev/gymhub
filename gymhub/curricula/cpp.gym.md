@@ -7,7 +7,7 @@ gpu: false
 order: 2.4
 ---
 
-Learn modern C++ by upgrading a sensor monitor one standard at a time. Start with C++11, explore the changes in C++14, C++17, C++20, C++23 and C++26, then build a fixed-capacity event log.
+Compare C++14, C++17, C++20, C++23 and C++26 with a C++11 baseline. Practice resource ownership, optional values, concepts and ranges, then build a fixed-capacity event log.
 
 - [C++ language and library support by version](https://en.cppreference.com/cpp/compiler_support): Look up when a feature arrived and which toolchains implement it.
 - [GCC language support](https://gcc.gnu.org/projects/cxx-status.html): Check compiler flags and implementation notes.
@@ -25,7 +25,7 @@ minutes: 7
 summary: Understand a range loop, a const reference and a vector before upgrading the code.
 concepts: C++11, references, vectors, loops
 
-A freezer sends a batch of signed temperatures every minute. Count how many readings are at or below freezing, including zero. If you know loops and functions, you can start here. If you already write C++11, jump to chapter 2 for the first upgrades.
+This C++11 function takes a vector by const reference. Trace its range-based loop to see how it counts temperatures at or below zero. If you already write C++11, jump to chapter 2 for the first upgrades.
 
 The board supplies the entry point and compiles in C++20 mode. The C++14 and C++17 solutions use only features available in those standards. Later chapters include local experiments for newer compilers.
 
@@ -71,7 +71,7 @@ Passing this lvalue by value copies the vector. Both reference parameters avoid 
 # 2 · C++14 and resource ownership
 Start with the C++11 ownership model and use C++14 to build a configurable filter.
 
-## Transfer a resource to a callback
+## Move a resource into a lambda with init-capture
 id: cpp14_ownership
 minutes: 8
 summary: Trace RAII, move semantics, make_unique and lambda init-capture.
@@ -228,7 +228,7 @@ auto make_alarm(int baseline) {
 # 3 · C++17 and missing data
 Use structured bindings and vocabulary types to describe a packet’s possible states.
 
-## Replace the sentinel
+## Replace a sentinel with std::optional
 id: cpp17_optional
 minutes: 8
 summary: Combine optional, structured bindings and an if initializer.
@@ -411,7 +411,7 @@ std::optional<int> solve(const std::vector<std::pair<int, int>>& xs) {
 # 4 · C++20 and generic pipelines
 Constrain an interface, borrow a span and evaluate lazy range adapters.
 
-## Require what you use
+## Constrain a template with concepts
 id: cpp20_concepts
 minutes: 7
 summary: Use concepts and requires expressions to constrain a template.
@@ -463,7 +463,7 @@ The concept above requires `{ a.fires(x) } -> std::same_as<bool>` for `const T& 
 ### Explanation
 A convertible integer fails the exact type requirement. A non-const member cannot be called on this const object.
 
-## Delay the work until iteration
+## Evaluate ranges lazily
 id: cpp20_ranges
 minutes: 7
 summary: Trace filter, transform and take in a lazy view.
@@ -702,7 +702,7 @@ An optional has one empty state. An expected value can carry a typed reason for 
 # 6 · C++26 by experiment
 Index a parameter pack, inspect metadata, distinguish contracts from input checks and choose a bounded container.
 
-## Select a field at compile time
+## Select a field with C++26 pack indexing
 id: cpp26_pack
 minutes: 9
 summary: Run a C++26 pack indexing example with a C++20 fallback.

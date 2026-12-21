@@ -7,18 +7,18 @@ gpu: false
 order: 2.2
 ---
 
-Learn Python by building a box office for a neighborhood cinema. Start with your first function, then process reservations, catch bad inputs and reconcile a sold-out show. Practice with short coding labs using only the standard library.
+Learn Python functions, collections, file parsing, generators and testing. Use the standard library to build and test a small reservation system.
 
-# 1 · Your first ticket
+# 1 · Variables, functions and conditions
 Follow an expression from named inputs to a returned value.
 
-## From a price to a function
+## Variables and your first Python function
 id: first_ticket
 minutes: 6
 summary: Run an expression, name its result and return it to a caller.
 concepts: Python, functions, integers
 
-A cinema sells tickets for 750 cents. Two cost 1500 cents. Keep money in whole cents so that every intermediate total is an integer. Try these three lines in a Python 3 interpreter or follow them by hand.
+Assign values to two variables, then use `*` to multiply them. This example uses whole cents so that the result stays an integer. Try these three lines in a Python 3 interpreter or follow them by hand.
 
 ```python
 price = 750
@@ -71,7 +71,7 @@ bill = charge(600, 3)
 ### Explanation
 The call prints 3. The expression returned to the caller is 600 × 3 + 50, so `bill` holds 1850.
 
-## Charge a fee once
+## Use a condition to charge a fee once
 id: fee_rule
 minutes: 5
 summary: Choose a branch and test a boundary with if and return.
@@ -148,7 +148,7 @@ def solve(price, seats):
     return subtotal
 ```
 
-# 2 · Work through the queue
+# 2 · Lists and loops
 Use lists and loops to process groups in order without losing track of the remaining seats.
 
 ## Lists, names and copies
@@ -200,7 +200,7 @@ What is `a` now?
 ### Explanation
 The assignment through `b` reaches the original list. The append affects only the copy named `c`.
 
-## One group at a time
+## Track positions with enumerate
 id: seat_loop
 minutes: 6
 summary: Walk a list, update state and collect results.
@@ -282,10 +282,10 @@ def solve(capacity, groups):
     return history
 ```
 
-# 3 · Read the booking file
+# 3 · Parsing and validating text files
 Normalize strings and give malformed records an explicit outcome.
 
-## Decode one line
+## Split and clean a line of text
 id: read_line
 minutes: 7
 summary: Clean text, split fields and catch a conversion failure.
@@ -404,10 +404,10 @@ def solve(lines):
     return orders
 ```
 
-# 4 · Reconcile sales
+# 4 · Dictionaries and sets
 Use dictionaries to aggregate and sets to recognize repeats.
 
-## A total for each show
+## Group totals with a dictionary
 id: sales_dict
 minutes: 6
 summary: Build a dictionary and update a running total by key.
@@ -483,7 +483,7 @@ def solve(orders):
     return sorted(totals, key=lambda name: (-totals[name], name))
 ```
 
-## Remember which tickets were scanned
+## Detect duplicates with a set
 id: scan_set
 minutes: 5
 summary: Use a set for membership and a separate list for order.
@@ -510,7 +510,7 @@ A set has no promised insertion order. The list records the order of the first a
 
 </details>
 
-## Choose storage for the door
+## Choose a collection for membership tests
 id: storage_match
 difficulty: easy
 minutes: 3
@@ -585,7 +585,7 @@ def solve(tickets):
     return out
 ```
 
-# 5 · Process a stream and test it
+# 5 · Generators and tests
 Read records on demand, then test the cases most likely to reveal mistakes.
 
 ## Pull values from a generator
@@ -745,7 +745,7 @@ A batching function accidentally appends a final empty list whenever the last it
 ### Explanation
 Only four IDs fill the last batch exactly. Check the full list of batches so that an extra empty list cannot hide behind a correct total count.
 
-# 6 · Project — close the box office
+# 6 · Project — process bookings and cancellations
 Connect a reservation ledger to an ordered stream of bookings and cancellations.
 
 ## Decide which operations change the ledger

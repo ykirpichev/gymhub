@@ -315,7 +315,7 @@ async function renderQuestion(gymId, slug, data) {
   if (gymId === "golang" && isGoLab(problem)) {
     const form = $("q-form");
     import("./go-lab/editor.js")
-      .then(({mount}) => mount(form, slug, state.guest ? "guest" : state.me?.user?.uid))
+      .then(({mount}) => mount(form, slug, state.guest))
       .catch(() => {
         const link = document.createElement("a");
         link.href = "/static/go-lab/ferry.zip";

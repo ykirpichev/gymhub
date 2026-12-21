@@ -1,35 +1,35 @@
 import {course} from "./refresher-course.js";
 
 export default course("Go", [
-  ["1 · From a price to a program", [
+  ["1 · Functions, integers and conditions", [
     {exercises: "crossing fare_rule fare division", lesson: "fare_rule",
-      title: "Price a group in cents",
+      title: "Parameters, integer arithmetic and conditions",
       rule: "Declare local variables with := and reassign with =. Use >= to include the cutoff.",
-      trace: "5 adults and 1 child cost 1900 cents before the group discount and 1700 after it.",
-      pitfall: "Integer division drops the fraction. A partial boat still needs a sailing."},
+      trace: "For a group of six, 5 × 350 + 1 × 150 gives 1900 cents. Subtract 200 once to get 1700.",
+      pitfall: "17 / 5 gives 3 in Go. Check 17 % 5 to find the remainder."},
   ]],
-  ["2 · Slices and sailing times", [
+  ["2 · Slices, iteration and shared storage", [
     {exercises: "slice_loop first_full", lesson: "slice_loop",
-      title: "Find a sailing",
+      title: "Search a slice with range",
       rule: "Read the index and value with for i, n := range counts. Return on the first match.",
       trace: "For counts [3, 8, 9] and capacity 8, index 1 is already full.",
       pitfall: "Returning a failure inside the loop skips every later sailing."},
     {exercises: "shared_slice range_copy", lesson: "shared_slice",
-      title: "Decide what to copy",
+      title: "Shared arrays and slice copies",
       rule: "A slice can share its backing array. Assign through the index to change an element.",
       trace: "With b := a[:1], writing b[0] changes a[0] too.",
       pitfall: "Reassigning a range variable leaves the original integer in place."},
   ]],
-  ["3 · Maps and cancellations", [
+  ["3 · Maps, sets and missing keys", [
     {exercises: "pass_map unique_passes map_check cancel", lesson: "pass_map",
-      title: "Check a pass",
+      title: "Map lookups and missing keys",
       rule: "Read both results from a map lookup when absence matters. Use delete to remove a key.",
       trace: "After m[\"A\"] = 0, v, ok := m[\"A\"] gives 0 and true.",
       pitfall: "A missing key also reads as zero. Writing to a nil map panics."},
   ]],
-  ["4 · Model a ferry", [
+  ["4 · Structs, methods, errors and interfaces", [
     {exercises: "ferry_methods board_group", lesson: "ferry_methods",
-      title: "Change the ferry",
+      title: "Pointer receivers and mutation",
       rule: "Use a pointer receiver to update a field on the original ferry. Check capacity first.",
       trace: "With two seats left, rejecting a party of three leaves two seats.",
       pitfall: "A value receiver gets a copy of the seat count."},
@@ -39,21 +39,21 @@ export default course("Go", [
       trace: "strconv.Atoi(\"0\") succeeds. strconv.Atoi(\"none\") returns an error.",
       pitfall: "A valid integer can still be an invalid passenger count."},
     {exercises: "pricing quote", lesson: "pricing",
-      title: "Accept a pricing policy",
+      title: "Interfaces and method sets",
       rule: "Define the methods the caller needs. A type satisfies the interface through its method set.",
       trace: "A policy with the required method can be passed directly to the quoting function.",
       pitfall: "A method with a pointer receiver belongs to the pointer’s method set."},
   ]],
-  ["5 · Coordinate a stream of updates", [
+  ["5 · Goroutines, channels and cancellation", [
     {exercises: "channel channel_check drain cancellation", lesson: "channel",
       title: "Drain a channel",
       rule: "Range over the channel until it closes and the buffer empties. Arrange for the sender to close it.",
       trace: "Send 2 and 0 to a buffered channel, then close it. Both values are delivered.",
       pitfall: "Stopping the reader early can leave a sender blocked. Give it a cancellation path."},
   ]],
-  ["6 · Project — reconcile the manifest", [
+  ["6 · Project — track bookings with a map", [
     {exercises: "ledger_design duplicate_check manifest", lesson: "ledger_design",
-      title: "Keep seats in balance",
+      title: "Check a map invariant",
       rule: "After every accepted event, the used seat count must equal the sum of the active bookings.",
       trace: "Book A for 2, repeat A, then cancel A. The totals are 2, 2 and 0.",
       pitfall: "Using a new request’s size for a cancellation loses the original party size."},
