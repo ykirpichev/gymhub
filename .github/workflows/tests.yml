@@ -20,7 +20,7 @@ concurrency:
 jobs:
   pytest-shard:
     # The suite split into equal-length shards on parallel runners (tests/conftest.py, GYMHUB_TEST_SHARD;
-    # tests/durations.json holds each slow test's recorded time). Each shard runs eight tests at a time on its four cores: most wait on servers and subprocesses.
+    # tests/durations.json holds each slow test's recorded time). Each shard runs one test per core.
     name: pytest (${{ matrix.shard }}/10)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -61,7 +61,7 @@ jobs:
         env:
           GYMHUB_UI_CHECKS: required
           GYMHUB_TEST_SHARD: ${{ matrix.shard }}/10
-        run: python -m pytest -q -n 8 -m "not slow" --durations=20
+        run: python -m pytest -q -n auto -m "not slow" --durations=20
 
   pytest:
     # One check for branch protection: passes when every shard passed.

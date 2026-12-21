@@ -34,7 +34,7 @@ def _pools_on(monkeypatch, request):
 def pytest_configure(config):
     config.addinivalue_line("markers", "untrusted_sandbox: run with the board's default, a runner's own sandbox claim not trusted")
     config.addinivalue_line("markers", "request_limits: keep the board's per-caller request limits (gymhub/guard.py)")
-    config.addinivalue_line("markers", "slow: recorded at a minute or more (tests/durations.json); pull requests skip it")
+    config.addinivalue_line("markers", "slow: recorded at 20 s or more (tests/durations.json); pull requests skip it, main runs it")
     config.addinivalue_line("markers", "workers_only: run with the board's default, no compute pool (GYMHUB_POOLS unset)")
 
 
@@ -57,10 +57,10 @@ def _no_request_limits(monkeypatch, request):
 # collected tests. Tests are spread by their recorded time (tests/durations.json, refreshed with
 # `python tests/durations.py <pytest --durations=0 log or junit xml>`), longest first onto the least
 # loaded shard, so the shards take about as long as each other. A test with no recorded time counts as a
-# tenth of a second. Tests recorded at a minute or more are marked `slow`: pull requests skip them
+# tenth of a second. Tests recorded at 20 s or more (with the whole suite on one 4-core runner) are marked `slow`: pull requests skip them
 # (`-m "not slow"`), and main and a daily run run them (.github/workflows/slow-tests.yml).
 DURATIONS = Path(__file__).with_name("durations.json")
-SLOW_SECONDS = 60
+SLOW_SECONDS = 20
 
 
 def _recorded():
