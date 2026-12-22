@@ -17954,7 +17954,7 @@ For the width, `from_chars` must use all the characters. The check of the first 
 `values.find(piece)` works with a view because `Values` uses `std::less<>`. Without it, each placeholder would need a temporary string.
 
 # 14 · Templates, concepts, ranges and iterators
-Write one function for many types, say what a type must be able to do, combine lazy views and build your own ranges.
+Write one function for many types, say what a type must be able to do, combine lazy views, build your own ranges and store any type that can do what you need.
 
 ## Function templates
 id: cpp_templates
@@ -19838,6 +19838,805 @@ int main() {
 ### Editorial
 The range stores two pointers and a size, so building it copies nothing, and each `*it` is a `std::span`, a view into the caller's vector. The only arithmetic is the step `min(n, end - cur)`: using a plain `cur + n` would step past the end on the last partial batch, forming an out-of-range pointer (undefined even if never read) and never comparing equal to `end()`. Equality compares only the position, which is what `==` must mean for iterators over the same range. C++23's `std::views::chunk(rows, n)` does exactly this; writing it once shows what the concept requirements are for.
 
+## What kind of value is it?
+id: cpp_value_categories
+minutes: 11
+summary: Predict whether an expression copies, moves or refers, and return exactly what another function returns.
+concepts: value categories, lvalue, xvalue, prvalue, decltype(auto), reference collapsing, std::invoke
+
+**Goal:** know for every expression what happens to the object behind it. You need `std::forward` and `std::invoke` from this chapter.
+
+This function should call another one and return its result:
+
+```cpp
+template <class F, class Arg>
+auto call(F f, Arg&& arg) { return f(std::forward<Arg>(arg)); }
+
+call(front, names) = "Ada";       // front returns a std::string&
+```
+
+It compiles, but the list doesn't change. `auto` made a **copy** of the string, and the assignment changed only that copy. To repair this, you have to know what an expression has besides its type.
+
+### Two questions
+
+Each expression has a type, such as `std::string`, and a **value category**. Two questions decide which one:
+
+| | Does it refer to an object that exists? | May its contents be taken? | Name |
+|---|---|---|---|
+| `name`, `v[0]`, `*p`, `front(names)` | Yes | No | **lvalue** |
+| `std::move(name)`, `std::move(order).customer` | Yes | Yes | **xvalue**, "expiring" |
+| `42`, `a + b`, `std::string("x")`, `make_name()` | No, it creates a new one | Yes | **prvalue**, "pure" |
+
+xvalues and prvalues together are the **rvalues** that you know from forwarding.
+
+What counts is the expression, not the declaration. In `void add(std::string&& text)`, the expression `text` is an lvalue, because it has a name and can be used again. Only `std::move(text)` is an rvalue.
+
+### What the return type of a function decides
+
+| Function returns | The call is | Example |
+|---|---|---|
+| `T&` | An lvalue: you can assign to it | `v[0] = 5;` |
+| `T&&` | An xvalue | `std::move(x)` |
+| `T` | A prvalue | `make_name()` |
+
+A prvalue creates its object directly where it is needed. `std::string s = make_name();` creates one string, not two, since C++17 even without a move constructor. So `return std::move(local);` doesn't make a function faster. On the contrary: it forces a move where nothing was necessary.
+
+### Why `T&&` accepts everything
+
+If you pass an lvalue of type `std::string` to a parameter `T&&`, the compiler sets `T` to `std::string&`. That would give `std::string& &&`, and such a type doesn't exist. So a rule decides: **if one of the two is `&`, the result is `&`**.
+
+| Argument | `T` | `T&&` becomes |
+|---|---|---|
+| `name` (lvalue) | `std::string&` | `std::string&` |
+| `std::move(name)` | `std::string` | `std::string&&` |
+
+This is called **reference collapsing**. `std::forward<T>(x)` is nothing but a cast to `T&&`, with the same rule.
+
+### Return exactly what you received
+
+| Return type | If `f(x)` returns `std::string&` | If `f(x)` returns `std::string` |
+|---|---|---|
+| `auto` | A copy | The object |
+| `auto&` | The reference | Doesn't compile |
+| `auto&&` | The reference | A reference to an object that is already gone! |
+| `decltype(auto)` | The reference | The object |
+
+So a function that passes on any result needs `decltype(auto)`. It takes the type of the expression behind `return` exactly as it is, also `void`:
+
+```cpp
+template <class F, class... Args>
+decltype(auto) call(F&& f, Args&&... args) {
+    return std::invoke(std::forward<F>(f), std::forward<Args>(args)...);
+}
+```
+
+`std::invoke` also calls member functions: `call(&Account::balance, account)`.
+
+There is one trap. `return (local);` with parentheses is an lvalue expression, so `decltype(auto)` turns into a reference to a local variable that no longer exists. Write `return local;`.
+
+If there is something left to do after the call, store the result: `decltype(auto) result = f(...);`. But that doesn't work for `void`. An object whose destructor does the rest works for every type, and also if `f` throws. You know this pattern from chapter 11.
+
+### Ask the compiler
+
+| Code | Result |
+|---|---|
+| `decltype(name)` | The declared type of the variable |
+| `decltype((name))`, two parentheses | The category: `T&` for an lvalue, `T&&` for an xvalue, `T` for a prvalue |
+| `static_assert(std::is_same_v<decltype(call(front, names)), std::string&>);` | Checks your function at compile time |
+
+### The complete program
+
+```cpp
+#include <functional>
+#include <iostream>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+template <class F, class Arg>
+auto call_with_copy(F f, Arg&& arg) { return f(std::forward<Arg>(arg)); }
+
+template <class F, class... Args>
+decltype(auto) call(F&& f, Args&&... args) {
+    return std::invoke(std::forward<F>(f), std::forward<Args>(args)...);
+}
+
+std::string& front(std::vector<std::string>& names) { return names.front(); }
+
+const char* kind(const std::string&) { return "lvalue"; }
+const char* kind(std::string&&) { return "rvalue"; }       // fits better for rvalues
+
+template <class T>
+const char* forwarded(T&& value) { return kind(std::forward<T>(value)); }
+
+int main() {
+    std::vector<std::string> names{"Bo", "Cy"};
+    call_with_copy(front, names) = "Ada";                     // changes only a copy
+    std::cout << names[0] << ' ';
+    call(front, names) = "Ada";
+    std::cout << names[0] << ", ";
+
+    static_assert(std::is_same_v<decltype(call_with_copy(front, names)), std::string>);
+    static_assert(std::is_same_v<decltype(call(front, names)), std::string&>);
+    static_assert(std::is_same_v<decltype((names[0])), std::string&>);
+    static_assert(std::is_same_v<decltype(std::move(names[0])), std::string&&>);
+
+    std::string text = "x";
+    std::cout << forwarded(text) << ' ' << forwarded(text + "y") << ' '
+              << forwarded(std::move(text)) << '\n';
+}
+```
+
+This program prints `Bo Ada, lvalue rvalue rvalue`.
+
+### Practice
+
+1. Which category has `names.back()`? And `std::move(names).back()`? Check your answer with `decltype((…))`. (Both are lvalues. `back()` returns a `T&`, no matter how it is called.)
+2. In `call`, replace `decltype(auto)` with `auto&&` and call a function that returns a `std::string` by value. What does the compiler say, and what happens if you print the result? (GCC warns: "returning reference to temporary". The object is gone when the caller gets the reference, and with `-fsanitize=address,undefined` the program stops with an error.)
+3. Write a `static_assert` for the type of `kind(names[0])` and one for `call([](int n) { return n + 1; }, 4)`. Which types do you expect? (`const char*` and `int`.)
+
+**Further reading:** [Value categories](https://en.cppreference.com/w/cpp/language/value_category), [`decltype`](https://en.cppreference.com/w/cpp/language/decltype)
+
+## Wrap any function call
+id: traced_call
+difficulty: medium
+minutes: 25
+summary: Write down when a function begins and ends, without changing anything about the call.
+concepts: value categories, perfect forwarding, decltype(auto), RAII, std::invoke
+
+You want to know which steps of a program run, and which one fails. Write a function that calls any other function and keeps a record:
+
+```cpp
+template <class F, class... Args>
+decltype(auto) traced(std::vector<std::string>& log,
+                      const std::string& name,
+                      F&& f, Args&&... args);
+```
+
+- Before the call, it appends `"begin " + name` to `log`.
+- After a normal return, it appends `"end " + name`.
+- If the function throws, it appends `"failed " + name`, and the exception goes on to the caller.
+- The result is **exactly** what `f` returns: a value, a reference to the same object, or nothing, if `f` returns `void`.
+- The arguments arrive as they were passed: what has a name isn't moved, and the rest isn't copied. Objects that can only be moved also work.
+- `f` can be anything that can be called: a function, a lambda, also one that can only be called as an rvalue, or a member function such as `&Account::deposit`. In that case, the first argument is the object.
+
+For example, `traced(log, "load", load_file, path)` returns the same as `load_file(path)`, and `log` contains `begin load` and `end load`. If `load_file` itself calls `traced`, its lines are between these two.
+
+The starter doesn't compile with the tests yet: some of them pass objects that can only be moved, or member functions. Read the first error message. It names the call that isn't possible.
+
+### Hints
+- `std::invoke` calls functions, lambdas and member functions in the same way.
+- After the `return`, no further line runs. But the destructors of the local objects do.
+- How does a destructor find out whether the function ends with an exception? One way is a second path: catch the exception, write `failed`, and `throw;`.
+
+### Starter
+```cpp
+#include <string>
+#include <vector>
+
+template <class F, class... Args>
+decltype(auto) traced(std::vector<std::string>& log, const std::string& name, F&& f, Args&&... args) {
+    log.push_back("begin " + name);
+    return f(args...);
+}
+```
+
+### Solution
+```cpp
+#include <exception>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+template <class F, class... Args>
+decltype(auto) traced(std::vector<std::string>& log, const std::string& name, F&& f, Args&&... args) {
+    struct Record {
+        std::vector<std::string>& log;
+        const std::string& name;
+        int before = std::uncaught_exceptions();
+
+        // More exceptions on the way than before: this call has failed.
+        ~Record() { log.push_back((std::uncaught_exceptions() > before ? "failed " : "end ") + name); }
+    };
+
+    log.push_back("begin " + name);
+    const Record record{log, name};
+    return std::invoke(std::forward<F>(f), std::forward<Args>(args)...);
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+EXPECTED = {
+    "a value": ["5", "begin add", "end add"],
+    "the types of the results": [],
+    "a reference to the same object": ["Ada", "same object", "begin front", "end front"],
+    "nothing": ["1", "begin tick", "end tick"],
+    "an exception": ["disk full", "begin save", "failed save"],
+    "an exception of another type": ["42", "begin odd", "failed odd"],
+    "calls inside a call": ["7", "begin outer", "begin inner", "failed inner", "begin inner", "end inner", "end outer"],
+    "names aren't moved": ["0 moves, 1 copies", "still here", "begin take", "end take"],
+    "temporary objects aren't copied": ["1 moves, 0 copies", "begin take", "end take"],
+    "references arrive as references": ["0 moves, 0 copies", "same object", "begin look", "end look"],
+    "objects that can only be moved": ["9", "begin unwrap", "end unwrap", "begin wrap", "end wrap"],
+    "member functions and members": ["150", "7", "begin deposit", "end deposit", "begin id", "end id"],
+    "callable only as an rvalue": ["once", "begin once", "end once"],
+    "a call while another exception is on its way": ["cleaned", "begin clean", "end clean"],
+}
+
+
+def reference(test):
+    return EXPECTED[test]
+
+
+def cases():
+    return [{"test": name, "_name": name} for name in EXPECTED]
+
+
+def build():
+    return Problem(slug="traced_call", title="Wrap any function call", difficulty="medium",
+                   summary="value categories, perfect forwarding, decltype(auto), RAII, std::invoke",
+                   params=["test"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"test": "a value"})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <type_traits>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+namespace {
+using Lines = std::vector<std::string>;
+
+struct Counted {
+    int moves = 0, copies = 0;
+    bool here = true;
+    Counted() = default;
+    Counted(const Counted& other) : moves(other.moves), copies(other.copies + 1) {}
+    Counted(Counted&& other) noexcept : moves(other.moves + 1), copies(other.copies) { other.here = false; }
+    std::string text() const { return std::to_string(moves) + " moves, " + std::to_string(copies) + " copies"; }
+};
+
+struct Account {
+    int id = 7, balance = 100;
+    int& deposit(int amount) { return balance += amount; }
+};
+
+struct Once {
+    std::string operator()() && { return "once"; }
+};
+
+int add(int a, int b) { return a + b; }
+std::string& front(Lines& names) { return names.front(); }
+std::string&& pass(std::string&& text) { return std::move(text); }
+
+// Runs in a destructor while an exception is on its way.
+struct Cleaner {
+    Lines& log;
+    std::string& result;
+    ~Cleaner() { result = traced(log, "clean", [] { return std::string("cleaned"); }); }
+};
+
+Lines run(const std::string& test) {
+    Lines log, out;
+    if (test == "a value") {
+        out.push_back(std::to_string(traced(log, "add", add, 2, 3)));
+    } else if (test == "the types of the results") {
+        const auto rule = [&](bool kept, const char* text) { if (!kept) out.push_back(text); };
+        Lines names;
+        const auto look = [](const Lines& all) -> const std::string& { return all.front(); };
+        rule(std::is_same_v<decltype(traced(log, "", add, 1, 2)), int>, "int doesn't stay int");
+        rule(std::is_same_v<decltype(traced(log, "", front, names)), std::string&>, "std::string& doesn't stay std::string&");
+        rule(std::is_same_v<decltype(traced(log, "", look, names)), const std::string&>, "const std::string& has changed");
+        rule(std::is_same_v<decltype(traced(log, "", pass, std::string())), std::string&&>, "std::string&& has changed");
+        rule(std::is_same_v<decltype(traced(log, "", [] {})), void>, "void doesn't stay void");
+        return out;
+    } else if (test == "a reference to the same object") {
+        Lines names{"Bo"};
+        auto&& result = traced(log, "front", front, names);
+        names.front() = "Ada";
+        out = {result, &result == &names.front() ? "same object" : "another object"};
+    } else if (test == "nothing") {
+        int ticks = 0;
+        traced(log, "tick", [&] { ++ticks; });
+        out.push_back(std::to_string(ticks));
+    } else if (test == "an exception") {
+        try { traced(log, "save", []() -> int { throw std::runtime_error("disk full"); }); }
+        catch (const std::runtime_error& error) { out.push_back(error.what()); }
+    } else if (test == "an exception of another type") {
+        try { traced(log, "odd", [] { throw 42; }); }
+        catch (int number) { out.push_back(std::to_string(number)); }
+    } else if (test == "calls inside a call") {
+        const auto outer = [&] {
+            try { traced(log, "inner", [] { throw std::runtime_error("no"); }); } catch (const std::runtime_error&) {}
+            return traced(log, "inner", [] { return 7; });
+        };
+        out.push_back(std::to_string(traced(log, "outer", outer)));
+    } else if (test == "names aren't moved") {
+        Counted object;
+        out.push_back(traced(log, "take", [](Counted taken) { return taken.text(); }, object));
+        out.push_back(object.here ? "still here" : "moved away");
+    } else if (test == "temporary objects aren't copied") {
+        out.push_back(traced(log, "take", [](Counted taken) { return taken.text(); }, Counted{}));
+    } else if (test == "references arrive as references") {
+        Counted object;
+        const Counted* seen = nullptr;
+        out.push_back(traced(log, "look", [&](Counted& given) { seen = &given; return given.text(); }, object));
+        out.push_back(seen == &object ? "same object" : "another object");
+    } else if (test == "objects that can only be moved") {
+        out.push_back(std::to_string(traced(log, "unwrap", [](std::unique_ptr<int> p) { return *p; }, std::make_unique<int>(9))));
+        const std::unique_ptr<int> made = traced(log, "wrap", [] { return std::make_unique<int>(1); });
+        if (!made) out.push_back("the pointer is lost");
+    } else if (test == "member functions and members") {
+        Account account;
+        traced(log, "deposit", &Account::deposit, account, 50);
+        out.push_back(std::to_string(account.balance));
+        out.push_back(std::to_string(traced(log, "id", &Account::id, account)));
+    } else if (test == "callable only as an rvalue") {
+        out.push_back(traced(log, "once", Once{}));
+    } else {
+        std::string result;
+        try {
+            Cleaner cleaner{log, result};
+            throw std::runtime_error("something else");
+        } catch (const std::runtime_error&) {}
+        out.push_back(result);
+    }
+    out.insert(out.end(), log.begin(), log.end());
+    return out;
+}
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto test = gym::as<std::string>(args[0]);
+        return gym::timed([&] { return run(test); });
+    });
+}
+```
+
+### Editorial
+Three parts have to be right. `decltype(auto)` passes on the result as it is. With `auto`, a reference turns into a copy, and an assignment to the result changes nothing. `std::forward` passes on each argument as it came, and also `f` itself: some objects can be called only once, as rvalues.
+
+The third part is the line after the call. `return` is the last thing the function does, and for `void` there is no result that you could store first. So the destructor of a local object writes the last line. It runs after the result has been created, for every return type.
+
+The destructor asks `std::uncaught_exceptions()` for the number of exceptions on their way. It must **compare** this number with the one from the beginning. If `traced` is called during the cleanup after another error, the number is 1 from the start, although this call works. The older function `std::uncaught_exception()` returned only yes or no and had exactly this problem. It no longer exists in C++20.
+
+It also works without a destructor: catch everything with `catch (...)`, write `failed`, and use `throw;`. Then you need `if constexpr (std::is_void_v<...>)` for the normal end. That is longer, but easier to understand for many readers.
+
+A destructor that throws while an exception is on its way ends the program. `push_back` can throw if memory runs out. For a log in memory this is acceptable. A wrapper for a server would reserve the memory before the call.
+
+## One box for many types
+id: cpp_type_erasure
+minutes: 11
+summary: See how std::function can contain any lambda, and build such a type for your own interface.
+concepts: type erasure, virtual functions, value semantics, small buffer, move-only types
+
+**Goal:** store objects of unrelated types in one container, without a common base class. You need virtual functions from chapter 12 and `std::unique_ptr`.
+
+A `std::vector<std::function<void()>>` contains lambdas, function pointers and other objects. Each lambda has a type of its own, and none of them inherits from anything. Still, they all fit into one vector. How does that work?
+
+### Compare the ways
+
+| Way | Which types fit | Decision | Good for |
+|---|---|---|---|
+| Template | All that can do what is needed | At compile time | Passing on and calling right away |
+| Base class with `virtual` | Those that inherit from it | At run time | Types that you write yourself |
+| `std::variant<A, B>` | A fixed list | At run time | Few types that everybody knows |
+| **Type erasure** | All that can do what is needed | At run time | Storing types that you don't control |
+
+Type erasure means: a class accepts any type, **forgets** its name, and keeps only what the object can do. `std::function` and `std::any` are examples from the library. So is the deleter of a `std::shared_ptr`.
+
+### How it is built
+
+Three parts:
+
+| Part | Task |
+|---|---|
+| A base class inside, with `virtual` functions | Says what every content must be able to do |
+| A class template inside that inherits from it | Contains one object and passes the calls on to it. The compiler creates one for each type |
+| The class outside | Has a pointer to the base class, and a constructor that is a template |
+
+```cpp
+class AnyShape {
+    struct Base {
+        virtual ~Base() = default;
+        virtual double area() const = 0;
+    };
+    template <class T>
+    struct Holder final : Base {
+        explicit Holder(T s) : shape(std::move(s)) {}
+        double area() const override { return shape.area(); }
+        T shape;
+    };
+    std::unique_ptr<Base> content_;
+
+public:
+    template <class T>
+    AnyShape(T shape) : content_(std::make_unique<Holder<T>>(std::move(shape))) {}
+
+    double area() const { return content_->area(); }
+};
+```
+
+Only the constructor knows `T`. It chooses the right `Holder<T>`, and from then on the virtual functions remember the type. The user sees neither `Base` nor a pointer. An `AnyShape` is a normal value.
+
+The advantage over a normal base class: a type such as `Square` doesn't have to know anything about `AnyShape`. It can come from another library. It only needs a member function `area()`.
+
+### Copy it
+
+`std::unique_ptr` can't be copied, and the outer class no longer knows the type. But the `Holder` does. So copying becomes a virtual function, too:
+
+```cpp
+// in Base
+virtual std::unique_ptr<Base> clone() const = 0;
+// in Holder
+std::unique_ptr<Base> clone() const override { return std::make_unique<Holder>(*this); }
+```
+
+This has a consequence: now every content must be **copyable**. That is why a `std::function` can't contain a lambda that owns a `std::unique_ptr`. If you leave out the copy, more types fit, but the box can only be moved. `std::move_only_function` in C++23 does exactly that. You will build your own in the next lab.
+
+### The constructor that takes too much
+
+`template <class T> AnyShape(T)` accepts every type, perhaps also `AnyShape` itself. Then a box would contain a box. Use a concept to exclude that, and to say what you need:
+
+```cpp
+template <class T>
+    requires (!std::same_as<std::remove_cvref_t<T>, AnyShape>) &&
+             requires(const T& s) { { s.area() } -> std::convertible_to<double>; }
+AnyShape(T shape);
+```
+
+Now `AnyShape(5)` gives an error at the call, and `std::is_constructible_v<AnyShape, int>` is `false`.
+
+### What it costs
+
+| Cost | How the library reduces it |
+|---|---|
+| An allocation for each object | Small objects lie in the box itself. This is called **small buffer optimization**. In GCC, 16 bytes fit into a `std::function` |
+| A virtual call | Nothing. The compiler can't look into it |
+| More code to write | For functions, take the finished types of the library |
+
+So don't use it in the innermost loop. There, a template is better.
+
+### The complete program
+
+```cpp
+#include <concepts>
+#include <iostream>
+#include <memory>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+class AnyShape {
+public:
+    template <class T>
+        requires (!std::same_as<std::remove_cvref_t<T>, AnyShape>) &&
+                 requires(const T& s) { { s.area() } -> std::convertible_to<double>; }
+    AnyShape(T shape) : content_(std::make_unique<Holder<T>>(std::move(shape))) {}
+
+    AnyShape(const AnyShape& other) : content_(other.content_->clone()) {}
+    AnyShape(AnyShape&&) noexcept = default;
+    AnyShape& operator=(AnyShape other) noexcept {            // for copies and moves
+        content_ = std::move(other.content_);
+        return *this;
+    }
+
+    double area() const { return content_->area(); }
+
+private:
+    struct Base {
+        virtual ~Base() = default;
+        virtual double area() const = 0;
+        virtual std::unique_ptr<Base> clone() const = 0;
+    };
+    template <class T>
+    struct Holder final : Base {
+        explicit Holder(T s) : shape(std::move(s)) {}
+        double area() const override { return shape.area(); }
+        std::unique_ptr<Base> clone() const override { return std::make_unique<Holder>(*this); }
+        T shape;
+    };
+    std::unique_ptr<Base> content_;
+};
+
+// These two know nothing about AnyShape or about each other.
+struct Square {
+    double side;
+    double area() const { return side * side; }
+};
+struct Garden {
+    double width, length;
+    double area() const { return width * length; }
+};
+
+static_assert(!std::is_constructible_v<AnyShape, int>);
+
+int main() {
+    std::vector<AnyShape> shapes{Square{3}, Garden{2, 5}};
+    shapes.push_back(shapes[0]);                              // a real copy
+    shapes[0] = Garden{1, 1};
+    double total = 0;
+    for (const AnyShape& shape : shapes) total += shape.area();
+    std::cout << total << '\n';
+}
+```
+
+This program prints `20`: 1 + 10 + 9.
+
+### Practice
+
+1. Add a third type with a member function `area()` and put it into the vector. Which lines of `AnyShape` do you have to change? (None.)
+2. Add `std::string name() const` to the interface. In how many places do you have to change `AnyShape`? (Three: in `Base`, in `Holder` and outside. If the concept should check it too, four.)
+3. Remove `clone` and the copy constructor. What no longer compiles? (`push_back(shapes[0])`, and also the list in braces: a `std::vector` copies its initial values from there.) What fits into the box now that didn't fit before? (A shape that owns something, for example with a `std::unique_ptr` as a member.)
+
+**Further reading:** [`std::function`](https://en.cppreference.com/w/cpp/utility/functional/function), [`std::move_only_function`](https://en.cppreference.com/w/cpp/utility/functional/move_only_function), [Inheritance is the base class of evil (talk by Sean Parent)](https://www.youtube.com/watch?v=bIhUE5uUFOA)
+
+## Store any task, even one that can't be copied
+id: move_only_task
+difficulty: hard
+minutes: 35
+summary: Build a box for any callable object, also for one that owns something and can't be copied.
+concepts: type erasure, move-only types, virtual functions, concepts, std::invoke
+
+A program collects work and does it later. `std::function<void()>` isn't enough: it rejects lambdas that own a file or a `std::unique_ptr`. Write a type that accepts them:
+
+```cpp
+class Task {
+public:
+    Task() = default;                       // empty
+    template <class F> Task(F f);           // stores f
+
+    explicit operator bool() const;         // does it contain something?
+    void operator()();                      // calls it
+};
+```
+
+- A `Task` stores anything that can be called without arguments: lambdas, functions, and objects with `operator()`. The result of the call is ignored.
+- It can be **moved but not copied**. After a move, the source is empty.
+- Calling an empty `Task` throws `std::bad_function_call`.
+- A `Task` can be called several times. A lambda with `mutable` then keeps its changed variables.
+- The stored object is destroyed exactly once: when the `Task` is destroyed or gets a new content. It mustn't be copied on the way in.
+- Whatever can't be called without arguments isn't accepted: `std::is_constructible_v<Task, int>` is `false`.
+
+`std::function` and `std::move_only_function` aren't allowed inside.
+
+### Hints
+- The structure is the same as in `AnyShape`: a base class with one virtual function, a `Holder<F>`, and a `std::unique_ptr`.
+- Which functions for copying and moving does the class get automatically if its only member is a `std::unique_ptr`?
+- `std::invocable<F&>` is the concept that you need. Think of the case that `F` is `Task` itself.
+
+### Starter
+```cpp
+#include <functional>
+#include <memory>
+
+class Task {
+public:
+    Task() = default;                       // empty
+    template <class F> Task(F f) {}
+
+    explicit operator bool() const { return false; }
+    void operator()() {}
+};
+```
+
+### Solution
+```cpp
+#include <concepts>
+#include <functional>
+#include <memory>
+#include <utility>
+
+class Task {
+public:
+    Task() = default;                       // empty
+
+    template <class F>
+        requires (!std::same_as<F, Task>) && std::invocable<F&>
+    Task(F f) : content_(std::make_unique<Holder<F>>(std::move(f))) {}
+
+    explicit operator bool() const { return content_ != nullptr; }
+
+    void operator()() {
+        if (!content_) throw std::bad_function_call();
+        content_->call();
+    }
+
+private:
+    struct Base {
+        virtual ~Base() = default;
+        virtual void call() = 0;
+    };
+    template <class F>
+    struct Holder final : Base {
+        explicit Holder(F f) : function(std::move(f)) {}
+        void call() override { std::invoke(function); }
+        F function;
+    };
+
+    std::unique_ptr<Base> content_;         // can be moved but not copied, so Task can't either
+};
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+EXPECTED = {
+    "a lambda": ["contains something", "7"],
+    "the rules": [],
+    "an empty task": ["empty", "bad_function_call"],
+    "a function and an object": ["function", "object 3"],
+    "it owns a unique_ptr": ["42"],
+    "the result is ignored": ["called"],
+    "called several times": ["1", "2", "3"],
+    "a move leaves an empty task": ["empty", "contains something", "moved", "bad_function_call"],
+    "a new content destroys the old one": ["1 alive", "1 alive", "second", "0 alive"],
+    "no copies on the way in": ["0 copies", "0 alive"],
+    "an exception goes on": ["broken", "still there"],
+    "a queue of tasks": ["1000 tasks, sum 499500", "0 alive"],
+    "a task inside a task": ["inner"],
+}
+
+
+def reference(test):
+    return EXPECTED[test]
+
+
+def cases():
+    return [{"test": name, "_name": name} for name in EXPECTED]
+
+
+def build():
+    return Problem(slug="move_only_task", title="Store any task, even one that can't be copied", difficulty="hard",
+                   summary="type erasure, move-only types, virtual functions, concepts, std::invoke",
+                   params=["test"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"test": "a queue of tasks"})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <stdexcept>
+#include <type_traits>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+namespace {
+using Lines = std::vector<std::string>;
+
+int alive = 0, copies = 0;
+struct Tracked {
+    bool counts = true;
+    Tracked() { ++alive; }
+    Tracked(const Tracked&) { ++alive; ++copies; }
+    Tracked(Tracked&& other) noexcept : counts(other.counts) { alive += counts; if (other.counts) --alive; other.counts = false; }
+    Tracked& operator=(const Tracked&) = delete;
+    ~Tracked() { if (counts) --alive; }
+};
+std::string alive_now() { return std::to_string(alive) + " alive"; }
+
+Lines* target = nullptr;
+void function() { target->push_back("function"); }
+
+struct Object {
+    int number;
+    void operator()() const { target->push_back("object " + std::to_string(number)); }
+};
+struct OnlyAsTemporary { void operator()() && {} };
+
+std::string call_empty(Task& task) {
+    try { task(); } catch (const std::bad_function_call&) { return "bad_function_call"; }
+    return "nothing was thrown";
+}
+std::string state(const Task& task) { return task ? "contains something" : "empty"; }
+
+Lines run(const std::string& test) {
+    Lines out;
+    target = &out;
+    alive = copies = 0;
+    if (test == "a lambda") {
+        const int number = 7;
+        Task task([&out, number] { out.push_back(std::to_string(number)); });
+        out.push_back(state(task));
+        task();
+    } else if (test == "the rules") {
+        const auto rule = [&](bool kept, const char* text) { if (!kept) out.push_back(text); };
+        rule(!std::is_copy_constructible_v<Task> && !std::is_copy_assignable_v<Task>, "a Task can be copied");
+        rule(std::is_nothrow_move_constructible_v<Task> && std::is_nothrow_move_assignable_v<Task>, "a move could throw");
+        rule(!std::is_constructible_v<Task, int> && !std::is_constructible_v<Task, std::string>, "a Task accepts a number or a text");
+        rule(!std::is_constructible_v<Task, void (*)(int)>, "a Task accepts a function with a parameter");
+        rule(!std::is_constructible_v<Task, OnlyAsTemporary>, "a Task accepts an object that can be called only once");
+        rule(!std::is_convertible_v<Task, bool>, "a Task becomes a bool without being asked");
+    } else if (test == "an empty task") {
+        Task task;
+        out.push_back(state(task));
+        out.push_back(call_empty(task));
+    } else if (test == "a function and an object") {
+        Task first(function), second(Object{3});
+        first();
+        second();
+    } else if (test == "it owns a unique_ptr") {
+        Task task([&out, p = std::make_unique<int>(42)] { out.push_back(std::to_string(*p)); });
+        task();
+    } else if (test == "the result is ignored") {
+        Task task([&out] { out.push_back("called"); return 5; });
+        task();
+    } else if (test == "called several times") {
+        Task task([&out, n = 0]() mutable { out.push_back(std::to_string(++n)); });
+        task();
+        task();
+        Task moved = std::move(task);
+        moved();
+    } else if (test == "a move leaves an empty task") {
+        Task task([&out] { out.push_back("moved"); });
+        Task other([&out] { out.push_back("old"); });
+        other = std::move(task);
+        out.push_back(state(task));
+        out.push_back(state(other));
+        other();
+        out.push_back(call_empty(task));
+    } else if (test == "a new content destroys the old one") {
+        {
+            Task task([t = Tracked()] { (void)t; });
+            out.push_back(alive_now());
+            task = Task([&out, t = Tracked()] { (void)t; out.push_back("second"); });
+            out.push_back(alive_now());
+            task();
+        }
+        out.push_back(alive_now());
+    } else if (test == "no copies on the way in") {
+        { Task task([t = Tracked()] { (void)t; }); task(); Task moved = std::move(task); moved(); }
+        out = {std::to_string(copies) + " copies", alive_now()};
+    } else if (test == "an exception goes on") {
+        Task task([] { throw std::runtime_error("broken"); });
+        try { task(); } catch (const std::runtime_error& error) { out.push_back(error.what()); }
+        out.push_back(task ? "still there" : "gone");
+    } else if (test == "a queue of tasks") {
+        long long sum = 0;
+        std::size_t count = 0;
+        {
+            std::vector<Task> tasks;
+            for (int i = 0; i < 1000; ++i) tasks.push_back([&sum, i, t = Tracked()] { (void)t; sum += i; });
+            for (Task& task : tasks) task();
+            count = tasks.size();
+        }
+        out = {std::to_string(count) + " tasks, sum " + std::to_string(sum), alive_now()};
+    } else {
+        Task inner([&out] { out.push_back("inner"); });
+        Task outer([task = std::move(inner)]() mutable { task(); });
+        outer();
+    }
+    return out;
+}
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto test = gym::as<std::string>(args[0]);
+        return gym::timed([&] { return run(test); });
+    });
+}
+```
+
+### Editorial
+Only the constructor knows the type `F`. It creates a `Holder<F>`, and from then on the program sees a `Base` with one virtual function. The destructor of `Base` is virtual, too. Without it, the captured variables would never be destroyed correctly.
+
+The rest follows from the member. A `std::unique_ptr` can be moved and not copied, so the same is true for `Task`, and after a move the pointer is null. That is the empty state, without any further code. Every additional function, such as your own destructor, would only disturb: the class would then lose its automatic moves.
+
+`requires std::invocable<F&>` checks an lvalue, because `function` is a member with a name and can be called several times. An object that can be called only as a temporary doesn't fit and is rejected. If the constructor accepted everything, the error would appear only inside the `Holder`, and `std::is_constructible_v` would give a wrong answer.
+
+`f` arrives by value and is moved into the `Holder`. So a temporary lambda isn't copied. `Holder(const F& f)` would copy it, and a lambda with a `std::unique_ptr` wouldn't compile any more.
+
+You will need such a type again in chapter 19: a thread pool stores exactly this kind of task. There, a `std::packaged_task` is put behind a `std::shared_ptr`, only because `std::function` must be able to copy its content. With `Task`, that detour isn't necessary.
+
 ## Review: generic code
 id: cpp_generic_review
 minutes: 7
@@ -19854,6 +20653,8 @@ concepts: review, templates, concepts, ranges, iterators
 | A clear message if a type doesn't fit | A concept |
 | Different code for different types | `if constexpr`, from the special to the general |
 | Pass arguments on unchanged | `Args&&...` and `std::forward` |
+| Return exactly what another function returns | `decltype(auto)` |
+| Store objects of unrelated types that can do the same | Type erasure: an interface inside, and a template that fulfills it |
 | Select and convert elements once | Views, connected by a vertical bar |
 | An algorithm for each container and each member | A range parameter, a key and `std::invoke` |
 | A question about the last N values | A queue and a running total |
@@ -34096,7 +34897,7 @@ Many classes contain the same function twice: `std::string& name()` and `const s
 |---|---|
 | `std::flat_map` | A map in sorted vectors: fast to search and to go through, slow to insert |
 | `std::mdspan` | Several dimensions over one block of memory: `table[row, column]` |
-| `std::move_only_function` | Like `std::function`, but also for lambdas that can't be copied (chapter 19) |
+| `std::move_only_function` | Like `std::function`, but also for lambdas that can't be copied (you built one in chapter 14) |
 | `std::generator` | A ready-made generator for `co_yield` (chapter 19) |
 
 ### The complete program
