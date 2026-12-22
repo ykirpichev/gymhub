@@ -85,6 +85,23 @@ def test_round_one_format_and_answers(tmp_path):
         assert any("levels" in problem for problem in packages.validate(package))
 
 
+@pytest.mark.parametrize("gym", [ROUND, "usaaio-round-2"])
+def test_explanations_teach(tmp_path, gym):
+    """An explanation must add something to the hint, and an editorial something to the code."""
+    [course] = courses.courses(only=[gym])
+    package = packages.unpack(courses._pack(course), tmp_path / "round")
+    for slug in package.slugs():
+        kind = package.meta(slug)["kind"]
+        if kind in ("answer", "choice"):
+            why = package.answer_key(slug)["explanation"]
+        elif kind == "code":
+            why = re.sub(r"```python.*?```", "", package.editorial(slug), flags=re.S).strip()
+        else:
+            continue
+        assert len(why) > 80, slug
+        assert not any(h.strip() in why for h in package.hints(slug)), slug
+
+
 def test_round_one_seeds_and_validates_on_cpu(tmp_path):
     pytest.importorskip("torch")
     store = SqliteStore(str(tmp_path / "board.db"))
