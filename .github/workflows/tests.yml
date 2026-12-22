@@ -81,7 +81,11 @@ jobs:
           marker="not slow"
           # A change confined to browser checks selects their exact pytest wrappers.
           if [[ "$SELECTED" == *::* ]]; then marker=""; fi
-          python -m pytest -q -n auto -m "$marker" --durations=20 "${files[@]}"
+          set -o pipefail
+          python -m pytest -q -n auto -m "$marker" --durations=20 "${files[@]}" | tee "$RUNNER_TEMP/pytest.log"
+          # A new test that takes 5 s or more slows every PR until it is recorded (tests/durations.py --merge) and
+          # so marked `slow`: say so on the PR.
+          [[ "$marker" == "not slow" ]] && awk '$2 == "call" && $1+0 >= 5 { printf "::warning title=Slow test not marked slow::%s took %s; record it with tests/durations.py --merge\n", $3, $1 }' "$RUNNER_TEMP/pytest.log" || true
 
   pytest:
     # One check for branch protection: passes when every shard passed.
