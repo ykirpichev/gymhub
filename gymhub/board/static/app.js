@@ -2605,7 +2605,7 @@ function tryChallengeLink() {
 
 function landingSections(config, joining) {
   const source = config.source_url || "";
-  return `${joining ? "" : learningPreview(true) + computePreview(true) + paperPaths.feature(true)}
+  return `${joining ? "" : paperPaths.feature(true) + learningPreview(true) + computePreview(true)}
   <section class="landing">
     <details class="fold"><summary>Explore the course catalog</summary>
       <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading courses…</p></div>
@@ -2648,7 +2648,7 @@ function renderNoAccess(email, message) {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Solve hard problems with AI agents.</p>
+        <p class="landing-tagline">Understand a paper. Then build its key idea.</p>
         ${tryChallengeLink()}
         <p>You are signed in as <b>${esc(email || "an unknown account")}</b>.</p>
         <p class="signin-error">${esc(message || "This board is invite-only.")}</p>

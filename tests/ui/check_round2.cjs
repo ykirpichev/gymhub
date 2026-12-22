@@ -13,7 +13,7 @@ const {chromium} = require("playwright");
       p.on("pageerror", e => errors.push(e.message));
       await p.route("**/api/me", async r => {
         const data = await (await r.fetch()).json();
-        await r.fulfill({json:{...data,plan_agent:false,study_chat_gyms:["usaaio-round-2"]}});
+        await r.fulfill({json:{...data,plan_agent:false,study_chat:true}});
       });
       await p.goto(root);
       await p.click('a[href$="/diagnostic/start"]');

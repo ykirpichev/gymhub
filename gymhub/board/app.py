@@ -585,7 +585,7 @@ def ai_models(request: Request, user: User = Depends(current_user)):
 
 @app.post("/api/plans/chat")
 def study_chat(request: Request, body: planner.Question, user: User = Depends(current_user)):
-    if not user.is_admin and (body.practice_task or not body.gym or body.gym not in planner.chat_gyms(request, store, user)):
+    if not user.is_admin and (body.practice_task or not body.gym or not planner.member_access(request, store, user).get("study_chat")):
         raise HTTPException(403, "Study chat is unavailable for this account or gym.")
     if body.practice_task:
         if not _env_tasks_allowed(user) or body.selection or body.gym:
