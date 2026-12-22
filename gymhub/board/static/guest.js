@@ -132,22 +132,6 @@ const guestPractice = (() => {
     } catch {} // The links still work without the labels.
   }
 
-  function simulations() {
-    const items = practiceItems();
-    view.innerHTML = `<div class="studio guest-library">
-      ${nav()}<h1>Simulations</h1>
-      <p><a href="#/tasks/engineering">AI Engineering Gym →</a> Lead two simulated agents through a release.</p>
-      <p><a href="#/tasks/benchmarks">Agent benchmarks →</a> Read papers, run experiments and replay model decisions.</p>
-      <div id="task-results">
-        <a class="task-card" href="/static/try.html?guest=1">
-          <div class="task-type"><span class="studio-mark orange">${studioIcon("pulse")}</span>Reliability
-          <span class="spacer"></span>${read("retry") ? "<strong>✓ Recovered</strong>" : ""}${studioIcon("arrow")}</div>
-          <h3>Stop the retry storm</h3><p>Adjust retries and watch the latency curve change in real time.</p>
-          <div class="task-meta"><span>Incident simulation</span><span>${studioIcon("clock")}2 min</span></div></a>
-        ${items.map(practiceCard).join("")}
-      </div></div>`;
-  }
-
   async function scratch(here) {
     const {mountScratchpad} = await import("./scratchpad.js");
     if (location.hash !== here) return;
@@ -220,18 +204,12 @@ const guestPractice = (() => {
       const parts = raw[0] === "plans" ? raw : raw.map(decodeURIComponent);
       const [area,section,id] = parts;
       // Only carry known study routes. An imported plan URL may contain private text.
-      const resume = /^#\/(?:papers|plans|tasks\/drill)(?:\/[\w-]+)*$/.test(here) && section !== "import";
+      const resume = /^#\/(?:papers|plans)(?:\/[\w-]+)*$/.test(here) && section !== "import";
       document.querySelector("#user .button").href = "/?signin=1" + (resume ? here : "");
-      highlightNav(["gym","gyms","tasks"].includes(area) ? "gyms" : ["plans","papers"].includes(area) ? area : "home");
+      highlightNav(["gym","gyms"].includes(area) ? "gyms" : ["plans","papers"].includes(area) ? area : "home");
       if (area === "gyms" || area === "gym") return location.replace(publicLibrary.href(here));
-      if (["tasks","arena"].includes(area) && section === "review") return await collaborationGym.render(parts);
-      if (["tasks","arena"].includes(area) && section === "boxoffice") return await boxOffice.render(parts);
-      if (area === "arena" || area === "challenge") return await agentBench.arena(section,id);
+      if (["tasks","arena","challenge"].includes(area)) return location.replace(publicLibrary.href("#/gyms")); // Old links to simulations and Arena.
       if (area === "papers") return await paperPaths.render(parts);
-      if (area === "tasks" && section === "engineering") return await engineeringGym.render(id, parts[3]);
-      if (area === "tasks" && section === "benchmarks") return await agentBench.render(id);
-      if (area === "tasks" && section === "lab") return visualLabs.render(id);
-      if (area === "tasks") return section === "drill" ? renderDrill(id) : simulations();
       if (area === "plans") {
         if (section === "scratch") return await scratch(here);
         if (section === "debug" || section === "numpy" || section === "retention") return await studyPlans.render(parts);

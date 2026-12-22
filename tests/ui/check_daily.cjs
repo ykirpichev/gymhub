@@ -105,7 +105,7 @@ async function check(browser, guest) {
     studySkills.graded("ml-coding","attention_bugs",graded(true));
     const records=studySkills.read();
     const rows=[];
-    for(const goal of ["interview","engineering","gpu","competition","lead"]) {
+    for(const goal of ["interview","engineering","gpu","competition"]) {
       for(const minutes of [5,10,15,30,120]) {
         const agenda=dailyPractice.choices({goal,minutes,swap:{},skip:[],done:[],browser:true},null,records);
         rows.push(agenda.length>0 && agenda.reduce((n,r)=>n+r.minutes,0)<=minutes && new Set(agenda.map(r=>r.href)).size===agenda.length);

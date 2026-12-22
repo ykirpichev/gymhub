@@ -82,11 +82,16 @@ const studyUpdates = (function studyUpdates(){
 // Only catalog IDs, preference fields and outcomes are persisted.
 const dailyPractice = (() => {
   const paths = {
-    interview: ["ML interview", ["broadcast","autograd","einsum"], ["torch-grad","ml-threshold","algo-bound"]],
-    engineering: ["AI engineering", ["attention","batching","broadcast"], ["leak","cache","stream"]],
-    gpu: ["GPU programming", ["strides","indexing","shapes"], ["gpu-layout","gpu","cache"]],
-    competition: ["USAAIO", ["shapes","broadcast","indexing"], ["ml-threshold","algo-bound","leak"]],
-    lead: ["Leading agents", ["attention","batching","autograd"], ["double-charge","stream","cache"]]
+    interview: ["ML interview", ["broadcast","autograd","einsum"]],
+    engineering: ["AI engineering", ["attention","batching","broadcast"]],
+    gpu: ["GPU programming", ["strides","indexing","shapes"]],
+    competition: ["USAAIO", ["shapes","broadcast","indexing"]]
+  };
+  // The bugs in tensor-cases.js, by the skill they test.
+  const debugCases = {
+    broadcast:["stations","Broadcast one offset per row"], strides:["photo","Keep a slice independent"],
+    indexing:["votes","Accumulate repeated indices"], autograd:["teacher","Stop gradients through a target"],
+    batching:["epoch","Weight the loss by batch size"]
   };
   const questions = {
     broadcast:["What shape results from adding arrays shaped (3, 1) and (1, 4)?",["(3, 4)","(4, 3)","Shape error"],0,"Each singleton axis expands to its matching dimension."],
@@ -95,9 +100,7 @@ const dailyPractice = (() => {
     batching:["Four workers each process eight examples per step. Two steps per update. Effective batch?",["32","64","16"],1,"Multiply workers by examples per worker and steps per update."],
     strides:["In a contiguous row-major matrix, which pattern reads neighboring elements?",["Adjacent columns of a row","Adjacent rows of a column"],0,"The final axis has unit stride."],
     indexing:["Which zero-based index selects the last element in a vector of length 32?",["32","1","31"],2,"Indices range from 0 through 31."],
-    shapes:["A tensor has shape (2, 3, 4). How many elements does it hold?",["9","24","12"],1,"Multiply all three dimensions."],
-    review:["An agent claims a cache fix passes. What best checks the claim?",["Repeat the happy path","Test identical prompts for two different tenants"],1,"A counterexample can expose an unsafe reuse rule."],
-    delegation:["Two agents propose changes to one shared interface. What should you establish first?",["A shared contract and integration test","Which patch is shorter"],0,"Agree on observable behavior before merging either change."]
+    shapes:["A tensor has shape (2, 3, 4). How many elements does it hold?",["9","24","12"],1,"Multiply all three dimensions."]
   };
   const key = () => state.guest ? "gymhub:guest:v1:today" : state.me?.user?.uid ? "gymhub:today:v1:"+state.me.user.uid : null;
   const today = () => dayKey(new Date());
@@ -125,7 +128,7 @@ const dailyPractice = (() => {
     try { localStorage.removeItem(key()); } catch {}
   }
   function choices(x, focus, history, reviews=[]) {
-    const [,skills,rounds] = paths[x.goal];
+    const [,skills] = paths[x.goal];
     const gaps=skills.flatMap(topic=>studySkills.topics[topic][1]).filter(topic=>{
       const last=history.filter(m=>m.topic===topic).at(-1);
       return last?.ok===false;
@@ -174,26 +177,18 @@ const dailyPractice = (() => {
         /^#\/(plans|prep|ml100|gym)\//.test(step.href) && (!x.browser || step.card || /^#\/plans\/(practice|numpy|debug)/.test(step.href))) {
       offer("Resume",[{title:step.title,href:step.href,minutes:step.minutes,why:"Continue your active plan."}]);
     }
-    const application = () => {
-      const bank = [...skillRounds,...agentDrills];
-      const order = x.gap==="delegation" ? ["cache","double-charge","stream"] : rounds;
-      const list = order.map(id=>bank.find(d=>d.id===id)).filter(Boolean);
-      list.sort((a,b)=>Number(drillBest(a)!=null)-Number(drillBest(b)!=null));
-      offer("Apply",list.map(d=>({title:d.title,href:"#/tasks/drill/"+d.id,minutes:d.minutes,
-        why:x.gap==="review" || x.gap==="delegation" ? "Practice the decision you missed." : near ? "Try a timed decision before your target date." : "Test a decision in a short scenario."})));
-    };
-    if (x.goal==="lead" || near) application();
+    const application = () => offer("Apply",skills.filter(topic=>debugCases[topic]).map(topic=>({
+      title:debugCases[topic][1], href:"#/plans/debug/"+debugCases[topic][0], minutes:5,
+      why:"Find the bug in a short program and repair it."})));
+    if (near) application();
     offer("Practice",topics.map(t=>drill(t,false)));
-    if (x.goal!=="lead" && !near) application();
-    if (left>=10 && ["lead","engineering"].includes(x.goal))
-      offer("Challenge",[{title:"Fix the baggage bot",href:"#/tasks/engineering/prefix",minutes:10,why:"Find a cache bug and check the repair."},
-        {title:"Audit a sales forecast",href:"#/tasks/review/forecast/1/team",minutes:10,why:"Check for information leaks with two teammates."}]);
+    if (!near) application();
     return result;
   }
   function mount(root,focus,reviews=[]) {
     if (!root || !key()) return;
     if (!read() && root.hasAttribute("data-today")) studySkills.retentionOffer(root);
-    const title = t=>studySkills.topics[t]?.[0] || (t==="review" ? "Checking a patch" : "Delegation");
+    const title = t=>studySkills.topics[t][0];
     let previous;
     function show(message="") {
       const x=read();
@@ -258,7 +253,7 @@ const dailyPractice = (() => {
       if (prev?.platform) f.platform.value=prev.platform;
       let ids;
       function reset() {
-        ids=f.goal.value==="lead" ? ["review","delegation"] : paths[f.goal.value][1].slice(0,2);
+        ids=paths[f.goal.value][1].slice(0,2);
         root.querySelector("[data-check]").innerHTML=ids.map((id,i)=>`<fieldset><legend>${questions[id][0]}</legend>
           ${questions[id][1].map((opt,j)=>`<label><input type="radio" name="q${i}" value="${j}"> ${opt}</label>`).join("")}
           <label><input type="radio" name="q${i}" value="" checked> Skip</label></fieldset>`).join("");
@@ -272,7 +267,7 @@ const dailyPractice = (() => {
           [{topic,ok:Number(f["q"+i].value)===questions[topic][2]}]);
         const x={v:1,day:today(),goal:f.goal.value,minutes:f.minutes.valueAsNumber,deadline:f.deadline.value,
           topic:f.updates.checked?"attention":null,platform:f.platform.value,maintenance:prev?.maintenance,replaced:prev?.replaced,
-          browser:f.browser.checked,gap:picks.find(p=>!p.ok)?.topic||"",swap:{},skip:[],done:prev?.done||[],pins:prev?.pins||[]};
+          browser:f.browser.checked,swap:{},skip:[],done:prev?.done||[],pins:prev?.pins||[]};
         const marks=picks.map(p=>{
           const id=studySkills.fingerprint("placement/v1/"+p.topic);
           const original=studySkills.read().find(m=>m.id===id);
@@ -289,7 +284,7 @@ const dailyPractice = (() => {
           <div class="daily-actions"><button class="primary">Use this session</button><button>Change choices</button></div>`;
         form.hidden=true; root.append(preview);preview.querySelector("h2").focus();
         preview.querySelector("button").onclick=()=>{
-          for(const p of picks) if (studySkills.topics[p.topic]) studySkills.track({id:"placement/v1/"+p.topic,topic:p.topic},p.ok);
+          for(const p of picks) studySkills.track({id:"placement/v1/"+p.topic,topic:p.topic},p.ok);
           previous=prev;save(x);show("Session saved on this device.");root.querySelector("a")?.focus();
         };
         preview.querySelector("button:last-child").onclick=()=>{preview.remove();form.hidden=false;f.goal.focus();};

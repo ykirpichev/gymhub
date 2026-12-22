@@ -43,7 +43,7 @@ async function check(browser, base, exercise, width) {
   await active.locator("li").getByText("New agent", {exact: true}).waitFor();
   assert.equal(await active.getAttribute("data-team"), team);
 
-  await page.locator(".contest-head a").click();
+  await page.goto(base + "/#/challenge");  // no page links here any more
   await page.locator("#env-leaderboard").waitFor();
   if (width < 901) await page.locator(".contest-challenge summary").click();
   await page.locator("[data-setup-team]").first().click();

@@ -1,17 +1,15 @@
 """Practice scenarios for leading and reviewing agent work (#289).
 
 A scenario puts one consequential decision in front of a learner before they do the work: which mitigation
-ships first, whether an eval can be trusted, who owns which part, what to check in an agent's patch, which
-agent strategy fits a budget. The decision is checked here, on the board, from fixed evidence, so it is
-reproducible and costs nothing. Most scenarios then continue in an existing repository task (the catalog's
-own hidden tests grade it); the cost challenge is a simulation with no model and no workspace at all.
+ships first, whether an eval can be trusted, who owns which part, what to check in an agent's patch. The decision is checked here, on the board, from fixed evidence, so it is
+reproducible and costs nothing. Each scenario then continues in an existing repository task (the catalog's
+own hidden tests grade it).
 
 Rules:
   - the evidence and options are public; the answer, the per-option explanations and the debrief are sent
     only once the learner has decided (`decide`), so the page cannot be read for the answer;
   - the first decision is kept as the learner's result; later tries are allowed and shown, never scored;
-  - nothing here starts a workspace, calls a model or spends money; `simulated` marks scenarios that are
-    simulations end to end, and `live` says what a follow-up attempt with your own agent would involve;
+  - nothing here starts a workspace, calls a model or spends money;
   - no scenario duplicates a catalog task: each links to the task it continues in, by gym and slug.
 
 Routes (mounted with the other environment-task routes):
@@ -30,92 +28,7 @@ from gymhub.store import now
 router = APIRouter()
 
 COLLECTION = "scenario_progress"  # one doc per person: {"decisions": {scenario_id: {...}}}
-CATEGORIES = ("Production incident", "ML pipeline", "Startup CTO", "Code review", "Cost challenge")
-
-# The cost challenge's prices and token counts are illustrative, not any provider's. The worst-case cost of
-# each strategy is computed from them (`strategy_cost`), so the answer is the same on every run.
-COST_MODELS = {
-    "small": {"label": "Small model", "usd_per_m_in": 0.20, "usd_per_m_out": 0.80},
-    "frontier": {"label": "Frontier model", "usd_per_m_in": 3.00, "usd_per_m_out": 15.00},
-}
-COST_CALLS = {  # tokens per call: in, out
-    "attempt": (60_000, 6_000),  # read the repository and failing tests, write a patch
-    "plan": (30_000, 4_000),  # read the repository, write a plan
-    "review": (20_000, 2_000),  # read one diff and the test output, comment
-}
-COST_BUDGET_USD = 1.00
-COST_STRATEGIES = [
-    {"id": "frontier_solo", "label": "Frontier model does everything, up to 4 attempts",
-     "calls": [("frontier", "attempt", 4)], "pass_rate": 0.90},
-    {"id": "small_solo", "label": "Small model does everything, up to 8 attempts",
-     "calls": [("small", "attempt", 8)], "pass_rate": 0.48},
-    {"id": "small_then_review", "label": "Small model drafts (up to 6 attempts); frontier model reviews the final diff (up to 2 reviews) and makes one fix",
-     "calls": [("small", "attempt", 6), ("frontier", "review", 2), ("frontier", "attempt", 1)], "pass_rate": 0.86},
-    {"id": "plan_then_small", "label": "Frontier model writes a plan; small model implements it (up to 6 attempts), no review",
-     "calls": [("frontier", "plan", 1), ("small", "attempt", 6)], "pass_rate": 0.61},
-]
-
-
-def call_cost(model: str, kind: str) -> float:
-    tokens_in, tokens_out = COST_CALLS[kind]
-    price = COST_MODELS[model]
-    return tokens_in / 1e6 * price["usd_per_m_in"] + tokens_out / 1e6 * price["usd_per_m_out"]
-
-
-def strategy_cost(strategy: dict) -> float:
-    """The most the strategy can spend: every call it may make, at full length."""
-    return round(sum(call_cost(model, kind) * count for model, kind, count in strategy["calls"]), 4)
-
-
-def best_strategy() -> str:
-    """The highest simulated pass rate among strategies whose worst case fits the budget."""
-    fits = [s for s in COST_STRATEGIES if strategy_cost(s) <= COST_BUDGET_USD]
-    return max(fits, key=lambda s: s["pass_rate"])["id"]
-
-
-def _cost_evidence() -> str:
-    prices = "\n".join(f"| {m['label']} | ${m['usd_per_m_in']:.2f} | ${m['usd_per_m_out']:.2f} |" for m in COST_MODELS.values())
-    calls = "\n".join(f"| {kind} | {tin:,} | {tout:,} |" for kind, (tin, tout) in COST_CALLS.items())
-    rows = "\n".join(f"| {s['label']} | {round(s['pass_rate'] * 100)}% |" for s in COST_STRATEGIES)
-    return f"""**This is a simulation.** No model is called and the prices are illustrative, not any provider's.
-
-The task: four failing tests in a small repository; one of them is a boundary case. Your hard cap is
-**${COST_BUDGET_USD:.2f}** for the whole attempt. A run that hits the cap is stopped and scores nothing.
-
-| Model | $ per 1M input tokens | $ per 1M output tokens |
-| --- | --- | --- |
-{prices}
-
-| Call | Input tokens | Output tokens |
-| --- | --- | --- |
-{calls}
-
-Pass rates measured over 200 simulated runs of each strategy:
-
-| Strategy | Passed |
-| --- | --- |
-{rows}
-
-Work out what each strategy can spend in the worst case before you choose."""
-
-
-def _cost_options() -> list[dict]:
-    best = best_strategy()
-    out = []
-    for s in COST_STRATEGIES:
-        cost = strategy_cost(s)
-        fits = cost <= COST_BUDGET_USD
-        if s["id"] == best:
-            why = (f"Worst case ${cost:.2f}, inside the cap, with the best pass rate that fits ({round(s['pass_rate'] * 100)}%). "
-                   "Cheap drafts do the bulk of the reading; the expensive model only sees the final diff.")
-        elif not fits:
-            why = (f"The best pass rate, but its worst case is ${cost:.2f}: over the ${COST_BUDGET_USD:.2f} cap. "
-                   "The runs that need a fourth attempt are the ones that get stopped and score nothing.")
-        else:
-            why = (f"Fits (worst case ${cost:.2f}) but passes only {round(s['pass_rate'] * 100)}% of the time; "
-                   "it leaves most of the budget unspent where a review would have caught the boundary case.")
-        out.append({"id": s["id"], "label": s["label"], "correct": s["id"] == best, "why": why, "cost_usd": cost})
-    return out
+CATEGORIES = ("Production incident", "ML pipeline", "Startup CTO", "Code review")
 
 
 SCENARIOS: list[dict] = [
@@ -126,7 +39,6 @@ SCENARIOS: list[dict] = [
         "difficulty": "medium",
         "minutes": 35,
         "pilot": True,
-        "simulated": False,
         "brief": "One gateway replica restarted at 14:02 and the inference gateway has returned 503 for most "
                  "requests ever since. You are on call with a coding agent. Read the traces, choose the mitigation "
                  "you ship first, then have the agent implement it and review what it wrote.",
@@ -200,7 +112,6 @@ synchronized retries reach it too.""",
         "difficulty": "medium",
         "minutes": 35,
         "pilot": True,
-        "simulated": False,
         "brief": "An agent opened a PR that sorts requests by length so batches carry less padding. Its description "
                  "says \"tests pass\", and they do. You are the reviewer. Decide what you check before you approve, "
                  "then do the review in the repository.",
@@ -264,7 +175,6 @@ Write or dictate the boundary cases yourself.""",
         "difficulty": "medium",
         "minutes": 30,
         "pilot": False,
-        "simulated": False,
         "brief": "After a fine-tune, the QA eval jumped from 71% to 84%, but support tickets about wrong answers "
                  "doubled. Decide what to do before anyone ships the model, then make the eval follow its written rule "
                  "and verify the number on held-out examples.",
@@ -326,7 +236,6 @@ included. Contamination compares *normalized* prompts, so the normalization has 
         "difficulty": "hard",
         "minutes": 45,
         "pilot": False,
-        "simulated": False,
         "brief": "The shop's checkout double-charges, misprices and its ledger drifts. You lead two agents and "
                  "yourself. Decide how to split the four parts and how you'll handle the shared file both agents want to "
                  "edit, then run the team task.",
@@ -383,45 +292,11 @@ change there removes the conflict instead of resolving it.
 **Plausible failure.** Merging both changes looks unblocking and passes the quick check, but money is rounded twice
 and a timed-out charge is retried without its idempotency key.""",
     },
-    {
-        "id": "cost-one-dollar",
-        "title": "One dollar to fix it",
-        "category": "Cost challenge",
-        "difficulty": "easy",
-        "minutes": 10,
-        "pilot": False,
-        "simulated": True,
-        "brief": "You have a hard $1 cap to get four failing tests passing with agents. Pick the strategy with the best "
-                 "chance of passing that can never exceed the cap. A simulation: no model is called.",
-        "starter": "Illustrative prices, token counts per call and simulated pass rates for four strategies.",
-        "evidence": None,  # built from the tables above
-        "decision": None,  # built from the tables above
-        "task": None,
-        "agent_role": "None: this is a simulation. The cap works the same way for a real attempt: set a budget on the "
-                      "attempt and the board stops new calls once it would be exceeded.",
-        "checks": "Your decision is checked here. The worst case of each strategy is computed from the tables, so the "
-                  "answer is the same every time.",
-        "debrief": """**Why the worst case.** A hard cap stops the run when it would be exceeded, and a stopped run scores
-nothing. So compare strategies by what they *can* spend, not what they usually spend.
-
-**Why drafts plus review.** Cheap models handle most of the reading and writing; the expensive model is worth it at
-the one point where judgment pays off: reviewing the final diff and fixing the boundary case.
-
-**Plausible failure.** The frontier-only strategy has the best pass rate and usually costs less than $1, but its
-worst case is over the cap, and the runs that hit it are exactly the hard ones.""",
-    },
 ]
 
 
-def _materialize(scenario: dict) -> dict:
-    if scenario["id"] == "cost-one-dollar":
-        return {**scenario, "evidence": _cost_evidence(),
-                "decision": {"prompt": "Which strategy do you run?", "options": _cost_options()}}
-    return scenario
-
-
 def all_scenarios() -> list[dict]:
-    return [_materialize(s) for s in SCENARIOS]
+    return list(SCENARIOS)
 
 
 def get(scenario_id: str) -> dict | None:
@@ -432,7 +307,7 @@ def correct_option(scenario: dict) -> str:
     return next(o["id"] for o in scenario["decision"]["options"] if o.get("correct"))
 
 
-PUBLIC = ("id", "title", "category", "difficulty", "minutes", "pilot", "simulated", "brief", "starter", "evidence",
+PUBLIC = ("id", "title", "category", "difficulty", "minutes", "pilot", "brief", "starter", "evidence",
           "task", "agent_role", "checks")
 
 

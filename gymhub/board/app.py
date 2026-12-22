@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from gymhub import accounts, catalog, flashweek, guard, gpufallback, gymaccess, gymmd, gymversions, health, jobqueue, llm, medals, metrics, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, planner, poolmachines, runtargets, seo, workers
-from gymhub.board import boxoffice, bench_runner, diagnostics
+from gymhub.board import diagnostics
 from gymhub.board import mocks
 from gymhub.board import family, mock_history, ml_solutions
 from gymhub.board import library, study
@@ -573,71 +573,6 @@ def _env_tasks_mode() -> str:
     return envtasks.mode()
 
 
-@app.post("/api/agent-benchmarks/practice")
-def practice_agent_benchmark(body: bench_runner.Practice, _user: User = Depends(current_user)):
-    return bench_runner.practice(body)
-
-
-@app.post("/api/agent-benchmarks/boxoffice")
-def practice_sale(body: boxoffice.Practice, _user: User = Depends(current_user)):
-    return boxoffice.practice(body)
-
-
-@app.get("/api/arena/boxoffice")
-def weekly_sale(previous: bool = False, user: User = Depends(current_user)):
-    return boxoffice.board(store, user.uid, previous)
-
-
-@app.post("/api/arena/boxoffice")
-def play_sale(body: boxoffice.Decision, user: User = Depends(current_user)):
-    return boxoffice.decide(store, user.uid, body)
-
-
-@app.post("/api/agent-benchmarks/review")
-def review_trial(body: bench_runner.Review, _user: User = Depends(current_user)):
-    return bench_runner.review(body)
-
-
-@app.post("/api/agent-benchmarks/review/advice")
-def review_advice(request: Request, body: bench_runner.Advice, user: User = Depends(require_admin)):
-    return bench_runner.advice(request, body, store, user)
-
-
-@app.get("/api/arena/review")
-def review_scores(task: bench_runner.ReviewTask, seed: int, mode: bench_runner.HumanMode,
-                  user: User = Depends(current_user)):
-    if seed not in (1, 2, 3):
-        raise HTTPException(422, "Choose seed 1, 2 or 3.")
-    return bench_runner.case_standings(store, user.uid, bench_runner.review_case(task, seed, mode))
-
-
-@app.post("/api/arena/review/turn")
-def advance_review(body: bench_runner.ReviewTurn, user: User = Depends(current_user)):
-    return bench_runner.review_turn(store, user.uid, body)
-
-
-@app.post("/api/arena/review")
-def enter_review(body: bench_runner.ReviewEntry, user: User = Depends(current_user)):
-    return bench_runner.enter_review(store, user.uid, body)
-
-
-@app.get("/api/arena")
-def arena_scores(task: bench_runner.ArenaTask, seed: int, user: User = Depends(current_user)):
-    if seed not in (1, 2, 3):
-        raise HTTPException(422, "Choose seed 1, 2 or 3.")
-    return bench_runner.standings(store, user.uid, task, seed)
-
-
-@app.post("/api/arena")
-def enter_arena(body: bench_runner.Entry, user: User = Depends(current_user)):
-    return bench_runner.enter(store, user.uid, body)
-
-
-@app.post("/api/agent-benchmarks/run")
-def run_agent_benchmark(request: Request, body: bench_runner.Run, user: User = Depends(require_admin)):
-    return bench_runner.run(request, body, store, user)
-
-
 @app.post("/api/plans/generate")
 def generate_plan(request: Request, body: planner.Goal, user: User = Depends(current_user)):
     return planner.generate(request, body, store, user)
@@ -655,7 +590,7 @@ def ai_models(request: Request, user: User = Depends(current_user)):
 
 @app.post("/api/plans/chat")
 def study_chat(request: Request, body: planner.Question, user: User = Depends(current_user)):
-    if not user.is_admin and (body.practice_task or not body.gym or body.gym not in planner.chat_gyms(request, store, user)):
+    if not user.is_admin and (body.practice_task or not body.gym or not planner.member_access(request, store, user).get("study_chat")):
         raise HTTPException(403, "Study chat is unavailable for this account or gym.")
     if body.practice_task:
         if not _env_tasks_allowed(user) or body.selection or body.gym:
@@ -2010,8 +1945,6 @@ def version():
 # The two gymkit modules the browser runs examples with (static/browser-worker.js): comparison and
 # the examples runner. Both are public code; no grader is ever served.
 BROWSER_PY = {name: Path(__file__).resolve().parents[2] / "gymkit" / name for name in ("compare.py", "examples.py")}
-BROWSER_PY["agent_bench.py"] = Path(__file__).resolve().parents[1] / "agent_bench.py"
-BROWSER_PY["boxoffice.py"] = Path(__file__).resolve().parents[1] / "boxoffice.py"
 
 
 @app.get("/browser/{name}")
@@ -2026,6 +1959,14 @@ app.add_api_route(study.PATH, study.reader, methods=["GET"])
 app.add_api_route(study.MEMORY_PATH, study.reader, methods=["GET"])
 app.add_api_route(study.CPU_PATH, study.reader, methods=["GET"])
 app.add_api_route(study.PAPERS_PATH, study.reader, methods=["GET"])
+
+
+@app.get("/static/try.html", include_in_schema=False)
+def old_retry_simulation():
+    # This page was in the sitemap. Send saved links and search results to the course list.
+    return RedirectResponse("/gyms", status_code=301)
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
