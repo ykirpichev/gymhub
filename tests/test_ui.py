@@ -538,61 +538,9 @@ def test_pair_chat(live_board):
     subprocess.run(["node", str(REPO / "tests/ui/check_pair_chat.cjs"), base], cwd=REPO, check=True, timeout=90)
 
 
-@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
-def test_visual_labs(live_board):
-    base, _ = live_board
-    subprocess.run(["node", str(REPO / "tests/ui/check_visual_labs.cjs"), base], cwd=REPO, check=True, timeout=90)
-
-
-@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
-def test_agent_benchmark_explorer(live_board):
-    base, _ = live_board
-    subprocess.run(["node", str(REPO / "tests/ui/check_agent_bench.cjs"), base], cwd=REPO, check=True, timeout=90)
-
-
-@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
-def test_engineering_team_missions(live_board):
-    base, _ = live_board
-    subprocess.run(["node", str(REPO / "tests/ui/check_engineering.cjs"), base], cwd=REPO, check=True, timeout=150)
-
-
-def test_guided_cache_mission(live_board):
-    base, _ = live_board
-    subprocess.run(["node", str(REPO / "tests/ui/check_prefix.cjs"), base], cwd=REPO, check=True, timeout=90)
-
-
-@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
-def test_leadership_practice(live_board):
-    base, _ = live_board
-    subprocess.run(["node", str(REPO / "tests/ui/check_leadership.cjs"), base], cwd=REPO, check=True, timeout=120)
-
-
-def test_sunset_mission(live_board):
-    base, _ = live_board
-    subprocess.run(["node", str(REPO / "tests/ui/check_sunset.cjs"), base], cwd=REPO, check=True, timeout=120)
-
-
-def test_agent_intervention(live_board):
-    base, _ = live_board
-    subprocess.run(["node", str(REPO / "tests/ui/check_premiere.cjs"), base], cwd=REPO, check=True, timeout=150)
-
-
 def test_workspace_resize_and_vim(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_workspace.cjs"), base], cwd=REPO, check=True, timeout=100)
-
-
-def test_boxoffice_competition(live_board):
-    import json
-
-    from gymhub import boxoffice
-
-    base, _ = live_board
-    out = subprocess.run(["node", str(REPO / "tests/ui/check_boxoffice.cjs"), base], cwd=REPO,
-                         check=True, timeout=120, stdout=subprocess.PIPE, text=True)
-    run = json.loads(out.stdout)
-    result = boxoffice.replay(run["seed"], run["mode"], run["commands"])
-    assert result.done and result.snapshot()["points"] == run["points"]
 
 
 @pytest.mark.parametrize("live_board", ["practice"], indirect=True)

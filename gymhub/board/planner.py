@@ -204,23 +204,12 @@ def _production_ready(request: Request) -> bool:
 
 
 def member_access(request, store, user) -> dict:
-    """Expose only explicit, independent grants for this authenticated member."""
+    """What a signed-in member may use: agent-made plans and the study chat, both on unless an operator turned
+    one off for this account (study_chat_access/{uid})."""
     if not user or user.role != "member" or not _production_ready(request):
         return {}
-    grant = store.get("study_chat_access", user.uid) or {}
-    access = {}
-    if grant.get("can_generate_plans") is True:
-        access["can_generate_plans"] = True
-    gyms = grant.get("gyms")
-    if isinstance(gyms, list):
-        valid = [gym for gym in gyms if isinstance(gym, str) and re.fullmatch(r"[\w-]{1,120}", gym)]
-        if valid:
-            access["study_chat_gyms"] = valid
-    return access
-
-
-def chat_gyms(request, store, user) -> list[str]:
-    return member_access(request, store, user).get("study_chat_gyms", [])
+    saved = store.get("study_chat_access", user.uid) or {}
+    return {key: True for key in ("can_generate_plans", "study_chat") if saved.get(key) is not False}
 
 
 def enabled(request: Request, user=None) -> bool:
@@ -458,6 +447,9 @@ def run(config, prompt):
 # per-account BUSY gate already stops a second one while the first is running. Admins have no chat cooldown.
 PLAN_COOLDOWN = 15
 CHAT_COOLDOWN = 3
+# What one member can take from the shared monthly AI cap in a day (UTC). Admins have no daily limit.
+MEMBER_PLANS_PER_DAY = 5
+MEMBER_CHATS_PER_DAY = 100
 
 
 class Cooldown(HTTPException):
@@ -496,6 +488,37 @@ def _reserve(store, key, gap, what):
     return give_back
 
 
+def _count_today(store, key, limit, what):
+    """Count one member request, or refuse it once today's limit is used."""
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+
+    def add(current):
+        used = current["used"] if current and current.get("day") == day else 0
+        if used >= limit:
+            raise HTTPException(429, f"You have used today's {limit} {what}. More are available after 00:00 UTC.")
+        return {"day": day, "used": used + 1, "expire_at": expires_in(2 * 86400)}
+
+    store.transact("throttle", key, add)
+
+
+def _is_member(user) -> bool:
+    return user is not None and not user.is_admin
+
+
+def _check_cap(store, user):
+    """Members' AI use stops at the board's monthly cap, DeepSeek included."""
+    if _is_member(user) and tutor.board_cap_reached(store):
+        raise HTTPException(429, tutor.BOARD_CAP_MESSAGE)
+
+
+def _charge_included(store, user, prompt, max_tokens):
+    """Count a member's DeepSeek request toward the board's monthly cap. The endpoint's stream carries no usage,
+    so this charges the most it can cost: every output token, and at most one input token per two characters."""
+    if _is_member(user):
+        price = llm.MODAL_PRICES["deepseek"]
+        tutor.charge_board(store, (len(prompt) / 2 * price["input"] + max_tokens * price["output"]) / 1_000_000)
+
+
 @contextmanager
 def connection(request, store, user, *, chat_gym=None, generate_plan=False):
     """Share the planner's access checks and rate limit with study chat. The caller holds the connection until
@@ -506,7 +529,7 @@ def connection(request, store, user, *, chat_gym=None, generate_plan=False):
     if not allowed and generate_plan:
         allowed = member_access(request, store, user).get("can_generate_plans", False)
     elif not allowed and chat_gym:
-        allowed = chat_gym in chat_gyms(request, store, user)
+        allowed = member_access(request, store, user).get("study_chat", False)
     if not allowed or request.headers.get("origin") != origin:
         raise HTTPException(403, "This account or site doesn’t have access to DeepSeek.")
     who = getattr(user, "uid", None) or "local"
@@ -529,6 +552,10 @@ def connection(request, store, user, *, chat_gym=None, generate_plan=False):
             if gap:
                 kind = "plan" if generate_plan else "chat"
                 give_back = _reserve(store, f"deepseek-{kind}-{who}", gap, what)
+            if _is_member(user):
+                _check_cap(store, user)
+                limit, noun = (MEMBER_PLANS_PER_DAY, "study plans") if generate_plan else (MEMBER_CHATS_PER_DAY, "study questions")
+                _count_today(store, f"{'plans' if generate_plan else 'chats'}-today-{who}", limit, noun)
         yield config
     except BaseException:
         if give_back:
@@ -675,6 +702,8 @@ def generate(request, body, store, user=None):
             plan = _paid_plan(store, chosen, body, prompt, activities)
             if plan is not None:
                 return plan
+        _check_cap(store, user)  # the models above may have used the rest of it
+        _charge_included(store, user, prompt, OUTPUT_TOKENS)
         started = time.monotonic()
         try:
             doc = decode(run(config, prompt), activities, request_goal=body)
@@ -838,6 +867,7 @@ def chat(request, body: Question, store, user):
                                                           reply.status_code, reply.text[:300])
                 busy = " It is busy or starting up." if reply.status_code in (429, 503) else ""
                 raise HTTPException(502, f"DeepSeek answered HTTP {reply.status_code}.{busy} Send it again in a moment.")
+            _charge_included(store, user, prompt, payload["max_tokens"])
             if body.exercise and not _streams(request, action):
                 text = tutor.coaching_reply("".join(_chat_text(reply, started)), action=action)
                 reviews.assisted(store, user.uid, body.gym, body.exercise)

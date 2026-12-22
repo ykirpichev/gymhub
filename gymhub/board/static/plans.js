@@ -443,18 +443,19 @@ const mistakeBook = (() => {
       const card = document.createElement("article");
       card.className = "panel";
       const isCode = !["Answer","Practice"].includes(item.kind);
+      const removed = item.route.startsWith("#/tasks/"); // Skill rounds are gone. Keep the saved question and note.
       const date = item.due == null ? "Review cycle complete" : due(item) ? "Due now" : "Due " + new Date(item.due).toLocaleDateString();
       card.innerHTML = `<div class="small muted">${esc(date)} · ${item.stage}/4 reviews · ${item.count} missed</div>
         <h2>${esc(item.title)}</h2>
         ${isCode ? `<b>Predict ${esc(item.kind.toLowerCase())}${item.target ? " for " + esc(item.target) : ""}</b>` : ""}
         <pre>${esc(item.prompt)}${item.clipped ? "…" : ""}</pre>
-        <div class="viz-controls"><a class="button primary" href="${esc(item.route)}">${isCode && !item.clipped ? "Retry prediction" : "Open exercise"} →</a>
+        <div class="viz-controls">${removed ? "" : `<a class="button primary" href="${esc(item.route)}">${isCode && !item.clipped ? "Retry prediction" : "Open exercise"} →</a>`}
         ${studySkills.similar(item)}
         <button type="button" class="ghost" data-remove>Remove</button></div>
         <details><summary>My attempt &amp; feedback</summary><pre>${esc(item.attempt)}</pre><p>${esc(item.note)}</p>
-        ${due(item) && !item.checkedOnly ? '<div class="viz-controls"><button type="button" data-pass>Remembered</button><button type="button" data-again>Review tomorrow</button></div>' : ""}</details>`;
+        ${due(item) && (removed || !item.checkedOnly) ? '<div class="viz-controls"><button type="button" data-pass>Remembered</button><button type="button" data-again>Review tomorrow</button></div>' : ""}</details>`;
       list.append(card);
-      card.querySelector("a").onclick = () => { retry = isCode && !item.clipped ? {...item,owner:key()} : null; };
+      if (!removed) card.querySelector("a").onclick = () => { retry = isCode && !item.clipped ? {...item,owner:key()} : null; };
       function change(action) {
         const entries = read();
         const current = entries.find(x => x.id === item.id);
@@ -1219,7 +1220,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   }
 
   function canAsk(gym) {
-    return state.me?.plan_agent || (gym && state.me?.study_chat_gyms?.includes(gym));
+    return state.me?.plan_agent || (gym && state.me?.study_chat);
   }
 
   // Separate the problem conversation from the unlocked editorial on the same page.

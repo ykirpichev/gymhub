@@ -26,7 +26,7 @@ def test_course(course, tmp_path):
         "tools": ["rattle"], "gpu": False, "arch": "amd64", "os": "linux", "avx2": True,
     }
     tracks = course.manifest["tracks"]
-    assert len(tracks) == 25
+    assert len(tracks) == 26
     assert tracks[0]["exercises"][:2] == ["why_proofs", "battery_gauge"]
     assert tracks[1]["exercises"][0] == "first_program"
     assert load_gym(course.root).lang("rattle").kind == "rattle"
@@ -40,9 +40,9 @@ def test_course(course, tmp_path):
             assert set(course.starters(slug)) == set(course.references(slug)) == {"rattle"}
             assert rebuilt.starters(slug) == course.starters(slug)
             assert rebuilt.references(slug)["rattle"].read_text() == course.references(slug)["rattle"].read_text()
-    assert len(labs) == 90 and labs[-2:] == ["search_rows", "parallel_search"]
+    assert len(labs) == 98 and labs[-2:] == ["search_rows", "parallel_search"]
     contracts = [slug for slug in labs if rattle._header(course.starters(slug)["rattle"])["total"]]
-    assert len(contracts) == 47 and contracts[-2:] == ["count_up_to", "cancel_transfer"]
+    assert len(contracts) == 50 and contracts[-2:] == ["store_and_return", "cancel_transfer"]
     for track in tracks:
         assert course.meta(track["exercises"][0])["kind"] == "lesson"
         activities = track["exercises"]
@@ -158,6 +158,12 @@ def test_practice_headers_and_local_helpers(course):
     total = course.starters("space_left")["rattle"]
     with pytest.raises(CompileError, match="signature"):
         rattle._program("pub fn solve(capacity: u8, used: u8) -> u8 { 0 }", total, [[0, 0]])
+
+
+def test_unsafe_only_in_contract_labs(course):
+    # The checker proves each unsafe use. Practice labs still reject the word (above).
+    source = course.references("guarded_read")["rattle"].read_text()
+    assert "get_unchecked" in rattle._program(source, course.starters("guarded_read")["rattle"], [[[4, 9], 1]])
 
 
 def test_sequence_and_parallel_boundaries(course):
@@ -327,7 +333,7 @@ def test_standalone_lesson_programs(course, tmp_path):
 
     sources = lesson_sources()
     lessons = [s for s in course.slugs() if course.meta(s)["kind"] == "lesson"]
-    assert len(lessons) == 90 and list(sources) == lessons
+    assert len(lessons) == 98 and list(sources) == lessons
     for slug in lessons:
         text = course.statement(slug)
         [program] = re.findall(r"```rattle\n(.*?)```", text, re.S)
