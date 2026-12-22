@@ -18,7 +18,7 @@ const courseStories = {
   },
   rattle: {
     hook: "Learn to write programs that come with a proof, from a one-line contract to a log search tool that runs on two threads.",
-    journey: "Each of the 114 coding exercises follows a runnable lesson. See why proofs are worth the trouble, review Rust and learn the language with a card for each construct. Then prove loops, lemmas and contracts in AnTT, use linear types as protocols and build a file importer, a TCP service and an async dispatcher.",
+    journey: "Each of the 121 coding exercises follows a runnable lesson. See why proofs are worth the trouble, review Rust and learn the language with a card for each construct. Then prove loops, lemmas and contracts in AnTT, use linear types as protocols and build a file importer, a TCP service and an async dispatcher.",
     reflect: "If the second worker finishes first, how does your search tool still produce the same file as a single pass over the log?",
     chapters: {
       why_proofs: "Find an overflow that tests miss, then attack a contract that promises too little.",
@@ -43,10 +43,11 @@ const courseStories = {
       datagrams: "Receive a UDP beacon and build a TCP service that replies only to complete requests.",
       thread_lifecycle: "Decide what each thread can own or borrow and combine independent results after a join.",
       shared_owner: "Give one ledger two owners, protect a complete update and shut down a channel.",
-      merge_design: "Choose the information each worker sends and restore zone order after both workers finish.",
-      async_control: "Trace a countdown across suspensions and prove what a canceled task leaves behind.",
-      retry_policy: "Fit retries into a time budget and resume a waiting task when its waker signals.",
+      merge_design: "Prove a count of distinct IDs from two workers and restore zone order after both finish.",
+      async_control: "Prove each step of a countdown and what a canceled task leaves behind.",
+      retry_policy: "Fit retries into a time budget, resume a waiting task when its waker signals and prove how long the queue waits.",
       round_trip: "Prove a codec, a cache and a worker pool, each against the promise that matters most.",
+      crate_modules: "Split a program into files that rely on each other’s contracts, limit what each may do and count exactly across threads.",
       line_match: "Search a file on two threads and preserve the order of the matching lines.",
     },
   },

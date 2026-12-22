@@ -30,7 +30,7 @@ def test_activities(course):
         "python": 18,
         "rust": 38,
         "cpp": 27,
-        "rattle": 27,
+        "rattle": 28,
     }
     assert len(course.manifest["tracks"]) == tracks[course.id]
     labs = {}
@@ -44,9 +44,9 @@ def test_activities(course):
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
         "cpp": 121,
-        "rust": 79,
+        "rust": 82,
         "python": 101,
-        "rattle": 114,
+        "rattle": 121,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
@@ -69,7 +69,7 @@ def test_activities(course):
               "rattle": ["why_proofs", "battery_gauge", "first_program", "syntax_units", "dock_contract", "space_left", "native_proof",
                          "undo_log", "thermometer", "dock_borrow", "dequeue", "loop_invariant", "peak_proof", "clamp_proof", "fair_split_proof",
                          "pyramid_proof", "admit_batch", "dock_shift", "withdrawal_contract", "settle_hold", "magic_sevenths", "count_up_to", "guarded_read", "store_and_return", "journal_export",
-                         "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
+                         "tcp_service", "channel_job", "worker_report", "async_dispatch", "proved_dispatch", "parallel_search"],
               "cpp": ["cpp_routes", "cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "repair_averages", "cpp_strings", "tidy_settings", "cpp_pointers", "merge_late", "cpp_classes", "scoreboard",
                       "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_lifetimes", "owned_slab", "bounded_stack", "ring_buffer", "connection_pool", "cpp_inheritance", "undo_history", "message_template", "text_format", "traced_call", "move_only_task", "runs_by", "cpp_graphs", "failing_links", "cpp_dijkstra", "critical_tasks", "backup_plan", "roll_out", "kv_store", "kv_session", "load_once", "fetch_all", "closest_customers", "speed_up_report", "changed_pixels", "blur_image", "decode_fields", "hide_members", "typed_amounts", "release_order", "borrow_callable", "resp_parser", "expiring_database", "poll_server", "wait_for_work", "tensor_views", "broadcast_ops", "autograd", "einsum", "price_levels", "order_book", "order_types"]}[course.id]
     slugs = course.slugs()
