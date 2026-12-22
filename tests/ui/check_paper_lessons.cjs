@@ -41,7 +41,7 @@ async function check(browser,width) {
   const fits = async ()=>assert(await guide.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"guide overflow "+width);
   const open = async id=>{
     await p.goto(origin+"/#/papers/"+id+"/understand");
-    await p.locator(".pr-modes [aria-current][href$='/"+id+"/understand']").waitFor();
+    if (id!=="flash-attention") await p.locator(".pr-modes [aria-current][href$='/"+id+"/understand']").waitFor();
     await p.waitForSelector("#step-problem[open] .paper-aid");
     assert.equal(await p.locator(".pl-scene:visible, [data-lost]:visible").count(),0);
     assert.equal(await p.locator("[data-pick]:visible").count(),0);
@@ -50,28 +50,23 @@ async function check(browser,width) {
       await p.screenshot({path:path.join(preview,id+width+".png")});
     }
     await fits();
+    if (id==="flash-attention") return;
     await p.click("#step-problem .pl-story > summary");
     await p.waitForSelector(".pl-scene");
   };
   const jump = id=>p.selectOption(".pw-nav select",id);
   await open("flash-attention");
-  await p.selectOption("[data-tile]","no");
-  assert.match(await p.innerText(".pl-scene output"),/12 transfers/);
-  await p.selectOption("[data-tile]","yes");
-  assert.match(await p.innerText(".pl-scene output"),/No score/);
   const problem = p.locator("#step-problem");
-  await problem.locator(".pl-inline").first().click();
-  await problem.locator("[data-return]").click();
-  await problem.locator(".pl-help summary").click();
-  await problem.locator("[data-lost]").click();
-  await problem.locator("[data-level='2']").click();
-  assert.match(await problem.locator(".pl-definition").innerText(),/Σ exp/);
-  await problem.locator("[data-rate=yes]").click();
+  await problem.locator('[aria-label="Explain Attention"]').click();
+  assert.match(await p.innerText(".fa-help"),/Each token/);
+  await p.click("[data-known]");
   await jump("equation");
-  await p.click("[data-score=four]");
-  await p.click("[data-var='2']");
-  assert.match(await p.innerText("[data-symbol]"),/≈ 8\./);
-  assert.equal(await p.innerText("[data-exact]"),"8");
+  await p.selectOption("[data-weight]","4");
+  await p.click(".pr-derive summary");
+  await p.click('#step-equation [aria-label="Explain ℓ"]');
+  await p.click(".fa-help summary");
+  assert.match(await p.innerText(".fa-help"),/1, 1 and 4.*1.5.*8/);
+  await p.click(".fa-close");
   await fits();
   await open("loopserve");
   await p.selectOption("[data-refill]","no");

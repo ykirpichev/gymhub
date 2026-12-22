@@ -120,7 +120,7 @@ const paperStudy = (() => {
     }
   }
 
-  function explain(paper, worked) {
+  function explain(paper, worked, row, step) {
     const g = paper.guide, lab = g.experiment;
     if (lab) {
       const problem = paper.steps.find(s=>s.id==="problem");
@@ -134,13 +134,13 @@ const paperStudy = (() => {
         [lab.page,worked.code]
       ];
     }
-    return paper.id === "flash-attention" ? [
-      [5,paper.guide.idea],
-      [5,"Suppose two blocks have the same maximum score. The first has mass 2 and output 4, the second mass 1 and output 10. Their combined output is (2 × 4 + 1 × 10) / 3 = 6. A simple average gives 7 because it ignores mass."],
-      [5,"1. Choose the larger block maximum M.\n2. Rewrite exp(s − M) as exp(s − m) × exp(m − M).\n3. Multiply each block’s mass and weighted sum by exp(m − M).\n4. Divide the combined weighted sum by the combined mass."],
+    return row ? [
+      [step?.read[0][1] || 6,flashReader.cues[step?.id || "problem"]],
+      [5,"The first block has average 4 and weight 2. The last value is 10 with weight "+row.k+". "+row.calculation],
+      [5,"1. Choose the larger block maximum M.\n2. Rewrite exp(s − M) as exp(s − m) × exp(m − M).\n3. Multiply each block’s mass and weighted sum by exp(m − M).\n4. Divide the combined weighted sum by the combined mass.\n\nFor this row, "+row.calculation],
       [4,"A query scores each key. Softmax turns the scores into weights that sum to one. The output is a weighted sum of values. HBM is large GPU memory. SRAM is smaller, faster memory where the kernel works on each tile."],
       [6,paper.guide.limit + " Compare end-to-end training at the same batch size and precision before extrapolating from Figure 2."],
-      [5,"# Merge two scalar block summaries\nfrom math import exp\n\ndef merge(a, b):\n    M = max(a[0], b[0])\n    w = [mass * exp(m - M) for m, mass, out in (a, b)]\n    return (w[0]*a[2] + w[1]*b[2]) / sum(w)\n\nprint(merge((0, 2, 4), (0, 1, 10)))  # 6.0"]
+      [5,"# Merge two scalar block summaries\nfrom math import exp\n\ndef merge(a, b):\n    M = max(a[0], b[0])\n    w = [mass * exp(m - M) for m, mass, out in (a, b)]\n    return (w[0]*a[2] + w[1]*b[2]) / sum(w)\n\nprint(merge((0, 2, 4), ("+row.m+", 1, 10)))  # "+row.output]
     ] : [
       [4,paper.guide.idea],
       [4,"Give A two passes and B four. With two slots, A finishes after wave 2. Waiting for B wastes two slot-steps. If C needs two passes, it can take A’s slot in waves 3–4 once A’s exit and cache updates are committed."],
@@ -155,26 +155,29 @@ const paperStudy = (() => {
     const g = paper.guide, selection = thread.pick;
     const step = paper.steps.find(s=>s.id===thread.step);
     const worked = g.experiment && paperLabs.workedExample(g.experiment,thread.params);
+    const row = paper.flash && flashReader.example(thread.params?.[0]);
     const sources = (step?.claims || []).map(([claim,n,quote]) =>
       `Authors, p. ${n}: ${claim}${quote ? " — " + quote : ""}`);
     const pages = new Set([...(step?.read || []).map(r=>r[1]),...(step?.claims || []).map(c=>c[1])]);
     if (selection?.page) pages.add(selection.page);
+    if (selection?.source) pages.add(selection.source);
     if (selection?.diagramPage) pages.add(selection.diagramPage);
     if (!step) pages.add(g.page);
     const includeExample = worked && (!selection || selection.topic===1 || selection.unit==="lab-intro");
     if (includeExample) pages.add(g.experiment.page);
     const context = [paper.full + " · arXiv " + g.version,
       selection?.quote && (selection.raw ? "Selected text" : "Guide excerpt") + (selection.raw && selection.page ? " on p. " + selection.page : "") + ": " + selection.quote,
+      selection?.source && "Guide definition for this selection, p. "+selection.source+": "+selection.local,
       thread.seed && "Prior AI reply for discussion only, not source evidence: "+thread.seed,
+      row && ["equation","backward"].includes(step?.id) && "Illustrative row with values 2, 6 and 10 and weights 1, 1 and "+row.k+". Output "+row.calculation+". First probability "+row.probability,
       includeExample && "GymHub illustration only, related to p. "+g.experiment.page+": "+g.experiment.concept+"\n"+worked.example,
       step ? "GymHub guide, "+step.title+": "+step.aid : "GymHub overview: "+g.idea,
       ...sources, !step && "Reported result, p. "+g.page+": "+g.result,
       !step && "GymHub interpretation: "+g.limit].filter(Boolean).join("\n\n").slice(0,16000);
-    const answers = explain(paper,worked);
-    if (step && g.short[step.id]) answers[0] = [step.read?.[0]?.[1] || g.page, g.short[step.id][1]];
-
+    const answers = explain(paper,worked,row,step);
+    if (!row && step && g.short[step.id]) answers[0] = [step.read?.[0]?.[1] || g.page, g.short[step.id][1]];
     if (selection?.diagramPage===g.page) answers[0]=[g.page,g.result+" "+g.limit];
-    if (selection?.local && answers[selection.topic]) answers[selection.topic]=[selection.page,selection.local];
+    if (selection?.local && answers[selection.topic]) answers[selection.topic]=[selection.page || selection.source || answers[selection.topic][0],selection.local];
     const title = paper.title+" · "+(selection?.label || step?.title || "Overview");
     return {answers,pages,context,title};
   }
@@ -203,6 +206,7 @@ const paperStudy = (() => {
     bar.className = "ps-select";
     bar.hidden = true;
     bar.innerHTML = '<button>Highlight</button><button>Add note</button><button>Ask</button><button>Derive</button><button>Challenge</button><button>Code</button>';
+    if (paper.flash) bar.innerHTML = "<button>Highlight</button><button>Add note</button><button>Explain</button>";
     root.append(bar);
     let draft;
     function cleanup() {
@@ -276,6 +280,7 @@ const paperStudy = (() => {
     const lab = find(".ps-lab"), experiment = paper.guide.experiment;
     const gym = state.me?.plan_agent ? undefined : paper.course;
     const available = !guest() && studyPlans.canAsk(gym);
+    let flash;
     const threads = paperThreads.bind({host,paper,space,save:persist,open:()=>open("Reading companion",true),
       close,go,reveal,signal,material:t=>material(paper,t),available,gym});
     function ask(pick,topic,resume=false,pin=false) {
@@ -285,13 +290,14 @@ const paperStudy = (() => {
         return;
       }
       const step = pick ? paper.steps.find(s=>s.id===pick.area) : current();
-      const params = experiment && [...lab.querySelectorAll("select")].map(el=>Number(el.value));
+      const params = flash ? [flash.weight()] : experiment && [...lab.querySelectorAll("select")].map(el=>Number(el.value));
       threads.start(step,pick,params,topic,resume,pin);
     }
     const workspace = paperWorkspace.bind(root,paper,viewer,space,persist,signal,ask,!parts[3] || parts[3]===space.reading?.step);
-    paperLessons.bind(root,paper,{read,space,persist,ask,available,jump:workspace.jump});
+    if (paper.flash) flash=flashReader.bind(root,{space,persist,ask,viewer,available,jump:workspace.jump});
+    else paperLessons.bind(root,paper,{read,space,persist,ask,available,jump:workspace.jump});
     root.addEventListener("paperjump",e=>workspace.jump(e.detail),{signal});
-    if (space.discuss && wide.matches && threads.active() && !current()?.recall && !parts[4]) ask(null,null,true);
+    if (!paper.flash && space.discuss && wide.matches && threads.active() && !current()?.recall && !parts[4]) ask(null,null,true);
     else space.discuss=false;
     if (lab) paperLabs.bind(lab,experiment,paperLessons.get(paper),find(".pl-scene"));
     if (experiment) find("[data-explain-lab]").onclick = () => ask(undefined,1);
@@ -301,7 +307,9 @@ const paperStudy = (() => {
     const units = new Map();
     function index(container,area) {
       if (!container) return;
-      container.querySelectorAll(".paper-aid,.paper-claims li,.pr-derive p,.pr-chart,.pr-exercise p,.pr-summary > p").forEach((el,i) => {
+      const passages = flash ? ".paper-aid > p,.pr-derive p:not([data-scale]),.pr-chart" :
+        ".paper-aid,.paper-claims li,.pr-derive p,.pr-chart,.pr-exercise p,.pr-summary > p";
+      container.querySelectorAll(passages).forEach((el,i) => {
         const token = area + "-" + i;
         el.dataset.psUnit = token;
         units.set(token,el);
@@ -320,6 +328,13 @@ const paperStudy = (() => {
       units.set(token,el);
     });
     // The lab introduction is stable. Chart values change with the controls.
+    if (flash) {
+      for (const el of root.querySelectorAll(".fa-merge > p:not([data-note])")) {
+        const name="flash-example-"+units.size;
+        el.dataset.psUnit=name;
+        units.set(name,el);
+      }
+    }
     const intro = lab?.querySelector(".ps-experiment > p");
     if (intro) {
       intro.dataset.psUnit = "lab-intro";
@@ -327,7 +342,7 @@ const paperStudy = (() => {
     }
     function target(note) {
       if (note.page) return find(`.ps-text[data-page="${Number(note.page)}"]`);
-      if (note.mode === mode) return units.get(note.unit);
+      if (flash || note.mode === mode) return units.get(note.unit);
     }
     function paint() {
       if (!CSS.highlights) return;
@@ -340,7 +355,8 @@ const paperStudy = (() => {
       const sel = window.getSelection();
       if (modal.matches(":modal") || !sel?.rangeCount || sel.isCollapsed) return;
       const range = sel.getRangeAt(0);
-      const el = range.startContainer.parentElement?.closest("[data-ps-unit],.ps-text");
+      const start = range.startContainer;
+      const el = (start.nodeType===Node.ELEMENT_NODE ? start : start.parentElement)?.closest("[data-ps-unit],.ps-text");
       if (!el || !root.contains(el) || !el.contains(range.endContainer)) return;
       const raw = range.toString(), quote = sel.toString().trim();
       if (!quote || raw.length > 4000 || quote.length > 4000) return;
@@ -389,7 +405,7 @@ const paperStudy = (() => {
     function reveal(note) {
       if (!note) return;
       close();
-      if (!note.page && mode !== note.mode) {
+      if (!paper.flash && !note.page && mode !== note.mode) {
         location.hash = href(id,note.mode,note.area) + "/" + encodeURIComponent(note.id);
         return;
       }
@@ -398,7 +414,7 @@ const paperStudy = (() => {
         return;
       }
       const el = target(note);
-      if (note.area === "overview") find(".pr-summary").open = true;
+      if (note.area === "overview" && find(".pr-summary")) find(".pr-summary").open = true;
       else if (!note.page) {
         const section = [...root.querySelectorAll(".paper-step")].find(s=>s.dataset.id===note.area);
         if (section) section.open = true;
@@ -422,6 +438,12 @@ const paperStudy = (() => {
       host.innerHTML = `<p class="muted">Select a passage in this guide or its PDF to highlight it or attach a note. Saved in this browser.</p>
         <button data-new-note>+ New note</button>`;
       host.querySelector("button").onclick = () => edit({id:newId(),mode,area:current()?.id || "overview",label:current()?.title || "Overview"});
+      if (paper.flash && space.explanation) {
+        const draft=document.createElement("article");
+        draft.innerHTML="<b>Saved explanation</b><p></p>";
+        draft.querySelector("p").textContent=space.explanation;
+        host.append(draft);
+      }
       for (const note of doc.notes) {
         const row = document.createElement("article");
         row.innerHTML = `<small>${esc(note.label)}</small>
@@ -447,6 +469,13 @@ const paperStudy = (() => {
       if (!draft || action < 0) return;
       const note = {...draft,id:newId()};
       bar.hidden = true;
+      if (flash && action===2) {
+        const el=target(note);
+        if (el && window.getSelection()?.rangeCount) flash.explain(el,note);
+        window.getSelection()?.removeAllRanges();
+        draft=null;
+        return;
+      }
       window.getSelection()?.removeAllRanges();
       if (action===0) commit(note);
       if (action===1) edit(note);

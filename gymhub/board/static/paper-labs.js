@@ -57,12 +57,12 @@ const paperLabs = (() => {
       return exampleHtml(paper.guide.experiment, step === "skim", paper.pdf);
     }
     const flash = paper.id === "flash-attention";
-    if (step !== (flash ? "problem" : "method") && step !== "skim") return "";
+    if (step !== (flash ? "new" : "method") && step !== "skim") return "";
     const page = flash ? 5 : 7;
-    return `<details class="ps-lab" ${step === "skim" ? "" : "open"}>
-      <summary><span class="paper-tag">Interactive lab</span> ${flash ? "How much data crosses HBM?" : "When can a GPU slot be reused?"}</summary>
+    return `<details class="ps-lab${flash ? " fa-extra" : ""}" ${flash || step === "skim" ? "" : "open"}>
+      <summary>${flash ? "Estimate traffic for one attention head" : '<span class="paper-tag">Interactive lab</span> When can a GPU slot be reused?'}</summary>
       <div class="ps-experiment">
-        <p>${flash ? "Change the width of each key/value tile. Watch how many times the forward pass revisits the query rows."
+        <p>${flash ? "This estimate covers one head in the forward pass. Figure 2 measures a full batch across many heads, including the backward pass. Change the tile size to see how often the GPU reloads each query."
           : "A, B and C arrive together. Each pass takes one wave. Follow the two GPU slots as tokens finish."}</p>
         <div class="ps-params">${flash ?
           choice("Tokens","n",[512,1024,2048,4096],1024) + choice("Keys per tile","tile",[16,32,64,128],64)

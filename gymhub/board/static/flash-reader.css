@@ -1,0 +1,51 @@
+/* FlashAttention shares the source viewer and notebook with the other guides. */
+.fa-reader .pr-guide { font-size:16px; line-height:1.55; }
+.fa-reader .paper-head { margin:8px 3px 14px; }
+.fa-reader .paper-head small,.fa-reader .paper-head [role=status] { font-size:13px; }
+.fa-reader .paper-head [role=status]:empty { display:none; }
+.fa-reader .paper-step { margin:8px 0; }
+.fa-reader .paper-step > summary { padding:14px 18px; gap:12px; }
+.fa-reader .paper-step[open] .paper-step-title b { font-size:20px; letter-spacing:-.025em; line-height:1.25; text-wrap:balance; }
+.fa-reader .paper-step-title small { font-size:12px; }
+.fa-reader .paper-aid { margin:0; }
+.fa-reader .paper-aid p { margin:0 0 12px; }
+.fa-reader .paper-read { padding:0; background:none; margin:0 0 14px; font-size:13px; }
+.fa-reader .paper-read a { color:var(--good); }
+.fa-reader .pr-chart { margin:14px 0; }
+.fa-reader .pr-chart h3 { font-size:16px; }
+.fa-reader .fa-check,.fa-reader .fa-extra,.fa-reader .fa-advanced { margin:14px 0; border-top:1px solid var(--line); padding-top:12px; }
+.fa-reader :is(.fa-check,.fa-extra,.fa-advanced,.fa-help) summary { font-size:14px; font-weight:550; cursor:pointer; }
+.fa-reader .fa-check > summary { color:var(--muted); }
+.fa-reader .paper-check { margin-top:10px; }
+.fa-next,.fa-actions,.fa-pair { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.fa-reader .fa-next .paper-next { white-space:normal; text-align:left; line-height:1.4; font-size:14px; height:auto; padding:10px 14px; margin:0; }
+.fa-reader .fa-next [data-finish],.fa-actions button,.fa-help .fa-close { background:none; color:var(--good); font-weight:550; padding:5px 2px; font-size:13px; border:0; cursor:pointer; }
+.fa-reader .fa-next [data-finish][hidden] { display:none; }
+.fa-reader .fa-merge { margin:14px 0; padding:0; background:none; border:0; font-size:inherit; }
+.fa-pair > div { flex:1 1 145px; padding:12px; border-radius:10px; background:var(--bg); }
+.fa-pair :is(small,strong) { display:block; }
+.fa-pair small { font-size:13px; color:var(--muted); }
+.fa-merge select { font:inherit; padding:3px 8px; margin-left:6px; color:var(--text); background:var(--panel); border-radius:7px; border:1px solid var(--line); }
+.fa-weight-key { display:flex; justify-content:space-between; margin-top:12px; font-size:13px; color:var(--muted); }
+.fa-weights { margin:2px 0 12px; font-variant-numeric:tabular-nums; }
+.fa-weights > div { display:grid; grid-template-columns:2em 1fr 3em; gap:10px; align-items:center; text-align:right; font-size:14px; }
+.fa-weights i { height:10px; background:#718aa7; border-radius:3px; }
+.fa-weights div:last-child i { background:var(--good); }
+.fa-merge output,.fa-equation,.fa-calc,.fa-flow { display:block; margin:12px 0; padding:14px; color:var(--text); background:var(--wash); border-radius:10px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.fa-merge output { font-weight:650; }
+.fa-flow div { display:grid; gap:2px; }
+.fa-flow div + div { margin-top:12px; }
+.fa-calc p { margin:5px 0; }
+.fa-reader .fa-help { margin:8px 0 16px; padding:12px 16px; background:var(--panel); border:1px solid var(--line); border-left:3px solid var(--good); border-radius:8px; font-size:14px; line-height:1.5; color:var(--text); }
+.fa-help p { margin:5px 0; }
+.fa-help .fa-close { float:right; font-size:20px; line-height:1; padding:0 4px; }
+.fa-reader .fa-floating { position:fixed; z-index:20; width:min(360px,95vw); max-height:50dvh; overflow:auto; box-shadow:0 6px 28px #0002; }
+.fa-reader .fa-advanced .pt-row { margin-top:8px; }
+.fa-reader .pr-guide .pl-inline { font-size:inherit; line-height:inherit; min-height:0; text-align:inherit; color:inherit; text-decoration-color:var(--good); }
+@container (max-width:420px) {
+  .fa-reader .paper-step > summary { padding:12px; gap:8px; }
+  .fa-reader .paper-step[open] .paper-step-title b { font-size:18px; }
+  .fa-reader .paper-step-body { padding-inline:13px; }
+  .fa-reader .paper-num { width:26px; height:26px; font-size:14px; }
+  .fa-reader .paper-step > summary svg { width:14px; }
+}

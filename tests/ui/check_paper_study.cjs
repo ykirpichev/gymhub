@@ -33,12 +33,11 @@ async function check(browser,width) {
   });
   const fit = async () => assert(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
   const select = async () => {
-    const el = p.locator("article.pr-summary > p").first();
+    const el = p.locator(".fa-reader #step-problem .paper-aid p,article.pr-summary > p").first();
     await el.scrollIntoViewIfNeeded();
     await el.evaluate(node=>{
       const range = new Range();
-      range.setStart(node.firstChild,0);
-      range.setEnd(node.firstChild,23);
+      range.selectNodeContents(node);
       window.getSelection().removeAllRanges();
       window.getSelection().addRange(range);
     });
@@ -50,7 +49,8 @@ async function check(browser,width) {
   const flash = origin + "/#/papers/flash-attention/";
   await p.goto(flash+"skim");
   await p.click("[data-bookmark]");
-  await p.click(".ps-lab > summary");
+  await p.selectOption(".pw-nav select","new");
+  await p.click("#step-new .fa-extra > summary");
   await p.selectOption("[data-param=tile]","16");
   assert.match(await p.innerText(".ps-caption"),/more traffic/);
   await p.selectOption("[data-param=tile]","128");
@@ -59,6 +59,7 @@ async function check(browser,width) {
   await p.selectOption("[data-param=n]","2048");
   assert.equal(await p.locator(".ps-tiles i").count(),16);
   await fit();
+  await p.selectOption(".pw-nav select","problem");
   await select();
   await p.getByRole("button",{name:"Add note",exact:true}).click();
   await modal.locator("textarea").fill("Private <img src=x> reminder");
@@ -72,8 +73,13 @@ async function check(browser,width) {
   await modal.locator("textarea").fill("Private revision");
   await modal.getByText("Save note").click();
   await select();
-  await p.locator(".ps-select").getByText("Ask",{exact:true}).click();
-  assert.equal(await modal.locator(".ps-example pre").count(),0);
+  await p.locator(".ps-select").getByText("Explain",{exact:true}).click();
+  await p.waitForSelector(".fa-help");
+  assert(!await modal.isVisible());
+  assert.match(await p.innerText(".fa-help"),/Figure 2/);
+  await p.click("[data-followup]");
+  assert(!await modal.locator("[data-role]").isVisible());
+  await modal.locator(".fa-advanced summary").click();
   await modal.getByText("Show code").click();
   assert.match(await modal.locator(".ps-example").innerText(),/def merge/);
   assert.equal(chats.length,0);
@@ -81,7 +87,7 @@ async function check(browser,width) {
   await modal.locator(".ps-log article").filter({hasText:"illustrative example"}).waitFor();
   assert.equal(chats[0].paper,"flash-attention");
   assert.equal(chats[0].gym,"flash-attention");
-  assert.match(chats[0].context,/Selected text.*Compute exact attention/);
+  assert.match(chats[0].context,/Selected text.*Attention lets each token/);
   assert(!JSON.stringify(chats).includes("Private"));
   await modal.locator("textarea").fill("Why?");
   await modal.getByText("Send question").click();
@@ -94,6 +100,7 @@ async function check(browser,width) {
   await p.click(".pr-pdf [data-close]");
   if(width<1000) await p.click("[data-companion]");
   assert.equal(await modal.locator(".ps-log article").count(),2);
+  if(!await modal.locator("[data-compare]").isVisible()) await modal.locator(".fa-advanced summary").click();
   await modal.locator("[data-compare]").click();
   assert.equal(chats.length,2);
   await modal.locator("textarea").fill("Where could this fail?");
@@ -112,7 +119,7 @@ async function check(browser,width) {
   await modal.locator("textarea").fill("Branch draft");
   await modal.locator("[data-pin-thread]").click();
   await p.reload();
-  if(width<1000) await p.click("[data-companion]");
+  await p.click("[data-companion]");
   await modal.locator("[data-parent]").waitFor();
   assert.equal(await modal.locator("textarea").inputValue(),"Branch draft");
   assert.equal(await modal.locator("[data-pin-thread]").getAttribute("aria-pressed"),"true");
@@ -121,22 +128,21 @@ async function check(browser,width) {
   await modal.locator("[data-role]").selectOption("2");
   assert.equal(await modal.locator(".ps-log article").count(),1);
   await close();
-  await p.getByText("Pin figure",{exact:true}).click();
-  await modal.locator(".pw-reference .pr-chart").waitFor();
-  await close();
-  await p.goto(flash+"master");
-  await p.waitForSelector("#step-problem[open]");
-  await p.click("#step-problem [data-keep-step]");
-  await modal.locator(".pw-reference").waitFor();
-  if (width>=1000) {
-    await p.selectOption(".pw-nav select","equation");
-    await p.waitForSelector("#step-equation[open]");
-    assert.match(await modal.locator(".pw-reference").innerText(),/one head/);
-  }
+  await p.goto(flash+"master/equation");
+  await p.waitForSelector("#step-equation[open]");
+  await p.selectOption("[data-weight]","4");
+  await p.click(".pr-derive summary");
+  await p.click('#step-equation [aria-label="Explain ℓ"]');
+  await p.click("[data-followup]");
+  assert.equal(chats.length,4);
+  assert.match(await modal.locator(".pt-context pre").textContent(),/weights 1, 1 and 4.* = 8/);
+  await modal.locator(".fa-advanced summary").click();
+  await modal.getByText("Show code").click();
+  assert.match(await modal.locator(".ps-example").innerText(),/1.38629.*# 8/);
   await close();
   await notebook();
   await modal.getByText("Go to passage").click();
-  await p.waitForSelector("article.pr-summary");
+  await p.waitForSelector("#step-problem[open]");
   await p.waitForFunction(()=>CSS.highlights.get("paper-notes")?.size === 1);
   await notebook();
   await modal.getByText("Delete").click();

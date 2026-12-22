@@ -1,6 +1,16 @@
 # Exploring a paper
 
-All 45 bundled papers start with the source and a short explanation. Open the question below the passage to explore an interactive example. Try `#/papers/superart/understand` to rotate a hinge or `#/papers/streamjit/understand` to explore duplicate alerts. Predictions are optional. You can read the evidence immediately. Imports without reviewed teaching notes keep the original reading flow. Select a diagram node to read its explanation, jump to the related section, inspect the source page or start a discussion.
+All 45 bundled papers start with the source and a short explanation. In most guides, open the question below the passage to explore an interactive example. Try `#/papers/superart/understand` to rotate a hinge or `#/papers/streamjit/understand` to explore duplicate alerts. Predictions are optional. You can read the evidence immediately. Imports without reviewed teaching notes keep the original reading flow. Select a diagram node to read its explanation, jump to the related section, inspect the source page or start a discussion.
+
+## FlashAttention
+
+Open `#/papers/flash-attention` to read five questions in order. Old Skim, Quick, Understand and Master links lead to the same guide. Each **Next** button records reading progress. All checks are optional. The last question separates the attention timing in Figure 2 from the whole-model result in Table 2. Readers can finish there or try the CPU exercise.
+
+The example starts with the values 2, 6 and 10. Change the weight of 10 to update the calculation, hints, answer and backward pass. Expand the derivation for the connection to Algorithm 1. A separate estimate in the second question covers memory traffic for a single head.
+
+Select a dotted term or highlight text and choose **Explain** for local help. **Discuss** opens a conversation. Saved discussions retain the weights used when they started. **Discussion tools** contains additional examples, assistant roles and comparison controls. Only sending a question contacts the tutor.
+
+## Source viewer
 
 On desktop the guide opens alongside the original PDF. The PDF scrolls continuously. Select a diagram node or open a section to follow its source. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper and puts the source away during recall.
 

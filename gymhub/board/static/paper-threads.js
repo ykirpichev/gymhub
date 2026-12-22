@@ -63,6 +63,7 @@ const paperThreads = (() => {
       const options = (index,skip)=>roles.map(([name],i)=>i===skip?"":
         `<option value="${i}" ${index===i?"selected":""}>${name}${t.channels[i]?.turns.length?" ("+t.channels[i].turns.length+")":""}</option>`).join("");
       const compare = t.compare!=null;
+      const advanced=host.querySelector(".fa-advanced")?.open;
       host.innerHTML = `<div class="pt-row">
         <select data-threads aria-label="Saved discussions">${[...threads].reverse().sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)).map(item=>
         `<option value="${esc(item.id)}" ${item===t?"selected":""}>${esc(branchName(item))}</option>`).join("")}</select>
@@ -88,6 +89,14 @@ const paperThreads = (() => {
         <small>${compare?"Two requests, sent in order. Each":"One request. It"} shares this passage context, the question, the assistant’s role and up to four of its own prior exchanges with your chosen model. Normal AI limits apply.</small>
         <button class="primary">${compare?"Send to both":"Send question"}</button><span role="status"></span></form>`:
         '<p class="muted small">These examples work offline. Custom AI questions require an account with tutor access for this paper.</p>'}`;
+      if (paper.flash) {
+        const more=document.createElement("details");
+        more.className="fa-advanced";
+        more.innerHTML="<summary>Discussion tools</summary>";
+        more.append(...host.querySelectorAll(":scope > .pt-row, :scope > .ps-actions"));
+        host.append(more);
+        more.open=advanced || compare || !!parent || t.role!==0;
+      }
       if (t.pick?.section) renderSelectionAnswer(find(".pw-reference"),t.pick.quote,true);
       for (const link of host.querySelectorAll(".pw-reference [data-source]")) {
         link.onclick = e=>{e.preventDefault(); go(+link.dataset.source);};
@@ -129,7 +138,7 @@ const paperThreads = (() => {
       };
       // A selected sentence is the question's context. Show prepared examples
       // only when the reader chooses a topic or has no access to live answers.
-      if (!t.pick?.raw || !available) examples();
+      if (!available || (!paper.flash && !t.pick?.raw)) examples();
       function refresh() { render(t); save(); }
       find("[data-threads]").onchange=e=>show(lookup(e.target.value));
       find("[data-role]").onchange=e=>{ t.role=+e.target.value; if(t.role===t.compare) delete t.compare; refresh(); };

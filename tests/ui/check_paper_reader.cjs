@@ -196,18 +196,14 @@ async function check(browser, width) {
   await page.goto(origin + "/#/papers/flash-attention/skim");
   await page.locator(".pr-chart").filter({hasText:"40.3 GB"}).waitFor();
   if (width<600) await page.click("[data-open-paper]");
-  await source(2);
-  await page.click('[data-node="1"]');
-  await source(5);
-  assert.match(await page.innerText(".pw-detail"),/Rescale.*= 8/);
-  await page.click("[data-branch]");
-  await page.waitForSelector(".ps-dialog .ps-example");
-  assert.match(await page.innerText(".ps-dialog"),/Merge tiles/i);
-  if (width<1000) await page.click("[data-close-study]");
-  await page.click('[data-node="3"]');
+  await source(6);
+  await page.locator("#step-problem .paper-read a").last().click();
+  await source(1);
+  await page.click("[data-figure]");
   await source(6);
   await shot("fa");
   if (width>=1000) {
+    await page.click("[data-companion]");
     await page.waitForSelector(".pw-chat-grip");
     const bounds = await page.locator(".pr-guide, .pr-pdf, .ps-dialog").evaluateAll(els=>
       els.map(el=>[el.getBoundingClientRect().bottom,el.scrollWidth-el.clientWidth]));
@@ -217,6 +213,16 @@ async function check(browser, width) {
   }
   const passage = page.locator(".ps-text[data-page='6'] span").filter({hasText:/[a-z]{3}/i}).first();
   await passage.scrollIntoViewIfNeeded();
+  await passage.evaluate(node=>window.getSelection().selectAllChildren(node));
+  await page.getByRole("button",{name:"Explain",exact:true}).click();
+  const explanation = page.locator(".fa-floating");
+  await explanation.waitFor();
+  assert(await explanation.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight &&
+      el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+  }));
+  await explanation.locator(".fa-close").click();
   await passage.evaluate(node=>window.getSelection().selectAllChildren(node));
   await page.click(".ps-select button:first-child");
   await page.click("[data-close]");
@@ -228,7 +234,7 @@ async function check(browser, width) {
     await page.waitForFunction(()=>CSS.highlights.get("paper-notes")?.size===1);
     await page.click("[data-close]");
   }
-  await mode("understand");
+
   await page.click("#step-equation summary");
   await page.click(".pr-derive summary");
   await page.click("[data-decomposition]");
@@ -237,17 +243,18 @@ async function check(browser, width) {
   assert(requests.includes("/pdf/2612.20507v1"));
   await page.click("[data-close]");
   fail = true;
-  await mode("master");
+  await page.goto(origin+"/#/papers/flash-attention/master/problem");
+  await page.waitForSelector("#step-problem[open]");
   await page.click("[data-open-paper]");
   await page.locator(".pr-pages button").waitFor();
-  assert.match(await page.locator("[data-external]").getAttribute("href"),/2205.14135v2#page=1/);
+  assert.match(await page.locator("[data-external]").getAttribute("href"),/2205.14135v2#page=6/);
   fail = false;
   await page.click(".pr-pages button");
-  await source(1);
+  await source(6);
   await page.click("[data-close]");
   await page.goto(origin + "/#/papers/flash-attention/quick");
-  await page.locator(".paper-head > small").filter({hasText:"20 min"}).waitFor();
-  assert.equal(await page.locator(".pr-modes [aria-current]").count(),1);
+  await page.locator(".paper-head > small").filter({hasText:"15 min"}).waitFor();
+  assert.equal(await page.locator(".pr-modes").count(),0);
   assert.deepEqual(errors,[]);
   await page.close();
 }

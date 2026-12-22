@@ -6,20 +6,8 @@ const paperLessons = (() => {
   const lessons = {
     "flash-attention": {
       version:"2205.14135v2",
-      question:"Which attention matrices cross the memory bus?",
-      scene:"One query attends to three keys. Standard attention writes three scores to HBM, reads them to compute softmax, then writes and reads the three probabilities.",
-      snag:"Those twelve transfers are for a single row. Doubling the sequence length doubles both the row count and the number of entries in each row.",
-      insight:"Keep the average and how much weight it represents. The GPU can finish a small block, called a tile, in fast memory and discard its scores. A running maximum keeps the weights on the same scale.",
-      bridge:"What if the last value counts four times as much? The first tile still represents two votes. Now (2 × 4 + 4 × 10) ÷ 6 = 8. Try the four-vote setting below.",
-      terms:{problem:["attention","tile","HBM"],equation:["softmax","mass","attention"],backward:["softmax","HBM"],new:["tile","HBM"]},
-      remove:"Drop the mass and the two tiles get one vote each. You get 7 even for equal scores, although averaging all three values gives 6.",
-      goal:"Trace one row", method:"equation",
-      rubric:[
-        ["problem","A full table of scores and probabilities has to travel to GPU memory and back in the standard implementation."],
-        ["equation","Merge tiles using their masses at a shared maximum. Equal scores give 6, while four votes for 10 give 8."],
-        ["backward","Training can rebuild probabilities from saved statistics, trading more arithmetic for less traffic."],
-        ["new","Exact dense attention still scores every pair. A faster attention kernel alone cannot guarantee the same speedup for a whole model."]
-      ]
+      // FlashAttention owns its guide. Keep the shared glossary ratings here.
+      terms:{problem:["attention","token","head","HBM","SRAM","tile","weight","score","gradient","softmax","mass","exp"]}
     },
     biseek:{
       version:"2612.20721v1",
@@ -67,6 +55,7 @@ const paperLessons = (() => {
         results:[metric,"baseline"].filter((t,i,a)=>a.indexOf(t)===i),new:[secondary,metric]}};
   }
   const get = paper => {
+    if (paper.flash) return null;
     const lesson = Object.hasOwn(lessons,paper.id) && lessons[paper.id];
     const g = paper.guide;
     if (!lesson || lesson.version!==g?.version) return null;
@@ -151,9 +140,6 @@ const paperLessons = (() => {
       </svg><div class="pl-flow" data-flow></div>`;
     if (id==="loopserve") return `<label>After A exits <select data-refill><option value="yes">Refill its slot</option><option value="no">Wait for B</option></select></label>
       <div class="pl-grid" data-schedule></div>`;
-    return `<label>How should we store the scores? <select data-tile><option value="no">Save the full row</option><option value="yes">Use tiles</option></select></label>
-      <div class="pl-flow"><b>Fast memory</b><span data-cross></span><b>GPU main memory</b></div>
-      <div class="pl-grid" data-traffic></div>`;
   }
 
   function updateScene(box) {
@@ -173,13 +159,6 @@ const paperLessons = (() => {
         [...cells].map(c=>`<b class="pl-cell-${c==="·"?"idle":c}">${c==="-"?"":c}</b>`).join("");
       say(refill ? "Each row is a slot. C starts in wave 3. All three finish in 4 waves if handoffs are free." :
         "Dots mark idle slots. C waits until wave 5 and finishes in wave 6. Try refilling after A exits.");
-    } else {
-      const tiled = find("[data-tile]").value==="yes";
-      find("[data-cross]").textContent = tiled ? "×" : "⇄";
-      find("[data-traffic]").innerHTML = ["Scores","Weights"].map(label=>`<span>${label}</span>`+
-        [..."123"].map(n=>`<b class="${tiled?"":"pl-cell-idle"}">${tiled?"·":"⇄"}</b>`).join("")).join("");
-      say(tiled ? "No score or probability crosses to main memory. Inputs and partial outputs still move." :
-        "Each arrow pair is a write and a read. Three scores and three probabilities make 12 transfers for this row. Try tiles.");
     }
   }
 
