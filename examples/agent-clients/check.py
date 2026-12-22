@@ -270,7 +270,7 @@ def hybrid(board: Board, report: dict, failures: list, skip: set, stub_url: str)
                 if seat == "sdk-claude":
                     import anthropic
 
-                    model = ClaudeModel("claude-opus-5-5", client=anthropic.Anthropic(base_url=stub_url, api_key="stub-no-key"))
+                    model = ClaudeModel("claude-opus-5-6", client=anthropic.Anthropic(base_url=stub_url, api_key="stub-no-key"))
                 else:
                     import openai
 
@@ -498,7 +498,7 @@ def swarm(board: Board, report: dict, failures: list, stub_url: str, seats: int)
     info = conn.swarm()
     out = report.setdefault("swarm", {"seats": info})
     logs: list[str] = []
-    finals = run_swarm(conn, lambda seat: ClaudeModel("claude-opus-5-5", client=anthropic.Anthropic(base_url=stub_url, api_key="stub-no-key")),
+    finals = run_swarm(conn, lambda seat: ClaudeModel("claude-opus-5-6", client=anthropic.Anthropic(base_url=stub_url, api_key="stub-no-key")),
                        log=logs.append, poll_s=3, max_steps=300)
     out["finals"] = finals
     out["log_tail"] = logs[-20:]

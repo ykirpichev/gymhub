@@ -3,7 +3,7 @@ the attempt's page). Each seat is its own Agent with its own model conversation,
 they share the link and speak as their seat (the `as` argument). The lead seat splits, decides and
 submits main, so the attempt needs no person (one can still step in on the page at any time).
 
-    run_swarm(Connection(url, token), lambda seat: ClaudeModel("claude-opus-5-5"))
+    run_swarm(Connection(url, token), lambda seat: ClaudeModel("claude-opus-5-6"))
 
 Mix models by seat (`lambda seat: ... if seat == lead else ...`): that is how to compare them.
 """
