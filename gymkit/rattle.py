@@ -68,8 +68,22 @@ def _split(source: str) -> tuple[str, dict[str, str]]:
     return code, files
 
 
+def _plain(source: str) -> str:
+    """The program with its comments blanked, refusing what Rattle and AnTT read differently.
+
+    A clause is AnTT inside Rattle, and each has its own comments and quotes. The checks on a
+    submission are only sound if the compiler finds the same braces as they do, so this is also
+    the text that gets compiled.
+    """
+    source = re.sub(r"//[^\n]*", lambda m: " " * len(m[0]), source)
+    if re.search(r"""--|\{-|-\}|/\*|[«»"]|'\\?[{}]'""", source):
+        raise CompileError("solution.rt: write comments with //, put a space between a minus sign and a brace or "
+                           "another minus sign, and leave out strings and quoted braces.")
+    return source
+
+
 def _header(source: str) -> re.Match:
-    match = _HEADER.match(re.sub(r"//[^\n]*", lambda m: " " * len(m[0]), source))
+    match = _HEADER.match(source)
     if not match:
         raise CompileError("solution.rt: keep the starter’s attributes, signature and contract. Edit only the body of solve.")
     return match
@@ -126,7 +140,7 @@ def _contract_hint(detail: str, inputs: list[list]) -> str:
     """Say in words which case the learner's contract doesn't settle."""
     failed = re.search(r"^error: .*", detail, re.M)  # an error in solve itself comes first
     failed = failed and re.compile(r"error: `contract_case_(\d+)` has goals").match(detail, failed.start())
-    if not failed:
+    if not failed or not 1 <= int(failed[1]) <= len(inputs):
         return detail
     i = int(failed[1])
     given = ", ".join(map(str, inputs[i - 1]))
@@ -141,6 +155,7 @@ def _contract_hint(detail: str, inputs: list[list]) -> str:
 def _program(source: str, starter: str, inputs: list[list], expected=None) -> str:
     source, files = _split(source)
     starter, given = _split(starter)
+    source, starter = _plain(source), _plain(starter)
     # The contract is stated with the definitions in specs, so only proofs may change.
     if files.keys() != given.keys():
         raise CompileError("solution.rt: keep the starter’s //@ lines.")
@@ -155,13 +170,12 @@ def _program(source: str, starter: str, inputs: list[list], expected=None) -> st
         raise CompileError("solution.rt: restore the starter’s signature and contract.")
     # Local helpers in practice labs stay inside solve. No extra top-level
     # item can redefine a name in a contract or replace the test driver.
-    body = re.sub(r"//[^\n]*", "", source[header.end():])
-    body = re.sub(r"#\[derive\([\w, ]+\)\]", "", body)
+    body = re.sub(r"#\[derive\([\w, ]+\)\]", "", source[header.end():])
     if fixed["total"]:  # a helper here can have a contract of its own, and each unsafe use is proved
         body = re.sub(r"#\[total\]|\bunsafe\b", "", body)
     # Imports and modules with a body stay local to solve, and so do lifetimes and loop
-    # labels. `mod name;` would read another file. A quoted brace isn't a brace.
-    body = re.sub(r"(?:\bb)?'(?:\\'|\\[^'\n]+|[^'\\\n])'", " 0 ", body)
+    # labels. `mod name;` would read another file. A quote that is left over is refused.
+    body = re.sub(r"""(?:\bb)?'(?:\\(?:x[0-9a-fA-F]{2}|[nrt0'"\\])|[^'\\\n])'""", " 0 ", body)
     body = re.sub(r"'[A-Za-z_]\w*", " ", body)
     body = re.sub(r"\bmod\s+\w+\s*(?=\{)", " ", body)
     depth = 1
@@ -169,7 +183,7 @@ def _program(source: str, starter: str, inputs: list[list], expected=None) -> st
         if not depth or token in ('"', "'", "#", "mod", "extern", "unsafe", "macro_rules"):
             raise CompileError("solution.rt: submit only the body of the supplied function, using // comments.")
         depth += (token == "{") - (token == "}")
-    if depth or "/*" in body:
+    if depth:
         raise CompileError("solution.rt: check the braces of solve and use // comments.")
     kinds, mode = _interface(fixed)
     lines = [source]
@@ -299,6 +313,7 @@ def grade(problem, solution: Path, inputs: list[list]) -> list[dict]:
         raise CompileError("Needs the native Rattle grader on x86-64 Linux with AVX2.")
     starter = (problem.directory / "starter" / "solution.rt").read_text()
     source = solution.read_text()
+    fixed = _header(_plain(_split(starter)[0]))
 
     def expected(i: int):
         try:
@@ -314,10 +329,10 @@ def grade(problem, solution: Path, inputs: list[list]) -> list[dict]:
         try:
             binary = _verify(program, Path(folder), source)
         except CompileError as exc:
-            raise CompileError(_contract_hint(str(exc), inputs)) from None
+            raise CompileError(_contract_hint(str(exc), inputs) if _open(fixed) else str(exc)) from None
         print("Rattle · proof checked, running the verified executable", flush=True)
         rows = _invoke([str(binary)], Path(folder), 30).splitlines()
     if len(rows) != len(inputs):
         raise CompileError("Malformed output from the Rattle test driver")
-    _, mode = _interface(_header(starter))
+    _, mode = _interface(fixed)
     return [{"result": _result(row, mode)} for row in rows]
