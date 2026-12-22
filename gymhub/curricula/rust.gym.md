@@ -7,7 +7,7 @@ gpu: false
 order: 2.3
 ---
 
-Learn Rust from the first program to a storage engine, with 72 runnable programs and 45 coding exercises. Everything uses Rust 2021 and the standard library.
+Learn Rust from ownership and borrowing to a crash-safe storage engine, with 72 runnable programs and 45 coding exercises. Everything uses Rust 2021 and the standard library.
 
 **Chapters 1–10** start with expressions, functions and primitive types. Learn how ownership affects strings, slices and collections. Define types, implement traits and test a command-line word counter.
 
