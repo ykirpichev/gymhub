@@ -144,24 +144,30 @@ size. What the board does to stay inside it:
   live exercises. Learner progress and course-specific test changes are fetched separately.
 - **A member's pages read only their own things**: their jobs (a composite index on `jobs`
   (uid, created_at desc), which `deploy/gcp.sh deploy` and `deploy/gcp.sh indexes` create), their
-  progress and their machines. Open pages refresh the runner status through `/api/runners` every
-  30 seconds in production and every two minutes on staging.
-- **Staging release traffic.** Each worker service instance listens to the shared work marker.
-  A busy on-demand host can skip repeated empty polls. The service reads the marker directly
-  after ten seconds without an event and rescans eligible jobs after 30 seconds even if the
-  marker never changes. Modal checks all eligible job types in one query, skipping unrelated
-  course validations and counting each matching job once. Each lease renewal uses
-  one transaction. The uploads panel only polls when visible. On staging it checks a version
-  marker every 15 seconds while validation is pending and reloads the list only on changes.
-  Each staging instance caches the public practice task list for up to five minutes, checking
-  the publication marker on every request. It reads each learner's progress separately.
+  progress and their machines. Open pages refresh the runner status through `/api/runners` every two minutes.
+- **Release traffic.** Modal checks eligible job types in one query, skipping unrelated course
+  validations and counting each matching job once. Staging worker services also listen for
+  changes to the work marker. They read the marker directly after ten seconds without an event
+  and rescan eligible jobs after 30 seconds even if the marker never changes.
+  The visible admin uploads panel checks a version marker every 15 seconds during validation
+  and reloads the list only on changes. Each instance caches public practice tasks for up to
+  five minutes, checks the publication marker on each request and reads learner progress separately.
+- **Answer keys.** Cloud deployments verify private keys against the repository bundle during
+  validation. New repository versions reference that private file instead of writing one
+  Firestore document per non-code exercise. Keep the bundle, catalog and keys available
+  together. A missing file blocks grading for that version. Community uploads and existing
+  versions without a grading manifest continue to use Firestore. Removing
+  `GYMHUB_BUNDLE_GRADING=1` from the production deploy affects future publications only.
+- **Page downloads.** Browsers can reuse fingerprinted scripts and styles between pages and
+  receive them compressed with gzip. Guest home requests access labels for the displayed labs.
+  The full activity index loads when someone searches.
 - **Idle workers.** In workers-only mode the board validates the machine token on each poll.
   When idle it can return an empty reply without looking up the owner. It checks owner permissions
   before granting work. Submissions and page views wake the owner's machines on this instance.
   Other instances refresh activity within five minutes. The board checks nonempty queues at
   least every 15 minutes. Active workers send heartbeats every two minutes and idle workers every five.
   A machine counts as online for eight minutes after the last written heartbeat.
-  Staging saves a separate last-seen timestamp on the worker's first heartbeat, about once
+  The board saves a separate last-seen timestamp on the worker's first heartbeat, about once
   an hour and on graceful stop. The Compute page uses the newer of the two timestamps.
 - **Idle board.** The hosted dispatcher checks every two minutes in production and every five minutes on staging. One shared change marker
   per board covers empty queues and unchanged idle heartbeats. Each instance reads it every
@@ -182,9 +188,9 @@ admin workers. Cold starts, additional instances and workers, guest visits, jobs
 traffic add reads. The first guest request after a gym or version write builds a shared
 summary from validated public repository activities. Later requests read one document.
 Activity detail always rechecks live visibility and publication. A completed course seeding
-pass is reused for the same revision, manifest and admin set. Staging also reuses live course
+pass is reused for the same revision, manifest and admin set. Each board reuses live course
 hashes across revisions while the catalog marker is unchanged. Deploys check only matching
-bundle attempts when deciding whether validation should be retried. Staging skips publication
+bundle attempts when deciding whether validation should be retried. Both boards skip publication
 of unchanged environment bundles across revisions unless their publisher changes.
 
 The daily usage report includes request counts and mean reads per request under `by_route`.

@@ -21,7 +21,6 @@ Nothing here returns task/ files, verifier refs, worker details or other people'
 
 from __future__ import annotations
 
-import os
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -227,7 +226,7 @@ def _task_list(store) -> list[dict]:
         return rows
 
     lock = getattr(store, "task_list_lock", None)
-    if os.environ.get("GYMHUB_STORE_PREFIX") != "staging-" or lock is None:
+    if lock is None:
         return fetch()
 
     # Read the publication marker before the list, so a concurrent deploy invalidates

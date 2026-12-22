@@ -55,8 +55,7 @@ IDLE_LEASE_CHECK_SECONDS = 900  # recovery scan for jobs with no activity signal
 # Firestore cost per idle poll is what makes extra machines cost money, so these are read rarely:
 ACTIVITY_CACHE_SECONDS = 300  # "is the board being used for jobs admin machines take?"
 SWEEP_EVERY_SECONDS = 300  # requeue expired leases, drop old run-mode jobs (per board instance)
-LAST_SEEN_EVERY_SECONDS = 300  # how often a heartbeat also updates workers/{id}.last_seen
-STAGING_LAST_SEEN_SECONDS = 3600
+LAST_SEEN_EVERY_SECONDS = 3600  # fallback timestamp when no runner record remains
 OWN_WORKERS_SECONDS = 600  # how long an instance remembers which workers a user owns
 HEARTBEAT_MS = 120_000
 IDLE_HEARTBEAT_MS = 300_000  # leases still poll every 30 seconds to pick up activity
@@ -499,8 +498,7 @@ def heartbeat(body: Heartbeat, worker: Worker, *, repeat=False):
     # When switching to slower beats, refresh early enough to stay online until the next beat.
     refresh = min(health.HEARTBEAT_WRITE_SECONDS, health.RUNNER_ONLINE_SECONDS - heartbeat_ms / 1000 - 60)
     last = _heartbeats.get(worker.id)
-    staging = guard.Fuse.staging()
-    restarted = staging and last is not None and not last[2].get("heartbeat_at")
+    restarted = last is not None and not last[2].get("heartbeat_at")
     if body.stopping or restarted or last is None or last[1] != fields or at - last[0] >= refresh:
         previous = store.get("runners", worker.id) if last is None else last[2]
         online = health.add_online(previous, at)  # online time behind utilization on the Admin page
@@ -511,14 +509,12 @@ def heartbeat(body: Heartbeat, worker: Worker, *, repeat=False):
     # The Compute page uses the newer of heartbeat_at and last_seen. Checkpoint
     # the duplicate timestamp less often, but keep the stop time when heartbeat_at clears.
     seen = _last_seen.get(worker.id, 0)
-    if staging:
-        # Authentication already fetched this document. Reuse its checkpoint
-        # after a cold start or a handoff between worker service instances.
-        cached = _cache.get(worker.id)
-        if cached:
-            seen = max(seen, cached[1].get("last_seen") or 0)
-    interval = STAGING_LAST_SEEN_SECONDS if staging else LAST_SEEN_EVERY_SECONDS
-    if (staging and body.stopping) or at - seen > interval:
+    # Authentication already fetched this document. Reuse its checkpoint
+    # after a cold start or a handoff between worker service instances.
+    cached = _cache.get(worker.id)
+    if cached:
+        seen = max(seen, cached[1].get("last_seen") or 0)
+    if body.stopping or at - seen > LAST_SEEN_EVERY_SECONDS:
         store.set("workers", worker.id, {"last_seen": at}, merge=True)
         _last_seen[worker.id] = at
     return {"worker": worker.id, "poll_ms": poll_ms, "heartbeat_ms": heartbeat_ms,
@@ -691,10 +687,10 @@ def _lease_scopes(worker: Worker, capabilities: dict | None) -> list[dict] | Non
     there were queued jobs anywhere on the board (jobs nobody's machine can take included). With
     workers only, `_lease_rules` lets a machine take its owner's jobs, and an admin's task host also
     anyone's environment jobs (`env`: verifications and browser workspaces); so only those are read.
-    The cloud GPU fallback takes anyone's GPU runs, and with pools on machines may be shared: both
-    normally read the whole queue, as does every admin machine once every FULL_SCAN_SECONDS (a job with no
+    Fallback hosts query just the actions they can take. With pools on, machines may be shared and
+    read the whole queue, as does an ordinary admin machine once every FULL_SCAN_SECONDS (a job with no
     submitter, from before sign-in, is an admin machine's)."""
-    if worker.owner_is_admin and guard.Fuse.staging() and gpufallback.is_fallback_host(capabilities):
+    if worker.owner_is_admin and gpufallback.is_fallback_host(capabilities):
         # A Modal host cannot validate ordinary course uploads. Leave that backlog
         # out of its queries. Session jobs have env=True, older verifications may not.
         scopes = [{"action": action} for action in sorted(gpufallback.ACTIONS)]

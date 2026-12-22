@@ -254,11 +254,12 @@ def test_redeploy_read_cost_does_not_grow_with_version_history(board):
     assert meter.pending["reads"] == 6
 
 
-def test_staging_reuses_live_hashes_until_a_course_changes(board, monkeypatch):
+@pytest.mark.parametrize("prefix", ["", "staging-"])
+def test_reuses_live_hashes_until_a_course_changes(board, monkeypatch, prefix):
     from gymhub import guard
 
     store, blobs, gyms, deploy = board
-    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", prefix)
     root = _course(gyms)
     monkeypatch.setenv("K_REVISION", "first")
     deploy()
