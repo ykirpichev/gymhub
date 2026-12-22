@@ -189,7 +189,7 @@ def test_sequence_and_parallel_boundaries(course):
     assert gym.load("utf8_length").reference([195, 169]) == 1
     assert gym.load("utf8_length").reference([195]) == 255
     assert gym.load("parse_label").reference([48], 91) == 0
-    assert gym.load("sorted_rank").reference([0] * 256, 1) == 255
+    assert gym.load("sorted_rank").reference([0] * 256, [1, 0]) == [255, 0]
     assert gym.load("stack_check").reference([1, 2, 3, 4]) == 0
     assert gym.load("parallel_peak").reference([]) == 0
     assert gym.load("channel_job").reference([8, 2, 6], 6) == 14

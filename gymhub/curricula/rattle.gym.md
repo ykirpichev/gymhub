@@ -7,7 +7,7 @@ gpu: false
 order: 2.35
 ---
 
-Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 114 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
+Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. Tests check the inputs you thought of. A proof covers the rest, which matters when a bug is rare, expensive, or written by a tool faster than you can review it. The course has 114 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
 
 Chapters 1–2 show the problem that Rattle solves and your first verified functions. Chapter 3 is a quick Rust refresher with links into the [full Rust course](https://gymhub.dev/gyms/rust).
 
@@ -17,7 +17,7 @@ Chapters 11–17 are the heart of the course. Find loop invariants, learn AnTT, 
 
 Chapter 18 opens the lowest layer: unsafe code, raw pointers and a proof in separation logic. You can skip it.
 
-Chapters 19–27 build systems with files, sockets, threads and futures, up to a parallel log search tool. Chapter 26 proves a codec, a cache and a worker pool. Most of these exercises are checked by tests, since shared state and IO are hard to prove with today’s tools.
+Chapters 19–27 build systems with files, sockets, threads and futures, up to a parallel log search tool. Nearly half of the exercises are proved, among them a two-thread report, a codec, a cache and the search itself. Chapter 26 also proves that a worker pool always finishes. The parts that touch files, networks or shared data are mostly checked by tests, since they are hard to prove with today’s tools.
 
 **Where to start**
 
@@ -25,7 +25,7 @@ Chapters 19–27 build systems with files, sockets, threads and futures, up to a
 |---|---|
 | Have never used Rust | Chapter 1, and take your time in chapter 3 |
 | Know Rust | Chapters 1–2, then 4, and use chapters 5–10 as a reference |
-| Know Dafny, Verus or Lean | Chapters 1–2, then 11 |
+| Know Dafny, Verus or Lean | Chapters 1–2, chapter 3 if you don’t know Rust, the reference cards in 4–6, then 11 |
 
 - [Rattle language guide](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md)
 - [Language reference](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/REFERENCE.md)
@@ -56,7 +56,9 @@ Its tests pass: `midpoint(10, 20)` is 15 and `midpoint(0, 100)` is 50. Then some
 
 This mistake is famous. Java’s library had it in its binary search for about nine years, until arrays grew long enough for the sum of two positions to overflow an `int`. The code had been tested, reviewed and copied from a textbook.
 
-Here is the same function in Rattle, with a repaired body.
+To read it: `fn midpoint(low: u8, high: u8) -> u8` takes two bytes and returns one. A `u8` is a whole number from 0 to 255. The last line of a body, without a semicolon, is the result. Chapter 2 goes through the syntax slowly.
+
+Here is the same function in Rattle, with a repaired body. `println!` prints, with a value in place of each `{}`.
 
 ```rattle
 #[total]
@@ -84,7 +86,7 @@ fn main() {
 1. `requires` says what every caller must provide: the ends are in order. That makes `high - low` safe.
 2. `ensures` says what the function promises: the exact midpoint, rounded down. The sign `≡` means “equals”. Inside the braces numbers have no upper limit, so `low + high` means the real sum there.
 3. The body never computes the large sum. It moves half the distance up from `low`.
-4. Before anything runs, the compiler proves the promise for every pair of bytes in order. There are 32,896 such pairs, and the proof doesn’t try them one at a time. `#[total]` adds that the function always ends and never panics. `main` prints, so it carries `#[unconfined]` instead.
+4. Before anything runs, the compiler proves the promise for every pair of bytes in order. There are 32,896 such pairs, and the proof doesn’t try them one at a time. `#[total]` adds that the function always ends and never **panics**, which is Rust’s word for stopping with an error at run time. `main` prints, so it carries `#[unconfined]` instead.
 
 **See the bug get caught.** Replace the body with `(low + high) / 2` and run it. You get no wrong answer, because there is no program to run. The checker reports a **goal**, a single fact that it has to establish, and an input for which it is false:
 
@@ -111,6 +113,8 @@ That is the exchange in one picture. A test asks “is the answer right for this
 | Verus | Annotate a subset of Rust. A solver answers the goals, and the Rust compiler makes the executable |
 | Lean | A general proof assistant and functional language, used for mathematics as well as programs |
 | Rattle | Write in a language much like Rust, with proofs in AnTT. A small proof checker accepts or rejects them. The step from the compiler’s intermediate code to the machine code is proved too |
+
+**When is Rattle the better choice?** With Dafny and Verus you trust a large solver, and when it gives up you add hints and try again. In Rattle a tactic may search in any way it likes, because a small checker verifies the proof that it finds. When the tactic gives up, you can write the proof yourself in AnTT. You keep Rust’s rules for ownership and its control over memory. The price is more work on the hard proofs.
 
 **What it costs.** You write contracts, and sometimes a proof takes longer than the code. Rattle is also a research preview: it runs on x86-64 Linux only, isn’t maintained, and hasn’t had a security audit. Its proofs assume that its front end, its proof checker and its model of the processor are right. Learn it for the way of thinking, which carries over to the other tools, and don’t ship it to production.
 
@@ -404,7 +408,7 @@ The `#[unconfined]` attribute above `main` allows effects such as output. The do
 | `items` at the end of the block | Return the value of this expression |
 | `// note` | Ignore the rest of the line |
 
-The methods `saturating_mul` and `saturating_add` cap a large result at 255. Later you’ll see how to prove that an ordinary multiplication or addition fits.
+The methods `saturating_mul` and `saturating_add` cap a large result at 255. In chapter 1 you widened a number so that the exact result fits. These methods are for the case where a capped result is what you want.
 
 **Predict** · What does `unpack(130)` return, and what does `main` print after adding one?
 
@@ -414,7 +418,7 @@ Both values are 255. The product 260 exceeds the byte limit, so the multiplicati
 
 </details>
 
-**Quick check** · If `extra(n)` returns `n.saturating_add(2)`, what is stored in `count` after `let mut count = extra(5u8); count = extra(count);`?
+**Quick check** · If `extra(n)` returns `n.saturating_add(2)`, what is stored in `count` after `let mut count = extra(5u8); count = extra(count);`? Here `5u8` is the number 5 with its type attached.
 
 <details><summary>Check your answer</summary>
 
@@ -494,7 +498,7 @@ minutes: 6
 summary: Read the code and specification of a total function.
 concepts: Rattle, AnTT, contracts, u8
 
-A contract has two parts: what every caller must establish, and what the function guarantees in return. In the exercises that come with a contract, change only the body.
+A contract has two parts. The `requires` clause is the **precondition**: what every caller must establish. The `ensures` clause is the **postcondition**: what the function guarantees in return. Each fact that somebody has to prove is a goal, also called a **proof obligation**. In the exercises that come with a contract, change only the body.
 
 The dock records its inventory in an unsigned byte. A `u8` holds values from 0 to 255. A forklift arrives carrying one crate. Can you increase the count?
 
@@ -561,18 +565,6 @@ Inside the contract you are writing **AnTT**, Rattle’s proof language. Here `�
 <details><summary>Show the reasoning</summary>
 
 12 satisfies `count < 255` and gives 13. With 255 the caller cannot establish the precondition. Verification stops before the addition runs.
-
-</details>
-
-**Chapter check** · Which precondition admits every byte `n` for which ordinary `n + 3` fits in a `u8` and excludes all other bytes?
-
-- `n < 252`
-- `n ≤ 252`
-- `n ≤ 253`
-
-<details><summary>Check your answer</summary>
-
-The largest safe sum is 255, reached at 252. A strict bound of 252 excludes that valid input. Allowing 253 would require room for 256.
 
 </details>
 
@@ -786,20 +778,34 @@ fn main() {
 **Step by step**
 
 1. Read `requires` at both calls. The second one is legal because equality is allowed.
-2. Inside `remaining`, `prove!` asks the checker to establish the non-strict bound. The subtraction uses that fact.
+2. Inside `remaining`, `prove!` asks the checker to establish the bound `used ≤ capacity`. The subtraction uses that fact.
 3. For the second call the result is 0. Adding the used amount back yields 12, which satisfies `ensures`.
 
-The `prove!` directive adds a goal and makes the fact available to later steps. It adds no runtime branch.
+`prove!` adds a goal and makes the fact available to later steps. It adds no runtime branch. The checker would accept this small function without it. Use it to locate a failure: state what you believe at a line, and the checker tells you whether that belief or a later step is wrong.
 
 **Test the postcondition.** In a copy of the program, remove the directive and change the final expression to `capacity`. For a dock with one crate, the postcondition now demands `capacity + 1 ≡ capacity`. That contradiction blocks verification even if every test case happens to use an empty dock. Reset the example before trying the next change.
 
 An unclosed goal can mean a bug, a missing assumption or a fact that the default tactic cannot derive. The course supplies this tactic in a file called `proofs/Lib.antt`. From chapter 11 on you write definitions in `specs/Lib.antt` and proofs of your own. Code with raw pointers needs [proofs in separation logic](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/BY_HAND.md).
+
+To type a symbol, enter a backslash and its name, such as `\le` for `≤` or `\equiv` for `≡`, and pick the suggestion.
 
 **Predict** · Replace the proof goal with `used < capacity`. Which call provides a counterexample?
 
 <details><summary>Show the reasoning</summary>
 
 `remaining(12, 12)` is legal because `requires` allows equality. The proposed goal would require `12 < 12`. Restore `≤` to cover a full dock.
+
+</details>
+
+**Chapter check** · Which precondition admits every byte `n` for which ordinary `n + 3` fits in a `u8` and excludes all other bytes?
+
+- `n < 252`
+- `n ≤ 252`
+- `n ≤ 253`
+
+<details><summary>Check your answer</summary>
+
+The largest safe sum is 255, reached at 252. A strict bound of 252 excludes that valid input. Allowing 253 would require room for 256.
 
 </details>
 
@@ -810,7 +816,7 @@ difficulty: easy
 minutes: 6
 concepts: prove!, preconditions, overflow
 
-A crate always arrives with a spare. Return the new count after adding two. The starter computes the right answer, but the intermediate proof fails. Find a legal counterexample and repair the bound inside `prove!`. Keep the caller’s contract intact. Try 0, 252 and 253.
+A crate always arrives with a spare. Return the new count after adding two. The starter computes the right answer, but the intermediate proof fails. Find a legal counterexample and repair the bound inside `prove!`. Deleting the line would also pass, but the point is to find out why the claim is false. Keep the caller’s contract intact. Try 0, 252 and 253.
 
 ### Hints
 - Evaluate the proposed inequality at the largest legal stock.
@@ -1082,23 +1088,6 @@ The loop visits no readings. The initial `count` of 0 reaches `println!` unchang
 
 </details>
 
-**Chapter check** · What is the final value of `seen`?
-
-```
-let mut seen = 0u8;
-for reading in [0u8, 6, 0, 4, 9, 8] {
-    if reading == 0 { continue; }
-    if reading == 9 { break; }
-    seen = seen.saturating_add(1);
-}
-```
-
-<details><summary>Check your answer</summary>
-
-Both zeros skip the increment. The readings 6 and 4 each add one. The 9 ends the loop before the increment, so the 8 is never visited. `seen` ends at 2.
-
-</details>
-
 ## Stop at the end marker
 id: scan_sum
 difficulty: easy
@@ -1183,7 +1172,7 @@ concepts: loop, next, Option, match
 
 A `for` loop calls `next` for you. Call it yourself when the loop has to produce an answer. `next` returns `Some(item)` or `None`, and `break value` ends a `loop` with that value.
 
-Give `None` its own arm. Without it, a search that finds nothing has no way out.
+Give `None` its own arm. If you leave it out, the `match` doesn’t compile. If you cover it with `_ => continue`, a search that finds nothing never ends.
 
 ```rattle
 #[unconfined]
@@ -1376,6 +1365,7 @@ concepts: Euclidean algorithm, while, remainder
 Given two counts return the largest positive group size dividing both. Adopt `gcd(0, 0) = 0`. Use Euclid’s algorithm. For 48 and 18, the pairs become (18, 12), (12, 6), (6, 0), so return 6.
 
 ### Hints
+- `let (mut x, mut y) = (a, b);` creates two variables at once.
 - Replacing a pair by the second number and the remainder preserves its common divisors.
 - Guard the divisor before `%` and save the remainder before overwriting the first number.
 
@@ -1808,7 +1798,7 @@ fn main() {
 
 | To say | Write | Watch out for |
 |---|---|---|
-| “All of these” | `struct S { a: u8, b: u8 }` | In Rattle a struct also needs `#[derive(Drop)]` if you let it go out of scope |
+| “All of these” | `struct S { a: u8, b: u8 }` | In Rattle a struct or enum also needs `#[derive(Drop)]` if you let it go out of scope |
 | “One of these” | `enum E { A, B(u8), C { n: u8 } }` | A `match` must cover every variant |
 | “Belongs to this type” | `impl S { fn f(&self) { .. } }` | `&self` reads, `&mut self` changes, `self` uses up |
 | “Can do this” | `trait T { fn f(&self); }` | Each type needs its own `impl T for S` |
@@ -1848,7 +1838,7 @@ Ignore any other event. The turnstile starts locked, and the count stops at 255.
 Use an enum for the state. The starter tracks only a `bool`, and it has no way to remember an alarm.
 
 ### Hints
-- How many states does the table really have? The alarm changes what later events do.
+- How many states does the table really have? The alarm changes what later events do. Declare the enum at the top of `solve`, with `#[derive(Clone, Copy)]` on the line above it.
 - Match on a pair: `match (gate, event) { (Gate::Locked, 1) => .., .. }`.
 - Let every arm give the next state, so that the loop body is `gate = match (gate, event) { .. };`. Put the arm for the alarm first, and one `(same, _) => same` last.
 
@@ -2003,6 +1993,8 @@ Err(Missing)
 Err(TooBig(12))
 ```
 
+`#[derive(Debug, Drop)]` gives the type two abilities: `{:?}` can print it, and it may go out of scope.
+
 **Step by step**
 
 1. `data.iter()` visits references, and `copied()` turns them into bytes. `find` runs the closure `|&v| v != 0` until it says `true`, and gives an `Option`.
@@ -2028,6 +2020,23 @@ A closure such as `|&v| v != 0` is a function written in place. One such as `|&v
 <details><summary>Show the reasoning</summary>
 
 `Err(Missing)`. `find` on an empty slice gives `None`, the same as for a slice of zeros. If callers must tell those two apart, the function needs a third kind of fault.
+
+</details>
+
+**Chapter check** · What is the final value of `seen`?
+
+```
+let mut seen = 0u8;
+for reading in [0u8, 6, 0, 4, 9, 8] {
+    if reading == 0 { continue; }
+    if reading == 9 { break; }
+    seen = seen.saturating_add(1);
+}
+```
+
+<details><summary>Check your answer</summary>
+
+Both zeros skip the increment. The readings 6 and 4 each add one. The 9 ends the loop before the increment, so the 8 is never visited. `seen` ends at 2.
 
 </details>
 
@@ -2605,35 +2614,40 @@ The first step leaves 244. Adding 12 gives 256 mathematically, so the display sa
 
 ## Repair an overflowing manifest
 id: saturating_arrival
-summary: Cap a delivery at 255 even when the full sum would overflow.
 difficulty: medium
 minutes: 10
-concepts: saturation, intermediate values
+summary: Cap a delivery at a limit even when the full sum would overflow.
+concepts: saturation, intermediate values, limits
 
-The starter adds two bytes, then tries to cap the result. Repair it without `saturating_add`, and keep the arithmetic in `u8`. Decide **before** you add whether the offer fits. `(250, 5)` and `(250, 6)` both give 255, and only one of them may reach the `+`.
+A dock holds at most `limit` crates. Return the stock after a delivery, but never more than `limit`. For stock 40, offer 30 and limit 60 return 60.
+
+The starter adds first, and that sum may not fit in a byte. Keep the arithmetic in `u8` and decide **before** you add whether the offer fits.
 
 ### Hints
-- Subtract stock from the largest byte before touching the offer.
+- How much room is left? That subtraction is safe, because `stock ≤ limit`.
 - In the branch that adds, you should already know that the offer fits.
+- A second solution uses the method from the last lesson, followed by one more call.
 
 ### Starter
 ```rattle
 #[total]
-pub fn solve(stock: u8, offered: u8) -> u8
-    ensures { result ≡ min (stock + offered) 255 }
+pub fn solve(stock: u8, offered: u8, limit: u8) -> u8
+    requires { stock ≤ limit }
+    ensures { result ≡ min (stock + offered) limit }
 {
     let sum = stock + offered;
-    if sum > 255 { 255 } else { sum }
+    if sum > limit { limit } else { sum }
 }
 ```
 
 ### Solution
 ```rattle
 #[total]
-pub fn solve(stock: u8, offered: u8) -> u8
-    ensures { result ≡ min (stock + offered) 255 }
+pub fn solve(stock: u8, offered: u8, limit: u8) -> u8
+    requires { stock ≤ limit }
+    ensures { result ≡ min (stock + offered) limit }
 {
-    if offered > 255 - stock { 255 } else { stock + offered }
+    if offered > limit - stock { limit } else { stock + offered }
 }
 ```
 
@@ -2641,29 +2655,43 @@ pub fn solve(stock: u8, offered: u8) -> u8
 ```python file=problem.py
 from gymkit.spec import Problem
 
-def reference(stock, offered):
-    return min(255, stock + offered)
+def reference(stock, offered, limit):
+    if stock > limit:
+        raise ValueError("requires stock ≤ limit")
+    return min(stock + offered, limit)
 
 def cases():
-    return [dict(zip(['stock', 'offered'], values)) for values in [
-        (12, 6), (250, 5), (250, 6), (255, 255), (0, 0), (0, 255),
-        (127, 128), (128, 128), (255, 1), (254, 0), (210, 60),
+    return [dict(zip(['stock', 'offered', 'limit'], values)) for values in [
+        (40, 30, 60),
+        (12, 6, 255),
+        (250, 5, 255),
+        (250, 6, 255),
+        (255, 255, 255),
+        (0, 0, 0),
+        (0, 255, 7),
+        (9, 0, 9),
+        (59, 1, 60),
+        (59, 2, 60),
     ]]
 
 def build():
-    return Problem(slug="saturating_arrival", title="Repair an overflowing manifest", difficulty="medium",
-                   summary="saturation, intermediate values", params=['stock', 'offered'], reference=reference, functional_cases=cases)
+    return Problem(slug="saturating_arrival", title='Repair an overflowing manifest', difficulty="medium",
+                   summary='Cap a delivery at a limit even when the full sum would overflow.',
+                   params=['stock', 'offered', 'limit'], reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-The room is `255 - stock`, and that subtraction can’t go below zero. If the offer is larger than the room, the answer is 255. Otherwise the sum is at most 255, and the addition is safe. `stock.saturating_add(offered)` does the same in one call.
+The room is `limit - stock`, and that subtraction can’t go below zero. If the offer is larger than the room, the answer is the limit. Otherwise the sum is at most `limit`, so it fits in a byte and the addition is safe.
+
+`stock.saturating_add(offered).min(limit)` is right as well. The sum may be cut at 255, but no limit is larger than that, so the cut never shows.
 
 ```rattle
 #[total]
-pub fn solve(stock: u8, offered: u8) -> u8
-    ensures { result ≡ min (stock + offered) 255 }
+pub fn solve(stock: u8, offered: u8, limit: u8) -> u8
+    requires { stock ≤ limit }
+    ensures { result ≡ min (stock + offered) limit }
 {
-    if offered > 255 - stock { 255 } else { stock + offered }
+    if offered > limit - stock { limit } else { stock + offered }
 }
 ```
 
@@ -2734,24 +2762,6 @@ The next exercise has a contract of the form `(P → A) × (Q → B)`. `P → A`
 <details><summary>Show the reasoning</summary>
 
 `checked_add` returns `Some(0)`. The comparison `0 <= 0` succeeds, so `fits` returns `true`. Zero represents a valid total.
-
-</details>
-
-**Chapter check** · Match each requirement for two bytes to the operation that meets it.
-
-- Keep the exact sum even when it exceeds 255
-- Report whether the sum fits in a byte and keep it if it does
-- Display 255 for any larger sum
-
-<details><summary>Check your answer</summary>
-
-| Requirement | Operation |
-|---|---|
-| Keep the exact sum even when it exceeds 255 | `(a as u16) + (b as u16)` |
-| Report whether the sum fits in a byte and keep it if it does | `a.checked_add(b)` |
-| Display 255 for any larger sum | `a.saturating_add(b)` |
-
-For 250 and 10, widening gives 260, checked addition gives `None` and saturation gives 255. Each operation preserves different information.
 
 </details>
 
@@ -2866,11 +2876,11 @@ The parentheses require a byte addition first. The sum 303 already exceeds the b
 ## Average two readings without overflow
 id: mean_reading
 summary: Widen two bytes before adding and narrow the quotient safely.
-difficulty: medium
-minutes: 8
+difficulty: easy
+minutes: 5
 concepts: u16, casts, integer division
 
-Return the average rounded down. For 254 and 255 return 254. The starter fails before it can divide. Use a wider local for the sum and return a byte. Check two maximum readings and two odd readings.
+Return the average rounded down. This is the midpoint of chapter 1 without the promise that the inputs are in order. For 254 and 255 return 254. The starter fails before it can divide. Use a wider local for the sum and return a byte. Check two maximum readings and two odd readings.
 
 ### Hints
 - The maximum numerator is 510. Widen both readings first.
@@ -2911,7 +2921,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="mean_reading", title="Average two readings without overflow", difficulty="medium",
+    return Problem(slug="mean_reading", title="Average two readings without overflow", difficulty="easy",
                    summary="u16, casts, integer division", params=['a', 'b'], reference=reference, functional_cases=cases)
 ```
 
@@ -3096,11 +3106,11 @@ The answers are 1, 0 and 5. At remainder zero there is no partial group to finis
 ## Fill only the last partial pallet
 id: pad_batch
 summary: Use the remainder to count unoccupied slots on a partial pallet.
-difficulty: medium
-minutes: 9
+difficulty: easy
+minutes: 6
 concepts: modulo, branching, alignment
 
-Each pallet has `width` slots. Return the number of fillers for the last pallet, with no fillers when the items already divide evenly. For 13 items and width 5 return 2. For 15 items and width 5 return 0. The mathematical padded total can exceed 255, so avoid building it.
+Each pallet has `width` slots. Return the number of fillers for the last pallet, with no fillers when the items already divide evenly. For 13 items and width 5 return 2. For 15 items and width 5 return 0. The mathematical padded total can exceed 255, so avoid building it. The starter is right for every partial pallet. Find the one case where it isn’t.
 
 ### Hints
 - Find the number of occupied slots in a partial pallet with `%`.
@@ -3145,7 +3155,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="pad_batch", title="Fill only the last partial pallet", difficulty="medium",
+    return Problem(slug="pad_batch", title="Fill only the last partial pallet", difficulty="easy",
                    summary="modulo, branching, alignment", params=['items', 'width'], reference=reference, functional_cases=cases)
 ```
 
@@ -3202,6 +3212,8 @@ fn main() {
 00000111 true false
 11111000 3
 ```
+
+`{:08b}` prints a byte as eight binary digits.
 
 **Step by step**
 
@@ -3375,6 +3387,24 @@ Infinity, since 3 divided by 0 grows past every number. It isn’t a NaN. The ca
 
 </details>
 
+**Chapter check** · Match each requirement for two bytes to the operation that meets it.
+
+- Keep the exact sum even when it exceeds 255
+- Report whether the sum fits in a byte and keep it if it does
+- Display 255 for any larger sum
+
+<details><summary>Check your answer</summary>
+
+| Requirement | Operation |
+|---|---|
+| Keep the exact sum even when it exceeds 255 | `(a as u16) + (b as u16)` |
+| Report whether the sum fits in a byte and keep it if it does | `a.checked_add(b)` |
+| Display 255 for any larger sum | `a.saturating_add(b)` |
+
+For 250 and 10, widening gives 260, checked addition gives `None` and saturation gives 255. Each operation preserves different information.
+
+</details>
+
 ## Show a percentage
 id: percent_full
 difficulty: medium
@@ -3528,14 +3558,6 @@ Only the first value changes. Index 2 equals the slice length, so the fallback g
 
 </details>
 
-**Chapter check** · Which operator belongs in `if i ___ view.len()` so that `view[i]` is safe for every valid index and every other index gives a fallback?
-
-<details><summary>Check your answer</summary>
-
-Use `<`. Indices start at zero. The last valid index of a nonempty slice is one less than its length. The strict comparison also handles an empty slice.
-
-</details>
-
 ## Read a bin with a fallback
 id: read_bin
 summary: Distinguish a missing index from a stored zero using a borrowed slice.
@@ -3651,6 +3673,8 @@ fn main() {
 
 The invariant is that `best` equals the maximum of the prefix already processed. It holds for one value. Combining the current best with the next value preserves it. For `n` nonempty readings this takes `n - 1` comparisons, linear time and constant extra space. An API for arbitrary slices must also decide what an empty slice means. Returning `None` avoids inventing a reading.
 
+`data.iter().fold(0u8, |best, &x| best.max(x))` does the same for a whole slice. `fold` starts with 0 and calls the closure once for each item. The closure gets the value so far and the item, and returns the new value.
+
 The exercise that follows fixes the length at three. Write out the two updates explicitly. Chapter 11 proves the same maximum with a loop, for a slice of any length.
 
 **Predict** · Replace the last reading with 12. What are the three snapshots?
@@ -3658,6 +3682,14 @@ The exercise that follows fixes the length at three. Write out the two updates e
 <details><summary>Show the reasoning</summary>
 
 The running maxima are `4, 9, 12`. At each step the new maximum covers the previous prefix and the next reading.
+
+</details>
+
+**Chapter check** · Which operator belongs in `if i ___ view.len()` so that `view[i]` is safe for every valid index and every other index gives a fallback?
+
+<details><summary>Check your answer</summary>
+
+Use `<`. Indices start at zero. The last valid index of a nonempty slice is one less than its length. The strict comparison also handles an empty slice.
 
 </details>
 
@@ -3809,18 +3841,6 @@ The first call writes 0 into the caller’s stock. That becomes the second call�
 
 </details>
 
-**Chapter check** · A function promises `result ≡ stock.old` and `stock.new ≡ 4`. The caller starts with 11. Which pair is `[result, stock after the call]`?
-
-- `[4, 11]`
-- `[4, 4]`
-- `[11, 4]`
-
-<details><summary>Check your answer</summary>
-
-The return value comes from the entry snapshot, 11. The caller’s variable holds the exit snapshot, 4.
-
-</details>
-
 ## Replace a count and return the old value
 id: recount
 summary: Use an exclusive borrow to exchange a stored value for a new one.
@@ -3888,51 +3908,59 @@ pub fn solve(stock: &mut u8, count: u8) -> u8
 ## Read before writing through a reference
 id: borrow_update
 minutes: 6
-summary: Save a copy of a byte before changing the caller’s variable.
+summary: Save a copy of a value before changing the caller’s list.
 concepts: mutable borrow, snapshots, assignment
 
-A function changes the caller’s stock and also reports the old value. Read the old value into a local before you write. After the assignment, `*stock` gives the new value.
+A function puts a new count into one of the caller’s bins and also reports the old one. Read the old value into a local before you write. After the assignment, the bin holds the new value.
 
 ```rattle
-fn double(stock: &mut u8) -> u8 {
-    let original = *stock;
-    *stock = original.saturating_mul(2);
-    original
+fn swap_in(bins: &mut [u8], place: usize, count: u8) -> Option<u8> {
+    if place < bins.len() {
+        let old = bins[place];
+        bins[place] = count;
+        Some(old)
+    } else {
+        None
+    }
 }
 
 #[unconfined]
 fn main() {
-    let mut count = 11u8;
-    let receipt = double(&mut count);
-    println!("{} {}", receipt, count);
+    let mut bins = [7u8, 11, 4];
+    let receipt = swap_in(&mut bins, 1, 22);
+    let missing = swap_in(&mut bins, 3, 9);
+    println!("{:?} {:?} {:?}", receipt, missing, bins);
 }
 ```
 
 **Expected output**
 
 ```text
-11 22
+Some(11) None [7, 22, 4]
 ```
 
 **Step by step**
 
-1. The caller lends exclusive access to `count`. Reading `*stock` copies 11.
-2. The assignment replaces 11 with 22 in the caller’s variable.
-3. The return expression reads the saved local, so the receipt stays 11.
+1. The caller lends exclusive access to all three bins. Reading `bins[1]` copies 11 into `old`.
+2. The assignment replaces 11 with 22 in the caller’s array.
+3. The function returns the saved copy, so the receipt is still 11.
+4. Position 3 doesn’t exist. The test catches it before the index does, and nothing is written.
 
-**Predict** · What would change if the return expression were `*stock`?
+A `&mut [u8]` lends a whole row of values. Reading and writing one of them needs the same proof: the position is below the length. For a single value the pattern is the same with a star: `let old = *stock; *stock = new;`.
+
+**Predict** · What would change if the function wrote first and then returned `Some(bins[place])`?
 
 <details><summary>Show the reasoning</summary>
 
-The function would read the updated count and print `22 22`. A receipt for the original amount needs a saved copy.
+The receipt would be `Some(22)`, the new value. The old one is gone after the write, so it needs a saved copy.
 
 </details>
 
 ## Ship an exact order
 id: dequeue
 summary: Save a snapshot before writing through a mutable reference.
-difficulty: medium
-minutes: 10
+difficulty: easy
+minutes: 7
 concepts: mutable references, receipts
 
 A caller has checked that an order fits the available stock. Subtract the order through the mutable reference and return the stock **before** shipment as the audit receipt. The tests show both the receipt and the final stock. With stock 9 and order 4 expect `[9, 5]`. A zero order must preserve the record.
@@ -3978,7 +4006,7 @@ def cases():
     return [dict(zip(['stock', 'order'], values)) for values in [(9, 4), (9, 9), (0, 0), (9, 0), (255, 255), (255, 1), (23, 17)]]
 
 def build():
-    return Problem(slug="dequeue", title="Ship an exact order", difficulty="medium",
+    return Problem(slug="dequeue", title="Ship an exact order", difficulty="easy",
                    summary="mutable references, receipts", params=['stock', 'order'], reference=reference, functional_cases=cases)
 ```
 
@@ -4033,6 +4061,18 @@ fn main() {
 <details><summary>Show the reasoning</summary>
 
 The transfer is 4, leaving 2 in stock. The entire request was filled, so nobody is waiting.
+
+</details>
+
+**Chapter check** · A function promises `result ≡ stock.old` and `stock.new ≡ 4`. The caller starts with 11. Which pair is `[result, stock after the call]`?
+
+- `[4, 11]`
+- `[4, 4]`
+- `[11, 4]`
+
+<details><summary>Check your answer</summary>
+
+The return value comes from the entry snapshot, 11. The caller’s variable holds the exit snapshot, 4.
 
 </details>
 
@@ -4123,7 +4163,7 @@ A scanner delivers bytes. A borrowed `&str` represents valid UTF-8 text. An owne
 | `[101, 204, 129]` | e followed by a combining accent | 3 | 2 |
 | `[255]` | Error | 1 | unavailable |
 
-`text.len()` counts bytes. `text.chars()` visits Unicode scalar values. A visible character may involve several scalars. The following pattern counts nonempty fields, starting with zero. Each closure call takes the running count and an item, which it ignores.
+`text.len()` counts bytes. `text.chars()` visits Unicode scalar values. A **scalar value** is the number that Unicode gives to one letter, sign or emoji, or to an accent that joins the character before it. UTF-8 stores each in 1 to 4 bytes. A visible character may involve several scalars. The following pattern counts nonempty fields, starting with zero. Each closure call takes the running count and an item, which it ignores.
 
 ```rattle
 fn first_byte(data: &[u8]) -> Option<u8> {
@@ -4174,24 +4214,6 @@ The `first_byte` helper returns the first encoded byte after trimming. For `[52,
 <details><summary>Show the reasoning</summary>
 
 UTF-8 decoding succeeds. Trimming leaves an empty string, so `first()` has no byte to return. The invalid byte example fails earlier, during decoding.
-
-</details>
-
-**Chapter check** · Match each input to its outcome when you decode UTF-8, trim the text and parse a `u8`.
-
-- `[255]`
-- `[51, 48, 48]` (the digits 300)
-- `[32, 48, 32]` (a space on each side of 0)
-
-<details><summary>Check your answer</summary>
-
-| Input bytes | Outcome |
-|---|---|
-| `[255]` | UTF-8 decoding fails |
-| `[51, 48, 48]` (the digits 300) | Text is valid but the number is out of range |
-| `[32, 48, 32]` (a space on each side of 0) | Parsing succeeds with zero |
-
-Decoding checks the byte sequence. Parsing then checks the trimmed digits and range. Keeping those stages separate lets you report which one failed.
 
 </details>
 
@@ -4285,6 +4307,8 @@ fn main() {
 }
 ```
 
+`b"300"` is a literal for the bytes of a text.
+
 **Expected output**
 
 ```text
@@ -4305,18 +4329,39 @@ Trimming leaves three digits. Decimal parsing accepts the leading zeros and retu
 
 </details>
 
-## Read a byte-sized order number
+**Chapter check** · Match each input to its outcome when you decode UTF-8, trim the text and parse a `u8`.
+
+- `[255]`
+- `[51, 48, 48]` (the digits 300)
+- `[32, 48, 32]` (a space on each side of 0)
+
+<details><summary>Check your answer</summary>
+
+| Input bytes | Outcome |
+|---|---|
+| `[255]` | UTF-8 decoding fails |
+| `[51, 48, 48]` (the digits 300) | Text is valid but the number is out of range |
+| `[32, 48, 32]` (a space on each side of 0) | Parsing succeeds with zero |
+
+Decoding checks the byte sequence. Parsing then checks the trimmed digits and range. Keeping those stages separate lets you report which one failed.
+
+</details>
+
+## Add up the numbers on a label
 id: parse_label
 difficulty: medium
-minutes: 12
-summary: Propagate decoding and decimal conversion failures.
-concepts: parse, Result, Option, ?, trim
+minutes: 14
+summary: Decode a label, parse each field and give up at the first bad one.
+concepts: parse, Result, Option, ?, split_whitespace
 
-Decode UTF-8, trim surrounding whitespace and parse a decimal byte, allowing an optional leading plus. Return `fallback` if any step fails. `[32, 52, 50, 10]` yields 42. The text 256, an empty label and invalid bytes must use the fallback. A valid 0 must survive.
+A label holds decimal bytes separated by whitespace, such as `42 7`. Return their sum, at most 255. If the bytes aren’t text, or any field isn’t a number from 0 to 255, return `fallback`.
+
+`42 7` gives 49, `200 100` gives 255, and `42 x` gives the fallback. An empty label gives 0. A leading plus is allowed.
 
 ### Hints
-- Use the helper to reduce two different Result error types to one absence case.
-- In an Option-returning helper use `.ok()?` to obtain text. Choose the default once after the helper returns.
+- Let `decode` return `None` for every kind of failure. Inside it, `.ok()?` turns a failed `Result` into an early return.
+- `for field in text.split_whitespace()` visits the fields. It never gives you an empty one.
+- Choose the fallback once, outside the helper. A sum of 0 is a valid answer.
 
 ### Starter
 ```rattle
@@ -4324,6 +4369,7 @@ pub fn solve(data: &[u8], fallback: u8) -> u8 {
     fn decode(data: &[u8]) -> Option<u8> {
         data.first().copied()
     }
+
     decode(data).unwrap_or(fallback)
 }
 ```
@@ -4333,8 +4379,13 @@ pub fn solve(data: &[u8], fallback: u8) -> u8 {
 pub fn solve(data: &[u8], fallback: u8) -> u8 {
     fn decode(data: &[u8]) -> Option<u8> {
         let text = std::str::from_utf8(data).ok()?;
-        text.trim().parse::<u8>().ok()
+        let mut sum = 0u8;
+        for field in text.split_whitespace() {
+            sum = sum.saturating_add(field.parse::<u8>().ok()?);
+        }
+        Some(sum)
     }
+
     decode(data).unwrap_or(fallback)
 }
 ```
@@ -4343,46 +4394,61 @@ pub fn solve(data: &[u8], fallback: u8) -> u8 {
 ```python file=problem.py
 from gymkit.spec import Problem
 
+import re
+
+# The characters that Rust counts as whitespace
+SPACE = "[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+"
+
 def reference(data, fallback):
     try:
-        text = bytes(data).decode("utf-8").strip()
+        text = bytes(data).decode("utf-8")
     except UnicodeDecodeError:
         return fallback
-    digits = text.removeprefix("+")
-    if not digits.isascii() or not digits.isdigit():
-        return fallback
-    number = int(digits)
-    return number if number <= 255 else fallback
+    total = 0
+    for field in filter(None, re.split(SPACE, text)):
+        digits = field.removeprefix("+")
+        if not (digits.isascii() and digits.isdigit()) or int(digits) > 255:
+            return fallback
+        total += int(digits)
+    return min(total, 255)
 
 def cases():
     return [dict(zip(['data', 'fallback'], values)) for values in [
-        ([32, 52, 50, 10], 7),
-        ([48], 77),
-        ([50, 53, 54], 1),
-        ([50, 53, 53], 9),
-        ([43, 55], 8),
+        (list(b"42 7"), 1),
+        (list(b" 42\n"), 7),
+        (list(b"0"), 77),
+        (list(b"200 100"), 3),
+        (list(b"42 x"), 9),
+        (list(b"256"), 1),
+        (list(b"+7 007"), 8),
         ([], 91),
-        ([255], 5),
-        ([49, 120], 8),
-        ([45, 49], 11),
-        ([48, 48, 55], 5),
+        (list(b"  "), 5),
+        ([49, 32, 255], 5),
+        (list(b"-1"), 11),
     ]]
 
 def build():
-    return Problem(slug="parse_label", title="Read a byte-sized order number", difficulty="medium",
-                   summary="Propagate decoding and decimal conversion failures.", params=['data', 'fallback'],
-                   reference=reference, functional_cases=cases)
+    return Problem(slug="parse_label", title='Add up the numbers on a label', difficulty="medium",
+                   summary='Decode a label, parse each field and give up at the first bad one.',
+                   params=['data', 'fallback'], reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-The helper preserves a successful zero and converts both encoding and range errors into None. The outer call sets policy once. A production API that needs different diagnostics should carry an error enum through Result instead.
+The `?` inside the loop leaves the whole helper, not only the loop. So one bad field is enough to give up, and no partial sum gets out.
+
+The helper keeps a sum of 0 apart from a failure: `Some(0)` and `None` are different values. The caller sets the policy once. A real API would carry an error enum through `Result`, so that it can say which field was wrong.
 
 ```rattle
 pub fn solve(data: &[u8], fallback: u8) -> u8 {
     fn decode(data: &[u8]) -> Option<u8> {
         let text = std::str::from_utf8(data).ok()?;
-        text.trim().parse::<u8>().ok()
+        let mut sum = 0u8;
+        for field in text.split_whitespace() {
+            sum = sum.saturating_add(field.parse::<u8>().ok()?);
+        }
+        Some(sum)
     }
+
     decode(data).unwrap_or(fallback)
 }
 ```
@@ -4434,7 +4500,7 @@ fn main() {
 2. Use `ticket.value()` to read the units through a shared borrow. The caller still owns the ticket.
 3. Move the ticket into `redeem`. Destructuring consumes it and returns the stored units. The two printed bytes agree.
 
-`Voucher::new` is an associated function with no receiver. `Voucher { units }` is short for `Voucher { units: units }`. Calling `ticket.value()` borrows the receiver. A method with `&mut self` could change it through exclusive access. Calling `redeem` takes ownership and destructures the voucher. Using `ticket` again would fail. Both `quoted` and `paid` are ordinary copyable bytes.
+`Voucher::new` is an associated function with no receiver. `Voucher { units }` is short for `Voucher { units: units }`. Calling `ticket.value()` borrows the receiver. A method with `&mut self` could change it through exclusive access. Calling `redeem` takes ownership and destructures the voucher. Using `ticket` again would fail. A type like `Voucher`, with no derive, is **linear**: each value has to be used up exactly once. You can’t copy it, and you can’t let it go out of scope. `redeem` uses it up by taking it apart. Both `quoted` and `paid` are ordinary copyable bytes.
 
 **Organize a larger API.** In a crate, `mod pricing;` declares a module. A path such as `pricing::Voucher` names its type. Mark the type and methods `pub` to expose them across the module boundary. Keep fields private when a constructor must enforce a rule. In the editor, put local types and helpers inside `solve` and use full library paths. The driver supplies the rest of the crate.
 
@@ -4459,22 +4525,10 @@ fn main() {
 
 </details>
 
-**Chapter check** · A method must change a voucher’s balance and let the caller redeem the same voucher later. Which receiver should it use?
-
-- `self`
-- `&self`
-- `&mut self`
-
-<details><summary>Check your answer</summary>
-
-A mutable borrow lets the method update the balance. Once that borrow ends, the caller still owns the voucher and can pass it to `redeem`.
-
-</details>
-
 ## Compute a parcel’s net load
 id: parcel_method
-difficulty: medium
-minutes: 12
+difficulty: easy
+minutes: 6
 summary: Consume an owned record and limit its net weight.
 concepts: struct, impl, self, destructuring
 
@@ -4531,7 +4585,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="parcel_method", title="Compute a parcel’s net load", difficulty="medium",
+    return Problem(slug="parcel_method", title="Compute a parcel’s net load", difficulty="easy",
                    summary="Consume an owned record and limit its net weight.", params=['weight', 'tare', 'limit'],
                    reference=reference, functional_cases=cases)
 ```
@@ -4851,7 +4905,7 @@ At `twice(7u8)` the compiler infers `T = u8`. Removing the bound leaves no justi
 | What is it for? | A value that is one of several alternatives, each with its own data |
 | How do you write it? | `enum Reading { Measured(u8), Offline }`, `match r { Reading::Measured(v) => .., Reading::Offline => .. }` |
 | What must you prove? | Nothing. The compiler checks that the arms cover every variant |
-| What does a contract see? | `types.Measured v` and `types.Offline`. Split a claim by cases with `elim r [ types.Offline ↦ .. \| types.Measured v ↦ .. ]` |
+| What does a contract see? | `types.Measured v` and `types.Offline`. Split a claim by cases with `elim r [ types.Offline ↦ .. \| types.Measured v ↦ .. ]`, which the lesson on trait promises explains |
 | What differs from Rust? | An enum that is linear must be used up in every arm, so `_ =>` can’t throw one away |
 | What goes wrong first? | In an `elim`, a misspelled variant is a new variable and matches everything |
 
@@ -4999,16 +5053,18 @@ minutes: 10
 summary: Write a comparison that can discard the unused value.
 concepts: Ord, Drop, type bounds
 
-Implement `least` for any ordered, droppable type and use it twice to select the smallest of three bytes. For `(9, 1, 8)` return 1. Keep one candidate on ties. Try removing the Drop bound and read the compiler’s ownership diagnostic.
+Return the smallest of three bytes with a helper `least` that works for any type its body can handle. For `(9, 1, 8)` return 1.
+
+The starter promises nothing about `T`, so its body can’t do much with one. Write the body, and add only the bounds that it needs.
 
 ### Hints
-- The type parameter has an order, so compare the two arguments directly.
-- Only one argument is returned. The other may leave scope because of the Drop bound.
+- The body compares two values and lets one of them go. Which bound allows each?
+- Run the starter as it is. The message says what happens to `b`.
 
 ### Starter
 ```rattle
 pub fn solve(a: u8, b: u8, c: u8) -> u8 {
-    fn least<T: Ord + Drop>(a: T, b: T) -> T {
+    fn least<T>(a: T, b: T) -> T {
         a
     }
     least(least(a, b), c)
@@ -5128,7 +5184,11 @@ false
 | In an `impl` | `ghost name = { DEFINITION };` and no clauses |
 | In a generic function’s clause | `T-Trait.name` |
 
+To type a symbol, enter a backslash and its name, and pick the suggestion: `\lambda` for `λ`, `\to` for `→`, `\times` for `×`, `\equiv` for `≡`, `\N` for `ℕ` and `\mapsto` for `↦`.
+
 **What does `λ` mean?** `λ x. e` in a contract is like the closure `|x| e` in code. `elim` is like `match`, and `↦` stands where Rust has `=>`. `ltb a b` is the test `a < b` as a `bool`, while `a < b` alone is a claim.
+
+**What about `#[total]`?** The trait doesn’t say that `weight` ends. On a generic function, `#[total]` assumes that the methods of its bounds are total too. A total caller then has to pass a type whose methods are. That is why each `impl` in the next exercise carries `#[total]`.
 
 **Reference card · Traits and generics**
 
@@ -5382,6 +5442,8 @@ fn main() {
 13
 ```
 
+`struct Flat(u8)` has one field without a name. Such fields are numbered from 0, so you read it as `self.0`. The parts of a tuple work the same way. `struct Halve;`, as in the exercise, has no fields at all.
+
 **Step by step**
 
 1. `Flat` and `PerKilo` are different types. As `&dyn Rate` both have the same type, so they fit in one slice.
@@ -5408,18 +5470,30 @@ None. `total` knows only the trait. That is the reason to use a trait object. Wi
 
 </details>
 
+**Chapter check** · A method must change a voucher’s balance and let the caller redeem the same voucher later. Which receiver should it use?
+
+- `self`
+- `&self`
+- `&mut self`
+
+<details><summary>Check your answer</summary>
+
+A mutable borrow lets the method update the balance. Once that borrow ends, the caller still owns the voucher and can pass it to `redeem`.
+
+</details>
+
 ## Run readings through a chain of rules
 id: rule_chain
 difficulty: medium
 minutes: 16
-summary: Add a rule to a list of trait objects and put the rules in the right order.
+summary: Repair one rule in a list of trait objects and put the rules in the right order.
 concepts: trait objects, impl blocks, order of operations
 
 Each reading passes through a list of rules, one after the other. First `Halve` divides it by two. Then `Cap` cuts it down to the limit. Return the sum of the results, at most 255.
 
 For `[30, 8, 5]` and limit 10 the readings become 10, 4 and 2, and the answer is 16.
 
-In the starter `Halve` returns its input, and the list runs the rules in the wrong order. Repair both. Keep the list of `&dyn Rule` and the loop.
+The starter has two mistakes. Find and repair both. Keep the list of `&dyn Rule` and the loop.
 
 ### Hints
 - What does `Halve` return for 5? Division of whole numbers drops the fraction.
@@ -5525,7 +5599,7 @@ def cases():
 
 def build():
     return Problem(slug="rule_chain", title='Run readings through a chain of rules', difficulty="medium",
-                   summary='Add a rule to a list of trait objects and put the rules in the right order.',
+                   summary='Repair one rule in a list of trait objects and put the rules in the right order.',
                    params=['data', 'limit'], reference=reference, functional_cases=cases)
 ```
 
@@ -5638,21 +5712,6 @@ For data `[2, 8, 3]` and limit 5, the filter keeps 2 and 3. The fold sees two it
 <details><summary>Show the reasoning</summary>
 
 The comparison is strict. Only 2 passes `v < 3`, so the fold increments once and returns 1.
-
-</details>
-
-**Chapter check** · What value reaches `sum`?
-
-```
-let data = [1u8, 4, 2, 6];
-let sum = data.iter().copied()
-    .filter(|&n| n >= 4)
-    .fold(1u8, |acc, n| acc.saturating_add(n));
-```
-
-<details><summary>Check your answer</summary>
-
-The filter keeps 4 and 6. The fold starts at 1, so the accumulator moves from 1 to 5 and then to 11.
 
 </details>
 
@@ -5875,6 +5934,8 @@ fn main() {
 | `F-Fn.post f x y` | If `f x` returns `y`, this is what you know |
 | `ensures first { .. }` | A clause with a name. Messages about it use that name |
 
+As with traits, `#[total]` on `on_both` assumes that `change` ends without a panic.
+
 **Three kinds of closures.** `Fn` can be called many times and only reads what it captured. `FnMut` may change what it captured. `FnOnce` can be called once, since it may use up what it captured. Ask for the weakest one that your body allows. The `+ Drop` is there because Rattle wants to know that the closure may be thrown away at the end.
 
 **A shortcut.** If your function should only accept closures without a `requires` clause, write `F: Fn(u8) -> u8 + Drop + std::marker::Unconditional`. Then you don’t need the `pre` clause at all.
@@ -5884,6 +5945,21 @@ fn main() {
 <details><summary>Show the reasoning</summary>
 
 In `main`. `on_both` was proved for every closure and is still right. `main` has to show `9 < 9` and can’t.
+
+</details>
+
+**Chapter check** · What value reaches `sum`?
+
+```
+let data = [1u8, 4, 2, 6];
+let sum = data.iter().copied()
+    .filter(|&n| n >= 4)
+    .fold(1u8, |acc, n| acc.saturating_add(n));
+```
+
+<details><summary>Check your answer</summary>
+
+The filter keeps 4 and 6. The fold starts at 1, so the accumulator moves from 1 to 5 and then to 11.
 
 </details>
 
@@ -5898,7 +5974,7 @@ A shop raises a price by one, twice in a row. The helper `twice` applies any rul
 
 This is harder than calling the closure on two numbers that the caller knows. The second call gets a number that only the closure can produce. So `twice` needs a promise about every number that the first call may return.
 
-You need two sentences about a number in the middle. Here are their shapes:
+Type `\N`, `\to` and `\times` for `ℕ`, `→` and `×`. You need two sentences about a number in the middle. Here are their shapes:
 
 | To say | Write |
 |---|---|
@@ -6019,11 +6095,11 @@ pub fn solve(price: u8) -> u8
 # 10 · Search, sorting and collections
 Choose a structure for lookup, order or priority, and search in fewer steps.
 
-## Selection and binary search
+## Select the middle value
 id: ordered_data
-minutes: 10
-summary: Keep just enough order to select a middle value or discard half a search range.
-concepts: median, lower bound, binary search, tuples, duplicates
+minutes: 7
+summary: Order two of three values and see where the third belongs.
+concepts: median, tuples, duplicates, min, max
 
 **Select the middle reading.** A single faulty sensor can distort an average. With 4, 250 and 5, the median is 5. Order the first two values using a tuple.
 
@@ -6033,40 +6109,39 @@ fn main() {
     let (a, b, c) = (4u8, 250u8, 5u8);
     let bounds = (a.min(b), a.max(b));
     let (lo, hi) = bounds;
-    let middle = c.max(lo).min(hi);
-    let bays = [2u8, 5, 5];
-    let pos = bays.partition_point(|&v| v < 5);
-    println!("{} {}", middle, pos);
+    println!("{} {}", lo, hi);
+    println!("{} {}", c < lo, c > hi);
 }
 ```
 
 **Expected output**
 
 ```text
-5 1
+4 250
+false false
 ```
 
 **Step by step**
 
 1. Order 4 and 250 into the pair `(lo, hi)`. The input order of those two readings no longer matters.
-2. Clamp 5 to that interval with `max` and `min`. The result is the middle reading.
-3. In the sorted bay array, only the first element is below 5. `partition_point` returns 1, the position immediately after that prefix.
+2. The second `let` takes the pair apart.
+3. Compare the third reading with both ends. It is neither below `lo` nor above `hi`, so it lies between them, and the median is 5.
 
-The tuple keeps two values together. The second `let` unpacks them. If the third reading is below the interval, the sorted order is `c, lo, hi`. If it is above, the order is `lo, hi, c`. Inside the interval it is `lo, c, hi`. Each case identifies the middle reading without computing a sum. A tie still has a well-defined middle value.
+The third reading can be in one of three places.
 
-**Search a sorted sequence.** A lower bound is the first position whose value is at least the key. It can equal the length. Keep a half-open interval `[left, right)`. Everything before `left` is smaller than the key and everything from `right` onward is at least the key.
+| Where is `c`? | Sorted order | Median |
+|---|---|---|
+| Below `lo` | `c, lo, hi` | `lo` |
+| Between them | `lo, c, hi` | `c` |
+| Above `hi` | `lo, hi, c` | `hi` |
 
-1. Pick `mid = left + (right - left) / 2` while the interval is nonempty.
-2. If the middle value is smaller than the key, set `left = mid + 1`. Otherwise set `right = mid`.
-3. At equality of the endpoints, return `left`. Each step shrinks the unknown range by roughly half, giving logarithmic time and constant extra space.
+No case needs a sum, so nothing can overflow. Equal readings are no problem either. If `c` equals `lo`, the first two rows give the same number.
 
-For `[2, 5, 5]` and key 5, start at index 1. Equality moves the right endpoint to 1. At index 0 the value 2 moves the left endpoint to 1. The answer is 1, the first match. With three entries the entire search fits in two comparisons.
-
-**Predict** · Change the third reading to 255 and the search key to 6. What gets printed?
+**Predict** · Change the third reading to 255. What does the second line print, and which reading is the median?
 
 <details><summary>Show the reasoning</summary>
 
-The interval from 4 to 250 clamps 255 to 250. All three bays are below 6, so the partition point equals the length, 3.
+It prints `false true`. The reading is above `hi`, so the sorted order is 4, 250, 255 and the median is 250.
 
 </details>
 
@@ -6138,19 +6213,34 @@ pub fn solve(a: u8, b: u8, c: u8) -> u8
 
 ## Search for the first qualifying position
 id: first_boundary
-minutes: 6
-summary: Use a predicate that is true exactly on the prefix to skip.
-concepts: binary search, duplicates, partition_point
+minutes: 10
+summary: Halve a sorted list until only one position is left.
+concepts: binary search, lower bound, duplicates, partition_point
 
-In a sorted slice, all values below a key come first. `partition_point` finds where they stop, using a test that is true for them and false for everything after. The answer can be the length of the slice, so check it before you use it as an index.
+In a list of 1,000 sorted loads you don’t have to look at each one to find the first that is large enough. Look at the middle. If it is too small, so is everything before it. If it is large enough, the answer is there or further left. Either way half of the list is gone, and ten looks are enough.
+
+The answer is called the **lower bound**: the first position whose value is at least the key. It can be the length of the list, so check it before you use it as an index.
 
 ```rattle
+fn first_at_least(items: &[u8], key: u8) -> usize {
+    let mut left = 0;
+    let mut right = items.len();
+    while left < right {
+        let mid = left + (right - left) / 2;
+        match items.get(mid) {
+            Some(&v) if v < key => left = mid + 1,
+            _ => right = mid,
+        }
+    }
+    left
+}
+
 #[unconfined]
 fn main() {
     let loads = [2u8, 6, 6, 9];
     for key in [1u8, 6, 10] {
         let pos = loads.partition_point(|&v| v < key);
-        println!("{}", pos);
+        println!("{} {}", first_at_least(&loads, key), pos);
     }
 }
 ```
@@ -6158,18 +6248,21 @@ fn main() {
 **Expected output**
 
 ```text
-0
-1
-4
+0 0
+1 1
+4 4
 ```
 
 **Step by step**
 
-1. No value is below 1. The prefix length is 0.
-2. Only 2 is below 6. Both copies of 6 are still candidates.
-3. All four values are below 10. Position 4 denotes the end.
+1. The unknown part is the interval from `left` up to, but without, `right`. Everything before `left` is smaller than the key. Everything from `right` onward is at least the key.
+2. The middle is `left + (right - left) / 2`. You know from chapter 1 why it isn’t `(left + right) / 2`.
+3. For key 6 the first middle is position 2, which holds a 6. The answer may be further left, so `right` becomes 2. Then position 1 also holds a 6, and position 0 holds a 2. The answer is 1, the first of the two.
+4. `partition_point` does the same search. You give it a test that is true for a first part of the list and false for the rest, and it finds where the test changes.
 
-**Predict** · What changes for key 6 if the comparison becomes `v <= key`?
+The loop ends because each pass makes the interval smaller. Chapter 17 proves that, and that the answer is right.
+
+**Predict** · What changes for key 6 if both comparisons become `v <= key`?
 
 <details><summary>Show the reasoning</summary>
 
@@ -6180,8 +6273,8 @@ Both sixes join the skipped prefix. The position moves to 3, the index of 9.
 ## Find the first suitable bay
 id: lower_bound
 summary: Search sorted capacities in two comparisons and handle duplicates.
-difficulty: hard
-minutes: 15
+difficulty: medium
+minutes: 10
 concepts: binary search, lower bound, duplicates
 
 The capacities `a, b, c` are sorted in nondecreasing order. Return the first zero-based index with capacity at least `key`, or 3 if none fits. Start in the middle and use at most two comparisons. For `(2, 5, 5)`, keys 2, 3, 5 and 6 give 0, 1, 1 and 3. Read `⊎` as “or” between the four possible answers.
@@ -6244,7 +6337,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="lower_bound", title="Find the first suitable bay", difficulty="hard",
+    return Problem(slug="lower_bound", title="Find the first suitable bay", difficulty="medium",
                    summary="binary search, lower bound, duplicates", params=['a', 'b', 'c', 'key'], reference=reference, functional_cases=cases)
 ```
 
@@ -6305,9 +6398,9 @@ fn main() {
 2. Find the first position where `v < 3` is false. That position is 0.
 3. Find the first position where `v <= 3` is false. It is 2, so the half-open range `0..2` contains both matches.
 
-For 3, the left and right boundaries are 0 and 2. The predicate must hold on a prefix and then stay false. A sorted input guarantees that shape here. In a contract, prove the ordering of the boundaries before subtracting them.
+For 3, the left and right boundaries are 0 and 2. The predicate must hold on a prefix and then stay false. A sorted input guarantees that shape here. `right - left` counts the matches. The checker asks for a proof that `left <= right`, so test that first or use `saturating_sub`.
 
-For one rank query, a linear count avoids the copy. For repeated queries on one batch, the usual comparison sort costs on the order of n log n up front and each binary search takes logarithmic time. The next lab asks you to implement the reusable sorted approach.
+For one rank query, a linear count avoids the copy. For repeated queries on one batch, the usual comparison sort costs on the order of n log n up front and each binary search takes logarithmic time. In the exercise there are many keys, so sorting pays off.
 
 **Predict** · Search for 5. What are the two boundaries and how many elements lie between them?
 
@@ -6325,35 +6418,50 @@ Four items satisfy the predicate. Index 4 holds 8, the first item outside that p
 
 </details>
 
-## Rank a sample among unsorted readings
+## Rank many samples among unsorted readings
 id: sorted_rank
 difficulty: medium
 minutes: 12
-summary: Find the left insertion boundary on an owned copy.
-concepts: sort_unstable, partition_point, lower bound
+summary: Sort once, then answer each question with a binary search.
+concepts: sort_unstable, partition_point, lower bound, Vec
 
-Return the number of readings strictly smaller than `key`, capped at 255. Sort a copy and find the lower bound. For `[9, 3, 3, 7]` and key 3 return 0. For key 7 return 2.
+For each key, return the number of readings strictly smaller than it, at most 255. Sort a copy once, then search once for each key. For the readings `[9, 3, 3, 7]` and the keys `[3, 7, 10]` return `[0, 2, 4]`.
+
+The starter counts from the beginning for every key, and it counts the wrong readings. A linear count would pass the tests too. Use the sorted copy, since that is what makes 10,000 keys affordable.
 
 ### Hints
-- Partitioning the original order can give a meaningless boundary.
-- Use a strict predicate. A position is a usize, so limit it before conversion.
+- `partition_point` needs a sorted list. On the original order its answer means nothing.
+- The number of smaller readings is the position of the first one that isn’t smaller.
+- A position is a `usize`. Limit it to 255 before you convert it.
 
 ### Starter
 ```rattle
-pub fn solve(data: &[u8], key: u8) -> u8 {
-    let mut values = data.to_vec();
-    values.sort_unstable();
-    values.len().min(255) as u8
+pub fn solve(data: &[u8], keys: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &key in keys {
+        let mut count = 0u8;
+        for &x in data {
+            if x <= key {
+                count = count.saturating_add(1);
+            }
+        }
+        out.push(count);
+    }
+    out
 }
 ```
 
 ### Solution
 ```rattle
-pub fn solve(data: &[u8], key: u8) -> u8 {
+pub fn solve(data: &[u8], keys: &[u8]) -> Vec<u8> {
     let mut values = data.to_vec();
     values.sort_unstable();
-    let pos = values.partition_point(|&x| x < key);
-    pos.min(255) as u8
+    let mut out = Vec::new();
+    for &key in keys {
+        let place = values.partition_point(|&x| x < key);
+        out.push(place.min(255) as u8);
+    }
+    out
 }
 ```
 
@@ -6361,46 +6469,51 @@ pub fn solve(data: &[u8], key: u8) -> u8 {
 ```python file=problem.py
 from gymkit.spec import Problem
 
-def reference(data, key):
-    return min(255, sum(v < key for v in data))
+def reference(data, keys):
+    return [min(255, sum(x < key for x in data)) for key in keys]
 
 def cases():
-    return [dict(zip(['data', 'key'], values)) for values in [
-        ([9, 3, 3, 7], 3),
-        ([9, 3, 3, 7], 7),
-        ([6, 1, 5, 2], 4),
-        ([], 2),
-        ([1, 2, 3], 255),
-        ([0, 255], 0),
-        ([5, 5, 5], 5),
-        ([0] * 256, 1),
+    return [dict(zip(['data', 'keys'], values)) for values in [
+        ([9, 3, 3, 7], [3, 7, 10]),
+        ([6, 1, 5, 2], [4, 0, 255]),
+        ([], [2, 9]),
+        ([1, 2, 3], []),
+        ([0, 255], [0, 255]),
+        ([5, 5, 5], [5, 6, 5]),
+        ([0] * 256, [1, 0]),
     ]]
 
 def build():
-    return Problem(slug="sorted_rank", title="Rank a sample among unsorted readings", difficulty="medium",
-                   summary="Find the left insertion boundary on an owned copy.", params=['data', 'key'],
-                   reference=reference, functional_cases=cases)
+    return Problem(slug="sorted_rank", title='Rank many samples among unsorted readings', difficulty="medium",
+                   summary='Sort once, then answer each question with a binary search.',
+                   params=['data', 'keys'], reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-Sorting makes every smaller value precede every qualifying value. The first false predicate index is the smaller count. A 256-element slice can have a boundary of 256, so cap it before the cast.
+After sorting, the smaller readings are a first part of the list, so their number is a position. The strict test `x < key` leaves readings equal to the key out.
+
+With `n` readings and `k` keys, counting takes `n · k` steps. Sorting takes about `n · log n`, and each search only `log n`. For one key, counting is cheaper. A list of 256 readings can have a lower bound of 256, which doesn’t fit in a byte, so cap it before the cast.
 
 ```rattle
-pub fn solve(data: &[u8], key: u8) -> u8 {
+pub fn solve(data: &[u8], keys: &[u8]) -> Vec<u8> {
     let mut values = data.to_vec();
     values.sort_unstable();
-    let pos = values.partition_point(|&x| x < key);
-    pos.min(255) as u8
+    let mut out = Vec::new();
+    for &key in keys {
+        let place = values.partition_point(|&x| x < key);
+        out.push(place.min(255) as u8);
+    }
+    out
 }
 ```
 
 ## Index data by key
 id: map_set
 minutes: 10
-summary: Choose between membership, frequency and sorted traversal.
-concepts: HashMap, HashSet, BTreeMap, BTreeSet, entry
+summary: Remember keys in a set and find values by key in a map.
+concepts: HashMap, HashSet, BTreeMap, BTreeSet, get, insert
 
-Suppose a scanner sends `[4, 2, 4, 9, 2]`. A set answers whether an ID appeared. A map can associate each ID with a count. After processing the prefix `[4, 2, 4]`, the set contains 2 and 4. The map records 4 twice and 2 once.
+Have you seen this ID before? In which bay is this truck? With a list you would search from the start each time. A **set** remembers which keys it has seen. A **map** stores a value for each key and finds it again without a search through all of them.
 
 ```rattle
 #[unconfined]
@@ -6408,31 +6521,32 @@ fn main() {
     let mut seen = std::collections::HashSet::new();
     let fresh = seen.insert(4u8);
     let repeated = !seen.insert(4u8);
-    let mut counts = std::collections::HashMap::new();
-    for id in [4u8, 2, 4] {
-        let slot = counts.entry(id).or_insert(0u8);
-        *slot = (*slot).saturating_add(1);
+    println!("{} {}", fresh, repeated);
+
+    let mut bays = std::collections::BTreeMap::new();
+    bays.insert(9u8, 1u8);
+    bays.insert(4u8, 3u8);
+    println!("{:?} {:?}", bays.get(&9), bays.get(&7));
+    for (id, bay) in &bays {
+        println!("{} {}", id, bay);
     }
-    let fours = counts.get(&4).copied().unwrap_or(0);
-    println!("{} {} {}", fresh, repeated, fours);
 }
 ```
 
 **Expected output**
 
 ```text
-true true 2
+true true
+Some(1) None
+4 3
+9 1
 ```
 
 **Step by step**
 
-1. Insert 4 twice. The first insertion succeeds, and negating the second insertion result tells us that the ID repeated.
-2. For each ID in the array, locate its map entry. Supply zero only on the first visit, then increment the stored byte.
-3. Look up ID 4. Copy its counter out of the map so printing it does not depend on any iteration order.
-
-The first insertion changes the set. The second finds a key already present and returns false. Neither lookup needs a scan of all prior events in the usual case.
-
-`entry` selects a key, `or_insert` initializes a missing value and returns an exclusive reference to the stored value. Updating `*slot` changes the map. A read-only `get(&key)` gives an optional shared reference. Finish using a borrowed slot before modifying the map elsewhere.
+1. `insert` on a set returns `true` if the key is new. The second 4 is not, so its answer is `false`, and the `!` turns it into “repeated”.
+2. The map links truck 9 to bay 1 and truck 4 to bay 3. `get` returns an `Option` with a reference to the value, and `None` for a key that isn’t there.
+3. The loop visits the entries of a `BTreeMap` in the order of their keys. So 4 comes first, although 9 was inserted first. A `HashMap` promises no order.
 
 | Need | Container | Cost model |
 |---|---|---|
@@ -6454,11 +6568,11 @@ Hash table iteration order is unsuitable as a tie breaker. Handle first occurren
 | What differs from Rust? | The default hasher has a fixed seed. For keys that an attacker can choose, use `RandomState` |
 | What goes wrong first? | Code that depends on the order in which a `HashMap` gives its entries |
 
-**Predict** · Look up ID 7 instead of 4. Which method supplies the fallback count?
+**Predict** · Add `bays.insert(9, 2);` before the loop. How many lines does the loop print?
 
 <details><summary>Show the reasoning</summary>
 
-`get(&7)` returns `None` because the map contains only 2 and 4. `copied()` preserves the absence and `unwrap_or(0)` supplies 0.
+Two. A key has one value, so the new bay replaces the old one, and the last line becomes `9 2`.
 
 </details>
 
@@ -6542,7 +6656,7 @@ minutes: 6
 summary: Use a map entry to update a running total without a second lookup.
 concepts: HashMap, entry, or_insert
 
-Keep a running total for each ID. `entry(id)` finds the place for a key, and `or_insert(0)` puts a zero there only if the key is new. You get a mutable reference to the stored total either way.
+A total for each ID needs two steps: look up the old total, then store the new one. With `get` and `insert` that is two searches, and the first use of an ID is a special case. `entry(id)` finds the place for a key, and `or_insert(0)` puts a zero there only if the key is new. You get a mutable reference to the stored total either way.
 
 ```rattle
 #[unconfined]
@@ -6701,24 +6815,6 @@ All these removals return `Option` because an empty container has no next item. 
 <details><summary>Show the reasoning</summary>
 
 Only the stack changes, from 2 to 6. The queue still takes the earliest item, 4, and the heap still takes the largest, 9.
-
-</details>
-
-**Chapter check** · Insert 6, 2, 8 and 3 in that order. Match each container to its first two removals.
-
-- `Vec` with `push` and `pop`
-- `VecDeque` with `push_back` and `pop_front`
-- `BinaryHeap` with `push` and `pop`
-
-<details><summary>Check your answer</summary>
-
-| Container and operations | First two values |
-|---|---|
-| `Vec` with `push` and `pop` | 3 then 8 |
-| `VecDeque` with `push_back` and `pop_front` | 6 then 2 |
-| `BinaryHeap` with `push` and `pop` | 8 then 6 |
-
-The stack takes the newest two. The queue takes the oldest two. The max-heap takes the largest remaining value each time.
 
 </details>
 
@@ -7115,6 +7211,24 @@ fn main() {
 <details><summary>Show the reasoning</summary>
 
 No. `lift(both)` takes the stack, so `both` is moved and the compiler refuses to lend it afterward. Keep the result, `let rest = lift(both);`, and ask for its weight.
+
+</details>
+
+**Chapter check** · Insert 6, 2, 8 and 3 in that order. Match each container to its first two removals.
+
+- `Vec` with `push` and `pop`
+- `VecDeque` with `push_back` and `pop_front`
+- `BinaryHeap` with `push` and `pop`
+
+<details><summary>Check your answer</summary>
+
+| Container and operations | First two values |
+|---|---|
+| `Vec` with `push` and `pop` | 3 then 8 |
+| `VecDeque` with `push_back` and `pop_front` | 6 then 2 |
+| `BinaryHeap` with `push` and `pop` | 8 then 6 |
+
+The stack takes the newest two. The queue takes the oldest two. The max-heap takes the largest remaining value each time.
 
 </details>
 
@@ -7544,7 +7658,7 @@ count_above = record {
 
 **Step by step**
 
-1. `cond (ltb limit x) 1 0` is 1 when `limit < x` and 0 otherwise. For `[3, 9, 12, 1]` and limit 5, `above` adds 0, 1, 1 and 0.
+1. `cond (ltb limit x) 1 0` is 1 when `limit < x` and 0 otherwise. `cond test a b` picks `a` if the test is true and `b` if not, like Rust’s `if`. `ltb`, `leb` and `eqb` are the tests for `<`, `≤` and “equal”, with `true` or `false` as their answer. For `[3, 9, 12, 1]` and limit 5, `above` adds 0, 1, 1 and 0.
 2. `now.x-iterator` is the list of readings that the loop has not visited. The first line of the invariant says that the count so far plus the answer for the rest is the full answer.
 3. At the end nothing is left. `above limit []` is 0, so `count` is the full answer.
 
@@ -7559,6 +7673,8 @@ count_above = record {
 The second line of the invariant, joined by `×`, is about overflow. The count can grow by at most one for each unvisited reading, and `requires` allows at most 255 readings. Without it the checker leaves the goal `overflow_add-count` open.
 
 A `&[u8]` parameter is a reference, so its list is `readings.now`. Function application needs no commas: `above now.limit now.x-iterator` passes two arguments.
+
+Every other name has to be imported, as the lines that begin with `from` do. You can take it from the module where it is defined or from `RattleGenerated.Prelude`, which collects the common ones. `×`, `→` and `λ` are part of the language and need no import.
 
 **Predict** · Why does the invariant mention the readings that are left instead of the ones already counted?
 
@@ -8035,18 +8151,6 @@ Yes. Their total is 0. The contract limits the sum and says nothing about the le
 
 </details>
 
-**Chapter check** · A loop computes `product` by multiplying in each reading. Which invariant proves that the result matches a recursive `specs.product`?
-
-- `now.product ≤ specs.product now.readings.now`
-- `now.product * product now.x-iterator ≡ product now.readings.now`
-- `now.product ≡ product now.x-iterator`
-
-<details><summary>Check your answer</summary>
-
-The second one. It combines the finished part with the answer for the rest, using the operation of the loop. At the end `product []` is 1 and the claim gives the full product. The first is too weak at the end. The third is false at the start unless the full product is 1.
-
-</details>
-
 ## Prove a total that stops at 255
 id: capped_total
 difficulty: hard
@@ -8289,6 +8393,8 @@ Return 1 if the round brackets of a text match, and 0 otherwise. Every closing b
 
 The starter only compares how many brackets there are of each kind, so it accepts `)(`.
 
+In AnTT a byte is a number: `(` is 40 and `)` is 41.
+
 `specs/Lib.antt` defines `balanced depth text`: are the brackets right if `depth` brackets are already open? Repair the body and write the invariant. It needs two facts: one for the answer, and one that keeps `depth` within a byte.
 
 ### Hints
@@ -8428,7 +8534,7 @@ def build():
 ### Editorial
 The starter counts, and counting forgets the order. `depth` remembers just enough: how many brackets are open now.
 
-The invariant joins two different kinds of facts. The first looks ahead and gives the result. The second is a bound, and it exists only because the counter is a byte. Leave it out, and the checker reports that `depth += 1` may overflow.
+The invariant joins two different kinds of facts. One looks ahead and gives the result. The other is a bound, and it exists only because the counter is a byte. Leave the bound out, and the checker reports that `depth += 1` may overflow.
 
 With several kinds of brackets a counter isn’t enough. You need a stack, as in the exercise “Validate nested loading events” in chapter 10. The invariant keeps its shape, with a list in place of the number.
 
@@ -8571,6 +8677,18 @@ Different answers to such questions in two programs have caused real security ho
 <details><summary>Show the reasoning</summary>
 
 An empty list. The first byte is a space, so the loop returns before it has pushed anything.
+
+</details>
+
+**Chapter check** · A loop computes `product` by multiplying in each reading. Which invariant proves that the result matches a recursive `specs.product`?
+
+- `now.product ≤ specs.product now.readings.now`
+- `now.product * product now.x-iterator ≡ product now.readings.now`
+- `now.product ≡ product now.x-iterator`
+
+<details><summary>Check your answer</summary>
+
+The second one. It combines the finished part with the answer for the rest, using the operation of the loop. At the end `product []` is 1 and the claim gives the full product. The first is too weak at the end. The third is false at the start unless the full product is 1.
 
 </details>
 
@@ -8860,13 +8978,13 @@ larger = record {
 | `known` | The facts at that goal: `known.args.x` for an argument, `known.requires` for the precondition |
 | `λ known. ..` | A function that takes those facts and gives a proof |
 
-You can import a name from the module where it is defined or from `RattleGenerated.Prelude`, which collects the common ones. Both give the same thing.
+**Who answers the other goals?** The default tactic, which is the one called `default_tactic`. If you write no `proofs/Lib.antt`, it is `auto`. Once you write that file, the file has to name it, for all functions or for one, as `main-default_tactic` does. A line such as `pub ruleset default_tactic = (auto, my-lemma)` also gives it your own lemmas. The next chapter shows how.
 
 **Four ways to finish a goal**
 
 | Write | It handles |
 |---|---|
-| `omega` | Sums, differences, comparisons, and division by a constant |
+| `omega` | Sums, differences, comparisons, and division and remainders by a constant |
 | `grind_qf` | Those, and equations and cases, with the facts at hand |
 | `grind` | Those, and general lemmas that you list, as in `grind my-lemma`. It works out which numbers or lists to apply them to, and can take longer |
 | `λ known. known.prove` | A goal that an earlier `prove!` already established |
@@ -9056,7 +9174,7 @@ either a = inl refl
 
 -- "If": take the proof apart and build a new one.
 swap : (a b : ℕ) → (a ≡ b) ⊎ (a < b) → (a < b) ⊎ (a ≡ b)
-swap a b known = elim known [ inl same ↦ inr same | inr less ↦ inl less ]
+swap a b h = elim h [ inl same ↦ inr same | inr less ↦ inl less ]
 
 -- "For some": name the number.
 halfway : (a : ℕ) → a ≤ 8 → (b : ℕ) × (a + b ≡ 8)
@@ -9078,9 +9196,11 @@ halfway a small = (8 - a, omega)
 
 None of these four lemmas is needed for `split_even`. They are there to read and to change. The checker rejects the file if any of them is wrong.
 
-**How to write AnTT.** Comments start with `--`. A function call has no parentheses or commas: `swap a b known`. Put spaces around every operator, since `a+b` is one name. Each name you use must be imported, even `ℕ` and `≡`.
+**How to write AnTT.** Comments start with `--`. A function call has no parentheses or commas: `swap a b h`. Put spaces around every operator, since `a+b` is one name. Each name you use must be imported, even `ℕ` and `≡`. Only `×`, `→` and `λ` are built in. Calls bind most tightly, then arithmetic, then `≡` and `≤`, then `×`, then `⊎`, and `→` comes last. So `a ≤ 3 → a < 4 × a ≤ 10` needs no parentheses, though they help the reader.
 
-**Two tactics to begin with.** `omega` proves facts about adding, subtracting and comparing numbers, and about division by a constant. `grind` also combines equations, cases and lemmas that you list, as in `grind (swap a b h)`. A `?` in place of a proof stops the checker and prints what is wanted there.
+**A step with a name.** `let step : a ≤ 9 = omega in rest` proves a small fact, calls it `step` and goes on with the proof `rest`, which may use it. In `elim h [ .. ]` a `|` stands between the cases. You may also write one before the first.
+
+**Two tactics to begin with.** `omega` proves facts about adding, subtracting and comparing numbers, and about division and remainders by a constant. `grind` also combines equations, cases and lemmas that you list, as in `grind (swap a b h)`. A `?` in place of a proof stops the checker and prints what is wanted there.
 
 **Predict** · Which proof fits `(3 < 5) × ((2 ≡ 2) ⊎ (2 ≡ 3))`: `(omega, refl)` or `(omega, inl refl)`?
 
@@ -9652,7 +9772,7 @@ from std.Path use ◌≡◌
 abbrev pub solve {𝓁} : solve-given {𝓁, _}
 solve = record {
   loop-left = λ now. now.left ≤ now.stock;
-  loop-left-measure = λ now. now.left;
+  loop-left-measure = λ now. 0;
 }
 ```
 
@@ -9792,18 +9912,6 @@ The branch matters twice. It proves that `count - 2` doesn't go below zero, and 
 <details><summary>Show the reasoning</summary>
 
 At `count = 1` the function would compute `1 - 2`. The checker leaves the subtraction goal open, because the branch now guarantees only `1 ≤ count`.
-
-</details>
-
-**Chapter check** · A loop repeats `n = n / 2` while `n > 0`. Which measure proves that it ends?
-
-- `now.n`
-- `255 - now.n`
-- The number of passes so far
-
-<details><summary>Check your answer</summary>
-
-`now.n`. Half of a positive number is smaller than the number. The other two grow from pass to pass, and a measure has to shrink.
 
 </details>
 
@@ -10253,7 +10361,7 @@ pub ruleset default_tactic = (auto, peel)
 
 **Current and original values.** In an invariant, `now.left` is the variable’s value at the start of a pass, and `now.args.rows` is the argument as the caller passed it. Earlier invariants wrote an argument as `now.limit`, its current value. The two are equal as long as the body never assigns to that parameter.
 
-**Two new words.** `ap f p` turns a proof of `a ≡ b` into a proof of `f a ≡ f b`. `sym p` turns `a ≡ b` around. With `λ m. suc n + triangle m` as `f`, the equation about numbers becomes the equation about stacks.
+**Two new words.** `ap f p` turns a proof of `a ≡ b` into a proof of `f a ≡ f b`. `sym p` turns `a ≡ b` around. In the last case the goal is `suc n + triangle n ≡ suc n + triangle (suc n - 1)`. The two sides differ only in the argument of `triangle`, so `f` is that expression with a gap in it: `λ m. suc n + triangle m`. `back` says that `suc n - 1` is `n`, and `sym back` turns it around, so that `n` is on the left as in the goal.
 
 **A method for a stuck goal**
 
@@ -10274,8 +10382,8 @@ Not `peel`, but another one. The invariant `sum ≡ triangle row` survives a pas
 
 ## Prove a pyramid of boxes
 id: pyramid_proof
-difficulty: hard
-minutes: 24
+difficulty: medium
+minutes: 16
 summary: Write an invariant, a measure and the lemma that a loop over squares needs.
 concepts: invariants, measures, lemmas, squares
 
@@ -10421,7 +10529,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="pyramid_proof", title='Prove a pyramid of boxes', difficulty="hard",
+    return Problem(slug="pyramid_proof", title='Prove a pyramid of boxes', difficulty="medium",
                    summary='Write an invariant, a measure and the lemma that a loop over squares needs.',
                    params=['layers'], reference=reference, functional_cases=cases)
 ```
@@ -10633,14 +10741,16 @@ The contract never names `specs.insert`. So you could replace the body with a fa
 
 ## Rank the scores and keep the ties
 id: ranked_scores
-difficulty: hard
-minutes: 30
+difficulty: medium
+minutes: 20
 summary: Repair a sort that loses equal scores and prove that nothing is missing.
 concepts: sorting, permutation, induction, lemmas
 
 A leaderboard shows all scores of a round, the highest first. For `[5, 2, 9, 2]` it shows `[9, 5, 2, 2]`. Players complain that some of them vanish.
 
-The contract has two parts: the result never rises, and every number occurs as often as in `scores`. The definition `insert` in `specs/Lib.antt` is right. Three things are wrong or missing:
+The contract has two parts: the result never rises, and every number occurs as often as in `scores`. The definition `insert` in `specs/Lib.antt` is right. A helper inside `solve` has a longer name in the proof files. The invariant of `insert` is called `solve-block-1-insert`, and it is right.
+
+Three things are wrong or missing:
 
 1. The body of `insert` drops a score that is already on the board. Repair it.
 2. The loop of `solve` keeps only the order in its invariant. Add the fact about the counts.
@@ -10648,7 +10758,7 @@ The contract has two parts: the result never rises, and every number occurs as o
 
 ### Hints
 - Two players with the same score need two places. Which line of the body skips the second one?
-- For the invariant: for every `key`, its count on the board plus its count in the scores still to come is its count in all scores. Write it as `(key : ℕ) → ...`, joined with `×`.
+- For the invariant: for every `key`, its count on the board plus its count in the scores still to come is its count in all scores. Write it as `((key : ℕ) → ...)`, joined with `×`. The outer parentheses matter, since a `→` takes in everything to its right.
 - The lemma: for every `key`, `score` and `xs`, `count key (insert score xs)` is 1 more than `count key xs` if `key` equals `score`, and the same otherwise. `cond (eqb key score) 1 0` is that 1 or 0.
 - Prove it by induction, like the lemma above it. For the empty list, `grind` is enough. For `x ∷ rest`, give `grind` the same lemma for `rest`.
 
@@ -10872,7 +10982,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="ranked_scores", title='Rank the scores and keep the ties', difficulty="hard",
+    return Problem(slug="ranked_scores", title='Rank the scores and keep the ties', difficulty="medium",
                    summary='Repair a sort that loses equal scores and prove that nothing is missing.',
                    params=['scores'], reference=reference, functional_cases=cases)
 ```
@@ -11058,6 +11168,18 @@ The exercise is a case of the last row.
 <details><summary>Show the reasoning</summary>
 
 No. The sum doesn’t depend on the order. The proof says that the program computes the checksum as defined. It doesn’t say that the definition finds every kind of damage.
+
+</details>
+
+**Chapter check** · A loop repeats `n = n / 2` while `n > 0`. Which measure proves that it ends?
+
+- `now.n`
+- `255 - now.n`
+- The number of passes so far
+
+<details><summary>Check your answer</summary>
+
+`now.n`. Half of a positive number is smaller than the number. The other two grow from pass to pass, and a measure has to shrink.
 
 </details>
 
@@ -11295,7 +11417,7 @@ pub ruleset default_tactic = (auto, reduce)
 ```
 
 # 14 · Invariants and models
-Put a rule and a meaning into a type, then keep the same rule by hand across calls that share one borrowed counter.
+Give a type a rule and a meaning, keep a rule across calls, hide a clever data structure behind a simple list, and prove that a program follows a table.
 
 ## Give a struct a rule it can’t break
 id: type_invariant
@@ -11366,18 +11488,6 @@ A rule in the type can’t be forgotten in a new method. Try `Bin { used: 11, si
 <details><summary>Show the reasoning</summary>
 
 There are two. `size` may be 0, so the subtraction can go below zero. If the bin is full, the smaller size also breaks `used ≤ size`.
-
-</details>
-
-**Chapter check** · Where does the fact “the list of open orders is sorted” belong if ten functions rely on it and two change the list?
-
-- In a `requires` clause on each of the ten functions
-- In a `ghost` field of the type that holds the list
-- In a loop invariant
-
-<details><summary>Check your answer</summary>
-
-In the type. Only the two functions that change the list have to prove it again, and all ten can use it. A loop invariant is private to one loop.
 
 </details>
 
@@ -11522,6 +11632,283 @@ pub fn solve(size: u8, first: u8, second: u8) -> u8
     bin.add(first);
     bin.add(second);
     bin.used
+}
+```
+
+## Write the policy before the update
+id: admission_policy
+minutes: 6
+summary: Turn a loading policy into a precise postcondition and a safety argument.
+concepts: specification, invariants, proof goals
+
+The dock can have fewer than 255 slots. For each offer, accept as many crates as fit, report the accepted count and update the inventory.
+
+Start with the invariant `used ≤ capacity`. A caller establishes it for the first call. To make another call, show it still holds afterward.
+
+1. Let `room = capacity - used`. The invariant justifies the subtraction.
+2. Choose `accepted = min offered room`. This is the policy. A function that always refuses every crate would preserve safety but violate the policy.
+3. Because `accepted ≤ room`, the sum `used + accepted` is bounded by `capacity`, which fits in a byte.
+4. Record the sum, return the accepted count and keep the invariant for the next offer.
+
+**Trace two calls.** Capacity is 10 and initial use is 6. Offers of 3 then 5 return 3 then 1. The stored counts are 9 then 10. A third offer cannot change the count.
+
+```rattle
+#[unconfined]
+fn main() {
+    let mut used = 6u8;
+    let capacity = 10u8;
+    let first = 3u8.min(capacity - used);
+    used = used + first;
+    let second = 5u8.min(capacity - used);
+    used = used + second;
+    println!("{} {} {}", first, second, used);
+}
+```
+
+**Expected output**
+
+```text
+3 1 10
+```
+
+**Step by step**
+
+1. Begin with six occupied slots and a capacity of ten. The first offer is 3 and there is room for 4.
+2. Accept the three crates. The next calculation reads the updated stock of 9, so it accepts only one of the next five.
+3. Print both receipts and the final stock. The new total equals the old stock plus both accepted quantities.
+
+In `Bin` this bound was a `ghost` field. The next exercise has no struct. The count is a borrowed byte, so the bound goes into `requires` as `used.old ≤ capacity`, and the `ensures` clause must let the caller prove it again for the next call.
+
+**Predict** · Start with 10 occupied slots. What receipts and final stock will the program print?
+
+<details><summary>Show the reasoning</summary>
+
+The program prints `0 0 10`. The first offer finds no free slots. Its receipt is zero, so the second offer faces the same full dock.
+
+</details>
+
+**Quick check** · A proposed contract only demands `used.new ≤ capacity` and `used.new ≡ used.old + result`. Which implementation passes these two requirements for every valid input but violates the policy?
+
+- Return 0 and leave the inventory unchanged.
+- Return the offer and always add the whole offer.
+- Update the inventory by one but return zero.
+
+<details><summary>Check your answer</summary>
+
+With 6 of 10 slots occupied and an offer of 3, refusing all three keeps both weak clauses true. Requiring the minimum of the offer and the available space excludes this counterexample.
+
+</details>
+
+## Project · Admit a batch and issue a receipt
+id: admit_batch
+summary: Update the borrowed count and report the largest batch that fits.
+difficulty: easy
+minutes: 8
+concepts: invariants, contracts, bounded updates
+
+Implement one admission decision. The caller lends the occupied count, supplies capacity and offers a batch. Return the number accepted. Update the borrowed byte by exactly the accepted amount. The caller guarantees the starting count is valid.
+
+The tests show `[accepted, final use]`. With `(used, capacity, offered) = (6, 10, 8)`, expect `[4, 10]`. With `(250, 254, 255)`, expect `[4, 254]`. Test a full dock and a zero offer too. Can you justify both arithmetic operations without computing an overflowing sum?
+
+### Hints
+- Compute the available space from the original use. Decide which of the two counts limits the transfer.
+- Add only the accepted amount. Use a local for the receipt so that the write cannot change it.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(used: &mut u8, capacity: u8, offered: u8) -> u8
+    requires { used.old ≤ capacity }
+    ensures { (result ≡ min offered (capacity - used.old)) × (used.new ≡ used.old + result) }
+{
+    0
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(used: &mut u8, capacity: u8, offered: u8) -> u8
+    requires { used.old ≤ capacity }
+    ensures { (result ≡ min offered (capacity - used.old)) × (used.new ≡ used.old + result) }
+{
+    let room = capacity - *used;
+    let accepted = offered.min(room);
+    *used = *used + accepted;
+    accepted
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(used, capacity, offered):
+    if not (used <= capacity):
+        raise ValueError("requires used.old ≤ capacity")
+    return [min(offered, capacity - used), min(capacity, used + offered)]
+
+def cases():
+    return [dict(zip(['used', 'capacity', 'offered'], values)) for values in [
+        (6, 10, 8), (6, 10, 3), (9, 10, 5), (10, 10, 1), (0, 0, 255),
+        (250, 254, 255), (255, 255, 255), (0, 255, 255), (30, 40, 0),
+        (100, 200, 100), (20, 255, 234), (127, 255, 129), (254, 255, 1),
+    ]]
+
+def build():
+    return Problem(slug="admit_batch", title="Project · Admit a batch and issue a receipt", difficulty="easy",
+                   summary="invariants, contracts, bounded updates", params=['used', 'capacity', 'offered'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The subtraction is safe by the precondition. The minimum of the offer and room is at most the remaining capacity. That bounds the final sum by capacity and hence by 255. The two clauses specify maximal acceptance and conservation. Since the new use still fits, it is a valid starting state for the next call.
+
+```rattle
+#[total]
+pub fn solve(used: &mut u8, capacity: u8, offered: u8) -> u8
+    requires { used.old ≤ capacity }
+    ensures { (result ≡ min offered (capacity - used.old)) × (used.new ≡ used.old + result) }
+{
+    let room = capacity - *used;
+    let accepted = offered.min(room);
+    *used = *used + accepted;
+    accepted
+}
+```
+
+## Use the balance at each step
+id: sequential_updates
+minutes: 6
+summary: Recompute free space after a dispatch before accepting another delivery.
+concepts: state transitions, conservation, capacity
+
+Four crates leave the dock before a delivery arrives. How much space is there for the delivery? A value computed before the dispatch still holds the old answer, so subtract again.
+
+```rattle
+#[unconfined]
+fn main() {
+    let capacity = 12u8;
+    let mut used = 10u8;
+    let before = capacity - used;
+    used = used - 4;
+    let after = capacity - used;
+    println!("{} {} {}", before, used, after);
+}
+```
+
+**Expected output**
+
+```text
+2 6 6
+```
+
+**Step by step**
+
+1. Start with 10 of 12 slots occupied. Only 2 slots are free.
+2. Shipping 4 reduces the occupied count to 6.
+3. Subtract the current count from capacity. Now 6 slots are free.
+
+**Predict** · If 5 crates arrive now, how many can the dock accept?
+
+<details><summary>Show the reasoning</summary>
+
+All 5 fit and the new count is 11. Using the earlier free space would admit only 2.
+
+</details>
+
+## Project · Dispatch and refill in one call
+id: dock_shift
+summary: Combine shipment and admission while preserving the capacity bound.
+difficulty: medium
+minutes: 12
+concepts: API design, invariants, conservation, composition
+
+The morning shift must ship an exact order before unloading the next truck. The caller guarantees that the inventory fits the dock and covers the order. Return the incoming amount accepted, store the final inventory and leave no usable space idle while crates are waiting.
+
+For `(used, capacity, order, offered) = (9, 10, 4, 8)`, shipping leaves 5, so accept 5 and finish with `[5, 10]`. A second shift starting from that 10 with order 3 and offer 1 returns `[1, 8]`. Check both calls. Also try replacing an entire full dock of 255 crates in a single shift.
+
+The second clause balances the books. The old stock plus accepted crates can exceed 255 in the specification. Choose an order of operations that keeps every executable intermediate in range.
+
+### Hints
+- If the order is zero, this is the previous exercise. Otherwise the shipment creates extra room.
+- Compute the remaining stock once. It is at most the initial count and hence at most capacity.
+- Bound the incoming amount using the new room. Only the remaining stock and the accepted amount need to be added.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(used: &mut u8, capacity: u8, order: u8, offered: u8) -> u8
+    requires { (used.old ≤ capacity) × (order ≤ used.old) }
+    ensures {
+        (result ≡ min offered (capacity - (used.old - order)))
+            × (used.new + order ≡ used.old + result)
+    }
+{
+    let room = capacity - *used;
+    let accepted = offered.min(room);
+    *used = (*used - order) + accepted;
+    accepted
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(used: &mut u8, capacity: u8, order: u8, offered: u8) -> u8
+    requires { (used.old ≤ capacity) × (order ≤ used.old) }
+    ensures {
+        (result ≡ min offered (capacity - (used.old - order)))
+            × (used.new + order ≡ used.old + result)
+    }
+{
+    let remaining = *used - order;
+    let room = capacity - remaining;
+    let accepted = offered.min(room);
+    *used = remaining + accepted;
+    accepted
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(used, capacity, order, offered):
+    if not order <= used <= capacity:
+        raise ValueError("requires order ≤ used ≤ capacity")
+    remaining = used - order
+    final = min(capacity, remaining + offered)
+    return [final - remaining, final]
+
+def cases():
+    return [dict(zip(['used', 'capacity', 'order', 'offered'], values)) for values in [
+        (9, 10, 4, 8), (10, 10, 3, 1), (255, 255, 255, 255), (255, 255, 1, 255), (0, 0, 0, 255),
+        (0, 255, 0, 255), (6, 10, 0, 8), (9, 10, 9, 0), (10, 10, 0, 7), (12, 25, 5, 18),
+        (12, 25, 5, 19), (200, 220, 100, 255),
+    ]]
+
+def build():
+    return Problem(slug="dock_shift", title="Project · Dispatch and refill in one call", difficulty="medium",
+                   summary="API design, invariants, conservation, composition", params=['used', 'capacity', 'order', 'offered'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The starter computes room too early. Shipping first gives a remainder between zero and capacity. The accepted amount is bounded by the new room, so writing their sum preserves the invariant. Adding the order back on paper recovers the original stock plus the receipt. For a full replacement that equation reads `255 + 255 ≡ 255 + 255`, even though the code adds only `0 + 255`. A future caller can rely on the capacity bound again.
+
+```rattle
+#[total]
+pub fn solve(used: &mut u8, capacity: u8, order: u8, offered: u8) -> u8
+    requires { (used.old ≤ capacity) × (order ≤ used.old) }
+    ensures {
+        (result ≡ min offered (capacity - (used.old - order)))
+            × (used.new + order ≡ used.old + result)
+    }
+{
+    let remaining = *used - order;
+    let room = capacity - remaining;
+    let accepted = offered.min(room);
+    *used = remaining + accepted;
+    accepted
 }
 ```
 
@@ -11951,7 +12338,7 @@ pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reve
 1. `Value` is `List ℕ`, so a contract sees a queue as one list. The line `ghost Queue` says which list: `front` read backward, followed by `back`.
 2. `push` promises that the item is added at the end of the list. It never mentions a vector.
 3. `pop` has more to do when `front` is empty. The loop moves everything from `back` to `front`, which turns the order around. The list that the queue stands for is the same before and after.
-4. In the proof of the loop, `now.fields_of-self.back` is the vector itself and not the model, and `-initial` is its value before the loop. The invariant says that the items that have left `back` sit in reverse in `front`. The lemmas say what taking the last item does to a list, and you can read them as given.
+4. In the proof of the loop, `now.fields_of-self.back` is the vector itself and not the model, and `-initial` is its value before the loop. The invariant says that the items that have left `back` sit in reverse in `front`. The lemmas say what taking the last item does to a list, and you can read them as given. In them, `take n xs` is the first `n` items of a list, and `get_elem? xs i` is `Some` with the item at position `i`, or `None` past the end.
 5. Callers get two facts from `pop`: the result was the first item, and the others are left. An empty queue gives 0.
 
 **Why this pays off.** Each item moves once from `back` to `front`, so a long run of calls stays fast on average. That argument is about speed, and callers don’t have to know it. You could switch to a `VecDeque` tomorrow. If the new type has the same model and the same clauses, no caller’s proof changes.
@@ -12421,283 +12808,6 @@ reverse-push xs last = grind (reverse-append xs (last ∷ []))
 pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, move-last, reverse-push)
 ```
 
-## Write the policy before the update
-id: admission_policy
-minutes: 6
-summary: Turn a loading policy into a precise postcondition and a safety argument.
-concepts: specification, invariants, proof goals
-
-The dock can have fewer than 255 slots. For each offer, accept as many crates as fit, report the accepted count and update the inventory.
-
-Start with the invariant `used ≤ capacity`. A caller establishes it for the first call. To make another call, show it still holds afterward.
-
-1. Let `room = capacity - used`. The invariant justifies the subtraction.
-2. Choose `accepted = min offered room`. This is the policy. A function that always refuses every crate would preserve safety but violate the policy.
-3. Because `accepted ≤ room`, the sum `used + accepted` is bounded by `capacity`, which fits in a byte.
-4. Record the sum, return the accepted count and keep the invariant for the next offer.
-
-**Trace two calls.** Capacity is 10 and initial use is 6. Offers of 3 then 5 return 3 then 1. The stored counts are 9 then 10. A third offer cannot change the count.
-
-```rattle
-#[unconfined]
-fn main() {
-    let mut used = 6u8;
-    let capacity = 10u8;
-    let first = 3u8.min(capacity - used);
-    used = used + first;
-    let second = 5u8.min(capacity - used);
-    used = used + second;
-    println!("{} {} {}", first, second, used);
-}
-```
-
-**Expected output**
-
-```text
-3 1 10
-```
-
-**Step by step**
-
-1. Begin with six occupied slots and a capacity of ten. The first offer is 3 and there is room for 4.
-2. Accept the three crates. The next calculation reads the updated stock of 9, so it accepts only one of the next five.
-3. Print both receipts and the final stock. The new total equals the old stock plus both accepted quantities.
-
-In `Bin` this bound was a `ghost` field. The next exercise has no struct. The count is a borrowed byte, so the bound goes into `requires` as `used.old ≤ capacity`, and the `ensures` clause must let the caller prove it again for the next call.
-
-**Predict** · Start with 10 occupied slots. What receipts and final stock will the program print?
-
-<details><summary>Show the reasoning</summary>
-
-The program prints `0 0 10`. The first offer finds no free slots. Its receipt is zero, so the second offer faces the same full dock.
-
-</details>
-
-**Quick check** · A proposed contract only demands `used.new ≤ capacity` and `used.new ≡ used.old + result`. Which implementation passes these two requirements for every valid input but violates the policy?
-
-- Return 0 and leave the inventory unchanged.
-- Return the offer and always add the whole offer.
-- Update the inventory by one but return zero.
-
-<details><summary>Check your answer</summary>
-
-With 6 of 10 slots occupied and an offer of 3, refusing all three keeps both weak clauses true. Requiring the minimum of the offer and the available space excludes this counterexample.
-
-</details>
-
-## Project · Admit a batch and issue a receipt
-id: admit_batch
-summary: Update the borrowed count and report the largest batch that fits.
-difficulty: medium
-minutes: 16
-concepts: invariants, contracts, bounded updates
-
-Implement one admission decision. The caller lends the occupied count, supplies capacity and offers a batch. Return the number accepted. Update the borrowed byte by exactly the accepted amount. The caller guarantees the starting count is valid.
-
-The tests show `[accepted, final use]`. With `(used, capacity, offered) = (6, 10, 8)`, expect `[4, 10]`. With `(250, 254, 255)`, expect `[4, 254]`. Test a full dock and a zero offer too. Can you justify both arithmetic operations without computing an overflowing sum?
-
-### Hints
-- Compute the available space from the original use. Decide which of the two counts limits the transfer.
-- Add only the accepted amount. Use a local for the receipt so that the write cannot change it.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(used: &mut u8, capacity: u8, offered: u8) -> u8
-    requires { used.old ≤ capacity }
-    ensures { (result ≡ min offered (capacity - used.old)) × (used.new ≡ used.old + result) }
-{
-    0
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(used: &mut u8, capacity: u8, offered: u8) -> u8
-    requires { used.old ≤ capacity }
-    ensures { (result ≡ min offered (capacity - used.old)) × (used.new ≡ used.old + result) }
-{
-    let room = capacity - *used;
-    let accepted = offered.min(room);
-    *used = *used + accepted;
-    accepted
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(used, capacity, offered):
-    if not (used <= capacity):
-        raise ValueError("requires used.old ≤ capacity")
-    return [min(offered, capacity - used), min(capacity, used + offered)]
-
-def cases():
-    return [dict(zip(['used', 'capacity', 'offered'], values)) for values in [
-        (6, 10, 8), (6, 10, 3), (9, 10, 5), (10, 10, 1), (0, 0, 255),
-        (250, 254, 255), (255, 255, 255), (0, 255, 255), (30, 40, 0),
-        (100, 200, 100), (20, 255, 234), (127, 255, 129), (254, 255, 1),
-    ]]
-
-def build():
-    return Problem(slug="admit_batch", title="Project · Admit a batch and issue a receipt", difficulty="medium",
-                   summary="invariants, contracts, bounded updates", params=['used', 'capacity', 'offered'], reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The subtraction is safe by the precondition. The minimum of the offer and room is at most the remaining capacity. That bounds the final sum by capacity and hence by 255. The two clauses specify maximal acceptance and conservation. Since the new use still fits, it is a valid starting state for the next call.
-
-```rattle
-#[total]
-pub fn solve(used: &mut u8, capacity: u8, offered: u8) -> u8
-    requires { used.old ≤ capacity }
-    ensures { (result ≡ min offered (capacity - used.old)) × (used.new ≡ used.old + result) }
-{
-    let room = capacity - *used;
-    let accepted = offered.min(room);
-    *used = *used + accepted;
-    accepted
-}
-```
-
-## Use the balance at each step
-id: sequential_updates
-minutes: 6
-summary: Recompute free space after a dispatch before accepting another delivery.
-concepts: state transitions, conservation, capacity
-
-Four crates leave the dock before a delivery arrives. How much space is there for the delivery? A value computed before the dispatch still holds the old answer, so subtract again.
-
-```rattle
-#[unconfined]
-fn main() {
-    let capacity = 12u8;
-    let mut used = 10u8;
-    let before = capacity - used;
-    used = used - 4;
-    let after = capacity - used;
-    println!("{} {} {}", before, used, after);
-}
-```
-
-**Expected output**
-
-```text
-2 6 6
-```
-
-**Step by step**
-
-1. Start with 10 of 12 slots occupied. Only 2 slots are free.
-2. Shipping 4 reduces the occupied count to 6.
-3. Subtract the current count from capacity. Now 6 slots are free.
-
-**Predict** · If 5 crates arrive now, how many can the dock accept?
-
-<details><summary>Show the reasoning</summary>
-
-All 5 fit and the new count is 11. Using the earlier free space would admit only 2.
-
-</details>
-
-## Project · Dispatch and refill in one call
-id: dock_shift
-summary: Combine shipment and admission while preserving the capacity bound.
-difficulty: hard
-minutes: 20
-concepts: API design, invariants, conservation, composition
-
-The morning shift must ship an exact order before unloading the next truck. The caller guarantees that the inventory fits the dock and covers the order. Return the incoming amount accepted, store the final inventory and leave no usable space idle while crates are waiting.
-
-For `(used, capacity, order, offered) = (9, 10, 4, 8)`, shipping leaves 5, so accept 5 and finish with `[5, 10]`. A second shift starting from that 10 with order 3 and offer 1 returns `[1, 8]`. Check both calls. Also try replacing an entire full dock of 255 crates in a single shift.
-
-The second clause balances the books. The old stock plus accepted crates can exceed 255 in the specification. Choose an order of operations that keeps every executable intermediate in range.
-
-### Hints
-- If the order is zero, this reduces to the admission lab. Otherwise the shipment creates extra room.
-- Compute the remaining stock once. It is at most the initial count and hence at most capacity.
-- Bound the incoming amount using the new room. Only the remaining stock and the accepted amount need to be added.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(used: &mut u8, capacity: u8, order: u8, offered: u8) -> u8
-    requires { (used.old ≤ capacity) × (order ≤ used.old) }
-    ensures {
-        (result ≡ min offered (capacity - (used.old - order)))
-            × (used.new + order ≡ used.old + result)
-    }
-{
-    let room = capacity - *used;
-    let accepted = offered.min(room);
-    *used = (*used - order) + accepted;
-    accepted
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(used: &mut u8, capacity: u8, order: u8, offered: u8) -> u8
-    requires { (used.old ≤ capacity) × (order ≤ used.old) }
-    ensures {
-        (result ≡ min offered (capacity - (used.old - order)))
-            × (used.new + order ≡ used.old + result)
-    }
-{
-    let remaining = *used - order;
-    let room = capacity - remaining;
-    let accepted = offered.min(room);
-    *used = remaining + accepted;
-    accepted
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(used, capacity, order, offered):
-    if not order <= used <= capacity:
-        raise ValueError("requires order ≤ used ≤ capacity")
-    remaining = used - order
-    final = min(capacity, remaining + offered)
-    return [final - remaining, final]
-
-def cases():
-    return [dict(zip(['used', 'capacity', 'order', 'offered'], values)) for values in [
-        (9, 10, 4, 8), (10, 10, 3, 1), (255, 255, 255, 255), (255, 255, 1, 255), (0, 0, 0, 255),
-        (0, 255, 0, 255), (6, 10, 0, 8), (9, 10, 9, 0), (10, 10, 0, 7), (12, 25, 5, 18),
-        (12, 25, 5, 19), (200, 220, 100, 255),
-    ]]
-
-def build():
-    return Problem(slug="dock_shift", title="Project · Dispatch and refill in one call", difficulty="hard",
-                   summary="API design, invariants, conservation, composition", params=['used', 'capacity', 'order', 'offered'], reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The starter computes room too early. Shipping first gives a remainder between zero and capacity. The accepted amount is bounded by the new room, so writing their sum preserves the invariant. Adding the order back on paper recovers the original stock plus the receipt. For a full replacement that equation reads `255 + 255 ≡ 255 + 255`, even though the code adds only `0 + 255`. A future caller can rely on the capacity bound again.
-
-```rattle
-#[total]
-pub fn solve(used: &mut u8, capacity: u8, order: u8, offered: u8) -> u8
-    requires { (used.old ≤ capacity) × (order ≤ used.old) }
-    ensures {
-        (result ≡ min offered (capacity - (used.old - order)))
-            × (used.new + order ≡ used.old + result)
-    }
-{
-    let remaining = *used - order;
-    let room = capacity - remaining;
-    let accepted = offered.min(room);
-    *used = remaining + accepted;
-    accepted
-}
-```
-
 ## A program that follows a table
 id: state_machine
 minutes: 14
@@ -12793,7 +12903,7 @@ ends = record {
 
 **Read the table for safety.** The important rule is that the door never opens during a ride. You can check that by looking at one row: `from_moving` gives 0 or 2, and never 1. Because the program is proved to follow the table, the rule holds for the program too. Checking the program directly would mean looking at every path through the loop.
 
-Two states that must not mix are best made impossible to mix. A design with two flags, `open` and `moving`, has a fourth combination that nobody wants. One variable with three values has no way to say it.
+Two states that must not mix are best made impossible to mix. A design with two flags, `open` and `moving`, has a fourth combination that nobody wants. One variable with three values has no way to say it. In plain Rust you would use an enum for the state. Here it is a byte with named constants, so that the table can work with numbers. An enum works too, and then the contract writes its values as `types.NAME`.
 
 **Predict** · Somebody changes `from_open` so that an open door goes to state 2 for the event 2. The program stays the same. Does the proof still pass?
 
@@ -12803,10 +12913,22 @@ No. For the events 1, 2, the table now says 2, and the program stays at 1. The p
 
 </details>
 
+**Chapter check** · You replace the two vectors inside a verified `Queue` with one `VecDeque`. Which parts of the code around it have to change?
+
+- Every function that calls `push` or `pop`
+- Only the struct, its model and the methods, as long as their contracts stay
+- The contracts of all callers
+
+<details><summary>Check your answer</summary>
+
+Only the struct, its model and the methods. Callers know the queue as one list, through the contracts of `push` and `pop`. The new `ghost` line has to give the same list, and then nobody outside notices.
+
+</details>
+
 ## Lock after three wrong codes
 id: code_lock
-difficulty: medium
-minutes: 20
+difficulty: hard
+minutes: 14
 summary: Repair a lock that opens again and prove that it follows its table.
 concepts: state machine, loop invariant, safety
 
@@ -12967,7 +13089,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="code_lock", title='Lock after three wrong codes', difficulty="medium",
+    return Problem(slug="code_lock", title='Lock after three wrong codes', difficulty="hard",
                    summary='Repair a lock that opens again and prove that it follows its table.',
                    params=['events'], reference=reference, functional_cases=cases)
 ```
@@ -13299,7 +13421,7 @@ fn main() {
 2. `requires` covers what the sentence takes for granted: no more chairs are taken than there are.
 3. The three small functions stand for the rows of the table. Each proves its number from the clauses of `seat`.
 
-**Test a weak version.** Write only `ensures { result ≤ guests }`. `seat` still passes, and `enough_room` fails. The checker shows a value such as `solve.result = 0` that the clause allows, though 4 is right. A body that seats nobody would keep this promise too.
+**Test a weak version.** Write only `ensures { result ≤ guests }`. `seat` still passes, and `enough_room` fails. So do the other two callers. The checker shows a value that the clause allows, such as 0 where 4 is right. A body that seats nobody would keep this promise too.
 
 **How to get from words to clauses**
 
@@ -13320,8 +13442,8 @@ Only the full house. There the second part leaves 0 as the only answer. In the o
 
 ## Write the contract of a late fee
 id: late_fee_contract
-difficulty: hard
-minutes: 18
+difficulty: medium
+minutes: 10
 summary: The body is right. State what it promises, precisely enough for its callers.
 concepts: specification, postconditions, boundaries
 
@@ -13390,7 +13512,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="late_fee_contract", title='Write the contract of a late fee', difficulty="hard",
+    return Problem(slug="late_fee_contract", title='Write the contract of a late fee', difficulty="medium",
                    summary='The body is right. State what it promises, precisely enough for its callers.',
                    params=['days', 'grace'], reference=reference, functional_cases=cases)
 ```
@@ -13541,12 +13663,14 @@ For `[50, 80, 60, 90, 40, 70]` it is 50, from 90 down to 40. The body of `solve`
 1. Complete the definition `fall` in `specs/Lib.antt`. `fall high prices` is the largest fall when `high` is the highest price seen so far.
 2. Use it in the contract of `solve`.
 3. Write the loop invariant that connects the two.
+4. Test your definition. `proofs/Lib.antt` has one example, worked out by hand. Add a second one of your own, where the highest price comes last.
 
 For each test case, a caller has to prove the right answer from your contract alone. So a definition that is wrong can’t pass, even if you prove that the code agrees with it.
 
 ### Hints
 - With no prices left, the fall is 0. With a price `x`, there are two candidates: the fall from `high` to `x`, and the largest fall in the rest.
 - `high - x` stops at 0 when `x` is the higher one. For the rest, the highest price so far is `max high x`.
+- An example is a claim that `refl` proves, since both sides compute to the same number. If the checker rejects it, the definition is wrong, or your arithmetic.
 - Before the loop, no price has been seen, so `high` is 0.
 - The invariant has the same shape as for a running maximum: `max` of the worst fall so far and the largest fall still to come is the answer for all prices.
 
@@ -13576,6 +13700,14 @@ abbrev pub fall : ℕ → List ℕ → ℕ
 fall _ [] = 0
 fall high (x ∷ rest) = 0
 
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ◌≡◌, refl
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use fall
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+example : fall 0 (50 ∷ 80 ∷ 60 ∷ []) ≡ 20
+example = refl
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
@@ -13615,6 +13747,17 @@ abbrev pub fall : ℕ → List ℕ → ℕ
 fall _ [] = 0
 fall high (x ∷ rest) = max (high - x) (fall (max high x) rest)
 
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ◌≡◌, refl
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use fall
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+example : fall 0 (50 ∷ 80 ∷ 60 ∷ []) ≡ 20
+example = refl
+
+rising : fall 0 (70 ∷ 60 ∷ 90 ∷ []) ≡ 10
+rising = refl
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
@@ -13683,6 +13826,17 @@ abbrev pub fall : ℕ → List ℕ → ℕ
 fall _ [] = 0
 fall high (x ∷ rest) = max (high - x) (fall (max high x) rest)
 
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ◌≡◌, refl
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use fall
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+example : fall 0 (50 ∷ 80 ∷ 60 ∷ []) ≡ 20
+example = refl
+
+rising : fall 0 (70 ∷ 60 ∷ 90 ∷ []) ≡ 10
+rising = refl
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
@@ -14087,8 +14241,8 @@ It could change `size` to anything, even 0. Add `self.new.size ≡ self.old.size
 
 ## Protect the neighbors
 id: frame_repair
-difficulty: hard
-minutes: 18
+difficulty: medium
+minutes: 10
 summary: Add the frame condition that lets a caller read an untouched slot.
 concepts: frame condition, quantifiers, arrays
 
@@ -14101,7 +14255,7 @@ You can use the equation with `set` or the form for every position. The file `sp
 ### Hints
 - Which lamp does `solve` read that `put` didn’t write?
 - Point by point: for every `other : ℕ`, if `other ≢ place`, then the old and the new item there are equal.
-- Or replace the whole clause with one equation, `panel.new ≡ specs.set panel.old place value`.
+- Or say it all in one equation: the new panel is the old one with one item `set`. The lesson has that form.
 
 ### Starter
 ```rattle
@@ -14167,7 +14321,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="frame_repair", title='Protect the neighbors', difficulty="hard",
+    return Problem(slug="frame_repair", title='Protect the neighbors', difficulty="medium",
                    summary='Add the frame condition that lets a caller read an untouched slot.',
                    params=['left', 'middle', 'wanted'], reference=reference, functional_cases=cases)
 ```
@@ -14299,8 +14453,8 @@ No. If the second bin holds 250 and gets 7, `saturating_add` stops at 255. Five 
 
 ## Transfer coins without losing any
 id: transfer_total
-difficulty: hard
-minutes: 25
+difficulty: medium
+minutes: 14
 summary: Repair a transfer that destroys coins and write the lemma that proves the total stays the same.
 concepts: conservation, list update, induction, overflow
 
@@ -14311,7 +14465,7 @@ A game keeps the coins of each player in a byte. `solve` moves `amount` coins fr
 
 For `[9, 4, 250]`, from 0 to 1, with 5 coins, the result is `[4, 9, 250]`. From 0 to 2 with 6 coins, nothing changes, because 250 + 6 is more than 255.
 
-The starter uses `saturating_add`, so coins vanish when the receiver is nearly full. Repair the body. Then complete the lemma `total-set` in `proofs/Lib.antt`, which says what one changed item does to a total.
+The starter uses `saturating_add`, so coins vanish when the receiver is nearly full. Repair the body. Then complete the lemma `total-set` in `proofs/Lib.antt`, which says what one changed item does to a total. Its proof follows the lesson, so try to write it without looking back.
 
 ### Hints
 - Before anybody pays, ask whether the coins fit: `book[to] > 255 - amount`. Then an ordinary addition is safe. If sender and receiver are the same, return at once. That case would need a proof of its own.
@@ -14450,7 +14604,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="transfer_total", title='Transfer coins without losing any', difficulty="hard",
+    return Problem(slug="transfer_total", title='Transfer coins without losing any', difficulty="medium",
                    summary='Repair a transfer that destroys coins and write the lemma that proves the total stays the same.',
                    params=['accounts', 'sender', 'receiver', 'amount'], reference=reference, functional_cases=cases)
 ```
@@ -14584,8 +14738,8 @@ It is enough, since the sum is then at most 198. It isn’t good: a hall with 80
 
 ## Loosen a demanding helper
 id: weakest_demand
-difficulty: medium
-minutes: 14
+difficulty: easy
+minutes: 8
 summary: Weaken a precondition until every honest call is allowed.
 concepts: weakest precondition, division, callers
 
@@ -14665,7 +14819,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="weakest_demand", title='Loosen a demanding helper', difficulty="medium",
+    return Problem(slug="weakest_demand", title='Loosen a demanding helper', difficulty="easy",
                    summary='Weaken a precondition until every honest call is allowed.',
                    params=['items', 'width'], reference=reference, functional_cases=cases)
 ```
@@ -14704,7 +14858,7 @@ minutes: 14
 summary: Recognize clauses that look strict and accept almost anything.
 concepts: audit, patterns, shadowing, vacuous preconditions
 
-A weak contract is easy to overlook when it looks strong. Rattle’s own documentation lists a number of such traps, and the compiler accepts them without a warning. This page shows the three that you are most likely to meet.
+A weak contract is easy to overlook when it looks strong. Rattle’s own documentation lists a number of such traps, and the compiler accepts them without a warning. This page shows the four that you are most likely to meet.
 
 ```rattle
 const LIMIT: u8 = 10;
@@ -14747,7 +14901,7 @@ Some(77) Some(10)
 
 1. **A name in a pattern.** `looks_strict` seems to promise `Some(10)`, and it returns `Some(77)`. In a pattern, a name that isn’t a constructor makes a new variable. So `Some LIMIT` matches every `Some`, and calls what is inside `LIMIT`. `⊤` is the claim that is always true. Write an equation instead, `result ≡ Some types.LIMIT`, or bind a fresh name and compare: `Some k ↦ k ≡ types.LIMIT`.
 2. **A precondition that nobody can meet.** No number is below 5 and above 9. From an impossible assumption everything follows, even that a byte is 1000. The function is proved, and no proved code that really runs can call it. The defense is to call it: write one small caller with ordinary values.
-3. **Arithmetic that stops at zero.** `result ≡ a - b` looks like “the difference”. For `a < b` it says 0, because a contract’s `-` on natural numbers stops there. If the two may come in either order, say what you want in each.
+3. **Arithmetic that stops at zero.** `result ≡ a - b` looks like “the difference”. For `a < b` it says 0, because a contract’s `-` on natural numbers stops there. If the two may come in either order, say what you want in each. Division has a trap of the same kind: in a contract `a / 0` is 0 and `a % 0` is `a`, while the program must never divide by 0 at all.
 
 | Looks like | Says | Write |
 |---|---|---|
@@ -14770,18 +14924,6 @@ The last one is quick and catches the most. Change a `+` to a `-` and run the ch
 <details><summary>Show the reasoning</summary>
 
 Nothing. Each case is true whatever the function returns. The clause has the shape of a case analysis without its content.
-
-</details>
-
-**Chapter check** · A function moves items from one list to another and returns `true` on success. Which clause is most likely missing from its contract?
-
-- What the lists look like when it returns `false`
-- That the result is a `bool`
-- That the lists exist
-
-<details><summary>Check your answer</summary>
-
-The state after a failure. The type already says that the result is a `bool`, and the references already say that the lists exist. Without the clause a failed call may have lost half of the items.
 
 </details>
 
@@ -14955,6 +15097,18 @@ Prefer `requires` inside a program that you verify as a whole. Prefer `panics_on
 <details><summary>Show the reasoning</summary>
 
 `⊥` is never true, so the clause promises that `share` never panics. The body panics when `trucks` is 0, and the checker refuses `share`. `half` would be fine with that promise.
+
+</details>
+
+**Chapter check** · A function moves items from one list to another and returns `true` on success. Which clause is most likely missing from its contract?
+
+- What the lists look like when it returns `false`
+- That the result is a `bool`
+- That the lists exist
+
+<details><summary>Check your answer</summary>
+
+The state after a failure. The type already says that the result is a `bool`, and the references already say that the lists exist. Without the clause a failed call may have lost half of the items.
 
 </details>
 
@@ -15139,11 +15293,11 @@ Nothing was proved here, and nobody wrote a contract about closing. The rule is 
 | `#[derive(Drop)]` | No | Yes, and its memory is cleaned up | Most of your own types |
 | Neither | No | No | Seals, tickets, reservations, open transactions |
 
-**How does this differ from Rust?** In Rust every value may be dropped at any time. `#[must_use]` gives a warning when a result is ignored, and a destructor can clean up. But a destructor can’t report an error or choose between “commit” and “cancel”. A linear type makes the caller choose.
+**How does this differ from Rust?** In Rust every value may be dropped at any time. `#[must_use]` gives a warning when a result is ignored, and a **destructor**, code that runs when a value goes out of scope, can clean up. But a destructor can’t report an error or choose between “commit” and “cancel”. A linear type makes the caller choose.
 
 **The price.** Generic code has to say `T: Drop` if it drops a `T`. An early `return` or `?` can’t skip a seal, so each path has to deal with it. That is the point, but it takes some getting used to.
 
-**A gap to know about.** Linear means that safe code can’t lose the value by accident. It can still park it forever, for example in a static or in a cycle of `Rc`s. And a panic ends the process before any later step runs.
+**A gap to know about.** Linear means that safe code can’t lose the value by accident. It can still park it forever, for example in a static or in shared values that point at each other (chapter 22). And a panic ends the process before any later step runs.
 
 **Predict** · Can `close(seal)` be called twice with the same seal?
 
@@ -15717,7 +15871,7 @@ cans-cast-result-3 known = grind (doubled known.args.rows)
 1. `triangle` is the definition from chapter 13, where you met it with a loop. It is written for people.
 2. The body is written for the machine: one multiplication, whatever the number of rows.
 3. `doubled` connects them. Its proof is an induction on numbers, just like the one on lists. The claim is about `2 * triangle n`, so no division gets in the way.
-4. The last two answers use the lemma for this call’s `rows`: once for the result, and once to show that the quotient fits in a byte. The names, such as `cans-cast-result-3-goal`, come from the checker’s message: the function, a dash, the name of the open goal, and `-goal`.
+4. The last two answers use the lemma for this call’s `rows`: once for the result, and once to show that the quotient fits in a byte. The names, such as `cans-cast-result-3-goal`, come from the checker’s message: the function, a dash, the name of the open goal, and `-goal`. Each open goal gets a definition of its own.
 
 **A specification isn’t a slow program.** `triangle` never runs. Choose the definition that a reader can check at a glance, and let the proof deal with the distance to the fast body.
 
@@ -15942,22 +16096,10 @@ No. 204 / 2048 is a little less than a tenth, so exact multiples come out too sm
 
 </details>
 
-**Chapter check** · You replace a loop with a formula, and the checker accepts the new body under the old contract. What do you still have to measure?
-
-- That the results are the same
-- That the new body is faster
-- That callers still compile
-
-<details><summary>Check your answer</summary>
-
-The speed. The proof covers the results, and callers depend only on the contract, which didn’t change. The checker says nothing about time.
-
-</details>
-
 ## Find a magic number for weeks
 id: magic_sevenths
-difficulty: hard
-minutes: 18
+difficulty: medium
+minutes: 14
 summary: Choose a multiplier and a shift that divide every byte by seven.
 concepts: multiply and shift, counterexamples, rounding
 
@@ -16011,7 +16153,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="magic_sevenths", title='Find a magic number for weeks', difficulty="hard",
+    return Problem(slug="magic_sevenths", title='Find a magic number for weeks', difficulty="medium",
                    summary='Choose a multiplier and a shift that divide every byte by seven.',
                    params=['n'], reference=reference, functional_cases=cases)
 ```
@@ -16456,6 +16598,18 @@ first_at_least-loop-low-init known = grind in_range
 <details><summary>Show the reasoning</summary>
 
 No. A slice in Rattle can’t take up more than half of the address space, and the checker knows that. Both positions are at most the length, so their sum fits in a `usize`. Java stored positions in a signed 32-bit `int`, where the sum of two valid positions doesn’t always fit. The formula isn’t wrong by itself. It’s wrong for some ranges, and a proof tells you which case you are in.
+
+</details>
+
+**Chapter check** · You replace a loop with a formula, and the checker accepts the new body under the old contract. What do you still have to measure?
+
+- That the results are the same
+- That the new body is faster
+- That callers still compile
+
+<details><summary>Check your answer</summary>
+
+The speed. The proof covers the results, and callers depend only on the contract, which didn’t change. The checker says nothing about time.
 
 </details>
 
@@ -17071,6 +17225,8 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
 | `assigning`, `addressing`, `storing`, `loading`, `returning` | One statement of the function: compute a value, make an address, write, read, return |
 | `?` at the end | Prints what you own and the statements that are left |
 
+The exercise gives you a script with one step missing, so look closely at the row with the statements.
+
 **What you learn from it.** Compare the length of the proof with the one line that it proves. This is why Rattle has slices, vectors and borrows: their library proves such steps once, and your code uses the contracts. Write a raw pointer only when you build something like that yourself.
 
 The rules are in [A proof by hand](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/BY_HAND.md), with proofs that read a slice, lend an element and own an allocation.
@@ -17097,8 +17253,8 @@ Neither. `unsafe` lets you use raw pointers and call unsafe functions, and each 
 
 ## Finish a proof about memory
 id: store_and_return
-difficulty: hard
-minutes: 25
+difficulty: medium
+minutes: 14
 summary: Follow a proof script to the statement that it forgot.
 concepts: separation logic, proof scripts, reading goals
 
@@ -17306,7 +17462,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="store_and_return", title='Finish a proof about memory', difficulty="hard",
+    return Problem(slug="store_and_return", title='Finish a proof about memory', difficulty="medium",
                    summary='Follow a proof script to the statement that it forgot.',
                    params=['target'], reference=reference, functional_cases=cases)
 ```
@@ -17455,7 +17611,7 @@ The path names a file. Its contents are a `Vec<u8>`. `read` accepts arbitrary by
 | What is it for? | Read and write bytes that outlive the program |
 | How do you write it? | `std::fs::read(path)`, `std::fs::write(path, bytes)`, `File::open(path)?` |
 | What must you prove? | Nothing, but the function must be `#[unconfined]` or have an `io` clause, and it can’t be `#[total]`, since a system call may block |
-| What does a contract see? | With `io` clauses, the list of system calls that were made. That isn’t the same as what is on the disk afterward |
+| What does a contract see? | Nothing by default. With `io` clauses, which this course doesn’t use, the list of system calls that were made. That isn’t the same as what is on the disk afterward |
 | What differs from Rust? | Mostly the same functions. Contracts can limit which files a program may touch |
 | What goes wrong first? | An error turned into an empty list, so nobody notices that the file was missing |
 
@@ -17480,7 +17636,7 @@ concepts: std::fs::read, match, Vec
 
 ### Hints
 - Match Ok(bytes) and Err(_) directly.
-- Start with vec![0u8] and extend it with the file contents.
+- `vec![0u8]` is a vector with the single byte 0. `extend(bytes)` adds the file’s contents behind it.
 
 ### Starter
 ```rattle
@@ -17549,11 +17705,11 @@ pub fn solve(input: &str) -> Vec<u8> {
 }
 ```
 
-## From text records to a binary file
+## Decide which rows are good
 id: journal_format
-minutes: 12
-summary: Separate line validation from file operations.
-concepts: split, validation, parsing, std::fs::write
+minutes: 14
+summary: Define a text format precisely and prove a first check of its rows.
+concepts: validation, state machine, loop invariant, append
 
 The device promises unsigned decimal numbers, one per line. A damaged line should not spoil its neighbors. Define the format precisely before writing the importer.
 
@@ -17565,68 +17721,90 @@ The device promises unsigned decimal numbers, one per line. A damaged line shoul
 | `+7` or `7 ` | reject | only ASCII digits are allowed |
 | `256` | reject | outside the byte range |
 
-**1. Split before decoding.** `bytes.split(|&b| b == 10)` yields slices without LF. A trailing LF leaves an empty slice. Skip it first. `all` is true on empty input.
-
-**2. Check the spelling, then the range.** Require `row.iter().all(|b| b.is_ascii_digit())`. Parse each valid row independently with `std::str::from_utf8(row)` and `text.parse::<u8>()`. A failed conversion rejects that row. Leave spaces and carriage returns intact so they fail the digit check.
-
-**3. Export bytes.** Given `12\n?\n0`, the file should contain `[12,0]` and the rejection count should be 1. Writing the text `12` would emit two bytes, 49 and 50. `std::fs::write(output, &values)` writes the compact vector directly.
-
-Use a fresh working directory. This example creates or overwrites `readings.bin`.
+Such rules are easy to get almost right. So prove them. A small part comes first: for each finished row, say whether it holds only digits. The program reads one byte at a time and remembers one thing about the current row, whether it has been `good` so far. This is a **state machine** with a loop around it.
 
 ```rattle
-#[unconfined]
-fn main() {
-    let bytes = b"12\n?\n0";
-    let mut values = Vec::new();
-    for row in bytes.split(|&b| b == 10) {
-        if row.is_empty() || !row.iter().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        if let Ok(text) = std::str::from_utf8(row) {
-            if let Ok(value) = text.parse::<u8>() {
-                values.push(value);
-            }
+#[total]
+fn mark_rows(data: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.marks true data.now }
+{
+    let mut out = Vec::new();
+    let mut good = true;
+    for &x in data {
+        if x == b'\n' {
+            out.push(if good { 1 } else { 0 });
+            good = true;
+        } else if x < b'0' || x > b'9' {
+            good = false;
         }
     }
-    std::fs::write("readings.bin", &values).unwrap();
-    let saved = std::fs::read("readings.bin").unwrap();
-    println!("{:?}", saved);
+    out
 }
+
+#[unconfined]
+fn main() {
+    std::fs::write("journal.txt", b"12\n?\n0\n").unwrap();
+    let data = std::fs::read("journal.txt").unwrap();
+    println!("{:?}", mark_rows(&data));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub digit : ℕ → Bool
+digit x = cond (leb 48 x) (leb x 57) false
+
+abbrev pub marks : Bool → List ℕ → List ℕ
+marks good [] = []
+marks good (x ∷ rest) =
+  cond (eqb x 10) (cond good 1 0 ∷ marks true rest)
+    (cond (digit x) (marks good rest) (marks false rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, true
+from std.List use ◌++◌
+from Rattle.dock.crate.given use mark_rows-given
+from Rattle.dock.specs use marks
+
+abbrev pub mark_rows {𝓁} : mark_rows-given {𝓁, _}
+mark_rows = record {
+  loop-x = λ now. now.out ++ marks now.good now.x-iterator ≡ marks true now.data.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 ```
 
 **Expected output**
 
 ```text
-[12, 0]
+[1, 0, 1]
 ```
 
 **Step by step**
 
-1. Split the sample into three rows at byte 10. The middle row contains a question mark, so the digit check skips it.
-2. Parse the two valid rows. The characters 1 and 2 produce a single byte with value 12. The final row contributes 0.
-3. Write the two bytes to `readings.bin` and read them back. The printout shows what was actually saved.
+1. `marks good rest` is the definition: the marks that are still to come, if the current row has been `good` so far. A line feed ends the row, adds its mark and starts a good new row.
+2. A digit changes nothing. Any other byte makes the row bad, and no later byte can repair it.
+3. The invariant says that the marks in `now.out`, followed by the marks still to come, are all the marks. `++` joins two lists.
+4. `append-nil` and `append_assoc` are two library facts about `++`: adding an empty list changes nothing, and it doesn’t matter which pair you join first.
 
-**Prove it next.** In the exercise you read the same format one byte at a time. That version has a definition and a proof, so no file can surprise it.
+**What the proof covers.** `mark_rows` is right for every list of bytes. Reading the file stays outside the proof. The disk can fail, and another program can change the file. Most programs with files have this shape: a thin layer that reads and writes, around a core that you can prove.
 
-**Debugging drill.** Run the parser on `[49,10,255,10,50]`. If both good readings disappear, look for a UTF-8 conversion applied to the entire file.
+The exercise adds the value of the row to the state, and empty rows. Its last row also counts without a line feed.
 
-**Predict** · Replace the question mark with `256`. Which conversion rejects it?
+**Predict** · Remove the last line feed, so that the file holds `12\n?\n0`. What does the program print?
 
 <details><summary>Show the reasoning</summary>
 
-All three characters are digits. Parsing as `u8` fails because 256 exceeds 255. The successful rows still produce `[12, 0]`.
-
-</details>
-
-**Chapter check** · An importer reads `12\n999\n03\n`. It skips invalid rows and writes each parsed `u8` as one byte. What are the destination bytes?
-
-- `[49, 50, 48, 51]`
-- `[12, 3]`
-- `[12, 255, 3]`
-
-<details><summary>Check your answer</summary>
-
-12 and 03 parse to 12 and 3. The number 999 exceeds the byte range, so that row contributes nothing. The output holds numeric values directly.
+It prints `[1, 0]`. The third row never ends, so it gets no mark. The importer has to treat the end of the file as the end of a row.
 
 </details>
 
@@ -17930,47 +18108,72 @@ pub ruleset default_tactic = (auto, append-nil, append_assoc)
 
 ## Write a binary report and verify its bytes
 id: binary_output
-minutes: 6
-summary: Compare the bytes of decimal text with the bytes of its numeric value.
-concepts: file I/O, binary records, bytes
+minutes: 9
+summary: Parse rows with library calls and store one byte per reading.
+concepts: split, parse, file I/O, binary records
 
-The number 42 takes two bytes as text and one byte as a number. Decide which one the file should contain. This program replaces `export.bin`, so run it in a fresh directory.
+The number 42 takes two bytes as text and one byte as a number. Decide which one the file should contain. This importer reads rows of text and stores one byte for each reading.
+
+It also does with library calls what you have just done byte by byte. That is shorter, and it needs a vector and a conversion for each row. It isn’t proved, so tests have to check it. The program creates or replaces `readings.bin`, so run it in a fresh directory.
 
 ```rattle
 #[unconfined]
 fn main() {
-    let text = b"42";
-    let values = [42u8];
-    std::fs::write("export.bin", values).unwrap();
-    let saved = std::fs::read("export.bin").unwrap();
-    println!("{:?} {:?}", text, saved);
+    let bytes = b"12\n?\n0";
+    let mut values = Vec::new();
+    for row in bytes.split(|&b| b == 10) {
+        if row.is_empty() || !row.iter().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        if let Ok(text) = std::str::from_utf8(row) {
+            if let Ok(value) = text.parse::<u8>() {
+                values.push(value);
+            }
+        }
+    }
+    std::fs::write("readings.bin", &values).unwrap();
+    let saved = std::fs::read("readings.bin").unwrap();
+    println!("{:?}", saved);
 }
 ```
 
 **Expected output**
 
 ```text
-[52, 50] [42]
+[12, 0]
 ```
 
 **Step by step**
 
-1. The text contains two ASCII digits, with codes 52 and 50.
-2. The numeric array stores one byte, 42. The write replaces `export.bin`.
-3. Reading back the destination verifies its actual bytes.
+1. `split` gives one slice for each row, without the line feed. A trailing line feed leaves an empty slice, so skip empty rows first. `all` is true for an empty row and wouldn’t stop it.
+2. Check the spelling, then the range. The middle row contains a question mark, so the digit check skips it. `parse` alone would accept `+7`.
+3. `from_utf8` and `parse` handle one row at a time. A damaged byte in one row can’t spoil the others, as it would if you converted the whole file at once.
+4. `write` stores the numbers, two bytes in all. The text `12` alone would take two bytes, 49 and 50. Reading the file back shows what was really saved.
 
-**Predict** · How many bytes should a binary report store for 0 and 255?
+**Predict** · Replace the question mark with `256`. Which step rejects it?
 
 <details><summary>Show the reasoning</summary>
 
-Two. Each reading occupies one byte even when its decimal spelling uses several digits.
+The `parse` does. All three characters are digits, but 256 doesn’t fit in a `u8`. The other rows still produce `[12, 0]`.
+
+</details>
+
+**Chapter check** · An importer reads `12\n999\n03\n`. It skips invalid rows and writes each parsed `u8` as one byte. What are the destination bytes?
+
+- `[49, 50, 48, 51]`
+- `[12, 3]`
+- `[12, 255, 3]`
+
+<details><summary>Check your answer</summary>
+
+12 and 03 parse to 12 and 3. The number 999 exceeds the byte range, so that row contributes nothing. The output holds numeric values directly.
 
 </details>
 
 ## Export the journal and count rejections
 id: journal_export
-difficulty: hard
-minutes: 22
+difficulty: medium
+minutes: 16
 summary: Create a binary output file and return an import status.
 concepts: file I/O, binary data, errors
 
@@ -17982,7 +18185,7 @@ Each input is at most 256 bytes, so at most 128 nonempty rows can be rejected. T
 
 ### Hints
 - Keep the vector and counter outside the match so both paths reach the write.
-- After accepting a row, continue immediately. The remaining nonempty rows are rejects.
+- After accepting a row, continue immediately. The remaining nonempty rows are rejects. Count one with `rejected = rejected.saturating_add(1)`.
 
 ### Starter
 ```rattle
@@ -18053,7 +18256,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="journal_export", title="Export the journal and count rejections", difficulty="hard",
+    return Problem(slug="journal_export", title="Export the journal and count rejections", difficulty="medium",
                    summary="Create a binary output file and return an import status.", params=['input'],
                    reference=reference, functional_cases=cases)
 ```
@@ -18230,15 +18433,13 @@ pub fn solve(data: &[u8]) -> Vec<u8> {
 }
 ```
 
-## Frame a TCP request and send a reply
-id: streams
-minutes: 14
-summary: Handle a byte stream whose read boundaries may move.
-concepts: TCP, TcpStream, Read, Write, framing, EOF
+## Is the request complete?
+id: complete_frames
+minutes: 12
+summary: Follow length bytes through a stream and prove when a request ends cleanly.
+concepts: framing, state machine, loop invariant, partial input
 
-TCP delivers bytes in order. A sender can make two writes and a receiver can observe one read, three reads or many more. Our client sends a sequence of frames and closes its writing half to mark the end of one request. A frame begins with one length byte followed by exactly that many readings.
-
-**1. Walk the buffer by hand.** Try `[2,4,9,0,1,3]`.
+TCP delivers bytes in order, but it doesn’t keep your messages apart. The sender writes twice, and the receiver may see one piece, or five. So a protocol has to say where a message ends. That is called **framing**. Ours is simple: a frame is one length byte followed by exactly that many readings. Try `[2, 4, 9, 0, 1, 3]`:
 
 | Length | Payload | Peak | Remaining bytes |
 |---|---|---|---|
@@ -18246,72 +18447,73 @@ TCP delivers bytes in order. A sender can make two writes and a receiver can obs
 | 0 | empty | 0 | 1, 3 |
 | 1 | 3 | 3 | empty |
 
-`split_first()` removes the length byte. Compare the length with the remaining slice before using `split_at`. Even an empty frame consumes a header. If any payload is short, discard the whole reply.
-
-**2. Connect the service.** The test client connects to a `TcpListener` bound to an ephemeral loopback port. The driver accepts the connection, sends the request and calls `shutdown(Write)` on the client. Your function receives the server’s `TcpStream`. The client can still read your response.
-
-**3. Reply once.** Validate all frames first. `std::io::Write::write_all(&mut stream, &reply)` handles short writes. When the server stream drops, the client can finish reading. Remove the client’s half-close on paper and trace the deadlock. Each side would wait for more bytes.
-
-Run this in a sandbox with loopback enabled. Both endpoints are in the same program. The example uses `unwrap` to make any local I/O failure visible.
+A frame that is cut short means that the connection broke or the sender has a mistake. Find out before you answer, or the client gets half of a reply to a broken request.
 
 ```rattle
-#[unconfined]
-fn main() {
-    let local = (std::net::Ipv4Addr::LOCALHOST, 0u16);
-    let listener = std::net::TcpListener::bind(local).unwrap();
-    let mut client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let (mut server, _) = listener.accept().unwrap();
-
-    std::io::Write::write_all(&mut client, &[2u8, 4, 9]).unwrap();
-    client.shutdown(std::net::Shutdown::Write).unwrap();
-
-    let mut request = Vec::new();
-    std::io::Read::read_to_end(&mut server, &mut request).unwrap();
-    if let Some((&size, payload)) = request.split_first() {
-        if payload.len() == size as usize {
-            let peak = payload.iter().copied().max().unwrap_or(0);
-            std::io::Write::write_all(&mut server, &[peak]).unwrap();
+#[total]
+fn complete(data: &[u8]) -> bool
+    ensures { result ≡ specs.ends 0 data.now }
+{
+    let mut left = 0u8;
+    for &x in data {
+        if left == 0 {
+            left = x;
+        } else {
+            left -= 1;
         }
     }
-    server.shutdown(std::net::Shutdown::Write).unwrap();
+    left == 0
+}
 
-    let mut reply = Vec::new();
-    std::io::Read::read_to_end(&mut client, &mut reply).unwrap();
-    println!("{:?}", reply);
+#[unconfined]
+fn main() {
+    println!("{} {}", complete(&[1, 8, 0]), complete(&[1, 8, 2, 9]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌
+from native.Bool use eqb
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub ends : ℕ → List ℕ → Bool
+ends left [] = eqb left 0
+ends left (x ∷ rest) = cond (eqb left 0) (ends x rest) (ends (left - 1) rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use complete-given
+from Rattle.dock.specs use ends
+
+abbrev pub complete {𝓁} : complete-given {𝓁, _}
+complete = record {
+  loop-x = λ now. ends now.left now.x-iterator ≡ ends 0 now.data.now;
 }
 ```
 
 **Expected output**
 
 ```text
-[9]
+true false
 ```
 
 **Step by step**
 
-1. Bind a listener, connect a client and accept its stream. Both ends live in this process, so no second terminal is needed.
-2. Send one frame with two readings. The client closes its writing half to let the server read through EOF.
-3. The server checks that the declared size matches the payload length and writes the peak, 9. Its own half-close lets the client finish reading.
+1. `left` is the number of readings that the current frame still needs. When it is 0, the next byte is a length.
+2. `ends left rest` asks the question for the rest of the bytes: does the request end exactly at the end of a frame? With nothing left to read, the answer is yes if `left` is 0.
+3. In `[1, 8, 0]` the 8 completes the first frame. The length 0 begins and completes the second.
+4. In `[1, 8, 2, 9]` the second frame promises two readings and gets one. `left` is 1 at the end.
+5. The invariant looks ahead, as in chapter 11: the answer from here is the whole answer.
 
-Only use this read-to-EOF design for a bounded, one-request connection. A persistent service needs its own request boundary, size limit and timeout.
+The program never needs a whole frame in memory. `left` is all that it has to remember, so it could stop after any byte and go on when more arrive.
 
-**Predict** · Change the header from 2 to 3 without adding another reading. What does the client receive?
+**Predict** · Which result changes if you append 7 to each input?
 
 <details><summary>Show the reasoning</summary>
 
-The payload contains two bytes and the header promises three. The server skips the reply and closes its writing half. The client reaches EOF and prints `[]`.
-
-</details>
-
-**Chapter check** · The first byte gives the number of payload bytes. One read gives `[3, 9]` and the next gives `[5]`. Then the client closes its writing half. What can the server conclude?
-
-- The first read contained a complete frame.
-- The second read started a new frame.
-- The frame is missing one payload byte.
-
-<details><summary>Check your answer</summary>
-
-The header requests three bytes. The stream supplied only 9 and 5 before EOF. Read boundaries have no role in the frame format.
+Both change. The first now ends with a length of 7 and no readings. The second now has its payload, 9 and 7.
 
 </details>
 
@@ -18324,9 +18526,9 @@ concepts: framing, state machine, loop invariant, lemma
 
 A request consists of frames. Each has one length byte and then exactly that many readings. Return the peak of every frame, and 0 for an empty frame. If the last frame is cut short, return an empty vector for the whole request. `[1, 8, 0]` gives `[8, 0]`, and `[1, 8, 2, 3]` gives `[]`.
 
-TCP may split a request anywhere, so this decoder needs no slices. It takes one byte at a time and keeps two numbers: how many readings of the current frame are `left`, and the `high`est so far.
+This decoder extends the one from the lesson. It takes one byte at a time and keeps two numbers: how many readings of the current frame are `left`, and the `high`est so far.
 
-`specs/Lib.antt` splits the answer into two definitions. `complete left rest` asks whether the request ends exactly at the end of a frame. `peaks left high rest` lists the peaks still to come.
+`specs/Lib.antt` splits the answer into two definitions. `complete left rest` is `ends` from the lesson. `peaks left high rest` lists the peaks still to come.
 
 1. The body has a mistake that shows with two frames, and it never checks for a cut. Repair it.
 2. The invariant covers the cut. Add the part about the peaks.
@@ -18601,47 +18803,80 @@ fresh high (x ∷ rest) = grind
 pub ruleset default_tactic = (auto, append-nil, append_assoc, fresh)
 ```
 
-## Validate every frame before replying
-id: complete_frames
-minutes: 6
-summary: Walk a byte stream by consuming one length and its payload at a time.
-concepts: TCP, framing, partial input
+## Frame a TCP request and send a reply
+id: streams
+minutes: 14
+summary: Handle a byte stream whose read boundaries may move.
+concepts: TCP, TcpStream, Read, Write, framing, EOF
 
-A request is a sequence of frames, and each frame starts with its length. Check that the last frame is complete before you send anything. Otherwise the client could receive half of a reply to a broken request.
+A server reads a request, checks it and sends a reply. How does it know that the request is over? Our client sends a sequence of frames and closes its writing half to mark the end of one request. The frames are those of the last two pages, one length byte and then that many readings.
+
+**1. Take the request apart.** The whole request is in memory here, so slices are handy. `while let Some((&size, rest)) = input.split_first()` takes the length byte off and stops at the end of the input. Compare `size` with `rest.len()`, and only then call `rest.split_at(size as usize)`, which gives the payload and the bytes after it. If any payload is short, discard the whole reply.
+
+**2. Connect the service.** The test client connects to a `TcpListener` bound to an ephemeral loopback port. The driver accepts the connection, sends the request and calls `shutdown(Write)` on the client. Your function receives the server’s `TcpStream`. The client can still read your response.
+
+**3. Reply once.** Validate all frames first. `std::io::Write::write_all(&mut stream, &reply)` handles short writes. When the server stream drops, the client can finish reading. Remove the client’s half-close on paper and trace the deadlock. Each side would wait for more bytes.
+
+Run this in a sandbox with loopback enabled. Both endpoints are in the same program. The example uses `unwrap` to make any local I/O failure visible.
 
 ```rattle
-fn complete(mut input: &[u8]) -> bool {
-    while let Some((&size, rest)) = input.split_first() {
-        if rest.len() < size as usize { return false; }
-        let (_, tail) = rest.split_at(size as usize);
-        input = tail;
-    }
-    true
-}
-
 #[unconfined]
 fn main() {
-    println!("{} {}", complete(&[1, 8, 0]), complete(&[1, 8, 2, 9]));
+    let local = (std::net::Ipv4Addr::LOCALHOST, 0u16);
+    let listener = std::net::TcpListener::bind(local).unwrap();
+    let mut client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut server, _) = listener.accept().unwrap();
+
+    std::io::Write::write_all(&mut client, &[2u8, 4, 9]).unwrap();
+    client.shutdown(std::net::Shutdown::Write).unwrap();
+
+    let mut request = Vec::new();
+    std::io::Read::read_to_end(&mut server, &mut request).unwrap();
+    if let Some((&size, payload)) = request.split_first() {
+        if payload.len() == size as usize {
+            let peak = payload.iter().copied().max().unwrap_or(0);
+            std::io::Write::write_all(&mut server, &[peak]).unwrap();
+        }
+    }
+    server.shutdown(std::net::Shutdown::Write).unwrap();
+
+    let mut reply = Vec::new();
+    std::io::Read::read_to_end(&mut client, &mut reply).unwrap();
+    println!("{:?}", reply);
 }
 ```
 
 **Expected output**
 
 ```text
-true false
+[9]
 ```
 
 **Step by step**
 
-1. Both inputs start with length 1 and payload 8.
-2. In the first input, length 0 consumes its header and leaves an empty tail.
-3. The second input promises two more bytes but supplies only 9. The complete request fails.
+1. Bind a listener, connect a client and accept its stream. Both ends live in this process, so no second terminal is needed.
+2. Send one frame with two readings. The client closes its writing half to let the server read through EOF.
+3. The server checks that the declared size matches the payload length and writes the peak, 9. Its own half-close lets the client finish reading.
 
-**Predict** · Which result changes if you append 7 to each input?
+Only use this read-to-EOF design for a bounded, one-request connection. A persistent service needs its own request boundary, size limit and timeout.
+
+**Predict** · Change the header from 2 to 3 without adding another reading. What does the client receive?
 
 <details><summary>Show the reasoning</summary>
 
-Both change. The first now ends with an unfulfilled length 7. The second now has the complete payload 9, 7.
+The payload contains two bytes and the header promises three. The server skips the reply and closes its writing half. The client reaches EOF and prints `[]`.
+
+</details>
+
+**Chapter check** · The first byte gives the number of payload bytes. One read gives `[3, 9]` and the next gives `[5]`. Then the client closes its writing half. What can the server conclude?
+
+- The first read contained a complete frame.
+- The second read started a new frame.
+- The frame is missing one payload byte.
+
+<details><summary>Check your answer</summary>
+
+The header requests three bytes. The stream supplied only 9 and 5 before EOF. Read boundaries have no role in the frame format.
 
 </details>
 
@@ -18806,8 +19041,8 @@ The caller now computes 10 and the worker computes 5. The maximum stays 10, rega
 
 ## Overlap two independent calculations
 id: spawn_job
-difficulty: medium
-minutes: 12
+difficulty: easy
+minutes: 5
 summary: Spawn a worker, use the caller and combine both results.
 concepts: spawn, move, join, closure
 
@@ -18854,7 +19089,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="spawn_job", title="Overlap two independent calculations", difficulty="medium",
+    return Problem(slug="spawn_job", title="Overlap two independent calculations", difficulty="easy",
                    summary="Spawn a worker, use the caller and combine both results.", params=['a', 'b'],
                    reference=reference, functional_cases=cases)
 ```
@@ -18969,7 +19204,7 @@ true false
 | `panics_only_if { ⊥ }` | It never panics |
 | `ensures { ... }` | What it returns |
 
-A parallel reduction works when combining local summaries gives the same result as processing the original data. Maximum is associative and 0 is its identity for bytes. For averages, averaging two local means loses information when the halves have different sizes. Carry a sum and a count instead.
+A parallel reduction works when combining local summaries gives the same result as processing the original data. Here `||` combines the halves, and `false` is the answer for an empty one. The exercise uses the maximum. Maximum is associative and 0 is its identity for bytes. For averages, averaging two local means loses information when the halves have different sizes. Carry a sum and a count instead.
 
 **Estimate the work.** Both workers together visit n elements. With enough cores and equal halves the longest scan visits roughly n/2 elements. The split and merge still cost time. Splitting into one worker per reading would increase overhead and resource use.
 
@@ -18995,8 +19230,8 @@ The first closure supplies the first component of the returned pair. Both slices
 
 ## Reduce two slices concurrently
 id: parallel_peak
-difficulty: hard
-minutes: 30
+difficulty: medium
+minutes: 18
 summary: Search two halves in two threads and prove that the merged answer is the peak.
 concepts: thread::join, split_at, lemma, induction
 
@@ -19153,7 +19388,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="parallel_peak", title="Reduce two slices concurrently", difficulty="hard",
+    return Problem(slug="parallel_peak", title="Reduce two slices concurrently", difficulty="medium",
                    summary="Search two halves in two threads and prove that the merged answer is the peak.", params=['data'],
                    reference=reference, functional_cases=cases)
 ```
@@ -19483,22 +19718,10 @@ Adding 4 first gives 4, then 255. Adding 253 first gives 253, then 255. The guar
 
 </details>
 
-**Chapter check** · Two workers each read a counter under a lock, release the lock, then reacquire it to write the value they read plus one. Starting at zero, which final values are possible after both workers finish?
-
-- Only 1
-- Only 2
-- Either 1 or 2
-
-<details><summary>Check your answer</summary>
-
-Both workers can read 0 before either writes, so both can store 1. If the second reads after the first writes, it stores 2. Keep one guard across the read and the write.
-
-</details>
-
 ## Repair a lost update
 id: shared_count
-difficulty: hard
-minutes: 18
+difficulty: easy
+minutes: 8
 summary: Accumulate two contributions without overwriting one.
 concepts: Arc, Mutex, join, critical section
 
@@ -19565,7 +19788,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="shared_count", title="Repair a lost update", difficulty="hard",
+    return Problem(slug="shared_count", title="Repair a lost update", difficulty="easy",
                    summary="Accumulate two contributions without overwriting one.", params=['a', 'b'],
                    reference=reference, functional_cases=cases)
 ```
@@ -19668,8 +19891,8 @@ main = record {
 
 **Step by step**
 
-1. `Mutex<u8, Leveled>` is a lock that has a level. The program never sees the number. It exists only in the proof, and `Invariants.antt` gives 1 to the yard and 0 to the dock.
-2. `requires` states the order: the yard has level 1 and the dock level 0. `total_if` says when `move_one` is sure to end: when its caller may still take the yard. `this-call.lock_limit` bounds the levels that are still allowed. It falls with each lock that is held.
+1. `Mutex<u8, Leveled>` is a lock that has a level. The program never sees the number. It exists only in the proof, and `Invariants.antt` gives 1 to the yard and 0 to the dock. A field such as `with_level-yard-ghosts` belongs to the call of `with_level` that makes the yard.
+2. `requires` states the order: the yard has level 1 and the dock level 0. In a contract, `yard.now` stands for the level of a lock and never for the value inside. It is `some 1`, or `none` for a lock without a level. `total_if` says when `move_one` is sure to end: when its caller may still take the yard. `MayLock` says that. `this-call.lock_limit` bounds the levels that are still allowed. It falls with each lock that is held.
 3. `yard.lock()` is allowed first. While the yard is held, only locks below level 1 may follow, and the dock has level 0.
 4. Each guard gives its lock back, with `unlock` or at the end of its scope. Whoever holds a lock with a level has to release it, even in a function that isn’t total. Until then it may call only total functions, so it can’t print while it holds the guard.
 
@@ -19950,7 +20173,7 @@ minutes: 12
 summary: Choose synchronization based on what the receiver must observe.
 concepts: atomics, Ordering, channels, mpsc, shutdown
 
-When the entire shared state is one peak byte, a single atomic read–modify–write can replace a lock. `AtomicU8::new(3)` starts it at 3. `fetch_max(candidate, order)` records the larger value atomically and returns the **previous** value. `load(order)` reads the current one. Use `std::sync::atomic::Ordering::SeqCst` in this exercise. Even with that ordering a separate load, comparison and store would still be three operations. An atomic byte alone cannot preserve an invariant across several fields.
+When the entire shared state is one peak byte, a single atomic read–modify–write can replace a lock. `AtomicU8::new(3)` starts it at 3. `fetch_max(candidate, order)` records the larger value atomically and returns the **previous** value. `load(order)` reads the current one. The last argument says how the other memory of the program may be ordered around the operation. With `std::sync::atomic::Ordering::SeqCst` all threads see all such operations in one common order. `Relaxed` promises less and is easy to misuse. Use `SeqCst` until a measurement gives you a reason not to. Even with that ordering a separate load, comparison and store would still be three operations. An atomic byte alone cannot preserve an invariant across several fields.
 
 **When every item matters**, send messages. A producer owns a sender and a consumer owns a receiver. Rattle exposes `std::sync::mpsc` in its Rust dialect. The channel lab starts with `#![dialect(Rust)]`. It still runs through the Rattle compiler. The dialect changes some APIs. Its thread handle returns a Result from `join`, and the sender and receiver also report failure with Result.
 
@@ -19993,7 +20216,7 @@ The worker owns the only sender. After it exits and the queue drains, `recv` rep
 | Question | Answer |
 |---|---|
 | What is it for? | An atomic is one shared number without a lock. A channel moves values from one thread to another |
-| How do you write it? | `AtomicU8::new(0)`, `a.fetch_max(v, Ordering::Relaxed)`, `let (tx, rx) = channel();`, `tx.send(v)`, `rx.recv()` |
+| How do you write it? | `AtomicU8::new(0)`, `a.fetch_max(v, Ordering::SeqCst)`, `let (tx, rx) = channel();`, `tx.send(v)`, `rx.recv()` |
 | What must you prove? | Nothing for memory safety |
 | What does a contract see? | Nothing of an atomic’s value. A stronger claim about shared state needs a proof by hand |
 | What differs from Rust? | A `Relaxed` load acts as an acquire, and a `Relaxed` store as a release |
@@ -20126,6 +20349,18 @@ The receiver can print both values but then waits for another message. The same 
 
 </details>
 
+**Chapter check** · Two workers each read a counter under a lock, release the lock, then reacquire it to write the value they read plus one. Starting at zero, which final values are possible after both workers finish?
+
+- Only 1
+- Only 2
+- Either 1 or 2
+
+<details><summary>Check your answer</summary>
+
+Both workers can read 0 before either writes, so both can store 1. If the second reads after the first writes, it stores 2. Keep one guard across the read and the write.
+
+</details>
+
 ## Collect qualifying messages until disconnect
 id: channel_job
 difficulty: hard
@@ -20224,7 +20459,7 @@ pub fn solve(data: &[u8], floor: u8) -> u8 {
 ```
 
 # 23 · Project · A multithreaded scanner report
-Deduplicate two feeds, then build a bounded two-worker pipeline with deterministic output.
+Deduplicate two feeds, build a two-worker pipeline, and prove the report without a channel.
 
 ## Design the merge before launching workers
 id: merge_design
@@ -20289,8 +20524,8 @@ The nonzero keys still form `[2, 3, 7]`. Each set ignores duplicate keys, the un
 
 ## Project · Merge two scanner feeds
 id: parallel_distinct
-difficulty: hard
-minutes: 25
+difficulty: medium
+minutes: 12
 summary: Build a parallel distinct counter that handles overlapping partitions.
 concepts: BTreeSet, thread::join, filter, collect, union
 
@@ -20346,7 +20581,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="parallel_distinct", title="Final project · Merge two scanner feeds", difficulty="hard",
+    return Problem(slug="parallel_distinct", title="Merge two scanner feeds", difficulty="medium",
                    summary="Build a parallel distinct counter that handles overlapping partitions.", params=['data'],
                    reference=reference, functional_cases=cases)
 ```
@@ -20373,6 +20608,8 @@ summary: Drain results safely and restore input order.
 concepts: threads, sync_channel, backpressure, shutdown
 
 An operator needs separate counts for two scanner zones. Each worker should report how many samples fell below a threshold and how many reached it. A busy zone must not displace the other zone in the report.
+
+**First, one worker alone.** `channel()` gives a sender and a receiver. A worker thread sends its answer and ends. The parent calls `recv`, which waits for a message, and then joins the worker. With two workers there are three new questions: whose answer is this, when is the last one in, and in which order do they come? The four points answer them.
 
 **1. Partition the input.** Split `[2,9,8,1,7]` at `len / 2`. With limit 7, left reports `[1,1]` and right reports `[1,2]`. Use `enumerate()` to tag the results with IDs 0 and 1. Give each spawned closure an owned vector and a cloned sender.
 
@@ -20425,25 +20662,9 @@ The sorted rows are `[(0, 3), (1, 3)]`. Each row keeps its original zone ID, so 
 
 </details>
 
-**Chapter check** · A parent has dropped its sender. Two workers each send one row through a channel of capacity one. The second send blocks. What must happen before that worker can finish?
-
-<details><summary>Check your answer</summary>
-
-The parent must take the first row. Here is one possible sequence.
-
-1. The first send fills the only slot.
-2. The second worker attempts to send and waits for space.
-3. The parent receives the first row and frees the slot.
-4. The second send completes and both workers have now dropped their senders.
-5. The parent receives the queued second row and then observes disconnection.
-
-A full queue can block a sender. Receiving frees space. Even after all senders close, a queued message remains available. Only the next receive reports disconnection.
-
-</details>
-
 ## Summarize one scanner zone
 id: shard_counts
-difficulty: medium
+difficulty: hard
 minutes: 25
 summary: Write the contract for a worker’s two counters, limits included.
 concepts: specification, counting, saturation, loop invariant
@@ -20585,7 +20806,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="shard_counts", title="Summarize one scanner zone", difficulty="medium",
+    return Problem(slug="shard_counts", title="Summarize one scanner zone", difficulty="hard",
                    summary="Write the contract for a worker’s two counters, limits included.", params=['data', 'limit'],
                    reference=reference, functional_cases=cases)
 ```
@@ -20925,6 +21146,21 @@ The precondition of `heavy` in each thread. A half of a very long list can have 
 
 </details>
 
+**Chapter check** · A parent has dropped its sender. Two workers each send one row through a channel of capacity one. The second send blocks. What must happen before that worker can finish?
+
+<details><summary>Check your answer</summary>
+
+The parent must take the first row. Here is one possible sequence.
+
+1. The first send fills the only slot.
+2. The second worker attempts to send and waits for space.
+3. The parent receives the first row and frees the slot.
+4. The second send completes and both workers have now dropped their senders.
+5. The parent receives the queued second row and then observes disconnection.
+
+A full queue can block a sender. Receiving frees space. Even after all senders close, a queued message remains available. Only the next receive reports disconnection.
+
+</details>
 
 ## Prove the two-zone report
 id: zone_report
@@ -21283,8 +21519,8 @@ The future completes on its first poll. `saturating_add(2)` caps the mathematica
 
 ## Poll an immediately ready calculation
 id: poll_once
-difficulty: hard
-minutes: 16
+difficulty: easy
+minutes: 6
 summary: Await a ready value and drive its parent future once.
 concepts: Future, Pin, Poll, async move
 
@@ -21345,7 +21581,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="poll_once", title="Poll an immediately ready calculation", difficulty="hard",
+    return Problem(slug="poll_once", title="Poll an immediately ready calculation", difficulty="easy",
                    summary="Await a ready value and drive its parent future once.", params=['a', 'b'],
                    reference=reference, functional_cases=cases)
 ```
@@ -21381,62 +21617,53 @@ A sensor may need two turns before its value is available. Use `std::future::pol
 fn main() {
     let mut remaining = 2u8;
     let job = std::future::poll_fn(|cx| {
-        if remaining == 0 { return std::task::Poll::Ready(1u8); }
+        if remaining == 0 {
+            return std::task::Poll::Ready(7u8);
+        }
         remaining = remaining.saturating_sub(1);
         cx.waker().wake_by_ref();
         std::task::Poll::Pending
     });
     let mut job = std::pin::pin!(job);
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    let mut trace = Vec::new();
-    for _ in 0..3 {
-        match std::future::Future::poll(job.as_mut(), &mut cx) {
-            std::task::Poll::Pending => trace.push(0),
-            std::task::Poll::Ready(v) => {
-                trace.push(v);
-                break;
-            },
+    let mut polls = 0u8;
+    for _ in 0..10 {
+        polls = polls.saturating_add(1);
+        if let std::task::Poll::Ready(value) = std::future::Future::poll(job.as_mut(), &mut cx) {
+            println!("{} after {} polls", value, polls);
+            break;
         }
     }
-    println!("{:?}", trace);
 }
 ```
 
 **Expected output**
 
 ```text
-[0, 0, 1]
+7 after 3 polls
 ```
 
 **Step by step**
 
-1. Keep a single counter outside the closure and pin the future once. The first poll reduces 2 to 1, requests a wake and suspends.
-2. The next poll resumes with 1, reduces it to 0 and suspends again. Record one zero for each suspension.
-3. The final poll sees zero on entry and returns 1. Record it and stop. The manual loop supplies the next turn even though the waker ignores the notification.
+1. Keep a single counter outside the closure and pin the future once. The first poll reduces 2 to 1, asks for another turn and suspends.
+2. The next poll goes on with 1, reduces it to 0 and suspends again.
+3. The third poll finds 0 and returns 7. The loop prints the value with the number of polls and stops. The loop supplies the turns itself, so the waker may ignore the requests.
 
-| Poll | Counter on entry | Action | Trace byte |
-|---|---|---|---|
-| 1 | 2 | decrement, request another poll, suspend | 0 |
-| 2 | 1 | decrement, request another poll, suspend | 0 |
-| 3 | 0 | return the answer | 1 |
+| Poll | Counter on entry | Action |
+|---|---|---|
+| 1 | 2 | decrement, request another poll, suspend |
+| 2 | 1 | decrement, request another poll, suspend |
+| 3 | 0 | return the answer |
 
 **Drive it manually.** Pin the future once and pass `job.as_mut()` to each poll. Recreating the future inside the loop can reset its progress. Stop immediately after `Ready`. Polling again after completion is outside the future’s contract.
 
-**Try zero turns.** Even an immediately ready future needs an initial poll. The loop therefore allows `rounds` pending results plus one ready result. `Waker::noop()` discards notifications in this manually stepped trace. The next project installs a waker that records them.
+**Try zero turns.** Even an immediately ready future needs an initial poll. With `n` turns to wait, it takes `n + 1` polls. `Waker::noop()` discards notifications in this manually stepped trace. The next project installs a waker that records them.
 
-**Predict** · Set the initial counter to 1. How many trace bytes will the loop record?
+**Predict** · Set the initial counter to 1. What does the program print?
 
 <details><summary>Show the reasoning</summary>
 
-The first poll decrements 1 to 0 and returns `Pending`. The second returns `Ready(1)`, so the loop breaks with `[0, 1]` before the third poll.
-
-</details>
-
-**Chapter check** · A future starts with 3 ticks. A poll with ticks left consumes one tick and returns `Pending`. A poll starting at zero returns `Ready`. How many polls does it take to see `Ready`?
-
-<details><summary>Check your answer</summary>
-
-Polls 1, 2 and 3 start at 3, 2 and 1. Only the fourth starts at zero. The driver stops there.
+It prints `7 after 2 polls`. The first poll reduces 1 to 0 and suspends. The second returns the value.
 
 </details>
 
@@ -21618,7 +21845,7 @@ fn main() {
 
 **Step by step**
 
-1. `Pause` is a future that isn’t ready the first time. It stands for a network reply.
+1. `Pause` is a future that isn’t ready the first time. It stands for a network reply. `Output` is the type of the value that it gives in the end, here nothing. `&pin mut self` is an exclusive borrow of a value that may not be moved any more. `finish` is Rattle’s addition: it cleans up when the future is dropped, and this one has nothing to clean up.
 2. `move_one` waits first and changes both numbers afterward. There is no `await` between the two changes, so nobody can stop it in between.
 3. `poll_times(1)` polls once and drops the future at the end of the block. The numbers are still 3 and 0.
 4. `poll_times(2)` lets the task finish. The numbers are 2 and 1.
@@ -21644,6 +21871,14 @@ The three clauses cover the three things a caller can meet:
 <details><summary>Show the reasoning</summary>
 
 Yes. At the `await` the sum would be one too small. This clause is weaker than the one in the program, and it might be all that a caller needs: nothing is lost, although it could be in either place.
+
+</details>
+
+**Chapter check** · A future starts with 3 ticks. A poll with ticks left consumes one tick and returns `Pending`. A poll starting at zero returns `Ready`. How many polls does it take to see `Ready`?
+
+<details><summary>Check your answer</summary>
+
+Polls 1, 2 and 3 start at 3, 2 and 1. Only the fourth starts at zero. The driver stops there.
 
 </details>
 
@@ -21892,6 +22127,8 @@ fn main() {
 
 **Test the boundary.** With zero budget, `[0,0,1,0]` still schedules two attempts. Checking `remaining == 0` at the top of the loop would lose both.
 
+**Say it as a definition.** `plan budget delays` is the list of delays that still fit. For no delays it is empty. For `x ∷ rest` it is `x ∷ plan (budget - x) rest` if `x` fits, and empty if it doesn’t. The loop then has the usual invariant, with a twist: after the `break` nothing more is added, though delays are left. So the program has to remember that it has stopped, or return at once.
+
 The exercise proves this decision. The one after it models time in logical ticks. You can reproduce every suspension without sleeping, waiting on an external service or relying on a particular CPU speed.
 
 **Predict** · Insert a zero immediately before the 4. Which delays make it into the plan?
@@ -21899,14 +22136,6 @@ The exercise proves this decision. The one after it models time in logical ticks
 <details><summary>Show the reasoning</summary>
 
 The plan is `[2, 0, 1, 0]`. With no budget left, the extra zero still fits. Only the next delay, 4, exceeds the balance.
-
-</details>
-
-**Chapter check** · With budget 5, consider delays `[3, 2, 0, 1, 0]` in order. Stop at the first delay that exceeds the remaining budget. How many attempts are scheduled?
-
-<details><summary>Check your answer</summary>
-
-The first two delays spend the budget. The third costs zero and still fits. The fourth stops the loop, so the final zero is never visited.
 
 </details>
 
@@ -22195,6 +22424,14 @@ Trace `[1,0,2]` with budget 3. Poll 1 spends the first tick and wakes. Poll 2 co
 <details><summary>Show the reasoning</summary>
 
 The driver prints `wake false` and stops after one poll. The task returned `Pending`, but nothing set the flag that authorizes another poll.
+
+</details>
+
+**Chapter check** · With budget 5, consider delays `[3, 2, 0, 1, 0]` in order. Stop at the first delay that exceeds the remaining budget. How many attempts are scheduled?
+
+<details><summary>Check your answer</summary>
+
+The first two delays spend the budget. The third costs zero and still fits. The fourth stops the loop, so the final zero is never visited.
 
 </details>
 
@@ -23213,11 +23450,11 @@ run = record {
 
 **Step by step**
 
-1. `next` holds the number of the next free job. A worker reads it and raises it by one **while it holds the lock**. So no two workers get the same job.
+1. `next` holds the number of the next free job. A worker reads it and raises it by one **while it holds the lock**. So no two workers get the same job. `let … else` takes the value out of the `Some`, and leaves the function if there is none.
 2. The worker gives the lock back before it works on the job. The other worker can take the next job meanwhile.
 3. `total` collects the results. Here a job costs its last digit: 2 + 9 + 0 + 5 + 1 = 17. Either worker may do any job, and the sum is the same.
 4. `work` ends if its caller may take the lock `next`. The two locks are never held together here. The levels in `InOrder` keep it safe if somebody nests them later.
-5. `run` starts both workers with `std::thread::join`, which runs two closures at the same time and waits for both. It ends if both closures end. So each closure states its own clauses, and the checker compares them with those of `work`. `3 < this-call.lock_limit` asks the caller of `run` to hold no lock that the pool could need. Waiting for a thread counts as taking a lock, so the bound is a little higher than the levels alone.
+5. `run` starts both workers with `std::thread::join`, which runs two closures at the same time and waits for both. It ends if both closures end. So each closure states its own clauses, and the checker compares them with those of `work`. `3 < this-call.lock_limit` asks the caller of `run` to hold no lock that the pool could need. Waiting for a thread counts as taking a lock too. The rule of thumb is the highest level plus 2: here the highest is 1, so the limit has to be above 3. Without any locks, it has to be above 2.
 
 **Why `for` and not `loop`?** A `loop` that stops when no job is left would do the same work. But why does it end? Because `next` grows, and other threads change `next` too. The contract of a lock says nothing about the value inside, so the checker couldn’t use that reason. `for _ in 0..data.len()` ends whatever is in the lock. No worker needs more passes than there are jobs.
 
@@ -23231,7 +23468,13 @@ Both workers can read the same number and do the same job, so a cost is counted 
 
 </details>
 
-**Chapter check** · You proved a codec, a cache and a pool. Each contract leaves something out. Name one gap for each before you go on: the range of the half bytes, the speed of the cache, the sum of the costs.
+**Chapter check** · You proved a codec, a cache and a pool. Each contract leaves something out. Name one gap for each.
+
+<details><summary>Check your answer</summary>
+
+The codec’s contract speaks about the round trip and doesn’t say that the encoded bytes stay in a certain range. The cache’s contract says which values you get and nothing about speed. The pool’s contract says that it ends and nothing about the sum. Tests and measurements have to cover these.
+
+</details>
 
 ## Run a pool with three locks
 id: locked_pool
@@ -23244,10 +23487,15 @@ Two workers share a list of jobs. The cost of a job is its last digit. Return tw
 
 The pool has three locks: `next` for the next free job, `total` for the sum and `peak` for the highest cost. A worker updates `total` and `peak` together, so that nobody sees one without the other.
 
-The checker refuses the worker, because it could deadlock. A second mistake shows up only when there is a single job. Repair both, and keep the contracts of `work` and `run`.
+Repair three things, and keep the contracts of `work` and `run`.
+
+1. The checker refuses the worker, because it could deadlock.
+2. It refuses `run` as well. The second closure promises nothing.
+3. The last mistake shows up only when there is a single job.
 
 ### Hints
 - A thread takes locks from the highest level to the lowest. Look at `InOrder`: which of `total` and `peak` has the higher level?
+- The clauses of a closure stand between `||` and its body. Compare the two closures.
 - With one job, how many passes does the loop make?
 - Keep both guards until both values are updated.
 
@@ -23302,9 +23550,6 @@ pub fn solve(jobs: &[u8]) -> Vec<u8> {
                 work(jobs, &next, &total, &peak)
             },
             ||
-                requires { specs.InOrder next.now total.now peak.now }
-                total_if { specs.MayLock next.now this-call.lock_limit }
-                panics_only_if { ⊥ }
             {
                 work(jobs, &next, &total, &peak)
             },
@@ -23472,6 +23717,8 @@ def build():
 ### Editorial
 The worker took `peak` at level 0 and then asked for `total` at level 1. If another function took them in the opposite order, both could wait forever. Here every worker used the same wrong order, so this program would never have hung. The checker refuses it anyway, because the order has to be right for all code that uses the locks.
 
+`join` needs to know that both closures end. The checker doesn’t work out a `total_if` for a closure, so each one has to say when it ends, and then it also needs its own `requires`.
+
 The loop started at 1, so each worker made one pass too few. With two workers and at least two jobs, there are still enough passes for every job, so the result is right. With one job, neither worker makes a pass.
 
 The sum doesn’t depend on which worker does which job, and neither does the maximum. That is why the result is the same in each run. If the order mattered, you would store each result under the number of its job.
@@ -23573,7 +23820,7 @@ solve-block-1-run = record {
 ```
 
 # 27 · Capstone · A parallel log search tool
-Read a query and a log from disk, filter lines on two threads and write a stable report.
+Prove a line search, then use one in a tool with files and two threads.
 
 ## Search a log one line at a time
 id: line_match
@@ -23619,7 +23866,7 @@ fn main() {
 2. The third row contains two matches. The first one is enough for `any`, so the whole row is emitted exactly once.
 3. Copy the final AB and append its missing line feed. In the printout 65 is A, 66 is B and 10 ends each result.
 
-**Prove it next.** The exercise builds this search from two small functions with contracts, and proves the whole report.
+**Prove it next.** The exercise builds this search from two small functions: does the query stand at this position, and is there such a position in the line? Both loops count positions, so each has an invariant about the part of the line that is left, and a measure. In a measure a slice has no `.now`: write `length now.line`, while the invariant says `now.line.now`. The outer loop reads one byte at a time and collects the current line. Its invariant looks ahead: the report so far, followed by the report for the rest, is the whole report. The definition for the rest therefore carries the unfinished line as an argument.
 
 **Read the bytes.** Searching for `AB` in `A\nB\nABAB\nAB` cannot match across the first two lines. The report is `ABAB\nAB\n`. Check the bytes `[65,66,65,66,10,65,66,10]`.
 
@@ -24244,6 +24491,10 @@ def build():
 
 ### Editorial
 The two workers read immutable slices of the same file and write private buffers. Joining returns results in argument order. Appending the second after the first preserves order without a shared lock. The driver compares the persisted bytes as well as the line count.
+
+**What you can rely on.** You proved the search itself in the previous exercise, for every query and every log. If you copy its helpers, that knowledge comes along, as long as you change nothing in them. The rest is tested: reading the file, the split into halves, the order of the merge and the write. If the tool ever gives a wrong report, look there first.
+
+**Where to go next.** Pick a small piece of your own code that others depend on, such as a parser, a counter with a limit or a cache. Write its contract before you look at its body. Then see whether the body keeps it.
 
 ```rattle
 #[unconfined]
