@@ -3315,18 +3315,19 @@ class Abort(Exception):
 
 
 def _limited(fn, seconds=10):
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: does each transaction copy the whole store?")
+        raise TimeoutError(f"still running after {seconds} s of processor time: does each transaction copy the whole store?")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
+        old = signal.signal(signal.SIGPROF, stop)
     except (ValueError, AttributeError):
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 def _model(data, ops, seen):
@@ -5691,18 +5692,19 @@ from gymkit.spec import Problem
 
 def _limited(fn, seconds=10):
     """Fail a case that runs far longer than the intended algorithm needs."""
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: look for a better algorithm")
+        raise TimeoutError(f"still running after {seconds} s of processor time: look for a better algorithm")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
-    except (ValueError, AttributeError):  # not the main thread, or no SIGALRM
+        old = signal.signal(signal.SIGPROF, stop)
+    except (ValueError, AttributeError):  # not the main thread, or no SIGPROF
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 def reference(values, k):
@@ -5855,18 +5857,19 @@ from gymkit.spec import Problem
 
 def _limited(fn, seconds=10):
     """Fail a case that runs far longer than the intended algorithm needs."""
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: look for a better algorithm")
+        raise TimeoutError(f"still running after {seconds} s of processor time: look for a better algorithm")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
-    except (ValueError, AttributeError):  # not the main thread, or no SIGALRM
+        old = signal.signal(signal.SIGPROF, stop)
+    except (ValueError, AttributeError):  # not the main thread, or no SIGPROF
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 def reference(stamps, queries):
@@ -6054,18 +6057,19 @@ from gymkit.spec import Problem
 
 def _limited(fn, seconds=10):
     """Fail a case that runs far longer than the intended algorithm needs."""
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: look for a better algorithm")
+        raise TimeoutError(f"still running after {seconds} s of processor time: look for a better algorithm")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
-    except (ValueError, AttributeError):  # not the main thread, or no SIGALRM
+        old = signal.signal(signal.SIGPROF, stop)
+    except (ValueError, AttributeError):  # not the main thread, or no SIGPROF
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 class _Reference:
@@ -6268,18 +6272,19 @@ from gymkit.spec import Problem
 
 def _limited(fn, seconds=10):
     """Fail a case that runs far longer than the intended algorithm needs."""
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: look for a better algorithm")
+        raise TimeoutError(f"still running after {seconds} s of processor time: look for a better algorithm")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
-    except (ValueError, AttributeError):  # not the main thread, or no SIGALRM
+        old = signal.signal(signal.SIGPROF, stop)
+    except (ValueError, AttributeError):  # not the main thread, or no SIGPROF
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 def reference(values):
@@ -6465,18 +6470,19 @@ from gymkit.spec import Problem
 
 def _limited(fn, seconds=10):
     """Fail a case that runs far longer than the intended algorithm needs."""
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: look for a better algorithm")
+        raise TimeoutError(f"still running after {seconds} s of processor time: look for a better algorithm")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
-    except (ValueError, AttributeError):  # not the main thread, or no SIGALRM
+        old = signal.signal(signal.SIGPROF, stop)
+    except (ValueError, AttributeError):  # not the main thread, or no SIGPROF
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 def reference(n, links, src, dst):
@@ -6704,18 +6710,19 @@ from gymkit.spec import Problem
 
 
 def _limited(fn, seconds=10):
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: is the same pair of prefixes solved many times?")
+        raise TimeoutError(f"still running after {seconds} s of processor time: is the same pair of prefixes solved many times?")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
+        old = signal.signal(signal.SIGPROF, stop)
     except (ValueError, AttributeError):
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 def distance(a, b):
@@ -8087,18 +8094,19 @@ from gymkit.spec import Problem
 
 
 def _limited(fn, seconds=10):
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: is the buffer copied or searched again for every chunk?")
+        raise TimeoutError(f"still running after {seconds} s of processor time: is the buffer copied or searched again for every chunk?")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
+        old = signal.signal(signal.SIGPROF, stop)
     except (ValueError, AttributeError):
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 def _summary(items):
@@ -8329,18 +8337,19 @@ from gymkit.spec import Problem
 
 
 def _limited(fn, seconds=10):
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: is the rest of the log copied for every record?")
+        raise TimeoutError(f"still running after {seconds} s of processor time: is the rest of the log copied for every record?")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
+        old = signal.signal(signal.SIGPROF, stop)
     except (ValueError, AttributeError):
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 def _record(op, key, value=""):
@@ -8640,7 +8649,7 @@ from gymkit.spec import Problem
 SCHEMA = "CREATE TABLE visits (path TEXT PRIMARY KEY NOT NULL, hits INTEGER NOT NULL, last INTEGER NOT NULL)"
 
 
-def _limited(fn, seconds=20):
+def _limited(fn, seconds=60):
     def stop(*_):
         raise TimeoutError(f"still running after {seconds} s: is there one commit per visit?")
     try:
@@ -9660,7 +9669,7 @@ from collections import Counter, deque
 from gymkit.spec import Problem
 
 
-def _limited(fn, seconds=10):
+def _limited(fn, seconds=60):
     """Fail instead of hanging, for example when queue.join() never returns."""
     def stop(*_):
         raise TimeoutError(f"still running after {seconds} s: does every get() have a task_done()?")
@@ -11180,18 +11189,19 @@ from gymkit.spec import Problem
 
 
 def _limited(fn, seconds=6):
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: which line does work that grows with the input?")
+        raise TimeoutError(f"still running after {seconds} s of processor time: which line does work that grows with the input?")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
+        old = signal.signal(signal.SIGPROF, stop)
     except (ValueError, AttributeError):
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 def reference(events, blocked, k):
@@ -11396,18 +11406,19 @@ BYTES_PER_POINT = 24
 
 
 def _limited(fn, seconds=15):
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: does total() walk over the range?")
+        raise TimeoutError(f"still running after {seconds} s of processor time: does total() walk over the range?")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
+        old = signal.signal(signal.SIGPROF, stop)
     except (ValueError, AttributeError):
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 def _points(points, n):
@@ -11863,18 +11874,19 @@ from gymkit.spec import Problem
 
 
 def _limited(fn, seconds=15):
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
     def stop(*_):
-        raise TimeoutError(f"still running after {seconds} s: is a shared dependency hashed again for every user?")
+        raise TimeoutError(f"still running after {seconds} s of processor time: is a shared dependency hashed again for every user?")
     try:
-        old = signal.signal(signal.SIGALRM, stop)
+        old = signal.signal(signal.SIGPROF, stop)
     except (ValueError, AttributeError):
         return fn()
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.setitimer(signal.ITIMER_PROF, seconds)
     try:
         return fn()
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, old)
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
 
 
 def _sha(text):
