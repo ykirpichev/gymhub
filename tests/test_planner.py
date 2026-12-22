@@ -278,16 +278,15 @@ def test_member_plan_grant(monkeypatch, production_planner, board, people):
         return json.dumps({"type": "text", "part": {"text": json.dumps(doc)}})
 
     monkeypatch.setattr(planner, "run", run)
-    for value in (False, "true", 1):
-        board.store.set("study_chat_access", UIDS["bob"], {"can_generate_plans": value})
-        assert "can_generate_plans" not in member.get("/api/me").json()
-        assert member.post(path, json=goal, headers=headers).status_code == 403
-    board.store.set("study_chat_access", UIDS["bob"], {"can_generate_plans": True, "gyms": ["algo"]})
+    board.store.set("study_chat_access", UIDS["bob"], {"can_generate_plans": False})
+    assert "can_generate_plans" not in member.get("/api/me").json()
+    assert member.post(path, json=goal, headers=headers).status_code == 403
+    # Every member has both features unless an operator turned one off.
+    board.store.delete("study_chat_access", UIDS["bob"])
     me = member.get("/api/me").json()
-    assert me["can_generate_plans"] is True and me["study_chat_gyms"] == ["algo"]
+    assert me["can_generate_plans"] is True and me["study_chat"] is True
     assert not me.get("plan_agent") and not me["user"]["is_admin"]
     assert client(board).post(path, json=goal, headers=headers).status_code == 401
-    assert people["eve"].post(path, json=goal, headers=headers).status_code == 403
     assert member.post(path, json=goal, headers=H).status_code == 403
     monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
     assert "can_generate_plans" not in member.get("/api/me").json()
@@ -295,22 +294,34 @@ def test_member_plan_grant(monkeypatch, production_planner, board, people):
     monkeypatch.delenv("GYMHUB_STORE_PREFIX")
     chat = {"context": "Example", "question": "Why?"}
     for extra in ({}, {"gym": "other"}, {"practice_task": "repo"}):
-        assert member.post("/api/plans/chat", json={**chat, **extra}, headers=headers).status_code == 403
+        assert member.post("/api/plans/chat", json={**chat, **extra}, headers=headers).status_code in (403, 404)
     assert not calls
     response = member.post(path, json=goal, headers=headers)
     assert response.status_code == 200 and response.json()["days"][0]["steps"] == ["algo/p"]
     assert member.post(path, json=goal, headers=headers).status_code == 429
-    board.store.set("study_chat_access", UIDS["bob"], {"gyms": ["algo"]})
-    assert member.post(path, json=goal, headers=headers).status_code == 403
     assert len(calls) == 1
+    # DeepSeek plans count toward the board's monthly cap, and a day has a limit.
+    assert 0 < planner.tutor.board_usage(board.store)["usd"] < 0.05
+    key = f"deepseek-plan-{UIDS['bob']}"
+    for _ in range(planner.MEMBER_PLANS_PER_DAY - 1):
+        board.store.delete("throttle", key)
+        assert member.post(path, json=goal, headers=headers).status_code == 200
+    board.store.delete("throttle", key)
+    full = member.post(path, json=goal, headers=headers)
+    assert full.status_code == 429 and "today's 5 study plans" in full.json()["detail"]
+    board.store.delete("throttle", f"plans-today-{UIDS['bob']}")
+    board.store.set("settings", "ai", {"monthly_usd": 0.001})
+    capped = member.post(path, json=goal, headers=headers)
+    assert capped.status_code == 429 and "AI budget" in capped.json()["detail"]
+    assert len(calls) == planner.MEMBER_PLANS_PER_DAY
 
 
-def test_member_chat_is_course_scoped(monkeypatch, production_planner, board, people):
+def test_member_chat_needs_an_open_course(monkeypatch, production_planner, board, people):
     from tests.test_board_auth import H
     from tests.test_gym_access import UIDS, _gym
 
     _gym(board, visibility="public")
-    _gym(board, "g2", visibility="public")
+    _gym(board, "g2", visibility="private")
     member = people["bob"]
     headers = {**H, "Origin": "https://testserver"}
     body = {"gym": "g1", "context": "A worked example", "question": "Why?", "selection": True}
@@ -323,15 +334,11 @@ def test_member_chat_is_course_scoped(monkeypatch, production_planner, board, pe
 
     monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: stream("POST", planner.UPSTREAM, json=payload, headers=headers, timeout=timeout))
     path = "/api/plans/chat"
-    board.store.set("study_chat_access", UIDS["bob"], {"gyms": ["g1"]})
     me = member.get("/api/me").json()
-    assert me["study_chat_gyms"] == ["g1"] and not me.get("plan_agent")
+    assert me["study_chat"] is True and not me.get("plan_agent")
     assert people["owner"].get("/api/me").json()["plan_agent"]
-    assert "study_chat_gyms" not in people["eve"].get("/api/me").json()
-    assert people["eve"].post(path, json=body, headers=headers).status_code == 403
-    assert member.post("/api/plans/generate", json={"goal": "AI"}, headers=headers).status_code == 403
     for changes in ({"gym": "g2"}, {"gym": None}, {"practice_task": "repo"}):
-        assert member.post(path, json={**body, **changes}, headers=headers).status_code == 403
+        assert member.post(path, json={**body, **changes}, headers=headers).status_code in (403, 404)
     assert member.post(path, json=body, headers=H).status_code == 403
     board.store.set("gyms", "g1", {"tutor": False}, merge=True)
     assert member.post(path, json=body, headers=headers).status_code == 403
@@ -360,7 +367,17 @@ def test_member_chat_is_course_scoped(monkeypatch, production_planner, board, pe
     monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: stream("POST", planner.UPSTREAM, json=payload, headers=headers, timeout=timeout))
     assert member.post(path, json=body, headers=headers).json() == {"text": "A hint."}
     calls[:] = calls[:3]
-    board.store.set("study_chat_access", UIDS["bob"], {"gyms": []})
+    # Members' questions stop at the board's monthly cap and at a daily limit.
+    assert 0 < planner.tutor.board_usage(board.store)["usd"] < 0.05
+    cooldown = f"deepseek-chat-{UIDS['bob']}"
+    board.store.delete("throttle", cooldown)
+    board.store.set("settings", "ai", {"monthly_usd": 0.001})
+    assert "AI budget" in member.post(path, json=body, headers=headers).json()["detail"]
+    board.store.delete("settings", "ai")
+    monkeypatch.setattr(planner, "MEMBER_CHATS_PER_DAY", 1)
+    assert "today's 1 study questions" in member.post(path, json=body, headers=headers).json()["detail"]
+    board.store.set("study_chat_access", UIDS["bob"], {"study_chat": False})
+    assert "study_chat" not in member.get("/api/me").json()
     assert member.post(path, json=body, headers=headers).status_code == 403
 
 
@@ -549,7 +566,6 @@ def test_member_grants_do_not_allow_premium_models(monkeypatch, production_plann
 
     _gym(board, visibility="public")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
-    board.store.set("study_chat_access", UIDS["bob"], {"can_generate_plans": True, "gyms": ["g1"]})
     board.store.set("settings", "ai", {"chat_provider": "claude-opus", "tutor_provider": "claude-opus"})
     member = people["bob"]
     assert member.get("/api/ai/models").json()["defaults"] == {"chat": "planner", "tutor": "claude-haiku"}

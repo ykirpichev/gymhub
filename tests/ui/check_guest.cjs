@@ -31,8 +31,9 @@ async function check(browser, width) {
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
   const headline = await page.locator(".welcome-intro h1").textContent();
-  assert.equal(headline, "Solve hard problems with AI agents.");
+  assert.equal(headline, "Understand a paper. Then build its key idea.");
   assert.equal(await page.locator('.welcome-intro a[href="/gyms"]').count(), 1);
+  assert.equal(await page.locator('.welcome-intro a[href="/guest#/papers/flash-attention/quick"]').count(), 1);
   assert.match(await page.locator(".welcome-intro").textContent(), /benchmark CUDA kernels on your own GPU/);
   await shot("welcome");
   assert.equal(await page.locator(".agent-story").count(), 0);
@@ -103,8 +104,8 @@ async function check(browser, width) {
   });
   const preview = page.locator(".learning-preview");
   const example = preview.locator("article:visible");
-  assert.match(await example.innerText(), /center_rows/);
-  for (const [name, text] of [["Context agents", /compatible/], ["Agentic study plans", /15 minutes/], ["AI Coach", /center_rows/]]) {
+  assert.match(await example.innerText(), /15 minutes/);
+  for (const [name, text] of [["Help in context", /compatible/], ["AI Coach", /center_rows/], ["Personal study plans", /15 minutes/]]) {
     const choice = preview.getByRole("button", {name: new RegExp(name)});
     await choice.press("Enter");
     assert.equal(await choice.getAttribute("aria-pressed"), "true");
@@ -113,6 +114,13 @@ async function check(browser, width) {
     await shot("preview-" + name.split(" ")[0]);
   }
   assert.equal(await preview.getByRole("link", {name: /NumPy lab/}).getAttribute("href"), "/guest#/plans/numpy");
+  assert.equal(await preview.getByRole("link", {name: /planning prompt/}).getAttribute("href"), "/guest#/plans/export");
+  // The paper path comes right after the headline that promises it.
+  assert.equal(await page.evaluate(() => document.querySelector(".landing-hero").nextElementSibling.className), "studio paper-feature");
+  const promptPage = await page.context().browser().newPage();
+  await promptPage.goto(base + "/guest#/plans/export");
+  await promptPage.locator("#plan-copy").waitFor();
+  await promptPage.close();
   await page.getByRole("link", {name: "personal study plan"}).click();
   await page.locator(".signin-card h2:focus").waitFor();
   assert.equal(page.url(), base + "/#/plans");

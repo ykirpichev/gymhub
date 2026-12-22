@@ -12,7 +12,7 @@ const {chromium} = require("playwright");
     let access = false, resume;
     await page.route("**/api/me", async r => {
       const data = await (await r.fetch()).json();
-      await r.fulfill({json:{...data,plan_agent:false,study_chat_gyms:access?["usaaio-round-1"]:[]}});
+      await r.fulfill({json:{...data,plan_agent:false,study_chat:access}});
     });
     await page.route("**/api/plans/chat", async r => {
       requests.push(r.request().postDataJSON());
