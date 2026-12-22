@@ -14901,7 +14901,7 @@ Some(77) Some(10)
 
 1. **A name in a pattern.** `looks_strict` seems to promise `Some(10)`, and it returns `Some(77)`. In a pattern, a name that isn’t a constructor makes a new variable. So `Some LIMIT` matches every `Some`, and calls what is inside `LIMIT`. `⊤` is the claim that is always true. Write an equation instead, `result ≡ Some types.LIMIT`, or bind a fresh name and compare: `Some k ↦ k ≡ types.LIMIT`.
 2. **A precondition that nobody can meet.** No number is below 5 and above 9. From an impossible assumption everything follows, even that a byte is 1000. The function is proved, and no proved code that really runs can call it. The defense is to call it: write one small caller with ordinary values.
-3. **Arithmetic that stops at zero.** `result ≡ a - b` looks like “the difference”. For `a < b` it says 0, because a contract’s `-` on natural numbers stops there. If the two may come in either order, say what you want in each. Division has a trap of the same kind: in a contract `a / 0` is 0 and `a % 0` is `a`, though the program would panic.
+3. **Arithmetic that stops at zero.** `result ≡ a - b` looks like “the difference”. For `a < b` it says 0, because a contract’s `-` on natural numbers stops there. If the two may come in either order, say what you want in each. Division has a trap of the same kind: in a contract `a / 0` is 0 and `a % 0` is `a`, while the program must never divide by 0 at all.
 
 | Looks like | Says | Write |
 |---|---|---|
