@@ -117,8 +117,9 @@ async function check(browser, width) {
   await promptPage.locator("#plan-copy").waitFor();
   await promptPage.close();
   await page.getByRole("link", {name: "personal study plan"}).click();
-  await page.locator(".signin-card h2:focus").waitFor();
+  await page.getByRole("dialog", {name: "Sign in to open Plans"}).waitFor();
   assert.equal(page.url(), base + "/#/plans");
+  await page.keyboard.press("Escape");
   await page.locator("#learning-goal").fill("NumPy broadcasting");
   await page.locator(".goal-form button").click();
   await page.locator('.goal-list a[href="/guest#/plans/numpy"]').waitFor();

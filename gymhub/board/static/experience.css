@@ -304,11 +304,42 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
   background: none; border: none; padding: 6px clamp(5px, 1vw, 12px);
   font-size: clamp(12px, 1.3vw, 14px); font-weight: 600; white-space: nowrap;
 }
-.landing-nav button:last-child { background: var(--code-bg); }
 .landing-nav button:hover { color: var(--good); }
+.landing-nav [data-signin] {
+  padding-inline: clamp(10px, 1.4vw, 18px); background: var(--good); color: var(--panel);
+}
+.landing-nav [data-signin]:hover { color: var(--panel); filter: brightness(1.1); }
+.landing-nav ~ .user:empty { display: none; }
+html:has(.signin-dialog[open]) { overflow: hidden; }
+.signin-inline {
+  font: inherit; color: var(--good); font-weight: 600; background: none; border: 0; padding: 0;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+@media (max-width: 640px) {
+  /* Keep the 40px tap target within a single line of the note. */
+  .signin-inline { margin-block: -10px; }
+}
+.signin-dialog {
+  position: fixed; inset: 64px max(24px, (100% - var(--page-width))/2) auto auto; margin: 0;
+  width: min(390px, 100% - 24px); max-width: none; max-height: calc(100dvh - 80px);
+  padding: 0; border: 0; border-radius: 16px; background: var(--panel); color: var(--text);
+  box-shadow: 0 14px 48px #09162633, 0 2px 8px #09162614;
+}
+.signin-dialog::backdrop { background: #08172138; }
+.signin-dialog .signin-close {
+  position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; padding: 0;
+  font-size: 23px; line-height: 1; color: var(--muted); border: none; background: none;
+}
+.signin-dialog .signin-close:hover { color: var(--text); background: var(--code-bg); }
+.landing-hero .signin-dialog .signin-card { padding: 28px 24px 22px; }
+.landing-hero .signin-dialog .signin-card h2 { padding-inline: 16px; font-size: 21px; }
+.landing-hero .signin-dialog .signin-form input { font-size: 16px; }
+@media (max-width: 760px) {
+  .signin-dialog { right: 12px; }
+  .landing-hero .signin-dialog .signin-card { padding-inline: 18px; }
+}
 @media (max-width: 360px) {
   .landing-nav button { padding-inline: 3px; }
-  .landing-nav ~ .user:empty { display: none; }
 }
 .learning-preview, .compute-preview, .landing-hero .signin-card { scroll-margin-top: 72px; }
 .signed-out:not(.guest-mode) #view > :is(.landing-hero, .learning-preview, .compute-preview, .paper-feature, .landing) {
@@ -318,7 +349,8 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 34%); gap: 20px; align-items: stretch;
   min-height: 0; margin: 10px auto 24px;
 }
-.compute-preview + .landing-hero { margin-top: 22px; }
+.compute-preview + .landing-hero { margin-top: 22px; grid-template-columns: minmax(0, 1fr); }
+.compute-preview + .landing-hero .goal-form { max-width: 740px; }
 .landing-hero .signin-card { width: 100%; padding: var(--gutter); justify-content: center; }
 .landing-hero:has(.goal-results:not([hidden])) .signin-card { align-self: start; }
 .landing-hero .signin-card .logo { margin-bottom: 10px; }

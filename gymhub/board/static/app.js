@@ -2489,6 +2489,7 @@ async function boot(signedIn = false) {
   }
   const fromGuest = new URLSearchParams(location.search).has("signin");
   if (fromGuest) history.replaceState(null, "", "/" + location.hash);
+  view.querySelector(".signin-dialog[open]")?.close();
   if (signedIn || fromGuest) await guestTransfer.offer(me.user);
   document.body.classList.remove("signed-out");
   state.me = me;
@@ -2648,11 +2649,15 @@ function renderLanding(config, joining, message, card) {
     && (!location.hash || location.hash === "#/");
   const previews = joining ? "" : learningPreview(true, home ? "h1" : "h2") + computePreview(true);
   const source = config.source_url || "";
+  const signIn = `<div class="signin-card">${card}</div>`;
   view.innerHTML = `
   ${home ? previews : ""}
   <section class="signin landing-hero ${joining ? "joining" : ""}">
     ${goalIntro(true, joining, null, home ? "h2" : "h1")}
-    <div class="signin-card">${card}</div>
+    ${home ? `<dialog class="signin-dialog" aria-labelledby="signin-title">
+      ${signIn}
+      <button class="signin-close" type="button" aria-label="Close sign in">×</button>
+    </dialog>` : signIn}
   </section>
   ${joining ? "" : paperPaths.feature(true)}
   ${home ? "" : previews}

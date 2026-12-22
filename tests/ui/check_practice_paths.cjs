@@ -42,7 +42,21 @@ async function check(browser, width) {
     await page.setViewportSize({width, height: 900});
   }
   if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path: process.env.GYMHUB_UI_SCREENSHOTS + "/landing-" + width + ".png", fullPage:true});
-  for (const section of ["learning-preview", "compute-preview", "signin-card"]) {
+  const signIn = page.locator(".landing-nav").getByRole("button", {name: "Sign in"});
+  await signIn.press("Enter");
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  assert(await page.locator("#local-form [name=username]:focus").isVisible());
+  const dialog = page.getByRole("dialog", {name: "Sign in to GymHub"});
+  assert(await dialog.isVisible());
+  assert((await dialog.boundingBox()).y < 100);
+  if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path: process.env.GYMHUB_UI_SCREENSHOTS + "/signin-" + width + ".png"});
+  await page.keyboard.press("Escape");
+  assert(!await dialog.isVisible());
+  assert(await signIn.evaluate(button => document.activeElement === button));
+  await page.locator(".signin-inline").click();
+  await dialog.getByRole("button", {name: "Close sign in"}).click();
+  assert(!await dialog.isVisible());
+  for (const section of ["learning-preview", "compute-preview"]) {
     await page.locator(`.landing-nav [data-section="${section}"]`).press("Enter");
     await page.locator(`.${section} :is(h1, h2):focus`).waitFor();
     assert.equal(page.url(), origin + "/");
@@ -57,12 +71,14 @@ async function check(browser, width) {
   assert.equal(await page.locator('a[href*="try.html"]').count(), 0);
   await page.locator('.compute-links a[href="#/compute"]').click();
   assert.equal(page.url(), origin + "/#/compute");
-  assert.equal(await page.locator(".signin-card h2:focus").innerText(), "Sign in to open Compute");
+  await page.getByRole("dialog", {name: "Sign in to open Compute"}).waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(page.url(), origin + "/");
   assert.equal(await page.locator('.compute-links a[href="/guest#/papers/flash-attention/quick"]').count(), 1);
   await page.goto(origin);
   await page.getByRole("link", {name: "personal study plan"}).click();
   assert.equal(page.url(), origin + "/#/plans");
-  await page.locator(".signin-card h2:focus").waitFor();
+  await page.getByRole("dialog", {name: "Sign in to open Plans"}).waitFor();
   await page.locator('[name="username"]').fill("engineer");
   await page.locator('[name="password"]').fill("fixture-password");
   signedIn = true;

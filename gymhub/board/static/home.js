@@ -514,7 +514,7 @@ function learningPreview(visitor, heading = "h2") {
           </article>`).join("")}
       </div>
     </div>
-    <small>${visitor ? "Sign in to use the AI features. Guest practice works without an account." : state.me?.can_generate_plans && state.me.study_chat
+    <small>${visitor ? '<button type="button" class="signin-inline" data-signin>Sign in</button> to use the AI features. Guest practice works without an account.' : state.me?.can_generate_plans && state.me.study_chat
       ? 'All three are included with your account. <a href="#/plans/new">Create a plan</a>, or open any lesson and select some text.'
       : "AI features depend on your account and course."} You can also <a href="${visitor ? "/guest" : ""}#/plans/export">give our planning prompt to your own agent</a>.</small>
   </section>`;
@@ -708,8 +708,34 @@ function bindGoal(gyms) {
     };
   }
   if (view.querySelector(".landing-hero")) {
+    const dialog = view.querySelector(".signin-dialog");
+    const heading = view.querySelector(".signin-card h2");
+    if (dialog) {
+      heading.id = "signin-title";
+      const homeUrl = location.href;
+      const homeTitle = heading.textContent;
+      function dismiss() {
+        if (location.hash === "#/plans" || location.hash === "#/compute") history.replaceState(null, "", homeUrl);
+        heading.textContent = homeTitle;
+        dialog.close();
+      }
+      dialog.querySelector(".signin-close").onclick = dismiss;
+      dialog.oncancel = dismiss;
+      dialog.onclick = event => { if (event.target === dialog) dismiss(); };
+    }
+    function openSignIn() {
+      if (dialog) return dialog.showModal();
+      heading.tabIndex = -1;
+      heading.focus({preventScroll: true});
+      heading.closest(".signin-card").scrollIntoView();
+    }
+    for (const button of document.querySelectorAll("[data-signin]")) {
+      if (dialog) button.setAttribute("aria-haspopup", "dialog");
+      else button.removeAttribute("aria-haspopup");
+      button.onclick = openSignIn;
+    }
     // Jump within the page without replacing a pending post-login route.
-    for (const button of document.querySelectorAll(".landing-nav button")) {
+    for (const button of document.querySelectorAll(".landing-nav [data-section]")) {
       button.onclick = () => {
         const section = view.querySelector("." + button.dataset.section);
         const title = section.querySelector("h1, h2");
@@ -719,15 +745,13 @@ function bindGoal(gyms) {
       };
     }
     // Keep the destination hash for the router, which starts after sign-in.
-    const heading = view.querySelector(".signin-card h2");
     for (const link of view.querySelectorAll('a[href="#/plans"], a[href="#/compute"]')) {
       const title = link.hash === "#/plans" ? "Sign in to open Plans" : "Sign in to open Compute";
       if (location.hash === link.hash) heading.textContent = title;
       link.onclick = event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         heading.textContent = title;
-        heading.tabIndex = -1;
-        heading.focus();
+        openSignIn();
       };
     }
   }
