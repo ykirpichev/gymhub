@@ -211,6 +211,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       <div class="paper-check-actions">
         <button type="button" data-score="equal">Equal masses</button>
         <button type="button" data-score="0">Unequal sizes</button>
+        <button type="button" data-score="four">Four votes</button>
         <button type="button" data-score="2">Late maximum</button>
       </div>
       <label class="paper-lab-slider">Block 2 score <input type="range" min="-2" max="3" step="any" value="0" aria-label="Block 2 score"></label>
@@ -219,6 +220,10 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         <div class="paper-lab-good"><b>Rescale and merge (Algorithm 1)</b><span data-merge></span></div>
         <div><b>Full softmax over all 3 keys</b><span data-exact></span></div>
       </div>
+      <div class="pl-math"><b>Follow the weights</b>
+        <div class="pl-options" data-formula><button data-var="0">M · maximum</button>
+          <button data-var="1">w · mass</button><button data-var="2">O · output</button></div>
+        <output data-symbol aria-live="polite"></output></div>
       <p class="small" data-trace></p>
       <p class="muted small" data-note></p>
     </div>`;
@@ -228,13 +233,20 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     if (!lab) return;
     const input = lab.querySelector("input");
     const fmt = x => (Math.round(x * 1000) / 1000).toString();
+    let symbol = 0;
     const update = (s2 = Number(input.value)) => {
-      lab.querySelector("[data-s2]").textContent = s2 === Math.LN2 ? "ln 2" : s2;
+      lab.querySelector("[data-s2]").textContent = s2 === Math.LN2 ? "ln 2" : s2 === Math.log(4) ? "ln 4" : fmt(s2);
       const o1 = 4, l1 = 2, m1 = 0;            // block 1: two scores of 0, values 2 and 6
       const m = Math.max(m1, s2);
       const w1 = l1 * Math.exp(m1 - m), w2 = Math.exp(s2 - m);
       const merged = (w1 * o1 + w2 * 10) / (w1 + w2);
       const e = [1, 1, Math.exp(s2)], exact = (e[0] * 2 + e[1] * 6 + e[2] * 10) / (e[0] + e[1] + e[2]);
+      for (const b of lab.querySelectorAll("[data-var]")) b.setAttribute("aria-pressed",String(+b.dataset.var===symbol));
+      lab.querySelector("[data-symbol]").textContent = [
+        `M = max(0, ${fmt(s2)}) = ${fmt(m)}. Subtracting M from both scores keeps their weight ratio unchanged.`,
+        `w₁ = 2 × exp(0 − M) = ${fmt(w1)}. w₂ = 1 × exp(${fmt(s2)} − M) = ${fmt(w2)}. These are the two masses on the same scale.`,
+        `O = (w₁ × 4 + w₂ × 10) ÷ (w₁ + w₂) ≈ (${fmt(w1*4)} + ${fmt(w2*10)}) ÷ ${fmt(w1+w2)} ≈ ${fmt(merged)}.`
+      ][symbol];
       lab.querySelector("[data-avg]").textContent = fmt((o1 + 10) / 2);
       lab.querySelector("[data-merge]").textContent = `${fmt(merged)}  (m = ${fmt(m)}, ℓ = ${fmt(w1 + w2)})`;
       lab.querySelector("[data-exact]").textContent = fmt(exact);
@@ -244,9 +256,10 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         : `Averaging is off by ${fmt(Math.abs((o1 + 10) / 2 - exact))}. The merge weighs block 1 by its mass ${fmt(w1)} in units of the new maximum.`;
     };
     input.oninput = () => update();
+    for (const b of lab.querySelectorAll("[data-var]")) b.onclick=()=>{symbol=+b.dataset.var;update();};
     for (const button of lab.querySelectorAll("[data-score]")) {
       button.onclick = () => {
-        const score = button.dataset.score === "equal" ? Math.LN2 : Number(button.dataset.score);
+        const score = button.dataset.score === "equal" ? Math.LN2 : button.dataset.score==="four" ? Math.log(4) : Number(button.dataset.score);
         input.value = score;
         update(score);
       };
@@ -297,10 +310,12 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       <summary><span class="paper-num">${done ? "✓" : index + 1}</span><span class="paper-step-title"><b>${esc(step.title)}</b>
         <small>${step.minutes} min${done ? " · done" : data.skipped?.includes(step.id) ? " · skipped" : ""}</small></span>${studioIcon("chevron")}</summary>
       <div class="paper-step-body">
+        ${paperLessons.intro(paper,step)}
         ${step.prediction ? predictionHtml(step.prediction, pick) : ""}
         <div class="paper-evidence" ${step.prediction && pick === undefined ? "hidden" : ""}>
         ${reads ? `<div class="paper-read"><b>${studioIcon("book")} In the paper</b>${reads}</div>` : ""}
         ${step.aid ? `<div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>` : ""}
+        ${["results","new","backward"].includes(step.id) ? paperLessons.help(paper,step.id) : ""}
         ${step.expanded ? `<details class="pr-expand"><summary>Read the full explanation</summary><div class="paper-aid">${text(step.expanded)}</div></details>` : ""}
         ${paperReader.derivation(paper,step)}
         ${paper.guide?.figureStep === step.id ? paperReader.figure(paper) : ""}
@@ -712,8 +727,9 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const result = paper.steps.find(s => s.prediction);
     if (result && Number.isInteger(picked) && result.prediction.options[picked] && data.predictions?.[result.id] == null)
       data.predictions = {...data.predictions, [result.id]:picked};
-    // A page anchor still opens the entire PDF. Mount no lesson content until the first choice.
-    if (paper.prediction_first && result) {
+    // Older guides predict before opening the PDF. Pilots teach the mechanism first.
+    const lesson = paperLessons.get(paper);
+    if (paper.prediction_first && result && !lesson) {
       if (openingPick !== undefined) data.predictions = {...data.predictions, [result.id]:openingPick};
       if (data.predictions?.[result.id] == null && !data.done.includes(result.id)) {
         view.innerHTML = `<div class="studio paper-path">
@@ -748,6 +764,8 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
     const skim = paper.mode === "skim";
     const guide = paper.guide;
+    const skimPrompt = skim && lesson && result && data.predictions?.[result.id]==null && !data.done.includes(result.id);
+    const prediction = skimPrompt ? `<div class="pl-before">${lesson.before}</div>${predictionHtml(result.prediction)}` : "";
     // Keep an unreviewed or automatic draft's notice in sight. A reviewed one goes with the source details.
     const banner = library.banner(paper);
     const notice = !guide || paper.status || paper.drafted?.automatic;
@@ -769,9 +787,10 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         ${!skim && id === "flash-attention" ? flashPilot.link() : ""}
       </header>
       ${openingPick !== undefined && result && !(guide && openingPick === -1) ? predictionHtml(result.prediction, openingPick) : ""}
-      ${guide ? paperReader.summary(paper) : ""}
+      ${guide ? paperReader.summary(paper,prediction) : ""}
       ${study && skim ? paperLabs.html(paper,"skim") : ""}
       ${skim ? "" : `${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
+      ${lesson ? paperLessons.finish(paper) + paperWorkspace.html(paper) : ""}
       ${guide ? paperReader.outcome(paper) : ""}
       ${proveHtml(paper, new Set())}
       ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}`}
@@ -782,6 +801,9 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       window.scrollTo(0,0);
       const viewer = paperReader.bind(root,paper);
       if (study) paperStudy.bind(root,paper,viewer,parts);
+    }
+    if (skimPrompt) {
+      for (const button of view.querySelectorAll("[data-pick]")) button.onclick=()=>recordPrediction(result,button);
     }
     if (skim) return;
     if (openingPick !== undefined && requested < 0) view.querySelector(".paper-predict [role=status]")?.focus();
@@ -807,19 +829,21 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         return {options, index};
       };
     }
+    function recordPrediction(step,button) {
+      const el = button.closest(".paper-step, article.pr-summary");
+      const pick = Number(button.dataset.pick);
+      const latest = load(id);
+      latest.predictions = {...latest.predictions, [step.id]: pick};
+      if (pick >= 0) research.fromReader(paper, step, pick);
+      save(id, latest);
+      el.querySelector(".paper-predict").outerHTML = predictionHtml(step.prediction, pick);
+      const evidence = el.querySelector(".paper-evidence");
+      if (evidence) evidence.hidden = false;
+      el.querySelector(".paper-predict [role=status]").focus();
+    }
     for (const button of view.querySelectorAll("[data-pick]")) {
-      button.onclick = () => {
-        const el = button.closest(".paper-step");
-        const step = paper.steps.find(s => s.id === el.dataset.id);
-        const pick = Number(button.dataset.pick);
-        const latest = load(id);
-        latest.predictions = {...latest.predictions, [step.id]: pick};
-        if (pick >= 0) research.fromReader(paper, step, pick);
-        save(id, latest);
-        el.querySelector(".paper-predict").outerHTML = predictionHtml(step.prediction, pick);
-        el.querySelector(".paper-evidence").hidden = false;
-        el.querySelector(".paper-predict [role=status]").focus();
-      };
+      const step = paper.steps.find(s=>s.id===button.closest(".paper-step").dataset.id);
+      button.onclick = ()=>recordPrediction(step,button);
     }
     for (const button of view.querySelectorAll("[data-skip]")) {
       button.onclick = () => {
@@ -895,7 +919,8 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       nextBtn.className = "button paper-next";
       const index = paper.steps.indexOf(step);
       const following = paper.steps.slice(index + 1).find(s => !data.done.includes(s.id) && !data.skipped?.includes(s.id));
-      nextBtn.textContent = following ? `Next: ${following.title} →` : paper.prove ? "Prove it →" : "More papers →";
+      const review = view.querySelector(".pl-review");
+      nextBtn.textContent = !following && review ? "Explain it back →" : following ? `Next: ${following.title} →` : paper.prove ? "Prove it →" : "More papers →";
       nextBtn.onclick = () => {
         if (following) {
           if (paper.guide) {
@@ -904,6 +929,9 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
             const target = view.querySelector(`#step-${following.id}`);
             if (target) { target.open = true; target.scrollIntoView({block: "start"}); }
           });
+        } else if (review) {
+          review.focus({preventScroll:true});
+          review.scrollIntoView({block:"start"});
         } else view.querySelector("#prove")?.scrollIntoView({block: "start"});
       };
       form.querySelector(".paper-next")?.remove();

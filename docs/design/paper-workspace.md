@@ -1,8 +1,8 @@
 # Exploring a paper
 
-Open `#/papers/flash-attention/skim` or `#/papers/loopserve/skim`. For papers with a prediction, pick an answer or go straight to the evidence. Select a diagram node to read its explanation, jump to the related section, inspect the source page or start a discussion.
+Try `#/papers/flash-attention/understand`, `#/papers/biseek/understand` or `#/papers/loopserve/understand`. Each starts with a short problem and an interactive example. Predictions follow the introduction in Skim and appear alongside the evidence in the longer guides. Other guides can still open with a prediction. Select a diagram node to read its explanation, jump to the related section, inspect the source page or start a discussion.
 
-The guide and original PDF open together after the prediction. The PDF scrolls continuously. Select a diagram node or open a section to follow its source. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper and puts the source away during recall.
+On desktop the guide opens alongside the original PDF. The PDF scrolls continuously. Select a diagram node or open a section to follow its source. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper and puts the source away during recall.
 
 The bar above the PDF walks through the passages of the open step, first the sections to read and then the quoted claims. **Next** highlights the following passage and marks its citation in the guide. Below 600 pixels the PDF stays closed until the reader taps a citation or **PDF**.
 
@@ -11,6 +11,14 @@ Each pane scrolls separately. Drag the divider or use the arrow keys to resize i
 The PDF loads directly from arXiv using the pinned PDF.js build. `paper-scroll.js` renders visible pages and adjacent pages, trimming blank print margins while retaining original coordinates. Saved positions use a page and a fractional offset so resizing and zooming keep the same passage in view. The guide remains usable if the PDF cannot load.
 
 **Pin figure** and **Pin beside guide** open a reference in the companion. Pinned discussions appear first in the saved discussion menu. **Branch** creates a child discussion. **Explore this reply** branches from the selected part of an answer or its first 2,000 characters. Only the excerpt shown in the context preview carries over from the parent. Use **Parent** to go back.
+
+## Teaching pilots
+
+Select a dotted term to see its intuition, technical definition or math. **I’m lost** prioritizes a term marked for review, then an unfamiliar term. Ratings are shared across these three papers in the current browser and account. **Ask about this passage** opens a prepared example. Readers with tutor access can edit and send the accompanying question.
+
+In Understand and Master, choose **Explain it back** from the section menu or finish the recall step. The checklist is a self-assessment. Each point links back to the guide. **Prepare tutor feedback** places the draft in a discussion for review before sending. The examples, ratings and self-assessment work without a model.
+
+`paper-lessons.js` matches the paper ID and PDF version. Keep the worked example in sync with the path, interactive lab, discussion and check. Label changes to the example inputs explicitly and keep them separate from the measured results.
 
 ## Adding a guide
 

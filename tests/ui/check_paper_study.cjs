@@ -142,10 +142,10 @@ async function check(browser,width) {
   await close();
   assert.equal(await p.evaluate(()=>CSS.highlights.get("paper-notes").size),0);
   await p.goto(origin+"/#/papers/loopserve/master");
-  await p.click("[data-pick='-1']");
+  await p.waitForSelector("#step-problem[open] .pl-scene");
   await p.click("#step-method > summary");
   assert.match(await p.innerText(".ps-caption"),/2 fewer waves/);
-  await p.locator("[data-param=A]").selectOption("5");
+  await p.locator("[data-param=A]").selectOption("4");
   await p.locator("[data-param=C]").selectOption("1");
   assert.match(await p.innerText(".ps-caption"),/finish together/);
   await p.click("[data-reset]");
@@ -168,7 +168,7 @@ async function check(browser,width) {
   user = "another";
   await p.reload();
   // This member has not seen the first member's prediction or revealed evidence.
-  await p.click("[data-pick='-1']");
+  await p.waitForSelector("#step-results [data-pick]",{state:"attached"});
   await p.locator("[data-notebook]").filter({hasText:"(0)"}).waitFor();
   await p.goto(origin+"/#/papers/streamjit/skim");
   await p.click("[data-bookmark]");

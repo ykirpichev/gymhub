@@ -24,6 +24,7 @@ const paperThreads = (() => {
       const t = {id:crypto.getRandomValues(new Uint32Array(3)).join("-"),step:step?.id,pick,params,pinned,
         parent:parent?.id,seed,role:parent?.role ?? 0,channels:{}};
       if (topic!=null) channel(t,t.role).topic = topic;
+      if (!parent && pick?.prompt) channel(t,t.role).draft=pick.prompt;
       threads.push(t);
       show(t);
     }
@@ -38,14 +39,14 @@ const paperThreads = (() => {
       const last = active();
       if (resume && last) return show(last);
       const match = threads.find(t=>!t.parent && t.step===step?.id &&
-        t.pick?.quote===pick?.quote && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
+        t.pick?.prompt===pick?.prompt && t.pick?.quote===pick?.quote && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
         JSON.stringify(t.params)===JSON.stringify(params));
       if (!match) return create(step,pick,params,topic,null,null,pin);
       if (pin) match.pinned=true;
       if (topic!=null) {
         const c = channel(match,match.role);
         c.topic = topic;
-        if (!c.draft) c.draft = actions[topic]+" for the selected passage.";
+        if (!c.draft) c.draft = pick?.prompt || actions[topic]+" for the selected passage.";
         c.scroll = 0;
       }
       show(match);

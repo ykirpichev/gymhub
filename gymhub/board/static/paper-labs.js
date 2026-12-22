@@ -63,10 +63,10 @@ const paperLabs = (() => {
       <summary><span class="paper-tag">Interactive lab</span> ${flash ? "How much data crosses HBM?" : "When can a GPU slot be reused?"}</summary>
       <div class="ps-experiment">
         <p>${flash ? "Change the width of each key/value tile. Watch how many times the forward pass revisits the query rows."
-          : "Four tokens arrive together. Each needs a different number of passes. Follow the two GPU slots as tokens finish."}</p>
+          : "A, B and C arrive together. Each pass takes one wave. Follow the two GPU slots as tokens finish."}</p>
         <div class="ps-params">${flash ?
           choice("Tokens","n",[512,1024,2048,4096],1024) + choice("Keys per tile","tile",[16,32,64,128],64)
-          : ["A","B","C","D"].map((name,i) => choice("Passes · "+name,name,[1,2,3,4,5,6],[2,5,3,1][i])).join("")}
+          : ["A","B","C"].map((name,i) => choice("Passes · "+name,name,[1,2,3,4,5,6],[2,4,2][i])).join("")}
           <button type="button" data-reset>Reset</button>
         </div>
         <div class="ps-model"></div>
@@ -136,14 +136,38 @@ const paperLabs = (() => {
       }).join("")).join("")}</div></div>`;
     const describe = (waves,n) => waves[n-1]?.map(c => !c ? "idle" : c.name + c.pass + (c.exit ? " exits" : "")).join(" and ") || "finished";
     const delta = fixed.length - mixed.length;
+    const work = Object.values(depths).reduce((sum,n)=>sum+n,0);
+    const idle = waves=>2*waves.length-work;
     return {
       diagram:`${lane("Wait for the batch",fixed)}${lane("Refill each step",mixed)}
         <small>Each row is one slot. A2 means token A on pass 2. A dot means idle.</small>
+        <div class="pl-math"><strong>Idle slots = 2 × waves − useful passes</strong>
+          A + B + C = ${Object.values(depths).join(" + ")} = ${work} useful passes.<br>
+          Wait for the batch · 2 × ${fixed.length} − ${work} = ${idle(fixed)} idle.<br>
+          Refill each step · 2 × ${mixed.length} − ${work} = ${idle(mixed)} idle.<br>
+          Saving ${idle(fixed)-idle(mixed)} idle slot-passes saves ${delta} waves in this idealized schedule.</div>
         <label class="ps-wave">Wave <output></output><input aria-label="Inspect wave" type="range" min="1" max="${length}" value="${Math.min(3,length)}"></label>`,
       caption:delta === 0 ? "Both schedules finish together." :
         `Step refill takes ${Math.abs(delta)} ${delta > 0 ? "fewer" : "more"} wave${Math.abs(delta) === 1 ? "" : "s"}.`,
       inspect:n => `Batch waits · ${describe(fixed,n)}. Step refill · ${describe(mixed,n)}.`
     };
+  }
+
+  function intervals(s,e,values) {
+    const best = Math.max(...values.map(([,value])=>value));
+    const rows = [[1,1,2,e],[1,2,2,0],[2,2,s,0],[2,1,s,e]];
+    const winners = values.filter(([,score])=>score===best).map(([name])=>name);
+    const diagram = `<div class="pl-math">
+      <table><thead><tr><th>i → j</th><th>Start</th><th>End</th><th>Sum</th></tr></thead>
+      <tbody>${rows.map(([i,j,start,end],index)=>{
+        const score = values[index]?.[1], win = score===best;
+        return `<tr class="${i>j?"pl-invalid":win?"pl-best":""}"><td>${i} → ${j}</td><td>${start}</td><td>${end}</td>
+          <td>${i>j?"Invalid":score+(win?" ✓":"")}</td></tr>`;
+      }).join("")}</tbody></table>
+      <strong>Choose (i, j) = arg maxᵢ ≤ ⱼ (startᵢ + endⱼ)</strong>
+      i is the first unit, j the last. Reject 2 → 1 even though its sum is ${s} + ${e} = ${s+e}. Among the remaining rows, keep the largest sum.
+      </div>`;
+    return {diagram,caption:(winners.length>1?"Tie · ":"Winner · ")+winners.join(" and ")+" with "+best+" points."};
   }
 
   function bind(lab, experiment) {
@@ -152,6 +176,12 @@ const paperLabs = (() => {
     const update = () => {
       if (experiment) {
         const {values} = workedExample(experiment,params.map(el=>Number(el.value)));
+        if (experiment.intervals) {
+          const result = intervals(Number(params[0].value),Number(params[1].value),values);
+          model.innerHTML = result.diagram;
+          caption.textContent = result.caption;
+          return;
+        }
         model.innerHTML = paperReader.comparison({values,unit:""});
         const [label,value] = values.at(-1);
         caption.textContent = label + " = " + value + ". " + experiment.steps.split("|").at(-1);

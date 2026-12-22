@@ -128,9 +128,11 @@ async function check(browser, width) {
   await page.evaluate(([paper,notebook]) => {
     localStorage.setItem(paper,JSON.stringify({done:["new"],recall:"missed",predictions:{problem:0}}));
     localStorage.setItem(notebook,JSON.stringify({mode:"master",time:1,
-      workspace:{version:"2205.14135v2",threads:[{id:"old-thread",channels:{},role:0}]},
+      workspace:{version:"2205.14135v2",explanation:"Member explanation",ratings:{mass:{known:true,time:1}},threads:[{id:"old-thread",channels:{},role:0}]},
       notes:[{id:"old",text:"member note",area:"overview",mode:"master",label:"Overview"}]}));
   },[paper,notebook]);
+  await page.click("#step-problem [data-term=attention]");
+  await page.click("#step-problem [data-rate=yes]");
   await page.click("[data-branch]");
   await page.click("[data-close-study]");
   await page.click("#step-problem .paper-reveal");
@@ -155,6 +157,9 @@ async function check(browser, width) {
   assert.equal(JSON.parse(await read(notebook)).notes[0].text,"member note");
   const threads = JSON.parse(await read(notebook)).workspace.threads;
   assert.equal(threads.length,2);
+  assert.equal(await page.inputValue(".pl-review textarea"),"Member explanation");
+  assert.match(await page.innerText("#step-equation [data-term=attention]"),/✓/);
+  assert.match(await page.innerText("#step-equation [data-term=mass]"),/✓/);
   assert(threads.some(t=>t.id==="old-thread"));
   assert.equal(await read(guest+"paper-study:flash-attention"),null);
   assert.equal(await page.getAttribute("[data-bookmark]","aria-pressed"),"true");

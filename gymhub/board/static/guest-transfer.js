@@ -108,6 +108,19 @@ const guestTransfer = (() => {
           if (!prior) threads.push(thread);
           else if (JSON.stringify(prior)!==JSON.stringify(thread)) return null;
         }
+        // Keep conflicting explanations separate, just as for notebook edits.
+        const left = a.workspace, right = b.workspace;
+        if (left.explanation && right.explanation && left.explanation!==right.explanation) return null;
+        const draft = workspace.explanation ? workspace : left.explanation ? left : right;
+        if (draft.explanation) {
+          workspace.explanation = draft.explanation;
+          workspace.checked = draft.checked;
+        }
+        const ratings = {...left.ratings};
+        for (const [term,rating] of Object.entries(right.ratings || {})) {
+          if (term!=="__proto__" && (!ratings[term] || rating.time>ratings[term].time)) ratings[term]=rating;
+        }
+        if (Object.keys(ratings).length) workspace.ratings=ratings;
         workspace.threads = threads;
       }
       return JSON.stringify({...recent, saved:a.saved || b.saved, notes, workspace});

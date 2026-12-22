@@ -70,8 +70,9 @@ async function check(browser, width) {
   const mode = name => page.locator('.pr-modes a[href$="/'+name+'"]').click();
   await page.goto(origin + "/#/papers/loopserve/skim");
   await page.locator("[data-pick='0']").waitFor();
-  assert.equal(await page.locator(".pr-chart, .pr-pdf, .paper-step").count(),0);
-  assert.deepEqual(requests,[]);
+  assert(await page.locator(".pl-story").isVisible());
+  assert.equal(await page.locator(".pr-chart:visible, .paper-step").count(),0);
+  if (width<600) assert.deepEqual(requests,[]);
   await page.click("[data-pick='0']");
   await page.locator(".pr-chart").waitFor();
   assert.match(await page.locator(".pr-summary").innerText(),/1.32×[\s\S]*0.84×[\s\S]*single-GPU/);

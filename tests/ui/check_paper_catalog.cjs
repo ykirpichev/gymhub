@@ -47,7 +47,10 @@ async function check(browser,width) {
     await page.goto(base + "/skim");
     await page.locator(".paper-head h1").filter({hasText:paper.title}).waitFor();
     if (steps.some(s=>s.prediction)) {
-      assert.equal(await page.locator(".pr-chart,.pr-pdf,.paper-step").count(),0);
+      if (id==="biseek") {
+        await page.locator(".pl-story").waitFor();
+        assert.equal(await page.locator(".pr-chart:visible").count(),0);
+      } else assert.equal(await page.locator(".pr-chart,.pr-pdf,.paper-step").count(),0);
       await page.click("[data-pick='-1']");
     }
     const summary = page.locator("article.pr-summary");

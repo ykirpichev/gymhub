@@ -71,6 +71,7 @@ const paperWorkspace = (() => {
     return `<nav class="pw-nav" aria-label="Explore paper"><button data-back aria-label="Back in guide" hidden>←</button><button data-forward aria-label="Forward in guide" hidden>→</button>
       <select aria-label="Jump to section"><option value="">Jump to…</option>${html(paper) ? '<option value="@map">Overview</option>' : ""}
       <option value="@summary">Results &amp; limitations</option>
+      ${paper.mode!=="skim" && paperLessons.get(paper)?'<option value="@review">Explain it back</option>':""}
       ${paper.steps.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select>
       <button data-open-paper title="Toggle original paper">PDF</button><button data-companion title="Reading companion">Discuss</button>${progress}</nav>`;
   }
@@ -155,7 +156,14 @@ const paperWorkspace = (() => {
       save();
     }
     function jump(id) {
-      const target = id==="@map" ? find(".pw-map") : id==="@summary" ? find("details.pr-summary, article.pr-summary .pr-chart") : steps.find(s=>s.dataset.id===id);
+      // While a skim prediction is pending, its result and overview are still covered.
+      const pending = find("article.pr-summary .paper-predict:not(.answered)");
+      if (pending && (id==="@map" || id==="@summary")) {
+        pending.scrollIntoView({block:"nearest"});
+        pending.querySelector("button")?.focus();
+        return;
+      }
+      const target = id==="@review" ? find(".pl-review") : id==="@map" ? find(".pw-map") : id==="@summary" ? find("details.pr-summary, article.pr-summary .pr-chart") : steps.find(s=>s.dataset.id===id);
       if (!target) {
         location.hash = "#/papers/"+paper.id+"/understand/"+encodeURIComponent(id);
         return;

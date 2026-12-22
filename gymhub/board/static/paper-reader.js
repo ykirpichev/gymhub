@@ -201,10 +201,14 @@ const paperReader = (() => {
       <h3>Practical takeaway</h3><p>${esc(g.takeaway)}</p>`;
   }
 
-  function summary(paper) {
+  function summary(paper, prediction = "") {
     const g = paper.guide, skim = paper.mode === "skim";
     const map = paperWorkspace.html(paper);
-    return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${map}${figure(paper)}${findings(paper)}
+    if (!skim && paperLessons.get(paper)) return "";
+    const opening = paperLessons.get(paper)
+      ? paperLessons.opening(paper) + paperLessons.help(paper,"problem") + prediction + "<h3>Core idea</h3>"
+      : "<h2>Core idea</h2>";
+    return skim ? `<article class="panel pr-summary">${opening}<p>${esc(g.idea)}</p>${map}${figure(paper)}${findings(paper)}
         <a class="button primary" href="#/papers/${paper.id}/understand/${esc(paperWorkspace.method(paper).id)}">Walk through the method →</a></article>`
       : map;
   }
