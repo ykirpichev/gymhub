@@ -11,10 +11,10 @@ on:
     inputs:
       models:
         description: "Models (provider[:model], comma-separated)"
-        default: "claude,claude:claude-haiku-5-5,claude:claude-opus-5-5,openai,openai:gpt-6-luna,openai:gpt-6.3-astra,qwen4,qwen4-fast,deepseek,kimi"
+        default: "claude,claude:claude-haiku-5-5,claude:claude-opus-5-6,openai,openai:gpt-6-luna,openai:gpt-6.3-astra,qwen4,qwen4-fast,deepseek,kimi"
       judges:
         description: "Judges (one per model family)"
-        default: "claude:claude-opus-5-5,openai:gpt-6.3-astra"
+        default: "claude:claude-opus-5-6,openai:gpt-6.3-astra"
       create_qwen4:
         description: "Create a Shared (per-token) Qwen4-35B-A3B endpoint on Modal if none exists"
         type: boolean
@@ -41,8 +41,8 @@ jobs:
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
       GYMHUB_MODAL_DIRECT_TOKEN: ${{ secrets.MODAL_DIRECT_TOKEN }}
       MODAL_DIRECT_ENDPOINTS: ${{ secrets.MODAL_DIRECT_ENDPOINTS }}
-      MODELS: ${{ inputs.models || 'claude,claude:claude-haiku-5-5,claude:claude-opus-5-5,openai,openai:gpt-6-luna,openai:gpt-6.3-astra,qwen4,qwen4-fast,deepseek,kimi' }}
-      JUDGES: ${{ inputs.judges || 'claude:claude-opus-5-5,openai:gpt-6.3-astra' }}
+      MODELS: ${{ inputs.models || 'claude,claude:claude-haiku-5-5,claude:claude-opus-5-6,openai,openai:gpt-6-luna,openai:gpt-6.3-astra,qwen4,qwen4-fast,deepseek,kimi' }}
+      JUDGES: ${{ inputs.judges || 'claude:claude-opus-5-6,openai:gpt-6.3-astra' }}
       CREATE_QWEN4: ${{ inputs.create_qwen4 && '--create' || '' }}
       ONLY: ${{ inputs.only }}
     steps:

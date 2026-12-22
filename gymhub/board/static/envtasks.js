@@ -575,7 +575,7 @@ const ENV_BACKENDS = {
 const ENV_KEY_VAR = { sdk: "OPENAI_API_KEY", opencode: "MODEL_API_KEY", codex: "MODEL_API_KEY" };
 
 function envSetupDefaults() {
-  return { backend: { sdk: "anthropic", opencode: "own", codex: "own" }, models: { anthropic: "claude-opus-5-5", openai: "", custom: "" },
+  return { backend: { sdk: "anthropic", opencode: "own", codex: "own" }, models: { anthropic: "claude-opus-5-6", openai: "", custom: "" },
     endpoint: "", tools: false, responses: false, version: "v2" };
 }
 
@@ -648,7 +648,7 @@ function envSetupForm(key, made) {
     <select id="${id("backend")}" data-setup-backend="${esc(key)}" data-focus="backend/${esc(key)}" aria-describedby="${id("backend-hint")}">${ENV_BACKENDS[kind].map(([value, label]) => `<option value="${value}" ${value === backend ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>
     <div class="muted small" id="${id("backend-hint")}">${hint}</div>`;
   if (backend === "own") return `<div class="env-connect-form" data-setup-form="${esc(key)}">${version}${chooser}</div>`;
-  const placeholder = { anthropic: "claude-opus-5-5", openai: "gpt-5.5", custom: "qwen3-coder" }[backend];
+  const placeholder = { anthropic: "claude-opus-5-6", openai: "gpt-6.2-sol", custom: "qwen3-coder" }[backend];
   const model = `<label for="${id("model")}">Model identifier</label>
     <input id="${id("model")}" data-setup-model="${esc(key)}" data-focus="model/${esc(key)}" value="${esc(setup.models[backend])}"
       placeholder="${placeholder}" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" ${described("model", true)}>

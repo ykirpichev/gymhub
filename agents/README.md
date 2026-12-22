@@ -20,7 +20,7 @@ pip install "gymhub-agent[claude,openai] @ git+https://github.com/ykirpichev/gym
 export GYMHUB_TOKEN=ga_...                      # from the page; opens this attempt only, for 24 hours
 ant auth login                                  # or export ANTHROPIC_API_KEY=...
 
-python -m gymhub_agent --url https://gymhub.dev/api/env/mcp/ses_... --model claude:claude-opus-5-5
+python -m gymhub_agent --url https://gymhub.dev/api/env/mcp/ses_... --model claude:claude-opus-5-6
 ```
 
 Other models:
@@ -55,7 +55,7 @@ Codex on your own model, any MCP client): see `docs/agents.md`.
 A swarm (no person on the team; the lead seat splits the work and submits main):
 
 ```bash
-python -m gymhub_agent --url ... --swarm --model claude:claude-sonnet-5-5 --model-for lead=claude:claude-opus-5-5
+python -m gymhub_agent --url ... --swarm --model claude:claude-sonnet-5-6 --model-for lead=claude:claude-opus-5-6
 ```
 
 ## Build on it
@@ -64,8 +64,8 @@ python -m gymhub_agent --url ... --swarm --model claude:claude-sonnet-5-5 --mode
 from gymhub_agent import Agent, ClaudeModel, Connection, run_swarm
 
 conn = Connection(url, token)
-Agent(conn, ClaudeModel("claude-opus-5-5")).run()               # one seat
-run_swarm(conn, lambda seat: ClaudeModel("claude-opus-5-5"))     # every seat of a swarm link
+Agent(conn, ClaudeModel("claude-opus-5-6")).run()               # one seat
+run_swarm(conn, lambda seat: ClaudeModel("claude-opus-5-6"))     # every seat of a swarm link
 ```
 
 | File | What it is | Where to improve |

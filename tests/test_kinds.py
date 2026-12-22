@@ -134,7 +134,7 @@ def test_claude_essay_grader_request(monkeypatch):
             calls.append(kwargs)
             reply = {"criteria": [{"criterion": "latency", "met": True, "comment": "yes"}], "score": 1.7, "feedback": "Nice."}
             return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=json.dumps(reply))],
-                                   model="claude-sonnet-5-5", usage=SimpleNamespace(input_tokens=1000, output_tokens=200))
+                                   model="claude-sonnet-5-6", usage=SimpleNamespace(input_tokens=1000, output_tokens=200))
 
     import anthropic
 
@@ -143,7 +143,7 @@ def test_claude_essay_grader_request(monkeypatch):
     assert result["score"] == 1.0 and result["feedback"] == "Nice."
     assert result["usd"] == pytest.approx(0.004)  # 1000 * $2 + 200 * $10 per million tokens
     request = calls[0]
-    assert request["model"] == "claude-sonnet-5-5" and request["fallbacks"] == "default"
+    assert request["model"] == "claude-sonnet-5-6" and request["fallbacks"] == "default"
     kinds.claude_essay_grader(is_admin=False)("Explain caches", "Mentions latency", "my answer")
     assert calls[1]["model"] == "claude-haiku-5-5" and "fallbacks" not in calls[1]
     assert request["output_config"]["format"]["schema"] == kinds.ESSAY_SCHEMA
