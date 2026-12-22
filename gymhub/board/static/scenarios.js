@@ -10,8 +10,7 @@ function scenarioBadges(s) {
   return `<span class="badge">${esc(s.category)}</span>
     <span class="badge">${esc(s.difficulty)}</span>
     <span class="muted small">~${Number(s.minutes)} min</span>
-    ${s.simulated ? '<span class="badge good" title="No model is called and nothing is billed">Simulation · free</span>'
-      : '<span class="badge run" title="The decision is free; the task runs in a workspace with your own agent">Decision free · then a workspace</span>'}`;
+    <span class="badge run" title="The decision is free; the task runs in a workspace with your own agent">Decision free · then a workspace</span>`;
 }
 
 function scenarioResume(rows) {
@@ -33,7 +32,7 @@ async function renderScenarios() {
   view.innerHTML = `<section class="panel practice-intro"><div>
       <h2>Lead and review agent work</h2>
       <p>Each scenario starts with one decision you make from real-looking evidence. The board checks it and explains
-        every option. Most then continue in a repository task where you work with your own agent.</p>
+        every option. Each then continues in a repository task where you work with your own agent.</p>
       <p class="muted small">${done} of ${rows.length} complete. Decisions are free and never call a model.</p></div>
       ${resume ? `<a class="button primary" href="#/scenario/${encodeURIComponent(resume.id)}">
         ${resume.progress.status === "decided" ? "Continue" : "Start"} · ${esc(resume.title)} →</a>` : ""}</section>
@@ -67,15 +66,14 @@ function scenarioOutcome(s) {
       <div class="small">${esc(o.why)}</div></li>`;
   }).join("");
   const task = s.task;
-  const next = !task ? `<p class="muted">This scenario is a simulation: you're done once you've decided.</p>`
-    : p.task_available ? `<p><a class="button primary" href="#/task/${encodeURIComponent(task.gym)}/${encodeURIComponent(task.slug)}">
+  const next = p.task_available ? `<p><a class="button primary" href="#/task/${encodeURIComponent(task.gym)}/${encodeURIComponent(task.slug)}">
         ${p.task_passed ? "✓ Passed · open the task again" : "Continue in the task"} →</a></p>`
     : `<p class="muted">This board doesn't publish the task this scenario continues in yet.</p>`;
   return `<section class="panel" aria-live="polite"><h3>${p.first_correct ? "Right on the first try" : "Your first choice wasn't the best one"}</h3>
       <ul class="scenario-options">${options}</ul></section>
     <section class="panel"><h3>Debrief</h3><div class="markdown">${md(s.debrief)}</div></section>
     <section class="panel"><h3>Next</h3>
-      ${task ? `<p><b>With your agent.</b> ${esc(s.agent_role)}</p>` : ""}
+      <p><b>With your agent.</b> ${esc(s.agent_role)}</p>
       <p class="muted small"><b>How it is checked.</b> ${esc(s.checks)}</p>${next}</section>`;
 }
 

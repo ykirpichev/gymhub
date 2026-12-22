@@ -227,10 +227,7 @@ def library():
              "or write GPU kernels in CUDA and Triton. Try sample lessons as a guest.")
     return _page("/gyms", "Programming courses and machine learning exercises", intro, f"""
         <h1>Programming courses and machine learning exercises</h1><p>{intro}</p>
-        <nav class="library-links"><a href="/guest#/tasks">Simulations and labs</a>
-          <a href="/guest#/tasks/engineering">AI Engineering Gym</a>
-          <a href="/guest#/tasks/benchmarks">Agent benchmarks</a>
-          <a href="/guest#/plans/numpy">NumPy lab</a><a href="/papers">Paper guides</a></nav>
+        <nav class="library-links"><a href="/guest#/plans/numpy">NumPy lab</a><a href="/papers">Paper guides</a></nav>
         <div class="library-grid">{''.join(cards) or '<p>No courses are published yet.</p>'}</div>""", gyms=_catalog(courses))
 
 
