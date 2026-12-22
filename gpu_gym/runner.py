@@ -8,7 +8,7 @@ from pathlib import Path
 
 import torch
 
-from gpu_gym import progress
+from gpu_gym import diagnose, progress
 from gpu_gym.catalog import LANG_FILES, WARMUP, same_code
 from gpu_gym.cuda_backend import l2_cache_bytes, load_cuda
 from gpu_gym.paths import CACHE, ROOT
@@ -148,8 +148,6 @@ def _describe_mismatch(got: torch.Tensor, want: torch.Tensor, atol: float, rtol:
         lines.append(f"  [{index}]  got {got_flat[flat].item():.6g}  expected {want_flat[flat].item():.6g}")
     if count > 5:
         lines.append(f"  ... and {count - 5} more")
-    if bool(torch.isnan(got_flat).any()):
-        lines.append("  NaN in the output usually means an element was never written.")
     return "\n".join(lines)
 
 
@@ -167,6 +165,36 @@ def _compare(problem: Problem, actual: dict, expected: dict) -> None:
                 f"{param.name} mismatch (atol {problem.atol:g}, rtol {problem.rtol:g}): "
                 + _describe_mismatch(got, want, problem.atol, problem.rtol)
             )
+
+
+def _likely_causes(problem: Problem, solve, user: dict, reference: dict) -> list[str]:
+    """Hints about a wrong answer (gpu_gym/diagnose.py). Runs the solution once more, to tell a race from a plain
+    mistake. Never raises: the mismatch is already reported, and a hint is only an extra."""
+    try:
+        for param in problem.params:
+            if param.kind == "tensor" and not param.output and not torch.equal(user[param.name], reference[param.name]):
+                return [diagnose.INPUT_CHANGED.format(name=param.name)]
+        outputs = [param for param in problem.params if param.output]
+        first = {param.name: user[param.name].clone() for param in outputs}
+        for param in outputs:
+            _poison(user[param.name])
+        _call(solve, problem, user)
+        torch.cuda.synchronize()
+        for param in outputs:
+            again, before = user[param.name], first[param.name]
+            # A sum through atomics may differ in its last digits: only a difference beyond the tolerance counts.
+            same = (torch.allclose(again.float(), before.float(), atol=problem.atol, rtol=problem.rtol, equal_nan=True)
+                    if again.is_floating_point() else torch.equal(again, before))
+            if not same:
+                return [diagnose.REPEATS_DIFFER]
+        for param in outputs:
+            want = reference[param.name]
+            if not _matches(first[param.name], want, problem.atol, problem.rtol):
+                hint = diagnose.output_hint(first[param.name], want, problem.atol, problem.rtol)
+                return [hint] if hint else []
+    except Exception:
+        pass
+    return []
 
 
 def _case_summary(problem: Problem, case: dict) -> str:
@@ -308,6 +336,9 @@ def run_functional(
             print(dim(f"  inputs: {_case_summary(problem, case)}"))
             for line in str(exc).splitlines():
                 print(f"  {line}")
+            if isinstance(exc, AssertionError):
+                for hint in _likely_causes(problem, solve, user, reference):
+                    print(f"  {yellow('hint')}  {hint}")
             if record:
                 progress.record_test(problem.slug, lang, passed=False)
             return False
