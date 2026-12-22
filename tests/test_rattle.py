@@ -40,9 +40,9 @@ def test_course(course, tmp_path):
             assert set(course.starters(slug)) == set(course.references(slug)) == {"rattle"}
             assert rebuilt.starters(slug) == course.starters(slug)
             assert rebuilt.references(slug)["rattle"].read_text() == course.references(slug)["rattle"].read_text()
-    assert len(labs) == 103 and labs[-2:] == ["search_rows", "parallel_search"]
+    assert len(labs) == 110 and labs[-2:] == ["search_rows", "parallel_search"]
     contracts = [slug for slug in labs if rattle._header(course.starters(slug)["rattle"])["total"]]
-    assert len(contracts) == 53 and contracts[-2:] == ["byte_stuffing", "two_entry_cache"]
+    assert len(contracts) == 60 and contracts[-2:] == ["byte_stuffing", "two_entry_cache"]
     for track in tracks:
         assert course.meta(track["exercises"][0])["kind"] == "lesson"
         activities = track["exercises"]
@@ -333,7 +333,7 @@ def test_standalone_lesson_programs(course, tmp_path):
 
     sources = lesson_sources()
     lessons = [s for s in course.slugs() if course.meta(s)["kind"] == "lesson"]
-    assert len(lessons) == 103 and list(sources) == lessons
+    assert len(lessons) == 110 and list(sources) == lessons
     for slug in lessons:
         text = course.statement(slug)
         [program] = re.findall(r"```rattle\n(.*?)```", text, re.S)
@@ -537,6 +537,17 @@ def test_open_contract(course):
     with pytest.raises(CompileError, match="signature"):
         rattle._program(_FEE, written, [[9, 7]], lambda i: 2)
     assert "contract_case" not in rattle._program(written, written, [[9, 7]], lambda i: 2)
+
+    # The learner's contract may use definitions of the learner's own.
+    specs, own = "\n//@ specs/Lib.antt\n", "abbrev pub fee : ℕ → ℕ\nfee n = n\n"
+    assert "contract_case_1" in rattle._program(written + specs + own, _FEE + specs, [[9, 7]], lambda i: 2)
+    with pytest.raises(CompileError, match="restore the starter’s specs"):
+        rattle._program(written + specs + own, written + specs, [[9, 7]], lambda i: 2)
+
+    many = _FEE.replace("-> u8", "-> Vec<u8>")
+    code = rattle._program(many, many, [[9, 7], [3, 7]], lambda i: [[4, 5], []][i])
+    assert "fn contract_case_1() -> Vec<u8>\n    ensures { result ≡ 4 ∷ 5 ∷ [] }\n{ solve(9, 7) }" in code
+    assert "fn contract_case_2() -> Vec<u8>\n    ensures { result ≡ [] }" in code
 
     stock = _FEE.replace("days: u8, grace: u8", "stock: &mut u8, n: u8")
     code = rattle._program(stock, stock, [[5, 3]], lambda i: [3, 2])

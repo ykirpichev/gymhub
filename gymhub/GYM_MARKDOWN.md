@@ -359,7 +359,7 @@ inputs outside the precondition with `ValueError`. For a mutable argument, retur
 To let the learner write the contract, use `ensures { ⊤ }` and no `requires` in the starter. The solution then has the
 contract that you expect, and any other one passes too if the body keeps it and a caller can prove the reference's
 answer of every case from it alone. Only the cases show that a contract says too little, so include each boundary.
-Such a lab returns `u8`. A solution's body can hold helper functions, types, `mod name { }`, `use`, lifetimes and
+Such a lab returns `u8` or `Vec<u8>`, and its learner may also change `specs/Lib.antt`. A solution's body can hold helper functions, types, `mod name { }`, `use`, lifetimes and
 character literals. Strings, quoted braces, `--`, `{-`, block comments, macros of its own, `extern` and `mod name;` are
 refused, since the grader has to find the same braces as the compiler.
 
