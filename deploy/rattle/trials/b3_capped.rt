@@ -1,0 +1,34 @@
+#[total]
+pub fn solve(readings: &[u8]) -> u8
+    ensures { result ≡ min 255 (specs.total readings.now) }
+{
+    let mut sum = 0;
+    for &x in readings {
+        sum = if x > 255 - sum { 255 } else { sum + x };
+    }
+    sum
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", solve(&[200, 9, 12, 1]));
+}
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use total
+from Prim.Native.Nat use ◌+◌
+from native.Nat use min
+from std.Path use ◌≡◌
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. min 255 (now.sum + total now.x-iterator) ≡ min 255 (total now.readings.now);
+}

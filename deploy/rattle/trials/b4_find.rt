@@ -1,0 +1,42 @@
+#[total]
+pub fn solve(bins: &[u8], key: u8) -> u8
+    requires { length bins.now ≤ 255 }
+    ensures { result ≡ specs.find key bins.now }
+{
+    let mut place = 0;
+    for &x in bins {
+        if x == key {
+            return place;
+        }
+        place += 1;
+    }
+    place
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", solve(&[4, 8, 6, 8], 6));
+}
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub find : ℕ → List ℕ → ℕ
+find _ [] = 0
+find key (x ∷ rest) = cond (eqb x key) 0 (1 + find key rest)
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use find
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now.
+      (now.place + find now.key now.x-iterator ≡ find now.key now.bins.now)
+      × now.place + length now.x-iterator ≤ length now.bins.now;
+}

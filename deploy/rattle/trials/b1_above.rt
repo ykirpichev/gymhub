@@ -1,0 +1,41 @@
+#[total]
+pub fn solve(readings: &[u8], limit: u8) -> u8
+    requires { length readings.now ≤ 255 }
+    ensures { result ≡ specs.above limit readings.now }
+{
+    let mut count = 0;
+    for &x in readings {
+        if x > limit {
+            count += 1;
+        }
+    }
+    count
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", solve(&[3, 9, 12, 1], 5));
+}
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub above : ℕ → List ℕ → ℕ
+above _ [] = 0
+above limit (x ∷ rest) = cond (ltb limit x) 1 0 + above limit rest
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use above
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now.
+      (now.count + above now.limit now.x-iterator ≡ above now.limit now.readings.now)
+      × now.count + length now.x-iterator ≤ length now.readings.now;
+}

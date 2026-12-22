@@ -1,0 +1,19 @@
+#[total]
+pub fn solve(x: u8, y: u8) -> u8
+    ensures { result ≡ max x y }
+{
+    if x < y { y } else { x }
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", solve(4, 8));
+}
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.dock.crate.needs as needs
+from std.Logic use inl, inr
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record { returns = λ known. elim known.if-x-y.branch [ inl way ↦ grind_qf | inr way ↦ grind_qf ] }

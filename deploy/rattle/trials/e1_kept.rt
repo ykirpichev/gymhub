@@ -1,0 +1,37 @@
+#[total]
+pub fn solve(readings: &[u8], limit: u8) -> Vec<u8>
+    ensures { result ≡ specs.kept limit readings.now }
+{
+    let mut out = Vec::new();
+    for &x in readings {
+        if x <= limit {
+            out.push(x);
+        }
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", solve(&[4, 8, 6, 2], 6));
+}
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub kept : ℕ → List ℕ → List ℕ
+kept _ [] = []
+kept limit (x ∷ rest) = cond (leb x limit) (x ∷ kept limit rest) (kept limit rest)
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use kept
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ kept now.limit now.x-iterator ≡ kept now.limit now.readings.now;
+}

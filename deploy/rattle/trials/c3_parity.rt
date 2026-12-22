@@ -1,0 +1,16 @@
+#[total]
+pub fn solve(count: u8) -> u8
+    ensures { result ≡ count % 2 }
+{
+    if count < 2 { count } else { solve(count - 2) }
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", solve(29));
+}
+//@ proofs/Invariants.antt
+from Prim.Native.Nat use ℕ
+
+abbrev pub solve-size : ℕ → ℕ
+solve-size count = count

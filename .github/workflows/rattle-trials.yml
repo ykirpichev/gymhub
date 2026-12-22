@@ -1,0 +1,36 @@
+name: rattle trials
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["deploy/rattle/trials/**"]
+permissions:
+  contents: read
+concurrency:
+  group: rattle-trials
+  cancel-in-progress: true
+jobs:
+  trials:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      IMAGE: ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          nproc; free -g | head -2; grep -m1 'model name' /proc/cpuinfo
+          time docker pull -q "$IMAGE"
+          docker image inspect "$IMAGE" --format '{{.Size}}'
+      - name: Prepare the toolchain
+        run: |
+          time docker run --name prep -u root --entrypoint sh -v "$PWD/deploy/rattle:/opt/prepare:ro" "$IMAGE" /opt/prepare/prepare.sh
+          mkdir -p "$RUNNER_TEMP/rattle"
+          docker cp prep:/opt/gym/rattle/. "$RUNNER_TEMP/rattle"
+          du -sh "$RUNNER_TEMP/rattle"; cat "$RUNNER_TEMP/rattle/actions.json"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run
+        run: |
+          pip install -q rich numpy
+          sudo mkdir -p /opt/gym && sudo ln -s "$RUNNER_TEMP/rattle" /opt/gym/rattle
+          PYTHONPATH=. python3 deploy/rattle/trials/run.py
