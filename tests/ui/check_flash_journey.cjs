@@ -34,32 +34,33 @@ async function check(browser, base, width) {
 
   await page.goto(reader + "/quick");
   await page.locator("#step-equation > summary").click();
+  await page.click("#step-equation .fa-check summary");
   await page.locator("#step-equation .paper-number").fill("123.45");
   await report.click();
-  assert.equal(await step.inputValue(), "1"); // The reader opens just one step at a time.
+  assert.equal(await step.inputValue(), "2"); // The reader opens just one step at a time.
   await close();
   await page.locator("#step-equation > summary").click();
   await report.click();
   assert.equal(await step.inputValue(), ""); // No step open. Don't guess which one.
-  await step.selectOption("1");
+  await step.selectOption("2");
   await dialog.locator("textarea").fill("Explain the units " + width);
   await preview.click();
   await dialog.getByRole("button", {name:"Edit", exact:true}).click();
-  assert.equal(await step.inputValue(), "1");
+  assert.equal(await step.inputValue(), "2");
   const first = await send("paper/flash-attention/quick/equation");
   assert.equal(first.note, "Explain the units " + width);
   await close();
   assert.equal(await page.locator("#step-equation .paper-number").inputValue(), "123.45");
 
-  await page.locator('.pr-modes a[href$="/master"]').click();
+  await page.goto(reader+"/master/problem");
   await page.locator("#step-problem[open]").waitFor();
   await report.click();
   assert.equal(await step.inputValue(), "0");
   assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
-  await step.selectOption("1");
+  await step.selectOption("2");
   await dialog.locator("textarea").fill("Check the notation " + width);
   const full = await send("paper/flash-attention/full/equation");
-  assert.notEqual(full.version, first.version);
+  assert.equal(full.version, first.version); // Both legacy routes display the same material.
   await dialog.locator("[data-inbox]").click();
   const ticket = dialog.locator("article").filter({hasText:first.note});
   await ticket.locator("textarea").fill("Updated the units.");
@@ -71,6 +72,9 @@ async function check(browser, base, width) {
 
   for (const [gym, slug, lang] of [["flash-attention","shard_merge","python"], ["flash-kernels","shard_merge_triton","triton"]]) {
     await page.goto(reader + "/quick");
+    await page.selectOption(".pw-nav select","recall");
+    if (await page.isVisible("[data-finish]")) await page.click("[data-finish]");
+    await page.click("#step-recall .fa-extra > summary");
     await page.locator('#prove a[href$="/shard_merge_triton"]').waitFor();
     await page.locator('#prove a[href$="/' + slug + '"]').click();
     assert.equal(await page.locator("#lang").inputValue(), lang);

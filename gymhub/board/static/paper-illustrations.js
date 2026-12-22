@@ -86,7 +86,7 @@ const paperIllustrations = (() => {
 
   // Formulas are authored alongside their explanation, separately from the
   // executable lab. Show the substituted values next to the computed result.
-  function arithmetic(story,experiment,inputs,values) {
+  function formulas(story,experiment,inputs,values) {
     const names = Object.fromEntries(experiment.inputs.map(([key],i)=>[key,inputs[i]]));
     const [x,y] = values.map(row=>row[1]);
     Object.assign(names,{points:x,cap:y,hit:x,retained:y,gate: names.gate ?? y});
@@ -94,23 +94,21 @@ const paperIllustrations = (() => {
       if (!Object.hasOwn(names,key)) return key;
       return names[key]<0 ? "("+format(names[key])+")" : format(names[key]);
     });
+    return story.math.map(substitute);
+  }
+  function arithmetic(story,experiment,inputs,values) {
+    const equations=formulas(story,experiment,inputs,values);
+    const notes=experiment.steps.split("|");
     return `<div class="pi-work pl-math"><b>Follow the calculation</b>
       ${values.map(([label,n],i)=>`<div><span>${esc(label)}</span><b>${format(n)}</b>
-        <code>${esc(substitute(story.math[i]))}</code></div>`).join("")}
+        <small>${esc(notes[i])}</small><code>${esc(equations[i])}</code></div>`).join("")}
       <small>Values rounded to four decimal places where needed.</small></div>`;
   }
 
-  function opening(experiment) {
-    return `<strong>${esc(experiment.title)}</strong><p>${esc(experiment.concept)}</p>
-      <div class="pl-options">${experiment.inputs.map(([,name,options,initial],i)=>
-        `<label>${esc(name)} <select data-control="${i}">${options.map(v=>
-          `<option ${v===initial?"selected":""}>${v}</option>`).join("")}</select></label>`).join("")}</div>
-      <div class="pi-picture"></div>`;
-  }
   function render(box,story,inputs,values) {
     const [label,n]=values.at(-1);
     box.querySelector(".pi-picture").innerHTML=diagram(story.picture,inputs,values);
     box.querySelector("output").textContent=label+" = "+format(n);
   }
-  return {opening,arithmetic,render};
+  return {formulas,arithmetic,render};
 })();

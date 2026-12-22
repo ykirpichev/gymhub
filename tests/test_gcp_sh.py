@@ -504,6 +504,10 @@ def test_sync_courses_runs_a_job_with_staging_image_account_and_store(gcp):
     (["modified gymhub/curricula/cpp.gym.md", "modified gymhub/courses.py"], "paths="),
     (["removed gymhub/curricula/cpp.gym.md"], "paths="),
     (["modified gymhub/curricula/README.md"], "paths="),
+    (["modified gymhub/curricula/rust.gym.md", "modified CHANGELOG.md", "modified tests/test_language_courses.py",
+      "added tests/ui/check_rust.cjs", "modified docs/rust.md"], "paths=gymhub/curricula/rust.gym.md"),
+    (["modified CHANGELOG.md", "modified tests/test_x.py"], "paths="),  # no course: a deploy as before
+    (["modified gymhub/curricula/rust.gym.md", "modified gymhub/board/static/refresher-rust.js"], "paths="),
     (["-"], "paths="),  # 300+ files, or not a fast-forward
 ])
 def test_courses_only_decides_the_fast_path(tmp_path, files, expected):
