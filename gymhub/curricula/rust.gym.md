@@ -11980,6 +11980,8 @@ minutes: 10
 summary: Store a tree in a Vec and follow one edge per path segment instead of comparing whole strings.
 concepts: tries, HashMap entry, arena, recursion
 
+How many files are below `src/net`? Comparing the folder with every stored path costs time in proportion to the number of files. A tree with one node per folder answers by following two edges. The nodes live in a `Vec` and refer to each other by index, as in the first lesson of this chapter. A router matches URL paths the same way, and the lab builds one.
+
 ```rust
 use std::collections::HashMap;
 
@@ -13974,6 +13976,8 @@ minutes: 9
 summary: Declare a C function, pass it a valid pointer and wrap the call in a safe Rust function.
 concepts: FFI, extern "C", CString, CStr, raw pointers
 
+Decades of libraries expose a C interface: compression, databases, the operating system itself. Rust can call any of them, but the compiler cannot see into a foreign function, so every call is `unsafe` and every declaration is a promise you make by hand. This program calls two functions from the C standard library, which every Rust program on a hosted platform already links.
+
 ```rust
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
@@ -14011,6 +14015,10 @@ A Rust `&str` stores a length, and C expects a zero byte at the end. `CString::n
 `CString::new(text).unwrap().as_ptr()` on its own line is a classic bug. The temporary `CString` is dropped at the end of the statement and leaves a dangling pointer. Bind the string to a variable that outlives the call.
 
 `CStr::from_ptr` borrows memory owned by C, and `to_owned` copies it. Always find out who frees a returned pointer. Here the environment owns it, so Rust must not free it.
+
+**The other direction.** `#[no_mangle] pub extern "C" fn add(a: c_int, b: c_int) -> c_int` gives a Rust function the C calling convention and keeps its symbol name, so a C program can link against it. Only types with a defined C layout may cross the boundary in either direction: integers, floats, raw pointers and `#[repr(C)]` structs. A `String` or a `Vec` must be converted or handed over as an opaque pointer made with `Box::into_raw`. A panic must not travel into C frames. Since Rust 1.81 a panic that reaches the edge of an `extern "C"` function aborts the process.
+
+In the 2024 edition the declaration block is written `unsafe extern "C"`.
 
 # 31 · Panics, unwinding and failure isolation
 Follow what runs when a thread panics, contain a failure at a boundary and decide when a panic is the right response.
@@ -16631,6 +16639,8 @@ minutes: 11
 summary: Write a future that owns other futures, polls each until it completes and stores early results.
 concepts: join, Future, Pin, Option, combinators
 
+A page needs a user record and a list of orders, and each request takes 50 ms. Awaiting one after the other takes 100 ms. Polling both from one future takes 50 ms, because each waits while the other makes progress. That future is called a join. The `Race` of the previous lesson stopped at the first result. A join has to remember the first result until the second arrives.
+
 ```rust
 use std::future::{ready, Future};
 use std::pin::Pin;
@@ -18400,6 +18410,8 @@ id: count_allocs
 minutes: 11
 summary: Install a counting allocator and compare two ways of updating a map with borrowed keys.
 concepts: GlobalAlloc, allocation, HashMap, entry, performance
+
+When a Rust program is slower than it should be, the cause is often allocation: many small strings and vectors created and freed in a loop. You do not have to guess. The standard library lets a program replace its allocator, and twenty lines are enough for one that counts.
 
 ```rust
 use std::alloc::{GlobalAlloc, Layout, System};
