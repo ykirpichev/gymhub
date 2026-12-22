@@ -1,9 +1,11 @@
 """Each language has a standalone course, editor, grader and reader."""
 
+import ast
 import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -71,6 +73,26 @@ def test_activities(course):
     kinds = [course.meta(slug).get("kind", "code") for slug in slugs]
     assert set(kinds) == {"lesson", "code"}
     assert all(kinds[i - 1] == "lesson" for i, kind in enumerate(kinds) if kind == "code")
+
+
+def python_310_errors(source):
+    """Syntax Python 3.10 rejects: the Jetson worker still runs it."""
+    try:
+        tree = ast.parse(source, feature_version=(3, 10))
+    except SyntaxError as error:
+        return [f"line {error.lineno}: {error.msg}"]
+    # Newer parsers accept these f-strings whatever feature_version says.
+    return [f"line {node.lineno}: backslash inside an f-string expression"
+            for node in ast.walk(tree) if isinstance(node, ast.FormattedValue)
+            and "\\" in (ast.get_source_segment(source, node.value) or "")]
+
+
+def test_graders_parse_on_python_310(course):
+    assert python_310_errors('f"{header.strip(b\' \\t\')}"') or sys.version_info < (3, 12)
+    assert python_310_errors('f"{header}\\n"') == []
+    errors = {str(path.relative_to(course.root)): found for path in course.root.rglob("*.py")
+              if (found := python_310_errors(path.read_text()))}
+    assert errors == {}
 
 
 def test_language_graders(course):
