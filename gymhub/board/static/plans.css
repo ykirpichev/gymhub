@@ -1,4 +1,4 @@
-.plans { margin: 20px auto; max-width: 960px; overflow-wrap: anywhere; }
+.plans { margin: 20px auto; overflow-wrap: anywhere; }
 .plans h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: -.03em; }
 .plans > p { margin: 4px 0 24px; }
 .plan-update p { max-width: 72ch; line-height: 1.55; margin: 12px 0; }
@@ -30,7 +30,6 @@ a.plan-create:hover { border-color: currentColor; }
 .plans .small { font-size: 13px; }
 .prep header a.private-copy { display: inline-block; white-space: normal; padding: 2px 4px; }
 .prep header a.private-copy:hover { color: var(--good); }
-.plan-library { max-width: 1152px; }
 .plan-library .studio-head h1 { margin: 0; }
 .plan-library .studio-actions > a:not(.button) { font-size: 13px; font-weight: 600; text-underline-offset: 4px; }
 .plan-library .studio-banner a:not(.button):hover { color: #85f5bc; }
@@ -111,8 +110,7 @@ a.plan-create:hover { border-color: currentColor; }
 #plan-preview .eyebrow, .study .eyebrow { color: var(--good); }
 .plan-preview-day { border-top: 1px solid var(--line); padding: 10px 0; }
 .plan-preview-day p { margin: 3px 0; color: var(--muted); }
-.plans.study { max-width: 1380px; }
-#view:has(.study-grid), .plans.study:has(.study-grid) { max-width: none; }
+#view:has(.study-grid) { max-width: none; }
 .plans.study:has(.study-grid) { margin: 0; }
 .study-nav {
   display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center;
@@ -184,7 +182,6 @@ a.plan-create:hover { border-color: currentColor; }
 #scratch-output { min-height: 3.1em; max-height: 28vh; margin: 0; white-space: pre-wrap; }
 #scratch-output.failed { color: var(--bad); }
 @media (max-width: 960px) {
-  .plans.study { max-width: 820px; }
   .study-grid { display: block; }
   #study-grip { display: none; }
   .study-scratch { position: static; max-height: none; }
@@ -370,7 +367,7 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
   .scratch-prediction textarea, .viz-controls input, .viz-controls select { font-size: 16px; }
 }
 
-.review-book { max-width: 840px; }
+.review-book p { max-width: 78ch; }
 .review-book .panel h2 { margin: 6px 0 10px; font-size: 18px; }
 .review-book pre, .api-explorer pre, .scratch-debugger pre { padding: 10px; font: 13px/1.55 var(--mono); background: var(--code-bg); border-radius: 6px; overflow: auto; margin: 10px 0; max-height: 32vh; }
 .review-book .panel, .review-book pre, .api-explorer { overflow-wrap: anywhere; }
@@ -660,7 +657,6 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
 }
 .tensor-focus button:hover, .drill button:hover { color: var(--good); }
 .skill-map > .studio-head { margin-bottom: 10px; }
-.plans.tensor-practice { max-width: 1100px; }
 .tensor-practice .study-scratch { position: static; max-height: none; scroll-margin-top: 72px; }
 .tensor-practice .drill {
   display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px 28px;
@@ -774,7 +770,6 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
 }
 
 /* Guided NumPy and PyTorch debugging. */
-.plans.bug-lab { max-width: 1060px; }
 .bug-lab .course-nav { margin-bottom: 20px; }
 .case-index, .case-actions a:not(.button) { color: var(--good); font-weight: 600; text-underline-offset: 3px; }
 .case-stats > div, .case-progress, .case-values > div {
@@ -851,7 +846,8 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
 }
 
 /* Delayed checks use the board's palette and keyboard-native controls. */
-.retention { max-width: 860px; margin: 0 auto; line-height: 1.5; }
+.retention { margin: 0 auto; line-height: 1.5; }
+.retention p { max-width: 78ch; }
 .retention-grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr)); }
 .retention .panel { min-width:0; overflow-wrap:anywhere; }
 .retention fieldset { border:1px solid var(--line); border-radius:12px; min-width:0; margin:20px 0; }

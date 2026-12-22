@@ -300,6 +300,19 @@ async function check(browser, width) {
   assert.equal(await page.locator("#tail").innerText(), "116 ms");
   await page.locator("#reset-policy").click();
   assert.equal(await page.locator("#budget").inputValue(), "30");
+  // Every page starts at the logo and is as wide as Home (--page-width).
+  if (width > 1000) {
+    const place = () => page.evaluate(() => {
+      const boxes = [...document.querySelectorAll("#view > *")].map(element => element.getBoundingClientRect()).filter(box => box.width);
+      return [document.querySelector(".brand").getBoundingClientRect().left, Math.min(...boxes.map(box => box.left)), Math.max(...boxes.map(box => box.right))].map(Math.round);
+    });
+    const left = Math.max(24, (width - 1480) / 2);
+    for (const [hash, ready] of [["", ".goal-home"], ["gyms", ".catalog"], ["papers", ".papers"], ["plans", ".plan-library"], ["plans/new", "#plan-build"], ["profile", ".member-page"]]) {
+      await page.goto(origin + "/#/" + hash);
+      await page.locator("#view " + ready).first().waitFor();
+      assert.deepEqual(await place(), [left, left, width - left], `#/${hash} does not line up with Home`);
+    }
+  }
   assert.deepEqual(errors, []);
   await page.close();
 }
