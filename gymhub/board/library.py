@@ -192,7 +192,7 @@ def search_catalog():
 def _problem(gym, step, version):
     slug = step["slug"]
     p = gyms._board().store.get("problems", problem_id(gym, slug))
-    if (not p or p.get("gym") != gym or p.get("slug") != slug or p.get("version") != version
+    if (not p or p.get("gym") != gym or p.get("slug") != slug or not gymversions.is_live(p, version)
             or p.get("kind") != step["kind"]):
         raise HTTPException(404, "Not found")
     return p
@@ -209,7 +209,7 @@ def check(gym: str, slug: str, body: gyms.Answer):
         raise HTTPException(401, "Sign in to practice this activity.")
     p = _problem(gym, step, doc["version"])
     key = gymversions.answer_key(gyms._board().store, gym, slug, doc, p)
-    if (not key.get("key") or key.get("version") != doc["version"] or key.get("kind") != p["kind"]
+    if (not key.get("key") or key.get("version") != p["version"] or key.get("kind") != p["kind"]
             or key.get("gym") != gym or key.get("slug") != slug):
         raise HTTPException(404, "Practice check unavailable")
     if len(json.dumps(body.response, ensure_ascii=False)) > kinds.MAX_RESPONSE:

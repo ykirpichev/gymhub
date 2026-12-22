@@ -20,6 +20,7 @@ queued before a new version is published still runs against the version the lear
 Shared by the board (uploads, worker API) and runners in direct mode (completing jobs).
 """
 
+import hashlib
 import json
 import os
 import re
@@ -228,13 +229,13 @@ def _publish_validated(store, blobs, doc_id, version, result, fields):
     catalog = json.loads(blobs.get(catalog_key(gym_id, version["sha"])))
     enrich = result.get("enrich") if isinstance(result.get("enrich"), dict) else {}
     bundled = _bundle_grading(version)
-    if not bundled:
-        try:
-            keys = json.loads(blobs.get(keys_key(gym_id, version["sha"])))
-        except Exception:  # versions uploaded before non-code kinds existed have none
-            keys = {}
+    try:  # bundled or not: an exercise whose key changed is written again
+        keys = json.loads(blobs.get(keys_key(gym_id, version["sha"])))
+    except Exception:  # versions uploaded before non-code kinds existed have none
+        keys = {}
     previous = _previous_catalog(blobs, gym_id, live)
-    published = _publish(store, gym_id, version, catalog, enrich, previous)
+    before = _begin_publish(store, gym_id, live, bundled)
+    published, digests, changed = _publish(store, gym_id, version, catalog, enrich, previous, keys, before)
     if version.get("source") == "repo":
         # Build after validation so code without runnable examples stays out. Leave room
         # for Firestore field overhead and fall back to live reads for oversized versions.
@@ -242,8 +243,52 @@ def _publish_validated(store, blobs, doc_id, version, result, fields):
         if len(summary) + len(json.dumps({**version, **fields}, default=str)) < 800_000:
             fields["guest_steps"] = summary
     if not bundled:
-        _publish_keys(store, gym_id, version, catalog, keys, previous)
+        _publish_keys(store, gym_id, version, catalog, keys, previous, changed)
+    store.set(PUBLISHED_ROWS, gym_id, {"gym": gym_id, "version": version["version"], "sha": version["sha"],
+                                       "keys": None if bundled else sum(p.get("kind", "code") != "code" for p in published),
+                                       "digests": json.dumps(digests, separators=(",", ":"))})
     store.set("gym_versions", doc_id, {**fields, "status": "published"}, merge=True)
+
+
+PUBLISHED_ROWS = "published_rows"  # published_rows/{gym}: version, sha, keys (how many; None: in the bundle), digests (JSON: slug -> digest)
+
+
+def is_live(row: dict | None, version: int) -> bool:
+    """Whether an exercise row belongs to the published `version` of its gym. A publish leaves unchanged
+    exercises alone, so a row may be from an earlier version. A newer one is from a publish in progress."""
+    number = (row or {}).get("version")
+    return isinstance(number, int) and isinstance(version, int) and 0 < number <= version
+
+
+def _digest(row: dict, key) -> str:
+    """Everything a learner or the grader gets for one exercise, except the version it was written in."""
+    content = {name: value for name, value in row.items() if name not in ("version", "updated_at")}
+    return hashlib.sha256(json.dumps([content, key], sort_keys=True, default=str).encode()).hexdigest()[:32]
+
+
+def _begin_publish(store: Store, gym_id: str, live: dict, bundled: bool = False) -> dict[str, str]:
+    """The digests of the rows now in the store, or {} when they are not known for certain: then every row
+    is written. The record is emptied until this publish ends, so a publish that stops halfway, or runs
+    at the same time as another, makes the next one write everything."""
+    found = {}
+
+    def apply(doc):
+        found.clear()
+        found.update(doc or {})
+        return {"gym": gym_id}
+
+    store.transact(PUBLISHED_ROWS, gym_id, apply)
+    if (not is_bundle_gym(live) or not found.get("sha") or found.get("version") != live.get("version")
+            or found["sha"] != (live.get("bundle") or {}).get("sha")):
+        return {}
+    if (found.get("keys") is None) != bundled:  # the keys move between rows and the bundle
+        return {}
+    digests = json.loads(found.get("digests") or "{}")
+    # A row deleted or added by anything else shows in the counts.
+    if (store.count_where("problems", "gym", gym_id) != len(digests)
+            or not bundled and store.count_where("answer_keys", "gym", gym_id) != found["keys"]):
+        return {}
+    return digests
 
 
 def _has_empty_key(value) -> bool:
@@ -285,7 +330,7 @@ def prune_gym_rows(store: Store, collection: str, gym_id: str, slugs: set[str],
 
 
 def guest_activity(problem: dict, version: int) -> bool:
-    if problem.get("version") != version or not problem.get("slug"):
+    if not is_live(problem, version) or not problem.get("slug"):
         return False
     kind = problem.get("kind")
     if kind in ("lesson", "checklist"):
@@ -304,8 +349,11 @@ def guest_steps(problems, version: int) -> list[dict]:
     return [{k: p[k] for k in fields if k in p} for p in problems if guest_activity(p, version)]
 
 
-def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: dict, previous=None) -> list[dict]:
-    published = []
+def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: dict, previous=None,
+             keys=None, before=None) -> tuple[list[dict], dict[str, str], set[str]]:
+    """Write the exercises that differ from the digests in `before`. Returns every exercise, the new digests
+    and the slugs written. Their answer keys must be written too: a row and its key carry the same version."""
+    published, digests, changed = [], {}, set()
     bundle = {"sha": version["sha"], "key": bundle_key(gym_id, version["sha"]), "version": version["version"]}
     slugs = set()
     for problem in catalog["problems"]:
@@ -319,7 +367,10 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
             extra.pop("examples")  # a JSON string from gymkit/examples.py; anything else is dropped
         slugs.add(slug)
         row = {**problem, **extra, "gym": gym_id, "version": version["version"], "updated_at": now()}
-        store.set("problems", problem_id(gym_id, slug), row)
+        digests[slug] = _digest(row, (keys or {}).get(slug))
+        if (before or {}).get(slug) != digests[slug]:
+            store.set("problems", problem_id(gym_id, slug), row)
+            changed.add(slug)
         published.append(row)
     prune_gym_rows(store, "problems", gym_id, slugs, previous, version["version"])
     live = store.get("gyms", gym_id)
@@ -342,7 +393,7 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
         if version.get("forked_from"):
             fields["forked_from"] = version["forked_from"]
     store.set("gyms", gym_id, fields, merge=True)  # keep the owner's settings across versions
-    return published
+    return published, digests, changed
 
 
 def _bundle_grading(version):
@@ -356,7 +407,7 @@ def _private_keys(blobs, gym, sha):
     """Only immutable, validated bundles. Never put these in the shared browse cache."""
     keys = json.loads(blobs.get(keys_key(gym, sha), timeout=5))
     catalog = json.loads(blobs.get(catalog_key(gym, sha), timeout=5))
-    return {p["slug"]: (p["kind"], keys[p["slug"]]) for p in catalog["problems"]
+    return {p["slug"]: (p, keys[p["slug"]]) for p in catalog["problems"]
             if p.get("kind", "code") not in ("code", packages.ENV_KIND)}
 
 
@@ -371,22 +422,27 @@ def answer_key(store, gym, slug, doc, problem):
     if (not is_bundle_gym(doc) or doc.get("id") != gym or not isinstance(version, int)
             or not isinstance(sha, str) or not _SAFE.fullmatch(sha) or marker != f"{version}:{sha}"
             or bundle.get("key") != bundle_key(gym, sha) or bundle.get("version") != version
-            or problem.get("gym") != gym or problem.get("slug") != slug or problem.get("version") != version):
+            or problem.get("gym") != gym or problem.get("slug") != slug or not is_live(problem, version)):
         return {}
     try:
-        kind, key = _private_keys(open_blobs(), gym, sha)[slug]
+        public, key = _private_keys(open_blobs(), gym, sha)[slug]
     except (Exception, SystemExit):  # storage unavailable, corrupt or unconfigured
         return {}
+    kind = public["kind"]
     if kind != problem.get("kind") or not isinstance(key, dict):
         return {}
-    return {"gym": gym, "slug": slug, "version": version, "kind": kind, "key": key}
+    # A row from an earlier version is either unchanged since then or a stale copy of another question.
+    if problem["version"] != version and any(problem.get(name) != value for name, value in public.items()):
+        return {}
+    return {"gym": gym, "slug": slug, "version": problem["version"], "kind": kind, "key": key}
 
 
-def _publish_keys(store: Store, gym_id: str, version: dict, catalog: dict, keys: dict, previous=None) -> None:
-    """answer_keys/{gym}__{slug}: kind, key, version. Read only by the board's grader."""
+def _publish_keys(store: Store, gym_id: str, version: dict, catalog: dict, keys: dict, previous=None,
+                  changed=None) -> None:
+    """answer_keys/{gym}__{slug}: kind, key, version. Read only by the board's grader. `changed`: the slugs to write."""
     kinds = {problem["slug"]: problem.get("kind", "code") for problem in catalog["problems"]}
     for slug, kind in kinds.items():
-        if kind != "code":
+        if kind != "code" and (changed is None or slug in changed):
             store.set("answer_keys", problem_id(gym_id, slug),
                       {"gym": gym_id, "slug": slug, "kind": kind, "key": keys.get(slug) or {}, "version": version["version"]})
     prune_gym_rows(store, "answer_keys", gym_id, {slug for slug, kind in kinds.items() if kind != "code"},

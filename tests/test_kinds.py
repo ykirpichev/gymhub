@@ -394,6 +394,9 @@ def test_repo_keys_follow_the_validated_bundle(board, people, monkeypatch, tmp_p
     live = store.get("gyms", "mixed")
     current = store.get("problems", "mixed__capital")
     assert not gymversions.answer_key(store, "mixed", "capital", live, problem)
+    unchanged = store.get("problems", "mixed__primes")
+    assert unchanged["version"] == 1 < live["version"]
+    assert gymversions.answer_key(store, "mixed", "primes", live, unchanged)["version"] == 1
     assert not gymversions.answer_key(store, "mixed", "capital", doc, current)
     assert not gymversions.answer_key(store, "mixed", "capital", live, {**current, "kind": "choice"})
     # Roll back the exercise and its binding together, including after a cache hit.

@@ -443,3 +443,125 @@ def test_catalog_delta_removes_only_superseded_rows_and_repairs_drift(tmp_path):
     publish(3, questions[3:])
     assert raw.get("problems", "quiz__orphan") is None
     assert raw.get("answer_keys", "quiz__2")["version"] == 4
+
+
+@pytest.fixture
+def publisher(tmp_path, monkeypatch):
+    """Publishes versions of a small gym through finish() and counts the writes of each."""
+    from gymhub import guard, gymversions
+    from gymhub.blobs import FileBlobs
+    from gymhub.store import SqliteStore
+
+    raw = SqliteStore(tmp_path / "writes.db")
+    meter = guard.Fuse(lambda: raw)
+    blobs = FileBlobs(tmp_path / "objects")
+    monkeypatch.setattr(gymversions, "_missing_checks", lambda *args: [])
+
+    class Publisher:
+        store = raw
+
+        def __call__(self, number, rows, keys=None, enrich=None, store=None, source=None):
+            sha = f"{number:064x}"
+            blobs.put(gymversions.catalog_key("quiz", sha), json.dumps({"gym": {"title": "Quiz"}, "problems": rows}).encode())
+            blobs.put(gymversions.keys_key("quiz", sha), json.dumps(keys or {}).encode())
+            doc_id = gymversions.version_id("quiz", number)
+            raw.set("gym_versions", doc_id, {"gym": "quiz", "version": number, "sha": sha, "status": "validating", "uid": "u",
+                                                "source": source})
+            before = meter.pending["writes"]
+            final = {"ok": True, "result": {"ok": True, "enrich": enrich or {}, "checks": [{"slug": "0", "ok": True}]}}
+            gymversions.finish(store or guard.Metered(raw, meter), blobs, {"version_doc": doc_id}, final)
+            assert raw.get("gym_versions", doc_id)["status"] == "published"
+            return meter.pending["writes"] - before
+
+        def versions(self, collection="problems"):
+            return {row["slug"]: row["version"] for _, row in raw.where(collection, "gym", "quiz")}
+
+    return Publisher()
+
+
+def _questions(count=20):
+    return [{"slug": str(i), "kind": "choice", "statement": f"question {i}"} for i in range(count)]
+
+
+def test_a_publish_writes_only_the_exercises_that_changed(publisher):
+    rows = _questions()
+    first = publisher(1, rows)
+    assert first >= 40  # every exercise and every key
+    rows[3] = {**rows[3], "statement": "better words"}
+    assert publisher(2, rows) <= 8  # one exercise, its key, and a few for the gym, the version and the record of rows
+    assert publisher.versions() == publisher.versions("answer_keys") == {**{str(i): 1 for i in range(20)}, "3": 2}
+    assert publisher.store.get("problems", "quiz__3")["statement"] == "better words"
+    assert publisher.store.get("gyms", "quiz")["version"] == 2
+    # Only a key, or only what the machine adds, changed. The exercise and its key always move together.
+    publisher(3, rows, keys={"5": {"answer": 1}})
+    publisher(4, rows, keys={"5": {"answer": 1}}, enrich={"6": {"benchable": True}})
+    assert publisher.versions() == publisher.versions("answer_keys")
+    assert {slug: v for slug, v in publisher.versions().items() if v > 2} == {"5": 3, "6": 4}
+    assert publisher.store.get("answer_keys", "quiz__5")["key"] == {"answer": 1}
+    # A removed exercise goes, and comes back with the version that brings it back.
+    publisher(5, rows[1:])
+    assert "0" not in publisher.versions() and "0" not in publisher.versions("answer_keys")
+    publisher(6, rows)
+    assert publisher.versions()["0"] == 6
+
+
+def test_a_publish_after_an_interrupted_one_writes_everything(publisher):
+    rows = _questions()
+    publisher(1, rows)
+
+    class Stops:
+        """The board instance dies after a few exercises."""
+
+        def __init__(self):
+            self.left = 5
+
+        def __getattr__(self, name):
+            return getattr(publisher.store, name)
+
+        def set(self, collection, *args, **kwargs):
+            if collection == "problems":
+                self.left -= 1
+                if self.left < 0:
+                    raise RuntimeError("stopped")
+            publisher.store.set(collection, *args, **kwargs)
+
+    changed = [{**row, "statement": "half-finished"} for row in rows]
+    with pytest.raises(RuntimeError):
+        publisher(2, changed, store=Stops())
+    assert publisher.store.get("gyms", "quiz")["version"] == 1
+    publisher(3, rows)  # the same exercises as version 1, but five rows hold version 2
+    assert set(publisher.versions().values()) == {3}
+    assert all(row["statement"] != "half-finished" for _, row in publisher.store.where("problems", "gym", "quiz"))
+
+
+@pytest.mark.parametrize("collection", ["problems", "answer_keys"])
+def test_a_publish_repairs_a_missing_row(publisher, collection):
+    publisher(1, _questions())
+    publisher.store.delete(collection, "quiz__7")
+    publisher(2, _questions())
+    assert set(publisher.versions(collection).values()) == {2} and len(publisher.versions(collection)) == 20
+
+
+@pytest.mark.parametrize("setting, value", [("GYMHUB_STORE_PREFIX", "staging-"), ("GYMHUB_BUNDLE_GRADING", "1")])
+def test_a_publish_with_bundled_keys_writes_only_what_changed(publisher, monkeypatch, setting, value):
+    rows = _questions()
+    monkeypatch.delenv("GYMHUB_STORE_PREFIX", raising=False)
+    monkeypatch.delenv("GYMHUB_BUNDLE_GRADING", raising=False)
+    publisher(1, rows, source="repo")
+    monkeypatch.setenv(setting, value)
+    publisher(2, rows, source="repo")  # the keys move into the bundle: everything is written once more
+    assert set(publisher.versions().values()) == {2}
+    assert publisher(3, rows, keys={"5": {"answer": 1}}, source="repo") <= 10  # as above, and the publish lock
+    assert {slug for slug, v in publisher.versions().items() if v == 3} == {"5"}
+    monkeypatch.delenv(setting)
+    publisher(4, rows, keys={"5": {"answer": 1}}, source="repo")  # and back into rows
+    assert set(publisher.versions().values()) == set(publisher.versions("answer_keys").values()) == {4}
+    assert publisher.store.get("answer_keys", "quiz__5")["key"] == {"answer": 1}
+
+
+def test_an_exercise_row_is_live_up_to_the_published_version():
+    from gymhub.gymversions import is_live
+
+    assert is_live({"version": 3}, 3) and is_live({"version": 1}, 3)
+    assert not is_live({"version": 4}, 3)  # a publish in progress
+    assert not is_live({}, 3) and not is_live(None, 3) and not is_live({"version": 1}, None)

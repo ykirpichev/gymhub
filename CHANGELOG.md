@@ -50,6 +50,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- Publishing a new version of a course writes only the exercises that changed. Many deploys in one day no longer use up a board's daily database writes as fast.
 - **Shorter reviews:** Home now brings back only the key exercises of each track, its boss first, instead of every solved exercise. Solving a new exercise on the same concept counts as a review that is due. In the C++ course, this cuts the planned review time from about 146 to 78 hours.
 - Every signed-in member of gymhub.dev can generate a study plan with an AI agent and ask about selected text in their courses. Both have daily limits and stop at the board's monthly AI cap.
 - The [front page](https://gymhub.dev/) opens with what GymHub is for: understand a paper, then build its key idea. The FlashAttention reading path comes right after it, followed by personal study plans, help in context and the AI coach.

@@ -235,7 +235,7 @@ def quiz(store, gym, doc, body):
         raise HTTPException(409, "Start a new quiz for this course version.")
     items = {p["slug"]: p for _, p in catalog.problems(store, gym) if p["slug"] in chosen}
     if len(items) != 3 or any(p.get("kind") not in ("answer", "choice") or p.get("multiple")
-                              or p.get("version", 1) != body.version for p in items.values()):
+                              or p.get("version", 1) > body.version for p in items.values()):
         raise HTTPException(409, "These quiz questions are unavailable. Start a new quiz.")
     if body.answers is None:
         return {"questions": [_public_question(items[s]) for s in body.slugs]}
