@@ -10304,11 +10304,63 @@ This works because all failures are known in advance. Processing the operations 
 # 10 · Advanced algorithms
 Weighted shortest paths, dependency orders, dynamic programming and binary search on the answer.
 
-## Shortest paths with Dijkstra
+## Find the cheapest path
 id: cpp_dijkstra
-minutes: 8
-summary: Weighted shortest paths with a min-heap of (distance, vertex), skipping stale entries, and rebuilding the path from parents.
+minutes: 11
+summary: Find the cheapest path through a network whose connections have different costs, with Dijkstra's algorithm.
 concepts: Dijkstra, priority_queue, weighted graphs, path reconstruction
+
+**Goal:** find the cheapest path when each connection has its own cost. You need adjacency lists, breadth-first search (chapter 9) and `std::priority_queue` (chapter 7).
+
+Data travels between five regions. The direct link from region 0 to region 1 takes 40 ms. The detour through region 2 takes 10 ms and then 20 ms, so it is faster although it has more steps. Breadth-first search counts steps and would choose the direct link.
+
+<figure>
+<svg viewBox="0 0 560 190" width="560" role="img" aria-label="Directed links with their times: 0 to 1 takes 40, 0 to 2 takes 10, 2 to 1 takes 20, 1 to 3 takes 5, 2 to 3 takes 60, 3 to 4 takes 1." style="max-width:100%;height:auto">
+<defs><marker id="dj-a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<circle cx="50" cy="95" r="18"/><circle cx="210" cy="35" r="18"/><circle cx="210" cy="155" r="18"/><circle cx="370" cy="95" r="18"/><circle cx="510" cy="95" r="18"/>
+<path marker-end="url(#dj-a)" d="M67 89L191 42"/><path marker-end="url(#dj-a)" d="M67 101L191 148"/><path marker-end="url(#dj-a)" d="M210 137V55"/><path marker-end="url(#dj-a)" d="M227 41L351 88"/><path marker-end="url(#dj-a)" d="M227 149L351 102"/><path marker-end="url(#dj-a)" d="M388 95H490"/>
+</g>
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="50" y="100">0</text><text x="210" y="40">1</text><text x="210" y="160">2</text><text x="370" y="100">3</text><text x="510" y="100">4</text>
+<text x="120" y="56">40</text><text x="120" y="142">10</text><text x="228" y="100">20</text><text x="300" y="56">5</text><text x="300" y="142">60</text><text x="438" y="86">1</text>
+</g>
+</svg>
+<figcaption>Five regions. Each arrow is a link with its time in milliseconds.</figcaption>
+</figure>
+
+A graph whose edges have a cost is a **weighted graph**. Its adjacency lists store two things for each edge: the vertex it leads to and the cost.
+
+### Always continue from the nearest vertex
+
+**Dijkstra's algorithm** keeps the smallest distance found so far for each vertex. It repeats two steps:
+
+1. Take the vertex with the smallest distance that isn't finished yet. Its distance is now final.
+2. Look at each edge that leaves it. If the path through this vertex is cheaper than the best one known for the neighbour, store the new distance.
+
+Why is the distance final? Every other path would have to go through a vertex that is at least as far away, and no edge makes a path cheaper. This only holds if **no cost is negative**. For negative costs there are other algorithms, such as Bellman-Ford.
+
+### A heap that contains outdated entries
+
+A `std::priority_queue` finds the nearest vertex quickly, but it can't change an entry that is already inside. So push a second entry when a distance improves. The better one comes out first. When the old one follows later, it no longer matches the stored distance, and you skip it.
+
+Each entry is a pair `(distance, vertex)`. Pairs are compared by their first member, so the distance has to come first. Here is the whole run:
+
+| Taken from the heap | New distances | Heap afterwards |
+|---|---|---|
+| `(0, 0)` | 1: 40, 2: 10 | `(10, 2)` `(40, 1)` |
+| `(10, 2)` | 1: 30, 3: 70 | `(30, 1)` `(40, 1)` `(70, 3)` |
+| `(30, 1)` | 3: 35 | `(35, 3)` `(40, 1)` `(70, 3)` |
+| `(35, 3)` | 4: 36 | `(36, 4)` `(40, 1)` `(70, 3)` |
+| `(36, 4)` | none | `(40, 1)` `(70, 3)` |
+| `(40, 1)` | outdated, 1 has 30 | `(70, 3)` |
+| `(70, 3)` | outdated, 3 has 35 | empty |
+
+Each edge adds at most one entry, and each heap operation takes O(log n). For `V` vertices and `E` edges, that is O((V + E) log V).
+
+To print the path as well, remember for each vertex **from where** you reached it. Then follow these entries from the target back to the start and reverse the result.
+
+### The complete program
 
 ```cpp
 #include <algorithm>
@@ -10320,50 +10372,71 @@ concepts: Dijkstra, priority_queue, weighted graphs, path reconstruction
 #include <utility>
 #include <vector>
 
-int main() {
-    // round-trip latency in ms between 5 regions (directed links)
-    int n = 5;
-    struct Link { int to; long long ms; };
-    std::vector<std::vector<Link>> adj(n);
-    auto link = [&](int a, int b, long long ms) { adj[a].push_back({b, ms}); };
-    link(0, 1, 40); link(0, 2, 10); link(2, 1, 20); link(1, 3, 5); link(2, 3, 60); link(3, 4, 1);
+struct Link {
+    int to;
+    long long ms;
+};
 
-    const long long INF = std::numeric_limits<long long>::max();
-    std::vector<long long> dist(n, INF);
-    std::vector<int> parent(n, -1);
-    using Item = std::pair<long long, int>;         // (distance so far, vertex)
-    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> heap;
-    dist[0] = 0;
-    heap.push({0, 0});
+const long long UNREACHED = std::numeric_limits<long long>::max();
+
+struct Result {
+    std::vector<long long> dist;
+    std::vector<int> from;          // the vertex before this one, or -1
+};
+
+Result cheapest_from(int start, const std::vector<std::vector<Link>>& links) {
+    Result r{std::vector<long long>(links.size(), UNREACHED), std::vector<int>(links.size(), -1)};
+    using Entry = std::pair<long long, int>;     // (distance, vertex)
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> heap;    // smallest first
+    r.dist[start] = 0;
+    heap.push({0, start});
     while (!heap.empty()) {
         auto [d, v] = heap.top();
         heap.pop();
-        if (d != dist[v]) continue;                 // stale: v was reached cheaper since
-        for (auto [w, ms] : adj[v]) {
-            if (d + ms < dist[w]) {
-                dist[w] = d + ms;
-                parent[w] = v;
-                heap.push({dist[w], w});            // the old entry for w stays, stale
+        if (d != r.dist[v]) continue;            // outdated
+        for (const Link& link : links[v]) {
+            if (d + link.ms < r.dist[link.to]) {
+                r.dist[link.to] = d + link.ms;
+                r.from[link.to] = v;
+                heap.push({r.dist[link.to], link.to});
             }
         }
     }
-    assert(dist[1] == 30 && dist[3] == 35 && dist[4] == 36);
+    return r;
+}
+
+int main() {
+    std::vector<std::vector<Link>> links(5);
+    links[0] = {{1, 40}, {2, 10}};
+    links[1] = {{3, 5}};
+    links[2] = {{1, 20}, {3, 60}};
+    links[3] = {{4, 1}};
+
+    Result r = cheapest_from(0, links);
+    assert(r.dist[1] == 30);
+    assert(r.dist[4] == 36);
+    assert(cheapest_from(4, links).dist[0] == UNREACHED);
 
     std::vector<int> path;
-    for (int v = 4; v != -1; v = parent[v]) path.push_back(v);
+    for (int v = 4; v != -1; v = r.from[v]) path.push_back(v);
     std::reverse(path.begin(), path.end());
-    assert((path == std::vector<int>{0, 2, 1, 3, 4}));
-    std::cout << dist[4] << ' ' << path.size() << '\n';
+    std::cout << r.dist[4] << " ms:";
+    for (int v : path) std::cout << ' ' << v;
+    std::cout << '\n';
 }
 ```
 
-The program prints `36 5`.
+This program prints `36 ms: 0 2 1 3 4`.
 
-**Dijkstra's algorithm** finds the cheapest path from one source when every edge cost is non-negative. It repeatedly takes the unfinished vertex with the smallest known distance; that distance is final, because any other route would go through a vertex that is already at least as far. Then it **relaxes** the vertex's edges: if going through `v` is cheaper than the best known way to `w`, update `w`.
+The distances are `long long`: 100 000 edges that cost a million each add up to 10¹¹, which doesn't fit into an `int`.
 
-`std::priority_queue` has no "decrease key". Push a new `(distance, vertex)` pair instead, and when a pair comes off the heap with a distance larger than `dist[v]`, skip it. The heap then holds at most one entry per relaxation, and the whole run is O((V + E) log V). Order the pair with the distance first, and use `std::greater` for a min-heap.
+### Practice
 
-Keep `parent[w]` when you relax to rebuild a path backwards. Use `long long` distances: 10⁵ edges of 10⁶ each exceed `int`. With negative costs Dijkstra is wrong; use Bellman-Ford.
+1. Change the time of the link from 0 to 1 to 25. What are the path and its time now? (0, 1, 3, 4 in 31 ms.) Undo it.
+2. Count how many entries are skipped as outdated. (Two, as in the table.)
+3. Remove the line that skips outdated entries. Does the result change? (No. The edges are only looked at more often, which can take much longer in a large network.)
+
+**Further reading:** [`std::priority_queue`](https://en.cppreference.com/w/cpp/container/priority_queue)
 
 ## Find the cheapest replication routes
 id: cheapest_route
@@ -10512,11 +10585,65 @@ int main() {
 ### Editorial
 The array version of Dijkstra (scan all vertices for the smallest unfinished distance) is O(V²), 10¹⁰ steps for 100 000 data centers; Bellman-Ford is O(V · E) on the long chain. The heap version is O((V + E) log V). Two details decide correctness. Distances are `long long`, because the chain of 90 000 links totals around 7 × 10¹⁰. And a popped entry whose distance no longer matches `dist[v]` is skipped; without that check the algorithm stays correct but can relax the same vertex's links many times, which turns it quadratic on dense graphs. `INF + cost` would overflow, but it never happens: only finished vertices, whose distance is finite, relax their links.
 
-## Order tasks by dependencies
+## Order tasks by their dependencies
 id: cpp_toposort
-minutes: 7
-summary: Kahn's algorithm: count incoming edges, repeatedly take a task with none, and detect a cycle when tasks are left over.
+minutes: 9
+summary: Put tasks in an order in which each one comes after everything it needs, and notice when that is impossible.
 concepts: topological sort, Kahn's algorithm, in-degree, cycle detection
+
+**Goal:** find an order for tasks that depend on each other. You need directed graphs and queues.
+
+A release consists of five steps. You can only test what is compiled, and only compile what is fetched. Build tools, package managers and spreadsheets all have to find such an order.
+
+<figure>
+<svg viewBox="0 0 560 170" width="560" role="img" aria-label="Fetch comes before compile and docs. Compile comes before test and package. Test comes before package." style="max-width:100%;height:auto">
+<defs><marker id="tp-a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="10" y="64" width="100" height="36" rx="7"/><rect x="160" y="24" width="100" height="36" rx="7"/><rect x="310" y="24" width="100" height="36" rx="7"/><rect x="450" y="94" width="100" height="36" rx="7"/><rect x="160" y="124" width="100" height="36" rx="7"/>
+<path marker-end="url(#tp-a)" d="M110 74L158 48"/><path marker-end="url(#tp-a)" d="M110 90L158 134"/><path marker-end="url(#tp-a)" d="M260 42H308"/><path marker-end="url(#tp-a)" d="M240 60L448 108"/><path marker-end="url(#tp-a)" d="M390 60L470 92"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="60" y="87">0 fetch</text><text x="210" y="47">1 compile</text><text x="360" y="47">2 test</text><text x="500" y="117">3 package</text><text x="210" y="147">4 docs</text>
+</g>
+</svg>
+<figcaption>An arrow leads from a task to each task that needs it.</figcaption>
+</figure>
+
+An order in which every arrow points forward is a **topological order**. There can be several: `docs` may come right after `fetch` or at the very end.
+
+### Count what each task is waiting for
+
+The number of arrows that lead **to** a task is its **in-degree**. A task with in-degree 0 isn't waiting for anything, so it can come next. When it is done, every task that needed it waits for one task less.
+
+This is **Kahn's algorithm**. A queue contains the tasks that are ready:
+
+| Done | Still waiting for: compile | test | package | docs | Ready afterwards |
+|---|---|---|---|---|---|
+| nothing yet | 1 | 1 | 2 | 1 | fetch |
+| fetch | 0 | 1 | 2 | 0 | compile, docs |
+| compile | | 0 | 1 | 0 | docs, test |
+| docs | | 0 | 1 | | test |
+| test | | | 0 | | package |
+| package | | | | | none |
+
+Each task and each arrow is handled once: O(V + E).
+
+### When no order exists
+
+If `compile` needs `test` and `test` needs `compile`, neither can ever start. Such a circle is a **cycle**. You don't have to look for it: the tasks in a cycle never reach in-degree 0, so they never enter the queue. If the result contains fewer than `n` tasks, there is a cycle.
+
+### Which of the possible orders?
+
+The container for the ready tasks decides:
+
+| Container | Next task |
+|---|---|
+| `std::queue` | The one that has been ready the longest |
+| `std::priority_queue` with `std::greater<int>` | The one with the smallest number |
+
+The second one costs O(log n) for each task. Use it if the result has to be the same for everybody, whatever the order of the input.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -10526,49 +10653,54 @@ concepts: topological sort, Kahn's algorithm, in-degree, cycle detection
 #include <utility>
 #include <vector>
 
-// an order where every (before, after) pair is respected, or {} if there is a cycle
-std::vector<int> topo_order(int n, const std::vector<std::pair<int, int>>& edges) {
-    std::vector<std::vector<int>> next(n);
-    std::vector<int> indegree(n, 0);
-    for (auto [before, after] : edges) {
-        next[before].push_back(after);
-        ++indegree[after];
+// An order in which `before` precedes `after` for each pair, or {} if there is a cycle.
+std::vector<int> task_order(int n, const std::vector<std::pair<int, int>>& pairs) {
+    std::vector<std::vector<int>> needed_by(n);
+    std::vector<int> waits_for(n, 0);
+    for (const auto& [before, after] : pairs) {
+        needed_by[before].push_back(after);
+        ++waits_for[after];
     }
+
     std::queue<int> ready;
-    for (int v = 0; v < n; ++v)
-        if (indegree[v] == 0) ready.push(v);
+    for (int v = 0; v < n; ++v) {
+        if (waits_for[v] == 0) ready.push(v);
+    }
+
     std::vector<int> order;
     while (!ready.empty()) {
         int v = ready.front();
         ready.pop();
         order.push_back(v);
-        for (int w : next[v])
-            if (--indegree[w] == 0) ready.push(w);   // its last prerequisite is done
+        for (int w : needed_by[v]) {
+            --waits_for[w];
+            if (waits_for[w] == 0) ready.push(w);
+        }
     }
-    if (static_cast<int>(order.size()) != n) return {};   // the rest wait on each other
+    if (static_cast<int>(order.size()) < n) return {};      // the others wait for each other
     return order;
 }
 
 int main() {
-    // 0 fetch, 1 compile, 2 test, 3 package, 4 docs
-    std::vector<std::string> step{"fetch", "compile", "test", "package", "docs"};
-    auto order = topo_order(5, {{0, 1}, {1, 2}, {1, 3}, {2, 3}, {0, 4}});
+    std::vector<std::string> name{"fetch", "compile", "test", "package", "docs"};
+    std::vector<std::pair<int, int>> pairs{{0, 1}, {1, 2}, {1, 3}, {2, 3}, {0, 4}};
+    std::vector<int> order = task_order(5, pairs);
     assert((order == std::vector<int>{0, 1, 4, 2, 3}));
-    assert(topo_order(3, {{0, 1}, {1, 2}, {2, 1}}).empty());   // 1 and 2 wait on each other
-
-    std::string line;
-    for (int v : order) line += step[v][0];
-    std::cout << line << '\n';
+    assert(task_order(2, {{0, 1}, {1, 0}}).empty());
+    for (int v : order) std::cout << name[v] << ' ';
+    std::cout << '\n';
 }
 ```
 
-The program prints `fcdtp`.
+This program prints `fetch compile docs test package`.
 
-A **topological order** lists the vertices of a directed graph so that every edge goes forward. It exists exactly when the graph has no cycle. Build steps, package installs, schema migrations and spreadsheet recalculation all need one.
+### Practice
 
-**Kahn's algorithm** counts each vertex's incoming edges (its in-degree). Vertices with none are ready. Take a ready vertex, append it, and decrement the in-degree of everything it points to; a vertex that drops to zero becomes ready. Each vertex and edge is handled once: O(V + E). If the loop ends before every vertex is placed, the leftovers are on or behind a cycle.
+1. Use a `std::priority_queue` that returns the smallest number first. Which order do you get? (0, 1, 2, 3, 4.) Undo it.
+2. Add the pair `{3, 1}`. Which tasks can still be done before everything stops? (`fetch` and `docs`.)
+3. In that case, print the tasks that are left over. How do you recognize them? (Their number in `waits_for` is greater than 0.) They are in a cycle or need a task from one.
 
-The container that holds the ready vertices decides **which** valid order you get. A `std::queue` gives first-come order; a min-heap (`std::priority_queue` with `std::greater<int>`) always takes the smallest ready id, which gives the lexicographically smallest order.
+**Further reading:** [Topological sorting](https://en.wikipedia.org/wiki/Topological_sorting)
 
 ## Plan a deploy order
 id: deploy_order
@@ -10713,11 +10845,137 @@ int main() {
 ### Editorial
 Any topological sort is O(V + E); asking for the smallest order adds a priority: the heap makes it O((V + E) log V). Scanning all services for the smallest ready one at each step is O(V²), 10¹⁰ for this input. A DFS-based topological sort (reverse postorder) is just as fast but doesn't give the smallest order. Repeated pairs are safe as long as they're counted symmetrically: each copy adds one to the in-degree and each copy is decremented once. A self-dependency `(1, 1)` is a cycle of length one: service 1 never becomes ready, so the result is empty.
 
-## Dynamic programming: tables of subproblems
+## Build an answer from smaller answers
 id: cpp_dp
+minutes: 10
+summary: Solve a problem with dynamic programming: define the smaller problems, connect them with a rule and fill a table.
+concepts: dynamic programming, recurrences, tables, greedy
+
+**Goal:** solve a problem by solving smaller versions of it first. You need vectors and loops.
+
+A machine gives change with coins of 1, 4 and 5 cents. What is the smallest number of coins for 8 cents?
+
+An obvious method takes the largest coin that fits, again and again. Such a method, which always takes what looks best at the moment, is called **greedy**. Here it takes 5 + 1 + 1 + 1, four coins. But 4 + 4 needs only two. So we have to compare the possibilities without trying every combination.
+
+### Look at the last step
+
+Suppose someone hands you the best solution for 8 cents. Its last coin is a 1, a 4 or a 5. Without that coin, what remains is a best solution for 7, 4 or 3 cents. If you know these three answers, the answer for 8 is one more than the smallest of them:
+
+| Last coin | Remaining amount | Coins for it | Total |
+|---|---|---|---|
+| 1 | 7 | 3 | 4 |
+| 4 | 4 | 1 | **2** |
+| 5 | 3 | 3 | 4 |
+
+**Dynamic programming** stores the answers to all smaller problems in a table and calculates each one only once. You make four decisions:
+
+| Decision | Question | Here |
+|---|---|---|
+| **State** | What does one entry mean? | `best[a]` is the smallest number of coins for `a` cents |
+| **Rule** | How does it follow from smaller entries? | `best[a]` = 1 + the smallest `best[a - c]` over all coins `c` |
+| **Start** | Which entries are known without the rule? | `best[0]` is 0 |
+| **Order** | When is everything the rule reads already there? | From small to large amounts |
+
+If you can write the state down in one precise sentence, the rest usually follows. The filled table:
+
+| `a` | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|---|
+| `best[a]` | 0 | 1 | 2 | 3 | 1 | 1 | 2 | 3 | 2 |
+
+### Why not simply call the function again?
+
+You can write the rule as a function that calls itself. It is correct, but it calculates the same amounts again and again: the answer for 3 cents is needed for 4, 7 and 8 cents, and each of those is needed several times as well. The number of calls grows exponentially: 30 cents already need more than 250 000 calls. The table needs one step per amount and coin.
+
+### Entries without a solution
+
+With coins of 4 and 6 cents, you can't pay 7. Such entries need a value that is larger than every real answer. `amount + 1` is enough, because no solution needs more than `amount` coins. `INT_MAX` is a trap: the rule adds 1 to it, and the addition overflows.
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <vector>
+
+// The smallest number of coins that add up to amount, or -1 if there is none.
+int fewest_coins(const std::vector<int>& coins, int amount) {
+    const int NONE = amount + 1;                 // larger than every real answer
+    std::vector<int> best(amount + 1, NONE);     // best[a]: the fewest coins for a
+    best[0] = 0;
+    for (int a = 1; a <= amount; ++a) {
+        for (int c : coins) {
+            if (c <= a) best[a] = std::min(best[a], best[a - c] + 1);
+        }
+    }
+    return best[amount] == NONE ? -1 : best[amount];
+}
+
+int main() {
+    assert(fewest_coins({1, 4, 5}, 8) == 2);
+    assert(fewest_coins({4, 6}, 7) == -1);
+    assert(fewest_coins({4, 6}, 0) == 0);
+    std::cout << fewest_coins({1, 4, 5}, 8) << ' ' << fewest_coins({1, 4, 5}, 1'000'000) << '\n';
+}
+```
+
+This program prints `2 200000`.
+
+### Practice
+
+1. Set `NONE` to `INT_MAX` (from `<climits>`) and run the program with `-fsanitize=undefined`. What is reported? (A signed integer overflow, in the call with the coins 4 and 6.) Undo it.
+2. For each amount, also store the last coin that was used. Then print the coins for 8 cents. (4 and 4.)
+3. Change the question: in how many **ways** can you pay 8 cents if the order of the coins matters? The state is `ways[a]`, and `ways[0]` is 1. (11.)
+
+## Compare two sequences with a table
+id: cpp_dp_tables
 minutes: 9
-summary: Define a state, write the recurrence, fill a table in dependency order, and keep only the rows you still need.
-concepts: dynamic programming, recurrences, tables, rolling arrays
+summary: Use a table with two dimensions for problems on two sequences, and store only the rows you still need.
+concepts: dynamic programming, longest common subsequence, rolling arrays
+
+**Goal:** apply dynamic programming to two sequences at once, with little memory. You need the four decisions from the last lesson.
+
+How similar are the words `form` and `from`? One measure is the longest sequence of characters that occurs in both, in the same order but not necessarily side by side. For these words it has 3 characters, for example `fom`. This is the **longest common subsequence**. Tools that show the differences between two files work in a similar way, with lines instead of characters.
+
+### One entry for two beginnings
+
+A smaller version of the problem compares only the beginnings of the two words. So the state needs two numbers:
+
+| Decision | Here |
+|---|---|
+| **State** | `len[i][j]` is the answer for the first `i` characters of `a` and the first `j` characters of `b` |
+| **Rule** | See below |
+| **Start** | Row 0 and column 0 are 0, because one of the beginnings is empty |
+| **Order** | Row by row, from left to right |
+
+For the rule, look at the last characters of the two beginnings, `a[i - 1]` and `b[j - 1]`:
+
+| The last characters | Then | Entry |
+|---|---|---|
+| are equal | use both | `len[i-1][j-1] + 1` |
+| differ | at least one of them isn't used, so leave out one or the other | the larger one of `len[i-1][j]` and `len[i][j-1]` |
+
+The table for `form` (rows) and `from` (columns):
+
+| | – | f | r | o | m |
+|---|---|---|---|---|---|
+| **–** | 0 | 0 | 0 | 0 | 0 |
+| **f** | 0 | 1 | 1 | 1 | 1 |
+| **o** | 0 | 1 | 1 | 2 | 2 |
+| **r** | 0 | 1 | 2 | 2 | 2 |
+| **m** | 0 | 1 | 2 | 2 | **3** |
+
+The answer is in the last entry. The indexes are the most common source of mistakes: row `i` belongs to the character `a[i - 1]`, because row 0 stands for the empty beginning.
+
+### Two rows are enough
+
+The rule reads only the current row and the one before it. So store two rows and exchange them after each row. `std::swap` of two vectors exchanges only their pointers, not the elements.
+
+For two sequences of 10 000 elements, the full table of `int` values takes 400 MB. Two rows take 80 KB. The price: you get the length, but you can no longer walk back through the table to find **which** characters belong to the result.
+
+The time stays the same: one step for each entry, O(n · m).
+
+### The complete program
 
 ```cpp
 #include <algorithm>
@@ -10727,46 +10985,40 @@ concepts: dynamic programming, recurrences, tables, rolling arrays
 #include <utility>
 #include <vector>
 
-// fewest coins that make `amount`, or -1
-int fewest_coins(const std::vector<int>& coins, int amount) {
-    const int NONE = amount + 1;                    // more than any real answer
-    std::vector<int> best(amount + 1, NONE);        // best[a]: fewest coins for a
-    best[0] = 0;
-    for (int a = 1; a <= amount; ++a)
-        for (int c : coins)
-            if (c <= a) best[a] = std::min(best[a], best[a - c] + 1);
-    return best[amount] == NONE ? -1 : best[amount];
-}
-
-// length of the longest common subsequence, with two rows instead of a full table
-int lcs(const std::string& a, const std::string& b) {
-    std::vector<int> prev(b.size() + 1, 0), cur(b.size() + 1, 0);
+// The length of the longest common subsequence.
+int common_length(const std::string& a, const std::string& b) {
+    std::vector<int> above(b.size() + 1, 0);        // row i - 1
+    std::vector<int> row(b.size() + 1, 0);          // row i
     for (std::size_t i = 1; i <= a.size(); ++i) {
         for (std::size_t j = 1; j <= b.size(); ++j) {
-            if (a[i - 1] == b[j - 1]) cur[j] = prev[j - 1] + 1;       // extend the diagonal
-            else cur[j] = std::max(prev[j], cur[j - 1]);              // drop a char from one side
+            if (a[i - 1] == b[j - 1]) {
+                row[j] = above[j - 1] + 1;
+            } else {
+                row[j] = std::max(above[j], row[j - 1]);
+            }
         }
-        std::swap(prev, cur);                       // row i becomes the previous row
+        std::swap(above, row);                      // the finished row is now above
     }
-    return prev[b.size()];
+    return above[b.size()];
 }
 
 int main() {
-    assert(fewest_coins({1, 5, 12}, 16) == 4);      // 5+5+5+1; greedy 12+1+1+1+1 uses 5
-    assert(fewest_coins({4, 6}, 7) == -1);
-    assert(lcs("kernel", "kennel") == 5);           // k e n e l ... "kenel"
-    assert(lcs("", "abc") == 0);
-    std::cout << fewest_coins({1, 5, 12}, 16) << ' ' << lcs("timeout", "time_out") << '\n';
+    assert(common_length("form", "from") == 3);
+    assert(common_length("", "from") == 0);
+    assert(common_length("abc", "xyz") == 0);
+    std::cout << common_length("form", "from") << ' ' << common_length("timeout", "time_out") << '\n';
 }
 ```
 
-The program prints `4 7`.
+This program prints `3 7`.
 
-**Dynamic programming** solves a problem from the answers to smaller versions of it, computing each smaller answer once. Write it in three steps. **State:** what a table cell means (`best[a]` is the fewest coins for amount `a`; cell `(i, j)` is the LCS of the first `i` and `j` characters). **Recurrence:** how a cell follows from smaller cells, including the base cases (`best[0] = 0`, row 0 and column 0 are 0). **Order:** fill cells so that everything a cell reads is already there.
+### Practice
 
-The greedy choice (largest coin first) is wrong for coins `{1, 5, 12}`; the table tries every last coin. A plain recursive version is correct too, but recomputes the same subproblems exponentially often.
+1. Remove the call of `std::swap`. What does the function return now? (Always 0: `above` never changes.) Undo it.
+2. The memory depends on the length of `b`. Call the function so that the shorter string is always `b`. Does the result change? (No, the question is symmetric.)
+3. Store the full table. Then start in the last entry and walk back to print the common characters: step diagonally if they are equal, otherwise towards the larger neighbour.
 
-A cell often reads only the previous row and the current one. Keeping two rows and swapping them cuts memory from O(n·m) to O(m): for two sequences of 10 000 elements, from 400 MB of `int`s to 80 KB. Rebuilding the actual alignment, not just its cost, needs the full table or a smarter method.
+**Further reading:** [Longest common subsequence](https://en.wikipedia.org/wiki/Longest_common_subsequence)
 
 ## Price a config diff
 id: diff_cost
@@ -10905,66 +11157,104 @@ int main() {
 ### Editorial
 This is edit distance with weighted operations, O(n·m) time: 9 million cells for two 3 000-line files. Two rows keep memory at O(m); the full table of `long long` would be 72 MB. Comparing lines costs up to their length, so in a real diff tool you hash each distinct line to an integer first, and then compare integers. The weights matter: when `sub > ins + del`, a replacement is never used, because deleting and inserting is cheaper, and the recurrence finds that without a special case. Tools like `git diff` use Myers' algorithm instead, which is O((n + m)·D) for D differences, much faster when the files are mostly the same.
 
-## Binary search on the answer
+## Search for the answer itself
 id: cpp_answer_search
-minutes: 7
-summary: When "can it be done with x?" flips from no to yes as x grows, binary search x with a fast check.
+minutes: 9
+summary: If you can check quickly whether a value is enough, find the smallest one that is with binary search.
 concepts: binary search, monotone predicates, greedy checks, overflow
 
+**Goal:** turn "what is the smallest value?" into a few questions of the form "is this value enough?". You need binary search from chapter 8.
+
+Four files of 300, 900, 120 and 40 MB have to be downloaded one after the other within 14 seconds. Each file takes a whole number of seconds, rounded up. What is the lowest rate that is fast enough?
+
+It is hard to calculate the rate directly because of the rounding. But for a given rate, the check is easy: add up the seconds.
+
+| Rate in MB/s | Seconds for the files | Total | Within 14 seconds? |
+|---|---|---|---|
+| 50 | 6 + 18 + 3 + 1 | 28 | no |
+| 100 | 3 + 9 + 2 + 1 | 15 | no |
+| 112 | 3 + 9 + 2 + 1 | 15 | no |
+| 113 | 3 + 8 + 2 + 1 | 14 | **yes** |
+| 200 | 2 + 5 + 1 + 1 | 9 | yes |
+
+A higher rate never takes longer. So the answers are "no" up to some rate and "yes" from there on. A condition that changes only once like this is **monotone**, and binary search finds the place where it changes. You search neither an array nor the files, but the **possible answers**.
+
+### Keep one value on each side
+
+Store two values with a fixed meaning:
+
+| Variable | Meaning | At the start |
+|---|---|---|
+| `low` | is **not** enough | 0, because nothing arrives |
+| `high` | is enough | 900, because each file then takes one second |
+
+Check the value in the middle and move the side that it belongs to. When the two are neighbours, `high` is the smallest value that is enough.
+
+Choose the start values so that their meaning is true for certain. If you aren't sure about `high`, take a larger value: each doubling costs only one more step. Even a range of 10¹² needs only 40 checks.
+
+### Three details
+
+| Detail | Reason |
+|---|---|
+| `low + (high - low) / 2` | `low + high` can overflow |
+| `(size + rate - 1) / rate` | Rounds up, because the division of integers rounds down |
+| Return as soon as the total is too large | It is faster, and the sum can't grow until it overflows |
+
+The check is usually greedy: go through the elements in order and count what is needed. Most of the thinking goes into this check. The search around it is always the same.
+
+### The complete program
+
 ```cpp
+#include <algorithm>
 #include <cassert>
 #include <iostream>
 #include <vector>
 
-// can one downloader at `rate` MB/s fetch every file within `seconds`? (whole seconds per file)
-bool fits(const std::vector<long long>& files, long long rate, long long seconds) {
-    long long needed = 0;
+// Are all files downloaded within the limit at this rate?
+bool fast_enough(const std::vector<long long>& files, long long rate, long long limit) {
+    long long seconds = 0;
     for (long long size : files) {
-        needed += (size + rate - 1) / rate;         // ceil(size / rate)
-        if (needed > seconds) return false;         // stop early: no overflow
+        seconds += (size + rate - 1) / rate;        // rounded up
+        if (seconds > limit) return false;
     }
     return true;
 }
 
-// the smallest rate that fits; lo always fails, hi always fits
-long long min_rate(const std::vector<long long>& files, long long seconds) {
-    long long lo = 0, hi = 1'000'000'000'000;
-    while (hi - lo > 1) {
-        long long mid = lo + (hi - lo) / 2;         // no (lo + hi) overflow
-        if (fits(files, mid, seconds)) hi = mid;
-        else lo = mid;
+// The lowest rate that is fast enough. Requires at least one second per file.
+long long lowest_rate(const std::vector<long long>& files, long long limit) {
+    assert(!files.empty() && limit >= static_cast<long long>(files.size()));
+    long long low = 0;                                             // not enough
+    long long high = *std::max_element(files.begin(), files.end());    // enough
+    while (high - low > 1) {
+        long long middle = low + (high - low) / 2;
+        if (fast_enough(files, middle, limit)) {
+            high = middle;
+        } else {
+            low = middle;
+        }
     }
-    return hi;
-}
-
-// the largest x with x * x <= target; lo always passes, hi always fails
-long long isqrt(long long target) {
-    long long lo = 0, hi = 3'037'000'500;           // hi * hi > LLONG_MAX
-    while (hi - lo > 1) {
-        long long mid = lo + (hi - lo) / 2;
-        if (mid <= target / mid) lo = mid;          // mid * mid <= target, without overflow
-        else hi = mid;
-    }
-    return lo;
+    return high;
 }
 
 int main() {
     std::vector<long long> files{300, 900, 120, 40};
-    assert(!fits(files, 100, 14) && fits(files, 120, 14));
-    assert(min_rate(files, 14) == 113);
-    assert(min_rate({5}, 10) == 1);
-    assert(isqrt(15) == 3 && isqrt(16) == 4);
-    std::cout << min_rate(files, 14) << ' ' << isqrt(9'000'000'000'000'000'000) << '\n';
+    assert(!fast_enough(files, 112, 14));
+    assert(fast_enough(files, 113, 14));
+    assert(lowest_rate(files, 4) == 900);
+    assert(lowest_rate({5}, 10) == 1);
+    std::cout << lowest_rate(files, 14) << '\n';
 }
 ```
 
-The program prints `113 3000000000`.
+This program prints `113`.
 
-Many optimization questions are hard to answer directly but easy to **check**: "is rate 100 enough?" takes one pass over the files. If the check is **monotone**, false for every value below some threshold and true from there on, binary search finds the threshold with about log₂(range) checks: 40 checks cover a range of 10¹².
+### Practice
 
-Keep the invariant explicit: `lo` is known to fail and `hi` is known to succeed, and the loop stops when they are adjacent, so `hi` is the answer. Pick `hi` large enough to succeed for sure, and compute `mid` as `lo + (hi - lo) / 2`. In the check, guard against overflow: stop as soon as the running total exceeds the limit, and compare `mid <= target / mid` instead of `mid * mid <= target`.
+1. Print `low` and `high` in the loop. How many checks does it take? (9, instead of 113 if you try one rate after the other.)
+2. Round down instead of up in `fast_enough`. Which assertion fails first? (The one for 112.) Undo it.
+3. Find the largest whole number whose square is at most `n`. Now `low` is the side that is fine. Compare `middle <= n / middle`, because `middle * middle` can overflow.
 
-The check is usually greedy: assign work in order and count how many units it takes. Writing that check correctly is most of the work.
+**Further reading:** [`std::partition_point`](https://en.cppreference.com/w/cpp/algorithm/partition_point) does the same search on a range.
 
 ## Split a model into pipeline stages
 id: split_shards
@@ -11104,11 +11394,61 @@ int main() {
 ### Editorial
 The check "can every stage stay at or below `L`?" is monotone in `L`, and greedy is optimal for it: closing a stage later never hurts the stages after it. So the answer is the first `L` that passes, found with about 49 greedy passes over 300 000 layers (the range is up to 3 × 10¹⁴). The DP over (layers, stages) is O(n² k) and hopeless here. The lower bound is one below the largest cost, since no stage can hold less than its biggest layer, and the upper bound, the total, needs `long long`. For huge `k` the greedy passes are still fine; a faster check jumps with binary search over prefix sums, O(k log n) per pass.
 
-## Find a pattern in linear time
+## Search a text without going back
 id: cpp_string_search
-minutes: 9
-summary: Why naive search can take n × m steps, and how the KMP prefix function never re-reads the text.
+minutes: 12
+summary: Find a pattern in a long text in linear time by using what a partial match has already told you.
 concepts: string matching, prefix function, KMP, borders, linear time
+
+**Goal:** search a text so that the time doesn't depend on how repetitive it is. You need strings and vectors.
+
+The simple method tries each position of the text and compares until a character differs. In ordinary text that happens almost immediately. In repetitive data it doesn't. Take a million `a` characters and a pattern of 999 `a` characters followed by a `b`: at each position, all 1000 characters are compared before the last one differs. That is about a billion comparisons. The common implementations of `std::string::find` have the same worst case.
+
+### A partial match tells you something
+
+Search for `abcabd`. Five characters match, and the sixth one doesn't:
+
+```text
+text       a b c a b c a b d
+pattern    a b c a b d            c and d differ
+next             a b c a b d      a b is known to match
+```
+
+You have just read `abcab` in the text, so you know these characters without looking again. Moving the pattern by one or two positions can't work. Moving it by three can, because `abcab` **ends** with `ab` and the pattern **begins** with `ab`. The comparison continues at the same `c` in the text.
+
+So this is the question: which is the longest beginning of the pattern that is also the end of the part that matched? It is called the **border**. The border must be shorter than the part itself. It depends only on the pattern, so you can calculate it for every part before the search:
+
+| `i` | Matched part | Longest border | `border[i]` |
+|---|---|---|---|
+| 0 | `a` | none | 0 |
+| 1 | `ab` | none | 0 |
+| 2 | `abc` | none | 0 |
+| 3 | `abca` | `a` | 1 |
+| 4 | `abcab` | `ab` | 2 |
+| 5 | `abcabd` | none | 0 |
+
+`border[i]` belongs to the part that ends **at** index `i`, so a part with `k` characters has the border `border[k - 1]`.
+
+### Search with the table
+
+This method is the **Knuth-Morris-Pratt algorithm** (KMP). Go through the text once. `k` is the number of characters of the pattern that match at the moment.
+
+| Situation | What to do |
+|---|---|
+| The next character fits | Increase `k` |
+| It doesn't fit and `k > 0` | Set `k` to `border[k - 1]` and compare the same character again |
+| It doesn't fit and `k` is 0 | Go to the next character |
+| `k` is the length of the pattern | You have found a match. Continue with `border[k - 1]`, because matches can overlap |
+
+The position in the text never moves back. `k` grows by at most 1 for each character, and each fallback makes it smaller. So there can't be more fallbacks than characters: the search takes O(n) steps.
+
+### Calculate the borders
+
+The table is calculated with the same idea: search for the pattern in itself, starting at index 1. If the next character extends the current border, it becomes longer by 1. Otherwise, try the next shorter border, which is the border of the border.
+
+A border also shows whether a string repeats itself. `gpugpugpu` has the border `gpugpu` of length 6. The difference is 3, the length of the part that repeats.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -11117,12 +11457,14 @@ concepts: string matching, prefix function, KMP, borders, linear time
 #include <string>
 #include <vector>
 
-// border[i] = length of the longest proper prefix of p[0..i] that is also its suffix
+// border[i]: the length of the longest border of the first i + 1 characters
 std::vector<std::size_t> borders(const std::string& p) {
     std::vector<std::size_t> border(p.size(), 0);
-    std::size_t k = 0;                               // length of the border we are extending
+    std::size_t k = 0;                          // the current border
     for (std::size_t i = 1; i < p.size(); ++i) {
-        while (k > 0 && p[i] != p[k]) k = border[k - 1];   // fall back to the next shorter border
+        while (k > 0 && p[i] != p[k]) {
+            k = border[k - 1];                  // try the next shorter one
+        }
         if (p[i] == p[k]) ++k;
         border[i] = k;
     }
@@ -11130,27 +11472,25 @@ std::vector<std::size_t> borders(const std::string& p) {
 }
 
 int main() {
-    assert((borders("abab") == std::vector<std::size_t>{0, 0, 1, 2}));   // "ab" starts and ends "abab"
+    assert((borders("abcabd") == std::vector<std::size_t>{0, 0, 0, 1, 2, 0}));
     assert((borders("aaaa") == std::vector<std::size_t>{0, 1, 2, 3}));
 
-    // A string repeats a block of length n - border when that length divides n.
     std::string s = "gpugpugpu";
-    std::size_t period = s.size() - borders(s).back();
-    assert(s.size() % period == 0);
-    for (std::size_t b : borders("abcabd")) std::cout << b;
-    std::cout << ' ' << period << '\n';
+    std::size_t part = s.size() - borders(s).back();
+    assert(s.size() % part == 0);
+    std::cout << s.substr(0, part) << " x " << s.size() / part << '\n';
 }
 ```
 
-The program prints `000120 3`.
+This program prints `gpu x 3`.
 
-Naive search tries every start position and compares until the first mismatch. On ordinary text that is fast, because mismatches come early. On repetitive data (DNA, zero-filled blocks, log lines sharing a long prefix) it compares almost the whole pattern every time: n × m steps. `std::string::find` has the same worst case.
+### Practice
 
-**Knuth-Morris-Pratt** keeps the work of a partial match. Suppose the first `k` characters of the pattern match the text and the next one doesn't. The text you just read ends with those `k` characters, so the only start positions still possible are those where a **prefix** of the pattern lines up with a **suffix** of them. The longest such prefix has length `border[k - 1]`: continue from there, without going back in the text. After a full match, do the same with the whole pattern, which also finds overlapping matches.
+1. Write down the borders of `aabaaab`, then check them. (0, 1, 0, 1, 2, 2, 3.)
+2. Replace `while` with `if`. The assertions still hold, but `aaab` now gives a wrong table. Why? (The last entry is 1 instead of 0, because one fallback isn't enough there.) Undo it.
+3. Use `gpugpugp`. Which assertion fails, and why? (`part` is 3, but the last repetition isn't complete.)
 
-The `while` loop looks quadratic and isn't. `k` grows by at most one per character and each fallback shrinks it, so there are at most as many fallbacks as characters: O(m) for the table, O(n) for the search.
-
-The table is useful by itself, as with the period above. For many patterns at once, the same idea on a trie is the Aho-Corasick automaton.
+**Further reading:** [Prefix function](https://cp-algorithms.com/string/prefix-function.html), [searchers in the standard library](https://en.cppreference.com/w/cpp/utility/functional/boyer_moore_searcher)
 
 ## Find every match in a log
 id: find_all
@@ -11299,6 +11639,243 @@ KMP reads each text character once and never moves back, so the search is O(n + 
 Two details decide correctness. After a full match, continue from `border[m - 1]`, not from 0, or overlapping matches are lost (`"aa"` in `"aaaa"`). And that fallback has to happen before the next character is read, because `pattern[m]` would be out of range.
 
 An equivalent route is the Z-function of `pattern + separator + text`, which needs a separator that occurs in neither. A rolling hash (Rabin-Karp) is also linear on average, but equal hashes must be verified, and verifying a million overlapping matches is quadratic again. For everyday searches on ordinary text, `std::string::find` or `std::boyer_moore_searcher` is faster than KMP, because it skips ahead on early mismatches.
+
+## Chapter 10 review
+id: cpp_advanced_review
+minutes: 6
+summary: How to recognize which technique fits a problem, and how to combine two of them.
+concepts: review, choosing an algorithm
+
+**Goal:** choose a technique from the wording of a problem. The next lab needs more than one of them.
+
+### What does the problem ask for?
+
+| Wording | Try | Cost |
+|---|---|---|
+| The cheapest path, costs are not negative | Dijkstra's algorithm | O((V + E) log V) |
+| The path with the fewest steps | Breadth-first search (chapter 9) | O(V + E) |
+| An order in which everything comes after what it needs | Topological order | O(V + E) |
+| The best of many combinations, built step by step | Dynamic programming | Number of entries × work for each |
+| The smallest value that is enough, or the largest one that still works | Binary search on the answer | Number of checks × cost of one check |
+| All places where a pattern occurs | KMP | O(n + m) |
+
+### Common mistakes
+
+| Symptom | Likely cause |
+|---|---|
+| Dijkstra visits vertices in a strange order | The vertex comes first in the pair, or `std::greater` is missing |
+| Wrong results only for large inputs | A sum of costs in an `int` |
+| Tasks are missing from the order | There is a cycle, and nobody checked the size of the result |
+| Table entries are read before they are filled | The order of the loops doesn't fit the rule |
+| Binary search never ends | `low` or `high` is set to a value that doesn't shrink the range |
+| Overlapping matches are missing | `k` was set to 0 after a match |
+
+### Every table needs an order
+
+In dynamic programming, each entry must be calculated after the entries it reads. For amounts, this order is obvious: from small to large. If the entries belong to the vertices of a graph, there is no such natural order. You have to calculate one first.
+
+It can also help to calculate two tables, for example one for what comes **before** an element and one for what comes **after** it. The second one is often the first one with the direction reversed.
+
+## Find the tasks that must not be late
+id: critical_tasks
+difficulty: hard
+minutes: 35
+summary: In a project whose tasks run in parallel, find each task that delays the end if it takes longer.
+concepts: mixed practice
+
+A project has `n` tasks, numbered from 0 to `n - 1`. Task `i` takes `minutes[i]`, which is between 1 and 10⁹. Each pair `(a, b)` in `deps` means that task `b` can only start when task `a` is finished. Pairs may repeat. Tasks that don't wait for each other can run at the same time, any number of them, and each task starts as early as possible.
+
+A task is **critical** if the whole project ends later as soon as this one task takes a minute longer. Return the numbers of all critical tasks in increasing order. If the dependencies contain a cycle, return an empty vector.
+
+With `minutes = {3, 2, 4, 1, 6}` and the pairs `(0, 1)`, `(0, 2)`, `(1, 3)`, `(2, 3)`:
+
+| Task | Waits for | Runs from – to | One minute longer? |
+|---|---|---|---|
+| 0 | – | 0 – 3 | The project ends at 9 |
+| 1 | 0 | 3 – 5 | Task 3 still has to wait for task 2 |
+| 2 | 0 | 3 – 7 | The project ends at 9 |
+| 3 | 1, 2 | 7 – 8 | The project ends at 9 |
+| 4 | – | 0 – 6 | It ends at 7, before the project does |
+
+The project ends after 8 minutes, and the result is `{0, 2, 3}`.
+
+There can be 100 000 tasks and 200 000 pairs, and a single chain can contain all tasks. Calculating the end of the project again for each task is too slow.
+
+### Hints
+- When does a task finish if you know when all the tasks it waits for finish? In which order can you calculate this?
+- The end of the project tells you nothing about a single task yet. How much time do you need **after** a task, for the longest chain that starts behind it?
+- A task is critical if the time before it, its own time and the time after it add up to the length of the project.
+
+### Starter
+```cpp
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(const std::vector<int>& minutes, const std::vector<std::pair<int, int>>& deps) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(const std::vector<int>& minutes, const std::vector<std::pair<int, int>>& deps) {
+    const std::size_t n = minutes.size();
+    std::vector<std::vector<int>> needed_by(n);
+    std::vector<int> waits_for(n, 0);
+    for (const auto& [a, b] : deps) {
+        needed_by[a].push_back(b);
+        ++waits_for[b];
+    }
+
+    // An order in which each task comes after the ones it waits for. The vector is also the queue.
+    std::vector<int> order;
+    order.reserve(n);
+    for (std::size_t v = 0; v < n; ++v) {
+        if (waits_for[v] == 0) order.push_back(static_cast<int>(v));
+    }
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        for (int w : needed_by[order[i]]) {
+            if (--waits_for[w] == 0) order.push_back(w);
+        }
+    }
+    if (order.size() < n) return {};
+
+    std::vector<long long> before(n, 0);        // the longest chain that ends before the task starts
+    long long length = 0;
+    for (int v : order) {
+        const long long finish = before[v] + minutes[v];
+        length = std::max(length, finish);
+        for (int w : needed_by[v]) before[w] = std::max(before[w], finish);
+    }
+
+    std::vector<long long> after(n, 0);         // the longest chain that starts when the task finishes
+    for (std::size_t i = n; i-- > 0;) {
+        const int v = order[i];
+        for (int w : needed_by[v]) after[v] = std::max(after[v], minutes[w] + after[w]);
+    }
+
+    std::vector<int> critical;
+    for (std::size_t v = 0; v < n; ++v) {
+        if (before[v] + minutes[v] + after[v] == length) critical.push_back(static_cast<int>(v));
+    }
+    return critical;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(minutes, deps):
+    n = len(minutes)
+    needed_by, waits_for = [[] for _ in range(n)], [0] * n
+    for a, b in deps:
+        needed_by[a].append(b)
+        waits_for[b] += 1
+    order = [v for v in range(n) if waits_for[v] == 0]
+    for v in order:
+        for w in needed_by[v]:
+            waits_for[w] -= 1
+            if waits_for[w] == 0:
+                order.append(w)
+    if len(order) < n:
+        return []
+    start, rest = [0] * n, list(minutes)
+    for v in order:
+        for w in needed_by[v]:
+            start[w] = max(start[w], start[v] + minutes[v])
+    for v in reversed(order):
+        rest[v] += max((rest[w] for w in needed_by[v]), default=0)
+    length = max(rest)
+    return [v for v in range(n) if start[v] + rest[v] == length]
+
+
+CASES = [
+    [[3, 2, 4, 1, 6], [[0, 1], [0, 2], [1, 3], [2, 3]]],
+    [[5], []],
+    [[5, 5, 4], []],
+    [[1, 1], [[0, 1], [1, 0]]],
+    [[9, 1, 1], [[1, 2], [2, 1]]],
+    [[2], [[0, 0]]],
+    [[1, 2, 3, 4], [[3, 2], [2, 1], [1, 0]]],
+    [[1, 2, 2, 1], [[0, 1], [0, 2], [1, 3], [2, 3], [0, 1]]],
+    [[10**9] * 5, [[0, 1], [1, 2], [2, 3], [3, 4]]],
+    [[1, 10, 1, 1], [[0, 1], [0, 2], [2, 3]]],
+]
+
+
+def generated(rng, n, m, longest):
+    names = rng.sample(range(n), n)
+    deps = [sorted(rng.sample(range(n), 2)) for _ in range(m)] if n > 1 else []
+    return {"minutes": [rng.randint(1, longest) for _ in range(n)], "deps": [[names[a], names[b]] for a, b in deps]}
+
+
+def big(seed=0):
+    rng = random.Random(seed)
+    n = 100_000
+    names = rng.sample(range(n), n)
+    deps = [[i, i + 1] for i in range(n - 1)]
+    for _ in range(n):
+        a = rng.randrange(n - 60)
+        deps.append([a, a + rng.randint(1, 50)])
+    rng.shuffle(deps)
+    return {"minutes": [rng.randint(1, 10**9) for _ in range(n)], "deps": [[names[a], names[b]] for a, b in deps]}
+
+
+def wide(seed=0):
+    # a short chain decides, and most tasks have some time to spare
+    rng = random.Random(seed)
+    n = 100_000
+    deps = [[rng.randrange(n // 2), rng.randrange(n // 2, n)] for _ in range(2 * n)]
+    return {"minutes": [rng.randint(1, 1000) for _ in range(n)], "deps": deps}
+
+
+def cases():
+    rng = random.Random(10)
+    out = [{"minutes": minutes, "deps": deps} for minutes, deps in CASES]
+    for _ in range(25):
+        n = rng.randrange(1, 12)
+        out.append(generated(rng, n, rng.randrange(2 * n), 4))
+    return out + [{**wide(1), "_name": "100 000 tasks, short chains"}, {**big(1), "_name": "one chain of 100 000 tasks"}]
+
+
+def build():
+    return Problem(slug='critical_tasks', title='Find the tasks that must not be late', difficulty='hard', summary='mixed practice',
+                   params=['minutes', 'deps'], reference=reference, functional_cases=cases,
+                   performance_case=big, time_limit_ms={"cpp": 300})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto minutes = gym::as<std::vector<int>>(args[0]);
+        auto deps = gym::as<std::vector<std::pair<int, int>>>(args[1]);
+        return gym::timed([&] { return solve(minutes, deps); });
+    });
+}
+```
+
+### Editorial
+This lab combines two techniques. The start of a task depends on the tasks before it, so the start times are a table for dynamic programming whose entries belong to the vertices of a graph. A topological order says in which order to fill it, and it also reveals a cycle.
+
+One table isn't enough. `before[v]` is the length of the longest chain that has to finish before `v` starts. `after[v]` is the length of the longest chain that can only start when `v` is finished. For `after`, go through the same order backwards.
+
+The longest chain that contains `v` takes `before[v] + minutes[v] + after[v]`. If this is the length of the whole project, one more minute makes the project longer. If it is less, the difference is the time by which the task can be late without any effect.
+
+Several chains can have the same, largest length. Then their tasks are all critical, because a delay in any one of these chains is enough to delay the end.
+
+A recursive solution that follows the pairs is correct too, but a chain of 100 000 tasks means 100 000 nested calls, which can exceed the stack. In project planning, this method is known as the **critical path method**.
 
 # 11 · Ownership, RAII and move semantics
 Who owns each object, when it dies, and what a move leaves behind.

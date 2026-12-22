@@ -45,7 +45,7 @@ def test_activities(course):
     lab_counts = {
         "python": 96,
         "rust": 76,
-        "cpp": 86,
+        "cpp": 87,
         "rattle": 103,
     }
     assert len(labs) == lab_counts[course.id]
@@ -71,7 +71,7 @@ def test_activities(course):
                          "pyramid_proof", "admit_batch", "dock_shift", "withdrawal_contract", "settle_hold", "magic_sevenths", "count_up_to", "guarded_read", "store_and_return", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
               "cpp": ["cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "repair_averages", "cpp_strings", "tidy_settings", "cpp_pointers", "merge_late", "cpp_classes", "scoreboard",
-                      "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_graphs", "failing_links", "owned_slab", "bounded_stack", "ring_buffer", "kv_store", "price_levels", "order_book"]}[course.id]
+                      "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_graphs", "failing_links", "cpp_dijkstra", "critical_tasks", "owned_slab", "bounded_stack", "ring_buffer", "kv_store", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
     # Same shape as the Rust course: no quizzes, and a short lesson right before every lab. Only the Python
@@ -274,7 +274,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             run = subprocess.run([binary], capture_output=True, text=True, check=True)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 91, checked
+    assert len(checked) == 92, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")

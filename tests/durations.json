@@ -33,6 +33,7 @@
 "tests/test_cpp_course_mutants.py::test_rejects[csv_row]": 26.1,
 "tests/test_cpp_course_mutants.py::test_rejects[dedupe_ids]": 45.1,
 "tests/test_cpp_course_mutants.py::test_rejects[deploy_order]": 31.5,
+"tests/test_cpp_course_mutants.py::test_rejects[critical_tasks]": 90.0,
 "tests/test_cpp_course_mutants.py::test_rejects[diff_cost]": 24.1,
 "tests/test_cpp_course_mutants.py::test_rejects[erase_expired]": 40.3,
 "tests/test_cpp_course_mutants.py::test_rejects[event_bus]": 40.7,

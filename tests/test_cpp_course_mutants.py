@@ -283,6 +283,15 @@ MUTANTS = {
         "slow: long chains": ("            parent_[x] = parent_[parent_[x]];\n", "", "if (size_[a] < size_[b]) std::swap(a, b);", "if (size_[a] > size_[b]) std::swap(a, b);"),
         "slow: counts the roots each time": ("int count() const { return count_; }", "int count() const {\n        int roots = 0;\n        for (std::size_t i = 0; i < parent_.size(); ++i) roots += parent_[i] == static_cast<int>(i);\n        return roots;\n    }"),
     },
+    "critical_tasks": {
+        "ignores the time after a task": ("before[v] + minutes[v] + after[v] == length", "before[v] + minutes[v] == length"),
+        "ignores the time before a task": ("before[v] + minutes[v] + after[v] == length", "minutes[v] + after[v] == length"),
+        "keeps the last chain, not the longest": ("before[w] = std::max(before[w], finish)", "before[w] = finish"),
+        "totals overflow an int": ("std::vector<long long> before(n, 0);", "std::vector<int> before(n, 0);", "std::max(before[w], finish)", "static_cast<int>(std::max<long long>(before[w], finish))"),
+        "does not notice a cycle": ("    if (order.size() < n) return {};\n", "    for (std::size_t v = 0; v < n; ++v)\n        if (waits_for[v] > 0) order.push_back(static_cast<int>(v));\n"),
+        "trusts the numbers as an order": ("    std::vector<long long> before(n, 0); ", "    std::sort(order.begin(), order.end());\n    std::vector<long long> before(n, 0); "),
+        "slow: repeats until nothing changes": ("    for (int v : order) {\n        const long long finish = before[v] + minutes[v];\n        length = std::max(length, finish);\n        for (int w : needed_by[v]) before[w] = std::max(before[w], finish);\n    }", "    for (bool changed = true; changed;) {\n        changed = false;\n        for (std::size_t v = 0; v < n; ++v) {\n            const long long finish = before[v] + minutes[v];\n            length = std::max(length, finish);\n            for (int w : needed_by[v])\n                if (before[w] < finish) before[w] = finish, changed = true;\n        }\n    }"),
+    },
     "cheapest_route": {
         "keeps the first route found": ("if (d + cost < dist[w])", "if (dist[w] == INF)"),
         "totals overflow an int": ("dist[w] = d + cost;", "dist[w] = static_cast<int>(static_cast<unsigned>(d) + cost);"),
