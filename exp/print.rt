@@ -12,11 +12,12 @@ fn move_one(yard: &Mutex<u8, Leveled>, dock: &Mutex<u8, Leveled>)
         *to = *to + 1;
     }
     to.unlock();
-    std::mem::forget(from);
+    from.unlock();
 }
 
 fn count(place: &Mutex<u8, Leveled>) -> u8 {
     let guard = place.lock();
+    println!("held");
     *guard
 }
 
