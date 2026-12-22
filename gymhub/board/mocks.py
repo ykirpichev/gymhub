@@ -22,32 +22,32 @@ class Mock:
 
 FORMS = {
     "usaaio-round-2": Mock(
-        1,
-        ("speed_1_1", "speed_1_2",
-         "speed_2_1", "speed_2_2", "speed_2_3",
-         "speed_3_1", "speed_3_2", "speed_3_3",
-         "speed_4_1", "speed_4_2", "speed_4_3",
-         "speed_5_1", "speed_5_2", "speed_5_3",
-         "speed_6_1", "speed_6_2", "speed_6_3",
-         "speed_7_1", "speed_7_2", "speed_7_3"),
-        ("group_hits", "center_gram", "broadcast_grad", "masked_mean", "pool_tokens",
-         "box_overlap", "vae_draw", "recover_clean"),
+        11,
+        ("two_stage_screen", "self_encoding",
+         "copied_feature", "speed_2_2", "scaled_pca",
+         "half_closed", "gradient_sign", "variance_shift",
+         "prefix_mask", "prune_tokens", "forgotten_scale",
+         "long_text", "qlora_memory", "teacher_student",
+         "soft_suppression", "valid_unet", "dice_choice",
+         "free_bits", "velocity_step", "latent_compression"),
+        ("paired_bootstrap", "center_gram", "hessian_vector", "masked_mean", "nucleus_filter",
+         "box_overlap", "mixture_density", "recover_clean"),
         (60, 75), 7.5, 1.5, False,
     ),
     "usaaio-round-1": Mock(
-        1,
-        ("colab_loss", "eigen_direction", "posterior", "concentration", "partial_derivative",
-         "ridge_minimum", "boolean_axes", "grouped_split", "f1_score", "cluster_update", "pca_variance",
-         "pooled_folds", "accumulated_grad", "batch_broadcast", "eval_mode", "shared_gradient",
-         "dropout_variance", "conv_size", "conv_weights", "receptive_field"),
-        ("line_step", "standardize", "center_mask", "nearest_vote", "true_class_probability",
+        11,
+        ("colab_loss", "matrix_power", "posterior", "concentration", "partial_derivative",
+         "ridge_minimum", "mask_two_axes", "grouped_split", "f1_score", "cluster_update", "pca_variance",
+         "paired_folds", "half_detached", "batch_broadcast", "running_stats", "shared_gradient",
+         "noisy_neuron", "bottleneck_width", "look_at_pixel", "receptive_field"),
+        ("line_step", "pool_statistics", "masked_blocks", "nearest_vote", "pick_temperature",
          "batch_autograd", "manual_backprop", "pooled_filter"),
         (60, 75), 7.5, 1.5, False,
     ),
 }
 
 
-# Each form owns an immutable version and task list. Paper A keeps its original version.
+# Each form owns a version. Changing its task list needs a new one, so that saved attempts never mix.
 VARIANTS = {
     "usaaio-round-1": {
         "b": Mock(

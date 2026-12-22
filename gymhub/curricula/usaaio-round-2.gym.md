@@ -160,43 +160,43 @@ Match each question with the number that answers it.
 ### Explanation
 Recall divides by all real cases, precision by all alarms. The selection rate ignores whether the flags are right. A model can be perfectly calibrated and still have low recall, and it can rank cases well and be badly calibrated. No single number answers all five questions.
 
-## Unequal misses
-id: speed_1_1
+## Screen, then review
+id: two_stage_screen
 difficulty: medium
 minutes: 3
-concepts: false negative rate, fairness
+concepts: precision, base rates
 
-Group A has 8 misses among 40 positives. Group B has 6 misses among 60 positives. Give the absolute gap in miss rates in percentage points.
+In a group of 1,000 people, 100 have a disease. A first test flags 90% of the sick and 20% of the healthy. A second, independent test is given only to those flagged. It confirms 80% of the sick and 10% of the healthy. What percentage of the confirmed people are sick?
 
 ### Answer
-- 010
+- 080
 
 ### Hints
-- Use real positives in each denominator.
+- Follow the numbers of sick and healthy people through both tests.
 
 ### Explanation
-The rates are 8/40 = 20% and 6/60 = 10%, a gap of 10 points. The raw counts, 8 against 6, make the groups look almost equal. Always compare rates when group sizes differ.
+The first test flags 90 sick and 180 healthy people. The second confirms ${9}0\cdot0.8=72$ and ${1}80\cdot0.1=18$. Of 90 confirmed people, 72 are sick, which is 80%. After the first test alone it was only a third. The price is recall, which falls from 90% to 72%.
 
-## Avoid test leakage
-id: speed_1_2
+## A feature that knows the answer
+id: self_encoding
 difficulty: medium
 minutes: 3
-concepts: data leakage
+concepts: data leakage, target encoding
 
-Which operation is safe before evaluating the final model?
+You predict house prices. In each training fold, you replace the city of a house by the mean price of all training houses in that city. Validation houses get the mean from the training fold. Many cities have only one or two houses. The training error is tiny, and the validation error is large. What is the main reason?
 
 ### Choices
-- [ ] Scale on all rows
-- [ ] Select a threshold on test labels
-- [x] Impute test gaps with the training median
-- [ ] Tune on test accuracy
-- [ ] Split augmented copies independently
+- [ ] The validation prices leaked into the city means
+- [x] For a rare city, the mean contains the price of the row itself
+- [ ] Validation houses should get means computed from validation prices
+- [ ] The city means need to be standardized before training
+- [ ] The folds are too small to estimate the validation error
 
 ### Hints
-- Which option sends no information from the test rows back to the model?
+- What value does the feature take for the only house of a city in the training fold?
 
 ### Explanation
-The training median was fixed before anyone looked at the test set. Scaling on all rows leaks test statistics, choosing a threshold or tuning on test results leaks labels, and splitting augmented copies puts near-duplicates of a test image in training.
+The only house of a city gets its own price as a feature. The model learns to trust this feature almost completely, and on new houses it is just the price of one other house. No validation price was used, so the validation error is honest. The usual fix computes each row's mean from the other rows only, or from other folds inside the training data, and pulls rare cities toward the overall mean.
 
 ## The site hiding in the average
 id: hidden_site
@@ -215,47 +215,59 @@ A model is right on 80% of 300 images from two sites together. On the 240 images
 ### Explanation
 There are 240 correct answers in total, and site A supplies 216 of them. That leaves 24 of 60 for site B, only 40%. The mean of 90% and 40% is 65%. The pooled 80% looked fine because site A has four times as many images.
 
-## Audit recall by group
-id: group_hits
+## Could the lead be luck?
+id: paired_bootstrap
 difficulty: medium
 minutes: 8
-concepts: recall, fairness
+concepts: bootstrap, paired comparison
 
-You audit a classifier for two groups. `groups` holds 0 or 1 for each person, `labels` the truth and `flags` the prediction, both binary. Return the recall of group 0 and of group 1 as a list. The recall of a group without positives is 0.
+Two models answered the same questions. `a` and `b` hold 1 for a right answer and 0 for a wrong one. Each row of `draws` lists question numbers drawn with replacement, and a number can occur several times. For each row, compute the accuracy of B minus the accuracy of A on the drawn questions. Return `[lead, share]`. Here `lead` is B's lead on all original questions, and `share` is the fraction of the rows in which B is not better than A.
 
-For `groups=[0,1,1]`, `labels=[1,1,1]` and `flags=[1,0,1]`, group 0 finds its only positive and group 1 finds one of two. Return `[1, 0.5]`.
+For `a=[1, 0, 0]`, `b=[1, 1, 0]` and `draws=[[0, 1, 1], [0, 0, 2]]`, B leads by 1/3. In the second row both are equal. Return `[0.3333, 0.5]` up to rounding.
 
 ### Starter
 ```python
-def solve(groups, labels, flags):
+import numpy as np
+
+def solve(a, b, draws):
     pass
 ```
 
 ### Solution
 ```python
-def solve(groups, labels, flags):
-    totals = [0, 0]
-    hits = [0, 0]
-    for g, y, flag in zip(groups, labels, flags):
-        totals[g] += y
-        hits[g] += y * flag
-    return [h / n if n else 0 for h, n in zip(hits, totals)]
+import numpy as np
+
+def solve(a, b, draws):
+    gap = np.array(b) - np.array(a)
+    resampled = gap[np.array(draws)].sum(axis=1)
+    return [float(gap.mean()), float((resampled <= 0).mean())]
 ```
 
 ### Tests
 ```python
-solve([0,1,1],[1,1,1],[1,0,1]) == [1,0.5]
-solve([],[],[]) == [0,0]
-solve([1,0,1],[0,0,1],[1,1,0]) == [0,0]
-solve([1,0,1,0],[1,1,1,1],[1,0,1,1]) == [0.5,1]
-solve([0,0,0,1,1,1,1],[1,1,0,1,1,1,0],[1,0,1,1,1,0,1]) == [0.5,0.6666666666666666]
+solve([1, 0, 0], [1, 1, 0], [[0, 1, 1], [0, 0, 2]]) == [0.3333333333333333, 0.5]
+solve([1, 1, 0, 0], [0, 1, 1, 1], [[0, 1, 2, 3], [0, 0, 2, 3], [0, 0, 0, 1], [2, 2, 3, 1]]) == [0.25, 0.5]
+solve([1, 0], [1, 0], [[0, 0], [1, 1], [0, 1]]) == [0.0, 1.0]
+solve([1, 1, 1], [0, 0, 1], [[2, 2, 2], [0, 1, 2]]) == [-0.6666666666666666, 1.0]
+solve([0, 1, 0, 1, 0], [1, 1, 0, 0, 1], [[0, 0, 0, 3, 3], [3, 3, 3, 0, 4], [1, 2, 1, 2, 1], [4, 4, 0, 0, 3]]) == [0.2, 0.5]
 ```
 
 ### Hints
-- Recall ignores people whose true label is 0.
+- Both models must be scored on the same drawn questions. Which single number per question is enough?
 
 ### Editorial
-Recall divides hits by positives, so rows with label 0 never matter, even if they are flagged. Count positives and hits per group in one pass. The product `y * flag` is 1 only for a true positive. The third test has a flag on a negative in group 0, and a solution that divides by all flags fails there.
+The difference `b - a` per question is 1, 0 or −1, and it carries all you need. Index it with the matrix of draws to get one row of differences per draw. The lead in a draw is not positive exactly when its sum is not. Comparing sums of whole numbers also avoids rounding trouble that can appear when you subtract two accuracies.
+
+If the share is large, the lead may well be luck. Drawing separate questions for A and B would be a mistake, because it throws away the fact that hard questions are hard for both.
+
+```python
+import numpy as np
+
+def solve(a, b, draws):
+    gap = np.array(b) - np.array(a)
+    resampled = gap[np.array(draws)].sum(axis=1)
+    return [float(gap.mean()), float((resampled <= 0).mean())]
+```
 
 ## When to ask a person
 id: review_band
@@ -1287,22 +1299,22 @@ The kernel matrix is the identity, so $K+\lambda I$ has [[2]] on its diagonal. T
 ### Explanation
 Each equation reads ${2}\alpha_i=y_i$. At $x=0$ the prediction is $\alpha_1\cdot1=2$, half of the target, because the penalty is as large as the kernel value. At $x=0.5$ both kernel values are 0. This kernel says that different points have nothing in common, so the model memorizes and never generalizes. An RBF kernel with a tiny width behaves the same way.
 
-## Penalized slope
-id: speed_2_1
+## Enter the same feature twice
+id: copied_feature
 difficulty: medium
 minutes: 3
-concepts: ridge regression
+concepts: ridge regression, collinearity
 
-Fit $y=wx$ to (1,4) and (3,12) by minimizing the summed squared errors plus ${1}0w^2$. Find $w$.
+You fit $\hat y=w_1x_1+w_2x_2$ to the points $x=1,\,y=3$ and $x=3,\,y=15$. By mistake, both features contain the same number $x$. You minimize the summed squared errors plus ${4}(w_1^2+w_2^2)$. What does the model predict for $x=5$?
 
 ### Answer
-- 002
+- 020
 
 ### Hints
-- Set the derivative to zero.
+- Only the sum $s=w_1+w_2$ matters for the predictions. How does the penalty split it between the two weights?
 
 ### Explanation
-The derivative is zero at $w=\sum xy/(\sum x^2+10)=40/(10+10)=2$. Without the penalty the slope would be 4 and fit both points exactly. A penalty as large as $\sum x^2$ cuts it in half.
+For a given sum $s$, the penalty is smallest with $w_1=w_2=s/2$ and equals ${2}s^2$. The best slope is $s=\frac{\sum xy}{\sum x^2+2}=\frac{48}{12}=4$, so the prediction is 20. With the feature entered once, the slope would be ${4}8/14\approx3.4$. The copy halves the penalty in effect. Without a penalty, infinitely many weight pairs would fit equally well.
 
 ## Test a kernel
 id: speed_2_2
@@ -1325,22 +1337,22 @@ Which two-by-two matrix cannot be a Gram matrix of real vectors?
 ### Explanation
 Two vectors of length 1 cannot have dot product 2. In matrix terms, $z=(1,-1)$ gives $z^TKz=1-4+1=-2$, and a squared length cannot be negative. Negative entries are fine, as the last option shows.
 
-## PCA energy
-id: speed_2_3
+## PCA after scaling
+id: scaled_pca
 difficulty: medium
 minutes: 3
-concepts: PCA, eigenvalues
+concepts: PCA, correlation
 
-A covariance matrix has rows (5,3) and (3,5). What percentage of variance lies along its leading eigenvector?
+Two features have the covariance matrix with rows (25, 9) and (9, 9). You divide each feature by its standard deviation and run PCA on the result. What percentage of the variance does the first component explain?
 
 ### Answer
 - 080
 
 ### Hints
-- Try vectors with equal or opposite coordinates.
+- After scaling, the diagonal entries are 1. What is the entry next to the diagonal?
 
 ### Explanation
-The vector (1,1) gives eigenvalue 5 + 3 = 8 and (1,−1) gives 5 − 3 = 2. The eigenvalues add up to the trace, 10, so the first direction holds 80%.
+The standard deviations are 5 and 3, so the scaled covariance is the correlation, ${9}/15=0.6$. The matrix with rows (1, 0.6) and (0.6, 1) has eigenvalues 1.6 and 0.4, and ${1}.6/2=80\%$. After scaling, the first direction is always $(1,1)$ or $(1,-1)$ for two features. Without scaling it would lean toward the first feature, just because that one varies more.
 
 ## Center a Gram matrix
 id: center_gram
@@ -2373,99 +2385,117 @@ You train with gradient accumulation and clipping. Put the parts of **one** upda
 ### Explanation
 `backward()` adds to the stored gradients, so they are cleared once per update and not once per small batch. Clipping before the last small batch would limit a partial gradient. PyTorch warns if the schedule advances before the first optimizer step, because the first learning rate would be skipped.
 
-## Two gradient paths
-id: speed_3_1
+## A gate that stops half
+id: half_closed
 difficulty: medium
 minutes: 3
-concepts: chain rule
+concepts: matrix gradients, ReLU
 
-Let $y=w^2+w$ and let the loss be $(y-2)^2/2$. Evaluate the derivative of the loss with respect to $w$ at $w=2$.
+Let $W$ have the rows (1, 2) and (−1, 1), and let $x=(3,1)^T$. The loss is $L=\frac12\lVert\mathrm{ReLU}(Wx)\rVert^2$. What is the sum of the four entries of $\partial L/\partial W$?
 
 ### Answer
 - 020
 
 ### Hints
-- Multiply the residual by the inner derivative.
+- Compute $Wx$ first. Then the gradient is an outer product of two vectors.
 
 ### Explanation
-At $w=2$ you have $y=6$, so the outer derivative is $y-2=4$. The inner derivative is ${2}w+1=5$. The product is 20.
+$Wx=(5,-2)$, and ReLU turns it into $(5,0)$. The gradient at the output of $W$ is also $(5,0)$, because the closed gate passes nothing back. The gradient for $W$ is this column times the row $x^T$, with rows (15, 5) and (0, 0). The sum is 20. The second unit learns nothing from this example, and if it is closed for all examples it never recovers.
 
-## One bias per unit
-id: speed_3_2
+## How large must a batch be?
+id: gradient_sign
 difficulty: medium
 minutes: 3
-concepts: parameter count, batch normalization
+concepts: minibatch noise, standard error
 
-An MLP has affine layers with biases of widths 6 to 8 to 3. Between them is batch normalization with learned scale and shift for 8 features. Count all trainable numbers.
+For one weight, the gradients of single examples have mean 2 and standard deviation 12. You average the gradients of a batch of independent examples. How large must the batch be for the mean to lie three standard errors above zero?
 
 ### Answer
-- 099
+- 324
 
 ### Hints
-- Running statistics are not trained.
+- How does the standard error of an average depend on the number of examples?
 
 ### Explanation
-The first layer has ${6}\cdot8+8=56$, normalization has ${2}\cdot8=16$ and the last layer has ${8}\cdot3+3=27$, 99 in total. The 16 running means and variances are saved with the model but get no gradient.
+The standard error is ${1}2/\sqrt B$. Setting ${2}=3\cdot12/\sqrt B$ gives $\sqrt B=18$ and $B=324$. A single example points the wrong way almost as often as the right way. Four times the batch only halves the noise, so many small, noisy steps often beat a few exact ones.
 
-## Dropout variance
-id: speed_3_3
+## Dropout upsets the next layer
+id: variance_shift
 difficulty: medium
 minutes: 3
-concepts: dropout
+concepts: dropout, batch normalization
 
-A constant activation 6 passes through inverted dropout with drop probability 0.5. Find the variance of the resulting value.
+An activation has mean 3 and variance 4 over the training data. It passes through inverted dropout with drop probability 0.5 and then into batch normalization. Which variance does the batch normalization see during training?
 
 ### Answer
-- 036
+- 017
 
 ### Hints
-- List the two equally likely outputs.
+- Compute the mean of the square after dropout. The mean itself does not change.
 
 ### Explanation
-The output is 0 or 12. The mean is still 6, and both values are 6 away from it, so the variance is 36. Dropout keeps the mean and adds noise.
+The mean square before dropout is ${4}+3^2=13$. Dropout keeps half of the values and doubles them, so the mean square becomes $\frac12\cdot4\cdot13=26$. The mean is still 3, and the variance is ${2}6-9=17$. In evaluation dropout is off and the variance is 4 again, but the layer still divides by the stored $\sqrt{17}$. This is why dropout usually comes after the last batch normalization.
 
-## Gradient of a shared shift
-id: broadcast_grad
+## Curvature in one direction
+id: hessian_vector
 difficulty: medium
 minutes: 10
-concepts: autograd, broadcasting
+concepts: second derivatives, autograd
 
-A bias vector `b` is added to every row of a nonempty matrix `x`. The loss is the mean of all squared entries of the result. Return the gradient of the loss with respect to `b` as a list. Use PyTorch.
+A logistic model has the loss $L(w)=\frac1n\sum_i\ln\left(1+e^{-y_i\,x_i\cdot w}\right)$ with labels $y_i$ of 1 or −1. Let $H$ be the matrix of second derivatives of $L$ at `w`. Return the product $Hv$ for a given vector `v` as a list. Use PyTorch, and don't build the matrix $H$.
 
-For `x=[[1,2],[3,4]]` and `b=[1,-1]`, the shifted rows are (2,1) and (4,3). Return `[3, 2]`.
+For `x=[[2]]`, `y=[1]`, `w=[0]` and `v=[3]`, the second derivative is ${2}^2\cdot\frac12\cdot\frac12=1$. Return `[3]`.
 
 ### Starter
 ```python
-def solve(x, b):
+import torch
+import torch.nn.functional as F
+
+def solve(x, y, w, v):
     pass
 ```
 
 ### Solution
 ```python
-def solve(x, b):
-    import torch
-    shift = torch.tensor(b, dtype=torch.float64, requires_grad=True)
-    loss = (torch.tensor(x, dtype=torch.float64) + shift).square().mean()
-    loss.backward()
-    return shift.grad.tolist()
+import torch
+import torch.nn.functional as F
+
+def solve(x, y, w, v):
+    x, y, v = [torch.tensor(t, dtype=torch.float64) for t in (x, y, v)]
+    w = torch.tensor(w, dtype=torch.float64, requires_grad=True)
+    loss = F.softplus(-y * (x @ w)).mean()
+    [grad] = torch.autograd.grad(loss, w, create_graph=True)
+    return torch.autograd.grad(grad @ v, w)[0].tolist()
 ```
 
 ### Tests
 ```python
-solve([[1,2],[3,4]],[1,-1]) == [3,2]
-solve([[0]],[3]) == [6]
-solve([[1,2,3]],[-1,-2,-3]) == [0,0,0]
-solve([[-1,2],[1,4],[6,0]],[3,2]) == [5.0, 3.9999999999999996]
-solve([[1,1],[1,1],[1,1],[1,1]],[1,0]) == [2,1]
+solve([[2]], [1], [0], [3]) == [3]
+solve([[1, 0], [0, 2]], [1, -1], [0, 0], [1, 1]) == [0.125, 0.5]
+solve([[1, 2], [3, -1], [0, 1]], [1, -1, 1], [0.5, -0.25], [1, 0]) == [0.46172100889329876, 0.04053744148001151]
+solve([[1, 1]], [-1], [0.3, 0.2], [1, -1]) == [0, 0]
+solve([[2, 1, 0], [1, -1, 3], [0, 2, 1], [1, 1, 1]], [1, 1, -1, -1], [0.1, -0.2, 0.4], [2, 0, -1]) == [0.5238279649051032, 0.2234011909402697, -0.1132452611300632]
 ```
 
 ### Hints
-- Make `b` a tensor with `requires_grad=True`. The loss must be a single number before you call `backward()`.
+- The gradient is itself a function of `w`. Which number, built from the gradient and `v`, has the derivative $Hv$?
 
 ### Editorial
-The addition broadcasts `b` over all rows, so in the backward pass the gradient is **summed** over rows. By hand, with $n$ rows and $d$ columns, the gradient of $b_j$ is $\frac{2}{nd}\sum_i(x_{ij}+b_j)$. For the example this is $\frac24(2+4)=3$ and $\frac24(1+3)=2$.
+The product of the gradient with the fixed vector $v$ is a single number, and its derivative with respect to $w$ is $Hv$. For that, PyTorch must be able to differentiate the gradient, so compute it with `create_graph=True`. Without this flag, the second call fails.
 
-Autograd does it for you. Use `float64`, since the default `float32` has only seven digits. Note the division by $nd$. The mean runs over all entries, not only over rows.
+You can check the result by hand: $H=\frac1n\sum_ip_i(1-p_i)\,x_ix_i^T$, where $p_i$ is the sigmoid of $x_i\cdot w$. The product costs about as much as two backward passes, however many weights there are. The matrix for a million weights would need terabytes.
+
+```python
+import torch
+import torch.nn.functional as F
+
+def solve(x, y, w, v):
+    x, y, v = [torch.tensor(t, dtype=torch.float64) for t in (x, y, v)]
+    w = torch.tensor(w, dtype=torch.float64, requires_grad=True)
+    loss = F.softplus(-y * (x @ w)).mean()
+    [grad] = torch.autograd.grad(loss, w, create_graph=True)
+    return torch.autograd.grad(grad @ v, w)[0].tolist()
+```
 
 ## Find the element
 id: view_stride
@@ -3471,56 +3501,56 @@ After masking, the third token has weight [[0]]. The exponentials of the other t
 ### Explanation
 The weights are 1/4, 3/4 and 0, and the output is ${0}.25\cdot8+0.75\cdot4=5$. Without the mask the padded token would have a weight of $e^5/(1+3+e^5)\approx97\%$, and the output would be about 98.
 
-## Mask the future
-id: speed_4_1
+## Read a prompt, then write
+id: prefix_mask
 difficulty: medium
 minutes: 3
-concepts: causal mask
+concepts: attention masks
 
-How many positions are allowed across a causal attention matrix with 12 tokens, if every token may also attend to itself?
+A model reads a prompt of 5 tokens and writes 7 more. Prompt tokens may attend to the whole prompt, but not to the written tokens. Each written token may attend to the prompt, to all earlier written tokens and to itself. How many entries of the 12 by 12 attention matrix are allowed?
 
 ### Answer
-- 078
+- 088
 
 ### Hints
-- Count the allowed cells in successive rows.
+- Count the rows of the prompt and of the written part separately.
 
 ### Explanation
-Row $i$ allows $i$ cells, and ${1}+2+\dots+12=12\cdot13/2=78$. A common slip is ${1}44/2=72$, which forgets that the diagonal is allowed.
+The five prompt rows allow 5 entries each, 25 in total. The written rows allow 6, 7 and so on up to 12, which adds up to 63. Together that is 88. A purely causal mask would allow 78. The 10 extra entries let early prompt tokens see later ones, which is safe because the prompt is given and never predicted.
 
-## A vision sequence
-id: speed_4_2
+## Drop half the patches
+id: prune_tokens
 difficulty: medium
 minutes: 3
-concepts: vision transformer
+concepts: vision transformer, attention cost
 
-A 48 by 48 image is split into non-overlapping 12 by 12 patches. Add a class token. How many entries are in one dense attention score matrix?
+A vision transformer has ten layers. To save time, it drops the less important half of its tokens after layer 3, and half of the rest after layer 6. What percentage of the attention scores does it still compute, compared with the model that keeps all tokens?
 
 ### Answer
-- 289
+- 040
 
 ### Hints
-- Include the extra token before squaring.
+- How does the number of scores in one layer change when the number of tokens is halved?
 
 ### Explanation
-There are ${4}\cdot4+1=17$ tokens, and ${1}7^2=289$ entries. Halving the patch side would give 65 tokens and 4,225 entries, almost 15 times as many.
+A layer with half the tokens has a quarter of the scores. The first three layers cost 3 units, the next three $\frac34$ and the last four $\frac4{16}$. That is 4 of 10 units, or 40%. The MLP blocks grow only linearly with the tokens and save less. They still need ${3}+\frac32+1=5.5$ of 10 units.
 
-## Scaling a head
-id: speed_4_3
+## Forget the square root
+id: forgotten_scale
 difficulty: medium
 minutes: 3
-concepts: scaled dot product
+concepts: scaled attention, softmax
 
-The model width is 128, divided evenly among 8 heads. One head has query-key dot product 72. What is its scaled score?
+An attention head has width 4. One token gives half of its attention to one position and splits the rest equally among three others. Now someone removes the division by $\sqrt d$ from the code. What percentage does the first position get?
 
 ### Answer
-- 018
+- 075
 
 ### Hints
-- Use the square root of the head width.
+- How do all scores change? Express what this does to the ratio of two attention weights.
 
 ### Explanation
-Each head has width 16, so the score is 72/4 = 18. The scale uses the width of the vectors in the dot product, not the width of the model.
+At first the ratio is $\frac12:\frac16=3$, so the scaled scores differ by $\ln3$. Without the division, all scores are twice as large and differ by ${2}\ln3$, a ratio of 9. The weights are 9 to 1 to 1 to 1, and the first position gets $\frac9{12}=75\%$. With a head of width 64 the ratio would be ${3}^8=6561$, and almost no gradient would reach the other positions.
 
 ## Causal attention from logits
 id: masked_mean
@@ -4919,102 +4949,123 @@ Put the steps for one training batch of a causal language model in order.
 ### Explanation
 Padding works on token counts, so tokenization comes first. The shift gives each position the next token as its target. The mean runs over real targets only. If padding counts, the model is rewarded for predicting padding, which is easy, and the loss looks better than it is.
 
-## Uneven padding
-id: speed_5_1
+## Score a text longer than the context
+id: long_text
 difficulty: medium
 minutes: 3
-concepts: next-token targets
+concepts: perplexity, sliding window
 
-Sequences of lengths 7, 4 and 3 include start and stop tokens. Pad to length 7. How many real next-token targets remain after shifting and masking?
+A language model reads at most 128 tokens. You want its loss on a text of 1,000 tokens. The first window covers tokens 1 to 128 and scores all of them except the first. Each further window moves on by 64 tokens and scores only its last 64, so that every token has enough context. The last window may be shorter. How many windows do you need?
 
 ### Answer
-- 011
+- 015
 
 ### Hints
-- The first token of a sequence is never predicted.
+- How many tokens are covered after the first window, and how many does each further one add?
 
 ### Explanation
-Each sequence loses its first token as a target, so ${6}+3+2=11$ remain of 18 shifted positions. Dividing the loss by 18 would make it look too small.
+The first window covers 128 tokens and each further one adds 64. The remaining 872 need ${8}72/64\approx13.6$, so 14 more windows, 15 in total. Windows without overlap would need only 8, but the first tokens of each would be predicted with almost no context. The reported perplexity would then be too high.
 
-## Low-rank update
-id: speed_5_2
+## Train on top of 4-bit weights
+id: qlora_memory
 difficulty: medium
 minutes: 3
-concepts: LoRA
+concepts: LoRA, quantization, memory
 
-A frozen projection maps 32 features to 48. Add rank-3 factors with no biases. How many new trainable values are needed?
+A frozen 2048 by 2048 layer is stored with 4 bits per weight. You train a LoRA adapter of rank 8 on it, in 32-bit numbers and with Adam. How much memory do the adapter's weights, its gradients and Adam's two running averages need together, as a percentage of the frozen layer?
 
 ### Answer
-- 240
+- 025
 
 ### Hints
-- Count the two narrow matrices.
+- Compute the bytes of the frozen layer. Then count the numbers in the adapter and how many copies of each you store.
 
 ### Explanation
-One factor has ${3}2\cdot3$ entries and the other ${3}\cdot48$, 240 together. The frozen matrix has 1,536.
+The frozen layer takes ${2}048^2/2$ bytes, which is 2 MiB. The adapter has ${8}\cdot(2048+2048)=32{,}768$ numbers. With four copies of 4 bytes each, that makes 512 KiB, or 25%. The adapter has under 1% as many numbers as the layer, so storage per number matters. Training the full layer in 32 bits would need 64 MiB.
 
-## Changing the vocabulary
-id: speed_5_3
+## What the student gets wrong
+id: teacher_student
 difficulty: medium
 minutes: 3
-concepts: tied embeddings
+concepts: KL divergence, distillation
 
-Which change directly increases the number of rows in a tied token embedding and output matrix?
+For the next token, a teacher model gives four words the probabilities 1/2, 1/4, 1/8 and 1/8. A student gives them 1/8, 1/8, 1/4 and 1/2. Give 1,000 times the KL divergence $\sum_ip_i\log_2\frac{p_i}{q_i}$ from the teacher $p$ to the student $q$, in bits.
 
-### Choices
-- [ ] Double sequence length
-- [x] Add 50 token IDs
-- [ ] Use more attention heads
-- [ ] Increase batch size
-- [ ] Freeze the encoder
+### Answer
+- 875
 
 ### Hints
-- What does one row stand for?
+- All ratios are powers of 2. Some of the logarithms are negative.
 
 ### Explanation
-There is one row per token ID. Because input and output share the matrix, 50 new tokens add 50 rows once, not twice. A longer sequence reads the same rows more often.
+The logarithms are 2, 1, −1 and −2. Weighted with the teacher's probabilities they give ${1}+0.25-0.125-0.25=0.875$ bits, so the answer is 875. The teacher's entropy is 1.75 bits. A student trained on its samples therefore has a loss of 2.625 bits, and only the 0.875 can be trained away.
 
-## Pool a padded sentence
-id: pool_tokens
+## Filter the next token
+id: nucleus_filter
 difficulty: medium
 minutes: 8
-concepts: masked mean
+concepts: sampling, softmax
 
-Turn a sentence into one vector. `vectors` holds one row per token, and `mask` has 1 for a real token and 0 for padding. Return the mean of the real rows. If there are none, return a zero vector of the same width.
+`logits` holds one score per token. Nucleus sampling keeps the smallest number of most likely tokens whose total probability is at least `p`. The others get probability 0, and the kept ones are rescaled to sum to 1. Return the new probabilities in the original token order. If two tokens are equally likely, the one with the lower index comes first. `p` lies between 0 and 1. Use NumPy or PyTorch.
 
-For `vectors=[[1,2],[9,9],[3,4]]` and `mask=[1,0,1]`, return `[2, 3]`.
+For probabilities 0.5, 0.3 and 0.2 and `p=0.6`, the first token is not enough, so two are kept. Return `[0.625, 0.375, 0]`.
 
 ### Starter
 ```python
-def solve(vectors, mask):
+import numpy as np
+
+def solve(logits, p):
     pass
 ```
 
 ### Solution
 ```python
-def solve(vectors, mask):
-    kept = [v for v, flag in zip(vectors, mask) if flag]
-    if not kept:
-        return [0.0] * len(vectors[0])
-    return [sum(c) / len(kept) for c in zip(*kept)]
+import numpy as np
+
+def solve(logits, p):
+    z = np.array(logits, dtype=float)
+    q = np.exp(z - z.max())
+    q /= q.sum()
+    order = np.argsort(-q, kind="stable")
+    before = np.cumsum(q[order]) - q[order]
+    kept = order[before < p]
+    out = np.zeros_like(q)
+    out[kept] = q[kept] / q[kept].sum()
+    return out.tolist()
 ```
 
 ### Tests
 ```python
-solve([[1,2],[9,9],[3,4]],[1,0,1]) == [2,3]
-solve([[1,-1]],[0]) == [0,0]
-solve([[-2],[3]],[1,1]) == [0.5]
-solve([[2,1,4],[0,1,2]],[0,1]) == [0,1,2]
-solve([[6,0],[0,6],[3,3],[100,100],[100,100]],[1,1,1,0,0]) == [3,3]
+solve([-0.6931471805599453, -1.2039728043259361, -1.6094379124341003], 0.6) == [0.625, 0.375, 0]
+solve([0, 3, 1, 2], 0.7) == [0.0, 0.7310585786300049, 0.0, 0.2689414213699951]
+solve([1, 1, 1, 1], 0.4) == [0.5, 0.5, 0, 0]
+solve([2, 900, 1], 0.3) == [0, 1, 0]
+solve([-1, 0.5, 0.2, 0.4, -3], 0.95) == [0.07777860593029372, 0.3485795281039287, 0.25823406577602537, 0.3154078001897521, 0.0]
+solve([5], 0.5) == [1]
 ```
 
 ### Hints
-- By which number do you divide, the length of the sequence or the number of real tokens?
+- Sort the probabilities from high to low. A token is kept if the tokens before it have not yet reached `p`.
 
 ### Editorial
-Divide by the number of real tokens. If you multiply the padded rows by zero and call `mean`, the sum is right but the divisor counts padding, so short sentences get short vectors. Then two sentences look different only because one was padded more.
+After sorting, compute for each token the total probability of all tokens **before** it. The token is needed exactly when this total is still below `p`. That keeps the token which crosses the limit, and always at least one. Testing whether the total including the token is at most `p` drops the crossing token, and in the example it would keep only the first.
 
-The empty case needs its own line, since otherwise you divide by zero. In a batch you would write `(x * mask[..., None]).sum(1) / mask.sum(1, keepdim=True).clamp(min=1)`.
+Finally write the kept values back to their original places. Subtracting the largest score before the exponential avoids an overflow for large scores and leaves the softmax unchanged.
+
+```python
+import numpy as np
+
+def solve(logits, p):
+    z = np.array(logits, dtype=float)
+    q = np.exp(z - z.max())
+    q /= q.sum()
+    order = np.argsort(-q, kind="stable")
+    before = np.cumsum(q[order]) - q[order]
+    kept = order[before < p]
+    out = np.zeros_like(q)
+    out[kept] = q[kept] / q[kept].sum()
+    return out.tolist()
+```
 
 ## One merge
 id: bpe_symbols
@@ -5902,56 +5953,56 @@ Match each symptom with its most likely cause.
 ### Explanation
 Suppression removes a box if its IoU with a better one is above the limit. A low limit removes real neighbors as well. Skip connections bring back the fine positions that pooling lost. And each geometric change of an image must be applied to its labels too.
 
-## Overlapping predictions
-id: speed_6_1
+## Lower the score instead of deleting
+id: soft_suppression
 difficulty: medium
 minutes: 3
-concepts: IoU
+concepts: soft NMS, IoU
 
-Two squares of side 6 share a 4 by 6 strip. Give their IoU as a percent.
+Soft suppression repeatedly picks the remaining box with the highest score. It then multiplies every other remaining score by 1 minus that box's IoU with the picked one. Boxes A, B and C have scores 0.9, 0.8 and 0.7. The IoU is 0.5 for A and B, 0.25 for A and C, and 0.6 for B and C. What is the score of B when it is picked? Give 1,000 times the value.
 
 ### Answer
-- 050
+- 160
 
 ### Hints
-- Subtract the overlap once from the summed areas.
+- Update both scores after picking A. Which box comes next?
 
 ### Explanation
-The overlap is 24 and the union is 36 + 36 − 24 = 48, so the IoU is 50%. Each box is covered to 67%. IoU is stricter than it looks.
+After A is picked, B drops to ${0}.8\cdot0.5=0.4$ and C to ${0}.7\cdot0.75=0.525$. So C comes next and lowers B again, to ${0}.4\cdot0.4=0.16$. The answer is 160. Ordinary suppression with a limit of 0.4 would delete B at once. Here a heavily covered object can still be found, with little confidence.
 
-## Decoder channels
-id: speed_6_2
+## The border it cannot see
+id: valid_unet
 difficulty: medium
 minutes: 3
-concepts: U-Net, parameter count
+concepts: U-Net, output size
 
-A U-Net joins a skip connection with 24 channels and a decoder with 16 channels by concatenation. A 1 by 1 convolution with bias maps the result to 7 channels. Count weights and biases.
+A U-Net uses 3 by 3 convolutions without padding. Each stage has two of them. There are two stages with 2 by 2 pooling after each, then a bottom stage, then two stages on the way up, each after doubling the width. Skip connections are cropped to fit. The input is 140 pixels wide. How wide is the output?
 
 ### Answer
-- 287
+- 100
 
 ### Hints
-- Concatenation adds channels.
+- Every stage removes 4 pixels at its own resolution. Go through the five stages in order.
 
 ### Explanation
-Each output channel has 40 weights and a bias, so there are ${7}\cdot41=287$. The size of the image does not matter.
+On the way down the width goes from 140 to 136, 68, 64 and 32. The bottom stage makes it 28. On the way up it goes to 56, 52, 104 and 100. So 20 pixels are lost on each side. A pixel lost at the bottom costs four at the top. To segment a large image, you cut it into overlapping tiles so that these borders are covered by a neighbor.
 
-## Mask quality
-id: speed_6_3
+## Mark pixels that are probably background?
+id: dice_choice
 difficulty: medium
 minutes: 3
-concepts: Dice
+concepts: Dice, thresholds
 
-A prediction has 30 foreground pixels, the truth has 50, and 24 overlap. Give Dice as a percentage.
+A model is calibrated on an image of 30 pixels. Ten pixels are foreground with probability 0.9 each, ten with 0.45 and ten with 0.25. You mark some groups as foreground and judge the result by $\frac{2E}{M+T}$. Here $E$ is the expected number of correctly marked pixels, $M$ the number of marked pixels and $T$ the expected number of foreground pixels. What is the best value you can reach, in percent?
 
 ### Answer
-- 060
+- 075
 
 ### Hints
-- Use twice the intersection.
+- $T$ does not depend on your choice. Add the groups in order of probability and compare.
 
 ### Explanation
-${2}\cdot24/(30+50)=60\%$. The IoU of the same masks is 24/56, about 43%. Dice is never below IoU, so say which one you report.
+$T=9+4.5+2.5=16$. Marking the first group gives ${1}8/26\approx69\%$. Adding the second gives ${2}7/36=75\%$, and adding the third ${3}2/46\approx70\%$. So the best is 75%, and it marks pixels that are more likely background than not. For Dice the best limit is half the best score, here 37.5%, not 50%.
 
 ## Measure overlap
 id: box_overlap
@@ -7004,97 +7055,119 @@ A clean value 10 is multiplied by 0.8, and noise 5 by 0.6. What is their sum, th
 ### Explanation
 ${8}+3=11$. The weights satisfy ${0}.8^2+0.6^2=1$, so data and noise of variance 1 give a mixture of variance 1.
 
-## Gaussian penalty
-id: speed_7_1
+## A penalty with an allowance
+id: free_bits
 difficulty: medium
 minutes: 3
-concepts: KL divergence
+concepts: VAE, KL divergence
 
-A VAE encodes an image as a Gaussian with mean (2,4) and variance 1 in each dimension. Compute its KL divergence to a standard normal with independent dimensions, in nats.
+An encoder outputs four latent dimensions with variance 1 and the means 0, 1, 2 and 4. The KL divergence of each dimension to a standard normal is replaced by 1 whenever it is smaller than 1. What is the total penalty?
 
 ### Answer
-- 010
+- 012
 
 ### Hints
-- Sum the one-dimensional penalties.
+- For variance 1 only the mean matters. Apply the minimum to each dimension before adding.
 
 ### Explanation
-With variance 1 each dimension costs $\mu^2/2$, so the sum is ${2}+8=10$. Codes far from zero are expensive. That keeps them where the sampler will look.
+With variance 1 the divergence is $\mu^2/2$, which gives 0, 0.5, 2 and 8. The first two are raised to 1, so the total is 12 instead of 10.5. Below the limit the penalty is constant and has no gradient. The encoder can use up to 1 nat per dimension for free, which keeps it from switching dimensions off early in training.
 
-## Recover the signal
-id: speed_7_2
+## Step with a velocity
+id: velocity_step
 difficulty: medium
 minutes: 3
-concepts: diffusion
+concepts: diffusion, v-prediction, DDIM
 
-A noisy value is 13 and the noise estimate is 3. The clean value was scaled by 0.8 and the noise by 0.6. What is the estimated clean value?
+A noisy value is $x_t=0.8\,x_0+0.6\,\epsilon$. Instead of the noise, a model predicts $v=0.8\,\epsilon-0.6\,x_0$. For $x_t=10$ it returns $v=5$. A deterministic step now moves to the noise level where the factors are 0.6 for $x_0$ and 0.8 for $\epsilon$. What is the new value?
 
 ### Answer
-- 014
+- 011
 
 ### Hints
-- Subtract the weighted noise and divide by the signal strength.
+- Combine $x_t$ and $v$ so that one unknown drops out. Note that ${0}.8^2+0.6^2=1$.
 
 ### Explanation
-$(13-0.6\cdot3)/0.8=11.2/0.8=14$. An error of 1 in the noise estimate moves the result by 0.75.
+Since ${0}.8x_t-0.6v=x_0$, the clean value is ${8}-3=5$. In the same way $\epsilon=0.6x_t+0.8v=6+4=10$. The new value is ${0}.6\cdot5+0.8\cdot10=11$. This step goes toward more noise, and the same formula runs it backward. Predicting $v$ works at every noise level. At pure noise, dividing by a signal factor of 0 to get $x_0$ from $\epsilon$ would fail.
 
-## Latent grid
-id: speed_7_3
+## How much does the autoencoder squeeze?
+id: latent_compression
 difficulty: medium
 minutes: 3
-concepts: latent space
+concepts: latent diffusion, compression
 
-An encoder reduces each side of a 64 by 64 RGB image by a factor of 8 and outputs four channels. How many numbers does the latent hold?
+An autoencoder turns an RGB image of 256 by 256 pixels with 8 bits per channel into a latent. Each side shrinks by a factor of 8, and the latent has 4 channels in 16-bit numbers. How many times fewer bits does the latent have?
 
 ### Answer
-- 256
+- 024
 
 ### Hints
-- Shrink both sides before counting channels.
+- Compare how many numbers there are, then how many bits each one takes.
 
 ### Explanation
-${8}\cdot8\cdot4=256$, against 12,288 numbers in the image. That is a factor of 48. Latent diffusion runs all its steps on the small grid and decodes once.
+The image has ${2}56^2\cdot3=196{,}608$ numbers and the latent ${3}2^2\cdot4=4{,}096$, a factor of 48. Each latent number takes twice as many bits, so the factor is 24. For self-attention over all positions the gain is larger still. There are 64 times fewer positions, and therefore 4,096 times fewer pairs.
 
-## Sample a latent vector
-id: vae_draw
+## How likely is this point?
+id: mixture_density
 difficulty: medium
 minutes: 8
-concepts: reparameterization trick
+concepts: Gaussian mixture, log-sum-exp
 
-An encoder returned means `mu` and natural log variances `logvar`. The noise `eps` was already drawn from a standard normal. Return the sample $z=\mu+\sigma\,\epsilon$ for each coordinate as a list. Do not draw new noise. Use PyTorch.
+A simple generative model places a Gaussian with variance `var` in every dimension on each row of `centers`, all with equal weight. For each row of `points`, return the natural logarithm of the mixture's density as a list. In $d$ dimensions, one Gaussian with center $c$ has the density
 
-For `mu=[1,2]`, `logvar=[0,0]` and `eps=[3,-1]`, both standard deviations are 1. Return `[4, 1]`.
+$$(2\pi\,\text{var})^{-d/2}\exp\left(-\frac{\lVert x-c\rVert^2}{2\,\text{var}}\right).$$
+
+Points can lie so far from every center that the density rounds to 0. The logarithm must still be right. Use PyTorch.
+
+For `points=[[0]]`, `centers=[[0]]` and `var=1`, return `[-0.9189]` up to rounding.
 
 ### Starter
 ```python
-def solve(mu, logvar, eps):
+import math
+import torch
+
+def solve(points, centers, var):
     pass
 ```
 
 ### Solution
 ```python
-def solve(mu, logvar, eps):
-    import torch
-    m, v, e = [torch.tensor(t, dtype=torch.float64) for t in (mu, logvar, eps)]
-    return (m + (0.5 * v).exp() * e).tolist()
+import math
+import torch
+
+def solve(points, centers, var):
+    x, c = [torch.tensor(t, dtype=torch.float64) for t in (points, centers)]
+    squared = ((x[:, None] - c[None]) ** 2).sum(-1)
+    peak = -x.shape[1] / 2 * math.log(2 * math.pi * var)
+    return (peak + torch.logsumexp(-squared / (2 * var), 1) - math.log(len(c))).tolist()
 ```
 
 ### Tests
 ```python
-solve([1,2],[0,0],[3,-1]) == [4,1]
-solve([0],[1.3862943611198906],[2]) == [4]
-solve([3],[4],[0]) == [3]
-solve([2,-4],[-2,2],[-3,1]) == [0.896361676485673, -1.281718171540955]
-solve([0,0,0],[-1000,0,2],[5,5,5]) == [3.5622882033706427e-217, 5.0, 13.591409142295225]
+solve([[0]], [[0]], 1) == [-0.9189385332046727]
+solve([[1, 0], [0, 2]], [[1, 1], [-1, 0], [0, 0]], 0.5) == [-2.525606255850808, -4.073496154961225]
+solve([[100, 100]], [[0, 0], [1, 1]], 0.1) == [-98010.22843915397]
+solve([[0.5]], [[0], [1], [0], [1]], 2) == [-1.3280121234846454]
+solve([[1, 2, 3], [0, 0, 0], [-1, 4, 2]], [[1, 2, 3], [0, 1, 0]], 0.25) == [-1.3705212382151806, -3.370521238489019, -19.370475839594906]
 ```
 
 ### Hints
-- How do you get a standard deviation from a log variance?
+- Stay with logarithms until the end. PyTorch has a function for the logarithm of a sum of exponentials.
 
 ### Editorial
-$\sigma=e^{v/2}$, since $\ln\sigma^2=2\ln\sigma$. Using $e^v$ gives the variance and is wrong by a square. In the second test the variance is 4, so the noise is multiplied by 2, not by 4.
+Pair every point with every center to get a matrix of squared distances. The logarithm of the density is the constant $-\frac d2\ln(2\pi\,\text{var})$ plus the log-sum-exp of $-\frac{\lVert x-c\rVert^2}{2\,\text{var}}$ over the centers, minus the logarithm of the number of centers. `torch.logsumexp` pulls out the largest exponent before it takes any exponential. The direct way computes $\ln0$ for a distant point and returns minus infinity.
 
-Networks predict the log variance because it can be any real number, while a variance must be positive. A log variance of −1,000 is no problem here and simply means almost no noise.
+This is the density of a data set blurred with Gaussian noise. Its gradient with respect to $x$ is what a diffusion model learns.
+
+```python
+import math
+import torch
+
+def solve(points, centers, var):
+    x, c = [torch.tensor(t, dtype=torch.float64) for t in (points, centers)]
+    squared = ((x[:, None] - c[None]) ** 2).sum(-1)
+    peak = -x.shape[1] / 2 * math.log(2 * math.pi * var)
+    return (peak + torch.logsumexp(-squared / (2 * var), 1) - math.log(len(c))).tolist()
+```
 
 ## Denoise a batch
 id: recover_clean
