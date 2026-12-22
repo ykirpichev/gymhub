@@ -49,3 +49,33 @@
 .pl-guess summary { cursor:pointer; font-weight:650; color:var(--good); }
 
 .pl-story .pl-inline { border:0; background:none; color:var(--good); padding:0; cursor:help; font:inherit; text-decoration:underline dotted; text-underline-offset:3px; }
+
+/* Paired examples in the introduction and the method. */
+.pi-picture { font-size:13px; font-variant-numeric:tabular-nums; margin:14px 0 8px; }
+.pi-picture .pr-bars { margin:0; }
+.pi-picture .pr-bars > div { grid-template-columns:minmax(0,1fr); gap:2px; margin:8px 0; }
+.pi-picture .pr-bars dd { grid-template-columns:minmax(0,1fr) auto; }
+.pi-picture svg { max-width:360px; }
+.pi-picture + output { font-weight:650; }
+.pl-scene > strong { display:block; line-height:1.4; font-size:16px; }
+.pl-scene .pl-options label { min-width:0; }
+.pl-scene .pl-options select { margin-block:2px; }
+.pi-row,.pi-work > div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 12px; margin:9px 0; }
+.pi-row > div,.pi-turns,.pi-parts { height:12px; display:flex; overflow:hidden; border-radius:4px; background:color-mix(in srgb,var(--text) 8%,transparent); }
+.pi-row > div,.pi-work code { grid-column:1/-1; }
+.pi-row i,.pi-turns i,.pi-p0 { background:var(--good); }
+.pi-row:first-child:not(:last-child) i,.pi-turns:first-of-type i,.pi-p1 { background:#708bad; }
+.pi-turns { gap:2px; margin:4px 0 10px; }
+.pi-turns i { flex:1; }
+.pi-parts { height:18px; }
+.pi-labels { display:flex; gap:5px 14px; flex-wrap:wrap; margin:8px 0; }
+.pi-labels i { display:inline-block; width:10px; height:10px; margin-right:5px; border-radius:2px; }
+.pi-p2 { background:#d58d2b; }
+.pi-p3 { background:#936ac6; }
+.pi-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(25px,1fr)); gap:3px; margin:5px 0 10px; }
+.pi-tiles span { background:var(--panel); text-align:center; border-radius:5px; font-size:12px; padding:6px 0; }
+.pi-tiles .pi-on { color:var(--panel); background:var(--good); font-weight:650; }
+.pi-tiles .pi-wait { color:#663600; background:#ffe3b4; }
+.pi-work > div { border-top:1px solid var(--line); padding-top:8px; }
+.pi-work code { background:transparent; padding:0; font-size:13px; white-space:normal; overflow-wrap:anywhere; }
+.pi-work b { font-variant-numeric:tabular-nums; }

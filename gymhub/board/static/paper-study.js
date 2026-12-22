@@ -288,7 +288,7 @@ const paperStudy = (() => {
     root.addEventListener("paperjump",e=>workspace.jump(e.detail),{signal});
     if (space.discuss && wide.matches && threads.active() && !current()?.recall && !parts[4]) ask(null,null,true);
     else space.discuss=false;
-    if (lab) paperLabs.bind(lab,experiment);
+    if (lab) paperLabs.bind(lab,experiment,paperLessons.get(paper),find(".pl-scene"));
     if (experiment) find("[data-explain-lab]").onclick = () => ask(undefined,1);
 
     // Only public reading material can be selected. Never include the

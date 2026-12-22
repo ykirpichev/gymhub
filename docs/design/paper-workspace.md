@@ -1,6 +1,6 @@
 # Exploring a paper
 
-Try `#/papers/flash-attention/understand`, `#/papers/biseek/understand` or `#/papers/loopserve/understand`. Each starts with a short problem and an interactive example. Predictions follow the introduction in Skim and appear alongside the evidence in the longer guides. Other guides can still open with a prediction. Select a diagram node to read its explanation, jump to the related section, inspect the source page or start a discussion.
+All 45 bundled papers start with a short problem and an interactive example. Try `#/papers/superart/understand` to rotate a hinge or `#/papers/streamjit/understand` to explore duplicate alerts. Predictions follow the introduction in Skim and appear alongside the evidence in the longer guides. Imports without reviewed teaching notes keep the original reading flow. Select a diagram node to read its explanation, jump to the related section, inspect the source page or start a discussion.
 
 On desktop the guide opens alongside the original PDF. The PDF scrolls continuously. Select a diagram node or open a section to follow its source. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper and puts the source away during recall.
 
@@ -12,9 +12,9 @@ The PDF loads directly from arXiv using the pinned PDF.js build. `paper-scroll.j
 
 **Pin figure** and **Pin beside guide** open a reference in the companion. Pinned discussions appear first in the saved discussion menu. **Branch** creates a child discussion. **Explore this reply** branches from the selected part of an answer or its first 2,000 characters. Only the excerpt shown in the context preview carries over from the parent. Use **Parent** to go back.
 
-## Teaching pilots
+## Reading support
 
-Select a dotted term to see its intuition, technical definition or math. **I’m lost** prioritizes a term marked for review, then an unfamiliar term. Ratings are shared across these three papers in the current browser and account. **Ask about this passage** opens a prepared example. Readers with tutor access can edit and send the accompanying question.
+Select a dotted term to see its intuition, technical definition or math. **I’m lost** prioritizes a term marked for review, then an unfamiliar term. Ratings are shared across papers in the current browser and account. **Ask about this passage** opens a prepared example. Readers with tutor access can edit and send the accompanying question.
 
 In Understand and Master, choose **Explain it back** from the section menu or finish the recall step. The checklist is a self-assessment. Each point links back to the guide. **Prepare tutor feedback** places the draft in a discussion for review before sending. The examples, ratings and self-assessment work without a model.
 
@@ -29,6 +29,8 @@ For a custom graphical abstract, edit the following files under `gymhub/board/st
 1. In `paper-reader.js` or `paper-guides.json`, pin the reviewed arXiv version and provide the summary, limitations, result and source anchors.
 2. In `paper-workspace.js`, add a `diagrams` entry keyed by that exact version. Each node lists a short label, step ID, PDF page, drawing key and plain-language explanation. Use a concrete worked example and keep its invented inputs separate from reported measurements. Set `diagramRegions` on the guide when two nodes use different passages on the same page. Add trusted static SVG markup to `drawings` for a new icon. Never use markup from an imported paper. If the version or steps no longer match, the reader uses the generic map.
 3. For an interactive calculation, add an illustration to `paper-experiments.js`. Keep invented inputs separate from the authors' measurements. The companion captures the current controls when opening a discussion.
+4. For a path with problem, method, results and new steps, add a `paper-stories.js` entry with the path ID and reviewed version. Use one of the first two glossary terms in the opening prose. Add any missing definitions at all three levels in `paper-lessons.js`. Write a prediction hint that leaves the answer open.
+5. Choose a picture from `paper-illustrations.js` and write one formula per experiment row. The introduction and method share the same controls and calculated rows. Formulas display the substituted inputs and never run as code. Check both the default example and the extremes against the quiz.
 
 ## Storage and AI
 
@@ -38,4 +40,4 @@ The six roles use the reader's existing model choice and access checks. Switchin
 
 ## Verification
 
-Run `python -m pytest -q tests/test_ui.py -k 'paper or guest_sign_in'` with the project's gyms, Playwright and Chromium installed. Set `GYMHUB_UI_CHECKS=required` to fail on missing browsers. For a PDF rendering pass, point `GYMHUB_READER_FIXTURES` at a directory containing the pinned PDF.js build and `pdfs/fa.pdf` and `pdfs/loop.pdf` for the two reviewed versions. Tutor responses are simulated.
+Run `python -m pytest -q tests/test_ui.py -k 'paper or guest_sign_in'` with the project's gyms, Playwright and Chromium installed. Set `GYMHUB_UI_CHECKS=required` to fail on missing browsers. For a PDF rendering pass, point `GYMHUB_READER_FIXTURES` at a directory containing the pinned PDF.js build and `pdfs/fa.pdf` and `pdfs/loop.pdf` for the two reviewed versions. For the other 43 PDFs, set `GYMHUB_CATALOG_FIXTURES` to a directory with the same PDF.js build and `pdfs/<version>.pdf` for each catalog entry. The catalog test exercises every input combination for the shared illustrations even without PDF fixtures. Tutor responses are simulated.

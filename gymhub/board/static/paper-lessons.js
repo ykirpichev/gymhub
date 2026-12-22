@@ -61,14 +61,66 @@ const paperLessons = (() => {
       ]
     }
   };
+  // Keep one source of truth for the measured result, its limits and the
+  // numerical example. The loader supplies a pinned guide only for known PDFs.
+  for (const [id,story] of Object.entries(paperStories)) {
+    const [primary,secondary,metric]=story.terms;
+    lessons[id]={...story,method:"method",
+      terms:{problem:[primary,secondary],method:[primary,secondary,metric],
+        results:[metric,"baseline"].filter((t,i,a)=>a.indexOf(t)===i),new:[secondary,metric]}};
+  }
   const get = paper => {
     const lesson = Object.hasOwn(lessons,paper.id) && lessons[paper.id];
-    return lesson && lesson.version===paper.guide?.version ? lesson : null;
+    const g = paper.guide;
+    if (!lesson || lesson.version!==g?.version) return null;
+    if (!lesson.picture) return lesson;
+    if (!g.experiment || g.experiment.planning ||
+        !["problem","method","results","new"].every(id=>paper.steps.some(s=>s.id===id))) return null;
+    return {...lesson,goal:"How it works",
+      rubric:[["problem",lesson.snag],["method",lesson.insight],["results",g.result],["new",g.limit]]};
   };
 
   // Terms are shared across guides. The three lines teach the same concept at
   // increasing depth, so a reader can change level without leaving the example.
   const glossary = {
+    gate:["A switch that decides when a signal or action can pass.","A binary gate either blocks or passes a value. A soft gate can pass part of it.","For a signal x, a gate g gives g × x. At g = 0 the signal disappears. At g = 1 it passes unchanged."],
+    latitude:["How far above or below the equator a point lies.","Equal rectangles in a flat panorama cover less surface near a pole.","A patch centered at latitude φ has relative area about cos φ. At 60° this is 0.5."],
+    "error rate":["The share of cases a system gets wrong.","For a spoof detector, equal error rate is where false acceptance and false rejection rates coincide.","If both rates are 4%, EER = 4%. Lower is better."],
+    budget:["How much you have left to spend.","A run can have limits on energy, elapsed time or tokens. Each action consumes part of the allowance.","Remaining = starting amount − costs + credits, subject to the task limits."],
+    agent:["A system that observes a situation, chooses an action and checks what happened.","An agent’s policy maps its available observations and history to a choice of action.","At step t, action aₜ is drawn from π(a | history through t)."],
+    "success rate":["How often the goal was reached.","Count completed trials under a fixed success rule. Check which trials enter the denominator.","S successes in N trials give 100 × S/N percent. Going from 30% to 35% adds 5 percentage points."],
+    depth:["How far away something is along the camera’s viewing axis.","With a calibrated camera, depth turns a pixel location into a point in the camera’s coordinate frame.","At depth z, offset u pixels and focal length f pixels, horizontal position is x = uz/f."],
+    projection:["Where a point in space lands on a flat picture.","A camera divides sideways displacement by depth, then scales the result by its focal length.","Projected width = focal length × physical width ÷ depth for a front-facing surface."],
+    noise:["Random variation mixed into a clean signal.","A denoising model learns to recover structure from examples corrupted at different strengths.","One linear mix is τ × clean + (1 − τ) × noise. At τ = 1 the noise has no weight."],
+    trajectory:["The path followed over time.","A sequence of positions or states ordered by time, sometimes paired with actions.","A path with positions p₀, …, pₙ has n displacements, each pᵢ − pᵢ₋₁."],
+    "context window":["The material a model can see in one request.","Instructions, history and current inputs compete for a limited number of tokens.","If the limit is L and the history takes H tokens, L − H remain for other content."],
+    advantage:["How much better or worse an outcome was than expected.","Subtract a baseline estimate from a return to get a signed training signal.","Advantage = return − baseline. A return of 7 against 5 gives +2."],
+    baseline:["The alternative used as a point of comparison.","A baseline can be an earlier system or a reference score. Check that both sides get comparable inputs and resources.","Absolute change = new score − baseline. For a cost, a negative change can be an improvement."],
+    loss:["A penalty for an incorrect prediction.","Training adjusts parameters to reduce an objective that can combine multiple penalties.","A weighted sum L = L₁ + λL₂ gives the second term a contribution of λL₂."],
+    "relative gain":["How large an improvement is compared with the starting value.","Divide the change by the positive baseline. Reverse the sign for a lower-is-better cost.","From 20% to 25% is a gain of 5 percentage points, or (25 − 20) ÷ 20 = 25% relative."],
+    mask:["A rule for which positions can participate.","A mask can restrict attention, choose locations to edit or select which tokens contribute to a loss.","For a binary update mask m, new = old + m × correction. At m = 0 the position stays unchanged."],
+    cache:["A place to keep work you expect to reuse.","A cache hit supplies an existing result. A miss requires loading or computing it. Reuse requires the cached result to remain valid.","With H hits in N lookups, hit rate = H/N. The other N − H lookups miss."],
+    latency:["How long you wait for one result.","Measure elapsed time from a defined start to completion. Work that overlaps can reduce the wait.","Two independent stages of duration a and b take a + b in series and at least max(a,b) in parallel."],
+    throughput:["How much work finishes in a given time.","Count completed units at a stated workload and hardware configuration.","Throughput = completed units ÷ elapsed time. 600 tokens in 3 seconds gives 200 tokens/s."],
+    timeout:["The longest a command may keep running.","A timeout can stop a stalled job, but can also cut off a job that would have succeeded.","With no startup cost, elapsed time = min(required time, timeout)."],
+    weight:["How much influence one contribution gets.","A coefficient scales a term before it is combined with the others.","In (1 − w) × A + w × B, w = 0 selects A and w = 1 selects B."],
+    "held-out data":["Examples set aside to test a method.","Exclude these examples from fitting and model selection to test whether a result generalizes.","For n held-out examples, mean test loss = sum of the n losses ÷ n."],
+    reference:["An example or measurement to compare against.","Keep the reference fixed when judging how a new observation differs.","The signed change from reference r to observation x is x − r."],
+    state:["The information describing the situation now.","A system can carry information across steps and update it when an action changes the situation.","For an update rule F, next state = F(current state, action)."],
+    benchmark:["A shared set of tasks and scoring rules.","A benchmark defines inputs, allowed resources and the criteria for comparing systems.","When tasks are equally weighted, the mean score is the sum of task scores divided by their count."],
+    normalization:["Putting measurements on a common scale.","Centering and scaling against the same reference preserves differences between groups.","Standardized value = (x − reference mean) ÷ (reference standard deviation + ε)."],
+    return:["The total reward earned along a path.","A return combines rewards across decisions, sometimes discounting later rewards.","With no discount, return = r₁ + r₂ + … + rₙ."],
+    teacher:["A model whose predictions help train another model.","The student can learn from the teacher’s scores or corrections. A teacher can still make mistakes.","One comparison uses ln(p_teacher ÷ p_student). Equal probabilities give zero."],
+    pipeline:["A series of steps that turns raw inputs into usable examples.","A change to one processing step can affect every future batch that passes through it.","Preventing k repeated failures in each of b batches avoids k × b failures."],
+    prefetch:["Bring the next item over before you need it.","Transfer upcoming data while the device is still computing on the current item.","If a copy takes C and useful overlapping work lasts W, the uncovered wait is max(0, C − W)."],
+    interface:["The commands available to a controller.","An interface limits which actions can be expressed and determines how many choices the learner faces.","If available actions are a subset of all actions, the best attainable return cannot exceed the unrestricted optimum."],
+    demonstration:["A worked example available during a later attempt.","An agent can condition its next decision on an example without changing its model weights.","If a demonstration takes D tokens and the rest takes R, total input is D + R."],
+    probability:["A number from zero to one describing how likely an event is.","Complementary outcomes have probabilities that add to one. Independent events can be multiplied.","With independent chances a and b, exactly one happens with probability a(1 − b) + (1 − a)b."],
+    hinge:["A joint that lets a part turn around a fixed axis.","All points on a rigid hinged part keep their distance to its axis during rotation.","A point initially at (r,0) rotates to (r cos θ, r sin θ)."],
+    rotation:["A turn around a center or axis.","A pure rotation preserves distances and angles within the moving object.","A 90° counterclockwise turn around the origin sends (x,y) to (−y,x)."],
+    precision:["How much of what you selected was relevant.","Count the relevant items within the predicted set and divide by the number selected.","Selecting two lines when only one is relevant gives precision 1/2 = 0.5."],
+    "mean absolute error":["How far off predictions are on average.","Take absolute differences so positive errors cannot cancel negative ones.","MAE = Σ |prediction − target| ÷ count. Errors +2 and −4 give 3."],
+
     attention:["A question gives more weight to the pieces that matter for its answer.","A query scores keys. Their normalized weights mix the corresponding values.","For scores s and values v, output = Σ exp(sᵢ)vᵢ ÷ Σ exp(sᵢ)."],
     tile:["A chunk small enough to work on at once.","A block of rows fits in fast on-chip storage. Revisit the query rows as new key blocks arrive.","With N keys and space for B per tile, there are ⌈N/B⌉ key tiles."],
     HBM:["The GPU’s big store of data. Fetching from it takes time.","High-bandwidth memory holds large arrays. Smaller on-chip SRAM can serve repeated accesses faster.","For N tokens, writing and reading two N × N arrays moves 4N² elements."],
@@ -76,9 +128,9 @@ const paperLessons = (() => {
     mass:["How many votes the average represents, measured on a particular scale.","Add the unnormalized weights in one block. Rescale them before comparing blocks.","At maximum m the mass is ℓ = Σ exp(sᵢ − m). At maximum M it becomes ℓ exp(m − M)."],
     causal:["Each position can look back, never ahead.","A causal attention mask blocks later positions. Bidirectional attention permits both directions.","For query i, mask key j when j > i by setting its score to −∞. Its softmax weight becomes 0."],
     patch:["A small rectangle of one image, like the part containing a hand.","Patch features retain spatial addresses. A query can use features from nearby moments to place a box.","An H × W frame with nonoverlapping P × P patches has HW/P² patches if both dimensions divide evenly."],
-    logit:["A raw score. Higher means more support.","The start and end scores rank candidate boundaries before normalization.","Choose (i,j) maximizing startᵢ + endⱼ among i ≤ j. Adding a constant to every start score preserves the ranking."],
+    logit:["A raw score. Higher means more support.","Logits rank candidates before softmax turns them into probabilities.","For logits a and b, the probability ratio is exp(a − b). An equal shift to both leaves the ranking unchanged."],
     IoU:["How much two shapes overlap compared with everything they cover.","Intersection over union compares the predicted and target regions. Video overlap also accounts for time.","For one frame, IoU = area(A ∩ B) / area(A ∪ B). Overlap 3 out of a combined 5 gives 0.6."],
-    token:["One piece of text the model processes, sometimes just part of a word.","One token can require several passes through the same layers before the model decides to exit.","If token i needs dᵢ passes, total useful loop work is Σ dᵢ slot-passes."],
+    token:["One piece of text the model processes, sometimes just part of a word.","A tokenizer divides input into units such as word fragments. Repeating a passage across requests uses its tokens again.","With n calls of k tokens each, the total is n × k. A looped model can also spend several passes on one token."],
     wave:["One round of work across all the slots.","Each occupied slot executes one loop pass. Tokens can be at different depths in the same wave.","Two slots over W waves provide 2W slot-passes. Idle slots = 2W − Σ dᵢ."],
     "KV cache":["A record of earlier tokens that the model needs later.","Keys and values for attention are stored by token and, for some looped models, pass. The slot can be reused once the mapping is safe.","With per-pass storage, (token i, pass j) identifies an entry Kᵢⱼ, Vᵢⱼ."],
     alias:["Two labels can point to the same saved item.","When a model permits it, requests for a skipped pass refer to the exit pass without copying the data.","For A exiting at pass 2, lookup(A, j) = entry(A, min(j, 2)) under this policy."],
@@ -141,7 +193,7 @@ const paperLessons = (() => {
       <h2>${lesson.question}</h2><p>${lesson.scene}</p>
       <p><b>Where it breaks.</b> ${lesson.snag}</p>
       <figure class="pl-scene"><figcaption class="paper-tag">Try it · illustrative example</figcaption>
-        ${scene(paper.id)}<output aria-live="polite"></output></figure>
+        ${lesson.picture ? paperIllustrations.opening(paper.guide.experiment) : scene(paper.id)}<output aria-live="polite"></output></figure>
       <p><b>The insight.</b> ${lesson.insight}</p>
       ${paper.id==="flash-attention" ? `<details class="pl-guess"><summary>Predict the result · Can extra arithmetic save time?</summary>
         <p>Yes, when moving data takes longer than rebuilding the weights. Check the three rows of Figure 2 below. Which cost went up?</p></details>` : ""}
@@ -178,7 +230,7 @@ const paperLessons = (() => {
     if (!lesson || step.recall) return "";
     const id = step.id;
     if (id==="problem") return opening(paper)+help(paper,id);
-    if (id==="results") return `<p class="pl-before">${lesson.before}</p>`;
+    if (id==="results" && step.prediction) return `<p class="pl-before">${lesson.before}</p>`;
     if (id===lesson.method) return `<div class="pl-story"><h3>${lesson.goal}</h3><p>${lesson.bridge}</p></div>`+help(paper,id);
     return "";
   }
@@ -194,7 +246,7 @@ const paperLessons = (() => {
       <div class="pl-options"><button data-review>Check my explanation</button>
         <button data-feedback hidden>Prepare tutor feedback</button></div>
       <div data-rubric hidden><p>Compare each point with your answer. Mark the ones you explained correctly.</p>
-        ${lesson.rubric.map(([step,line],i)=>`<div><label><input type="checkbox" value="${i}"> ${line}</label>
+        ${lesson.rubric.map(([step,line],i)=>`<div><label><input type="checkbox" value="${i}"> ${esc(line)}</label>
           <button data-revisit="${step}">Review ${["problem","method","evidence","limits"][i]} ↗</button></div>`).join("")}
         <output aria-live="polite"></output>
       </div>
@@ -205,7 +257,7 @@ const paperLessons = (() => {
     const lesson = get(paper);
     if (!lesson) return;
     const scene = root.querySelector(".pl-scene");
-    if (scene) {
+    if (scene && !lesson.picture) {
       scene.onchange = ()=>updateScene(scene);
       updateScene(scene);
     }
@@ -213,7 +265,9 @@ const paperLessons = (() => {
     // draft text in the existing per-version workspace, never in the glossary.
     const ratings = space.ratings ??= {};
     const familiar = Object.create(null);
+    const relevant = new Set(Object.values(lesson.terms).flat());
     for (const [id,other] of Object.entries(lessons)) {
+      if (!Object.values(other.terms).some(terms=>terms.some(term=>relevant.has(term)))) continue;
       const saved = read(id).workspace;
       if (saved?.version!==other.version) continue;
       for (const [term,rating] of Object.entries(saved.ratings || {})) {
@@ -241,7 +295,7 @@ const paperLessons = (() => {
           <div class="pl-options">${["Intuition","Technical","Math"].map((name,i)=>
             `<button data-level="${i}" aria-pressed="${i===level}">${name}</button>`).join("")}</div>
           <p>${glossary[term][level]}</p>
-          ${lost?`<p><b>Back to the paper.</b> ${lesson.rubric.find(([id])=>id===area)?.[1] || lesson.insight}</p>`:""}
+          ${lost?`<p><b>Back to the paper.</b> ${esc(lesson.rubric.find(([id])=>id===area)?.[1] || lesson.insight)}</p>`:""}
           <div class="pl-options"><button data-rate="yes">I know this</button><button data-rate="no">Review later</button>
           ${available?'<button data-coach="0">Ask the tutor</button>':""}<button data-return>Back to reading</button></div>`;
         for (const button of panel.querySelectorAll("[data-level]")) button.onclick=()=>{
@@ -305,7 +359,9 @@ const paperLessons = (() => {
         const index = +action.dataset.coach;
         const figure = index===5;
         const basics = terms.map(t=>t+" — "+glossary[t][0]).join("\n");
-        const local = [basics,lesson.analogy,lesson.bridge,basics,lesson.snag+" "+lesson.insight,
+        const example = lesson.picture && index===2 ? paperLabs.workedExample(paper.guide.experiment,
+          [...scene.querySelectorAll("select")].map(el=>Number(el.value))).example : lesson.bridge;
+        const local = [basics,lesson.analogy,example,basics,lesson.snag+" "+lesson.insight,
           paper.guide.result+" "+paper.guide.limit,lesson.remove][index];
         const quote = figure ? paper.guide.title+" · "+paper.guide.result :
           [term && term+" — "+glossary[term][0],area==="problem" && lesson.insight,step.aid].filter(Boolean).join("\n");

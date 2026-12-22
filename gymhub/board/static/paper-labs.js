@@ -170,12 +170,23 @@ const paperLabs = (() => {
     return {diagram,caption:(winners.length>1?"Tie · ":"Winner · ")+winners.join(" and ")+" with "+best+" points."};
   }
 
-  function bind(lab, experiment) {
+  function bind(lab, experiment, lesson, scene) {
     const params = [...lab.querySelectorAll("select")];
+    const controls = lesson?.picture ? [...scene.querySelectorAll("[data-control]")] : [];
+    // The first scene and the method are two views of the same example.
+    controls.forEach((el,i)=>el.onchange=()=>{params[i].value=el.value; update();});
     const model = lab.querySelector(".ps-model"), caption = lab.querySelector(".ps-caption");
     const update = () => {
       if (experiment) {
-        const {values} = workedExample(experiment,params.map(el=>Number(el.value)));
+        const inputs=params.map(el=>Number(el.value));
+        const {values} = workedExample(experiment,inputs);
+        if (controls.length) {
+          controls.forEach((el,i)=>el.value=params[i].value);
+          paperIllustrations.render(scene,lesson,inputs,values);
+          model.innerHTML=paperIllustrations.arithmetic(lesson,experiment,inputs,values);
+          caption.textContent=experiment.steps.split("|").at(-1);
+          return;
+        }
         if (experiment.intervals) {
           const result = intervals(Number(params[0].value),Number(params[1].value),values);
           model.innerHTML = result.diagram;

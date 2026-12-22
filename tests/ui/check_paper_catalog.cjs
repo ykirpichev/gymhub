@@ -47,7 +47,7 @@ async function check(browser,width) {
     await page.goto(base + "/skim");
     await page.locator(".paper-head h1").filter({hasText:paper.title}).waitFor();
     if (steps.some(s=>s.prediction)) {
-      if (id==="biseek") {
+      if (note) {
         await page.locator(".pl-story").waitFor();
         assert.equal(await page.locator(".pr-chart:visible").count(),0);
       } else assert.equal(await page.locator(".pr-chart,.pr-pdf,.paper-step").count(),0);
@@ -79,7 +79,7 @@ async function check(browser,width) {
       assert((await summary.innerText()).includes(steps[2].claims[0][0]));
     } else {
       assert(note?.version.startsWith(arxiv + "v"),id);
-      assert.equal(await summary.locator(".pr-bars dt").count(),note.values.length);
+      assert.equal(await summary.locator(".pr-chart .pr-bars dt").count(),note.values.length);
       assert((await summary.innerText()).includes(note.limit),id);
       assert.equal(await summary.locator("[data-figure]").getAttribute("href"),
         "https://arxiv.org/pdf/"+note.version+"#page="+note.page);
@@ -105,9 +105,65 @@ async function check(browser,width) {
     assert.equal(await page.locator("#step-method .ps-lab").count(),1,id);
     // The explanation leads. No map or notice may push it below the first screen.
     assert.equal(await page.locator(".pw-map").count(),0,id);
-    if (!steps.some(s=>s.prediction)) {
-      const top = await page.locator(".paper-step[open] .paper-aid").first().evaluate(el=>el.getBoundingClientRect().top);
+    if (note) {
+      const first = page.locator("#step-problem .pl-story");
+      await first.waitFor();
+      const top = await first.evaluate(el=>el.getBoundingClientRect().top);
       assert(top<600,id+" explanation starts at "+top);
+      assert.equal(await page.locator(".pl-review [data-revisit]").count(),4,id);
+      assert.equal(await page.locator(".pl-help").count(),4,id);
+      const intro = page.locator("#step-problem .pl-help");
+      await intro.locator("[data-lost]").click();
+      await intro.locator("[data-level='2']").click();
+      assert((await intro.locator(".pl-definition p").first().textContent()).length>15,id);
+      await intro.locator("[data-return]").click();
+      if (id!=="biseek") {
+        assert(await first.locator(".pl-inline").count()>0,id+" inline glossary");
+        if (width===1280) {
+          // Exercise every allowed setting, including zeroes, ties and extremes.
+          const failure = await page.evaluate(()=>{
+            const scene=document.querySelector(".pl-scene");
+            const controls=[...scene.querySelectorAll("select")];
+            const method=document.querySelector("#step-method .ps-lab");
+            const params=[...method.querySelectorAll("select")];
+            const picture=scene.querySelector(".pi-picture");
+            const output=scene.querySelector("output");
+            const combinations=controls.reduce((all,el)=>
+              all.flatMap(prefix=>[...el.options].map(opt=>[...prefix,opt.value])),[[]]);
+            for (const inputs of combinations) {
+              controls.forEach((el,i)=>{
+                el.value=inputs[i];
+                el.dispatchEvent(new Event("change"));
+              });
+              const work=method.querySelector(".pi-work");
+              if (!picture.innerHTML || /undefined|NaN|Infinity|width:-/.test(work.textContent+picture.innerHTML) ||
+                  params.some((el,i)=>el.value!==inputs[i]) ||
+                  !output.textContent.endsWith(" = "+work.querySelector(":scope > div:last-of-type b").textContent))
+                return inputs;
+            }
+            method.querySelector("[data-reset]").click();
+            return null;
+          });
+          assert.equal(failure,null,id+" example at "+failure);
+        }
+        const live = await page.evaluate(()=>{
+          const pull = sel=>document.querySelector(sel);
+          const scene=pull(".pl-scene"), method=pull("#step-method .ps-lab");
+          const initial = scene.querySelector("output").textContent;
+          const input=scene.querySelector("select");
+          input.value=[...input.options].find(o=>o.value!==input.value).value;
+          input.dispatchEvent(new Event("change"));
+          const match = input.value===method.querySelector("select").value;
+          const work=method.querySelector(".pi-work").textContent;
+          const picture=scene.querySelector(".pi-picture").innerHTML;
+          method.querySelector("[data-reset]").click();
+          return {match,work,picture,reset:initial===scene.querySelector("output").textContent,
+            width:scene.scrollWidth-scene.clientWidth};
+        });
+        assert(live.match && live.reset && live.picture.length>30,id+" synchronized scene");
+        assert(!/undefined|NaN|Infinity/.test(live.work+live.picture),id);
+        assert(live.width<=1,id+" scene overflow "+live.width);
+      }
     }
     const short = await page.locator("#step-method .paper-evidence > .paper-aid").textContent();
     await page.goto(base + "/master");
