@@ -35,7 +35,9 @@ def _dispatcher(request: Request):
 
 @router.post("/api/env/hosted-worker/poll")
 def poll(_auth=Depends(_dispatcher)):
-    return {"runs": runs.sweep(_store(), idle_backoff=True)}
+    from gymhub.board.app import fuse
+
+    return {"runs": runs.sweep(_store(), idle_backoff=True, paused=fuse.recheck_staging_pause)}
 
 
 @router.post("/api/env/hosted-worker/{session_id}/{run_id}/claim")

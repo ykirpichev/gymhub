@@ -304,8 +304,11 @@ def run_functional(
     path = path or solution_path(problem, lang)
     if is_unsolved(problem, lang, path):
         print(f"{_tag(problem, lang)}  {yellow('not started')}")
-        print(f"  Edit {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path.name}")
-        print(dim("  The file is still the blank starter."))
+        if path == solution_path(problem, lang):
+            print(f"  Edit {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path.name}")
+            print(dim("  The file is still the blank starter."))
+        else:  # code sent from the board
+            print("  This is still the starter code. Change it, then submit again.")
         return False
     if problem.buggy is not None:
         return run_break(problem, lang, path, record=record)

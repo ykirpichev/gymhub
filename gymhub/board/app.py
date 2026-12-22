@@ -379,10 +379,14 @@ async def guard_requests(request: Request, call_next):
     fuse.add("requests", 1)
     # Rejected traffic skips the end-of-request flush. Recheck on rollover and before
     # allowing another expensive staging request, including in a burst of rejected polls.
-    if (fuse.resting or fuse.staging()) and fuse.due():
+    path = request.url.path
+    # These handlers recheck the shared budget before taking work. Empty polls
+    # can share the quiet interval even when the dispatcher calls every five minutes.
+    if fuse.staging() and path not in ("/v1/worker/lease", "/v1/worker/heartbeat", "/api/env/hosted-worker/poll"):
+        await run_in_threadpool(fuse.recheck_staging_pause)
+    elif (fuse.resting or fuse.staging()) and fuse.due():
         await run_in_threadpool(fuse.flush, if_due=True)
     key, uid = await run_in_threadpool(_caller, request)
-    path = request.url.path
     writing = request.method in {"POST", "PUT", "PATCH", "DELETE"}
     if not limiter.allow(key, guard.requests_per_minute()):
         return JSONResponse({"detail": "Too many requests. Slow down and try again in a minute."}, status_code=429)
@@ -434,8 +438,10 @@ async def count_active_members(request: Request, call_next):
 
 def _flush_metrics_at_exit() -> None:
     metrics.activity.flush(store)  # Cloud Run stops an idle instance: keep the members it saw
-    if not fuse.staging() and fuse.pending["requests"]:
-        fuse.flush()  # persist a sparse final batch before scale-down
+    # A quiet staging instance may scale down before its next poll. A flush
+    # itself leaves one read and one write pending, which need no further flush.
+    if fuse.pending["requests"] or (fuse.staging() and max(fuse.pending["reads"], fuse.pending["writes"]) > 1):
+        fuse.flush(active=fuse.staging())
 
 
 app.router.on_shutdown.append(_flush_metrics_at_exit)
@@ -613,6 +619,8 @@ def me(request: Request, user: User = Depends(current_user)):
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
     if fuse.staging():
         me["runner_poll_ms"] = 120_000  # match the busy runner heartbeat
+    if me["can_run"] and (cloud := gpufallback.grades(store)):
+        me["cloud"] = cloud
     if user.is_admin and planner.enabled(request, user):
         me["plan_agent"] = True
     if not user.is_admin:
@@ -1141,6 +1149,12 @@ def ml_challenge(week: str | None = None, user: User = Depends(current_user)):
         raise HTTPException(404, "No ML challenge for this week") from None
 
 
+def _without_concepts(problems: list[dict]) -> None:
+    """Only the review queue reads them. Lists don't show them, so don't send them for every exercise."""
+    for problem in problems:
+        problem.pop("concepts", None)
+
+
 @app.get("/api/home")
 def home(user: User = Depends(current_user), view: str = ""):
     """The unqualified API includes job history. Board views only fetch what they display."""
@@ -1176,6 +1190,8 @@ def home(user: User = Depends(current_user), view: str = ""):
     if view != "learn":
         data["reviews"] = reviews.queue(store, user.uid, gyms)
         data["medals"] = medals.by_gym(store, user.uid) if any(gym.get("medals") for gym in gyms) else {}
+    for gym in gyms:
+        _without_concepts(gym["problem_list"])
     if not compact:
         data["jobs"] = [
             _job_summary(doc_id, doc) for doc_id, doc in _recent_jobs(user) if doc.get("action") in {"test", "bench", "answer"}
@@ -1282,6 +1298,7 @@ def gym_detail(gym: str, user: User = Depends(auth.publisher), view: str = ""): 
     else:
         problems = [{key: problem.get(key) for key in LIST_FIELDS} for _id, problem in catalog.problems(store, gym)]
     problems.sort(key=lambda problem: problem.get("order", 0))
+    _without_concepts(problems)
     if view == "progress":
         # The GPU design map and paper links need only the ordered list and current learner's marks.
         progress = progress_for(user, gym, doc)

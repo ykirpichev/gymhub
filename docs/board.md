@@ -109,7 +109,9 @@ For example, enter “I know Python and want to implement online softmax”, set
 
 For a local plan without inference charges, [choose topics manually](http://localhost:8080/#/plans/manual). Enter comma-separated topics, days and minutes per day. GymHub previews matching CPU exercises as you type and flags shorter schedules if the catalog runs out of matches. Choose **Create & open plan** to start. You can also import a plan from an external chat on the Plans page.
 
-**Check an answer.** On a private plan step, enter a short answer or complete a choice, ordering, matching or fill-in exercise. Choose **Check answer** or press Enter in the answer field. GymHub checks your response against the course key and shows feedback. You can edit and retry. The board applies its usual retry limits but does not save a graded submission or change your course progress. Use **Mark complete** when you’re ready.
+**Check an answer.** On a private plan step, enter a short answer or complete a choice, ordering, matching or fill-in exercise. Choose **Check answer** or press Enter in the answer field. GymHub checks your response against the course key and shows feedback. You can edit and retry. The board applies its usual retry limits but does not save a graded submission or change your course progress. A correct answer completes the step.
+
+**Submit code from a plan.** On a Python coding step, **Submit** next to **Run** grades your code like the course editor does. A pass completes the step and is recorded in the course. For other languages the step links to the course editor. An exercise you solve in its course after making the plan completes its step too.
 
 **Python scratchpad.** On a private plan step or Python lesson, choose **Run example** to execute a snippet in the current session and keep your draft. Choose **Copy to scratchpad** to append the code and select it for editing. Choose **Run** or press Ctrl+Enter (⌘Enter on Mac) to run the selection or the entire draft. Each expression displays its value. NumPy is available as `np`. **Try NumPy strides** inserts an editable example. Change the dtype or slice and compare the results.
 
@@ -175,7 +177,7 @@ Minimizing keeps a draft or a pending reply. Closing a window cancels its pendin
 
 **Study chat.** For a question about the whole reading, expand **Ask about this step** or **Ask about this editorial**. Sending includes the reading, any open explanation and up to four prior exchanges. The editor and output stay private by default. Opening either chat leaves locked editorials closed.
 
-**Mark complete** records a self-check. Plans, scratchpads and checkmarks are saved in browser storage for this board and account. Anyone sharing the browser profile and account can see them. Clearing site data removes them. The original link recreates a plan without its notes or progress.
+**Mark complete** records a self-check, and **Undo completion** reopens a step. Plans, scratchpads and checkmarks are saved in browser storage for this board and account. Anyone sharing the browser profile and account can see them. Clearing site data removes them. The original link recreates a plan without its notes or progress.
 
 For an ML coding interview, search for “ML interview” on Home or choose **ML interview prep** on Learn. The [seven-day plan](http://localhost:8080/#/prep/week) starts with regression and covers classification, backpropagation, transformers, CUDA memory access and FlashAttention. The [three-day plan](http://localhost:8080/#/prep/short) focuses on coding essentials, attention and a mock. Both finish with a 45-minute training-loop problem. Start the optional clock inside the editor. It never submits your code for you.
 
@@ -396,7 +398,7 @@ sudo update-initramfs -u && sudo reboot
 
 ### Spaced review
 
-**Completed** means your submission passed the grader. Use the hints, editorial and coach freely in practice. Home also lists solved exercises for review, including those solved from a terminal.
+**Completed** means your submission passed the grader. Use the hints, editorial and coach freely in practice. Home lists key exercises for review after 1, 7 and 30 days, including those solved from a terminal. Up to two exercises of each track come back: its boss, then the hardest and latest ones you have solved. An exercise whose review you have started stays in the list. If you solve a new exercise with the same concept once a review is due, it counts as that review. Any solved exercise can still be opened for an independent check.
 
 **Independent** means you passed a separate check. Choose **Start independent check** in Coach or after a pass. You can also start here without first submitting in practice. The check opens the starter in a scratch editor without coach, hints, editorial or submission history. Run as often as you need. Submit checks a scratch copy and preserves your practice draft and saved solution. Reloading the same tab can resume the current attempt. Use **Copy attempt** before returning to practice if you want to keep the scratch code. A fresh check begins with the starter.
 

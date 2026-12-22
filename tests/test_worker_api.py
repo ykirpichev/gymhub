@@ -26,6 +26,43 @@ def _queue(board, **fields):
     return job_id
 
 
+def test_staging_last_seen_checkpoints_preserve_status_and_restart(board, monkeypatch):
+    from gymhub.board import workers
+
+    owner, token = _admin_and_token(board, shared=False)
+    machine = _worker(board, token)
+    worker_id = token.split("_")[1]
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    start = time.time()
+    monkeypatch.setattr(time, "time", lambda: start + elapsed)
+
+    def beat(stopping=False):
+        response = machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"], "stopping": stopping})
+        assert response.status_code == 200
+        return board.store.get("workers", worker_id)["last_seen"]
+
+    elapsed = 0
+    assert beat() == start
+    # A cold instance learns the checkpoint from the normal token lookup.
+    for cache in (workers._cache, workers._last_seen, workers._idle_beats, workers._heartbeats):
+        cache.pop(worker_id, None)
+    for elapsed in range(301, 3600, 301):
+        assert beat() == start
+        runner = board.store.get("runners", worker_id)
+        assert runner["heartbeat_at"] == start + elapsed
+        assert workers._machine(board.store.get("workers", worker_id), runner)["online"]
+    elapsed = 3601
+    assert beat() == start + elapsed
+    elapsed += 5
+    assert beat(stopping=True) == start + elapsed
+    stopped = owner.get("/api/workers").json()["workers"][0]
+    assert not stopped["online"] and stopped["last_seen"] == start + elapsed
+    elapsed += 1
+    beat()
+    restarted = owner.get("/api/workers").json()["workers"][0]
+    assert restarted["online"] and restarted["last_seen"] == start + elapsed
+
+
 def test_tokens_are_checked_and_revocable(board):
     owner, token = _admin_and_token(board)
     worker = _worker(board, token)
