@@ -68,7 +68,7 @@ pub fn has_pair(shelf: &mut Shelf<'_>, target: u8) -> bool
 {
     let mut left = 0;
     let mut right = shelf.len();
-    while left + 1 < right {
+    while right - left > 1 {
         let sum = shelf.look(left) as u16 + shelf.look(right - 1) as u16;
         if sum == target as u16 {
             return true;
@@ -91,6 +91,7 @@ from Rattle.dock.crate.given use pairs-has_pair-given
 abbrev pub pairs-has_pair {𝓁} : pairs-has_pair-given {𝓁, _}
 pairs-has_pair = record {
   loop-left = λ now. (now.shelf.old.0 ≡ now.args.shelf.old.0)
+      × (now.left ≤ now.right)
       × (now.right ≤ length now.shelf.old.0)
       × (2 * (now.right - now.left) ≤ now.shelf.old.1);
   loop-left-measure = λ now. now.right - now.left;
