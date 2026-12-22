@@ -15,14 +15,18 @@ def number(value):
 
 
 def validate(row):
-    if (row.get("schema") != "flash-1" or row.get("arm") not in ARMS
+    if (not isinstance(row, dict) or row.get("schema") != "flash-1" or row.get("arm") not in ARMS
             or not isinstance(row.get("id"), str) or not row["id"]):
         raise ValueError("Expected a flash-1 pilot export")
-    results = row["results"]
+    results = row.get("results")
+    if not isinstance(results, dict):
+        raise ValueError("Missing pilot results")
     if set(results).difference(ITEMS) or (row["arm"] == "reading" and "retry" in results):
         raise ValueError("Unknown item or wrong comparison arm")
     if "studySeconds" in row and not (number(row["studySeconds"]) and row["studySeconds"] <= 180):
         raise ValueError("Invalid study time")
+    if "studySeconds" in row and "diagnostic" not in results:
+        raise ValueError("Study time before diagnostic")
     if "apply" in results and "studySeconds" not in row:
         raise ValueError("Missing study time")
     last = 0
@@ -32,7 +36,8 @@ def validate(row):
         if item not in results:
             continue
         result = results[item]
-        if required[item] not in results or any(type(result.get(k)) is not bool for k in ("correct", "help", "external")):
+        if (required[item] not in results or not isinstance(result, dict)
+                or any(type(result.get(k)) is not bool for k in ("correct", "help", "external"))):
             raise ValueError("Missing or invalid attempt")
         if not number(result.get("seconds")) or result["seconds"] < last:
             raise ValueError("Invalid elapsed time")
@@ -64,6 +69,16 @@ def timing(values, total):
             "unobserved": total - len(values)}
 
 
+def history(row):
+    # Ending study freezes both the elapsed time and whether the optional retry was taken.
+    results = row["results"]
+    steps = [(key, results[key]) for key in ("diagnostic", "retry") if key in results]
+    if "studySeconds" in row:
+        steps.append(("studySeconds", row["studySeconds"]))
+    steps.extend((key, results[key]) for key in ("apply", "transfer", "recall") if key in results)
+    return steps
+
+
 def summarize(records):
     # Keep the most complete snapshot per random enrollment, irrespective of file order.
     roster = {}
@@ -71,11 +86,11 @@ def summarize(records):
         validate(row)
         previous = roster.get(row["id"])
         if previous:
-            old, new = previous["results"], row["results"]
-            if (row["arm"] != previous["arm"] or any(old[k] != new[k] for k in old.keys() & new.keys())
-                    or not (old.keys() <= new.keys() or new.keys() <= old.keys())):
+            old, new = history(previous), history(row)
+            shared = min(len(old), len(new))
+            if row["arm"] != previous["arm"] or old[:shared] != new[:shared]:
                 raise ValueError("Conflicting snapshots for one enrollment")
-            if (len(old), "studySeconds" in previous) > (len(new), "studySeconds" in row):
+            if len(old) >= len(new):
                 continue
         roster[row["id"]] = row
 
@@ -96,6 +111,12 @@ def summarize(records):
             "diagnostic": outcome(cohort, "diagnostic"), "application": outcome(cohort, "apply"),
             "transfer": outcome(cohort, "transfer"), "seven_day_recall": outcome(cohort, "recall"),
         }
+        # Only completing transfer schedules a delayed check. Exports cannot establish
+        # whether a scheduled learner has reached the window or returned without exporting.
+        group["seven_day_recall"]["missing_before_scheduling"] = group["transfer"]["missing"]
+        group["seven_day_recall"]["missing_after_scheduling"] = (
+            group["seven_day_recall"]["missing"] - group["transfer"]["missing"]
+        )
         if arm == "guided":
             group["practice_retries"] = sum("retry" in r["results"] for r in cohort)
     return report
