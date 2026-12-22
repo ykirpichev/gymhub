@@ -23,7 +23,7 @@ export default course("Modern C++", [
       trace: "char c = s[s.size() - 1 - pos]; // pos 0 is the last character",
       pitfall: "for (std::size_t i = n - 1; i >= 0; --i) never ends: unsigned i is always >= 0."},
   ]],
-  ["2 · Functions, references and headers", [
+  ["2 · Functions and references", [
     {exercises: "cpp_basics clamp_all", lesson: "cpp_basics",
       title: "Values and parameters",
       rule: "Pass small types by value, large read-only ones by const&, outputs by return value; T& to edit the caller's object.",
@@ -34,18 +34,30 @@ export default course("Modern C++", [
       rule: "Check length, then every character, then the value. Reject early.",
       trace: "if (s.empty() || s.size() > 5) return -1;\nfor (char c : s) if (c < '0' || c > '9') return -1;",
       pitfall: "std::stoi accepts \" +42abc\": it is not a validator."},
+  ]],
+  ["3 · Build, test and debug", [
     {exercises: "cpp_headers", lesson: "cpp_headers",
       title: "Headers and the linker",
       rule: "Declarations in a header with #pragma once, one definition in a .cpp. Each .cpp compiles alone; the linker joins them.",
       trace: "g++ -c a.cpp && g++ -c main.cpp && g++ a.o main.o -o app",
       pitfall: "A non-inline function defined in a header gives 'multiple definition' errors."},
-    {exercises: "cpp_testing", lesson: "cpp_testing",
-      title: "Test and debug",
-      rule: "Test edge cases (empty, one, max, negative). Build tests with -fsanitize=address,undefined; debug with -g -O0.",
+    {exercises: "cpp_cmake", lesson: "cpp_cmake",
+      title: "Build with CMake",
+      rule: "Put the code in a library target; link the program and the tests to it. One build folder per configuration.",
+      trace: "cmake -B build/debug -DCMAKE_BUILD_TYPE=Debug\ncmake --build build/debug\nctest --test-dir build/debug --output-on-failure",
+      pitfall: "Without CMAKE_BUILD_TYPE you get neither debug information nor optimization."},
+    {exercises: "cpp_testing catch_bugs", lesson: "cpp_testing",
+      title: "Test what could break",
+      rule: "Test edge cases (empty, one, max, negative). Build tests with -fsanitize=address,undefined. Break the code on purpose and watch the test fail.",
       trace: "CHECK(trim(\"\") == \"\");",
       pitfall: "assert disappears with -DNDEBUG; don't put side effects in it."},
+    {exercises: "cpp_debugger", lesson: "cpp_debugger",
+      title: "Stop and look",
+      rule: "Build with -g -O0. Break where the state goes wrong, print variables, and walk up the call stack.",
+      trace: "(gdb) break average if window > v.size()\n(gdb) run\n(gdb) bt\n(gdb) print v.size() - window",
+      pitfall: "3 - 5 in an unsigned type is a huge number, so a loop can end before it starts."},
   ]],
-  ["3 · Strings and text", [
+  ["4 · Strings and text", [
     {exercises: "cpp_strings format_duration", lesson: "cpp_strings",
       title: "Search, slice, split",
       rule: "find returns an index or npos; substr(pos, len) copies; istringstream >> splits on whitespace.",
@@ -61,8 +73,13 @@ export default course("Modern C++", [
       rule: "in >> word skips any whitespace. Build strings with +=; move a finished line into the vector.",
       trace: "std::istringstream in(text);\nwhile (in >> word) words.push_back(word);",
       pitfall: "A moved-from string is unspecified: clear() it before reuse."},
+    {exercises: "cpp_format", lesson: "cpp_format",
+      title: "std::format",
+      rule: "{index:spec}, with fill, alignment, width, .precision and type. The format string is checked while compiling. Needs GCC 13.",
+      trace: "std::format(\"{:<8}|{:>6}|{:>7.2f}\", \"api\", 1200, 3.14159)",
+      pitfall: "The format string must be a constant; use std::vformat for one built at run time."},
   ]],
-  ["4 · Arrays, pointers and memory", [
+  ["5 · Arrays, pointers and memory", [
     {exercises: "cpp_pointers rotate_left", lesson: "cpp_pointers",
       title: "Pointers and arrays",
       rule: "&x is an address, *p the object. An array passed to a function decays to a pointer; pass its length too.",
@@ -79,7 +96,7 @@ export default course("Modern C++", [
       trace: "g++ -g -fsanitize=address,undefined app.cpp",
       pitfall: "Fix the wrong assumption, not only the line where the damage shows."},
   ]],
-  ["5 · Classes and operators", [
+  ["6 · Classes and operators", [
     {exercises: "cpp_classes token_bucket", lesson: "cpp_classes",
       title: "Protect an invariant",
       rule: "A class keeps its data private and every public function keeps the invariant true. Mark read-only members const.",
@@ -91,7 +108,7 @@ export default course("Modern C++", [
       trace: "friend auto operator<=>(const T&, const T&) = default;",
       pitfall: "Comparing versions as strings puts 1.10 before 1.9."},
   ]],
-  ["6 · Standard containers", [
+  ["7 · Standard containers", [
     {exercises: "cpp_containers dedupe_ids", lesson: "cpp_containers",
       title: "Choose by access pattern",
       rule: "vector by default; unordered_map/set for lookups; map when you need order; priority_queue for the top k.",
@@ -123,7 +140,7 @@ export default course("Modern C++", [
       trace: "for (auto it = m.begin(); it != m.end();)\n    it = dead(it) ? m.erase(it) : std::next(it);",
       pitfall: "A reference to an element dangles after a push_back that reallocates."},
   ]],
-  ["7 · Algorithms, iterators and lambdas", [
+  ["8 · Algorithms, iterators and lambdas", [
     {exercises: "cpp_algorithms make_alarm", lesson: "cpp_algorithms",
       title: "Name the loop",
       rule: "Prefer a named algorithm to a raw loop. Capture by value in a lambda that outlives the scope.",
@@ -145,7 +162,7 @@ export default course("Modern C++", [
       trace: "std::nth_element(v.begin(), v.begin() + k, v.end());",
       pitfall: "std::sort may reorder equal elements."},
   ]],
-  ["8 · Data structures: graphs, union-find and Fenwick trees", [
+  ["9 · Data structures: graphs, union-find and Fenwick trees", [
     {exercises: "cpp_graphs hop_counts", lesson: "cpp_graphs",
       title: "Adjacency lists and BFS",
       rule: "Build vector<vector<int>> once. BFS with a queue gives fewest hops; set the distance when you push.",
@@ -162,7 +179,7 @@ export default course("Modern C++", [
       trace: "for (++i; i <= n; i += i & -i) tree[i] += delta;",
       pitfall: "Index 0 has no lowest set bit: shift to 1-based inside."},
   ]],
-  ["9 · Advanced algorithms", [
+  ["10 · Advanced algorithms", [
     {exercises: "cpp_dijkstra cheapest_route", lesson: "cpp_dijkstra",
       title: "Dijkstra",
       rule: "Min-heap of (distance, vertex); skip entries whose distance is stale; long long distances.",
@@ -189,7 +206,7 @@ export default course("Modern C++", [
       trace: "while (k > 0 && text[i] != p[k]) k = border[k - 1];\nif (text[i] == p[k]) ++k;",
       pitfall: "After a full match continue from border[m - 1], or overlapping matches are lost."},
   ]],
-  ["10 · Ownership, RAII and move semantics", [
+  ["11 · Ownership, RAII and move semantics", [
     {exercises: "cpp_lifetimes cpp_raii", lesson: "cpp_lifetimes",
       title: "Dangling references",
       rule: "A reference never extends a lifetime. Check returns, views of temporaries, container growth and stored lambdas.",
@@ -216,7 +233,7 @@ export default course("Modern C++", [
       trace: "std::uninitialized_move(first, last, bigger);\nstd::destroy(first, last);",
       pitfall: "A generated move copies the pointer into the source's inline buffer."},
   ]],
-  ["11 · Polymorphism: interfaces, variants and callbacks", [
+  ["12 · Polymorphism: interfaces, variants and callbacks", [
     {exercises: "cpp_inheritance alert_rules", lesson: "cpp_inheritance",
       title: "Virtual dispatch",
       rule: "A virtual function runs the derived override through a base reference. Mark overrides override; give the base a virtual destructor.",
@@ -238,7 +255,7 @@ export default course("Modern C++", [
       trace: "std::vector<std::function<void(const std::string&)>> handlers;",
       pitfall: "A stored callback that captures [&] or [this] dangles once the scope or object is gone."},
   ]],
-  ["12 · Vocabulary types and zero-copy text", [
+  ["13 · Vocabulary types and zero-copy text", [
     {exercises: "cpp17_views first_online cpp_from_chars parse_ints field_trace fix_fields", lesson: "cpp17_views",
       title: "Parse without copying",
       rule: "Return string_views into the input and optional or variant for the result. Check from_chars consumed the field.",
@@ -250,12 +267,17 @@ export default course("Modern C++", [
       trace: "std::string shout(std::string_view text);",
       pitfall: "A view of a local string often looks right for short strings and fails for long ones."},
   ]],
-  ["13 · Templates, concepts, ranges and iterators", [
+  ["14 · Templates, concepts, ranges and iterators", [
     {exercises: "cpp_templates summary_stats", lesson: "cpp_templates",
       title: "Templates",
       rule: "A template is stamped out per type. if constexpr drops the branch not taken; requires limits a member to some types.",
       trace: "template <class T> class Summary { ... double mean() const requires std::is_arithmetic_v<T>; };",
       pitfall: "Template bodies belong in headers: every user must see them."},
+    {exercises: "cpp_type_traits to_json", lesson: "cpp_type_traits",
+      title: "Ask what a type can do",
+      rule: "if constexpr with traits and small concepts, from the most specific test to the most general.",
+      trace: "template <class T>\nconcept Sized = requires(const T& x) { x.size(); };",
+      pitfall: "bool is integral and std::string is a range: test for them first."},
     {exercises: "cpp20_concepts alerts cpp_invoke max_by", lesson: "cpp20_concepts",
       title: "Constraints and views",
       rule: "A concept checks requirements at the call site. std::invoke calls a function, lambda or member pointer alike. Views run when iterated.",
@@ -272,7 +294,7 @@ export default course("Modern C++", [
       trace: "static_assert(std::forward_iterator<Batches::iterator>);",
       pitfall: "Stepping by n past the end forms an invalid pointer that never equals end()."},
   ]],
-  ["14 · Files, streams and time", [
+  ["15 · Files, streams and time", [
     {exercises: "cpp_files csv_report", lesson: "cpp_files",
       title: "Streams and files",
       rule: "Write processing against std::istream& and std::ostream&; pass an ifstream, std::cin or a string stream.",
@@ -289,7 +311,7 @@ export default course("Modern C++", [
       trace: "auto day = std::chrono::floor<std::chrono::days>(t);",
       pitfall: "duration_cast truncates toward zero: wrong day for times before 1970."},
   ]],
-  ["15 · Errors and exceptions", [
+  ["16 · Errors and exceptions", [
     {exercises: "cpp_exceptions parse_config", lesson: "cpp_exceptions",
       title: "Throw and catch",
       rule: "Throw by value, catch by const&. Destructors run during unwinding, so RAII code needs no cleanup on errors.",
@@ -306,7 +328,24 @@ export default course("Modern C++", [
       trace: "if (!r) handle(r.error()); else use(*r);",
       pitfall: "optional cannot say why a value is missing."},
   ]],
-  ["16 · Concurrency", [
+  ["17 · Project · A key-value store", [
+    {exercises: "cpp_scanner kv_parse", lesson: "cpp_scanner",
+      title: "Scan with one position",
+      rule: "Each function consumes one kind of thing or leaves the position alone. Return a variant: the command or an error.",
+      trace: "if (at == line.size()) return Invalid{\"unterminated quote\"};\nchar c = line[at++];",
+      pitfall: "Check that nothing is left at the end, or \"5x\" passes as 5."},
+    {exercises: "cpp_binary_log kv_replay", lesson: "cpp_binary_log",
+      title: "Read a binary record",
+      rule: "Check that the header is there, then the lengths, then the checksum. Allocate only after that.",
+      trace: "const std::uint64_t body = std::uint64_t{key_size} + value_size;\nif (body > rest.size() - 12) return out;",
+      pitfall: "Two 32-bit lengths can wrap when added: widen one first."},
+    {exercises: "cpp_durable_files kv_store", lesson: "cpp_durable_files",
+      title: "Change a file safely",
+      rule: "Append and flush each change. Rewrite through a temporary file in the same folder and rename it over the original.",
+      trace: "out.close();\nfs::rename(tmp, path);\nlog_.open(path, std::ios::binary | std::ios::app);",
+      pitfall: "A stream opened before the rename still writes to the old file: reopen it."},
+  ]],
+  ["18 · Concurrency", [
     {exercises: "cpp20_workers parallel_histogram", lesson: "cpp20_workers",
       title: "Synchronize every shared write",
       rule: "Give each thread its own partial result and merge after join, or use a mutex or an atomic read-modify-write.",
@@ -328,7 +367,7 @@ export default course("Modern C++", [
       trace: "slots_[t % cap_] = x;\ntail_.store(t + 1, std::memory_order_release);",
       pitfall: "Plain ints for shared indices are a data race even if tests pass on x86."},
   ]],
-  ["17 · Modern concurrency: futures, stop tokens, semaphores and coroutines", [
+  ["19 · Modern concurrency: futures, stop tokens, semaphores and coroutines", [
     {exercises: "cpp_futures cpp_stop_tokens thread_pool", lesson: "cpp_futures",
       title: "Futures and thread pools",
       rule: "packaged_task stores a result or exception for its future; workers drain the queue before they stop.",
@@ -345,7 +384,7 @@ export default course("Modern C++", [
       trace: "std::suspend_always yield_value(T v) { current = std::move(v); return {}; }",
       pitfall: "A coroutine parameter taken by reference can dangle: take it by value."},
   ]],
-  ["18 · Bits, compile time and performance", [
+  ["20 · Bits, compile time and performance", [
     {exercises: "cpp_bits slot_bitmap", lesson: "cpp_bits",
       title: "Masks and <bit>",
       rule: "Use unsigned types; set with |, clear with & ~, test with &. countr_zero(~w) finds the lowest zero bit.",
@@ -356,13 +395,18 @@ export default course("Modern C++", [
       rule: "A constexpr function runs at compile time when its result must be constant; static_assert checks it for free.",
       trace: "inline constexpr auto kTable = make_crc_table();",
       pitfall: "char may be signed: cast bytes to unsigned char before mixing."},
+    {exercises: "cpp_pmr arena_words", lesson: "cpp_pmr",
+      title: "Allocate from an arena",
+      rule: "A monotonic_buffer_resource hands out a buffer and frees everything at once. Pass the resource to every pmr container and string.",
+      trace: "std::pmr::monotonic_buffer_resource arena(buf.data(), buf.size());\nstd::pmr::vector<std::pmr::string> rows(&arena);",
+      pitfall: "std::pmr::string(text) without a resource uses the heap; so does std::string inside a pmr container."},
     {exercises: "cpp_performance", lesson: "cpp_performance",
       title: "Measure, then optimize",
       rule: "Benchmark with -O2 and steady_clock, profile before changing code, fix complexity first, then memory access and allocations.",
       trace: "for (r) for (c) sum += grid[r * n + c];  // row order",
       pitfall: "Timing a -O0 build or a loop the compiler removed measures nothing."},
   ]],
-  ["19 · C++14, C++17 and C++20 in practice", [
+  ["21 · C++14 to C++23 in practice", [
     {exercises: "cpp14 cpp17 csv_row", lesson: "cpp17",
       title: "C++14 and C++17",
       rule: "Generic lambdas, init captures, structured bindings, if constexpr and folds replace most template tricks.",
@@ -373,8 +417,13 @@ export default course("Modern C++", [
       rule: "Default operator<=> and ==; the result category is the weakest among the members.",
       trace: "auto operator<=>(const Endpoint&) const = default;",
       pitfall: "== is not generated from a hand-written <=>: write or default it too."},
+    {exercises: "cpp23_tour", lesson: "cpp23_tour",
+      title: "C++23 highlights",
+      rule: "print, ranges::to, zip and enumerate, transform on optional, and an explicit object parameter.",
+      trace: "auto v = r | std::views::filter(f) | std::ranges::to<std::vector>();",
+      pitfall: "Libraries add these one by one: test __cpp_lib_print and friends, not the version."},
   ]],
-  ["20 · C++26 by experiment", [
+  ["22 · C++26 by experiment", [
     {exercises: "cpp26_pack", lesson: "cpp26_pack",
       title: "Pack indexing",
       rule: "xs...[I] selects an argument and Ts...[I] its type. Test the feature macro with the language mode.",
@@ -386,7 +435,7 @@ export default course("Modern C++", [
       trace: "double mean(double s, int n) pre (n > 0);",
       pitfall: "A contract never replaces validation of external input."},
   ]],
-  ["21 · Project · A limit order book", [
+  ["23 · Project · A limit order book", [
     {exercises: "book_design price_levels cpp_book_matching order_book", lesson: "book_design",
       title: "Price-time priority",
       rule: "Best price first, then arrival order. Fill at the resting price. Index every resting order by id.",
