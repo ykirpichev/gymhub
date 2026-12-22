@@ -6,7 +6,7 @@ The 27 contract labs require a total function with a proved postcondition. The 4
 
 ## Run a lesson program
 
-Each lesson contains one complete `main.rt`, its expected output, a walkthrough and a prediction. Open **Show the reasoning** to check your prediction. Each of the 22 chapter checks is part of a lesson. You can read the examples and reveal the answers without a Rattle worker.
+Each lesson contains one complete `main.rt`, its expected output, a walkthrough and a prediction. Open **Show the reasoning** to check your prediction. Each of the 25 chapter checks is part of a lesson. You can read the examples and reveal the answers without a Rattle worker.
 
 To experiment, open **Rattle scratchpad** below the lesson. The editor highlights Rattle code and shows line numbers. Press Ctrl+Space for suggestions, then Tab or Enter to accept one. Sign in to run a copy. Edit the code and press **Run** or Ctrl+Enter (⌘+Enter on Mac). The board sends the current source to a fresh Modal sandbox. Compute charges may apply. Proof errors and program output appear under the editor. **Stop** cancels a run. Your edits stay in this browser tab until you press **Reset** or close the tab. **Download main.rt** saves your copy.
 
@@ -14,7 +14,7 @@ The board and worker must both support lesson runs. Restart both after upgrading
 
 ### Optional command line
 
-The last part of the lesson URL selects the example. For instance, the first lesson ends in `/rattle/first_program`. From the GymHub checkout, use your project Python environment to print the source without contacting a worker.
+The last part of the lesson URL selects the example. For instance, the lesson “Your first Rattle program” ends in `/rattle/first_program`. From the GymHub checkout, use your project Python environment to print the source without contacting a worker.
 
 ```sh
 python -m deploy.rattle.lesson first_program

@@ -7,15 +7,23 @@ gpu: false
 order: 2.35
 ---
 
-Learn Rattle and prove contracts with AnTT in 67 runnable lessons and 67 coding exercises. Start with a function that counts items and finish with a parallel log search tool. You can follow every example without a compiler or prior experience with Rust.
+Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 90 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
 
-Chapters 1–8 cover functions, control flow, contracts and ownership. Prove a claim about every input a function accepts. Work with slices, strings and your own types.
+Chapters 1–2 show the problem that Rattle solves and your first verified functions. Chapter 3 is a quick Rust refresher with links into the [full Rust course](https://gymhub.dev/gyms/rust).
 
-Chapters 9–12 cover recursion and proofs of whole algorithms. Write loop invariants, show that loops and recursive calls end, prove what a vector contains and give a type a rule it can’t break.
+Chapters 4–10 cover the language: numbers and casts, slices, ownership, text, data types, traits, closures and collections. A reference card for each one says what it is for, how to write it and what you have to prove.
 
-Chapters 13–17 cover iterators, search and collections. Combine these skills in a dock controller that accounts for every crate.
+Chapters 11–17 are the heart of the course. Find loop invariants, learn AnTT, Rattle’s language for definitions and proofs, and prove lemmas by induction. Then give types a rule and a meaning, write specifications that say enough, use linear types as protocols and make code fast without changing its contract.
 
-Chapters 18–25 connect files and network streams to worker threads and futures. Build a journal importer, a reporting pipeline and an async retry queue before tackling the final project.
+Chapters 18–25 build systems with files, sockets, threads and futures, up to a parallel log search tool. Most of these exercises are checked by tests, since shared state and IO are hard to prove with today’s tools.
+
+**Where to start**
+
+| If you | Start with |
+|---|---|
+| Have never used Rust | Chapter 1, and take your time in chapter 3 |
+| Know Rust | Chapters 1–2, then 4, and use chapters 5–10 as a reference |
+| Know Dafny, Verus or Lean | Chapters 1–2, then 11 |
 
 - [Rattle language guide](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md)
 - [Language reference](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/REFERENCE.md)
@@ -25,8 +33,326 @@ Chapters 18–25 connect files and network streams to worker threads and futures
 - [Standard library, threads and locks](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/README.md)
 - [Rattle’s Rust dialect](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/dialect/README.md)
 
-# 1 · Variables, functions and numbers
-Trace a function call, read its signature and take apart a byte.
+# 1 · Why Rattle exists
+See what a proof adds to tests and a type checker, and where it stops helping.
+
+## A bug that passes its tests
+id: why_proofs
+minutes: 12
+summary: See an overflow that tests miss and a proof finds before the program runs.
+concepts: why Rattle, overflow, tests and proofs, counterexample
+
+A program splits a range in half thousands of times a day. It adds both ends and divides by two:
+
+```rust
+fn midpoint(low: u8, high: u8) -> u8 {
+    (low + high) / 2
+}
+```
+
+Its tests pass: `midpoint(10, 20)` is 15 and `midpoint(0, 100)` is 50. Then somebody calls `midpoint(200, 250)`. The sum is 450 and a `u8` stops at 255, so the addition overflows. Optimized Rust wraps around by default and returns 97, which is outside the range.
+
+This mistake is famous. Java’s library had it in its binary search for about nine years, until arrays grew long enough for the sum of two positions to overflow an `int`. The code had been tested, reviewed and copied from a textbook.
+
+Here is the same function in Rattle, with a repaired body.
+
+```rattle
+#[total]
+fn midpoint(low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { result ≡ (low + high) / 2 }
+{
+    low + (high - low) / 2
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", midpoint(10, 20), midpoint(200, 250));
+}
+```
+
+**Expected output**
+
+```text
+15 225
+```
+
+**Step by step**
+
+1. `requires` says what every caller must provide: the ends are in order. That makes `high - low` safe.
+2. `ensures` says what the function promises: the exact midpoint, rounded down. The sign `≡` means “equals”. Inside the braces numbers have no upper limit, so `low + high` means the real sum there.
+3. The body never computes the large sum. It moves half the distance up from `low`.
+4. Before anything runs, the compiler proves the promise for every pair of bytes in order. There are 32,896 such pairs, and the proof doesn’t try them one at a time. `#[total]` adds that the function always ends and never panics. `main` prints, so it carries `#[unconfined]` instead.
+
+**See the bug get caught.** Replace the body with `(low + high) / 2` and run it. You get no wrong answer, because there is no program to run. The checker reports a **goal**, a single fact that it has to establish, and an input for which it is false:
+
+```
+goal overflow_add-result, line 6 : (args.low + args.high) < (2 ^ 8)
+  -- the goal fails, at known.args.low = 128, known.args.high = 128
+```
+
+That is the exchange in one picture. A test asks “is the answer right for this input?” A proof asks “is there any input for which it’s wrong?”
+
+| Approach | What it checks | What gets past it |
+|---|---|---|
+| Tests | The inputs you thought of | Every other input |
+| Rust’s compiler | Memory safety and data races in safe code | Wrong answers, overflow, a bad index at run time |
+| Rattle | Those too, no overflow in `+`, and any promise you write down | A promise that is wrong or missing, or a program that runs out of stack or memory. Without `#[total]` a function may still panic or run forever |
+
+**Why now?** Proofs used to cost more than most programs were worth. Two things have changed that. Many small goals are now proved by **tactics**, programs that search for a proof, as happened here. And a growing share of code is written by AI models, faster than people can review it. With a checked contract you review the promise, which is short, and leave the body to the checker.
+
+**Where Rattle fits.** Several tools prove programs correct:
+
+| Tool | How you work |
+|---|---|
+| Dafny | Write in Dafny’s own language. A solver answers most goals, and the program is translated to C#, Go and others |
+| Verus | Annotate a subset of Rust. A solver answers the goals, and the Rust compiler makes the executable |
+| Lean | A general proof assistant and functional language, used for mathematics as well as programs |
+| Rattle | Write in a language much like Rust, with proofs in AnTT. A small proof checker accepts or rejects them. The step from the compiler’s intermediate code to the machine code is proved too |
+
+**What it costs.** You write contracts, and sometimes a proof takes longer than the code. Rattle is also a research preview: it runs on x86-64 Linux only, isn’t maintained, and hasn’t had a security audit. Its proofs assume that its front end, its proof checker and its model of the processor are right. Learn it for the way of thinking, which carries over to the other tools, and don’t ship it to production.
+
+**In the signed-in coding exercises**, edit the body of `solve` and keep its signature. The grader supplies `main`. Use **Run** to inspect examples and **Submit** to record a solution. Practice exercises check safety and compare results on test cases. Exercises marked `#[total]` also require a proof that the function ends without a panic and returns what the contract says, for every allowed input. The tactic does most of that work for you until chapter 11. Sometimes a shortcut passes as well, for example a body that skips a helper you were asked to repair. The statement says what the exercise is about, and the checker only knows the contract.
+
+**Predict** · Would testing `midpoint` with 1,000 random pairs of bytes find the overflow?
+
+<details><summary>Show the reasoning</summary>
+
+Almost certainly. About half of all pairs add up to more than 255. For 64-bit positions the same bug needs a sum above 18 quintillion, so tests on real arrays never get there. How likely a test is to find a bug depends on how rare the bad inputs are. A proof doesn’t depend on that.
+
+</details>
+
+## Repair a battery gauge
+id: battery_gauge
+difficulty: easy
+minutes: 8
+summary: Fix an overflow that only the first few readings avoid.
+concepts: overflow, widening, contracts
+
+A battery reports its charge as a byte, from 0 for empty to 255 for full. The gauge on the screen shows a percentage: `level * 100 / 255`, rounded down. A reading of 128 should show 50, and 255 should show 100.
+
+The starter came with three passing tests, for the readings 0, 1 and 2. Run it and read the goal that fails. Then change the body so that the checker accepts it. The contract is already right, so leave it alone.
+
+You need one tool that the lesson didn’t use. `level as u16` turns the byte into a 16-bit number, which can hold values up to 65,535. `n as u8` turns a number back into a byte, and the checker must be able to see that it fits.
+
+### Hints
+- For which reading does `level * 100` first exceed 255?
+- Do the multiplication on 16-bit numbers. What is the largest product, and does it fit?
+- Convert before you multiply, then convert the final quotient back: `(... / 255) as u8`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(level: u8) -> u8
+    ensures { result ≡ level * 100 / 255 }
+{
+    level * 100 / 255
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(level: u8) -> u8
+    ensures { result ≡ level * 100 / 255 }
+{
+    (level as u16 * 100 / 255) as u8
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(level):
+    return level * 100 // 255
+
+def cases():
+    return [dict(zip(['level'], values)) for values in [
+        (0,),
+        (1,),
+        (2,),
+        (3,),
+        (128,),
+        (254,),
+        (255,),
+    ]]
+
+def build():
+    return Problem(slug="battery_gauge", title='Repair a battery gauge', difficulty="easy",
+                   summary='Fix an overflow that only the first few readings avoid.',
+                   params=['level'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The starter fails from a reading of 3 on, where the product is 300. The three tests stop just before that.
+
+After widening, the largest product is 25,500, which fits in a `u16`. The quotient is at most 100, so the cast back to `u8` is safe too. The checker proves both facts from the range of `level`.
+
+Dividing first, as in `level / 255 * 100`, never overflows, but it shows 0 for every reading below 255. The checker rejects that body as well, because it breaks the promise. In Rust, only a test on the right reading would tell you.
+
+```rattle
+#[total]
+pub fn solve(level: u8) -> u8
+    ensures { result ≡ level * 100 / 255 }
+{
+    (level as u16 * 100 / 255) as u8
+}
+```
+
+## A proof is only as good as its promise
+id: contract_gap
+minutes: 10
+summary: Read a contract as a stranger would and find what it forgot to say.
+concepts: specification, weak contracts, trust
+
+The checker compares a body with its contract. Nothing compares the contract with what you meant. This program passes, although one of its functions is useless.
+
+```rattle
+#[total]
+fn discount(price: u8, off: u8) -> u8
+    ensures { result ≤ price }
+{
+    0
+}
+
+#[total]
+fn exact_discount(price: u8, off: u8) -> u8
+    ensures { result ≡ price - off }
+{
+    if off < price { price - off } else { 0 }
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", discount(50, 5), exact_discount(50, 5));
+}
+```
+
+**Expected output**
+
+```text
+0 45
+```
+
+**Step by step**
+
+1. `discount` promises a price that isn’t higher than before. Zero keeps that promise for every input, so the checker accepts a shop that gives everything away.
+2. `exact_discount` promises one particular number. Only one answer is left for each input.
+3. In a contract `-` stops at 0, so `price - off` is 0 when the discount is larger than the price. In the body the same subtraction would go below zero, so the body tests first.
+
+**Ask what the contract allows.** To review a contract, forget the body and the function’s name. Look for the laziest or most harmful body that still meets the clause. If you wouldn’t accept that body, the clause is too weak.
+
+| Contract for “the larger of `a` and `b`” | A body that it also accepts |
+|---|---|
+| `a ≤ result` | Return `a` |
+| `(a ≤ result) × (b ≤ result)` | Return 255 |
+| `(result ≡ a) ⊎ (result ≡ b)` | Return `a` |
+| The last two together | Only the larger one |
+
+`×` means “and”, and `⊎` means “or”. You will meet both often.
+
+A weak contract isn’t always a mistake. `result ≤ price` may be all that a caller needs, and it leaves the author free to change the rule later. The mistake is to believe that it says more.
+
+**Who checks what.** In a Rattle project people read the contracts, and the checker reads the bodies and the proofs. A mistake in a proof can’t get through, however it was written. A mistake in the contract can, so that is where your attention belongs. Chapter 15 comes back to this with longer examples.
+
+**Predict** · A sort function promises only that its result is in increasing order. Name a wrong body that the checker accepts.
+
+<details><summary>Show the reasoning</summary>
+
+Return an empty list, which is always in order. Returning the first item alone works too. The contract also has to say that the result holds the same items as the input.
+
+</details>
+
+**Chapter check** · A teammate says: “The build is verified, so this function is correct.” What would you look at first?
+
+- The body, since that is what runs
+- The proof, since it may be wrong
+- The contract, since the proof is about nothing else
+
+<details><summary>Check your answer</summary>
+
+The contract. The checker has already compared the body with it and checked the proof. Whether the contract says what the function is for is the question that is left for you.
+
+</details>
+
+## Attack a weak contract
+id: exploit_contract
+difficulty: easy
+minutes: 6
+summary: Satisfy a contract with a body that nobody would want.
+concepts: specification, conjunction, counterexamples
+
+A pull request adds a function called “pick the higher bid”. Its contract says that the result is at least `first` and at least `second`. You are the reviewer, and you suspect that the contract is too weak.
+
+Prove it. Replace the honest body with one that the checker accepts and that returns the **largest result the contract allows** for every pair of bids. For bids 3 and 9, the honest answer is 9 and yours is higher.
+
+Keep the contract as it is. If your body passes, the contract doesn’t describe the higher bid.
+
+### Hints
+- Read the clause without the story. It gives a lower limit for the result. What limits it from above?
+- The result is a `u8`. What is its largest value, and is that at least as large as any two bids?
+
+### Starter
+```rattle
+#[total]
+pub fn solve(first: u8, second: u8) -> u8
+    ensures { (first ≤ result) × (second ≤ result) }
+{
+    if first < second { second } else { first }
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(first: u8, second: u8) -> u8
+    ensures { (first ≤ result) × (second ≤ result) }
+{
+    255
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(first, second):
+    return 255
+
+def cases():
+    return [dict(zip(['first', 'second'], values)) for values in [
+        (3, 9),
+        (9, 3),
+        (0, 0),
+        (255, 1),
+        (254, 254),
+    ]]
+
+def build():
+    return Problem(slug="exploit_contract", title='Attack a weak contract', difficulty="easy",
+                   summary='Satisfy a contract with a body that nobody would want.',
+                   params=['first', 'second'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Nothing in the clause limits the result from above except its type. So 255 meets it for every input, and each bidder is told that somebody bid the maximum.
+
+One more fact closes the gap: `(result ≡ first) ⊎ (result ≡ second)`. The result then has to be one of the bids, and at least as large as both. Only the higher bid is left. Chapter 15 starts from this fix and shows how a caller’s proof tells you whether a contract says enough.
+
+Keep this habit. Trying to break a contract takes a minute and finds problems that no proof will ever report.
+
+```rattle
+#[total]
+pub fn solve(first: u8, second: u8) -> u8
+    ensures { (first ≤ result) × (second ≤ result) }
+{
+    255
+}
+```
+
+# 2 · Your first verified functions
+Call a function, read its contract and find out why a proof fails.
 
 ## Your first Rattle program
 id: first_program
@@ -78,10 +404,6 @@ The `#[unconfined]` attribute above `main` allows effects such as output. The do
 
 The methods `saturating_mul` and `saturating_add` cap a large result at 255. Later you’ll see how to prove that an ordinary multiplication or addition fits.
 
-**Run a copy.** In the signed-in course, open the **Rattle scratchpad** below and change `unpack(3)` to `unpack(4)`. Expect 9. **Run** sends your copy to a fresh Modal sandbox and may incur compute charges. **Reset** restores the example. The original program and walkthrough stay visible as you edit.
-
-**In the signed-in coding exercises**, edit the body of `solve` and keep its signature. The grader supplies `main`. Use **Run** to inspect examples and **Submit** to record a solution. Practice exercises check safety and compare results on test cases. Starting in chapter 3, exercises marked `#[total]` also require a proof of termination and the stated result for every allowed input. From chapter 10 on, some also ask for part of the proof, in the same editor.
-
 **Predict** · What does `unpack(130)` return, and what does `main` print after adding one?
 
 <details><summary>Show the reasoning</summary>
@@ -90,7 +412,7 @@ Both values are 255. The product 260 exceeds the byte limit, so the multiplicati
 
 </details>
 
-**Chapter check** · If `extra(n)` returns `n.saturating_add(2)`, what is stored in `count` after `let mut count = extra(5u8); count = extra(count);`?
+**Quick check** · If `extra(n)` returns `n.saturating_add(2)`, what is stored in `count` after `let mut count = extra(5u8); count = extra(count);`?
 
 <details><summary>Check your answer</summary>
 
@@ -163,6 +485,1677 @@ pub fn solve(boxes: u8, singles: u8) -> u8 {
     count.saturating_add(singles)
 }
 ```
+
+## A dock with one byte of memory
+id: dock_contract
+minutes: 6
+summary: Read the code and specification of a total function.
+concepts: Rattle, AnTT, contracts, u8
+
+A contract has two parts: what every caller must establish, and what the function guarantees in return. In the exercises that come with a contract, change only the body.
+
+The dock records its inventory in an unsigned byte. A `u8` holds values from 0 to 255. A forklift arrives carrying one crate. Can you increase the count?
+
+```rattle
+#[total]
+pub fn receive(count: u8) -> u8
+    requires { count < 255 }
+    ensures { result ≡ count + 1 }
+{
+    count + 1
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", receive(254));
+}
+```
+
+**Expected output**
+
+```text
+255
+```
+
+**Step by step**
+
+1. At the call in `main`, verify that 254 satisfies `count < 255`.
+2. Inside `receive` the same assumption guarantees that adding one fits in a byte. The final expression returns that sum.
+3. Check the postcondition on the example. The mathematical sum is 255, exactly the byte that the program prints.
+
+**Who has to prove what?** At a call, the caller must establish `requires`. Inside `receive`, the function can assume that fact. Here the largest legal input is 254, so adding one is safe. The function must then prove `ensures`, which promises the caller the exact sum. The `#[total]` attribute also rules out a panic and requires that the function ends.
+
+Inside the contract you are writing **AnTT**, Rattle’s proof language. Here `≡` means equality. The sum in the specification is a mathematical natural number. The sum inside the body must fit in eight bits. A precondition introduces a proof obligation at the call site. It never inserts an input check.
+
+**In a contract exercise**, keep the signature and clauses in `solution.rt`. Write a single function and use `//` for comments. The checker proves the function before it runs the test cases. If a goal stays open, read the facts that the checker lists for that branch.
+
+**Reference card · Functions and contracts**
+
+| Question | Answer |
+|---|---|
+| What is it for? | Give a piece of work a name, and tell callers what they need to know about it |
+| How do you write it? | `fn f(a: u8) -> u8 requires { .. } ensures { .. } { .. }`. Both clauses are optional, and a clause can have a name: `ensures exact { .. }` |
+| What must you prove? | Inside `f`, the `ensures` clause. At each call, the `requires` clause |
+| What does a contract see? | The parameters by name, and `result`. A caller’s proof sees the contract and never the body |
+| What differs from Rust? | Rust has no clauses. `#[total]` promises an end without a panic, `#[never_panics]` allows an endless loop, and a function with neither mark may panic or run forever |
+| What goes wrong first? | The body is right, and the clause doesn’t say enough for the caller’s proof |
+
+**Signs in a contract.** Come back to this table when you meet a new one.
+
+| Sign | Read it as |
+|---|---|
+| `a ≡ b`, `a ≢ b`, `a ≤ b`, `a < b` | Equal, not equal, at most, less than |
+| `P × Q`, `P ⊎ Q`, `P → Q` | And, or, if … then |
+| `⊤`, `⊥` | Always true, never true |
+| `(n : ℕ) → P n`, `(n : ℕ) × P n` | For every `n`, for some `n` |
+| `x.now`, `x.old`, `x.new` | What a reference points to: now, before the call, when the borrow ends |
+| `leb a b`, `ltb a b`, `eqb a b` | The tests `a ≤ b`, `a < b` and `a = b` as a `bool` |
+| `cond t a b` | `a` if the `bool` `t` is true, otherwise `b` |
+| `max a b`, `f x y` | Calls, without parentheses or commas |
+| `types.LIMIT`, `specs.total` | A constant or variant of your program, a definition from `specs/Lib.antt` |
+
+**Predict** · Compare `receive(12)` and `receive(255)`. Which call can you justify?
+
+<details><summary>Show the reasoning</summary>
+
+12 satisfies `count < 255` and gives 13. With 255 the caller cannot establish the precondition. Verification stops before the addition runs.
+
+</details>
+
+**Chapter check** · Which precondition admits every byte `n` for which ordinary `n + 3` fits in a `u8` and excludes all other bytes?
+
+- `n < 252`
+- `n ≤ 252`
+- `n ≤ 253`
+
+<details><summary>Check your answer</summary>
+
+The largest safe sum is 255, reached at 252. A strict bound of 252 excludes that valid input. Allowing 253 would require room for 256.
+
+</details>
+
+## Count empty slots
+id: space_left
+summary: Use the caller’s capacity bound to subtract two bytes safely.
+difficulty: easy
+minutes: 6
+concepts: preconditions, subtraction
+
+Return the number of free slots. The caller has checked that the occupied count never exceeds capacity. A dock with 12 slots and 5 occupied should report 7. A full dock should report 0.
+
+Keep the contract and replace the last expression. First work out by hand what an empty dock with capacity 255 returns.
+
+### Hints
+- Read the postcondition as an equation with one unknown.
+- Which operand is guaranteed to be at least as large as the other?
+
+### Starter
+```rattle
+#[total]
+pub fn solve(capacity: u8, used: u8) -> u8
+    requires { used ≤ capacity }
+    ensures { result + used ≡ capacity }
+{
+    0
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(capacity: u8, used: u8) -> u8
+    requires { used ≤ capacity }
+    ensures { result + used ≡ capacity }
+{
+    capacity - used
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(capacity, used):
+    if not (used <= capacity):
+        raise ValueError("requires used ≤ capacity")
+    return capacity - used
+
+def cases():
+    return [dict(zip(['capacity', 'used'], values)) for values in [(12, 5), (12, 12), (0, 0), (1, 0), (255, 0), (255, 254), (255, 255)]]
+
+def build():
+    return Problem(slug="space_left", title="Count empty slots", difficulty="easy",
+                   summary="preconditions, subtraction", params=['capacity', 'used'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The precondition puts the difference in the range 0 through capacity. Adding the occupied count back gives exactly capacity. Returning capacity alone would pass every case with zero use.
+
+```rattle
+#[total]
+pub fn solve(capacity: u8, used: u8) -> u8
+    requires { used ≤ capacity }
+    ensures { result + used ≡ capacity }
+{
+    capacity - used
+}
+```
+
+## Branches give you facts
+id: branch_values
+minutes: 5
+summary: Use comparisons to choose a safe expression.
+concepts: bool, if, let, subtraction
+
+An inventory count is a `u8`. The expression `count == 255` produces a `bool`, either `true` or `false`. Bind the comparison with `let` if you want to name the decision. The type after the colon is optional here.
+
+```rattle
+fn advance(count: u8) -> u8 {
+    let full: bool = count == 255;
+    let next = if full { count } else { count + 1 };
+    next
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", advance(7), advance(255));
+}
+```
+
+**Expected output**
+
+```text
+8 255
+```
+
+**Step by step**
+
+1. Pass 7 to `advance`. The equality test is false, so the expression chooses `count + 1` and gives 8.
+2. Pass 255 to the same function. This time the true arm keeps the original value. The addition is never evaluated.
+3. Both paths produce a byte. `main` prints the results in the order of the calls.
+
+At 255 the program evaluates only the first arm. In the second arm, the verifier knows that `count` is a byte different from 255. That leaves at most 254, enough to justify the addition. Calling `receive(count)` in this arm would satisfy its precondition too.
+
+Both arms of an `if` expression must agree on the type of the value they produce. The final expression in each arm supplies that value. A semicolon after the closing brace ends the entire `let` statement.
+
+**Translate between the two languages.** In an executable expression, `a == b` compares two values and `a <= b` tests their order. In a contract, `a ≡ b` states equality and `a ≤ b` states an upper bound. AnTT writes the smaller input as `min a b` and the larger as `max a b`. For 3 and 9, the equation `gap + min a b ≡ max a b` becomes `gap + 3 ≡ 9`.
+
+**Predict** · Change the first call to `advance(254)`. Which branch runs for each call?
+
+<details><summary>Show the reasoning</summary>
+
+The output is `255 255`. The first call takes the addition branch. The second returns its input directly, so it never evaluates `255 + 1`.
+
+</details>
+
+## Compare two sensor readings
+id: sensor_gap
+summary: Choose the subtraction order by comparing two unsigned readings.
+difficulty: easy
+minutes: 7
+concepts: bool, if, absolute difference
+
+Two sensors report crate counts in either order. Return the absolute difference. Readings 2 and 9 should give 7 in both orders. Equal readings should give 0. Try using a comparison and an `if` expression.
+
+### Hints
+- A subtraction needs its larger operand on the left.
+- When `a < b` is false you know `b ≤ a`. What can you safely return?
+
+### Starter
+```rattle
+#[total]
+pub fn solve(a: u8, b: u8) -> u8
+    ensures { result + min a b ≡ max a b }
+{
+    a - b
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(a: u8, b: u8) -> u8
+    ensures { result + min a b ≡ max a b }
+{
+    if a < b { b - a } else { a - b }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(a, b):
+    return abs(a - b)
+
+def cases():
+    return [dict(zip(['a', 'b'], values)) for values in [
+        (2, 9), (9, 2), (0, 0), (255, 255), (0, 255),
+        (255, 0), (100, 101), (101, 100),
+    ]]
+
+def build():
+    return Problem(slug="sensor_gap", title="Compare two sensor readings", difficulty="easy",
+                   summary="bool, if, absolute difference", params=['a', 'b'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+In each branch the smaller reading is subtracted from the larger. Adding the smaller back reconstructs the larger, including at a tie. Computing the difference before testing the order would already fail on 2 and 9.
+
+```rattle
+#[total]
+pub fn solve(a: u8, b: u8) -> u8
+    ensures { result + min a b ≡ max a b }
+{
+    if a < b { b - a } else { a - b }
+}
+```
+
+## Workshop · Ask Rattle for a proof
+id: native_proof
+minutes: 12
+summary: Diagnose a failed proof by finding an input that contradicts the claim.
+concepts: AnTT, proofs, counterexamples, tactics
+
+Start with a complete version of the empty slots calculation. The checker first proves your function, and only then builds the program and runs the examples. The proof covers every input that the contract allows, as long as the [parts of Rattle that you have to trust](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md) are right.
+
+```rattle
+#[total]
+pub fn remaining(capacity: u8, used: u8) -> u8
+    requires { used ≤ capacity }
+    ensures { result + used ≡ capacity }
+{
+    prove! { used ≤ capacity };
+    capacity - used
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", remaining(12, 7), remaining(12, 12));
+}
+```
+
+**Expected output**
+
+```text
+5 0
+```
+
+**Step by step**
+
+1. Read `requires` at both calls. The second one is legal because equality is allowed.
+2. Inside `remaining`, `prove!` asks the checker to establish the non-strict bound. The subtraction uses that fact.
+3. For the second call the result is 0. Adding the used amount back yields 12, which satisfies `ensures`.
+
+The `prove!` directive adds a goal and makes the fact available to later steps. It adds no runtime branch.
+
+**Test the postcondition.** In a copy of the program, remove the directive and change the final expression to `capacity`. For a dock with one crate, the postcondition now demands `capacity + 1 ≡ capacity`. That contradiction blocks verification even if every test case happens to use an empty dock. Reset the example before trying the next change.
+
+An unclosed goal can mean a bug, a missing assumption or a fact that the default tactic cannot derive. The course supplies this tactic in a file called `proofs/Lib.antt`. From chapter 11 on you write definitions in `specs/Lib.antt` and proofs of your own. Code with raw pointers needs [proofs in separation logic](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/BY_HAND.md).
+
+**Predict** · Replace the proof goal with `used < capacity`. Which call provides a counterexample?
+
+<details><summary>Show the reasoning</summary>
+
+`remaining(12, 12)` is legal because `requires` allows equality. The proposed goal would require `12 < 12`. Restore `≤` to cover a full dock.
+
+</details>
+
+## Debug a two-crate delivery
+id: receive_pair
+summary: Repair an intermediate proof that fails at the largest legal input.
+difficulty: easy
+minutes: 6
+concepts: prove!, preconditions, overflow
+
+A crate always arrives with a spare. Return the new count after adding two. The starter computes the right answer, but the intermediate proof fails. Find a legal counterexample and repair the bound inside `prove!`. Keep the caller’s contract intact. Try 0, 252 and 253.
+
+### Hints
+- Evaluate the proposed inequality at the largest legal stock.
+- A strict upper bound must be larger than 255. AnTT can express numbers outside the byte range.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(stock: u8) -> u8
+    requires { stock ≤ 253 }
+    ensures { result ≡ stock + 2 }
+{
+    prove! { stock + 2 < 255 };
+    stock + 2
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(stock: u8) -> u8
+    requires { stock ≤ 253 }
+    ensures { result ≡ stock + 2 }
+{
+    prove! { stock + 2 < 256 };
+    stock + 2
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(stock):
+    if stock > 253:
+        raise ValueError("requires stock ≤ 253")
+    return stock + 2
+
+def cases():
+    return [dict(zip(['stock'], values)) for values in [
+        (0,), (1,), (127,), (251,), (252,),
+        (253,),
+    ]]
+
+def build():
+    return Problem(slug="receive_pair", title="Debug a two-crate delivery", difficulty="easy",
+                   summary="prove!, preconditions, overflow", params=['stock'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+At 253 the sum is exactly 255. The tight strict bound is 256. The checker also accepts a direct addition because the default tactic can infer the bound. Writing the directive makes that step visible.
+
+```rattle
+#[total]
+pub fn solve(stock: u8) -> u8
+    requires { stock ≤ 253 }
+    ensures { result ≡ stock + 2 }
+{
+    prove! { stock + 2 < 256 };
+    stock + 2
+}
+```
+
+# 3 · A Rust refresher
+Review control flow, loops, recursion, ownership, data types and errors, with links into the full Rust course.
+
+## Blocks, early returns and pattern matching
+id: route_patterns
+minutes: 9
+summary: Trace which expressions run and which pattern wins.
+concepts: if, else, match, return, guards, boolean logic
+
+Braces create a scope. Locals declared inside it disappear at its end. A block can compute a value for a binding, just like a function body. Compare two decisions below. The block assigns an urgency level to `route` and the function `classify` chooses a destination code.
+
+```rattle
+fn classify(code: u8, open: u8) -> u8 {
+    if open == 0 { return 0; }
+    match code {
+        7 | 8 => 3,
+        9..=12 => 4,
+        n if n > 200 => 5,
+        _ => 1,
+    }
+}
+
+#[unconfined]
+fn main() {
+    let code = 9u8;
+    let open = 1u8;
+    let route = {
+        let urgent = code == 9;
+        if urgent && open != 0 { 2 } else { 1 }
+    };
+    println!("{} {} {}", route, classify(12, open), classify(12, 0));
+}
+```
+
+**Expected output**
+
+```text
+2 4 0
+```
+
+**Step by step**
+
+1. Start in `main`. The inner block binds `urgent` to true for code 9. With the dock open, the block produces route 2.
+2. Call `classify(12, 1)`. The early return is skipped. The range `9..=12` includes its upper endpoint, so the result is 4.
+3. Call `classify(12, 0)`. The early return now produces 0 before any pattern is tested.
+
+`=` assigns, `==` compares, `!=` tests inequality, and `!` negates a Boolean. The right side of `&&` runs only when the left side is true. The right side of `||` runs only when the left side is false. For example, `width != 0 && items % width == 0` avoids dividing by zero. The local `urgent` is out of scope after this block.
+
+`return` exits the function immediately. Otherwise `match` tests its arms in order. A vertical bar joins alternative patterns, `..=` includes both endpoints and the guard after `if` further restricts a match. The wildcard `_` covers every remaining value. All possible inputs need a matching arm. For code 12 the second arm wins. For 13 the wildcard wins. Closing the dock overrides both decisions.
+
+**Try changing the order.** A wildcard at the top would catch every code. A broad range before a special case can hide that case just as effectively.
+
+**More practice:** [Branches and match](https://gymhub.dev/gyms/rust/rust_branches) in the Rust course.
+
+**Predict** · Which arm of `classify` wins for codes 8, 13 and 201 with an open dock?
+
+<details><summary>Show the reasoning</summary>
+
+8 matches the first arm and gives 3. 13 misses both the range and the guard, so the wildcard gives 1. 201 satisfies the guard and gives 5.
+
+</details>
+
+## Route a scanner event
+id: route_code
+difficulty: easy
+minutes: 7
+summary: Route a code, unless the dock is closed.
+concepts: match, patterns, early return
+
+Return 0 whenever `open` is zero. When open, route codes 1 and 2 to lane 1, codes 3 through 5 to lane 2, and all others to 0. Treat any nonzero open flag as true. Try `(5, 1) → 2` and `(5, 0) → 0`.
+
+### Hints
+- Handle the closed case before dispatch.
+- Use an alternative pattern, an inclusive range and a wildcard.
+
+### Starter
+```rattle
+pub fn solve(code: u8, open: u8) -> u8 {
+    match code {
+        1 => 1,
+        _ => 0,
+    }
+}
+```
+
+### Solution
+```rattle
+pub fn solve(code: u8, open: u8) -> u8 {
+    if open == 0 { return 0; }
+    match code {
+        1 | 2 => 1,
+        3..=5 => 2,
+        _ => 0,
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(code, open):
+    if not open:
+        return 0
+    return 1 if code in (1, 2) else 2 if 3 <= code <= 5 else 0
+
+def cases():
+    return [dict(zip(['code', 'open'], values)) for values in [
+        (5, 1),
+        (5, 0),
+        (0, 1),
+        (1, 0),
+        (2, 2),
+        (3, 255),
+        (4, 1),
+        (6, 1),
+        (255, 255),
+        (1, 1),
+    ]]
+
+def build():
+    return Problem(slug="route_code", title="Route a scanner event", difficulty="easy",
+                   summary="Route a code, unless the dock is closed.", params=['code', 'open'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The early return removes the flag from the remaining decisions. The three arms partition all byte codes. The two inputs around 5 catch an accidentally exclusive range.
+
+```rattle
+pub fn solve(code: u8, open: u8) -> u8 {
+    if open == 0 { return 0; }
+    match code {
+        1 | 2 => 1,
+        3..=5 => 2,
+        _ => 0,
+    }
+}
+```
+
+## Choose a loop and trace one iteration
+id: loop_basics
+minutes: 10
+summary: Track the current value and the next iteration.
+concepts: for, while, loop, break, continue, slice
+
+An array such as `[3u8, 4, 5]` has a fixed length. A slice, written `&[u8]`, is a view of a run of bytes that knows its length. The `&` means that the function only looks at the bytes and doesn’t own them. The ownership lesson later in this chapter says more. `for &value in data` visits each byte in order and puts a copy in `value`. Later you will use the same pattern to scan files and network messages.
+
+In the exercises you can try your own input: enter a slice as a list such as `[8, 0, 3]`, with at most 256 bytes.
+
+```rattle
+#[unconfined]
+fn main() {
+    let data: &[u8] = &[8, 0, 3];
+    let mut count = 0u8;
+    for &reading in data {
+        if reading == 0 { continue; }
+        count = count.saturating_add(1);
+    }
+    println!("{}", count);
+}
+```
+
+**Expected output**
+
+```text
+2
+```
+
+**Step by step**
+
+1. Borrow the three-element array as a slice. Initialize a mutable byte counter to zero.
+2. Copy 8 into `reading` and increment the counter. At 0, `continue` skips the update and advances to the next element.
+3. Count the 3 and print 2. The loop ends when the slice has no more elements.
+
+`0u8` is a typed literal. `continue` skips the rest of the current iteration. At the start of each pass, `count` is the capped number of nonzero readings already visited. For 8, 0, 3 the successive counts are 1, 1, 2.
+
+| Construct | Choose it when | What ends it |
+|---|---|---|
+| `for i in 0..n` | You need each integer below n | The range runs out |
+| `for &x in data` | You need values in order | The slice runs out |
+| `while remaining > 0` | You can test before each step | The condition becomes false |
+| `while let Some(v) = it.next()` | Each step may produce another item | The pattern fails |
+| `loop { ... }` | The exit depends on work inside the body | `break`, `return` or another exit |
+
+A `break` ends the nearest loop and control resumes after it. A `return` leaves the function. A `loop` can even yield a value with `break value`. Every path that goes around again must make progress. On an empty input a `for` body never runs, so the initial accumulator becomes the answer.
+
+**Reference card · Loops**
+
+| Question | Answer |
+|---|---|
+| What is it for? | Repeat work. `for` visits items, `while` repeats as long as a test holds, and `loop` runs until a `break` |
+| How do you write it? | `for &x in items { .. }`, `for i in 0..n { .. }`, `while left > 0 { .. }`, `let v = loop { break 7; };` |
+| What must you prove? | In a contract exercise, an **invariant**, a fact that every pass keeps, and for `while` and `loop` a **measure**, a number that shrinks. Chapters 11 and 13 show how |
+| What does a contract see? | Nothing of the loop itself. What you know afterward is the invariant, and that the test failed. After a `break`, you know what held at the `break` |
+| What differs from Rust? | The same syntax. `0..n` stops before `n`, and `0..=n` includes it |
+| What goes wrong first? | A `continue` that skips the line which makes progress, so the loop never ends |
+
+**More practice:** [Loops](https://gymhub.dev/gyms/rust/rust_loops) in the Rust course.
+
+**Predict** · Replace the slice with `&[]`. What gets printed?
+
+<details><summary>Show the reasoning</summary>
+
+The loop visits no readings. The initial `count` of 0 reaches `println!` unchanged.
+
+</details>
+
+**Chapter check** · What is the final value of `seen`?
+
+```
+let mut seen = 0u8;
+for reading in [0u8, 6, 0, 4, 9, 8] {
+    if reading == 0 { continue; }
+    if reading == 9 { break; }
+    seen = seen.saturating_add(1);
+}
+```
+
+<details><summary>Check your answer</summary>
+
+Both zeros skip the increment. The readings 6 and 4 each add one. The 9 ends the loop before the increment, so the 8 is never visited. `seen` ends at 2.
+
+</details>
+
+## Stop at the end marker
+id: scan_sum
+difficulty: easy
+minutes: 9
+summary: Skip placeholders and stop at the first terminator.
+concepts: for, break, continue, accumulator
+
+Sum nonzero bytes up to the first 255, which marks the end and contributes nothing. Skip zero placeholders. Cap the running total at 255. For `[5, 0, 7, 255, 9]` return 12. Without a marker, use the whole slice.
+
+### Hints
+- Test for the marker before adding the next value.
+- One branch continues, another breaks, and the remaining path updates the sum.
+
+### Starter
+```rattle
+pub fn solve(data: &[u8]) -> u8 {
+    let mut n = 0u8;
+    for &v in data {
+        n = n.saturating_add(v);
+    }
+    n
+}
+```
+
+### Solution
+```rattle
+pub fn solve(data: &[u8]) -> u8 {
+    let mut n: u8 = 0;
+    for &v in data {
+        if v == 0 { continue; }
+        if v == 255 { break; }
+        n = n.saturating_add(v);
+    }
+    n
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(data):
+    return min(255, sum(data[:data.index(255)] if 255 in data else data))
+
+def cases():
+    return [dict(zip(['data'], values)) for values in [
+        ([5, 0, 7, 255, 9],),
+        ([],),
+        ([255, 1],),
+        ([5, 0, 3],),
+        ([200, 60],),
+        ([0, 0],),
+        ([2, 255, 255],),
+    ]]
+
+def build():
+    return Problem(slug="scan_sum", title="Stop at the end marker", difficulty="easy",
+                   summary="Skip placeholders and stop at the first terminator.", params=['data'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The running sum always equals the sum of the bytes seen so far. A zero leaves it unchanged. The scan visits each byte at most once and stores a single number.
+
+```rattle
+pub fn solve(data: &[u8]) -> u8 {
+    let mut n: u8 = 0;
+    for &v in data {
+        if v == 0 { continue; }
+        if v == 255 { break; }
+        n = n.saturating_add(v);
+    }
+    n
+}
+```
+
+## Return a value from a loop
+id: iterator_exit
+minutes: 6
+summary: Call next on a mutable iterator and use break to return a value from the loop.
+concepts: loop, next, Option, match
+
+A `for` loop calls `next` for you. Call it yourself when the loop has to produce an answer. `next` returns `Some(item)` or `None`, and `break value` ends a `loop` with that value.
+
+Give `None` its own arm. Without it, a search that finds nothing has no way out.
+
+```rattle
+#[unconfined]
+fn main() {
+    let data = [3u8, 0, 7];
+    let mut it = data.iter();
+    let found = loop {
+        match it.next() {
+            Some(&0) => break true,
+            Some(_) => continue,
+            None => break false,
+        }
+    };
+    println!("{}", found);
+}
+```
+
+**Expected output**
+
+```text
+true
+```
+
+**Step by step**
+
+1. The first call yields `Some(&3)`. The second arm requests another pass.
+2. The next call finds a zero. The loop gives `true` to `found`.
+3. The loop ends without inspecting 7. Both exits supply a Boolean.
+
+**More practice:** [Iterators](https://gymhub.dev/gyms/rust/rust_iterators) in the Rust course.
+
+**Predict** · Replace 0 with 5. Which arm ends the loop?
+
+<details><summary>Show the reasoning</summary>
+
+After 3, 5 and 7, the iterator returns `None`. The last arm breaks with `false`.
+
+</details>
+
+## Break with the first alarm value
+id: first_alarm
+difficulty: medium
+minutes: 10
+summary: Pull values until you find the first reading above the limit.
+concepts: loop, next, guards, Option
+
+Return the first reading strictly above `limit` or 0 if there is none. For `[4, 8, 6, 10]` and limit 6, return 8. Use a mutable iterator and a `loop` expression. `next()` returns `Some(&byte)` or `None`.
+
+### Hints
+- Consume one item at the top of every pass. A guard can check the value inside `Some`.
+- Break with the reading on success and with zero on exhaustion. A smaller reading should keep the loop going.
+
+### Starter
+```rattle
+pub fn solve(data: &[u8], limit: u8) -> u8 {
+    let mut iter = data.iter();
+    match iter.next() {
+        Some(&v) => v,
+        None => 0,
+    }
+}
+```
+
+### Solution
+```rattle
+pub fn solve(data: &[u8], limit: u8) -> u8 {
+    let mut iter = data.iter();
+    loop {
+        match iter.next() {
+            Some(&v) if v > limit => break v,
+            Some(_) => continue,
+            None => break 0,
+        }
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(data, limit):
+    return next((v for v in data if v > limit), 0)
+
+def cases():
+    return [dict(zip(['data', 'limit'], values)) for values in [
+        ([4, 8, 6, 10], 6),
+        ([], 2),
+        ([3, 3], 3),
+        ([9, 10], 8),
+        ([255], 255),
+        ([0, 1], 0),
+        ([4, 3, 2], 8),
+    ]]
+
+def build():
+    return Problem(slug="first_alarm", title="Break with the first alarm value", difficulty="medium",
+                   summary="Pull values until you find the first reading above the limit.", params=['data', 'limit'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The iterator cursor advances even on the continue path. At most one more call than the number of readings is needed, including a possible final None. Taking the maximum instead would return the largest reading, which may come later than the first alarm.
+
+```rattle
+pub fn solve(data: &[u8], limit: u8) -> u8 {
+    let mut iter = data.iter();
+    loop {
+        match iter.next() {
+            Some(&v) if v > limit => break v,
+            Some(_) => continue,
+            None => break 0,
+        }
+    }
+}
+```
+
+## Make progress explicit
+id: progress_measure
+minutes: 8
+summary: Find a quantity that shrinks on every repeat or call.
+concepts: while, recursion, invariants, measures
+
+A loop invariant explains what stays true. A measure explains why the work ends. For example, count the decimal digits of a byte.
+
+```rattle
+fn digits_in(value: u8) -> u8 {
+    let mut n = value;
+    let mut digits = 1u8;
+    while n >= 10 {
+        n = n / 10;
+        digits = digits.saturating_add(1);
+    }
+    digits
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", digits_in(208), digits_in(0));
+}
+```
+
+**Expected output**
+
+```text
+3 1
+```
+
+**Step by step**
+
+1. Initialize `digits` to 1 because even zero has a one-digit representation.
+2. For 208, divide by 10 twice. The remaining value goes from 208 to 20 to 2 while the count grows from 1 to 3.
+3. At 2 the guard fails. For the second call, 0 fails that guard immediately and the original count survives.
+
+For 208, the pairs `(n, digits)` are `(208, 1)`, `(20, 2)` and `(2, 3)`. The original number has the digits of `n` plus the digits already removed. Each division removes one digit. The guard makes `n` strictly smaller after the step. Starting with one digit correctly handles zero.
+
+**Recursion** uses another function call to process the smaller input. Give the function a base case that returns directly and a recursive case that moves toward it. Each call waits for the call that it made, so a three-digit number has three calls open at once. The loop keeps the same information in two locals. For large inputs, call depth matters because each pending call can occupy stack space.
+
+**Checked now, proved later.** A practice function can pass the checker without proving it terminates. Chapters 11 and 13 put the invariant and the measure into a proof that the checker accepts. In the labs on loops and recursion in this chapter, write down a measure before you press Run. A timeout is evidence that a run took too long, never a proof of nontermination.
+
+**More practice:** [Loops](https://gymhub.dev/gyms/rust/rust_loops) in the Rust course.
+
+**Predict** · Why does 100 take one more iteration than 99?
+
+<details><summary>Show the reasoning</summary>
+
+99 goes directly to 9 in one division. 100 goes to 10, which still passes `n >= 10`, then to 1. The extra division raises the count from two to three digits.
+
+</details>
+
+**Quick check** · A function on `u8` stops at zero and otherwise calls itself with a new value. Which expression strictly decreases for every positive input?
+
+- `n / 2`
+- `n % 10`
+- `n.max(1)`
+
+<details><summary>Check your answer</summary>
+
+Integer division by two takes every positive byte to a smaller byte, including 1 to 0. At 1 both other expressions give 1 and would repeat the same call.
+
+</details>
+
+## Find the largest common pallet size
+id: common_size
+difficulty: medium
+minutes: 12
+summary: Compute a greatest common divisor by repeated remainders.
+concepts: Euclidean algorithm, while, remainder
+
+Given two counts return the largest positive group size dividing both. Adopt `gcd(0, 0) = 0`. Use Euclid’s algorithm. For 48 and 18, the pairs become (18, 12), (12, 6), (6, 0), so return 6.
+
+### Hints
+- Replacing a pair by the second number and the remainder preserves its common divisors.
+- Guard the divisor before `%` and save the remainder before overwriting the first number.
+
+### Starter
+```rattle
+pub fn solve(a: u8, b: u8) -> u8 {
+    let (mut x, mut y) = (a, b);
+    x.min(y)
+}
+```
+
+### Solution
+```rattle
+pub fn solve(a: u8, b: u8) -> u8 {
+    let (mut x, mut y) = (a, b);
+    while y != 0 {
+        let r = x % y;
+        x = y;
+        y = r;
+    }
+    x
+}
+```
+
+### Files
+```python file=problem.py
+from math import gcd
+from gymkit.spec import Problem
+
+def reference(a, b):
+    return gcd(a, b)
+
+def cases():
+    return [dict(zip(['a', 'b'], values)) for values in [
+        (48, 18),
+        (18, 48),
+        (0, 0),
+        (0, 7),
+        (7, 0),
+        (255, 85),
+        (34, 55),
+        (7, 7),
+        (254, 255),
+    ]]
+
+def build():
+    return Problem(slug="common_size", title="Find the largest common pallet size", difficulty="medium",
+                   summary="Compute a greatest common divisor by repeated remainders.", params=['a', 'b'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Every divisor of both values divides the remainder, and a divisor of the second value and remainder divides the first. The nonzero divisor strictly decreases. The loop uses constant space and logarithmically many remainder operations.
+
+```rattle
+pub fn solve(a: u8, b: u8) -> u8 {
+    let (mut x, mut y) = (a, b);
+    while y != 0 {
+        let r = x % y;
+        x = y;
+        y = r;
+    }
+    x
+}
+```
+
+## Trace a recursive call and its return
+id: decimal_recursion
+minutes: 6
+summary: Reduce a decimal number by one digit on each recursive call.
+concepts: recursion, base case, division
+
+Find the first decimal digit of a number. If the number has one digit, that digit is the answer. Otherwise drop the last digit and ask the same question again.
+
+```rattle
+fn leading(n: u8) -> u8 {
+    if n < 10 { return n; }
+    leading(n / 10)
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", leading(208), leading(0));
+}
+```
+
+**Expected output**
+
+```text
+2 0
+```
+
+**Step by step**
+
+1. 208 calls the same function with 20. Integer division removes the final digit.
+2. 20 calls it with 2. The base case returns 2 through both waiting calls.
+3. Zero is already a single digit and needs no recursive call.
+
+**Predict** · What goes wrong if the condition becomes `n < 9` for input 9?
+
+<details><summary>Show the reasoning</summary>
+
+9 misses the base case and calls `leading(0)`. It returns 0 even though the first digit was 9.
+
+</details>
+
+## Sum the digits recursively
+id: digit_sum
+difficulty: medium
+minutes: 10
+summary: Split decimal digits into a final digit and a smaller prefix.
+concepts: recursion, base case, helper functions
+
+Implement the local helper `sum`. Return the sum of the decimal digits of a byte, for example `208 → 10` and `0 → 0`. Call the helper recursively on the prefix, then add the last digit.
+
+### Hints
+- A single digit is its own sum.
+- Use `n / 10` for the prefix and `n % 10` for the last digit. A saturating addition is safe for any byte result.
+
+### Starter
+```rattle
+pub fn solve(value: u8) -> u8 {
+    fn sum(n: u8) -> u8 {
+        n % 10
+    }
+    sum(value)
+}
+```
+
+### Solution
+```rattle
+pub fn solve(value: u8) -> u8 {
+    fn sum(n: u8) -> u8 {
+        if n < 10 { return n; }
+        (n % 10).saturating_add(sum(n / 10))
+    }
+    sum(value)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(value):
+    return sum(map(int, str(value)))
+
+def cases():
+    return [dict(zip(['value'], values)) for values in [
+        (208,),
+        (0,),
+        (9,),
+        (10,),
+        (100,),
+        (199,),
+        (255,),
+    ]]
+
+def build():
+    return Problem(slug="digit_sum", title="Sum the digits recursively", difficulty="medium",
+                   summary="Split decimal digits into a final digit and a smaller prefix.", params=['value'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The recursive call sees a strictly smaller number whenever the base case does not apply. A byte has at most three decimal digits, so even the loose upper bound 27 fits. Saturation never affects this result.
+
+```rattle
+pub fn solve(value: u8) -> u8 {
+    fn sum(n: u8) -> u8 {
+        if n < 10 { return n; }
+        (n % 10).saturating_add(sum(n / 10))
+    }
+    sum(value)
+}
+```
+
+## Who owns the value now?
+id: rust_quick_ownership
+minutes: 10
+summary: Refresh moves, shared borrows and exclusive borrows with one list of crates.
+concepts: Rust refresher, moves, borrowing, references
+
+Rattle takes its ownership rules from Rust. If you know them, skim the table and go on to the exercise. If they’re new, this page is enough for the next chapters, and [Ownership and moves](https://gymhub.dev/gyms/rust/ownership) in the Rust course has many more exercises.
+
+Every value has one owner. When you pass a value to a function, you choose between three deals.
+
+```rattle
+fn total(items: &[u8]) -> u8 {
+    let mut sum: u8 = 0;
+    for &n in items {
+        sum = sum.saturating_add(n);
+    }
+    sum
+}
+
+fn add_label(items: &mut Vec<u8>, label: u8) {
+    items.push(label);
+}
+
+fn close(items: Vec<u8>) -> usize {
+    items.len()
+}
+
+#[unconfined]
+fn main() {
+    let mut crates = vec![3, 4];
+    println!("{}", total(&crates));
+    add_label(&mut crates, 9);
+    println!("{:?}", crates);
+    println!("{}", close(crates));
+}
+```
+
+**Expected output**
+
+```text
+7
+[3, 4, 9]
+3
+```
+
+**Step by step**
+
+1. `total(&crates)` lends the list for reading. `main` still owns it afterward.
+2. `add_label(&mut crates, 9)` lends it for writing. Nobody else can look at the list during the call, and `main` sees the change.
+3. `close(crates)` gives the list away. The memory is freed at the end of `close`, and `main` can’t use `crates` again.
+
+`Vec<u8>` is a list of bytes that can grow, and `vec![3, 4]` builds one. `usize` is the unsigned type for lengths and positions. `{:?}` prints a value in its debug form. Lists have one, and `{}` doesn’t work for them.
+
+| The parameter’s type | The caller writes | The function may | Afterward the caller |
+|---|---|---|---|
+| `&T` | `&x` | Read | Still has `x`, unchanged |
+| `&mut T` | `&mut x` | Read and change | Still has `x`, perhaps changed |
+| `T` | `x` | Do anything, including destroy it | No longer has `x` |
+| `T`, for a small type such as `u8` or `bool` | `x` | Do anything with its copy | Still has `x`, unchanged |
+
+The last row needs a type that is `Copy`. Numbers, `bool`, `char` and shared references are. `Vec`, `String` and `Box` aren’t.
+
+**Two rules for borrows.** At any time a value has either any number of `&` borrows or a single `&mut` borrow. And no borrow may outlive the value. The compiler checks both, so a proof about a function never has to worry that somebody else changes a list while it works.
+
+**Lifetimes.** A name such as `'a` stands for how long a borrow lasts. You mostly leave it out. You write it when a function returns a borrow and has more than one candidate for where it came from: `fn pick<'a>(x: &'a [u8], y: &'a [u8]) -> &'a [u8]`. See [Lifetimes](https://gymhub.dev/gyms/rust/rust_lifetimes).
+
+**Predict** · What happens if `main` calls `total(&crates)` once more after `close(crates)`?
+
+<details><summary>Show the reasoning</summary>
+
+It doesn’t compile. `close` took ownership, so there is no list left to lend. Call `total` before `close`, or let `close` borrow the list instead.
+
+</details>
+
+## Repair an undo log
+id: undo_log
+difficulty: easy
+minutes: 8
+summary: Choose the right kind of parameter for a helper that changes a list.
+concepts: borrowing, mutable references, Vec
+
+An editor keeps a log of the keys you pressed. A nonzero event adds that key to the log. A zero means “undo” and removes the latest key. An undo on an empty log does nothing. Return the log after all events.
+
+For `[5, 6, 0, 7]` return `[5, 7]`.
+
+The starter doesn’t compile. Its helper takes the log away from the loop. Read the error, then change what `apply` receives and what the loop passes. Keep the helper.
+
+### Hints
+- Who owns `log` after the first call to `apply`?
+- The helper has to change a list that the loop keeps using. Which row of the table fits?
+- Write `log: &mut Vec<u8>` in the helper and `&mut log` at the call.
+
+### Starter
+```rattle
+pub fn solve(events: &[u8]) -> Vec<u8> {
+    fn apply(mut log: Vec<u8>, event: u8) {
+        if event == 0 {
+            log.pop();
+        } else {
+            log.push(event);
+        }
+    }
+
+    let mut log = Vec::new();
+    for &event in events {
+        apply(log, event);
+    }
+    log
+}
+```
+
+### Solution
+```rattle
+pub fn solve(events: &[u8]) -> Vec<u8> {
+    fn apply(log: &mut Vec<u8>, event: u8) {
+        if event == 0 {
+            log.pop();
+        } else {
+            log.push(event);
+        }
+    }
+
+    let mut log = Vec::new();
+    for &event in events {
+        apply(&mut log, event);
+    }
+    log
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(events):
+    log = []
+    for event in events:
+        if event:
+            log.append(event)
+        elif log:
+            log.pop()
+    return log
+
+def cases():
+    return [dict(zip(['events'], values)) for values in [
+        ([5, 6, 0, 7],),
+        ([],),
+        ([0, 0, 4],),
+        ([1, 2, 0, 0, 0, 3],),
+        ([9, 9, 9],),
+        ([255, 0],),
+    ]]
+
+def build():
+    return Problem(slug="undo_log", title='Repair an undo log', difficulty="easy",
+                   summary='Choose the right kind of parameter for a helper that changes a list.',
+                   params=['events'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The helper changes a list that outlives the call, so it borrows the list exclusively. Each iteration lends the log again, and the borrow ends when `apply` returns.
+
+Taking the `Vec` and returning it would also work: `log = apply(log, event)`. That style says that the helper may replace the whole list. The `&mut` says that it only edits it.
+
+`pop` on an empty list returns `None`, so an undo with nothing to undo needs no test.
+
+```rattle
+pub fn solve(events: &[u8]) -> Vec<u8> {
+    fn apply(log: &mut Vec<u8>, event: u8) {
+        if event == 0 {
+            log.pop();
+        } else {
+            log.push(event);
+        }
+    }
+
+    let mut log = Vec::new();
+    for &event in events {
+        apply(&mut log, event);
+    }
+    log
+}
+```
+
+## Describe data with structs, enums and traits
+id: rust_quick_types
+minutes: 12
+summary: Refresh how Rust models a choice, a record and a shared ability.
+concepts: Rust refresher, struct, enum, match, trait, generics
+
+A struct holds several values at once. An enum holds one of several alternatives. A trait names an ability that different types can have. This page shows all three together, and chapter 8 practices each of them. The Rust course has more on [structs](https://gymhub.dev/gyms/rust/rust_structs) and [traits](https://gymhub.dev/gyms/rust/rust_traits).
+
+A garage charges a car by the hour and a bike a flat fee. A lost ticket costs the daily maximum.
+
+```rattle
+#[derive(Clone, Copy)]
+enum Vehicle {
+    Bike,
+    Car { hours: u8 },
+    LostTicket,
+}
+
+trait Priced {
+    fn price(&self) -> u8;
+}
+
+impl Priced for Vehicle {
+    fn price(&self) -> u8 {
+        match *self {
+            Vehicle::Bike => 2,
+            Vehicle::Car { hours } => hours.saturating_mul(3).min(40),
+            Vehicle::LostTicket => 40,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Season {
+    monthly: u8,
+}
+
+impl Priced for Season {
+    fn price(&self) -> u8 {
+        self.monthly
+    }
+}
+
+fn dearer<A: Priced, B: Priced>(a: &A, b: &B) -> u8 {
+    a.price().max(b.price())
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", Vehicle::Car { hours: 4 }.price());
+    println!("{}", Vehicle::Bike.price());
+    println!("{}", dearer(&Season { monthly: 35 }, &Vehicle::LostTicket));
+}
+```
+
+**Expected output**
+
+```text
+12
+2
+40
+```
+
+**Step by step**
+
+1. A `Vehicle` is exactly one of three things. Only `Car` carries a number, so no code can ask for the hours of a bike.
+2. `match` takes the value apart. `self` is a reference, so `*self` is the vehicle behind it. Each arm names what it needs, such as `hours`.
+3. `Season` is a different type with the same ability. `dearer` accepts any two types that have `Priced`.
+
+| To say | Write | Watch out for |
+|---|---|---|
+| “All of these” | `struct S { a: u8, b: u8 }` | In Rattle a struct also needs `#[derive(Drop)]` if you let it go out of scope |
+| “One of these” | `enum E { A, B(u8), C { n: u8 } }` | A `match` must cover every variant |
+| “Belongs to this type” | `impl S { fn f(&self) { .. } }` | `&self` reads, `&mut self` changes, `self` uses up |
+| “Can do this” | `trait T { fn f(&self); }` | Each type needs its own `impl T for S` |
+| “Any type that can” | `fn g<A: T>(a: &A)` | The body may use only what `T` offers |
+
+**What does derive do?** `#[derive(Clone, Copy)]` asks the compiler to write the code that copies a value, field by field.
+
+**One difference from Rust.** These types derive `Copy`, so nothing has to be cleaned up. In Rust you could leave every derive out. Rattle refuses to lose a value silently unless its type says that this is fine. Chapter 16 turns that rule into a tool.
+
+**Predict** · You add a variant `Vehicle::Truck`. Which line stops compiling?
+
+<details><summary>Show the reasoning</summary>
+
+The `match` in `price`, because it no longer covers every variant. That is the reason to avoid a `_` arm on your own enums. With one, the truck would silently get some other vehicle’s price.
+
+</details>
+
+## Drive a turnstile
+id: turnstile
+difficulty: medium
+minutes: 12
+summary: Model a small state machine with an enum and match on state and event together.
+concepts: enum, match, tuples, state machine
+
+A turnstile is locked or open. Read a list of events and return how many people got through.
+
+| State | Event | What happens |
+|---|---|---|
+| Locked | 1, a coin | It opens |
+| Locked | 2, a push | Nothing |
+| Open | 1, a coin | It stays open |
+| Open | 2, a push | One person passes, and it locks |
+| Either | 9, an alarm | It locks and ignores all later events |
+
+Ignore any other event. The turnstile starts locked, and the count stops at 255. For `[1, 2, 2, 1, 1, 2]` return 2.
+
+Use an enum for the state. The starter tracks only a `bool`, and it has no way to remember an alarm.
+
+### Hints
+- How many states does the table really have? The alarm changes what later events do.
+- Match on a pair: `match (gate, event) { (Gate::Locked, 1) => .., .. }`.
+- Let every arm give the next state, so that the loop body is `gate = match (gate, event) { .. };`. Put the arm for the alarm first, and one `(same, _) => same` last.
+
+### Starter
+```rattle
+pub fn solve(events: &[u8]) -> u8 {
+    let mut open = false;
+    let mut passed: u8 = 0;
+    for &event in events {
+        if event == 1 {
+            open = true;
+        } else if event == 2 && open {
+            passed = passed.saturating_add(1);
+            open = false;
+        }
+    }
+    passed
+}
+```
+
+### Solution
+```rattle
+pub fn solve(events: &[u8]) -> u8 {
+    #[derive(Clone, Copy)]
+    enum Gate {
+        Locked,
+        Open,
+        Sealed,
+    }
+
+    let mut gate = Gate::Locked;
+    let mut passed: u8 = 0;
+    for &event in events {
+        gate = match (gate, event) {
+            (_, 9) => Gate::Sealed,
+            (Gate::Locked, 1) => Gate::Open,
+            (Gate::Open, 2) => {
+                passed = passed.saturating_add(1);
+                Gate::Locked
+            }
+            (same, _) => same,
+        };
+    }
+    passed
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(events):
+    is_open, passed = False, 0
+    for event in events:
+        if event == 9:
+            break
+        if event == 1:
+            is_open = True
+        elif event == 2 and is_open:
+            is_open = False
+            passed = min(255, passed + 1)
+    return passed
+
+def cases():
+    return [dict(zip(['events'], values)) for values in [
+        ([1, 2, 2, 1, 1, 2],),
+        ([],),
+        ([2, 2, 2],),
+        ([1, 2, 9, 1, 2],),
+        ([1, 9, 2],),
+        ([1, 7, 2, 0, 1, 2],),
+        ([9],),
+    ]]
+
+def build():
+    return Problem(slug="turnstile", title='Drive a turnstile', difficulty="medium",
+                   summary='Model a small state machine with an enum and match on state and event together.',
+                   params=['events'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The table hides a third state, `Sealed`. No event leaves it, so the last arm covers it without a special case.
+
+With two `bool`s, `open` and `sealed`, the program could also hold “open and sealed”, which means nothing. The enum has only the states that exist. That matters more once you prove things, because a proof has to deal with every value that a type allows.
+
+```rattle
+pub fn solve(events: &[u8]) -> u8 {
+    #[derive(Clone, Copy)]
+    enum Gate {
+        Locked,
+        Open,
+        Sealed,
+    }
+
+    let mut gate = Gate::Locked;
+    let mut passed: u8 = 0;
+    for &event in events {
+        gate = match (gate, event) {
+            (_, 9) => Gate::Sealed,
+            (Gate::Locked, 1) => Gate::Open,
+            (Gate::Open, 2) => {
+                passed = passed.saturating_add(1);
+                Gate::Locked
+            }
+            (same, _) => same,
+        };
+    }
+    passed
+}
+```
+
+## Pass errors up and items along
+id: rust_quick_errors
+minutes: 10
+summary: Refresh Result, the question mark, closures and iterator chains.
+concepts: Rust refresher, Result, Option, iterators, closures
+
+Two habits make Rust code short: chains that pass items along, and `?`, which passes errors up. This is the last page of the refresher. For more, see [iterators](https://gymhub.dev/gyms/rust/rust_iterators) and [Result](https://gymhub.dev/gyms/rust/rust_result) in the Rust course.
+
+A sensor sends zeros until it is ready. Take its first real reading, and refuse one above the limit.
+
+Two enums from the standard library carry the outcomes. `Option<T>` is `Some(value)` or `None`: a value that may be missing. `Result<T, E>` is `Ok(value)` or `Err(error)`: a step that may fail, with the reason.
+
+```rattle
+#[derive(Debug, Drop)]
+enum Fault {
+    Missing,
+    TooBig(u8),
+}
+
+fn first_reading(data: &[u8], limit: u8) -> Result<u8, Fault> {
+    let value = data.iter().copied().find(|&v| v != 0).ok_or(Fault::Missing)?;
+    if value > limit {
+        return Err(Fault::TooBig(value));
+    }
+    Ok(value)
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", first_reading(&[0, 7], 9));
+    println!("{:?}", first_reading(&[0, 0], 9));
+    println!("{:?}", first_reading(&[0, 12], 9));
+}
+```
+
+**Expected output**
+
+```text
+Ok(7)
+Err(Missing)
+Err(TooBig(12))
+```
+
+**Step by step**
+
+1. `data.iter()` visits references, and `copied()` turns them into bytes. `find` runs the closure `|&v| v != 0` until it says `true`, and gives an `Option`.
+2. `ok_or(Fault::Missing)` turns `None` into an error, so the type is now `Result<u8, Fault>`.
+3. `?` unwraps `Ok(v)` to `v`. On `Err(e)` it returns `Err(e)` from `first_reading` at once.
+
+| You have | You want | Write |
+|---|---|---|
+| `Option<T>` | A default instead of `None` | `x.unwrap_or(0)` |
+| `Option<T>` | An error instead of `None` | `x.ok_or(e)` |
+| `Result<T, E>` | The value, or leave with the error | `x?` |
+| `Result<T, E>` | Another type of error | `x.map_err(\|e\| ..)` |
+| An iterator | Another item for each item | `.map(\|x\| ..)` |
+| An iterator | Only some items | `.filter(\|x\| ..)` |
+| An iterator | A list | `.collect::<Vec<_>>()` |
+
+A closure such as `|&v| v != 0` is a function written in place. One such as `|&v| v > limit` also uses a variable around it. It borrows such variables if that is enough for its body. With `move` in front it always takes them.
+
+**When you need a proof, prefer a loop.** Chains are fine in the practice exercises, which need no invariant. In the proof chapters you will mostly write `for` loops, because it is easier to say what is true between two passes of a loop than inside a chain of closures.
+
+**Predict** · What does `first_reading(&[], 9)` return?
+
+<details><summary>Show the reasoning</summary>
+
+`Err(Missing)`. `find` on an empty slice gives `None`, the same as for a slice of zeros. If callers must tell those two apart, the function needs a third kind of fault.
+
+</details>
+
+## Open a message envelope
+id: open_envelope
+difficulty: medium
+minutes: 12
+summary: Validate a header in order and let the question mark carry each failure out.
+concepts: Result, question mark, slices, get
+
+A message starts with a version byte and a length byte. The payload follows. Return the largest payload byte, or a code that says what is wrong. Check in this order:
+
+| Problem | Return |
+|---|---|
+| The version or the length byte is missing | 250 |
+| The version isn’t 1 | 251 |
+| The payload’s real length differs from the length byte | 252 |
+| The payload is empty | 253 |
+
+`[1, 3, 4, 9, 2]` returns 9. Payload bytes in the tests stay below 250.
+
+The outer function is ready. Complete `open`, which returns a `Result`, and use `?` where a step can fail. Don’t index with `[ ]` where the index may be missing.
+
+### Hints
+- `message.get(0)` gives an `Option<&u8>`, a reference that may be missing. `ok_or(250u8)?` leaves the reference, and the `*` in front reads the byte behind it.
+- `message.get(2..)` gives the rest as an optional slice. It is `None` only when fewer than two bytes exist.
+- A slice’s `len()` is a `usize`, so compare it with `length as usize`.
+- The largest item is `payload.iter().copied().max()`, which is `None` for an empty payload.
+
+### Starter
+```rattle
+pub fn solve(message: &[u8]) -> u8 {
+    fn open(message: &[u8]) -> Result<u8, u8> {
+        let version = *message.get(0).ok_or(250u8)?;
+        Ok(version)
+    }
+
+    match open(message) {
+        Ok(peak) => peak,
+        Err(code) => code,
+    }
+}
+```
+
+### Solution
+```rattle
+pub fn solve(message: &[u8]) -> u8 {
+    fn open(message: &[u8]) -> Result<u8, u8> {
+        let version = *message.get(0).ok_or(250u8)?;
+        let length = *message.get(1).ok_or(250u8)?;
+        let payload = message.get(2..).ok_or(250u8)?;
+        if version != 1 {
+            return Err(251);
+        }
+        if payload.len() != length as usize {
+            return Err(252);
+        }
+        payload.iter().copied().max().ok_or(253u8)
+    }
+
+    match open(message) {
+        Ok(peak) => peak,
+        Err(code) => code,
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(message):
+    if len(message) < 2:
+        return 250
+    if message[0] != 1:
+        return 251
+    if len(message) - 2 != message[1]:
+        return 252
+    return max(message[2:], default=253)
+
+def cases():
+    return [dict(zip(['message'], values)) for values in [
+        ([1, 3, 4, 9, 2],),
+        ([],),
+        ([2],),
+        ([2, 0],),
+        ([1, 2, 7],),
+        ([1, 1, 7, 8],),
+        ([1, 0],),
+        ([1, 1, 0],),
+        ([3, 9, 1],),
+    ]]
+
+def build():
+    return Problem(slug="open_envelope", title='Open a message envelope', difficulty="medium",
+                   summary='Validate a header in order and let the question mark carry each failure out.',
+                   params=['message'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Each step either produces what the next one needs or leaves with a code. The happy path reads from top to bottom, and the order of the checks matches the table.
+
+`[2]` returns 250 and not 251. The version is wrong there too, but the table asks about missing bytes first. When two errors apply at once, the order is part of the specification.
+
+With `message[1]` in place of `get`, the checker would ask you to prove that the index exists. That is often the better design in Rattle, and the next chapters do it. Here a missing byte is an ordinary input, so a `Result` fits.
+
+```rattle
+pub fn solve(message: &[u8]) -> u8 {
+    fn open(message: &[u8]) -> Result<u8, u8> {
+        let version = *message.get(0).ok_or(250u8)?;
+        let length = *message.get(1).ok_or(250u8)?;
+        let payload = message.get(2..).ok_or(250u8)?;
+        if version != 1 {
+            return Err(251);
+        }
+        if payload.len() != length as usize {
+            return Err(252);
+        }
+        payload.iter().copied().max().ok_or(253u8)
+    }
+
+    match open(message) {
+        Ok(peak) => peak,
+        Err(code) => code,
+    }
+}
+```
+
+# 4 · Numbers, bits and casts
+Pick a type that holds every step of a calculation and prove that nothing overflows.
 
 ## Primitives and bit fields
 id: byte_fields
@@ -275,743 +2268,135 @@ pub fn solve(tag: u8) -> u8 {
 }
 ```
 
-# 2 · Control flow, arrays and loops
-Choose a branch, match a pattern and stop scanning when a marker arrives.
+## Integers: a reference card
+id: integer_card
+minutes: 14
+summary: Pick a width, cross between types and read signed numbers in a contract.
+concepts: integer types, casts, signed arithmetic, reference card
 
-## Blocks, early returns and pattern matching
-id: route_patterns
-minutes: 9
-summary: Trace which expressions run and which pattern wins.
-concepts: if, else, match, return, guards, boolean logic
-
-Braces create a scope. Locals declared inside it disappear at its end. A block can compute a value for a binding, just like a function body. Compare two decisions below. The block assigns an urgency level to `route` and the function `classify` chooses a destination code.
+This page is a card to come back to. It answers the same six questions that the other cards in this course answer. The program shows the answers at work.
 
 ```rattle
-fn classify(code: u8, open: u8) -> u8 {
-    if open == 0 { return 0; }
-    match code {
-        7 | 8 => 3,
-        9..=12 => 4,
-        n if n > 200 => 5,
-        _ => 1,
-    }
+#[total]
+fn drift(start: i16, change: i16) -> i16
+    requires { (pos 0 ≤ℤ start) × (start ≤ℤ pos 100) }
+    requires small { (pos 0 -ℤ pos 100 ≤ℤ change) × (change ≤ℤ pos 100) }
+    ensures { result ≡ start +ℤ change }
+{
+    start + change
+}
+
+#[total]
+fn low_byte(n: u16) -> u8
+    ensures { result ≡ n % 256 }
+{
+    (n % 256) as u8
 }
 
 #[unconfined]
 fn main() {
-    let code = 9u8;
-    let open = 1u8;
-    let route = {
-        let urgent = code == 9;
-        if urgent && open != 0 { 2 } else { 1 }
-    };
-    println!("{} {} {}", route, classify(12, open), classify(12, 0));
+    println!("{} {}", drift(5, -12), low_byte(300));
+    println!("{} {} {}", -7i16 / 2, -7i16 % 2, (-7i16).rem_euclid(2));
+    println!("{:?} {}", u8::try_from(300u16), 200u8.wrapping_add(100));
 }
 ```
 
 **Expected output**
 
 ```text
-2 4 0
+-7 44
+-3 -1 1
+Err(TryFromIntError(PosOverflow)) 44
 ```
 
 **Step by step**
 
-1. Start in `main`. The inner block binds `urgent` to true for code 9. With the dock open, the block produces route 2.
-2. Call `classify(12, 1)`. The early return is skipped. The range `9..=12` includes its upper endpoint, so the result is 4.
-3. Call `classify(12, 0)`. The early return now produces 0 before any pattern is tested.
+1. `drift` works on signed numbers. In a contract a constant is written `pos 100`, and −100 is the difference `pos 0 -ℤ pos 100`. The two `requires` clauses keep `start` in 0 to 100 and `change` in −100 to 100, so the checker can see that the sum fits in an `i16`.
+2. `low_byte` keeps the low eight bits. After `% 256` the number is below 256, so the cast is allowed. 300 becomes 44.
+3. The second line shows what happens to a negative number in a division, and the third shows two ways to handle a number that doesn’t fit.
 
-`=` assigns, `==` compares, `!=` tests inequality, and `!` negates a Boolean. The right side of `&&` runs only when the left side is true. The right side of `||` runs only when the left side is false. For example, `width != 0 && items % width == 0` avoids dividing by zero. The local `urgent` is out of scope after this block.
+**What is it for?** Whole numbers with a fixed number of bits. `u8`, `u16`, `u32`, `u64` and `usize` start at 0. `i8` to `i64` and `isize` also hold negative numbers. Use `usize` for positions and lengths, a small type for data that has a known range, and a wider one for a sum on the way to a small result.
 
-`return` exits the function immediately. Otherwise `match` tests its arms in order. A vertical bar joins alternative patterns, `..=` includes both endpoints and the guard after `if` further restricts a match. The wildcard `_` covers every remaining value. All possible inputs need a matching arm. For code 12 the second arm wins. For 13 the wildcard wins. Closing the dock overrides both decisions.
+**How do you write it?** `7` takes its type from its use, `7u16` has a suffix, and `0b1010`, `0xff` and `1_000` are other spellings. `n as u16` converts.
 
-**Try changing the order.** A wildcard at the top would catch every code. A broad range before a special case can hide that case just as effectively.
+**What must you prove?** One fact for each operator, wherever you use it. Nothing checks these at run time.
 
-**Predict** · Which arm of `classify` wins for codes 8, 13 and 201 with an open dock?
-
-<details><summary>Show the reasoning</summary>
-
-8 matches the first arm and gives 3. 13 misses both the range and the guard, so the wildcard gives 1. 201 satisfies the guard and gives 5.
-
-</details>
-
-## Route a scanner event
-id: route_code
-difficulty: easy
-minutes: 7
-summary: Dispatch a code with a global closed override.
-concepts: match, patterns, early return
-
-Return 0 whenever `open` is zero. When open, route codes 1 and 2 to lane 1, codes 3 through 5 to lane 2, and all others to 0. Treat any nonzero open flag as true. Try `(5, 1) → 2` and `(5, 0) → 0`.
-
-### Hints
-- Handle the closed case before dispatch.
-- Use an alternative pattern, an inclusive range and a wildcard.
-
-### Starter
-```rattle
-pub fn solve(code: u8, open: u8) -> u8 {
-    match code {
-        1 => 1,
-        _ => 0,
-    }
-}
-```
-
-### Solution
-```rattle
-pub fn solve(code: u8, open: u8) -> u8 {
-    if open == 0 { return 0; }
-    match code {
-        1 | 2 => 1,
-        3..=5 => 2,
-        _ => 0,
-    }
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(code, open):
-    if not open:
-        return 0
-    return 1 if code in (1, 2) else 2 if 3 <= code <= 5 else 0
-
-def cases():
-    return [dict(zip(['code', 'open'], values)) for values in [
-        (5, 1),
-        (5, 0),
-        (0, 1),
-        (1, 0),
-        (2, 2),
-        (3, 255),
-        (4, 1),
-        (6, 1),
-        (255, 255),
-        (1, 1),
-    ]]
-
-def build():
-    return Problem(slug="route_code", title="Route a scanner event", difficulty="easy",
-                   summary="Dispatch a code with a global closed override.", params=['code', 'open'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The early return removes the flag from the remaining decisions. The three arms partition all byte codes. The two inputs around 5 catch an accidentally exclusive range.
-
-```rattle
-pub fn solve(code: u8, open: u8) -> u8 {
-    if open == 0 { return 0; }
-    match code {
-        1 | 2 => 1,
-        3..=5 => 2,
-        _ => 0,
-    }
-}
-```
-
-## Choose a loop and trace one iteration
-id: loop_basics
-minutes: 10
-summary: Track the current value and the next iteration.
-concepts: for, while, loop, break, continue, slice
-
-An array such as `[3u8, 4, 5]` has a fixed length. A slice `&[u8]` borrows a run of bytes, carrying its length with it. In `for &value in data`, the iterator lends a reference to each element and the pattern copies out its byte. Later you will use the same pattern to scan files and network messages.
-
-Try a JSON list such as `[8, 0, 3]` in a custom case. The lab driver accepts up to 256 bytes per slice, including the empty list. Each element is in 0 through 255.
-
-```rattle
-#[unconfined]
-fn main() {
-    let data: &[u8] = &[8, 0, 3];
-    let mut count = 0u8;
-    for &reading in data {
-        if reading == 0 { continue; }
-        count = count.saturating_add(1);
-    }
-    println!("{}", count);
-}
-```
-
-**Expected output**
-
-```text
-2
-```
-
-**Step by step**
-
-1. Borrow the three-element array as a slice. Initialize a mutable byte counter to zero.
-2. Copy 8 into `reading` and increment the counter. At 0, `continue` skips the update and advances to the next element.
-3. Count the 3 and print 2. The loop ends when the slice has no more elements.
-
-`0u8` is a typed literal. `continue` skips the rest of the current iteration. At the start of each pass, `count` is the capped number of nonzero readings already visited. For 8, 0, 3 the successive counts are 1, 1, 2.
-
-| Construct | Choose it when | What ends it |
+| You write | You prove | If you can’t, consider |
 |---|---|---|
-| `for i in 0..n` | You need each integer below n | The range runs out |
-| `for &x in data` | You need values in order | The slice runs out |
-| `while remaining > 0` | You can test before each step | The condition becomes false |
-| `while let Some(v) = it.next()` | Each step may produce another item | The pattern fails |
-| `loop { ... }` | The exit depends on work inside the body | `break`, `return` or another exit |
+| `a + b`, `a * b` | The result fits in the type | A wider type, `checked_add`, `saturating_add`, `wrapping_add` |
+| `a - b` | The result fits. For unsigned types that means `b ≤ a` | Test `b <= a` first, `saturating_sub`, `abs_diff` |
+| `a / b`, `a % b` | `b` isn’t 0. For signed types the quotient has to fit too, and `-128i8 / -1` doesn’t | Test it, or ask for it in `requires` |
+| `-a` | The result fits, and `-(-128i8)` doesn’t | A wider type |
+| `a << n`, `a >> n` | `n` isn’t negative and is less than the number of bits | Test it |
+| `n as u8` | `n` fits in a `u8` | `n % 256` first, or `u8::try_from(n)` |
 
-A `break` ends the nearest loop and control resumes after it. A `return` leaves the function. A `loop` can even yield a value with `break value`. Every path that goes around again must make progress. On an empty input a `for` body never runs, so the initial accumulator becomes the answer.
+**What does a contract see?** A mathematical number without a limit.
 
-**Predict** · Replace the slice with `&[]`. What gets printed?
+| Type | In a contract | Write |
+|---|---|---|
+| `u8`, `u16`, `usize` | A natural number, `ℕ` | `a + b`, `a - b` (stops at 0), `a ≤ b`, `a < 256` |
+| `i8`, `i16`, `i64` | An integer, `ℤ` | `a +ℤ b`, `a -ℤ b`, `a ≤ℤ b`, `pos 100` for the constant 100 |
 
-<details><summary>Show the reasoning</summary>
+The second row looks clumsy, and it is there for a reason. On `ℕ` the difference `3 - 5` is 0, and on `ℤ` it is −2. The different signs keep you from mixing up the two.
 
-The loop visits no readings. The initial `count` of 0 reaches `println!` unchanged.
+**What differs from Rust?** Rust’s `300u16 as u8` silently gives 44. Rattle’s `as` is a claim that the number fits, so `300u16 as u8` doesn’t compile. Overflow in `+` panics in a Rust debug build and wraps in a release build. In Rattle it can’t happen in proved code.
 
-</details>
+**What goes wrong first?** Three things:
 
-**Chapter check** · What is the final value of `seen`?
+- You convert after the overflow. `(a + b) as u16` adds bytes first. Write `a as u16 + b as u16`.
+- You divide a negative number. `/` rounds toward zero, so `-7 / 2` is −3 and `-7 % 2` is −1. `rem_euclid` never gives a negative remainder.
+- You subtract in a contract and forget that `ℕ` stops at 0. `result ≡ a - b` also holds for `result = 0` whenever `a < b`. If you mean “no underflow”, write `result + b ≡ a`.
 
-```
-let mut seen = 0u8;
-for reading in [0u8, 6, 0, 4, 9, 8] {
-    if reading == 0 { continue; }
-    if reading == 9 { break; }
-    seen = seen.saturating_add(1);
-}
-```
-
-<details><summary>Check your answer</summary>
-
-Both zeros skip the increment. The readings 6 and 4 each add one. The 9 ends the loop before the increment, so the 8 is never visited.
-
-</details>
-
-## Stop at the end marker
-id: scan_sum
-difficulty: easy
-minutes: 9
-summary: Skip placeholders and stop at the first terminator.
-concepts: for, break, continue, accumulator
-
-Sum nonzero bytes up to the first 255, which marks the end and contributes nothing. Skip zero placeholders. Cap the running total at 255. For `[5, 0, 7, 255, 9]` return 12. Without a marker, use the whole slice.
-
-### Hints
-- Test for the marker before adding the next value.
-- One branch continues, another breaks, and the remaining path updates the sum.
-
-### Starter
-```rattle
-pub fn solve(data: &[u8]) -> u8 {
-    let mut n = 0u8;
-    for &v in data {
-        n = n.saturating_add(v);
-    }
-    n
-}
-```
-
-### Solution
-```rattle
-pub fn solve(data: &[u8]) -> u8 {
-    let mut n: u8 = 0;
-    for &v in data {
-        if v == 0 { continue; }
-        if v == 255 { break; }
-        n = n.saturating_add(v);
-    }
-    n
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(data):
-    return min(255, sum(data[:data.index(255)] if 255 in data else data))
-
-def cases():
-    return [dict(zip(['data'], values)) for values in [
-        ([5, 0, 7, 255, 9],),
-        ([],),
-        ([255, 1],),
-        ([5, 0, 3],),
-        ([200, 60],),
-        ([0, 0],),
-        ([2, 255, 255],),
-    ]]
-
-def build():
-    return Problem(slug="scan_sum", title="Stop at the end marker", difficulty="easy",
-                   summary="Skip placeholders and stop at the first terminator.", params=['data'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The accumulator represents exactly the processed prefix before the terminator. Zero leaves it unchanged. The scan takes linear time in the visited prefix and constant additional space.
-
-```rattle
-pub fn solve(data: &[u8]) -> u8 {
-    let mut n: u8 = 0;
-    for &v in data {
-        if v == 0 { continue; }
-        if v == 255 { break; }
-        n = n.saturating_add(v);
-    }
-    n
-}
-```
-
-## Return a value from a loop
-id: iterator_exit
-minutes: 6
-summary: Call next on a mutable iterator and use break to return a value from the loop.
-concepts: loop, next, Option, match
-
-A `for` loop calls `next` for you. Call it yourself when the loop has to produce an answer. `next` returns `Some(item)` or `None`, and `break value` ends a `loop` with that value.
-
-Give `None` its own arm. Without it, a search that finds nothing has no way out.
-
-```rattle
-#[unconfined]
-fn main() {
-    let data = [3u8, 0, 7];
-    let mut it = data.iter();
-    let found = loop {
-        match it.next() {
-            Some(&0) => break true,
-            Some(_) => continue,
-            None => break false,
-        }
-    };
-    println!("{}", found);
-}
-```
-
-**Expected output**
-
-```text
-true
-```
-
-**Step by step**
-
-1. The first call yields `Some(&3)`. The second arm requests another pass.
-2. The next call finds a zero. The loop gives `true` to `found`.
-3. The loop ends without inspecting 7. Both exits supply a Boolean.
-
-**Predict** · Replace 0 with 5. Which arm ends the loop?
+**Predict** · Which of these need a proof that a caller must help with: `a.wrapping_add(b)`, `a.checked_add(b)`, `a + b`?
 
 <details><summary>Show the reasoning</summary>
 
-After 3, 5 and 7, the iterator returns `None`. The last arm breaks with `false`.
+Only `a + b`, for bytes `a` and `b` about which you know nothing. The other two are defined for every input. `wrapping_add` gives the sum modulo 256, and `checked_add` gives `None` when the sum doesn’t fit.
 
 </details>
 
-## Break with the first alarm value
-id: first_alarm
+## Correct a thermometer
+id: thermometer
 difficulty: medium
-minutes: 10
-summary: Pull values until you find the first strict exceedance.
-concepts: loop, next, guards, Option
-
-Return the first reading strictly above `limit` or 0 if there is none. For `[4, 8, 6, 10]` and limit 6, return 8. Use a mutable iterator and a `loop` expression. `next()` returns `Some(&byte)` or `None`.
-
-### Hints
-- Consume one item at the top of every pass. A guard can check the value inside `Some`.
-- Break with the reading on success and with zero on exhaustion. A smaller reading should keep the loop going.
-
-### Starter
-```rattle
-pub fn solve(data: &[u8], limit: u8) -> u8 {
-    let mut iter = data.iter();
-    match iter.next() {
-        Some(&v) => v,
-        None => 0,
-    }
-}
-```
-
-### Solution
-```rattle
-pub fn solve(data: &[u8], limit: u8) -> u8 {
-    let mut iter = data.iter();
-    loop {
-        match iter.next() {
-            Some(&v) if v > limit => break v,
-            Some(_) => continue,
-            None => break 0,
-        }
-    }
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(data, limit):
-    return next((v for v in data if v > limit), 0)
-
-def cases():
-    return [dict(zip(['data', 'limit'], values)) for values in [
-        ([4, 8, 6, 10], 6),
-        ([], 2),
-        ([3, 3], 3),
-        ([9, 10], 8),
-        ([255], 255),
-        ([0, 1], 0),
-        ([4, 3, 2], 8),
-    ]]
-
-def build():
-    return Problem(slug="first_alarm", title="Break with the first alarm value", difficulty="medium",
-                   summary="Pull values until you find the first strict exceedance.", params=['data', 'limit'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The iterator cursor advances even on the continue path. At most one more call than the number of readings is needed, including a possible final None. A maximum reduction could return a later alarm.
-
-```rattle
-pub fn solve(data: &[u8], limit: u8) -> u8 {
-    let mut iter = data.iter();
-    loop {
-        match iter.next() {
-            Some(&v) if v > limit => break v,
-            Some(_) => continue,
-            None => break 0,
-        }
-    }
-}
-```
-
-# 3 · Rattle contracts and proofs
-Turn a function’s assumptions and promises into proof obligations.
-
-## A dock with one byte of memory
-id: dock_contract
-minutes: 6
-summary: Read the code and specification of a total function.
-concepts: Rattle, AnTT, contracts, u8
-
-You have already written functions and selected a branch. Now specify what a caller must establish and what your function guarantees. In these contract labs, keep both the signature and the specification fixed.
-
-The dock records its inventory in an unsigned byte. A `u8` holds values from 0 to 255. A forklift arrives carrying one crate. Can you increase the count?
-
-```rattle
-#[total]
-pub fn receive(count: u8) -> u8
-    requires { count < 255 }
-    ensures { result ≡ count + 1 }
-{
-    count + 1
-}
-
-#[unconfined]
-fn main() {
-    println!("{}", receive(254));
-}
-```
-
-**Expected output**
-
-```text
-255
-```
-
-**Step by step**
-
-1. At the call in `main`, verify that 254 satisfies `count < 255`.
-2. Inside `receive` the same assumption guarantees that adding one fits in a byte. The final expression returns that sum.
-3. Check the postcondition on the example. The mathematical sum is 255, exactly the byte that the program prints.
-
-**Who has to prove what?** At a call, the caller must establish `requires`. Inside `receive`, the function can assume that fact. Here the largest legal input is 254, so adding one is safe. The function must then prove `ensures`, which promises the caller the exact sum. The `#[total]` attribute also rules out panic and requires termination under the language’s scheduling assumptions.
-
-Inside the contract you are writing **AnTT**, Rattle’s proof language. Here `≡` means equality. The sum in the specification is a mathematical natural number. The sum inside the body must fit in eight bits. A precondition introduces a proof obligation at the call site. It never inserts an input check.
-
-**In a contract exercise**, keep the signature and clauses in `solution.rt`. Write a single function and use `//` for comments. The worker checks the proof before it runs the test cases. If a goal remains open, read the assumptions for that branch and try stating an intermediate fact with `prove! { ... };`.
-
-**Predict** · Compare `receive(12)` and `receive(255)`. Which call can you justify?
-
-<details><summary>Show the reasoning</summary>
-
-12 satisfies `count < 255` and gives 13. With 255 the caller cannot establish the precondition. Verification stops before the addition runs.
-
-</details>
-
-**Chapter check** · Which precondition admits every byte `n` for which ordinary `n + 3` fits in a `u8` and excludes all other bytes?
-
-- `n < 252`
-- `n ≤ 252`
-- `n ≤ 253`
-
-<details><summary>Check your answer</summary>
-
-The largest safe sum is 255, reached at 252. A strict bound of 252 excludes that valid input. Allowing 253 would require room for 256.
-
-</details>
-
-## Count empty slots
-id: space_left
-summary: Use the caller’s capacity bound to subtract two bytes safely.
-difficulty: easy
-minutes: 6
-concepts: preconditions, subtraction
-
-Return the number of free slots. The caller has checked that the occupied count never exceeds capacity. A dock with 12 slots and 5 occupied should report 7. A full dock should report 0.
-
-Keep the supplied contract and replace the last expression. Before running the code, try an empty dock with capacity 255.
-
-### Hints
-- Read the postcondition as an equation with one unknown.
-- Which operand is guaranteed to be at least as large as the other?
-
-### Starter
-```rattle
-#[total]
-pub fn solve(capacity: u8, used: u8) -> u8
-    requires { used ≤ capacity }
-    ensures { result + used ≡ capacity }
-{
-    0
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(capacity: u8, used: u8) -> u8
-    requires { used ≤ capacity }
-    ensures { result + used ≡ capacity }
-{
-    capacity - used
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(capacity, used):
-    if not (used <= capacity):
-        raise ValueError("requires used ≤ capacity")
-    return capacity - used
-
-def cases():
-    return [dict(zip(['capacity', 'used'], values)) for values in [(12, 5), (12, 12), (0, 0), (1, 0), (255, 0), (255, 254), (255, 255)]]
-
-def build():
-    return Problem(slug="space_left", title="Count empty slots", difficulty="easy",
-                   summary="preconditions, subtraction", params=['capacity', 'used'], reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The precondition puts the difference in the range 0 through capacity. Adding the occupied count back gives exactly capacity. Returning capacity alone would pass every case with zero use.
-
-```rattle
-#[total]
-pub fn solve(capacity: u8, used: u8) -> u8
-    requires { used ≤ capacity }
-    ensures { result + used ≡ capacity }
-{
-    capacity - used
-}
-```
-
-## Branches give you facts
-id: branch_values
-minutes: 5
-summary: Use comparisons to choose a safe expression.
-concepts: bool, if, let, subtraction
-
-An inventory count is a `u8`. The expression `count < 255` produces a `bool`, either `true` or `false`. Bind the comparison with `let` if you want to name the decision. The type after the colon is optional here.
-
-```rattle
-fn advance(count: u8) -> u8 {
-    let full: bool = count == 255;
-    let next = if full { count } else { count + 1 };
-    next
-}
-
-#[unconfined]
-fn main() {
-    println!("{} {}", advance(7), advance(255));
-}
-```
-
-**Expected output**
-
-```text
-8 255
-```
-
-**Step by step**
-
-1. Pass 7 to `advance`. The equality test is false, so the expression chooses `count + 1` and gives 8.
-2. Pass 255 to the same function. This time the true arm keeps the original value. The addition is never evaluated.
-3. Both paths produce a byte. `main` prints the results in the order of the calls.
-
-At 255 the program evaluates only the first arm. In the second arm, the verifier knows that `count` is a byte different from 255. That leaves at most 254, enough to justify the addition. Calling `receive(count)` in this arm would satisfy its precondition too.
-
-Both arms of an `if` expression must agree on the type of the value they produce. The final expression in each arm supplies that value. A semicolon after the closing brace ends the entire `let` statement.
-
-**Translate between the two languages.** In an executable expression, `a == b` compares two values and `a <= b` tests their order. In a contract, `a ≡ b` states equality and `a ≤ b` states an upper bound. AnTT writes the smaller input as `min a b` and the larger as `max a b`. For 3 and 9, the equation `gap + min a b ≡ max a b` becomes `gap + 3 ≡ 9`.
-
-**Predict** · Change the first call to `advance(254)`. Which branch runs for each call?
-
-<details><summary>Show the reasoning</summary>
-
-The output is `255 255`. The first call takes the addition branch. The second returns its input directly, so it never evaluates `255 + 1`.
-
-</details>
-
-## Compare two sensor readings
-id: sensor_gap
-summary: Choose the subtraction order by comparing two unsigned readings.
-difficulty: easy
-minutes: 7
-concepts: bool, if, absolute difference
-
-Two sensors report crate counts in either order. Return the absolute difference. Readings 2 and 9 should give 7 in both orders. Equal readings should give 0. Try using a comparison and an `if` expression.
-
-### Hints
-- A subtraction needs its larger operand on the left.
-- When `a < b` is false you know `b ≤ a`. What can you safely return?
-
-### Starter
-```rattle
-#[total]
-pub fn solve(a: u8, b: u8) -> u8
-    ensures { result + min a b ≡ max a b }
-{
-    a - b
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(a: u8, b: u8) -> u8
-    ensures { result + min a b ≡ max a b }
-{
-    if a < b { b - a } else { a - b }
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(a, b):
-    return abs(a - b)
-
-def cases():
-    return [dict(zip(['a', 'b'], values)) for values in [
-        (2, 9), (9, 2), (0, 0), (255, 255), (0, 255),
-        (255, 0), (100, 101), (101, 100),
-    ]]
-
-def build():
-    return Problem(slug="sensor_gap", title="Compare two sensor readings", difficulty="easy",
-                   summary="bool, if, absolute difference", params=['a', 'b'], reference=reference, functional_cases=cases)
-```
-
-### Editorial
-In each branch the smaller reading is subtracted from the larger. Adding the smaller back reconstructs the larger, including at a tie. Computing the difference before testing the order would already fail on 2 and 9.
-
-```rattle
-#[total]
-pub fn solve(a: u8, b: u8) -> u8
-    ensures { result + min a b ≡ max a b }
-{
-    if a < b { b - a } else { a - b }
-}
-```
-
-## Workshop · Ask Rattle for a proof
-id: native_proof
 minutes: 12
-summary: Diagnose a failed proof by finding an input that contradicts the claim.
-concepts: AnTT, proofs, counterexamples, tactics
+summary: Go below zero on the way and come back to a byte with a proof.
+concepts: signed arithmetic, casts, clamping
 
-Start with a complete version of the empty slots calculation. The worker first builds a theorem for your Rattle source, then checks the verdict that produces the executable. Finally it runs the examples. The proof covers every input admitted by the contract under the [toolchain’s trust assumptions](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
+A thermometer’s reading needs two corrections: add `up`, then subtract `down`. The display shows 0 to 255. Results below 0 show as 0, and results above 255 show as 255. Only the final result is limited. For a reading of 250 with `up` 20 and `down` 30, show 240.
 
-```rattle
-#[total]
-pub fn remaining(capacity: u8, used: u8) -> u8
-    requires { used ≤ capacity }
-    ensures { result + used ≡ capacity }
-{
-    prove! { used ≤ capacity };
-    capacity - used
-}
+The starter limits every step, so it returns 225 for that reading. Compute the exact sum in a type that can hold it, then limit it once.
 
-#[unconfined]
-fn main() {
-    println!("{} {}", remaining(12, 7), remaining(12, 12));
-}
-```
-
-**Expected output**
-
-```text
-5 0
-```
-
-**Step by step**
-
-1. Read `requires` at both calls. The second one is legal because equality is allowed.
-2. Inside `remaining`, `prove!` asks the checker to establish the non-strict bound. The subtraction uses that fact.
-3. For the second call the result is 0. Adding the used amount back yields 12, which satisfies `ensures`.
-
-The `prove!` directive adds a goal and makes the fact available to later steps. It adds no runtime branch.
-
-**Test the postcondition.** In a copy of the program, remove the directive and change the final expression to `capacity`. For a dock with one crate, the postcondition now demands `capacity + 1 ≡ capacity`. That contradiction blocks verification even if every test case happens to use an empty dock. Reset the example before trying the next change.
-
-An unclosed goal can mean a bug, a missing assumption or a fact that the default tactic cannot derive. The worker supplies this tactic in `proofs/Lib.antt`. In chapters 10–12 you write definitions in `specs/Lib.antt` and proofs of your own. Code with raw pointers needs [proofs in separation logic](https://github.com/anthropics/rattle/blob/main/rattle/docs/BY_HAND.md). The board never uses `--unproved`.
-
-**Predict** · Replace the proof goal with `used < capacity`. Which call provides a counterexample?
-
-<details><summary>Show the reasoning</summary>
-
-`remaining(12, 12)` is legal because `requires` allows equality. The proposed goal would require `12 < 12`. Restore `≤` to cover a full dock.
-
-</details>
-
-## Debug a two-crate delivery
-id: receive_pair
-summary: Repair an intermediate proof that fails at the largest legal input.
-difficulty: easy
-minutes: 6
-concepts: prove!, preconditions, overflow
-
-A crate always arrives with a spare. Return the new count after adding two. The starter computes the right answer, but the intermediate proof fails. Find a legal counterexample and repair the bound inside `prove!`. Keep the caller’s contract intact. Try 0, 252 and 253.
+In the contract, `base + up - down` is a natural number, so it already stops at 0.
 
 ### Hints
-- Evaluate the proposed inequality at the largest legal stock.
-- A strict upper bound must be larger than 255. AnTT can express numbers outside the byte range.
+- What are the smallest and largest values that `base + up - down` can take? Pick a signed type that holds both.
+- `base as i16` turns the byte into a signed number. Compare it with `0` and `255`.
+- In the last branch the checker knows that the number is between 0 and 255, so `n as u8` is allowed there.
 
 ### Starter
 ```rattle
 #[total]
-pub fn solve(stock: u8) -> u8
-    requires { stock ≤ 253 }
-    ensures { result ≡ stock + 2 }
+pub fn solve(base: u8, up: u8, down: u8) -> u8
+    ensures { result ≡ min 255 (base + up - down) }
 {
-    prove! { stock + 2 < 255 };
-    stock + 2
+    base.saturating_add(up).saturating_sub(down)
 }
 ```
 
 ### Solution
 ```rattle
 #[total]
-pub fn solve(stock: u8) -> u8
-    requires { stock ≤ 253 }
-    ensures { result ≡ stock + 2 }
+pub fn solve(base: u8, up: u8, down: u8) -> u8
+    ensures { result ≡ min 255 (base + up - down) }
 {
-    prove! { stock + 2 < 256 };
-    stock + 2
+    let n = base as i16 + up as i16 - down as i16;
+    if n < 0 {
+        0
+    } else if n > 255 {
+        255
+    } else {
+        n as u8
+    }
 }
 ```
 
@@ -1019,38 +2404,48 @@ pub fn solve(stock: u8) -> u8
 ```python file=problem.py
 from gymkit.spec import Problem
 
-def reference(stock):
-    if stock > 253:
-        raise ValueError("requires stock ≤ 253")
-    return stock + 2
+def reference(base, up, down):
+    return max(0, min(255, base + up - down))
 
 def cases():
-    return [dict(zip(['stock'], values)) for values in [
-        (0,), (1,), (127,), (251,), (252,),
-        (253,),
+    return [dict(zip(['base', 'up', 'down'], values)) for values in [
+        (250, 20, 30),
+        (100, 5, 10),
+        (0, 0, 1),
+        (255, 255, 255),
+        (255, 255, 0),
+        (0, 0, 255),
+        (3, 4, 7),
     ]]
 
 def build():
-    return Problem(slug="receive_pair", title="Debug a two-crate delivery", difficulty="easy",
-                   summary="prove!, preconditions, overflow", params=['stock'], reference=reference, functional_cases=cases)
+    return Problem(slug="thermometer", title='Correct a thermometer', difficulty="medium",
+                   summary='Go below zero on the way and come back to a byte with a proof.',
+                   params=['base', 'up', 'down'], reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-At 253 the sum is exactly 255. The tight strict bound is 256. The worker also accepts a direct addition because the default tactic can infer the bound. Writing the directive makes that step visible.
+The exact result lies between −255 and 510, and `i16` holds both. Each of the two operators is safe because of those bounds, and the checker works them out from the types of the inputs.
+
+The comparisons do two jobs. They choose the answer, and they give the checker the fact that it needs for `n as u8`.
+
+Limiting early loses information: 250 + 20 becomes 255, and the 15 degrees that were cut off never come back. You could also stay unsigned in a `u16`, add first and use `saturating_sub`. That works because the only subtraction comes last.
 
 ```rattle
 #[total]
-pub fn solve(stock: u8) -> u8
-    requires { stock ≤ 253 }
-    ensures { result ≡ stock + 2 }
+pub fn solve(base: u8, up: u8, down: u8) -> u8
+    ensures { result ≡ min 255 (base + up - down) }
 {
-    prove! { stock + 2 < 256 };
-    stock + 2
+    let n = base as i16 + up as i16 - down as i16;
+    if n < 0 {
+        0
+    } else if n > 255 {
+        255
+    } else {
+        n as u8
+    }
 }
 ```
-
-# 4 · Standard library arithmetic and Option
-Read method signatures and choose how to handle overflow and missing values.
 
 ## Choose a branch before you add
 id: byte_math
@@ -1060,7 +2455,7 @@ concepts: arithmetic, min, overflow, proof obligations
 
 Suppose two trucks offer 200 and 70 crates. The manifest should show at most 255. It is tempting to write `let combined = first + second;` and clamp the sum afterward.
 
-The sum reaches 270 before the comparison. In plain Rattle a verified addition needs a proof that it fits. A later branch cannot provide that proof. On the board the proof fails before any example runs.
+The sum reaches 270 before the comparison. In Rattle an addition needs a proof that it fits, and a later branch can’t supply it. The checker rejects the function before any example runs.
 
 Start with a subtraction that is always safe. If `first` is a byte, then `255 - first` fits. Call this value `room`. Split on whether `second` exceeds it.
 
@@ -1096,7 +2491,7 @@ fn main() {
 
 A branch is an expression. You can bind it with `let n = if a < b { a } else { b };`. In a contract the corresponding expression is `min a b`. AnTT applies functions with spaces. In `min (a + b) 255` the parentheses group one argument, and the sum can exceed 255.
 
-**Find the boundary.** With 218 crates in stock you can add 37 exactly. Adding 38 needs 256. Test these adjacent inputs whenever you change the overflow policy.
+**Find the boundary.** For any stock there is one offer that just fits and a next one that just doesn’t. Test that pair whenever you change the overflow policy.
 
 **Proof habit.** At each arithmetic operator, write down what the current branch says. For division or remainder you also need a nonzero divisor. For an index you need a position strictly below the length.
 
@@ -1115,10 +2510,10 @@ difficulty: easy
 minutes: 7
 concepts: branches, AnTT application
 
-A forklift offers a batch. Return the largest count that fits in the available room without taking more than was offered. Use the byte method `a.min(b)` or try an `if` expression. With an offer of 6 and room for 8 the result is 6. Swap those inputs and it is still 6.
+A forklift offers a batch. Return how many crates the dock takes: all of them if they fit, and otherwise as many as there is room for. With an offer of 6 and room for 8 the result is 6. Swap the inputs and it is still 6.
 
 ### Hints
-- The method call and AnTT’s space-separated application use different syntax.
+- In the contract, `min offered room` is the smaller of the two. An `if` can pick it, and bytes also have a method of the same name.
 - When the offer is larger than the room, which quantity limits acceptance?
 
 ### Starter
@@ -1213,7 +2608,7 @@ difficulty: medium
 minutes: 10
 concepts: saturation, intermediate values
 
-The starter adds two bytes, then tries to cap the result. Repair it so it returns the sum when representable and 255 otherwise. Keep the arithmetic in `u8`. Try a guard or the core library’s saturating addition method. For `(250, 5)` and `(250, 6)` the answer is 255 in both cases. Explain why only one of those sums can be computed directly.
+The starter adds two bytes, then tries to cap the result. Repair it without `saturating_add`, and keep the arithmetic in `u8`. Decide **before** you add whether the offer fits. `(250, 5)` and `(250, 6)` both give 255, and only one of them may reach the `+`.
 
 ### Hints
 - Subtract stock from the largest byte before touching the offer.
@@ -1236,7 +2631,7 @@ pub fn solve(stock: u8, offered: u8) -> u8
 pub fn solve(stock: u8, offered: u8) -> u8
     ensures { result ≡ min (stock + offered) 255 }
 {
-    stock.saturating_add(offered)
+    if offered > 255 - stock { 255 } else { stock + offered }
 }
 ```
 
@@ -1259,14 +2654,14 @@ def build():
 ```
 
 ### Editorial
-The method’s contract caps the mathematical sum at the maximum byte. To see how a guard could implement it, subtract stock from 255. This cannot underflow. If the offer is greater than that difference, return the limit immediately. Otherwise the sum is at most 255. A wrapping sum would incorrectly send 250 + 6 back to zero.
+The room is `255 - stock`, and that subtraction can’t go below zero. If the offer is larger than the room, the answer is 255. Otherwise the sum is at most 255, and the addition is safe. `stock.saturating_add(offered)` does the same in one call.
 
 ```rattle
 #[total]
 pub fn solve(stock: u8, offered: u8) -> u8
     ensures { result ≡ min (stock + offered) 255 }
 {
-    stock.saturating_add(offered)
+    if offered > 255 - stock { 255 } else { stock + offered }
 }
 ```
 
@@ -1286,7 +2681,7 @@ A method’s **receiver** is the value before the dot. Think of `a.min(b)` as a 
 | `a.checked_add(b)` | `Option<u8>` | `None` |
 | `a.wrapping_add(b)` | `u8` | 0 |
 
-`Option<T>` is an enum with two possibilities. `Some(value)` carries a value of type `T` and `None` carries nothing. A result of zero can be meaningful, so `Some(0)` must remain distinct from `None`. A `match` expression opens the enum and gives each possibility its own branch.
+You met `Option<T>` in chapter 3. It is an enum with two possibilities. `Some(value)` carries a value of type `T` and `None` carries nothing. A result of zero can be meaningful, so `Some(0)` must remain distinct from `None`. A `match` expression opens the enum and gives each possibility its own branch.
 
 ```rattle
 fn fits(stock: u8, offered: u8, capacity: u8) -> bool {
@@ -1317,9 +2712,20 @@ true false false
 
 At stock 250 and offer 5, the first branch compares 255 with the dock’s capacity. At offer 6 the second branch runs. There is no byte sum to compare. The API handles the machine limit. Your code still decides what to do about a smaller capacity.
 
-In the next contract `P → Q` means that whenever `P` holds, `Q` must also hold. The symbol `×` requires both rules. Check that they cover the exact boundary of 255.
+The next exercise has a contract of the form `(P → A) × (Q → B)`. `P → A` means that whenever `P` holds, `A` must hold, and `×` requires both rules. When you get there, check that `P` and `Q` together cover every input, including a sum of exactly 255.
 
 **When you need the exact sum**, convert operands before arithmetic. A `u16` can hold 0 through 65,535. The expression `(a as u16) + (b as u16)` fits even for two maximum bytes. A cast back to `u8` requires a proof that the value now fits. Casting `(a + b)` after the addition leaves the original overflow problem.
+
+**Reference card · Option and Result**
+
+| Question | Answer |
+|---|---|
+| What is it for? | A value that may be missing, or a step that may fail with a reason |
+| How do you write it? | `Some(v)`, `None`, `Ok(v)`, `Err(e)`. Take them apart with `match`, `if let` or `?` |
+| What must you prove? | Nothing for a `match`. A function marked `#[total]` that calls `unwrap` has to prove that there is a value |
+| What does a contract see? | `Some v`, `None`, `Ok v` and `Err e`, without parentheses, as in `result ≡ Some a` |
+| What differs from Rust? | The same types. In a proved program, `requires` can often replace the `Option`, since the caller shows that the value exists |
+| What goes wrong first? | `unwrap_or(0)` makes “missing” look the same as a real 0 |
 
 **Predict** · What does `fits(0, 0, 0)` return?
 
@@ -1520,6 +2926,387 @@ pub fn solve(a: u8, b: u8) -> u8
 }
 ```
 
+## Plan the number of trips
+id: trip_math
+minutes: 5
+summary: Work backward from the quotient and remainder.
+concepts: division, remainder, bounds
+
+Each forklift trip can move up to `width` crates. With 13 crates and width 5, two full trips leave three crates for a third trip. Write `items / width` for whole trips and `items % width` for what remains. Test equality in a body with `==`.
+
+For positive `width`, the quotient counts full pallets and the remainder is always in `[0, width)`. With width 5, counts 10, 11 and 14 have the same quotient 2 but remainders 0, 1 and 4. The method `items.div_ceil(width)` returns 2, 3 and 3 respectively. You still need the remainder to know how many slots on the last pallet are empty.
+
+```rattle
+#[unconfined]
+fn main() {
+    let items = 13u8;
+    let width = 5u8;
+    let full = items / width;
+    let leftover = items % width;
+    let trips = items.div_ceil(width);
+    println!("{} {} {}", full, leftover, trips);
+}
+```
+
+**Expected output**
+
+```text
+2 3 3
+```
+
+**Step by step**
+
+1. Integer division counts two full groups of five crates.
+2. The remainder is 3, so another trip must carry those three items.
+3. `div_ceil` rounds up to three total trips. The printed columns give full trips, leftover crates and total trips.
+
+A familiar formula for rounding up is `(items + width - 1) / width`. The contract of the next exercise writes the same number as `items / width + min 1 (items % width)`. At 255 crates and width 2, the intermediate addition in a byte would already exceed its limit.
+
+**Why can the quotient safely grow by one?** When the remainder is positive, at least one item is outside the full trips. Every full trip used at least one item. The quotient is therefore strictly less than the item count and at most 254. When the remainder is zero, leave the quotient alone.
+
+**Predict** · Try 10 crates and then 11 with width 5. Which columns change?
+
+<details><summary>Show the reasoning</summary>
+
+The outputs are `2 0 2` and `2 1 3`. Both have two full loads. One leftover crate changes the remainder and requires one more trip.
+
+</details>
+
+**Quick check** · Each pallet holds 8 crates. After loading 25 crates onto the fewest possible pallets, how many slots are empty on the last pallet?
+
+<details><summary>Check your answer</summary>
+
+Three full pallets hold 24 crates. The fourth holds one crate, leaving 8 − 1 = 7 empty slots.
+
+</details>
+
+## Schedule the last forklift trip
+id: count_trips
+summary: Round the trip count up without overflowing the numerator.
+difficulty: medium
+minutes: 12
+concepts: integer division, remainder
+
+Return the minimum number of trips to move all items, with each trip taking up to `width` items. Width is positive. For 13 items and width 5 return 3. For 0 items return 0. Write it with `/`, `%` and an `if`, all on bytes. Include `(255, 1)` and `(255, 2)` in your reasoning.
+
+### Hints
+- Split the count into complete loads and a remainder.
+- Only a nonzero remainder needs an extra trip.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(items: u8, width: u8) -> u8
+    requires { 0 < width }
+    ensures { result ≡ items / width + min 1 (items % width) }
+{
+    items / width
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(items: u8, width: u8) -> u8
+    requires { 0 < width }
+    ensures { result ≡ items / width + min 1 (items % width) }
+{
+    let full = items / width;
+    if items % width == 0 { full } else { full + 1 }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(items, width):
+    if not (0 < width):
+        raise ValueError("requires 0 < width")
+    return (items + width - 1) // width
+
+def cases():
+    return [dict(zip(['items', 'width'], values)) for values in [
+        (13, 5), (0, 1), (0, 255), (1, 255), (20, 5), (21, 5),
+        (255, 1), (255, 2), (255, 254), (255, 255), (254, 255),
+    ]]
+
+def build():
+    return Problem(slug="count_trips", title="Schedule the last forklift trip", difficulty="medium",
+                   summary="integer division, remainder", params=['items', 'width'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The precondition makes division and remainder safe. The full quotient can reach 255 only for 255 items and width 1. That leaves no remainder, so the increment never sees 255. In the contract, `min 1 (items % width)` is that extra trip. `items.div_ceil(width)` does the same in one call.
+
+```rattle
+#[total]
+pub fn solve(items: u8, width: u8) -> u8
+    requires { 0 < width }
+    ensures { result ≡ items / width + min 1 (items % width) }
+{
+    let full = items / width;
+    if items % width == 0 { full } else { full + 1 }
+}
+```
+
+## Measure the distance to the next boundary
+id: cyclic_gap
+minutes: 6
+summary: Use a remainder to locate a position in a repeating group.
+concepts: modulo, alignment, remainder
+
+Crates are packed six to a box. The remainder `n % 6` says how many crates are in the box you are filling. A remainder of 0 means that the last box is full, so no slots are left to fill.
+
+```rattle
+#[unconfined]
+fn main() {
+    let width = 6u8;
+    for n in [11u8, 12, 13] {
+        let slot = n % width;
+        println!("{} {}", n, slot);
+    }
+}
+```
+
+**Expected output**
+
+```text
+11 5
+12 0
+13 1
+```
+
+**Step by step**
+
+1. After 11 items, five positions in the second group are occupied.
+2. At 12 the remainder returns to zero. Two groups are exactly full.
+3. At 13 the first slot of the third group is occupied.
+
+**Predict** · How many more items would finish each partial group?
+
+<details><summary>Show the reasoning</summary>
+
+The answers are 1, 0 and 5. At remainder zero there is no partial group to finish.
+
+</details>
+
+## Fill only the last partial pallet
+id: pad_batch
+summary: Use the remainder to count unoccupied slots on a partial pallet.
+difficulty: medium
+minutes: 9
+concepts: modulo, branching, alignment
+
+Each pallet has `width` slots. Return the number of fillers for the last pallet, with no fillers when the items already divide evenly. For 13 items and width 5 return 2. For 15 items and width 5 return 0. The mathematical padded total can exceed 255, so avoid building it.
+
+### Hints
+- Find the number of occupied slots in a partial pallet with `%`.
+- If the remainder is zero there is no partial pallet. Otherwise count its free slots.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(items: u8, width: u8) -> u8
+    requires { 0 < width }
+    ensures { result ≡ (width - (items % width)) % width }
+{
+    width - (items % width)
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(items: u8, width: u8) -> u8
+    requires { 0 < width }
+    ensures { result ≡ (width - (items % width)) % width }
+{
+    let tail = items % width;
+    if tail == 0 { 0 } else { width - tail }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(items, width):
+    if width == 0:
+        raise ValueError("requires 0 < width")
+    return (-items) % width
+
+def cases():
+    return [dict(zip(['items', 'width'], values)) for values in [
+        (13, 5), (15, 5), (0, 5), (1, 255), (255, 1),
+        (255, 2), (255, 254), (254, 255), (255, 255), (21, 7),
+    ]]
+
+def build():
+    return Problem(slug="pad_batch", title="Fill only the last partial pallet", difficulty="medium",
+                   summary="modulo, branching, alignment", params=['items', 'width'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+A remainder is smaller than the positive width. Subtraction is safe, but at an exact multiple it gives an entire extra pallet. A branch returns zero there. The contract expresses the same correction by taking a second remainder.
+
+```rattle
+#[total]
+pub fn solve(items: u8, width: u8) -> u8
+    requires { 0 < width }
+    ensures { result ≡ (width - (items % width)) % width }
+{
+    let tail = items % width;
+    if tail == 0 { 0 } else { width - tail }
+}
+```
+
+## Pack eight switches into a byte
+id: bit_flags
+minutes: 10
+summary: Set, test and clear one bit, and say in a contract which bits changed.
+concepts: bitwise operators, shifts, masks, flags
+
+A device reports eight switches in one byte. The lowest bit is switch 0, and the highest is switch 7. To touch one switch and leave the others alone, build a **mask**: a byte with only that bit set.
+
+```rattle
+#[total]
+fn turn_on(flags: u8, place: u8) -> u8
+    requires { place < 8 }
+    ensures { result ≡ bit_or flags (2 ^ place) }
+{
+    flags | (1 << place)
+}
+
+#[total]
+fn is_on(flags: u8, place: u8) -> bool
+    requires { place < 8 }
+    ensures { result ≡ ltb 0 (bit_and flags (2 ^ place)) }
+{
+    flags & (1 << place) > 0
+}
+
+#[unconfined]
+fn main() {
+    let flags = turn_on(0b0000_0101, 1);
+    println!("{:08b} {} {}", flags, is_on(flags, 1), is_on(flags, 3));
+    println!("{:08b} {}", !flags, flags.count_ones());
+}
+```
+
+**Expected output**
+
+```text
+00000111 true false
+11111000 3
+```
+
+**Step by step**
+
+1. `1 << 1` is `0000_0010`. `|` keeps every bit that is set on either side, so switch 1 goes on and switches 0 and 2 stay on.
+2. `&` keeps only bits that are set on both sides. With the mask, the answer is 0 or the mask itself.
+3. In a contract, `ltb a b` is the test `a < b` as a `bool`, so `is_on` promises `true` exactly when the masked number is above 0.
+4. `!` flips all eight bits, and `count_ones` counts the switches that are on.
+
+| To do this to bit `k` | Write | In a contract |
+|---|---|---|
+| Turn it on | `x \| (1 << k)` | `bit_or x (2 ^ k)` |
+| Flip it | `x ^ (1 << k)` | `bit_xor x (2 ^ k)` |
+| Test it | `x & (1 << k) != 0` | `0 < bit_and x (2 ^ k)` |
+
+Turning a bit off is your exercise.
+
+**Bit operators look different in a contract.** `^` is a power there, as in `2 ^ place`. There is no `<<` or `>>`. Write a shift left as `x * 2 ^ k % 256` for a byte, and a shift right as `x / 2 ^ k`. The bitwise operators are the functions `bit_and`, `bit_or` and `bit_xor`.
+
+**What must you prove?** Only that the shift is less than 8 for a byte. That is why both functions ask for `place < 8`. The operators `&`, `|`, `^` and `!` never overflow, so they need nothing.
+
+**Predict** · Why can’t `turn_on` use `flags + (1 << place)`?
+
+<details><summary>Show the reasoning</summary>
+
+If the switch is already on, the addition carries into the next bit: `0b0101 + 0b0001` is `0b0110`. Switch 0 goes off and switch 1 goes on. If the carry runs past switch 7, the sum doesn’t fit, and there the checker stops you.
+
+</details>
+
+## Turn a switch off
+id: clear_flag
+difficulty: easy
+minutes: 8
+summary: Clear one bit of a byte and leave the other seven alone.
+concepts: masks, complement, shifts
+
+Turn switch `place` off and leave the other switches as they are. A switch that is already off stays off. For flags `0b0111` and place 1, return `0b0101`, which is 5.
+
+The starter subtracts the mask. Find out when that is wrong, then write the body with bitwise operators only.
+
+### Hints
+- What does the starter do if the switch is already off?
+- You want a byte with every bit set except one. How do you get it from the mask?
+- Combine that byte with `flags` so that a bit survives only if both have it.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(flags: u8, place: u8) -> u8
+    requires { place < 8 }
+    ensures { result ≡ bit_and flags (255 - 2 ^ place) }
+{
+    flags - (1 << place)
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(flags: u8, place: u8) -> u8
+    requires { place < 8 }
+    ensures { result ≡ bit_and flags (255 - 2 ^ place) }
+{
+    flags & !(1 << place)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(flags, place):
+    if not place < 8:
+        raise ValueError("requires place < 8")
+    return flags & ~(1 << place)
+
+def cases():
+    return [dict(zip(['flags', 'place'], values)) for values in [
+        (7, 1),
+        (5, 1),
+        (0, 0),
+        (255, 7),
+        (255, 0),
+        (128, 7),
+        (127, 7),
+    ]]
+
+def build():
+    return Problem(slug="clear_flag", title='Turn a switch off', difficulty="easy",
+                   summary='Clear one bit of a byte and leave the other seven alone.',
+                   params=['flags', 'place'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+`!(1 << place)` has every bit set except the one to clear. The `&` lets the other seven through and forces that one to 0.
+
+The subtraction is right only if the switch is on. With flags 5 and place 1 it borrows from a higher bit and gives 3, and with flags 0 it goes below zero. Clearing with a mask gives the same answer when you do it twice, so you never have to know the old state.
+
+```rattle
+#[total]
+pub fn solve(flags: u8, place: u8) -> u8
+    requires { place < 8 }
+    ensures { result ≡ bit_and flags (255 - 2 ^ place) }
+{
+    flags & !(1 << place)
+}
+```
+
 # 5 · Slices, vectors and reductions
 Borrow a sequence, grow an owned buffer and combine readings.
 
@@ -1572,6 +3359,17 @@ A slice reference `&[u8]` borrows a sequence and carries its length. Making the 
 **When the length changes**, use an owning `Vec<u8>`. This example uses it as a stack. Push adds at the end, and pop removes from that same end and returns an `Option<u8>`. Unlike `get`, a successful pop gives you the owned item.
 
 The vector now contains just `a` and `latest` holds `b`. A second pop would produce `Some(a)` and a third would produce `None`. In a real scanner, use a slice for a read-only analysis API so callers can lend data from an array or a vector.
+
+**Reference card · Arrays, slices and vectors**
+
+| Question | Answer |
+|---|---|
+| What is it for? | Items of one type in order. `[T; N]` has a fixed length, `&[T]` borrows any run of items, and `Vec<T>` owns a list that can grow |
+| How do you write it? | `[4, 9]`, `[0; 8]`, `&items[1..3]`, `vec![4, 9]`, `Vec::new()` |
+| What must you prove? | `xs[i]` needs `i < xs.len()`, and `&xs[a..b]` needs `a ≤ b` and `b ≤ xs.len()`. `get`, `first` and `pop` need nothing |
+| What does a contract see? | A list. For `xs: &[u8]` it is `xs.now`, with `length xs.now`. For `xs: &mut [u8]` there are `xs.old` and `xs.new` |
+| What differs from Rust? | Rust checks an index at run time and panics. Rattle has no check, so an index needs a proof or a `get` |
+| What goes wrong first? | `i <= xs.len()` in the loop condition. The last valid index is one less than the length |
 
 **Predict** · Change the index to 2. Which printed values change?
 
@@ -1704,7 +3502,7 @@ fn main() {
 
 The invariant is that `best` equals the maximum of the prefix already processed. It holds for one value. Combining the current best with the next value preserves it. For `n` nonempty readings this takes `n - 1` comparisons, linear time and constant extra space. An API for arbitrary slices must also decide what an empty slice means. Returning `None` avoids inventing a reading.
 
-This contract lab fixes the length at three. Write out the two updates explicitly. Chapter 10 proves the same maximum with a loop, for a slice of any length.
+The exercise that follows fixes the length at three. Write out the two updates explicitly. Chapter 11 proves the same maximum with a loop, for a slice of any length.
 
 **Predict** · Replace the last reading with 12. What are the three snapshots?
 
@@ -1841,7 +3639,18 @@ With initial stock 12, the return value is 12 and the final stock is 0. Reversin
 
 **Read a free function signature.** For bytes, `std::mem::replace` takes `(&mut u8, u8)` and returns `u8`. The double colons follow the path from the standard library to its memory module and then the function. Pass the destination first. At a call site, `let mut n: u8 = 12;` followed by `let old = std::mem::replace(&mut n, 3);` leaves `old` equal to 12 and `n` equal to 3. Inside a function that already holds a mutable reference you can pass that reference directly.
 
-**What can disappear?** A byte implements `Copy`, so reading it into a local preserves the original. In plain Rattle your own types start out linear. A linear dispatch permit must be consumed exactly once along each path. Deriving `Drop` permits a value to go out of scope. For example, consume a permit with `cancel` on an empty dock and `redeem` on a successful dispatch. Returning early with an unused permit would leave an ownership obligation.
+**What can disappear?** A byte is `Copy`, so reading it into a local leaves the original in place. Your own types are stricter. Unless a type derives `Drop` or `Copy`, Rattle refuses to let a value of it go out of scope unused. Chapter 16 uses that rule on purpose.
+
+**Reference card · References**
+
+| Question | Answer |
+|---|---|
+| What is it for? | Let a function read or change a value that stays with its owner |
+| How do you write it? | `&T` and `&x` to read, `&mut T` and `&mut x` to change, `*r` for the value behind the reference |
+| What must you prove? | Nothing for the access itself. The borrow checker makes sure that the reference is valid |
+| What does a contract see? | `x.now` for a `&`. For a `&mut`, `x.old` is the value before, and `x.new` the value when the borrow ends |
+| What differs from Rust? | The borrowing rules are nearly the same. Rattle follows each path separately, so it accepts some early returns of a borrow that Rust rejects. The names `.old` and `.new` exist only in contracts |
+| What goes wrong first? | A clause says what `x.new` is for one part and forgets the rest |
 
 **Predict** · Call `clear` a second time. What receipt do you get?
 
@@ -1977,7 +3786,7 @@ difficulty: medium
 minutes: 10
 concepts: mutable references, receipts
 
-A caller has checked that an order fits the available stock. Subtract the order through the mutable reference and return the stock **before** shipment as the audit receipt. The harness reports both the receipt and the final stock. With stock 9 and order 4 expect `[9, 5]`. A zero order must preserve the record.
+A caller has checked that an order fits the available stock. Subtract the order through the mutable reference and return the stock **before** shipment as the audit receipt. The tests show both the receipt and the final stock. With stock 9 and order 4 expect `[9, 5]`. A zero order must preserve the record.
 
 ### Hints
 - The caller lends one byte. Read it with a star before changing it.
@@ -2200,6 +4009,17 @@ fn main() {
 
 The `first_byte` helper returns the first encoded byte after trimming. For `[52, 50]` that byte is 52, the encoding of the digit 4. To read the number 42, use `text.trim().parse::<u8>()`. The explicit type argument chooses the parser and its range. Only convert an error into a default at a boundary where the caller has defined one.
 
+**Reference card · Text**
+
+| Question | Answer |
+|---|---|
+| What is it for? | UTF-8 text. `&str` borrows it, `String` owns it, and `char` is a single Unicode scalar |
+| How do you write it? | `"dock 7"`, `String::from("dock")`, `'k'`, `s.as_bytes()`, `format!("{}-{}", a, b)` |
+| What must you prove? | `&s[a..b]` needs a range that fits and cuts between characters. `from_utf8` checks at run time and returns a `Result` |
+| What does a contract see? | The list of its bytes. A `char` is a number |
+| What differs from Rust? | The same types and most of the same methods |
+| What goes wrong first? | `s.len()` counts bytes, not characters. `"é".len()` is 2 |
+
 **Predict** · Pass a string of spaces to `first_byte` as bytes. Where does `None` come from?
 
 <details><summary>Show the reasoning</summary>
@@ -2418,8 +4238,8 @@ pub fn solve(data: &[u8], fallback: u8) -> u8 {
 }
 ```
 
-# 8 · Structs, enums and generics
-Give data a shape and share behavior through methods and traits.
+# 8 · Structs, enums and traits
+Model data so that wrong states can’t be written, and let generic code rely on a promise.
 
 ## Design a record and its methods
 id: record_types
@@ -2469,7 +4289,18 @@ fn main() {
 
 **Organize a larger API.** In a crate, `mod pricing;` declares a module. A path such as `pricing::Voucher` names its type. Mark the type and methods `pub` to expose them across the module boundary. Keep fields private when a constructor must enforce a rule. In the editor, put local types and helpers inside `solve` and use full library paths. The driver supplies the rest of the crate.
 
-**Type invariants.** A type can also carry a field like `ghost valid: { used ≤ capacity }`. Code that creates or changes a value must prove the fact, and the field takes no space at runtime. You will write one in chapter 12. See the [invariant and model example](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#invariants-and-models) for how to give a type a mathematical meaning in a contract.
+**Type invariants.** A type can also carry a field like `ghost valid: { used ≤ capacity }`. Code that creates or changes a value must prove the fact, and the field takes no space at runtime. You will write one in chapter 14. See the [invariant and model example](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#invariants-and-models) for how to give a type a mathematical meaning in a contract.
+
+**Reference card · Structs**
+
+| Question | Answer |
+|---|---|
+| What is it for? | Keep values that belong together, with the methods that work on them |
+| How do you write it? | `struct Bin { used: u8 }`, `Bin { used: 3 }`, `bin.used`, `impl Bin { fn room(&self) -> u8 { .. } }` |
+| What must you prove? | Each `ghost` field, a rule about the other fields, whenever you create or change a value |
+| What does a contract see? | Its fields, such as `self.now.used`, or a model that you choose |
+| What differs from Rust? | Your own type is linear. Add `#[derive(Drop)]` if it may go out of scope, or `#[derive(Clone, Copy)]` for a small record |
+| What goes wrong first? | “A value that can’t be dropped is lost here”. Add the derive, or use up the value |
 
 **Predict** · Move `ticket.value()` below `ticket.redeem()`. Can you still read the voucher?
 
@@ -2620,6 +4451,17 @@ There is no payload to use in the offline branch. If you add a third variant, an
 A **trait** describes behavior shared by types. A generic function names a type parameter in angle brackets and asks only for the operations it needs. `Copy` permits reusing a value, `Drop` permits discarding it, and `Ord` supplies a total order for comparisons.
 
 At `twice(7u8)` the compiler infers `T = u8`. Removing the bound leaves no justification for duplicating an arbitrary resource. A function that chooses between two owned candidates also has to account for the unused one. In plain Rattle a new generic parameter starts linear, so that choice matters even if every current caller passes bytes.
+
+**Reference card · Enums and match**
+
+| Question | Answer |
+|---|---|
+| What is it for? | A value that is one of several alternatives, each with its own data |
+| How do you write it? | `enum Reading { Measured(u8), Offline }`, `match r { Reading::Measured(v) => .., Reading::Offline => .. }` |
+| What must you prove? | Nothing. The compiler checks that the arms cover every variant |
+| What does a contract see? | `types.Measured v` and `types.Offline`. Split a claim by cases with `elim r [ types.Offline ↦ .. \| types.Measured v ↦ .. ]` |
+| What differs from Rust? | An enum that is linear must be used up in every arm, so `_ =>` can’t throw one away |
+| What goes wrong first? | In an `elim`, a misspelled variant is a new variable and matches everything |
 
 **Predict** · Can the caller tell a measured zero from an offline sensor after calling `display`?
 
@@ -2826,1109 +4668,196 @@ pub fn solve(a: u8, b: u8, c: u8) -> u8 {
 }
 ```
 
-# 9 · Advanced control flow and recursion
-Use a shrinking measure to explain why a calculation finishes.
-
-## Make progress explicit
-id: progress_measure
-minutes: 8
-summary: Find a quantity that shrinks on every repeat or call.
-concepts: while, recursion, invariants, measures
-
-A loop invariant explains what stays true. A measure explains why the work ends. For example, count the decimal digits of a byte.
-
-```rattle
-fn digits_in(value: u8) -> u8 {
-    let mut n = value;
-    let mut digits = 1u8;
-    while n >= 10 {
-        n = n / 10;
-        digits = digits.saturating_add(1);
-    }
-    digits
-}
-
-#[unconfined]
-fn main() {
-    println!("{} {}", digits_in(208), digits_in(0));
-}
-```
-
-**Expected output**
-
-```text
-3 1
-```
-
-**Step by step**
-
-1. Initialize `digits` to 1 because even zero has a one-digit representation.
-2. For 208, divide by 10 twice. The remaining value goes from 208 to 20 to 2 while the count grows from 1 to 3.
-3. At 2 the guard fails. For the second call, 0 fails that guard immediately and the original count survives.
-
-For 208, the pairs `(n, digits)` are `(208, 1)`, `(20, 2)` and `(2, 3)`. The original number has the digits of `n` plus the digits already removed. Each division removes one digit. The guard makes `n` strictly smaller after the step. Starting with one digit correctly handles zero.
-
-**Recursion** uses another function call to process the smaller input. Give the function a base case that returns directly and a recursive case that moves toward it. For byte digits, each unfinished call holds at most one more digit to combine when its child returns. The iteration keeps that state in locals instead. For large inputs, call depth matters because each pending call can occupy stack space.
-
-**Two kinds of proof.** A practice function can pass the checker without proving it terminates. Chapters 10 and 11 put the invariant and the measure into a proof that the checker accepts. In this chapter’s labs, write down a measure before you press Run. A timeout is evidence that a run took too long, never a proof of nontermination.
-
-**Predict** · Why does 100 take one more iteration than 99?
-
-<details><summary>Show the reasoning</summary>
-
-99 goes directly to 9 in one division. 100 goes to 10, which still passes `n >= 10`, then to 1. The extra division raises the count from two to three digits.
-
-</details>
-
-**Chapter check** · A function on `u8` stops at zero and otherwise calls itself with a new value. Which expression strictly decreases for every positive input?
-
-- `n / 2`
-- `n % 10`
-- `n.max(1)`
-
-<details><summary>Check your answer</summary>
-
-Integer division by two takes every positive byte to a smaller byte, including 1 to 0. At 1 both other expressions give 1 and would repeat the same call.
-
-</details>
-
-## Find the largest common pallet size
-id: common_size
-difficulty: medium
-minutes: 12
-summary: Compute a greatest common divisor by repeated remainders.
-concepts: Euclidean algorithm, while, remainder
-
-Given two counts return the largest positive group size dividing both. Adopt `gcd(0, 0) = 0`. Use Euclid’s algorithm. For 48 and 18, the pairs become (18, 12), (12, 6), (6, 0), so return 6.
-
-### Hints
-- Replacing a pair by the second number and the remainder preserves its common divisors.
-- Guard the divisor before `%` and save the remainder before overwriting the first number.
-
-### Starter
-```rattle
-pub fn solve(a: u8, b: u8) -> u8 {
-    let (mut x, mut y) = (a, b);
-    x.min(y)
-}
-```
-
-### Solution
-```rattle
-pub fn solve(a: u8, b: u8) -> u8 {
-    let (mut x, mut y) = (a, b);
-    while y != 0 {
-        let r = x % y;
-        x = y;
-        y = r;
-    }
-    x
-}
-```
-
-### Files
-```python file=problem.py
-from math import gcd
-from gymkit.spec import Problem
-
-def reference(a, b):
-    return gcd(a, b)
-
-def cases():
-    return [dict(zip(['a', 'b'], values)) for values in [
-        (48, 18),
-        (18, 48),
-        (0, 0),
-        (0, 7),
-        (7, 0),
-        (255, 85),
-        (34, 55),
-        (7, 7),
-        (254, 255),
-    ]]
-
-def build():
-    return Problem(slug="common_size", title="Find the largest common pallet size", difficulty="medium",
-                   summary="Compute a greatest common divisor by repeated remainders.", params=['a', 'b'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-Every divisor of both values divides the remainder, and a divisor of the second value and remainder divides the first. The nonzero divisor strictly decreases. The loop uses constant space and logarithmically many remainder operations.
-
-```rattle
-pub fn solve(a: u8, b: u8) -> u8 {
-    let (mut x, mut y) = (a, b);
-    while y != 0 {
-        let r = x % y;
-        x = y;
-        y = r;
-    }
-    x
-}
-```
-
-## Trace a recursive call and its return
-id: decimal_recursion
-minutes: 6
-summary: Reduce a decimal number by one digit on each recursive call.
-concepts: recursion, base case, division
-
-Find the first decimal digit of a number. If the number has one digit, that digit is the answer. Otherwise drop the last digit and ask the same question again.
-
-```rattle
-fn leading(n: u8) -> u8 {
-    if n < 10 { return n; }
-    leading(n / 10)
-}
-
-#[unconfined]
-fn main() {
-    println!("{} {}", leading(208), leading(0));
-}
-```
-
-**Expected output**
-
-```text
-2 0
-```
-
-**Step by step**
-
-1. 208 calls the same function with 20. Integer division removes the final digit.
-2. 20 calls it with 2. The base case returns 2 through both waiting calls.
-3. Zero is already a single digit and needs no recursive call.
-
-**Predict** · What goes wrong if the condition becomes `n < 9` for input 9?
-
-<details><summary>Show the reasoning</summary>
-
-9 misses the base case and calls `leading(0)`. It returns 0 even though the first digit was 9.
-
-</details>
-
-## Sum the digits recursively
-id: digit_sum
-difficulty: medium
-minutes: 10
-summary: Split decimal digits into a final digit and a smaller prefix.
-concepts: recursion, base case, helper functions
-
-Implement the local helper `sum`. Return the sum of the decimal digits of a byte, for example `208 → 10` and `0 → 0`. Call the helper recursively on the prefix, then add the last digit.
-
-### Hints
-- A single digit is its own sum.
-- Use `n / 10` for the prefix and `n % 10` for the last digit. A saturating addition is safe for any byte result.
-
-### Starter
-```rattle
-pub fn solve(value: u8) -> u8 {
-    fn sum(n: u8) -> u8 {
-        n % 10
-    }
-    sum(value)
-}
-```
-
-### Solution
-```rattle
-pub fn solve(value: u8) -> u8 {
-    fn sum(n: u8) -> u8 {
-        if n < 10 { return n; }
-        (n % 10).saturating_add(sum(n / 10))
-    }
-    sum(value)
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(value):
-    return sum(map(int, str(value)))
-
-def cases():
-    return [dict(zip(['value'], values)) for values in [
-        (208,),
-        (0,),
-        (9,),
-        (10,),
-        (100,),
-        (199,),
-        (255,),
-    ]]
-
-def build():
-    return Problem(slug="digit_sum", title="Sum the digits recursively", difficulty="medium",
-                   summary="Split decimal digits into a final digit and a smaller prefix.", params=['value'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The recursive call sees a strictly smaller number whenever the base case does not apply. A byte has at most three decimal digits, so even the loose upper bound 27 fits. Saturation never affects this result.
-
-```rattle
-pub fn solve(value: u8) -> u8 {
-    fn sum(n: u8) -> u8 {
-        if n < 10 { return n; }
-        (n % 10).saturating_add(sum(n / 10))
-    }
-    sum(value)
-}
-```
-
-# 10 · Loop invariants
-Prove what a loop computes for every input, including slices of any length.
-
-## Say what stays true in a loop
-id: loop_invariant
-minutes: 10
-summary: Give the checker the fact that every pass of a loop preserves.
-concepts: loop invariant, proofs/Invariants.antt, now, counterexample
-
-The checker does not run your loop. It asks for one fact that holds before every pass and uses only that fact afterward. This fact is the **loop invariant**.
-
-Rattle keeps invariants outside the function, in the file `proofs/Invariants.antt`. On this page a line that starts with `//@` begins another file, so a program and its proof fit in one editor. To type a symbol, enter a backslash and its name, such as `\equiv` for `≡`, `\lambda` for `λ` or `\le` for `≤`, and pick the suggestion.
-
-```rattle
-#[total]
-fn tag_rows(rows: u8) -> u8
-    ensures { result ≡ rows }
-{
-    let mut tags = 0;
-    for row in 0..rows {
-        tags += 1;
-    }
-    tags
-}
-
-#[unconfined]
-fn main() {
-    println!("{} {}", tag_rows(9), tag_rows(0));
-}
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use tag_rows-given
-from std.Path use ◌≡◌
-
-abbrev pub tag_rows {𝓁} : tag_rows-given {𝓁, _}
-tag_rows = record {
-  loop-row = λ now. now.tags ≡ now.row;
-}
-```
-
-**Expected output**
-
-```text
-9 0
-```
-
-**Step by step**
-
-1. Before the first pass, `tags` and `row` are both 0, so the invariant holds.
-2. A pass adds 1 to `tags` and `row` moves on by 1. If they were equal before the pass, they are equal after it.
-3. The loop stops with `row` equal to `rows`. The invariant then gives `tags ≡ rows`, which is the `ensures` clause.
-
-| In `Invariants.antt` | Meaning |
-|---|---|
-| `mod invariants ... where` and the `𝓁` arguments | Fixed setup. Copy it unchanged. |
-| `from Rattle.dock.crate.given use tag_rows-given` | The form that the compiler wants filled in for `tag_rows`. This crate is named `dock`. |
-| `loop-row` | The loop whose variable is `row` |
-| `λ now. ...` | A function of the variables at the start of a pass. Read `now.tags` as the current value of `tags`. |
-
-A `for` over a range also tells the checker that `row ≤ rows`. You don't have to repeat it. The equality explains the addition too: `tags` equals `row`, which is below `rows`, so `tags + 1` fits a byte.
-
-**Read a failed proof.** Change `≡` to `≤` in the invariant and its import. The claim is still true, but it says too little. The checker reports the goal `returns` and shows values that your invariant allows, such as `rows = 1`, `tags = 0` and `row = 1`. The real loop never reaches that state. Strengthen the invariant until it rules the state out.
-
-**Predict** · The invariant says `now.tags ≤ now.row`. Which part of the proof fails: the start, a pass or the end?
-
-<details><summary>Show the reasoning</summary>
-
-The end. `0 ≤ 0` holds at the start, and adding 1 to both sides preserves it. After the loop you know only `tags ≤ rows`, which does not give `tags ≡ rows`.
-
-</details>
-
-## Prove a count of stacked rows
-id: stacked_rows
-difficulty: easy
-minutes: 8
-summary: Write the invariant for a loop that multiplies by adding.
-concepts: loop invariant, multiplication
-
-A pallet has `rows` rows of `width` crates. The loop adds one row at a time and already returns the right count. Its proof fails because the invariant is too weak.
-
-Replace the invariant in `proofs/Invariants.antt`. For 3 rows of 4 crates the count goes 0, 4, 8, 12. Leave the contract unchanged. The imports already cover `*`, `+`, `≤` and `≡`.
-
-### Hints
-- How many crates are counted after `now.row` complete rows?
-- State an equality between `now.count` and a product. The same equality shows that the next addition fits a byte.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(rows: u8, width: u8) -> u8
-    requires { rows * width ≤ 255 }
-    ensures { result ≡ rows * width }
-{
-    let mut count = 0;
-    for row in 0..rows {
-        count += width;
-    }
-    count
-}
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Prim.Native.Nat use ◌*◌, ◌+◌, ◌≤◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-row = λ now. now.count ≤ 255;
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(rows: u8, width: u8) -> u8
-    requires { rows * width ≤ 255 }
-    ensures { result ≡ rows * width }
-{
-    let mut count = 0;
-    for row in 0..rows {
-        count += width;
-    }
-    count
-}
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Prim.Native.Nat use ◌*◌, ◌+◌, ◌≤◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-row = λ now. now.count ≡ now.row * now.width;
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(rows, width):
-    if rows * width > 255:
-        raise ValueError("requires rows * width ≤ 255")
-    return rows * width
-
-def cases():
-    return [dict(zip(['rows', 'width'], values)) for values in [
-        (3, 4),
-        (0, 200),
-        (200, 0),
-        (1, 255),
-        (255, 1),
-        (15, 17),
-        (9, 7),
-    ]]
-
-def build():
-    return Problem(slug="stacked_rows", title="Prove a count of stacked rows", difficulty="easy",
-                   summary="Write the invariant for a loop that multiplies by adding.", params=['rows', 'width'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-`now.count ≡ now.row * now.width` holds at row 0. Each pass adds one more `width`. At the end `row` equals `rows`, so the count is the full product.
-
-The bound comes from the contract. During a pass `row` is below `rows`, so the new count is at most `rows * width`, which is at most 255.
-
-```rattle
-#[total]
-pub fn solve(rows: u8, width: u8) -> u8
-    requires { rows * width ≤ 255 }
-    ensures { result ≡ rows * width }
-{
-    let mut count = 0;
-    for row in 0..rows {
-        count += width;
-    }
-    count
-}
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Prim.Native.Nat use ◌*◌, ◌+◌, ◌≤◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-row = λ now. now.count ≡ now.row * now.width;
-}
-```
-
-## Define the answer before the loop
-id: spec_function
-minutes: 12
-summary: Write a mathematical definition of the result and prove that the loop matches it.
-concepts: specs/Lib.antt, lists, recursion, x-iterator
-
-How do you state that a loop counts the readings above a limit? No single formula covers a slice of any length. Define the answer yourself in `specs/Lib.antt`, then use it in the contract as `specs.above`.
-
-AnTT sees a byte as a natural number `ℕ` and a slice as a `List ℕ`. A list is either empty, `[]`, or a first item and the rest, `x ∷ rest`. The definition has one line for each case.
-
-```rattle
-#[total]
-fn count_above(readings: &[u8], limit: u8) -> u8
-    requires { length readings.now ≤ 255 }
-    ensures { result ≡ specs.above limit readings.now }
-{
-    let mut count = 0;
-    for &x in readings {
-        if x > limit {
-            count += 1;
-        }
-    }
-    count
-}
-
-#[unconfined]
-fn main() {
-    println!("{}", count_above(&[3, 9, 12, 1], 5));
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ, ◌+◌
-from native.Bool use ltb
-from std.Bool use cond
-from std.List use List, [], ◌∷◌
-
-abbrev pub above : ℕ → List ℕ → ℕ
-above _ [] = 0
-above limit (x ∷ rest) = cond (ltb limit x) 1 0 + above limit rest
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use count_above-given
-from Rattle.dock.specs use above
-from Prim.Native.Nat use ◌+◌, ◌≤◌
-from native.List use length
-from std.Path use ◌≡◌
-
-abbrev pub count_above {𝓁} : count_above-given {𝓁, _}
-count_above = record {
-  loop-x = λ now.
-      (now.count + above now.limit now.x-iterator ≡ above now.limit now.readings.now)
-      × now.count + length now.x-iterator ≤ length now.readings.now;
-}
-```
-
-**Expected output**
-
-```text
-2
-```
-
-**Step by step**
-
-1. `cond (ltb limit x) 1 0` is 1 when `limit < x` and 0 otherwise. For `[3, 9, 12, 1]` and limit 5, `above` adds 0, 1, 1 and 0.
-2. `now.x-iterator` is the list of readings that the loop has not visited. The first line of the invariant says that the count so far plus the answer for the rest is the full answer.
-3. At the end nothing is left. `above limit []` is 0, so `count` is the full answer.
-
-| Pass | `count` | Left to visit | `count + above 5 left` |
-|---|---|---|---|
-| Start | 0 | 3, 9, 12, 1 | 0 + 2 |
-| After 3 | 0 | 9, 12, 1 | 0 + 2 |
-| After 9 | 1 | 12, 1 | 1 + 1 |
-| After 12 | 2 | 1 | 2 + 0 |
-| End | 2 | none | 2 + 0 |
-
-The second line of the invariant, joined by `×`, is about overflow. The count can grow by at most one for each unvisited reading, and `requires` allows at most 255 readings. Without it the checker leaves the goal `overflow_add-count` open.
-
-A `&[u8]` parameter is a reference, so its list is `readings.now`. Function application needs no commas: `above now.limit now.x-iterator` passes two arguments.
-
-**Predict** · Why does the invariant mention the readings that are left instead of the ones already counted?
-
-<details><summary>Show the reasoning</summary>
-
-`above` takes a list apart from the front. Visiting `x` turns `x ∷ rest` into `rest`, so one step of the definition matches one pass. A claim about the visited prefix would need an extra fact about adding an item at the end of a list.
-
-</details>
-
-## Prove the peak reading
-id: peak_proof
-difficulty: medium
-minutes: 12
-summary: Match a running maximum with a recursive definition.
-concepts: specification, loop invariant, maximum
-
-Return the largest reading, or 0 for an empty slice. `specs.peak` defines the answer. Write the loop body, then an invariant that connects `now.high`, the readings that are left and the full slice.
-
-For `[3, 9, 4]`, `high` goes 0, 3, 9, 9. Keep the contract and `specs/Lib.antt` unchanged.
-
-### Hints
-- In the lesson the count so far and the answer for the rest were combined with `+`. Which operation combines two peaks?
-- In AnTT write the larger of `a` and `b` as `max a b`. Put parentheses around `peak now.x-iterator` when it is an argument.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(readings: &[u8]) -> u8
-    ensures { result ≡ specs.peak readings.now }
-{
-    let mut high = 0;
-    for &x in readings {
-        high = x;
-    }
-    high
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use max, ℕ
-from std.List use List, [], ◌∷◌
-
-abbrev pub peak : List ℕ → ℕ
-peak [] = 0
-peak (x ∷ rest) = max x (peak rest)
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use peak
-from Prim.Native.Nat use max, ◌≤◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now. now.high ≤ 255;
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(readings: &[u8]) -> u8
-    ensures { result ≡ specs.peak readings.now }
-{
-    let mut high = 0;
-    for &x in readings {
-        if x > high {
-            high = x;
-        }
-    }
-    high
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use max, ℕ
-from std.List use List, [], ◌∷◌
-
-abbrev pub peak : List ℕ → ℕ
-peak [] = 0
-peak (x ∷ rest) = max x (peak rest)
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use peak
-from Prim.Native.Nat use max, ◌≤◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now. max now.high (peak now.x-iterator) ≡ peak now.readings.now;
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(readings):
-    return max(readings, default=0)
-
-def cases():
-    return [dict(zip(['readings'], values)) for values in [
-        ([3, 9, 4],),
-        ([],),
-        ([0],),
-        ([255],),
-        ([7, 7],),
-        ([1, 2, 3],),
-        ([200, 100, 0, 199],),
-    ]]
-
-def build():
-    return Problem(slug="peak_proof", title="Prove the peak reading", difficulty="medium",
-                   summary="Match a running maximum with a recursive definition.", params=['readings'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The larger of the running peak and the peak of the rest never changes. Moving `x` from the rest into `high` only regroups the maximum. When nothing is left, `max high 0` is `high`.
-
-The contract has no `requires`. Nothing is added, so there is no overflow to rule out.
-
-```rattle
-#[total]
-pub fn solve(readings: &[u8]) -> u8
-    ensures { result ≡ specs.peak readings.now }
-{
-    let mut high = 0;
-    for &x in readings {
-        if x > high {
-            high = x;
-        }
-    }
-    high
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use max, ℕ
-from std.List use List, [], ◌∷◌
-
-abbrev pub peak : List ℕ → ℕ
-peak [] = 0
-peak (x ∷ rest) = max x (peak rest)
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use peak
-from Prim.Native.Nat use max, ◌≤◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now. max now.high (peak now.x-iterator) ≡ peak now.readings.now;
-}
-```
-
-## Return early from a proved loop
-id: early_return_proof
-minutes: 8
-summary: Prove both exits of a search: the early return and the end of the loop.
-concepts: early return, Bool, loop invariant
-
-A scan can stop at the first bad reading. The function then has two exits, and the checker asks for the `ensures` clause at each of them.
-
-```rattle
-#[total]
-fn all_within(readings: &[u8], limit: u8) -> bool
-    ensures { result ≡ specs.within limit readings.now }
-{
-    for &x in readings {
-        if x > limit {
-            return false;
-        }
-    }
-    true
-}
-
-#[unconfined]
-fn main() {
-    println!("{} {}", all_within(&[3, 9, 4], 9), all_within(&[3, 9, 4], 8));
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ
-from native.Bool use leb
-from std.Bool use Bool, cond, false, true
-from std.List use List, [], ◌∷◌
-
-abbrev pub within : ℕ → List ℕ → Bool
-within _ [] = true
-within limit (x ∷ rest) = cond (leb x limit) (within limit rest) false
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use all_within-given
-from Rattle.dock.specs use within
-from std.Path use ◌≡◌
-
-abbrev pub all_within {𝓁} : all_within-given {𝓁, _}
-all_within = record {
-  loop-x = λ now. within now.limit now.x-iterator ≡ within now.limit now.readings.now;
-}
-```
-
-**Expected output**
-
-```text
-true false
-```
-
-**Step by step**
-
-1. The loop has no accumulator. The invariant says that the answer for the unvisited readings is still the answer for the whole slice.
-2. At `return false`, the next unvisited reading is above the limit. The second case of `within` gives `false`, and the invariant carries that to the whole slice.
-3. At the end the unvisited list is empty. The first case gives `true`.
-
-The invariant holds after a pass only because the early return removed the other case. If you are still in the loop, the last reading was within the limit, so `within` moved on to the rest.
-
-**Predict** · Which exit does `all_within(&[], 0)` take?
-
-<details><summary>Show the reasoning</summary>
-
-The final `true`. The loop has no passes, and `within 0 []` is `true` by the first case.
-
-</details>
-
-## Prove a linear search
-id: find_bin
-difficulty: medium
+## Put a promise into a trait
+id: trait_contract
 minutes: 14
-summary: Return the first matching position and prove that it is the first.
-concepts: search, early return, loop invariant
+summary: Let generic code rely on what a method returns, for every type that implements it.
+concepts: traits, ghost members, generic contracts
 
-Return the position of the first bin that holds `key`. If no bin does, return the number of bins. `specs.find` states this. For `[4, 8, 6, 8]` and key 8, the answer is 1. For key 5 it is 4.
+Generic code knows nothing about a type except its bounds. In Rust a bound promises that a method exists. It says nothing about what the method returns. In Rattle the trait can promise that as well.
 
-Write the loop body and the invariant. You need one fact for the position and one for overflow.
+The problem is how to say it. Each type computes its weight in its own way. So the trait declares a **ghost member**, a function that exists only in contracts, and each `impl` fills it in.
 
-### Hints
-- If the first unvisited bin matches, `find` gives 0 for the rest. What must you add to get the position in the whole slice?
-- Join two facts with `×`. Reuse the length bound from the counting lesson.
-
-### Starter
 ```rattle
-#[total]
-pub fn solve(bins: &[u8], key: u8) -> u8
-    requires { length bins.now ≤ 255 }
-    ensures { result ≡ specs.find key bins.now }
-{
-    let mut place = 0;
-    for &x in bins {
-        place += 1;
-    }
-    place
+#[derive(Clone, Copy)]
+enum Slot {
+    Empty,
+    Holding(u8),
 }
 
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ, ◌+◌
-from native.Bool use eqb
-from std.Bool use cond
-from std.List use List, [], ◌∷◌
+trait Weigh {
+    ghost grams: { Self → ℕ };
 
-abbrev pub find : ℕ → List ℕ → ℕ
-find _ [] = 0
-find key (x ∷ rest) = cond (eqb x key) 0 (1 + find key rest)
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use find
-from Prim.Native.Nat use ◌+◌, ◌≤◌
-from native.List use length
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now. now.place ≤ 255;
+    fn weight(&self) -> u8
+        ensures { result ≡ grams self.now };
 }
-```
 
-### Solution
-```rattle
-#[total]
-pub fn solve(bins: &[u8], key: u8) -> u8
-    requires { length bins.now ≤ 255 }
-    ensures { result ≡ specs.find key bins.now }
-{
-    let mut place = 0;
-    for &x in bins {
-        if x == key {
-            return place;
+impl Weigh for Slot {
+    ghost grams = { λ slot. elim slot [ types.Empty ↦ 0 | types.Holding g ↦ g ] };
+
+    fn weight(&self) -> u8 {
+        match *self {
+            Slot::Empty => 0,
+            Slot::Holding(grams) => grams,
         }
-        place += 1;
     }
-    place
 }
 
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ, ◌+◌
-from native.Bool use eqb
-from std.Bool use cond
-from std.List use List, [], ◌∷◌
-
-abbrev pub find : ℕ → List ℕ → ℕ
-find _ [] = 0
-find key (x ∷ rest) = cond (eqb x key) 0 (1 + find key rest)
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use find
-from Prim.Native.Nat use ◌+◌, ◌≤◌
-from native.List use length
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now.
-      (now.place + find now.key now.x-iterator ≡ find now.key now.bins.now)
-      × now.place + length now.x-iterator ≤ length now.bins.now;
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(bins, key):
-    if len(bins) > 255:
-        raise ValueError("requires length bins ≤ 255")
-    return bins.index(key) if key in bins else len(bins)
-
-def cases():
-    return [dict(zip(['bins', 'key'], values)) for values in [
-        ([4, 8, 6, 8], 8),
-        ([4, 8, 6, 8], 5),
-        ([], 0),
-        ([7], 7),
-        ([0, 0], 0),
-        ([1, 2, 3], 3),
-        ([9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 2], 2),
-    ]]
-
-def build():
-    return Problem(slug="find_bin", title="Prove a linear search", difficulty="medium",
-                   summary="Return the first matching position and prove that it is the first.", params=['bins', 'key'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-`place` plus the answer for the rest is the answer for the whole slice. At a match the rest contributes 0, so `place` is the answer. At the end `find key []` is also 0, and `place` is the number of bins.
-
-The proof covers the word *first*. `specs.find` stops at the first match, so a program that returned a later one would not satisfy the contract.
-
-```rattle
-#[total]
-pub fn solve(bins: &[u8], key: u8) -> u8
-    requires { length bins.now ≤ 255 }
-    ensures { result ≡ specs.find key bins.now }
+fn is_heavier<T: Weigh>(left: &T, right: &T) -> bool
+    ensures { result ≡ ltb (T-Weigh.grams right.now) (T-Weigh.grams left.now) }
 {
-    let mut place = 0;
-    for &x in bins {
-        if x == key {
-            return place;
-        }
-        place += 1;
-    }
-    place
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ, ◌+◌
-from native.Bool use eqb
-from std.Bool use cond
-from std.List use List, [], ◌∷◌
-
-abbrev pub find : ℕ → List ℕ → ℕ
-find _ [] = 0
-find key (x ∷ rest) = cond (eqb x key) 0 (1 + find key rest)
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use find
-from Prim.Native.Nat use ◌+◌, ◌≤◌
-from native.List use length
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now.
-      (now.place + find now.key now.x-iterator ≡ find now.key now.bins.now)
-      × now.place + length now.x-iterator ≤ length now.bins.now;
-}
-```
-
-## Move an overflow check into the contract
-id: bounded_total
-minutes: 8
-summary: Use a precondition on the whole slice to prove every addition in the loop.
-concepts: precondition, overflow, sum
-
-A sum of bytes can pass 255 at any pass. You could test each addition. You can also ask the caller to promise that the total fits, and prove that no addition overflows.
-
-```rattle
-#[total]
-fn load(crates: &[u8]) -> u8
-    requires { specs.total crates.now ≤ 255 }
-    ensures { result ≡ specs.total crates.now }
-{
-    let mut sum = 0;
-    for &x in crates {
-        sum += x;
-    }
-    sum
+    left.weight() > right.weight()
 }
 
 #[unconfined]
 fn main() {
-    println!("{} {}", load(&[200, 50, 5]), load(&[]));
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ, ◌+◌
-from std.List use List, [], ◌∷◌
-
-abbrev pub total : List ℕ → ℕ
-total [] = 0
-total (x ∷ rest) = x + total rest
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use load-given
-from Rattle.dock.specs use total
-from Prim.Native.Nat use ◌+◌
-from std.Path use ◌≡◌
-
-abbrev pub load {𝓁} : load-given {𝓁, _}
-load = record {
-  loop-x = λ now. now.sum + total now.x-iterator ≡ total now.crates.now;
+    println!("{}", is_heavier(&Slot::Holding(9), &Slot::Empty));
+    println!("{}", is_heavier(&Slot::Empty, &Slot::Holding(9)));
 }
 ```
 
 **Expected output**
 
 ```text
-255 0
+true
+false
 ```
 
 **Step by step**
 
-1. The caller proves `requires`. For `[200, 50, 5]` the checker computes 255 and accepts the call.
-2. Before `sum += x`, the unvisited list starts with `x`. So `sum + x` plus the rest equals the total, which is at most 255. The addition fits.
-3. At the end the rest contributes 0 and `sum` is the total.
+1. `ghost grams: { Self → ℕ };` declares a function from a value of the type to a number. It takes no space, and no code can call it.
+2. `weight` promises to return that number. An `impl` can’t change the promise, only meet it.
+3. For `Slot`, `λ slot. elim slot [ .. ]` is the function: 0 for `Empty`, and the stored number for `Holding`. The checker compares it with the body of `weight`.
+4. `is_heavier` is proved once, for every type that implements `Weigh`. Its contract names the ghost member as `T-Weigh.grams`: the type parameter, a dash, the trait, and the member.
 
-`total` works on natural numbers, which have no upper limit. That is why `requires` can compare a sum with 255 at all. In the program the same comparison would come too late, after the overflow.
+| Where | You write |
+|---|---|
+| In the trait | `ghost name: { TYPE };` and clauses that use `name` |
+| In an `impl` | `ghost name = { DEFINITION };` and no clauses |
+| In a generic function’s clause | `T-Trait.name` |
 
-Add a crate of weight 1 to the first list. The checker rejects `main`, because the total is now 256. The function itself is still proved.
+**What does `λ` mean?** `λ x. e` in a contract is like the closure `|x| e` in code. `elim` is like `match`, and `↦` stands where Rust has `=>`. `ltb a b` is the test `a < b` as a `bool`, while `a < b` alone is a claim.
 
-**Predict** · Does this contract let a caller pass 300 readings that are all zero?
+**Reference card · Traits and generics**
+
+| Question | Answer |
+|---|---|
+| What is it for? | One function that works for every type with a certain ability |
+| How do you write it? | `trait T { fn f(&self) -> u8; }`, `impl T for S { .. }`, `fn g<A: T>(a: &A)`, or `a: &impl T` for short |
+| What must you prove? | In each `impl`, the trait’s clauses. In the generic function, everything, for a type that you know nothing else about |
+| What does a contract see? | The ghost members, as `A-T.name` |
+| What differs from Rust? | A type parameter is linear. Write `A: T + Drop` if the function lets one go out of scope |
+
+**What goes wrong first?** You write an `ensures` on a method in an `impl`. Rattle refuses it, because generic callers only ever see the trait. If one type has more to promise, add another method or ghost member to the trait.
+
+**Predict** · Someone changes `Slot::Empty => 0` to `Slot::Empty => 1` in the body only. Which part fails to check, `weight` or `is_heavier`?
 
 <details><summary>Show the reasoning</summary>
 
-Yes. Their total is 0. The contract limits the sum and says nothing about the length.
+`weight` for `Slot`, because 1 isn’t `grams` of an empty slot. `is_heavier` isn’t affected. It was proved from the trait’s promise, without looking at any `impl`.
 
 </details>
 
-**Chapter check** · A loop computes `product` by multiplying in each reading. Which invariant proves that the result matches a recursive `specs.product`?
-
-- `now.product ≤ specs.product now.readings.now`
-- `now.product * product now.x-iterator ≡ product now.readings.now`
-- `now.product ≡ product now.x-iterator`
-
-<details><summary>Check your answer</summary>
-
-The second one. It combines the finished part with the answer for the rest, using the operation of the loop. At the end `product []` is 1 and the claim gives the full product. The first is too weak at the end. The third is false at the start unless the full product is 1.
-
-</details>
-
-## Prove a total that stops at 255
-id: capped_total
+## Compare two tariffs
+id: generic_tariff
 difficulty: hard
-minutes: 16
-summary: Find an invariant that stays true after the counter reaches its cap.
-concepts: saturation, invariant, arithmetic
+minutes: 18
+summary: Add a ghost member so that a generic function can prove its answer.
+concepts: ghost members, trait bounds, generic contracts
 
-A display shows the total of all readings, or 255 if the total is larger. This function has no precondition, so every addition needs a branch that makes it safe.
+A phone company has two tariffs. `Flat` charges a fixed fee, and `Metered` charges half of the minutes used, rounded down. Return the higher of the two charges.
 
-Write the loop body with ordinary arithmetic and prove it. For `[200, 50, 9, 1]` the counter goes 200, 250, 255, 255.
+The bodies are right. The trait promises nothing, though, so `higher` can’t prove anything about its result, and `solve` can’t either. Add what is missing:
+
+1. A ghost member in `Tariff`, and a clause on `charge` that uses it.
+2. A definition of that member in each `impl`.
+3. A clause on `higher` that says which charge it returns.
 
 ### Hints
-- Compute the room left as `255 - sum`. Add `x` only when it fits.
-- `now.sum + total now.x-iterator ≡ total now.readings.now` becomes false once the counter is capped. What do both sides still have in common?
-- Apply `min 255 (...)` to both sides of the equality.
+- Start with the trait: `ghost cents: { Self → ℕ };`. What should `charge` promise about `cents self.now`?
+- The fields of a value are available in a definition: `λ it. it.fee`.
+- `higher` has two type parameters, so its clause mentions both `A-Tariff.cents a.now` and `B-Tariff.cents b.now`. In the contract, `max x y` is the larger number.
 
 ### Starter
 ```rattle
 #[total]
-pub fn solve(readings: &[u8]) -> u8
-    ensures { result ≡ min 255 (specs.total readings.now) }
+pub fn solve(fee: u8, minutes: u8) -> u8
+    ensures { result ≡ max fee (minutes / 2) }
 {
-    let mut sum = 0;
-    for &x in readings {
-        sum = x;
+    trait Tariff {
+        fn charge(&self) -> u8;
     }
-    sum
-}
 
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ, ◌+◌
-from std.List use List, [], ◌∷◌
+    #[derive(Clone, Copy)]
+    struct Flat { fee: u8 }
 
-abbrev pub total : List ℕ → ℕ
-total [] = 0
-total (x ∷ rest) = x + total rest
+    #[derive(Clone, Copy)]
+    struct Metered { minutes: u8 }
 
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use total
-from Prim.Native.Nat use min, ◌+◌, ◌≤◌
-from std.Path use ◌≡◌
+    impl Tariff for Flat {
+        #[total]
+        fn charge(&self) -> u8 { self.fee }
+    }
 
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now. now.sum ≤ 255;
+    impl Tariff for Metered {
+        #[total]
+        fn charge(&self) -> u8 { self.minutes / 2 }
+    }
+
+    #[total]
+    fn higher<A: Tariff, B: Tariff>(a: &A, b: &B) -> u8 {
+        let x = a.charge();
+        let y = b.charge();
+        if x < y { y } else { x }
+    }
+
+    higher(&Flat { fee }, &Metered { minutes })
 }
 ```
 
 ### Solution
 ```rattle
 #[total]
-pub fn solve(readings: &[u8]) -> u8
-    ensures { result ≡ min 255 (specs.total readings.now) }
+pub fn solve(fee: u8, minutes: u8) -> u8
+    ensures { result ≡ max fee (minutes / 2) }
 {
-    let mut sum = 0;
-    for &x in readings {
-        sum = if x > 255 - sum { 255 } else { sum + x };
+    trait Tariff {
+        ghost cents: { Self → ℕ };
+
+        fn charge(&self) -> u8
+            ensures { result ≡ cents self.now };
     }
-    sum
-}
 
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ, ◌+◌
-from std.List use List, [], ◌∷◌
+    #[derive(Clone, Copy)]
+    struct Flat { fee: u8 }
 
-abbrev pub total : List ℕ → ℕ
-total [] = 0
-total (x ∷ rest) = x + total rest
+    #[derive(Clone, Copy)]
+    struct Metered { minutes: u8 }
 
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use total
-from Prim.Native.Nat use min, ◌+◌, ◌≤◌
-from std.Path use ◌≡◌
+    impl Tariff for Flat {
+        ghost cents = { λ it. it.fee };
 
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now. min 255 (now.sum + total now.x-iterator) ≡ min 255 (total now.readings.now);
+        #[total]
+        fn charge(&self) -> u8 { self.fee }
+    }
+
+    impl Tariff for Metered {
+        ghost cents = { λ it. it.minutes / 2 };
+
+        #[total]
+        fn charge(&self) -> u8 { self.minutes / 2 }
+    }
+
+    #[total]
+    fn higher<A: Tariff, B: Tariff>(a: &A, b: &B) -> u8
+        ensures { result ≡ max (A-Tariff.cents a.now) (B-Tariff.cents b.now) }
+    {
+        let x = a.charge();
+        let y = b.charge();
+        if x < y { y } else { x }
+    }
+
+    higher(&Flat { fee }, &Metered { minutes })
 }
 ```
 
@@ -3936,1342 +4865,80 @@ solve = record {
 ```python file=problem.py
 from gymkit.spec import Problem
 
-def reference(readings):
-    return min(255, sum(readings))
+def reference(fee, minutes):
+    return max(fee, minutes // 2)
 
 def cases():
-    return [dict(zip(['readings'], values)) for values in [
-        ([200, 50, 9, 1],),
-        ([],),
-        ([255],),
-        ([254, 1],),
-        ([254, 2],),
-        ([255, 0, 255],),
-        ([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],),
-    ]]
-
-def build():
-    return Problem(slug="capped_total", title="Prove a total that stops at 255", difficulty="hard",
-                   summary="Find an invariant that stays true after the counter reaches its cap.", params=['readings'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-Below the cap both sides hold the exact total. Once `sum` is 255, the left side is `min 255 (255 + ...)`, which is 255. The true total is then at least 255, so the right side is 255 too.
-
-An invariant for a lossy counter should compare only what the counter still knows.
-
-```rattle
-#[total]
-pub fn solve(readings: &[u8]) -> u8
-    ensures { result ≡ min 255 (specs.total readings.now) }
-{
-    let mut sum = 0;
-    for &x in readings {
-        sum = if x > 255 - sum { 255 } else { sum + x };
-    }
-    sum
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ, ◌+◌
-from std.List use List, [], ◌∷◌
-
-abbrev pub total : List ℕ → ℕ
-total [] = 0
-total (x ∷ rest) = x + total rest
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use total
-from Prim.Native.Nat use min, ◌+◌, ◌≤◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now. min 255 (now.sum + total now.x-iterator) ≡ min 255 (total now.readings.now);
-}
-```
-
-# 11 · Termination and recursion
-Prove that while loops and recursive functions end, and that their answers are right.
-
-## Prove that a while loop ends
-id: while_measure
-minutes: 10
-summary: Give a while loop a number that gets smaller on every pass.
-concepts: measure, termination, while, #[total]
-
-A `for` loop ends when its items run out. A `while` loop might never end, so a `#[total]` function owes a second answer in `Invariants.antt`: a **measure**. This is a natural number that gets smaller on every pass. It can't fall below zero, so the loop has to stop.
-
-```rattle
-#[total]
-fn move_all(left: u8, right: u8) -> u8
-    requires { left + right ≤ 255 }
-    ensures { result ≡ left + right }
-{
-    let mut from = left;
-    let mut to = right;
-    while from > 0 {
-        from -= 1;
-        to += 1;
-    }
-    to
-}
-
-#[unconfined]
-fn main() {
-    println!("{} {}", move_all(9, 7), move_all(0, 255));
-}
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use move_all-given
-from Prim.Native.Nat use ◌+◌
-from std.Path use ◌≡◌
-
-abbrev pub move_all {𝓁} : move_all-given {𝓁, _}
-move_all = record {
-  loop-from = λ now. now.from + now.to ≡ now.left + now.right;
-  loop-from-measure = λ now. now.from;
-}
-```
-
-**Expected output**
-
-```text
-16 255
-```
-
-**Step by step**
-
-1. The loop has no `for` variable, so its name comes from the first variable in its condition: `loop-from`.
-2. Each pass moves one crate. `from + to` stays the same, which is the invariant. It also shows that `to += 1` fits a byte.
-3. `from` drops by 1 on each pass. At 0 the loop stops, and the invariant gives `to ≡ left + right`.
-
-The two answers have different jobs. The invariant shows that the result is right if the loop ends. The measure shows that it ends. Remove `from -= 1` and the checker reports two open goals. `loop-from-preserved` says that the invariant broke, and `loop-from-smaller` says that the measure didn’t shrink.
-
-A measure may skip values. Halving a positive number is fine, since the result is smaller. The checker needs a strict decrease and no exact count of passes.
-
-**Predict** · Would `now.to` work as the measure?
-
-<details><summary>Show the reasoning</summary>
-
-No. `to` grows on every pass. `255 - now.to` does get smaller, but `now.from` is simpler and matches the loop condition.
-
-</details>
-
-## Prove a remainder by subtraction
-id: remainder_proof
-difficulty: medium
-minutes: 12
-summary: Supply the invariant and the measure for a loop that removes full pallets.
-concepts: remainder, measure, invariant
-
-Pack `stock` crates onto pallets of `size` and return how many are left over. Remove one full pallet per pass, without `/` or `%` in the program. With 29 crates and size 7, the loop goes 29, 22, 15, 8, 1.
-
-Write the loop body, the invariant and the measure. The contract already rules out size 0.
-
-### Hints
-- Taking away a full pallet does not change the remainder. Compare `now.left % now.size` with the remainder that you want.
-- The invariant may use `%`, because it never runs. For the measure, name the variable that gets smaller.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(stock: u8, size: u8) -> u8
-    requires { 0 < size }
-    ensures { result ≡ stock % size }
-{
-    let mut left = stock;
-    while left >= size {
-        left = 0;
-    }
-    left
-}
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Prim.Native.Nat use ◌%◌, ◌+◌, ◌-◌, ◌≤◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-left = λ now. now.left ≤ now.stock;
-  loop-left-measure = λ now. now.left;
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(stock: u8, size: u8) -> u8
-    requires { 0 < size }
-    ensures { result ≡ stock % size }
-{
-    let mut left = stock;
-    while left >= size {
-        left -= size;
-    }
-    left
-}
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Prim.Native.Nat use ◌%◌, ◌+◌, ◌-◌, ◌≤◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-left = λ now. now.left % now.size ≡ now.stock % now.size;
-  loop-left-measure = λ now. now.left;
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(stock, size):
-    if size == 0:
-        raise ValueError("requires 0 < size")
-    return stock % size
-
-def cases():
-    return [dict(zip(['stock', 'size'], values)) for values in [
-        (29, 7),
-        (28, 7),
+    return [dict(zip(['fee', 'minutes'], values)) for values in [
+        (20, 90),
+        (50, 90),
+        (0, 0),
         (0, 1),
-        (6, 7),
-        (255, 1),
+        (127, 255),
         (255, 255),
-        (254, 255),
-        (255, 16),
+        (45, 90),
     ]]
 
 def build():
-    return Problem(slug="remainder_proof", title="Prove a remainder by subtraction", difficulty="medium",
-                   summary="Supply the invariant and the measure for a loop that removes full pallets.", params=['stock', 'size'],
-                   reference=reference, functional_cases=cases)
+    return Problem(slug="generic_tariff", title='Compare two tariffs', difficulty="hard",
+                   summary='Add a ghost member so that a generic function can prove its answer.',
+                   params=['fee', 'minutes'], reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-The invariant keeps the remainder equal to the one in the contract. When the loop stops, `left` is below `size`, so `left % size` is `left` itself.
+Facts pass through three layers here. Each `impl` proves that its `charge` equals its own formula. The trait turns that into one promise with a name, `cents`. `higher` uses only the promise, and its own clause repeats the name. At the call, `solve` knows the two types, so `cents` becomes `fee` and `minutes / 2`.
 
-The measure depends on `requires`. With size 0 the subtraction would change nothing and the loop would never end. The condition `0 < size` makes every pass shrink `left`.
+Leave out any layer and the chain breaks. That is the price of proving `higher` once instead of once per type.
+
+You could also write `higher` without generics and compare two numbers. For two types that is simpler, and often the better design. The trait pays off when other code will add types that you don’t know yet.
 
 ```rattle
 #[total]
-pub fn solve(stock: u8, size: u8) -> u8
-    requires { 0 < size }
-    ensures { result ≡ stock % size }
+pub fn solve(fee: u8, minutes: u8) -> u8
+    ensures { result ≡ max fee (minutes / 2) }
 {
-    let mut left = stock;
-    while left >= size {
-        left -= size;
+    trait Tariff {
+        ghost cents: { Self → ℕ };
+
+        fn charge(&self) -> u8
+            ensures { result ≡ cents self.now };
     }
-    left
-}
 
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Prim.Native.Nat use ◌%◌, ◌+◌, ◌-◌, ◌≤◌
-from std.Path use ◌≡◌
+    #[derive(Clone, Copy)]
+    struct Flat { fee: u8 }
 
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-left = λ now. now.left % now.size ≡ now.stock % now.size;
-  loop-left-measure = λ now. now.left;
-}
-```
+    #[derive(Clone, Copy)]
+    struct Metered { minutes: u8 }
 
-## Prove that recursion ends
-id: recursion_size
-minutes: 8
-summary: Give a recursive function a size that shrinks with every call.
-concepts: recursion, size, base case, contract
+    impl Tariff for Flat {
+        ghost cents = { λ it. it.fee };
 
-A recursive call uses the function’s own contract. If `parity(count - 2)` returns, its `ensures` tells you what it returned. You prove one step and rely on the smaller call for the rest. This is fair only if the calls get smaller, so a `#[total]` recursive function needs a **size**.
-
-```rattle
-#[total]
-fn parity(count: u8) -> u8
-    ensures { result ≡ count % 2 }
-{
-    if count < 2 { count } else { parity(count - 2) }
-}
-
-#[unconfined]
-fn main() {
-    println!("{} {}", parity(29), parity(254));
-}
-
-//@ proofs/Invariants.antt
-from Prim.Native.Nat use ℕ
-
-abbrev pub parity-size : ℕ → ℕ
-parity-size count = count
-```
-
-**Expected output**
-
-```text
-1 0
-```
-
-**Step by step**
-
-1. Below 2 the function returns `count` itself. 0 and 1 are their own remainders.
-2. Otherwise the smaller call returns `(count - 2) % 2`, by the contract. Taking away 2 does not change that remainder.
-3. `parity-size` takes the same arguments as `parity`. The recursive call has size `count - 2`, which is below `count`.
-
-The size is an ordinary AnTT function. Its type lists the arguments and ends in `ℕ`. A function with two byte parameters has a size of type `ℕ → ℕ → ℕ`.
-
-The branch matters twice. It proves that `count - 2` doesn't go below zero, and it proves that the size gets smaller.
-
-**Predict** · Change the first test to `count < 1`. What fails?
-
-<details><summary>Show the reasoning</summary>
-
-At `count = 1` the function would compute `1 - 2`. The checker leaves the subtraction goal open, because the branch now guarantees only `1 ≤ count`.
-
-</details>
-
-**Chapter check** · A loop repeats `n = n / 2` while `n > 0`. Which measure proves that it ends?
-
-- `now.n`
-- `255 - now.n`
-- The number of passes so far
-
-<details><summary>Check your answer</summary>
-
-`now.n`. Half of a positive number is smaller than the number. The other two grow from pass to pass, and a measure has to shrink.
-
-</details>
-
-## Prove a recursive digit count
-id: digits_proof
-difficulty: medium
-minutes: 10
-summary: Count decimal digits with one recursive call and a proved size.
-concepts: recursion, size, implication
-
-Return how many decimal digits a byte needs. The contract lists the three possible answers. Read `value < 10 → result ≡ 1` as “if `value` is below 10, the result is 1”.
-
-Solve it with a recursive call to `solve`, and give the size that makes the call legal. For 208, the calls receive 208, 20 and 2.
-
-### Hints
-- One digit needs no recursive call. Otherwise remove the last digit with `value / 10`.
-- The removed digit adds 1 to the answer for the prefix. The size can be the argument itself.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(value: u8) -> u8
-    ensures {
-        (value < 10 → result ≡ 1)
-        × (10 ≤ value → value < 100 → result ≡ 2)
-        × (100 ≤ value → result ≡ 3)
+        #[total]
+        fn charge(&self) -> u8 { self.fee }
     }
-{
-    1
-}
 
-//@ proofs/Invariants.antt
-from Prim.Native.Nat use ℕ
+    impl Tariff for Metered {
+        ghost cents = { λ it. it.minutes / 2 };
 
-abbrev pub solve-size : ℕ → ℕ
-solve-size value = 0
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(value: u8) -> u8
-    ensures {
-        (value < 10 → result ≡ 1)
-        × (10 ≤ value → value < 100 → result ≡ 2)
-        × (100 ≤ value → result ≡ 3)
-    }
-{
-    if value < 10 { 1 } else { 1 + solve(value / 10) }
-}
-
-//@ proofs/Invariants.antt
-from Prim.Native.Nat use ℕ
-
-abbrev pub solve-size : ℕ → ℕ
-solve-size value = value
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(value):
-    return len(str(value))
-
-def cases():
-    return [dict(zip(['value'], values)) for values in [
-        (208,),
-        (0,),
-        (9,),
-        (10,),
-        (99,),
-        (100,),
-        (255,),
-    ]]
-
-def build():
-    return Problem(slug="digits_proof", title="Prove a recursive digit count", difficulty="medium",
-                   summary="Count decimal digits with one recursive call and a proved size.", params=['value'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The checker reads the contract at the recursive call. If `value` is from 10 through 99, then `value / 10` is below 10 and the call returns 1. From 100 up, the prefix is from 10 through 25 and the call returns 2. The addition fits because those are the only results.
-
-A size of 0 for every input fails, because the recursive call has to be strictly smaller.
-
-```rattle
-#[total]
-pub fn solve(value: u8) -> u8
-    ensures {
-        (value < 10 → result ≡ 1)
-        × (10 ≤ value → value < 100 → result ≡ 2)
-        × (100 ≤ value → result ≡ 3)
-    }
-{
-    if value < 10 { 1 } else { 1 + solve(value / 10) }
-}
-
-//@ proofs/Invariants.antt
-from Prim.Native.Nat use ℕ
-
-abbrev pub solve-size : ℕ → ℕ
-solve-size value = value
-```
-
-# 12 · Proofs for lists, branches and types
-Prove the contents of a vector, finish a proof by hand and give a struct a rule it can’t break.
-
-## Prove what a vector contains
-id: proved_vector
-minutes: 10
-summary: State every item of a result and prove the loop that builds it.
-concepts: Vec, list append, ruleset
-
-A contract can describe a whole vector. Here each reading above the limit is replaced by the limit. The specification builds the expected list, and the proof shows that the vector is equal to it, item by item and in order.
-
-```rattle
-#[total]
-fn cap_all(readings: &[u8], limit: u8) -> Vec<u8>
-    ensures { result ≡ specs.capped limit readings.now }
-{
-    let mut out = Vec::new();
-    for &x in readings {
-        out.push(if x > limit { limit } else { x });
-    }
-    out
-}
-
-#[unconfined]
-fn main() {
-    println!("{:?}", cap_all(&[4, 8, 6, 2], 6));
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use min, ℕ
-from std.List use List, [], ◌∷◌
-
-abbrev pub capped : ℕ → List ℕ → List ℕ
-capped _ [] = []
-capped limit (x ∷ rest) = min x limit ∷ capped limit rest
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use cap_all-given
-from Rattle.dock.specs use capped
-from std.List use ◌++◌
-from std.Path use ◌≡◌
-
-abbrev pub cap_all {𝓁} : cap_all-given {𝓁, _}
-cap_all = record {
-  loop-x = λ now. now.out ++ capped now.limit now.x-iterator ≡ capped now.limit now.readings.now;
-}
-
-//@ proofs/Lib.antt
-pub from Rattle.core.specs.Lemmas.Auto use auto
-from std.List use append-nil, append_assoc
-
-pub ruleset default_tactic = (auto, append-nil, append_assoc)
-```
-
-**Expected output**
-
-```text
-[4, 6, 6, 2]
-```
-
-**Step by step**
-
-1. `++` joins two lists. The vector so far, followed by the expected output for the rest, is the full expected output.
-2. `push` puts one item at the end of `out`. The same item leaves the front of the expected rest, so the joined list is unchanged.
-3. At the end the rest is `[]`, and `out ++ []` is `out`.
-
-| Left to visit | `out` | Expected rest |
-|---|---|---|
-| 4, 8, 6, 2 | `[]` | `[4, 6, 6, 2]` |
-| 6, 2 | `[4, 6]` | `[6, 2]` |
-| none | `[4, 6, 6, 2]` | `[]` |
-
-The proof regroups joined lists, and the standard tactic doesn’t do that by itself. `proofs/Lib.antt` picks the tactic. It takes the usual rules, `auto`, and adds two facts from the library: `append-nil` says that `s ++ []` is `s`, and `append_assoc` says that the grouping of `++` doesn’t matter.
-
-**Predict** · Would the contract still hold if the program built the vector backward and forgot to reverse it?
-
-<details><summary>Show the reasoning</summary>
-
-Only when the expected list reads the same in both directions. List equality includes order, so the proof for every input fails.
-
-</details>
-
-## Prove a filter
-id: kept_readings
-difficulty: medium
-minutes: 12
-summary: Keep the readings within a limit and prove that none is lost or reordered.
-concepts: filter, Vec, loop invariant
-
-Return the readings that are at most `limit`, in their original order and with duplicates. For `[4, 8, 6, 4]` and limit 6, return `[4, 6, 4]`.
-
-Write the loop body and the invariant. `proofs/Lib.antt` already has the facts about joined lists.
-
-### Hints
-- Push `x` only when it belongs in the result.
-- The vector so far, joined with the expected output for the rest, is the full expected output. Use `kept` where the lesson used `capped`.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(readings: &[u8], limit: u8) -> Vec<u8>
-    ensures { result ≡ specs.kept limit readings.now }
-{
-    let mut out = Vec::new();
-    for &x in readings {
-        out.push(x);
-    }
-    out
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ
-from native.Bool use leb
-from std.Bool use cond
-from std.List use List, [], ◌∷◌
-
-abbrev pub kept : ℕ → List ℕ → List ℕ
-kept _ [] = []
-kept limit (x ∷ rest) = cond (leb x limit) (x ∷ kept limit rest) (kept limit rest)
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use kept
-from std.List use ◌++◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now. now.out ≡ now.out;
-}
-
-//@ proofs/Lib.antt
-pub from Rattle.core.specs.Lemmas.Auto use auto
-from std.List use append-nil, append_assoc
-
-pub ruleset default_tactic = (auto, append-nil, append_assoc)
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(readings: &[u8], limit: u8) -> Vec<u8>
-    ensures { result ≡ specs.kept limit readings.now }
-{
-    let mut out = Vec::new();
-    for &x in readings {
-        if x <= limit {
-            out.push(x);
-        }
-    }
-    out
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ
-from native.Bool use leb
-from std.Bool use cond
-from std.List use List, [], ◌∷◌
-
-abbrev pub kept : ℕ → List ℕ → List ℕ
-kept _ [] = []
-kept limit (x ∷ rest) = cond (leb x limit) (x ∷ kept limit rest) (kept limit rest)
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use kept
-from std.List use ◌++◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now. now.out ++ kept now.limit now.x-iterator ≡ kept now.limit now.readings.now;
-}
-
-//@ proofs/Lib.antt
-pub from Rattle.core.specs.Lemmas.Auto use auto
-from std.List use append-nil, append_assoc
-
-pub ruleset default_tactic = (auto, append-nil, append_assoc)
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(readings, limit):
-    return [x for x in readings if x <= limit]
-
-def cases():
-    return [dict(zip(['readings', 'limit'], values)) for values in [
-        ([4, 8, 6, 4], 6),
-        ([], 5),
-        ([9, 9], 3),
-        ([0], 0),
-        ([255, 254, 255], 254),
-        ([1, 2, 3], 255),
-        ([5, 1, 5, 2], 4),
-    ]]
-
-def build():
-    return Problem(slug="kept_readings", title="Prove a filter", difficulty="medium",
-                   summary="Keep the readings within a limit and prove that none is lost or reordered.", params=['readings', 'limit'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The two branches match the two outcomes of `cond`. When `x` is kept, it moves from the front of the expected rest to the end of `out`. When it is dropped, `kept` skips it as well and `out` stays the same.
-
-A test on examples could miss a filter that drops the last duplicate. The contract equates the whole list, so this proof can’t.
-
-```rattle
-#[total]
-pub fn solve(readings: &[u8], limit: u8) -> Vec<u8>
-    ensures { result ≡ specs.kept limit readings.now }
-{
-    let mut out = Vec::new();
-    for &x in readings {
-        if x <= limit {
-            out.push(x);
-        }
-    }
-    out
-}
-
-//@ specs/Lib.antt
-from Prim.Native.Nat use ℕ
-from native.Bool use leb
-from std.Bool use cond
-from std.List use List, [], ◌∷◌
-
-abbrev pub kept : ℕ → List ℕ → List ℕ
-kept _ [] = []
-kept limit (x ∷ rest) = cond (leb x limit) (x ∷ kept limit rest) (kept limit rest)
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use kept
-from std.List use ◌++◌
-from std.Path use ◌≡◌
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-x = λ now. now.out ++ kept now.limit now.x-iterator ≡ kept now.limit now.readings.now;
-}
-
-//@ proofs/Lib.antt
-pub from Rattle.core.specs.Lemmas.Auto use auto
-from std.List use append-nil, append_assoc
-
-pub ruleset default_tactic = (auto, append-nil, append_assoc)
-```
-
-## Finish a proof by hand
-id: hand_proof
-minutes: 12
-summary: Answer a goal yourself by splitting on the branch that ran.
-concepts: needs, known, elim, grind_qf, holes
-
-So far a default tactic answered every goal. When it can’t, you write the answer in `proofs/Lib.antt`. Start with a function that the tactic could prove, so you can see all of the parts.
-
-```rattle
-#[total]
-fn larger(x: u8, y: u8) -> u8
-    ensures { result ≡ max x y }
-{
-    if x < y { y } else { x }
-}
-
-#[unconfined]
-fn main() {
-    println!("{} {}", larger(4, 8), larger(8, 4));
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-use Rattle.dock.crate.needs as needs
-from std.Logic use inl, inr
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub larger {𝓁} : needs.larger-needs {𝓁}
-larger = record {
-  returns = λ known. elim known.if-x-y.branch [
-    | inl less ↦ grind_qf
-    | inr rest ↦ grind_qf
-  ];
-}
-```
-
-**Expected output**
-
-```text
-8 8
-```
-
-**Step by step**
-
-1. `needs.larger-needs` is a record with one field for each goal. `larger` has a single goal, `returns`: the result meets the `ensures` clause.
-2. `known` holds the facts at that point. `known.if-x-y.branch` says which way the `if` on `x` and `y` went.
-3. `elim` handles each way like a `match`. In the `inl` arm the checker knows `x < y`, and in the `inr` arm `y ≤ x`. The tactic `grind_qf` finishes each arm with equalities and arithmetic.
-
-**Work with a hole.** Replace the first `grind_qf` with `?` and run the program. The checker prints the open goal, `known.if-x-y.value ≡ max known.args.x known.args.y`, and the facts you may use, including `less`. Then put the tactic back.
-
-Two more tactics are useful. `omega` proves facts about sums, differences and comparisons. `λ known. known.prove` answers a goal with a fact that an earlier `prove!` established.
-
-The line that ends in `main-default_tactic` keeps the default tactic for `main`, so you only answer goals of `larger`.
-
-**Predict** · You swap the two results in the program and leave the proof alone. What does the checker report?
-
-<details><summary>Show the reasoning</summary>
-
-It stops at the first arm. There it knows `x < y` and would have to show `x ≡ max x y`. It also prints a counterexample, `x = 0` and `y = 1`. The proof describes the program that you wrote, so a wrong program has no proof.
-
-</details>
-
-## Prove a clamp by hand
-id: clamp_proof
-difficulty: medium
-minutes: 12
-summary: Write the function and answer its goal for every branch.
-concepts: elim, branches, requires
-
-Return the value in `low..=high` that is closest to `x`. Below the range return `low`, above it return `high`. Write the function with `if` expressions, then finish the proof in `proofs/Lib.antt`. No default tactic covers `solve` here.
-
-Test `x < low` first. The first split is then named `known.if-x-low.branch`.
-
-### Hints
-- Use one `if` with an `else if`. The three outcomes are `low`, `high` and `x`.
-- Split on the first test as in the lesson. One call to `grind_qf` can handle the nested `if` inside the second arm.
-- To see what an arm still needs, put `?` there and run it.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(x: u8, low: u8, high: u8) -> u8
-    requires { low ≤ high }
-    ensures { result ≡ max low (min x high) }
-{
-    if x < low { low } else { x }
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-use Rattle.dock.crate.needs as needs
-from std.Logic use inl, inr
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known. ?;
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(x: u8, low: u8, high: u8) -> u8
-    requires { low ≤ high }
-    ensures { result ≡ max low (min x high) }
-{
-    if x < low { low } else if x > high { high } else { x }
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-use Rattle.dock.crate.needs as needs
-from std.Logic use inl, inr
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known. elim known.if-x-low.branch [
-    | inl below ↦ grind_qf
-    | inr rest ↦ grind_qf
-  ];
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(x, low, high):
-    if low > high:
-        raise ValueError("requires low ≤ high")
-    return max(low, min(x, high))
-
-def cases():
-    return [dict(zip(['x', 'low', 'high'], values)) for values in [
-        (5, 2, 8),
-        (1, 2, 8),
-        (9, 2, 8),
-        (2, 2, 8),
-        (8, 2, 8),
-        (0, 0, 0),
-        (255, 0, 255),
-        (200, 7, 7),
-    ]]
-
-def build():
-    return Problem(slug="clamp_proof", title="Prove a clamp by hand", difficulty="medium",
-                   summary="Write the function and answer its goal for every branch.", params=['x', 'low', 'high'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-In the first arm the checker knows `x < low`. With `low ≤ high` that makes `min x high` equal to `x`, and the maximum is `low`. The second arm still contains the nested `if`, and `grind_qf` splits that one itself.
-
-The precondition is needed. With `low = 9` and `high = 3`, no value lies in the range, and the two orders of clamping give different answers.
-
-```rattle
-#[total]
-pub fn solve(x: u8, low: u8, high: u8) -> u8
-    requires { low ≤ high }
-    ensures { result ≡ max low (min x high) }
-{
-    if x < low { low } else if x > high { high } else { x }
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-use Rattle.dock.crate.needs as needs
-from std.Logic use inl, inr
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known. elim known.if-x-low.branch [
-    | inl below ↦ grind_qf
-    | inr rest ↦ grind_qf
-  ];
-}
-```
-
-## Give a struct a rule it can’t break
-id: type_invariant
-minutes: 10
-summary: Attach a fact to a type so that every method can rely on it.
-concepts: ghost field, type invariant, model
-
-A function that subtracts `used` from `capacity` needs `used ≤ capacity` in its `requires` clause, and so does the next one. Move the rule into the type. A `ghost` field states a fact about the other fields. It exists only in proofs and takes no memory.
-
-```rattle
-#[derive(Drop)]
-struct Bin {
-    used: u8,
-    size: u8,
-    ghost fits: { used ≤ size },
-}
-
-impl Bin {
-    #[total]
-    fn room(&self) -> u8
-        ensures { result + self.now.used ≡ self.now.size }
-    {
-        self.size - self.used
+        #[total]
+        fn charge(&self) -> u8 { self.minutes / 2 }
     }
 
     #[total]
-    fn add(&mut self, count: u8) -> u8
-        ensures { (self.new.size ≡ self.old.size) × (self.new.used + result ≡ self.old.used + count) }
+    fn higher<A: Tariff, B: Tariff>(a: &A, b: &B) -> u8
+        ensures { result ≡ max (A-Tariff.cents a.now) (B-Tariff.cents b.now) }
     {
-        let room = self.size - self.used;
-        let taken = if count < room { count } else { room };
-        self.used += taken;
-        count - taken
-    }
-}
-
-#[unconfined]
-fn main() {
-    let mut bin = Bin { used: 3, size: 10 };
-    let refused = bin.add(9);
-    println!("{} {}", refused, bin.room());
-}
-```
-
-**Expected output**
-
-```text
-2 0
-```
-
-**Step by step**
-
-1. Creating a `Bin` has to prove the rule. `3 ≤ 10` holds, so the checker accepts the value.
-2. `room` subtracts without a `requires` clause. Any function that receives a `Bin` may use `used ≤ size`.
-3. `add` changes `used`, so it has to prove the rule again. It takes only what fits, and returns the 2 crates that don’t.
-
-Compare the two places for a rule:
-
-| Where the rule is | Who proves it | Who may use it |
-|---|---|---|
-| `requires` on a function | Every caller of that function | That function’s body |
-| `ghost` field on a type | Code that creates or changes a value | Every function that receives a value |
-
-A rule in the type can’t be forgotten in a new method. Try `Bin { used: 11, size: 10 }`: the program is rejected before it runs.
-
-**Predict** · A new method does `self.size -= 1` with no test. Which goals fail?
-
-<details><summary>Show the reasoning</summary>
-
-There are two. `size` may be 0, so the subtraction can go below zero. If the bin is full, the smaller size also breaks `used ≤ size`.
-
-</details>
-
-**Chapter check** · Where does the fact “the list of open orders is sorted” belong if ten functions rely on it and two change the list?
-
-- In a `requires` clause on each of the ten functions
-- In a `ghost` field of the type that holds the list
-- In a loop invariant
-
-<details><summary>Check your answer</summary>
-
-In the type. Only the two functions that change the list have to prove it again, and all ten can use it. A loop invariant is private to one loop.
-
-</details>
-
-## Protect a bin with a type invariant
-id: bin_invariant
-difficulty: hard
-minutes: 16
-summary: Add the missing rule to a struct and prove two deliveries through its method.
-concepts: ghost field, method contract, min
-
-Two deliveries arrive at a bin with room for `size` crates. Return how many crates the bin holds afterward. Crates that don’t fit are turned away.
-
-The starter’s `add` doesn’t pass the checker. Give `Bin` a ghost field with the rule that is missing, then add only as many crates as fit. For size 9 and deliveries of 4 and 200, return 9.
-
-Keep the call to `add` for both deliveries, and strengthen its `ensures` clause. The checker sees only that clause when it proves `solve`.
-
-### Hints
-- Why is `self.size - self.used` safe? Write that reason as `ghost fits: { ... },` in the struct.
-- Compute the room, then add either `count` or the room.
-- The clause of `add` needs two facts joined with `×`: the size stays the same, and the new `used` is a minimum. Write old and new fields as `self.old.used` and `self.new.used`.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(size: u8, first: u8, second: u8) -> u8
-    ensures { result ≡ min size (first + second) }
-{
-    #[derive(Drop)]
-    struct Bin {
-        used: u8,
-        size: u8,
+        let x = a.charge();
+        let y = b.charge();
+        if x < y { y } else { x }
     }
 
-    impl Bin {
-        #[total]
-        fn add(&mut self, count: u8)
-            ensures {
-                self.new.size ≡ self.old.size
-            }
-        {
-            let room = self.size - self.used;
-            self.used += room;
-        }
-    }
-
-    let mut bin = Bin { used: 0, size };
-    bin.add(first);
-    bin.add(second);
-    bin.used
+    higher(&Flat { fee }, &Metered { minutes })
 }
 ```
 
-### Solution
-```rattle
-#[total]
-pub fn solve(size: u8, first: u8, second: u8) -> u8
-    ensures { result ≡ min size (first + second) }
-{
-    #[derive(Drop)]
-    struct Bin {
-        used: u8,
-        size: u8,
-        ghost fits: { used ≤ size },
-    }
-
-    impl Bin {
-        #[total]
-        fn add(&mut self, count: u8)
-            ensures {
-                (self.new.size ≡ self.old.size)
-                × (self.new.used ≡ min self.old.size (self.old.used + count))
-            }
-        {
-            let room = self.size - self.used;
-            self.used += if count < room { count } else { room };
-        }
-    }
-
-    let mut bin = Bin { used: 0, size };
-    bin.add(first);
-    bin.add(second);
-    bin.used
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(size, first, second):
-    return min(size, first + second)
-
-def cases():
-    return [dict(zip(['size', 'first', 'second'], values)) for values in [
-        (9, 4, 200),
-        (9, 4, 5),
-        (9, 4, 4),
-        (0, 1, 1),
-        (255, 255, 255),
-        (255, 200, 55),
-        (10, 0, 0),
-        (3, 3, 1),
-    ]]
-
-def build():
-    return Problem(slug="bin_invariant", title="Protect a bin with a type invariant", difficulty="hard",
-                   summary="Add the missing rule to a struct and prove two deliveries through its method.", params=['size', 'first', 'second'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The ghost field makes the subtraction safe in every method. `add` proves the field again, because it never adds more than the room.
-
-`solve` knows nothing about the body of `add`. After the first call `used` is `min size first`, and after the second `min size (min size first + second)`. That equals `min size (first + second)`: once the bin is full, both sides are `size`. If the clause of `add` leaves out the size, the second step can’t be proved, since the bin might have shrunk.
-
-```rattle
-#[total]
-pub fn solve(size: u8, first: u8, second: u8) -> u8
-    ensures { result ≡ min size (first + second) }
-{
-    #[derive(Drop)]
-    struct Bin {
-        used: u8,
-        size: u8,
-        ghost fits: { used ≤ size },
-    }
-
-    impl Bin {
-        #[total]
-        fn add(&mut self, count: u8)
-            ensures {
-                (self.new.size ≡ self.old.size)
-                × (self.new.used ≡ min self.old.size (self.old.used + count))
-            }
-        {
-            let room = self.size - self.used;
-            self.used += if count < room { count } else { room };
-        }
-    }
-
-    let mut bin = Bin { used: 0, size };
-    bin.add(first);
-    bin.add(second);
-    bin.used
-}
-```
-
-# 13 · Division and batching
-Turn quotient and remainder into a packing algorithm.
-
-## Plan the number of trips
-id: trip_math
-minutes: 5
-summary: Work backward from the quotient and remainder.
-concepts: division, remainder, bounds
-
-Each forklift trip can move up to `width` crates. With 13 crates and width 5, two full trips leave three crates for a third trip. Write `items / width` for whole trips and `items % width` for what remains. Test equality in a body with `==`.
-
-For positive `width`, the quotient counts full pallets and the remainder is always in `[0, width)`. With width 5, counts 10, 11 and 14 have the same quotient 2 but remainders 0, 1 and 4. The method `items.div_ceil(width)` returns 2, 3 and 3 respectively. You still need the remainder to know how many slots on the last pallet are empty.
-
-```rattle
-#[unconfined]
-fn main() {
-    let items = 13u8;
-    let width = 5u8;
-    let full = items / width;
-    let leftover = items % width;
-    let trips = items.div_ceil(width);
-    println!("{} {} {}", full, leftover, trips);
-}
-```
-
-**Expected output**
-
-```text
-2 3 3
-```
-
-**Step by step**
-
-1. Integer division counts two full groups of five crates.
-2. The remainder is 3, so another trip must carry those three items.
-3. `div_ceil` rounds up to three total trips. The printed columns give full trips, leftover crates and total trips.
-
-A familiar formula for rounding up is `(items + width - 1) / width`. The specification uses the equivalent quotient plus `min 1 (items % width)` on natural numbers. At 255 crates and width 2, the intermediate addition in a byte would already exceed its limit.
-
-**Why can the quotient safely grow by one?** When the remainder is positive, at least one item is outside the full trips. Every full trip used at least one item. The quotient is therefore strictly less than the item count and at most 254. When the remainder is zero, leave the quotient alone.
-
-**Predict** · Try 10 crates and then 11 with width 5. Which columns change?
-
-<details><summary>Show the reasoning</summary>
-
-The outputs are `2 0 2` and `2 1 3`. Both have two full loads. One leftover crate changes the remainder and requires one more trip.
-
-</details>
-
-**Chapter check** · Each pallet holds 8 crates. After loading 25 crates onto the fewest possible pallets, how many slots are empty on the last pallet?
-
-<details><summary>Check your answer</summary>
-
-Three full pallets hold 24 crates. The fourth holds one crate, leaving 8 − 1 = 7 empty slots.
-
-</details>
-
-## Schedule the last forklift trip
-id: count_trips
-summary: Round the trip count up without overflowing the numerator.
-difficulty: medium
-minutes: 12
-concepts: integer division, remainder
-
-Return the minimum number of trips to move all items, with each trip taking up to `width` items. Width is positive. For 13 items and width 5 return 3. For 0 items return 0. Work with byte-sized intermediates. Include `(255, 1)` and `(255, 2)` in your reasoning.
-
-### Hints
-- Split the count into complete loads and a remainder.
-- Only a nonzero remainder needs an extra trip. Look for the `div_ceil` method on bytes.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(items: u8, width: u8) -> u8
-    requires { 0 < width }
-    ensures { result ≡ items / width + min 1 (items % width) }
-{
-    items / width
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(items: u8, width: u8) -> u8
-    requires { 0 < width }
-    ensures { result ≡ items / width + min 1 (items % width) }
-{
-    items.div_ceil(width)
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(items, width):
-    if not (0 < width):
-        raise ValueError("requires 0 < width")
-    return (items + width - 1) // width
-
-def cases():
-    return [dict(zip(['items', 'width'], values)) for values in [
-        (13, 5), (0, 1), (0, 255), (1, 255), (20, 5), (21, 5),
-        (255, 1), (255, 2), (255, 254), (255, 255), (254, 255),
-    ]]
-
-def build():
-    return Problem(slug="count_trips", title="Schedule the last forklift trip", difficulty="medium",
-                   summary="integer division, remainder", params=['items', 'width'], reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The precondition makes division and remainder safe. The full quotient can reach 255 only for 255 items and width 1. That leaves no remainder, so the increment never sees 255. Rattle’s `div_ceil` contract expresses that extra trip as `min 1 (items % width)`. The positive width rules out its panic condition.
-
-```rattle
-#[total]
-pub fn solve(items: u8, width: u8) -> u8
-    requires { 0 < width }
-    ensures { result ≡ items / width + min 1 (items % width) }
-{
-    items.div_ceil(width)
-}
-```
-
-## Measure the distance to the next boundary
-id: cyclic_gap
-minutes: 6
-summary: Use a remainder to locate a position in a repeating group.
-concepts: modulo, alignment, remainder
-
-Crates are packed six to a box. The remainder `n % 6` says how many crates are in the box you are filling. A remainder of 0 means that the last box is full, so no slots are left to fill.
-
-```rattle
-#[unconfined]
-fn main() {
-    let width = 6u8;
-    for n in [11u8, 12, 13] {
-        let slot = n % width;
-        println!("{} {}", n, slot);
-    }
-}
-```
-
-**Expected output**
-
-```text
-11 5
-12 0
-13 1
-```
-
-**Step by step**
-
-1. After 11 items, five positions in the second group are occupied.
-2. At 12 the remainder returns to zero. Two groups are exactly full.
-3. At 13 the first slot of the third group is occupied.
-
-**Predict** · How many more items would finish each partial group?
-
-<details><summary>Show the reasoning</summary>
-
-The answers are 1, 0 and 5. At remainder zero there is no partial group to finish.
-
-</details>
-
-## Fill only the last partial pallet
-id: pad_batch
-summary: Use the remainder to count unoccupied slots on a partial pallet.
-difficulty: medium
-minutes: 9
-concepts: modulo, branching, alignment
-
-Each pallet has `width` slots. Return the number of fillers for the last pallet, with no fillers when the items already divide evenly. For 13 items and width 5 return 2. For 15 items and width 5 return 0. The mathematical padded total can exceed 255, so avoid building it.
-
-### Hints
-- Find the number of occupied slots in a partial pallet with `%`.
-- If the remainder is zero there is no partial pallet. Otherwise count its free slots.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(items: u8, width: u8) -> u8
-    requires { 0 < width }
-    ensures { result ≡ (width - (items % width)) % width }
-{
-    width - (items % width)
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(items: u8, width: u8) -> u8
-    requires { 0 < width }
-    ensures { result ≡ (width - (items % width)) % width }
-{
-    let tail = items % width;
-    if tail == 0 { 0 } else { width - tail }
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(items, width):
-    if width == 0:
-        raise ValueError("requires 0 < width")
-    return (-items) % width
-
-def cases():
-    return [dict(zip(['items', 'width'], values)) for values in [
-        (13, 5), (15, 5), (0, 5), (1, 255), (255, 1),
-        (255, 2), (255, 254), (254, 255), (255, 255), (21, 7),
-    ]]
-
-def build():
-    return Problem(slug="pad_batch", title="Fill only the last partial pallet", difficulty="medium",
-                   summary="modulo, branching, alignment", params=['items', 'width'], reference=reference, functional_cases=cases)
-```
-
-### Editorial
-A remainder is smaller than the positive width. Subtraction is safe, but at an exact multiple it gives an entire extra pallet. A branch returns zero there. The contract expresses the same correction by taking a second remainder.
-
-```rattle
-#[total]
-pub fn solve(items: u8, width: u8) -> u8
-    requires { 0 < width }
-    ensures { result ≡ (width - (items % width)) % width }
-{
-    let tail = items % width;
-    if tail == 0 { 0 } else { width - tail }
-}
-```
-
-# 14 · Closures and iterator pipelines
-Pass behavior to adapters, filter records and scan overlapping windows.
+# 9 · Closures and iterators
+Pass functions around with their contracts, and process sequences without index errors.
 
 ## Compose operations on a sequence
 id: iterator_tools
@@ -5318,6 +4985,17 @@ For data `[2, 8, 3]` and limit 5, the filter keeps 2 and 3. The fold sees two it
 | `collect`, `fold` | Build a collection or combine items into a single result |
 
 `data.windows(2)` lends overlapping slices. For `[2, 8, 3]` they are `[2, 8]` and `[8, 3]`. In contrast, `chunks(2)` yields `[2, 8]` and `[3]`. The default proof of a `map` closure may need to work for an arbitrary slice. Establish the length inside the closure before indexing. A good error to recognize is an open `in_bounds` goal.
+
+**Reference card · Iterators and closures**
+
+| Question | Answer |
+|---|---|
+| What is it for? | Say what happens to each item without managing an index |
+| How do you write it? | `xs.iter()` lends items, `.copied()` copies them, and `.map(\|x\| ..)`, `.filter(\|x\| ..)` and `.fold(0, \|sum, x\| ..)` build a chain |
+| What must you prove? | Whatever the closure’s body does, for every argument that it could get. `\|x\| x + 1` on bytes can overflow |
+| What does a contract see? | For a `for` loop, `now.x-iterator` is the list of items left. Contracts of longer chains are hard for the tactic |
+| What differs from Rust? | The same adapters. A closure can have `requires` and `ensures` clauses |
+| What goes wrong first? | A chain that you can’t prove. Write it as a `for` loop with an invariant |
 
 **Predict** · Set the limit to 3. Does the sample equal to the limit contribute?
 
@@ -5514,8 +5192,196 @@ pub fn solve(data: &[u8]) -> u8 {
 }
 ```
 
-# 15 · Selection, sorting and binary search
-Find a median, reason about ordered input and rank a reading.
+## Pass a function and its contract
+id: closure_contract
+minutes: 12
+summary: Accept a closure, keep its precondition and use its postcondition.
+concepts: closures, Fn, requires, ensures, higher-order functions
+
+A function that takes a closure can’t see its body. So how can it call one safely? It treats the closure like any other function: it has to meet the closure’s `requires`, and it may use its `ensures`.
+
+```rattle
+#[total]
+fn on_both<F: Fn(u8) -> u8 + Drop>(left: u8, right: u8, change: F) -> (u8, u8)
+    requires { (F-Fn.pre change left) × (F-Fn.pre change right) }
+    ensures first { F-Fn.post change left result.0 }
+    ensures second { F-Fn.post change right result.1 }
+{
+    (change(left), change(right))
+}
+
+#[unconfined]
+fn main() {
+    let next = |n: u8| -> u8
+        requires { n < 9 }
+        ensures { result ≡ n + 1 }
+    { n + 1 };
+    println!("{:?}", on_both(3, 8, next));
+}
+```
+
+**Expected output**
+
+```text
+(4, 9)
+```
+
+**Step by step**
+
+1. `next` is a closure with clauses. They come after its result type, and the body is then a block in braces.
+2. `F-Fn.pre change left` means “the closure `change` accepts the argument `left`”. `on_both` doesn’t know what that takes, so it passes the question on to its caller.
+3. `F-Fn.post change left result.0` means “`change` promises `result.0` for the argument `left`”.
+4. In `main` the type of the closure is known. The checker replaces `pre` with `n < 9` and checks 3 and 8.
+
+| Name | Read it as |
+|---|---|
+| `F-Fn.pre f x` | `f` may be called with `x` |
+| `F-Fn.post f x y` | If `f x` returns `y`, this is what you know |
+| `ensures first { .. }` | A clause with a name. Messages about it use that name |
+
+**Three kinds of closures.** `Fn` can be called many times and only reads what it captured. `FnMut` may change what it captured. `FnOnce` can be called once, since it may use up what it captured. Ask for the weakest one that your body allows. The `+ Drop` is there because Rattle wants to know that the closure may be thrown away at the end.
+
+**A shortcut.** If your function should only accept closures without a `requires` clause, write `F: Fn(u8) -> u8 + Drop + std::marker::Unconditional`. Then you don’t need the `pre` clause at all.
+
+**Predict** · Change the call to `on_both(3, 9, next)`. Where does the error appear, in `on_both` or in `main`?
+
+<details><summary>Show the reasoning</summary>
+
+In `main`. `on_both` was proved for every closure and is still right. `main` has to show `9 < 9` and can’t.
+
+</details>
+
+## Apply a price rule twice
+id: apply_twice
+difficulty: hard
+minutes: 20
+summary: State what it takes to call a closure on its own result.
+concepts: Fn, pre, post, quantifiers, closures
+
+A shop raises a price by one, twice in a row. The helper `twice` applies any rule to a number and then to the result. Complete its contract, so that `solve` can use it. Keep both bodies.
+
+This is harder than calling the closure on two numbers that the caller knows. The second call gets a number that only the closure can produce. So `twice` needs a promise about every number that the first call may return.
+
+You need two sentences about a number in the middle. Here are their shapes:
+
+| To say | Write |
+|---|---|
+| For every number `mid`: if `P mid`, then `Q mid` | `(mid : ℕ) → P mid → Q mid` |
+| There is a number `mid` with `P mid` and `Q mid` | `(mid : ℕ) × P mid × Q mid` |
+
+### Hints
+- What does the first call `rule(x)` need? That is the first half of the `requires` clause.
+- For the second call: whatever `mid` the first call may return, the rule has to accept it. “May return” is `F-Fn.post rule x mid`.
+- For the `ensures` clause: there was a `mid` that the first call returned, and `result` is what the second call returned for it.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(price: u8) -> u8
+    requires { price < 100 }
+    ensures { result ≡ price + 2 }
+{
+    #[total]
+    fn twice<F: Fn(u8) -> u8 + Drop>(rule: F, x: u8) -> u8
+        requires { F-Fn.pre rule x }
+    {
+        let mid = rule(x);
+        rule(mid)
+    }
+
+    let raise = |n: u8| -> u8
+        requires { n < 200 }
+        ensures { result ≡ n + 1 }
+    { n + 1 };
+
+    twice(raise, price)
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(price: u8) -> u8
+    requires { price < 100 }
+    ensures { result ≡ price + 2 }
+{
+    #[total]
+    fn twice<F: Fn(u8) -> u8 + Drop>(rule: F, x: u8) -> u8
+        requires first { F-Fn.pre rule x }
+        requires second { (mid : ℕ) → F-Fn.post rule x mid → F-Fn.pre rule mid }
+        ensures { (mid : ℕ) × F-Fn.post rule x mid × F-Fn.post rule mid result }
+    {
+        let mid = rule(x);
+        rule(mid)
+    }
+
+    let raise = |n: u8| -> u8
+        requires { n < 200 }
+        ensures { result ≡ n + 1 }
+    { n + 1 };
+
+    twice(raise, price)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(price):
+    if price >= 100:
+        raise ValueError("requires price < 100")
+    return price + 2
+
+def cases():
+    return [dict(zip(['price'], values)) for values in [
+        (3,),
+        (0,),
+        (98,),
+        (99,),
+        (50,),
+    ]]
+
+def build():
+    return Problem(slug="apply_twice", title='Apply a price rule twice', difficulty="hard",
+                   summary='State what it takes to call a closure on its own result.',
+                   params=['price'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Writing `x < 199` into `twice` wouldn’t help. The helper is proved for every closure `F`, and another closure might refuse 50. Only `F-Fn.pre` speaks about the closure that was passed.
+
+The second precondition covers every number that the first call may return, because a contract can allow several results. `solve` then has to show: if `mid ≡ price + 1`, then `mid < 200`.
+
+The `ensures` clause names the number in the middle without saying which one it is. `solve` takes it apart: some `mid` equals `price + 1`, and `result` equals `mid + 1`. You will see the same two shapes for any function that runs other functions in a row.
+
+```rattle
+#[total]
+pub fn solve(price: u8) -> u8
+    requires { price < 100 }
+    ensures { result ≡ price + 2 }
+{
+    #[total]
+    fn twice<F: Fn(u8) -> u8 + Drop>(rule: F, x: u8) -> u8
+        requires first { F-Fn.pre rule x }
+        requires second { (mid : ℕ) → F-Fn.post rule x mid → F-Fn.pre rule mid }
+        ensures { (mid : ℕ) × F-Fn.post rule x mid × F-Fn.post rule mid result }
+    {
+        let mid = rule(x);
+        rule(mid)
+    }
+
+    let raise = |n: u8| -> u8
+        requires { n < 200 }
+        ensures { result ≡ n + 1 }
+    { n + 1 };
+
+    twice(raise, price)
+}
+```
+
+# 10 · Search, sorting and collections
+Choose a structure for lookup, order or priority, and search in fewer steps.
 
 ## Selection and binary search
 id: ordered_data
@@ -5815,7 +5681,7 @@ Both boundaries are 2. The two 3s precede 5 and the next value is 7. The range `
 
 </details>
 
-**Chapter check** · For sorted values `[1, 4, 4, 4, 8]`, what index does `partition_point` return with the predicate `v <= 4` on each value?
+**Quick check** · For sorted values `[1, 4, 4, 4, 8]`, what index does `partition_point` return with the predicate `v <= 4` on each value?
 
 <details><summary>Check your answer</summary>
 
@@ -5892,9 +5758,6 @@ pub fn solve(data: &[u8], key: u8) -> u8 {
 }
 ```
 
-# 16 · Maps, sets, queues and heaps
-Choose a collection by the operations and ordering your application needs.
-
 ## Index data by key
 id: map_set
 minutes: 10
@@ -5943,6 +5806,17 @@ The first insertion changes the set. The second finds a key already present and 
 | A tiny dense byte domain | A 256-entry array | Direct indexing with a bounds proof |
 
 Hash table iteration order is unsuitable as a tie breaker. Handle first occurrence during the scan or define a comparison. For untrusted keys, review the [standard library’s hashing guidance](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/README.md) before choosing a hasher.
+
+**Reference card · Maps and sets**
+
+| Question | Answer |
+|---|---|
+| What is it for? | Find a value by its key, or remember which keys you have seen |
+| How do you write it? | `HashMap::new()`, `m.insert(k, v)`, `m.get(&k)`, `*m.entry(k).or_insert(0) += 1`. `BTreeMap` has the same methods and keeps the keys sorted |
+| What must you prove? | The arithmetic on the values, as always. The `+= 1` above can overflow |
+| What does a contract see? | The list of its entries. For a hash map the order of that list means nothing |
+| What differs from Rust? | The default hasher has a fixed seed. For keys that an attacker can choose, use `RandomState` |
+| What goes wrong first? | Code that depends on the order in which a `HashMap` gives its entries |
 
 **Predict** · Look up ID 7 instead of 4. Which method supplies the fallback count?
 
@@ -6535,8 +6409,3125 @@ pub fn solve(data: &[u8], rank: u8) -> u8 {
 }
 ```
 
-# 17 · Project · A dock controller
-Write a policy, spot a weak contract and prove two inventory updates.
+# 11 · Loop invariants
+Prove what a loop computes for every input, including slices of any length.
+
+## Say what stays true in a loop
+id: loop_invariant
+minutes: 10
+summary: Give the checker the fact that every pass of a loop preserves.
+concepts: loop invariant, proofs/Invariants.antt, now, counterexample
+
+The checker does not run your loop. It asks for one fact that holds before every pass and uses only that fact afterward. This fact is the **loop invariant**.
+
+Rattle keeps invariants outside the function, in the file `proofs/Invariants.antt`. On this page a line that starts with `//@` begins another file, so a program and its proof fit in one editor. To type a symbol, enter a backslash and its name, such as `\equiv` for `≡`, `\lambda` for `λ` or `\le` for `≤`, and pick the suggestion.
+
+```rattle
+#[total]
+fn tag_rows(rows: u8) -> u8
+    ensures { result ≡ rows }
+{
+    let mut tags = 0;
+    for row in 0..rows {
+        tags += 1;
+    }
+    tags
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", tag_rows(9), tag_rows(0));
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use tag_rows-given
+from std.Path use ◌≡◌
+
+abbrev pub tag_rows {𝓁} : tag_rows-given {𝓁, _}
+tag_rows = record {
+  loop-row = λ now. now.tags ≡ now.row;
+}
+```
+
+**Expected output**
+
+```text
+9 0
+```
+
+**Step by step**
+
+1. Before the first pass, `tags` and `row` are both 0, so the invariant holds.
+2. A pass adds 1 to `tags` and `row` moves on by 1. If they were equal before the pass, they are equal after it.
+3. The loop stops with `row` equal to `rows`. The invariant then gives `tags ≡ rows`, which is the `ensures` clause.
+
+| In `Invariants.antt` | Meaning |
+|---|---|
+| `mod invariants ... where` and the `𝓁` arguments | Fixed setup. Copy it unchanged. |
+| `from Rattle.dock.crate.given use tag_rows-given` | The form that the compiler wants filled in for `tag_rows`. This crate is named `dock`. |
+| `loop-row` | The loop whose variable is `row` |
+| `from std.Path use ◌≡◌` | You import every sign that the invariant uses, and `◌` marks where its operands go. `≡` comes from `std.Path`, and `+`, `*`, `≤` and `<` come from `Prim.Native.Nat`. |
+| `λ now. ...` | A function of the variables at the start of a pass. Read `now.tags` as the current value of `tags`. |
+
+A `for` over a range also tells the checker that `row ≤ rows`. You don't have to repeat it. The equality explains the addition too: `tags` equals `row`, which is below `rows`, so `tags + 1` fits a byte.
+
+**Read a failed proof.** Change `≡` to `≤` in the invariant, and replace the last import with `from Prim.Native.Nat use ◌≤◌`. The claim is still true, but it says too little. The checker reports the goal `returns` and shows values that your invariant allows, such as `rows = 1`, `tags = 0` and `row = 1`. The real loop never reaches that state. Strengthen the invariant until it rules the state out.
+
+**Predict** · The invariant says `now.tags ≤ now.row`. Which part of the proof fails: the start, a pass or the end?
+
+<details><summary>Show the reasoning</summary>
+
+The end. `0 ≤ 0` holds at the start, and adding 1 to both sides preserves it. After the loop you know only `tags ≤ rows`, which does not give `tags ≡ rows`.
+
+</details>
+
+## Prove a count of stacked rows
+id: stacked_rows
+difficulty: easy
+minutes: 8
+summary: Write the invariant for a loop that multiplies by adding.
+concepts: loop invariant, multiplication
+
+A pallet has `rows` rows of `width` crates. The loop adds one row at a time and already returns the right count. Its proof fails because the invariant is too weak.
+
+Replace the invariant in `proofs/Invariants.antt`. For 3 rows of 4 crates the count goes 0, 4, 8, 12. Leave the contract unchanged. The imports already cover `*`, `+`, `≤` and `≡`.
+
+### Hints
+- How many crates are counted after `now.row` complete rows?
+- State an equality between `now.count` and a product. The same equality shows that the next addition fits a byte.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(rows: u8, width: u8) -> u8
+    requires { rows * width ≤ 255 }
+    ensures { result ≡ rows * width }
+{
+    let mut count = 0;
+    for row in 0..rows {
+        count += width;
+    }
+    count
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-row = λ now. now.count ≤ 255;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(rows: u8, width: u8) -> u8
+    requires { rows * width ≤ 255 }
+    ensures { result ≡ rows * width }
+{
+    let mut count = 0;
+    for row in 0..rows {
+        count += width;
+    }
+    count
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-row = λ now. now.count ≡ now.row * now.width;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(rows, width):
+    if rows * width > 255:
+        raise ValueError("requires rows * width ≤ 255")
+    return rows * width
+
+def cases():
+    return [dict(zip(['rows', 'width'], values)) for values in [
+        (3, 4),
+        (0, 200),
+        (200, 0),
+        (1, 255),
+        (255, 1),
+        (15, 17),
+        (9, 7),
+    ]]
+
+def build():
+    return Problem(slug="stacked_rows", title="Prove a count of stacked rows", difficulty="easy",
+                   summary="Write the invariant for a loop that multiplies by adding.", params=['rows', 'width'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+`now.count ≡ now.row * now.width` holds at row 0. Each pass adds one more `width`. At the end `row` equals `rows`, so the count is the full product.
+
+The bound comes from the contract. During a pass `row` is below `rows`, so the new count is at most `rows * width`, which is at most 255.
+
+```rattle
+#[total]
+pub fn solve(rows: u8, width: u8) -> u8
+    requires { rows * width ≤ 255 }
+    ensures { result ≡ rows * width }
+{
+    let mut count = 0;
+    for row in 0..rows {
+        count += width;
+    }
+    count
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-row = λ now. now.count ≡ now.row * now.width;
+}
+```
+
+## Define the answer before the loop
+id: spec_function
+minutes: 12
+summary: Write a mathematical definition of the result and prove that the loop matches it.
+concepts: specs/Lib.antt, lists, recursion, x-iterator
+
+How do you state that a loop counts the readings above a limit? No single formula covers a slice of any length. Define the answer yourself in `specs/Lib.antt`, then use it in the contract as `specs.above`.
+
+AnTT sees a byte as a natural number `ℕ` and a slice as a `List ℕ`. A list is either empty, `[]`, or a first item and the rest, `x ∷ rest`. The definition of `above` starts with its type: `ℕ → List ℕ → ℕ` reads “takes a number, then a list of numbers, and gives a number”. Here `→` separates the arguments from the result. Then comes one line for each case, and `_` stands for an argument that the line doesn’t need. `abbrev pub` starts a definition that contracts may use.
+
+```rattle
+#[total]
+fn count_above(readings: &[u8], limit: u8) -> u8
+    requires { length readings.now ≤ 255 }
+    ensures { result ≡ specs.above limit readings.now }
+{
+    let mut count = 0;
+    for &x in readings {
+        if x > limit {
+            count += 1;
+        }
+    }
+    count
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", count_above(&[3, 9, 12, 1], 5));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub above : ℕ → List ℕ → ℕ
+above _ [] = 0
+above limit (x ∷ rest) = cond (ltb limit x) 1 0 + above limit rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use count_above-given
+from Rattle.dock.specs use above
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub count_above {𝓁} : count_above-given {𝓁, _}
+count_above = record {
+  loop-x = λ now.
+      (now.count + above now.limit now.x-iterator ≡ above now.limit now.readings.now)
+      × now.count + length now.x-iterator ≤ length now.readings.now;
+}
+```
+
+**Expected output**
+
+```text
+2
+```
+
+**Step by step**
+
+1. `cond (ltb limit x) 1 0` is 1 when `limit < x` and 0 otherwise. For `[3, 9, 12, 1]` and limit 5, `above` adds 0, 1, 1 and 0.
+2. `now.x-iterator` is the list of readings that the loop has not visited. The first line of the invariant says that the count so far plus the answer for the rest is the full answer.
+3. At the end nothing is left. `above limit []` is 0, so `count` is the full answer.
+
+| Pass | `count` | Left to visit | `count + above 5 left` |
+|---|---|---|---|
+| Start | 0 | 3, 9, 12, 1 | 0 + 2 |
+| After 3 | 0 | 9, 12, 1 | 0 + 2 |
+| After 9 | 1 | 12, 1 | 1 + 1 |
+| After 12 | 2 | 1 | 2 + 0 |
+| End | 2 | none | 2 + 0 |
+
+The second line of the invariant, joined by `×`, is about overflow. The count can grow by at most one for each unvisited reading, and `requires` allows at most 255 readings. Without it the checker leaves the goal `overflow_add-count` open.
+
+A `&[u8]` parameter is a reference, so its list is `readings.now`. Function application needs no commas: `above now.limit now.x-iterator` passes two arguments.
+
+**Predict** · Why does the invariant mention the readings that are left instead of the ones already counted?
+
+<details><summary>Show the reasoning</summary>
+
+`above` takes a list apart from the front. Visiting `x` turns `x ∷ rest` into `rest`, so one step of the definition matches one pass. A claim about the visited prefix would need an extra fact about adding an item at the end of a list.
+
+</details>
+
+## Prove the peak reading
+id: peak_proof
+difficulty: medium
+minutes: 12
+summary: Match a running maximum with a recursive definition.
+concepts: specification, loop invariant, maximum
+
+Return the largest reading, or 0 for an empty slice. `specs.peak` defines the answer. Write the loop body, then an invariant that connects `now.high`, the readings that are left and the full slice.
+
+For `[3, 9, 4]`, `high` goes 0, 3, 9, 9. Keep the contract and `specs/Lib.antt` unchanged.
+
+### Hints
+- In the lesson the count so far and the answer for the rest were combined with `+`. Which operation combines two peaks?
+- In AnTT write the larger of `a` and `b` as `max a b`. Put parentheses around `peak now.x-iterator` when it is an argument.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> u8
+    ensures { result ≡ specs.peak readings.now }
+{
+    let mut high = 0;
+    for &x in readings {
+        high = x;
+    }
+    high
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use max, ℕ
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use peak
+from Prim.Native.Nat use max, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.high ≤ 255;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> u8
+    ensures { result ≡ specs.peak readings.now }
+{
+    let mut high = 0;
+    for &x in readings {
+        if x > high {
+            high = x;
+        }
+    }
+    high
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use max, ℕ
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use peak
+from Prim.Native.Nat use max, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. max now.high (peak now.x-iterator) ≡ peak now.readings.now;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(readings):
+    return max(readings, default=0)
+
+def cases():
+    return [dict(zip(['readings'], values)) for values in [
+        ([3, 9, 4],),
+        ([],),
+        ([0],),
+        ([255],),
+        ([7, 7],),
+        ([1, 2, 3],),
+        ([200, 100, 0, 199],),
+    ]]
+
+def build():
+    return Problem(slug="peak_proof", title="Prove the peak reading", difficulty="medium",
+                   summary="Match a running maximum with a recursive definition.", params=['readings'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The larger of the running peak and the peak of the rest never changes. Moving `x` from the rest into `high` only regroups the maximum. When nothing is left, `max high 0` is `high`.
+
+The contract has no `requires`. Nothing is added, so there is no overflow to rule out.
+
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> u8
+    ensures { result ≡ specs.peak readings.now }
+{
+    let mut high = 0;
+    for &x in readings {
+        if x > high {
+            high = x;
+        }
+    }
+    high
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use max, ℕ
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use peak
+from Prim.Native.Nat use max, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. max now.high (peak now.x-iterator) ≡ peak now.readings.now;
+}
+```
+
+## Return early from a proved loop
+id: early_return_proof
+minutes: 8
+summary: Prove both exits of a search: the early return and the end of the loop.
+concepts: early return, Bool, loop invariant
+
+A scan can stop at the first bad reading. The function then has two exits, and the checker asks for the `ensures` clause at each of them.
+
+```rattle
+#[total]
+fn all_within(readings: &[u8], limit: u8) -> bool
+    ensures { result ≡ specs.within limit readings.now }
+{
+    for &x in readings {
+        if x > limit {
+            return false;
+        }
+    }
+    true
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", all_within(&[3, 9, 4], 9), all_within(&[3, 9, 4], 8));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub within : ℕ → List ℕ → Bool
+within _ [] = true
+within limit (x ∷ rest) = cond (leb x limit) (within limit rest) false
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use all_within-given
+from Rattle.dock.specs use within
+from std.Path use ◌≡◌
+
+abbrev pub all_within {𝓁} : all_within-given {𝓁, _}
+all_within = record {
+  loop-x = λ now. within now.limit now.x-iterator ≡ within now.limit now.readings.now;
+}
+```
+
+**Expected output**
+
+```text
+true false
+```
+
+**Step by step**
+
+1. The loop has no accumulator. The invariant says that the answer for the unvisited readings is still the answer for the whole slice.
+2. At `return false`, the next unvisited reading is above the limit. The second case of `within` gives `false`, and the invariant carries that to the whole slice.
+3. At the end the unvisited list is empty. The first case gives `true`.
+
+The invariant holds after a pass only because the early return removed the other case. If you are still in the loop, the last reading was within the limit, so `within` moved on to the rest.
+
+**Predict** · Which exit does `all_within(&[], 0)` take?
+
+<details><summary>Show the reasoning</summary>
+
+The final `true`. The loop has no passes, and `within 0 []` is `true` by the first case.
+
+</details>
+
+## Prove a linear search
+id: find_bin
+difficulty: medium
+minutes: 14
+summary: Return the first matching position and prove that it is the first.
+concepts: search, early return, loop invariant
+
+Return the position of the first bin that holds `key`. If no bin does, return the number of bins. `specs.find` states this. For `[4, 8, 6, 8]` and key 8, the answer is 1. For key 5 it is 4.
+
+Write the loop body and the invariant. You need one fact for the position and one for overflow.
+
+### Hints
+- If the first unvisited bin matches, `find` gives 0 for the rest. What must you add to get the position in the whole slice?
+- Join two facts with `×`. Reuse the length bound from the counting lesson.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(bins: &[u8], key: u8) -> u8
+    requires { length bins.now ≤ 255 }
+    ensures { result ≡ specs.find key bins.now }
+{
+    let mut place = 0;
+    for &x in bins {
+        place += 1;
+    }
+    place
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub find : ℕ → List ℕ → ℕ
+find _ [] = 0
+find key (x ∷ rest) = cond (eqb x key) 0 (1 + find key rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use find
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.place ≤ 255;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(bins: &[u8], key: u8) -> u8
+    requires { length bins.now ≤ 255 }
+    ensures { result ≡ specs.find key bins.now }
+{
+    let mut place = 0;
+    for &x in bins {
+        if x == key {
+            return place;
+        }
+        place += 1;
+    }
+    place
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub find : ℕ → List ℕ → ℕ
+find _ [] = 0
+find key (x ∷ rest) = cond (eqb x key) 0 (1 + find key rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use find
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now.
+      (now.place + find now.key now.x-iterator ≡ find now.key now.bins.now)
+      × now.place + length now.x-iterator ≤ length now.bins.now;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(bins, key):
+    if len(bins) > 255:
+        raise ValueError("requires length bins ≤ 255")
+    return bins.index(key) if key in bins else len(bins)
+
+def cases():
+    return [dict(zip(['bins', 'key'], values)) for values in [
+        ([4, 8, 6, 8], 8),
+        ([4, 8, 6, 8], 5),
+        ([], 0),
+        ([7], 7),
+        ([0, 0], 0),
+        ([1, 2, 3], 3),
+        ([9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 2], 2),
+    ]]
+
+def build():
+    return Problem(slug="find_bin", title="Prove a linear search", difficulty="medium",
+                   summary="Return the first matching position and prove that it is the first.", params=['bins', 'key'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+`place` plus the answer for the rest is the answer for the whole slice. At a match the rest contributes 0, so `place` is the answer. At the end `find key []` is also 0, and `place` is the number of bins.
+
+The proof covers the word *first*. `specs.find` stops at the first match, so a program that returned a later one would not satisfy the contract.
+
+```rattle
+#[total]
+pub fn solve(bins: &[u8], key: u8) -> u8
+    requires { length bins.now ≤ 255 }
+    ensures { result ≡ specs.find key bins.now }
+{
+    let mut place = 0;
+    for &x in bins {
+        if x == key {
+            return place;
+        }
+        place += 1;
+    }
+    place
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub find : ℕ → List ℕ → ℕ
+find _ [] = 0
+find key (x ∷ rest) = cond (eqb x key) 0 (1 + find key rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use find
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now.
+      (now.place + find now.key now.x-iterator ≡ find now.key now.bins.now)
+      × now.place + length now.x-iterator ≤ length now.bins.now;
+}
+```
+
+## Move an overflow check into the contract
+id: bounded_total
+minutes: 8
+summary: Use a precondition on the whole slice to prove every addition in the loop.
+concepts: precondition, overflow, sum
+
+A sum of bytes can exceed 255 on any pass. You could test each addition. You can also ask the caller to promise that the total fits, and prove that no addition overflows.
+
+```rattle
+#[total]
+fn load(crates: &[u8]) -> u8
+    requires { specs.total crates.now ≤ 255 }
+    ensures { result ≡ specs.total crates.now }
+{
+    let mut sum = 0;
+    for &x in crates {
+        sum += x;
+    }
+    sum
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", load(&[200, 50, 5]), load(&[]));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use load-given
+from Rattle.dock.specs use total
+from Prim.Native.Nat use ◌+◌
+from std.Path use ◌≡◌
+
+abbrev pub load {𝓁} : load-given {𝓁, _}
+load = record {
+  loop-x = λ now. now.sum + total now.x-iterator ≡ total now.crates.now;
+}
+```
+
+**Expected output**
+
+```text
+255 0
+```
+
+**Step by step**
+
+1. The caller proves `requires`. For `[200, 50, 5]` the checker computes 255 and accepts the call.
+2. Before `sum += x`, the unvisited list starts with `x`. So `sum + x` plus the rest equals the total, which is at most 255. The addition fits.
+3. At the end the rest contributes 0 and `sum` is the total.
+
+`total` works on natural numbers, which have no upper limit. That is why `requires` can compare a sum with 255 at all. In the program the same comparison would come too late, after the overflow.
+
+Add a crate of weight 1 to the first list. The checker rejects `main`, because the total is now 256. The function itself is still proved.
+
+**Predict** · Does this contract let a caller pass 300 readings that are all zero?
+
+<details><summary>Show the reasoning</summary>
+
+Yes. Their total is 0. The contract limits the sum and says nothing about the length.
+
+</details>
+
+**Chapter check** · A loop computes `product` by multiplying in each reading. Which invariant proves that the result matches a recursive `specs.product`?
+
+- `now.product ≤ specs.product now.readings.now`
+- `now.product * product now.x-iterator ≡ product now.readings.now`
+- `now.product ≡ product now.x-iterator`
+
+<details><summary>Check your answer</summary>
+
+The second one. It combines the finished part with the answer for the rest, using the operation of the loop. At the end `product []` is 1 and the claim gives the full product. The first is too weak at the end. The third is false at the start unless the full product is 1.
+
+</details>
+
+## Prove a total that stops at 255
+id: capped_total
+difficulty: hard
+minutes: 16
+summary: Find an invariant that stays true after the counter reaches its cap.
+concepts: saturation, invariant, arithmetic
+
+A display shows the total of all readings, or 255 if the total is larger. This function has no precondition, so every addition needs a branch that makes it safe.
+
+Write the loop body with ordinary arithmetic and prove it. For `[200, 50, 9, 1]` the counter goes 200, 250, 255, 255.
+
+### Hints
+- Compute the room left as `255 - sum`. Add `x` only when it fits.
+- `now.sum + total now.x-iterator ≡ total now.readings.now` becomes false once the counter is capped. What do both sides still have in common?
+- Apply `min 255 (...)` to both sides of the equality.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> u8
+    ensures { result ≡ min 255 (specs.total readings.now) }
+{
+    let mut sum = 0;
+    for &x in readings {
+        sum = x;
+    }
+    sum
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use total
+from Prim.Native.Nat use min, ◌+◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.sum ≤ 255;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> u8
+    ensures { result ≡ min 255 (specs.total readings.now) }
+{
+    let mut sum = 0;
+    for &x in readings {
+        sum = if x > 255 - sum { 255 } else { sum + x };
+    }
+    sum
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use total
+from Prim.Native.Nat use min, ◌+◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. min 255 (now.sum + total now.x-iterator) ≡ min 255 (total now.readings.now);
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(readings):
+    return min(255, sum(readings))
+
+def cases():
+    return [dict(zip(['readings'], values)) for values in [
+        ([200, 50, 9, 1],),
+        ([],),
+        ([255],),
+        ([254, 1],),
+        ([254, 2],),
+        ([255, 0, 255],),
+        ([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],),
+    ]]
+
+def build():
+    return Problem(slug="capped_total", title="Prove a total that stops at 255", difficulty="hard",
+                   summary="Find an invariant that stays true after the counter reaches its cap.", params=['readings'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Below the cap both sides hold the exact total. Once `sum` is 255, the left side is `min 255 (255 + ...)`, which is 255. The true total is then at least 255, so the right side is 255 too.
+
+An invariant for a lossy counter should compare only what the counter still knows.
+
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> u8
+    ensures { result ≡ min 255 (specs.total readings.now) }
+{
+    let mut sum = 0;
+    for &x in readings {
+        sum = if x > 255 - sum { 255 } else { sum + x };
+    }
+    sum
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use total
+from Prim.Native.Nat use min, ◌+◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. min 255 (now.sum + total now.x-iterator) ≡ min 255 (total now.readings.now);
+}
+```
+
+# 12 · Just enough AnTT
+Answer a goal yourself, learn what counts as a proof and prove something about every list.
+
+## Finish a proof by hand
+id: hand_proof
+minutes: 12
+summary: Answer a goal yourself by splitting on the branch that ran.
+concepts: needs, known, elim, grind_qf, holes
+
+In most labs a default tactic answers every goal. When it can’t, you write the answer in `proofs/Lib.antt`. Start with a function that the tactic could prove, so you can see all of the parts.
+
+```rattle
+#[total]
+fn larger(x: u8, y: u8) -> u8
+    ensures { result ≡ max x y }
+{
+    if x < y { y } else { x }
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", larger(4, 8), larger(8, 4));
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.dock.crate.needs as needs
+from std.Logic use inl, inr
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub larger {𝓁} : needs.larger-needs {𝓁}
+larger = record {
+  returns = λ known. elim known.if-x-y.branch [
+    | inl less ↦ grind_qf
+    | inr rest ↦ grind_qf
+  ];
+}
+```
+
+**Expected output**
+
+```text
+8 8
+```
+
+**Step by step**
+
+1. `needs.larger-needs` is a record with one field for each goal. `larger` has a single goal, `returns`: the result meets the `ensures` clause.
+2. `known` holds the facts at that point. `known.if-x-y.branch` says which way the `if` on `x` and `y` went.
+3. `elim` handles each way like a `match`, and `↦` stands where Rust has `=>`. The fact about the branch is an “or”. `inl` names its left side: the test was true, and `less` is a proof of `x < y`. `inr` names its right side, and `rest` is a proof of `y ≤ x`. You choose the names `less` and `rest`. The tactic `grind_qf` finishes each arm with equalities and arithmetic.
+
+**Work with a hole.** Replace the first `grind_qf` with `?` and run the program. The checker prints the open goal, `known.if-x-y.value ≡ max known.args.x known.args.y`, and the facts you may use, including `less`. Then put the tactic back.
+
+**Anatomy of a proof file**
+
+| Name | What it is |
+|---|---|
+| `specs/Lib.antt` | Definitions that contracts use, written as `specs.NAME` in a clause |
+| `proofs/Invariants.antt` | The invariants and measures of your loops |
+| `proofs/Lib.antt` | Answers to goals, lemmas, and the default tactic |
+| `ThisTarget` and the first two lines | Fixed setup. Copy it |
+| `needs.f-needs` | A record with one field for each goal of the function `f` |
+| `known` | The facts at that goal: `known.args.x` for an argument, `known.requires` for the precondition |
+| `λ known. ..` | A function that takes those facts and gives a proof |
+
+You can import a name from the module where it is defined or from `RattleGenerated.Prelude`, which collects the common ones. Both give the same thing.
+
+**Four ways to finish a goal**
+
+| Write | It handles |
+|---|---|
+| `omega` | Sums, differences, comparisons, and division by a constant |
+| `grind_qf` | Those, and equations and cases, with the facts at hand |
+| `grind` | Those, and general lemmas that you list, as in `grind my-lemma`. It works out which numbers or lists to apply them to, and can take longer |
+| `λ known. known.prove` | A goal that an earlier `prove!` already established |
+
+The line that ends in `main-default_tactic` keeps the default tactic for `main`, so you only answer goals of `larger`.
+
+**Predict** · You swap the two results in the program and leave the proof alone. What does the checker report?
+
+<details><summary>Show the reasoning</summary>
+
+It stops at the first arm. There it knows `x < y` and would have to show `x ≡ max x y`. It also prints a counterexample, `x = 0` and `y = 1`. The proof describes the program that you wrote, so a wrong program has no proof.
+
+</details>
+
+## Prove a clamp by hand
+id: clamp_proof
+difficulty: medium
+minutes: 12
+summary: Write the function and answer its goal for every branch.
+concepts: elim, branches, requires
+
+Return the value in `low..=high` that is closest to `x`. Below the range return `low`, above it return `high`. Write the function with `if` expressions, then finish the proof in `proofs/Lib.antt`. No default tactic covers `solve` here.
+
+Test `x < low` first. The first split is then named `known.if-x-low.branch`.
+
+### Hints
+- Use one `if` with an `else if`. The three outcomes are `low`, `high` and `x`.
+- Split on the first test as in the lesson. One call to `grind_qf` can handle the nested `if` inside the second arm.
+- To see what an arm still needs, put `?` there and run it.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(x: u8, low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { result ≡ max low (min x high) }
+{
+    if x < low { low } else { x }
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.dock.crate.needs as needs
+from std.Logic use inl, inr
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known. ?;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(x: u8, low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { result ≡ max low (min x high) }
+{
+    if x < low { low } else if x > high { high } else { x }
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.dock.crate.needs as needs
+from std.Logic use inl, inr
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known. elim known.if-x-low.branch [
+    | inl below ↦ grind_qf
+    | inr rest ↦ grind_qf
+  ];
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(x, low, high):
+    if low > high:
+        raise ValueError("requires low ≤ high")
+    return max(low, min(x, high))
+
+def cases():
+    return [dict(zip(['x', 'low', 'high'], values)) for values in [
+        (5, 2, 8),
+        (1, 2, 8),
+        (9, 2, 8),
+        (2, 2, 8),
+        (8, 2, 8),
+        (0, 0, 0),
+        (255, 0, 255),
+        (200, 7, 7),
+    ]]
+
+def build():
+    return Problem(slug="clamp_proof", title="Prove a clamp by hand", difficulty="medium",
+                   summary="Write the function and answer its goal for every branch.", params=['x', 'low', 'high'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+In the first arm the checker knows `x < low`. With `low ≤ high` that makes `min x high` equal to `x`, and the maximum is `low`. The second arm still contains the nested `if`, and `grind_qf` splits that one itself.
+
+The precondition is needed. With `low = 9` and `high = 3`, no value lies in the range, and the two orders of clamping give different answers.
+
+```rattle
+#[total]
+pub fn solve(x: u8, low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { result ≡ max low (min x high) }
+{
+    if x < low { low } else if x > high { high } else { x }
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.dock.crate.needs as needs
+from std.Logic use inl, inr
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known. elim known.if-x-low.branch [
+    | inl below ↦ grind_qf
+    | inr rest ↦ grind_qf
+  ];
+}
+```
+
+## Claims and what counts as a proof
+id: antt_claims
+minutes: 16
+summary: Read a claim as a shape and build a proof that fits it.
+concepts: AnTT, propositions, pairs, alternatives, implication, tactics
+
+In the last lesson you answered a goal with `elim` and a tactic. This page explains what such an answer is made of. AnTT has one idea to learn: **a claim is a type, and a proof is a value of that type.** A proof is checked the way a program’s types are.
+
+The shape of the claim tells you what the proof looks like.
+
+| Claim | Read it as | A proof is | You use it by |
+|---|---|---|---|
+| `P × Q` | `P` and `Q` | A pair, `(p, q)` | `h.0` and `h.1` |
+| `P ⊎ Q` | `P` or `Q` | `inl p` or `inr q` | `elim h [ inl p ↦ .. \| inr q ↦ .. ]` |
+| `P → Q` | If `P` then `Q` | A function, `λ p. ..` | Calling it: `h p` |
+| `(n : ℕ) → P n` | `P` holds for every `n` | A function of `n` | Calling it: `h 7` |
+| `(n : ℕ) × P n` | Some `n` has `P` | The number and its proof, `(7, p)` | `h.0` and `h.1` |
+| `a ≡ b` | They are equal | `refl`, if both sides compute to the same value | Rewriting, or a tactic |
+| `⊥` | False | Nothing | `absurd h` proves anything |
+
+These shapes, together with recursion, which comes next, are all the logic that this course needs. In the next program the last part, below `//@ proofs/Lib.antt`, is a file of AnTT.
+
+```rattle
+#[total]
+fn split_even(total: u8) -> (u8, u8)
+    ensures all { result.0 + result.1 ≡ total }
+    ensures close { (result.0 ≡ result.1) ⊎ (result.0 ≡ result.1 + 1) }
+{
+    let small = total / 2;
+    (total - small, small)
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?} {:?}", split_even(9), split_even(4));
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr, refl
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- "And": give both halves.
+both : (a : ℕ) → a ≤ 3 → (a < 4) × (a ≤ 10)
+both a small = (omega, omega)
+
+-- "Or": choose a side and prove it.
+either : (a : ℕ) → (a ≡ a) ⊎ (a ≡ 7)
+either a = inl refl
+
+-- "If": take the proof apart and build a new one.
+swap : (a b : ℕ) → (a ≡ b) ⊎ (a < b) → (a < b) ⊎ (a ≡ b)
+swap a b known = elim known [ inl same ↦ inr same | inr less ↦ inl less ]
+
+-- "For some": name the number.
+halfway : (a : ℕ) → a ≤ 8 → (b : ℕ) × (a + b ≡ 8)
+halfway a small = (8 - a, omega)
+```
+
+**Expected output**
+
+```text
+(5, 4) (2, 2)
+```
+
+**Step by step**
+
+1. `both a small` takes a number and a proof that it is at most 3. The result is a pair, and the tactic `omega` proves each half by arithmetic.
+2. `either` picks the left side with `inl`. The left claim `a ≡ a` has the same thing on both sides, so `refl` proves it.
+3. `swap` gets a proof of an “or” and doesn’t know which side holds. `elim` covers both, like a `match`.
+4. `halfway` proves that a number exists by giving it, `8 - a`, with a proof that it fits.
+
+None of these four lemmas is needed for `split_even`. They are there to read and to change. The checker rejects the file if any of them is wrong.
+
+**How to write AnTT.** Comments start with `--`. A function call has no parentheses or commas: `swap a b known`. Put spaces around every operator, since `a+b` is one name. Each name you use must be imported, even `ℕ` and `≡`.
+
+**Two tactics to begin with.** `omega` proves facts about adding, subtracting and comparing numbers, and about division by a constant. `grind` also combines equations, cases and lemmas that you list, as in `grind (swap a b h)`. A `?` in place of a proof stops the checker and prints what is wanted there.
+
+**Predict** · Which proof fits `(3 < 5) × ((2 ≡ 2) ⊎ (2 ≡ 3))`: `(omega, refl)` or `(omega, inl refl)`?
+
+<details><summary>Show the reasoning</summary>
+
+The second. The right half is an “or”, so its proof has to say which side it proves. A bare `refl` proves an equation and isn’t a proof of an “or”.
+
+</details>
+
+## Prove a fair split
+id: fair_split_proof
+difficulty: medium
+minutes: 16
+summary: Build the proof of an “and” that contains an “or”.
+concepts: pairs, inl, inr, elim, omega
+
+Split `total` crates between two trucks as evenly as possible, and return the smaller load. For 9 return 4.
+
+The body is done. The contract says two things: the result isn’t larger than the total, and the rest is the same load or one more. As in the last exercise, no default tactic covers `solve`. Replace the `?` with a proof.
+
+`known.args.total` is the total inside the proof. Decide first whether it is even or odd:
+
+```
+let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in ..
+```
+
+Then finish each case with a pair.
+
+### Hints
+- What is the outermost shape of the contract? Your proof starts with the same shape in both cases.
+- After the `let`, write `elim cases [ inl even ↦ ? | inr odd ↦ ? ]` and run it to see both goals.
+- The right half of the pair is an “or”. Choose `inl omega` for one case and `inr omega` for the other.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(total: u8) -> u8
+    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
+{
+    total / 2
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
+use Rattle.dock.crate.needs as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known. ?;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(total: u8) -> u8
+    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
+{
+    total / 2
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
+use Rattle.dock.crate.needs as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known.
+    let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in
+    elim cases [
+      | inl even ↦ (omega, inl omega)
+      | inr odd ↦ (omega, inr omega)
+    ];
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(total):
+    return total // 2
+
+def cases():
+    return [dict(zip(['total'], values)) for values in [
+        (9,),
+        (8,),
+        (0,),
+        (1,),
+        (255,),
+        (254,),
+    ]]
+
+def build():
+    return Problem(slug="fair_split_proof", title='Prove a fair split', difficulty="medium",
+                   summary='Build the proof of an “and” that contains an “or”.',
+                   params=['total'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The proof follows the claim. Outside is a pair, and inside its second half you choose a side. You can’t choose before you know whether the total is even, so the case split comes first.
+
+`grind` can prove the whole goal in one step. Try it after you have your own proof. The proof by hand shows what such a tactic has to find, and you will need these shapes when it doesn’t find them.
+
+```rattle
+#[total]
+pub fn solve(total: u8) -> u8
+    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
+{
+    total / 2
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
+use Rattle.dock.crate.needs as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known.
+    let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in
+    elim cases [
+      | inl even ↦ (omega, inl omega)
+      | inr odd ↦ (omega, inr omega)
+    ];
+}
+```
+
+## Prove a fact about every list
+id: antt_induction
+minutes: 18
+summary: Write a recursive lemma and hand it to the tactic.
+concepts: AnTT, recursion, induction, lemmas, rule sets
+
+Tactics are good at arithmetic and at trying cases. They never do one thing: **induction**, the argument that a fact holds for every list because it holds for the empty list and survives one more item. You write that part, and it looks like a recursive function.
+
+Here `both_shelves` adds two sums. Its contract speaks about one list made of the two. Nothing the tactic knows says that the total of a joined list is the sum of the totals, so the file proves it.
+
+```rattle
+#[total]
+fn sum(items: &[u8]) -> u8
+    requires { specs.total items.now < 256 }
+    ensures { result ≡ specs.total items.now }
+{
+    let mut sum = 0;
+    for &item in items {
+        sum += item;
+    }
+    sum
+}
+
+#[total]
+fn both_shelves(left: &[u8], right: &[u8]) -> u8
+    requires { specs.total (left.now ++ right.now) < 256 }
+    ensures { result ≡ specs.total (left.now ++ right.now) }
+{
+    sum(left) + sum(right)
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", both_shelves(&[1, 2, 3], &[10, 20]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use sum-given
+from Rattle.dock.specs use total
+
+abbrev pub sum {𝓁} : sum-given {𝓁, _}
+sum = record {
+  loop-item = λ now. now.sum + total now.item-iterator ≡ total now.items.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
+from Rattle.dock.specs use total
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub total-append : (xs ys : List ℕ) → total (xs ++ ys) ≡ total xs + total ys
+total-append [] ys = omega
+total-append (x ∷ xs) ys = omega (total-append xs ys)
+
+pub ruleset default_tactic = (auto, total-append)
+```
+
+**Expected output**
+
+```text
+36
+```
+
+**Step by step**
+
+1. `specs/Lib.antt` defines `total`, the words that the contracts use. `[]` is the empty list, and `x ∷ rest` is a list whose first item is `x`. `xs ++ ys` joins two lists.
+2. `proofs/Invariants.antt` says what stays true in the loop of `sum`: what is added so far, plus the total of the items left, is the total of all. That is the kind of invariant you wrote in the last chapter.
+3. `proofs/Lib.antt` proves `total-append`. Its last line adds the lemma to the default tactic, so every goal may use it.
+
+**The lemma, case by case**
+
+1. The first line is the claim, for any two lists.
+2. For the empty list, `total ([] ++ ys)` computes to `total ys`, and `total []` to 0. `omega` finishes the arithmetic.
+3. For `x ∷ xs`, both sides start with `x +`. What is left is the same claim for the shorter list `xs`. `total-append xs ys` is a call of the lemma itself, and `omega` may use what it proves.
+
+Isn’t a proof that uses itself circular? No, because each call has a shorter list, so it ends at `[]`. The checker refuses a recursive proof whose argument doesn’t get smaller.
+
+| When you see | Do this |
+|---|---|
+| The goal has `f (xs ++ ys)`, `f (take i xs)` or `f (reverse xs)` with your own `f` | Prove how `f` treats `++`, `take` or `reverse` |
+| “The goal does not follow”, and the values shown look impossible | A lemma is missing. State the fact that rules the values out |
+| Your recursive case fails | Compare the goal for `x ∷ xs` with the lemma for `xs`. If they don’t line up, claim something more general |
+
+**Predict** · Would the lemma still hold if `total` also added 1 for the empty list, so `total [] = 1`?
+
+<details><summary>Show the reasoning</summary>
+
+No. A joined list ends once and would get a single 1, while the right side adds two. The case for `[]` fails: it would need `total ys ≡ 1 + total ys`.
+
+</details>
+
+**Chapter check** · A goal reads `P → (Q ⊎ R)`. You have `r : R`, a proof that doesn’t need `P`. Which term proves the goal?
+
+- `(r, r)`
+- `λ p. inr r`
+- `inr (λ p. r)`
+
+<details><summary>Check your answer</summary>
+
+`λ p. inr r`. The outer shape is an implication, so the proof is a function. Inside it, `inr` chooses the right side of the “or”.
+
+</details>
+
+## Count free bays in two halls
+id: free_bays_proof
+difficulty: medium
+minutes: 20
+summary: Prove by induction that a count over a joined list adds up.
+concepts: induction, list append, lemmas
+
+Each byte describes a bay, and 0 means free. Two halls are scanned one after the other. Return the number of free bays in both. For `[0, 3, 0]` and `[7, 0]` return 3.
+
+The contract counts the zeros of the joined list. The body and the invariants are done. What’s missing is the lemma that connects the joined list with the two loops.
+
+State and prove `free-append` in `proofs/Lib.antt`, then use it in `default_tactic`. The definition of `free` uses `cond`: `cond (eqb x 0) 1 0` is 1 if `x` is 0, and otherwise 0.
+
+### Hints
+- What does `free (xs ++ ys)` equal, for any two lists? Write that as the type of the lemma.
+- The case for `[]` is arithmetic. In the case for `x ∷ xs`, both sides start with the same `cond`.
+- If `omega` doesn’t finish the second case, `grind (free-append xs ys)` does.
+- Don’t forget the last line: `pub ruleset default_tactic = (auto, free-append)`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(left: &[u8], right: &[u8]) -> u8
+    requires { specs.free (left.now ++ right.now) < 256 }
+    ensures { result ≡ specs.free (left.now ++ right.now) }
+{
+    let mut count = 0;
+    for &a in left {
+        if a == 0 {
+            count += 1;
+        }
+    }
+    for &b in right {
+        if b == 0 {
+            count += 1;
+        }
+    }
+    count
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, cond, eqb
+
+abbrev pub free : List ℕ → ℕ
+free [] = 0
+free (x ∷ rest) = cond (eqb x 0) 1 0 + free rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use free
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-a = λ now. now.count + free now.a-iterator ≡ free now.left.now;
+  loop-b = λ now. now.count + free now.b-iterator ≡ free now.left.now + free now.right.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
+from Rattle.dock.specs use free
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(left: &[u8], right: &[u8]) -> u8
+    requires { specs.free (left.now ++ right.now) < 256 }
+    ensures { result ≡ specs.free (left.now ++ right.now) }
+{
+    let mut count = 0;
+    for &a in left {
+        if a == 0 {
+            count += 1;
+        }
+    }
+    for &b in right {
+        if b == 0 {
+            count += 1;
+        }
+    }
+    count
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, cond, eqb
+
+abbrev pub free : List ℕ → ℕ
+free [] = 0
+free (x ∷ rest) = cond (eqb x 0) 1 0 + free rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use free
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-a = λ now. now.count + free now.a-iterator ≡ free now.left.now;
+  loop-b = λ now. now.count + free now.b-iterator ≡ free now.left.now + free now.right.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
+from Rattle.dock.specs use free
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub free-append : (xs ys : List ℕ) → free (xs ++ ys) ≡ free xs + free ys
+free-append [] ys = omega
+free-append (x ∷ xs) ys = grind (free-append xs ys)
+
+pub ruleset default_tactic = (auto, free-append)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(left, right):
+    count = left.count(0) + right.count(0)
+    if count > 255:
+        raise ValueError("requires fewer than 256 free bays")
+    return count
+
+def cases():
+    return [dict(zip(['left', 'right'], values)) for values in [
+        ([0, 3, 0], [7, 0]),
+        ([], []),
+        ([0], []),
+        ([], [0]),
+        ([1, 2], [3]),
+        ([0, 0, 0], [0, 0]),
+    ]]
+
+def build():
+    return Problem(slug="free_bays_proof", title='Count free bays in two halls', difficulty="medium",
+                   summary='Prove by induction that a count over a joined list adds up.',
+                   params=['left', 'right'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Each loop ends with a fact about its own list. The contract is about the joined list. `free-append` is the bridge, and no tactic builds it, because it needs induction.
+
+Why does the lemma speak about any two lists `xs` and `ys`, and not about `left` and `right`? The recursive call needs the claim for the rest of the list. A claim about the two halls alone would say nothing about a hall with its first bay removed. Proving more than you need is often easier, because the recursive call gives you more too.
+
+You will write such a lemma for nearly every function that you define on lists: how it treats `++`. Keep the pattern.
+
+```rattle
+#[total]
+pub fn solve(left: &[u8], right: &[u8]) -> u8
+    requires { specs.free (left.now ++ right.now) < 256 }
+    ensures { result ≡ specs.free (left.now ++ right.now) }
+{
+    let mut count = 0;
+    for &a in left {
+        if a == 0 {
+            count += 1;
+        }
+    }
+    for &b in right {
+        if b == 0 {
+            count += 1;
+        }
+    }
+    count
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, cond, eqb
+
+abbrev pub free : List ℕ → ℕ
+free [] = 0
+free (x ∷ rest) = cond (eqb x 0) 1 0 + free rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use free
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-a = λ now. now.count + free now.a-iterator ≡ free now.left.now;
+  loop-b = λ now. now.count + free now.b-iterator ≡ free now.left.now + free now.right.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
+from Rattle.dock.specs use free
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub free-append : (xs ys : List ℕ) → free (xs ++ ys) ≡ free xs + free ys
+free-append [] ys = omega
+free-append (x ∷ xs) ys = grind (free-append xs ys)
+
+pub ruleset default_tactic = (auto, free-append)
+```
+
+# 13 · Termination and lemmas
+Prove that work ends, and find the fact that a failed goal is missing.
+
+## Prove that a while loop ends
+id: while_measure
+minutes: 10
+summary: Give a while loop a number that gets smaller on every pass.
+concepts: measure, termination, while, #[total]
+
+A `for` loop ends when its items run out. A `while` loop might never end, so a `#[total]` function owes a second answer in `Invariants.antt`: a **measure**. This is a natural number that gets smaller on every pass. It can't fall below zero, so the loop has to stop.
+
+```rattle
+#[total]
+fn move_all(left: u8, right: u8) -> u8
+    requires { left + right ≤ 255 }
+    ensures { result ≡ left + right }
+{
+    let mut from = left;
+    let mut to = right;
+    while from > 0 {
+        from -= 1;
+        to += 1;
+    }
+    to
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", move_all(9, 7), move_all(0, 255));
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use move_all-given
+from Prim.Native.Nat use ◌+◌
+from std.Path use ◌≡◌
+
+abbrev pub move_all {𝓁} : move_all-given {𝓁, _}
+move_all = record {
+  loop-from = λ now. now.from + now.to ≡ now.left + now.right;
+  loop-from-measure = λ now. now.from;
+}
+```
+
+**Expected output**
+
+```text
+16 255
+```
+
+**Step by step**
+
+1. The loop has no `for` variable, so its name comes from the first variable in its condition: `loop-from`.
+2. Each pass moves one crate. `from + to` stays the same, which is the invariant. It also shows that `to += 1` fits a byte.
+3. `from` drops by 1 on each pass. At 0 the loop stops, and the invariant gives `to ≡ left + right`.
+
+The two answers have different jobs. The invariant shows that the result is right if the loop ends. The measure shows that it ends. Remove `from -= 1` and the checker reports two open goals. `loop-from-preserved` says that the invariant broke, and `loop-from-smaller` says that the measure didn’t shrink.
+
+A measure may skip values. Halving a positive number is fine, since the result is smaller. The checker needs a strict decrease and no exact count of passes.
+
+**Predict** · Would `now.to` work as the measure?
+
+<details><summary>Show the reasoning</summary>
+
+No. `to` grows on every pass. `255 - now.to` does get smaller, but `now.from` is simpler and matches the loop condition.
+
+</details>
+
+## Prove a remainder by subtraction
+id: remainder_proof
+difficulty: medium
+minutes: 12
+summary: Supply the invariant and the measure for a loop that removes full pallets.
+concepts: remainder, measure, invariant
+
+Pack `stock` crates onto pallets of `size` and return how many are left over. Remove one full pallet per pass, without `/` or `%` in the program. With 29 crates and size 7, the loop goes 29, 22, 15, 8, 1.
+
+Write the loop body, the invariant and the measure. The contract already rules out size 0.
+
+### Hints
+- Taking away a full pallet does not change the remainder. Compare `now.left % now.size` with the remainder that you want.
+- The invariant may use `%`, because it never runs. For the measure, name the variable that gets smaller.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(stock: u8, size: u8) -> u8
+    requires { 0 < size }
+    ensures { result ≡ stock % size }
+{
+    let mut left = stock;
+    while left >= size {
+        left = 0;
+    }
+    left
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Prim.Native.Nat use ◌%◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-left = λ now. now.left ≤ now.stock;
+  loop-left-measure = λ now. now.left;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(stock: u8, size: u8) -> u8
+    requires { 0 < size }
+    ensures { result ≡ stock % size }
+{
+    let mut left = stock;
+    while left >= size {
+        left -= size;
+    }
+    left
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Prim.Native.Nat use ◌%◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-left = λ now. now.left % now.size ≡ now.stock % now.size;
+  loop-left-measure = λ now. now.left;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(stock, size):
+    if size == 0:
+        raise ValueError("requires 0 < size")
+    return stock % size
+
+def cases():
+    return [dict(zip(['stock', 'size'], values)) for values in [
+        (29, 7),
+        (28, 7),
+        (0, 1),
+        (6, 7),
+        (255, 1),
+        (255, 255),
+        (254, 255),
+        (255, 16),
+    ]]
+
+def build():
+    return Problem(slug="remainder_proof", title="Prove a remainder by subtraction", difficulty="medium",
+                   summary="Supply the invariant and the measure for a loop that removes full pallets.", params=['stock', 'size'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The invariant keeps the remainder equal to the one in the contract. When the loop stops, `left` is below `size`, so `left % size` is `left` itself.
+
+The measure depends on `requires`. With size 0 the subtraction would change nothing and the loop would never end. The condition `0 < size` makes every pass shrink `left`.
+
+```rattle
+#[total]
+pub fn solve(stock: u8, size: u8) -> u8
+    requires { 0 < size }
+    ensures { result ≡ stock % size }
+{
+    let mut left = stock;
+    while left >= size {
+        left -= size;
+    }
+    left
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Prim.Native.Nat use ◌%◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-left = λ now. now.left % now.size ≡ now.stock % now.size;
+  loop-left-measure = λ now. now.left;
+}
+```
+
+## Prove that recursion ends
+id: recursion_size
+minutes: 8
+summary: Give a recursive function a size that shrinks with every call.
+concepts: recursion, size, base case, contract
+
+A recursive call uses the function’s own contract. If `parity(count - 2)` returns, its `ensures` tells you what it returned. You prove one step and rely on the smaller call for the rest. This is fair only if the calls get smaller, so a `#[total]` recursive function needs a **size**.
+
+```rattle
+#[total]
+fn parity(count: u8) -> u8
+    ensures { result ≡ count % 2 }
+{
+    if count < 2 { count } else { parity(count - 2) }
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", parity(29), parity(254));
+}
+
+//@ proofs/Invariants.antt
+from Prim.Native.Nat use ℕ
+
+abbrev pub parity-size : ℕ → ℕ
+parity-size count = count
+```
+
+**Expected output**
+
+```text
+1 0
+```
+
+**Step by step**
+
+1. Below 2 the function returns `count` itself. 0 and 1 are their own remainders.
+2. Otherwise the smaller call returns `(count - 2) % 2`, by the contract. Taking away 2 does not change that remainder.
+3. `parity-size` takes the same arguments as `parity`. The recursive call has size `count - 2`, which is below `count`.
+
+The size is an ordinary AnTT function. Its type lists the arguments and ends in `ℕ`. A function with two byte parameters has a size of type `ℕ → ℕ → ℕ`.
+
+The branch matters twice. It proves that `count - 2` doesn't go below zero, and it proves that the size gets smaller.
+
+**Predict** · Change the first test to `count < 1`. What fails?
+
+<details><summary>Show the reasoning</summary>
+
+At `count = 1` the function would compute `1 - 2`. The checker leaves the subtraction goal open, because the branch now guarantees only `1 ≤ count`.
+
+</details>
+
+**Chapter check** · A loop repeats `n = n / 2` while `n > 0`. Which measure proves that it ends?
+
+- `now.n`
+- `255 - now.n`
+- The number of passes so far
+
+<details><summary>Check your answer</summary>
+
+`now.n`. Half of a positive number is smaller than the number. The other two grow from pass to pass, and a measure has to shrink.
+
+</details>
+
+## Prove a recursive digit count
+id: digits_proof
+difficulty: medium
+minutes: 10
+summary: Count decimal digits with one recursive call and a proved size.
+concepts: recursion, size, implication
+
+Return how many decimal digits a byte needs. The contract lists the three possible answers. Read `value < 10 → result ≡ 1` as “if `value` is below 10, the result is 1”.
+
+Solve it with a recursive call to `solve`, and give the size that makes the call legal. For 208, the calls receive 208, 20 and 2.
+
+### Hints
+- One digit needs no recursive call. Otherwise remove the last digit with `value / 10`.
+- The removed digit adds 1 to the answer for the prefix. The size can be the argument itself.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(value: u8) -> u8
+    ensures {
+        (value < 10 → result ≡ 1)
+        × (10 ≤ value → value < 100 → result ≡ 2)
+        × (100 ≤ value → result ≡ 3)
+    }
+{
+    1
+}
+
+//@ proofs/Invariants.antt
+from Prim.Native.Nat use ℕ
+
+abbrev pub solve-size : ℕ → ℕ
+solve-size value = 0
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(value: u8) -> u8
+    ensures {
+        (value < 10 → result ≡ 1)
+        × (10 ≤ value → value < 100 → result ≡ 2)
+        × (100 ≤ value → result ≡ 3)
+    }
+{
+    if value < 10 { 1 } else { 1 + solve(value / 10) }
+}
+
+//@ proofs/Invariants.antt
+from Prim.Native.Nat use ℕ
+
+abbrev pub solve-size : ℕ → ℕ
+solve-size value = value
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(value):
+    return len(str(value))
+
+def cases():
+    return [dict(zip(['value'], values)) for values in [
+        (208,),
+        (0,),
+        (9,),
+        (10,),
+        (99,),
+        (100,),
+        (255,),
+    ]]
+
+def build():
+    return Problem(slug="digits_proof", title="Prove a recursive digit count", difficulty="medium",
+                   summary="Count decimal digits with one recursive call and a proved size.", params=['value'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The checker reads the contract at the recursive call. If `value` is from 10 through 99, then `value / 10` is below 10 and the call returns 1. From 100 up, the prefix is from 10 through 25 and the call returns 2. The addition fits because those are the only results.
+
+A size of 0 for every input fails, because the recursive call has to be strictly smaller.
+
+```rattle
+#[total]
+pub fn solve(value: u8) -> u8
+    ensures {
+        (value < 10 → result ≡ 1)
+        × (10 ≤ value → value < 100 → result ≡ 2)
+        × (100 ≤ value → result ≡ 3)
+    }
+{
+    if value < 10 { 1 } else { 1 + solve(value / 10) }
+}
+
+//@ proofs/Invariants.antt
+from Prim.Native.Nat use ℕ
+
+abbrev pub solve-size : ℕ → ℕ
+solve-size value = value
+```
+
+## Prove what a vector contains
+id: proved_vector
+minutes: 10
+summary: State every item of a result and prove the loop that builds it.
+concepts: Vec, list append, ruleset
+
+A contract can describe a whole vector. Here each reading above the limit is replaced by the limit. The specification builds the expected list, and the proof shows that the vector is equal to it, item by item and in order.
+
+```rattle
+#[total]
+fn cap_all(readings: &[u8], limit: u8) -> Vec<u8>
+    ensures { result ≡ specs.capped limit readings.now }
+{
+    let mut out = Vec::new();
+    for &x in readings {
+        out.push(if x > limit { limit } else { x });
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", cap_all(&[4, 8, 6, 2], 6));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use min, ℕ
+from std.List use List, [], ◌∷◌
+
+abbrev pub capped : ℕ → List ℕ → List ℕ
+capped _ [] = []
+capped limit (x ∷ rest) = min x limit ∷ capped limit rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use cap_all-given
+from Rattle.dock.specs use capped
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub cap_all {𝓁} : cap_all-given {𝓁, _}
+cap_all = record {
+  loop-x = λ now. now.out ++ capped now.limit now.x-iterator ≡ capped now.limit now.readings.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+**Expected output**
+
+```text
+[4, 6, 6, 2]
+```
+
+**Step by step**
+
+1. `++` joins two lists. The vector so far, followed by the expected output for the rest, is the full expected output.
+2. `push` puts one item at the end of `out`. The same item leaves the front of the expected rest, so the joined list is unchanged.
+3. At the end the rest is `[]`, and `out ++ []` is `out`.
+
+| Left to visit | `out` | Expected rest |
+|---|---|---|
+| 4, 8, 6, 2 | `[]` | `[4, 6, 6, 2]` |
+| 6, 2 | `[4, 6]` | `[6, 2]` |
+| none | `[4, 6, 6, 2]` | `[]` |
+
+The proof regroups joined lists, and the standard tactic doesn’t do that by itself. `proofs/Lib.antt` picks the tactic. It takes the usual rules, `auto`, and adds two facts from the library: `append-nil` says that `s ++ []` is `s`, and `append_assoc` says that the grouping of `++` doesn’t matter.
+
+**Predict** · Would the contract still hold if the program built the vector backward and forgot to reverse it?
+
+<details><summary>Show the reasoning</summary>
+
+Only when the expected list reads the same in both directions. List equality includes order, so the proof for every input fails.
+
+</details>
+
+## Prove a filter
+id: kept_readings
+difficulty: medium
+minutes: 12
+summary: Keep the readings within a limit and prove that none is lost or reordered.
+concepts: filter, Vec, loop invariant
+
+Return the readings that are at most `limit`, in their original order and with duplicates. For `[4, 8, 6, 4]` and limit 6, return `[4, 6, 4]`.
+
+Write the loop body and the invariant. `proofs/Lib.antt` already has the facts about joined lists.
+
+### Hints
+- Push `x` only when it belongs in the result.
+- The vector so far, joined with the expected output for the rest, is the full expected output. Use `kept` where the lesson used `capped`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(readings: &[u8], limit: u8) -> Vec<u8>
+    ensures { result ≡ specs.kept limit readings.now }
+{
+    let mut out = Vec::new();
+    for &x in readings {
+        out.push(x);
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub kept : ℕ → List ℕ → List ℕ
+kept _ [] = []
+kept limit (x ∷ rest) = cond (leb x limit) (x ∷ kept limit rest) (kept limit rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use kept
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ≡ now.out;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(readings: &[u8], limit: u8) -> Vec<u8>
+    ensures { result ≡ specs.kept limit readings.now }
+{
+    let mut out = Vec::new();
+    for &x in readings {
+        if x <= limit {
+            out.push(x);
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub kept : ℕ → List ℕ → List ℕ
+kept _ [] = []
+kept limit (x ∷ rest) = cond (leb x limit) (x ∷ kept limit rest) (kept limit rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use kept
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ kept now.limit now.x-iterator ≡ kept now.limit now.readings.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(readings, limit):
+    return [x for x in readings if x <= limit]
+
+def cases():
+    return [dict(zip(['readings', 'limit'], values)) for values in [
+        ([4, 8, 6, 4], 6),
+        ([], 5),
+        ([9, 9], 3),
+        ([0], 0),
+        ([255, 254, 255], 254),
+        ([1, 2, 3], 255),
+        ([5, 1, 5, 2], 4),
+    ]]
+
+def build():
+    return Problem(slug="kept_readings", title="Prove a filter", difficulty="medium",
+                   summary="Keep the readings within a limit and prove that none is lost or reordered.", params=['readings', 'limit'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The two branches match the two outcomes of `cond`. When `x` is kept, it moves from the front of the expected rest to the end of `out`. When it is dropped, `kept` skips it as well and `out` stays the same.
+
+A test on examples could miss a filter that drops the last duplicate. The contract equates the whole list, so this proof can’t.
+
+```rattle
+#[total]
+pub fn solve(readings: &[u8], limit: u8) -> Vec<u8>
+    ensures { result ≡ specs.kept limit readings.now }
+{
+    let mut out = Vec::new();
+    for &x in readings {
+        if x <= limit {
+            out.push(x);
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub kept : ℕ → List ℕ → List ℕ
+kept _ [] = []
+kept limit (x ∷ rest) = cond (leb x limit) (x ∷ kept limit rest) (kept limit rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use kept
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ kept now.limit now.x-iterator ≡ kept now.limit now.readings.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+## Give a loop the lemma it needs
+id: countdown_lemma
+minutes: 16
+summary: Find the missing fact behind a failed loop goal and prove it once.
+concepts: lemmas, measures, rule sets, reading goals
+
+Your invariant is right, the code is right, and the checker still says no. Often one small fact is missing. This page shows how to find it.
+
+The program counts the cans in a triangular stack, where row `n` holds `n` cans. `specs.triangle` defines the answer with the two shapes of a natural number: `zero`, and `suc n`, which is one more than `n`. No rows need no cans, and `suc n` rows need `suc n` cans more than `n` rows.
+
+The definition peels off the largest row. The loop works from the bottom row up and peels off the row `left`.
+
+```rattle
+#[total]
+fn cans(rows: u8) -> u8
+    requires { specs.triangle rows < 256 }
+    ensures { result ≡ specs.triangle rows }
+{
+    let mut sum = 0;
+    let mut left = rows;
+    while left > 0 {
+        sum += left;
+        left -= 1;
+    }
+    sum
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", cans(9), cans(22));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌
+from Prim.Native.Nat use zero, suc
+
+abbrev pub triangle : ℕ → ℕ
+triangle zero = 0
+triangle (suc n) = suc n + triangle n
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use cans-given
+from Rattle.dock.specs use triangle
+
+abbrev pub cans {𝓁} : cans-given {𝓁, _}
+cans = record {
+  loop-left = λ now. now.sum + triangle now.left ≡ triangle now.args.rows;
+  loop-left-measure = λ now. now.left;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌
+from Prim.Native.Nat use zero, suc
+from std.Path use ap, sym
+from Rattle.dock.specs use triangle
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub peel : (n : ℕ) → 0 < n → triangle n ≡ n + triangle (n - 1)
+peel zero some = absurd omega
+peel (suc n) some =
+    let back : suc n - 1 ≡ n = omega in
+    ap (λ m. suc n + triangle m) (sym back)
+
+pub ruleset default_tactic = (auto, peel)
+```
+
+**Expected output**
+
+```text
+45 253
+```
+
+**Step by step**
+
+1. Remove `peel` from the last line and run the program. Two goals stay open: the addition `sum + left` might overflow, and the invariant might not survive a pass.
+2. Look at what the goals mention: `triangle left` before the pass and `triangle (left - 1)` after it. The definition speaks about `suc n` and `n`. The two forms mean the same, but nothing says so.
+3. Write that sentence down as a lemma: for `n` above 0, `triangle n` is `n + triangle (n - 1)`.
+4. Prove it by cases. For `zero` the assumption `0 < 0` is impossible, so `absurd` closes the case. For `suc n` the only work is that `suc n - 1` is `n`.
+
+**Current and original values.** In an invariant, `now.left` is the variable’s value at the start of a pass, and `now.args.rows` is the argument as the caller passed it. Earlier invariants wrote an argument as `now.limit`, its current value. The two are equal as long as the body never assigns to that parameter.
+
+**Two new words.** `ap f p` turns a proof of `a ≡ b` into a proof of `f a ≡ f b`. `sym p` turns `a ≡ b` around. With `λ m. suc n + triangle m` as `f`, the equation about numbers becomes the equation about stacks.
+
+**A method for a stuck goal**
+
+| Step | Ask |
+|---|---|
+| 1 | Is it true? Try the numbers that the message shows. If they can really happen, fix the code or the invariant |
+| 2 | Which of my own definitions does the goal mention, and with which arguments? |
+| 3 | What connects those arguments? Write it as a sentence for every `n` or every list |
+| 4 | Prove the sentence alone, by cases, and add it to the rule set |
+
+**Predict** · Would a loop that counts up, from row 1 to `rows`, need `peel` as well?
+
+<details><summary>Show the reasoning</summary>
+
+Not `peel`, but another one. The invariant `sum ≡ triangle row` survives a pass by the definition. The addition could still overflow, though, unless you know that `triangle` never decreases, so that `triangle (row + 1) ≤ triangle rows`. The direction of the loop decides which lemma you need.
+
+</details>
+
+## Prove a pyramid of boxes
+id: pyramid_proof
+difficulty: hard
+minutes: 24
+summary: Write an invariant, a measure and the lemma that a loop over squares needs.
+concepts: invariants, measures, lemmas, squares
+
+A pyramid has square layers. The top layer has 1 box, the next 4, then 9, and layer `k` has `k * k`. Return the number of boxes in `layers` layers. For 3 layers return 14.
+
+The loop is ready and runs from the bottom layer to the top. Three parts of the proof are missing:
+
+1. `loop-left` in `proofs/Invariants.antt`, the fact that every pass keeps.
+2. `loop-left-measure`, a number that gets smaller on every pass.
+3. The lemma `peel` in `proofs/Lib.antt`. Its statement is there, and the case for `suc n` isn’t.
+
+### Hints
+- What is `boxes` plus the pyramid that is still to be counted?
+- The measure is the number of layers left, as in the lesson.
+- In the case for `suc n`, only the argument of `pyramid` differs between the two sides. Which function do you pass to `ap`?
+
+### Starter
+```rattle
+#[total]
+pub fn solve(layers: u8) -> u8
+    requires { specs.pyramid layers < 256 }
+    ensures { result ≡ specs.pyramid layers }
+{
+    let mut boxes = 0;
+    let mut left = layers;
+    while left > 0 {
+        boxes += left * left;
+        left -= 1;
+    }
+    boxes
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌
+from Prim.Native.Nat use zero, suc
+
+abbrev pub pyramid : ℕ → ℕ
+pyramid zero = 0
+pyramid (suc n) = suc n * suc n + pyramid n
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use pyramid
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-left = λ now. now.boxes ≡ now.boxes;
+  loop-left-measure = λ now. 0;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≡◌
+from Prim.Native.Nat use zero, suc
+from std.Path use ap, sym
+from Rattle.dock.specs use pyramid
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub peel : (n : ℕ) → 0 < n → pyramid n ≡ n * n + pyramid (n - 1)
+peel zero some = absurd omega
+peel (suc n) some = ?
+
+pub ruleset default_tactic = (auto, peel)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(layers: u8) -> u8
+    requires { specs.pyramid layers < 256 }
+    ensures { result ≡ specs.pyramid layers }
+{
+    let mut boxes = 0;
+    let mut left = layers;
+    while left > 0 {
+        boxes += left * left;
+        left -= 1;
+    }
+    boxes
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌
+from Prim.Native.Nat use zero, suc
+
+abbrev pub pyramid : ℕ → ℕ
+pyramid zero = 0
+pyramid (suc n) = suc n * suc n + pyramid n
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use pyramid
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-left = λ now. now.boxes + pyramid now.left ≡ pyramid now.args.layers;
+  loop-left-measure = λ now. now.left;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≡◌
+from Prim.Native.Nat use zero, suc
+from std.Path use ap, sym
+from Rattle.dock.specs use pyramid
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub peel : (n : ℕ) → 0 < n → pyramid n ≡ n * n + pyramid (n - 1)
+peel zero some = absurd omega
+peel (suc n) some =
+    let back : suc n - 1 ≡ n = omega in
+    ap (λ m. suc n * suc n + pyramid m) (sym back)
+
+pub ruleset default_tactic = (auto, peel)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(layers):
+    boxes = sum(k * k for k in range(layers + 1))
+    if boxes > 255:
+        raise ValueError("requires fewer than 256 boxes")
+    return boxes
+
+def cases():
+    return [dict(zip(['layers'], values)) for values in [
+        (3,),
+        (0,),
+        (1,),
+        (2,),
+        (5,),
+        (8,),
+    ]]
+
+def build():
+    return Problem(slug="pyramid_proof", title='Prove a pyramid of boxes', difficulty="hard",
+                   summary='Write an invariant, a measure and the lemma that a loop over squares needs.',
+                   params=['layers'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The invariant says “counted plus not yet counted is everything”. That pattern fits most loops that take a whole apart. At the end `left` is 0, the pyramid of 0 layers is 0, and the invariant becomes the promise.
+
+`peel` does two jobs. It shows that the invariant survives a pass. It also shows that neither `left * left` nor the sum overflows, because both are part of a total below 256.
+
+Eight layers give 204 boxes, and nine would give 285. The contract leaves that limit to the caller, and doesn’t name the number 8.
+
+```rattle
+#[total]
+pub fn solve(layers: u8) -> u8
+    requires { specs.pyramid layers < 256 }
+    ensures { result ≡ specs.pyramid layers }
+{
+    let mut boxes = 0;
+    let mut left = layers;
+    while left > 0 {
+        boxes += left * left;
+        left -= 1;
+    }
+    boxes
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌
+from Prim.Native.Nat use zero, suc
+
+abbrev pub pyramid : ℕ → ℕ
+pyramid zero = 0
+pyramid (suc n) = suc n * suc n + pyramid n
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use pyramid
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-left = λ now. now.boxes + pyramid now.left ≡ pyramid now.args.layers;
+  loop-left-measure = λ now. now.left;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≡◌
+from Prim.Native.Nat use zero, suc
+from std.Path use ap, sym
+from Rattle.dock.specs use pyramid
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub peel : (n : ℕ) → 0 < n → pyramid n ≡ n * n + pyramid (n - 1)
+peel zero some = absurd omega
+peel (suc n) some =
+    let back : suc n - 1 ≡ n = omega in
+    ap (λ m. suc n * suc n + pyramid m) (sym back)
+
+pub ruleset default_tactic = (auto, peel)
+```
+
+# 14 · Invariants and models
+Put a rule and a meaning into a type, then keep the same rule by hand across calls that share one borrowed counter.
+
+## Give a struct a rule it can’t break
+id: type_invariant
+minutes: 10
+summary: Attach a fact to a type so that every method can rely on it.
+concepts: ghost field, type invariant, model
+
+A function that subtracts `used` from `size` needs `used ≤ size` in its `requires` clause, and so does the next one. Move the rule into the type. A `ghost` field states a fact about the other fields. It exists only in proofs and takes no memory.
+
+```rattle
+#[derive(Drop)]
+struct Bin {
+    used: u8,
+    size: u8,
+    ghost fits: { used ≤ size },
+}
+
+impl Bin {
+    #[total]
+    fn room(&self) -> u8
+        ensures { result + self.now.used ≡ self.now.size }
+    {
+        self.size - self.used
+    }
+
+    #[total]
+    fn add(&mut self, count: u8) -> u8
+        ensures { (self.new.size ≡ self.old.size) × (self.new.used + result ≡ self.old.used + count) }
+    {
+        let room = self.size - self.used;
+        let taken = if count < room { count } else { room };
+        self.used += taken;
+        count - taken
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut bin = Bin { used: 3, size: 10 };
+    let refused = bin.add(9);
+    println!("{} {}", refused, bin.room());
+}
+```
+
+**Expected output**
+
+```text
+2 0
+```
+
+**Step by step**
+
+1. Creating a `Bin` has to prove the rule. `3 ≤ 10` holds, so the checker accepts the value.
+2. `room` subtracts without a `requires` clause. Any function that receives a `Bin` may use `used ≤ size`.
+3. `add` changes `used`, so it has to prove the rule again. It takes only what fits, and returns the 2 crates that don’t.
+
+Compare the two places for a rule:
+
+| Where the rule is | Who proves it | Who may use it |
+|---|---|---|
+| `requires` on a function | Every caller of that function | That function’s body |
+| `ghost` field on a type | Code that creates or changes a value | Every function that receives a value |
+
+A rule in the type can’t be forgotten in a new method. Try `Bin { used: 11, size: 10 }`: the program is rejected before it runs.
+
+**Predict** · A new method does `self.size -= 1` with no test. Which goals fail?
+
+<details><summary>Show the reasoning</summary>
+
+There are two. `size` may be 0, so the subtraction can go below zero. If the bin is full, the smaller size also breaks `used ≤ size`.
+
+</details>
+
+**Chapter check** · Where does the fact “the list of open orders is sorted” belong if ten functions rely on it and two change the list?
+
+- In a `requires` clause on each of the ten functions
+- In a `ghost` field of the type that holds the list
+- In a loop invariant
+
+<details><summary>Check your answer</summary>
+
+In the type. Only the two functions that change the list have to prove it again, and all ten can use it. A loop invariant is private to one loop.
+
+</details>
+
+## Protect a bin with a type invariant
+id: bin_invariant
+difficulty: hard
+minutes: 16
+summary: Add the missing rule to a struct and prove two deliveries through its method.
+concepts: ghost field, method contract, min
+
+Two deliveries arrive at a bin with room for `size` crates. Return how many crates the bin holds afterward. Crates that don’t fit are turned away.
+
+The starter’s `add` doesn’t pass the checker. Give `Bin` a ghost field with the rule that is missing, then add only as many crates as fit. For size 9 and deliveries of 4 and 200, return 9.
+
+Keep the call to `add` for both deliveries, and strengthen its `ensures` clause. The checker sees only that clause when it proves `solve`.
+
+### Hints
+- Why is `self.size - self.used` safe? Write that reason as `ghost fits: { ... },` in the struct.
+- Compute the room, then add either `count` or the room.
+- The clause of `add` needs two facts joined with `×`: the size stays the same, and the new `used` is a minimum. Write old and new fields as `self.old.used` and `self.new.used`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(size: u8, first: u8, second: u8) -> u8
+    ensures { result ≡ min size (first + second) }
+{
+    #[derive(Drop)]
+    struct Bin {
+        used: u8,
+        size: u8,
+    }
+
+    impl Bin {
+        #[total]
+        fn add(&mut self, count: u8)
+            ensures {
+                self.new.size ≡ self.old.size
+            }
+        {
+            let room = self.size - self.used;
+            self.used += room;
+        }
+    }
+
+    let mut bin = Bin { used: 0, size };
+    bin.add(first);
+    bin.add(second);
+    bin.used
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(size: u8, first: u8, second: u8) -> u8
+    ensures { result ≡ min size (first + second) }
+{
+    #[derive(Drop)]
+    struct Bin {
+        used: u8,
+        size: u8,
+        ghost fits: { used ≤ size },
+    }
+
+    impl Bin {
+        #[total]
+        fn add(&mut self, count: u8)
+            ensures {
+                (self.new.size ≡ self.old.size)
+                × (self.new.used ≡ min self.old.size (self.old.used + count))
+            }
+        {
+            let room = self.size - self.used;
+            self.used += if count < room { count } else { room };
+        }
+    }
+
+    let mut bin = Bin { used: 0, size };
+    bin.add(first);
+    bin.add(second);
+    bin.used
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(size, first, second):
+    return min(size, first + second)
+
+def cases():
+    return [dict(zip(['size', 'first', 'second'], values)) for values in [
+        (9, 4, 200),
+        (9, 4, 5),
+        (9, 4, 4),
+        (0, 1, 1),
+        (255, 255, 255),
+        (255, 200, 55),
+        (10, 0, 0),
+        (3, 3, 1),
+    ]]
+
+def build():
+    return Problem(slug="bin_invariant", title="Protect a bin with a type invariant", difficulty="hard",
+                   summary="Add the missing rule to a struct and prove two deliveries through its method.", params=['size', 'first', 'second'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The ghost field makes the subtraction safe in every method. `add` proves the field again, because it never adds more than the room.
+
+`solve` knows nothing about the body of `add`. After the first call `used` is `min size first`, and after the second `min size (min size first + second)`. That equals `min size (first + second)`: once the bin is full, both sides are `size`. If the clause of `add` leaves out the size, the second step can’t be proved, since the bin might have shrunk.
+
+```rattle
+#[total]
+pub fn solve(size: u8, first: u8, second: u8) -> u8
+    ensures { result ≡ min size (first + second) }
+{
+    #[derive(Drop)]
+    struct Bin {
+        used: u8,
+        size: u8,
+        ghost fits: { used ≤ size },
+    }
+
+    impl Bin {
+        #[total]
+        fn add(&mut self, count: u8)
+            ensures {
+                (self.new.size ≡ self.old.size)
+                × (self.new.used ≡ min self.old.size (self.old.used + count))
+            }
+        {
+            let room = self.size - self.used;
+            self.used += if count < room { count } else { room };
+        }
+    }
+
+    let mut bin = Bin { used: 0, size };
+    bin.add(first);
+    bin.add(second);
+    bin.used
+}
+```
+
+## Show callers a number, not your fields
+id: type_model
+minutes: 14
+summary: Give a type a model so that its contracts say what it means.
+concepts: model, ghost field, abstraction, representation
+
+A type invariant says which values are allowed. A **model** says what a value means. Contracts then speak about the meaning, and callers never see how you store it.
+
+A water meter stores whole liters and tenths in two bytes. To its callers it is one number: the tenths of a liter that have passed.
+
+```rattle
+use core::marker::Model;
+
+#[derive(Drop)]
+struct Meter {
+    whole: u8,
+    tenths: u8,
+    ghost tidy: { tenths < 10 },
+}
+
+impl Model for Meter {
+    ghost Value = { ℕ };
+    ghost Meter = { λ whole tenths. whole * 10 + tenths };
+    ghost any = { 0 };
+}
+
+impl Meter {
+    #[total]
+    fn read(&self) -> u16
+        ensures { result ≡ self.now }
+    {
+        self.whole as u16 * 10 + self.tenths as u16
+    }
+
+    #[total]
+    fn tick(&mut self)
+        requires { self.old < 2559 }
+        ensures { self.new ≡ self.old + 1 }
+    {
+        if self.tenths == 9 {
+            self.whole += 1;
+            self.tenths = 0;
+        } else {
+            self.tenths += 1;
+        }
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut meter = Meter { whole: 4, tenths: 9 };
+    meter.tick();
+    println!("{} {} {}", meter.whole, meter.tenths, meter.read());
+}
+```
+
+**Expected output**
+
+```text
+5 0 50
+```
+
+**Step by step**
+
+1. `ghost Value = { ℕ };` says that contracts see a `Meter` as a natural number.
+2. `ghost Meter = { λ whole tenths. .. };` computes that number from the fields, in the order of the struct.
+3. `tick` promises `self.new ≡ self.old + 1`. The carry from tenths to liters is a detail of the body.
+4. The bound 2559 is the largest value that the two bytes can show: 255 liters and 9 tenths.
+5. `ghost any` is some value of the model. The checker wants to know that there is one.
+
+| | Invariant | Model |
+|---|---|---|
+| Answers | Which field values may occur? | What does the value stand for? |
+| Written as | `ghost name: { CLAIM },` in the struct | `impl Model for T` |
+| Seen by callers | Only through contracts | In every contract, as `self.now`, `self.old` and `self.new` |
+| Here | Tenths stay below 10 | `whole * 10 + tenths` |
+
+**Why bother?** Suppose you later store a single `u16` instead. The invariant and the model change, and the contracts of `read` and `tick` don’t. Every caller’s proof still holds. This is the usual promise of hidden fields, now checked.
+
+**What goes wrong first?** With a model, `self.now` is a number, so `self.now.tenths` in a contract is an error. If callers need the tenths, promise them in terms of the model: `result ≡ self.now % 10`.
+
+**Predict** · Remove the ghost field `tidy` and keep the rest. Does `tick` still keep its promise?
+
+<details><summary>Show the reasoning</summary>
+
+No. The fields 0 and 255 would be allowed, and `tick` would try to compute `255 + 1` for the tenths. The invariant is what makes the body’s single test for 9 enough.
+
+</details>
+
+## Count down a kitchen timer
+id: timer_model
+difficulty: hard
+minutes: 20
+summary: Prove a borrow from minutes to seconds against a one-number model.
+concepts: model, type invariant, remainder
+
+A kitchen timer stores minutes and seconds. Return the seconds it shows after one tick. For 2 minutes and 0 seconds the timer goes to 1:59, so return 59.
+
+The model is ready: contracts see a `Timer` as its total number of seconds. Two methods aren’t done:
+
+1. `tick` handles only the case where the seconds are above 0. Make it borrow from the minutes, and promise that the total falls by one.
+2. `shown` returns the seconds, but its contract promises nothing. State the promise in terms of the model.
+
+Add the type invariant that `shown` needs. `tick` then has to keep it.
+
+### Hints
+- Which values may `seconds` have on a real timer? Put that into a ghost field.
+- In `tick`, `self.old` is the total. The caller promises `0 < self.old`. What does that say about the minutes if the seconds are 0?
+- With `minutes * 60 + seconds` as the total, how do you get the seconds back with `%`?
+
+### Starter
+```rattle
+#[total]
+pub fn solve(minutes: u8, seconds: u8) -> u8
+    requires { (seconds < 60) × (0 < minutes * 60 + seconds) }
+    ensures { result ≡ (minutes * 60 + seconds - 1) % 60 }
+{
+    #[derive(Drop)]
+    struct Timer {
+        minutes: u8,
+        seconds: u8,
+    }
+
+    impl core::marker::Model for Timer {
+        ghost Value = { ℕ };
+        ghost Timer = { λ minutes seconds. minutes * 60 + seconds };
+        ghost any = { 0 };
+    }
+
+    impl Timer {
+        #[total]
+        fn tick(&mut self)
+            requires { 0 < self.old }
+        {
+            if self.seconds > 0 {
+                self.seconds -= 1;
+            }
+        }
+
+        #[total]
+        fn shown(&self) -> u8 {
+            self.seconds
+        }
+    }
+
+    let mut timer = Timer { minutes, seconds };
+    timer.tick();
+    timer.shown()
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(minutes: u8, seconds: u8) -> u8
+    requires { (seconds < 60) × (0 < minutes * 60 + seconds) }
+    ensures { result ≡ (minutes * 60 + seconds - 1) % 60 }
+{
+    #[derive(Drop)]
+    struct Timer {
+        minutes: u8,
+        seconds: u8,
+        ghost tidy: { seconds < 60 },
+    }
+
+    impl core::marker::Model for Timer {
+        ghost Value = { ℕ };
+        ghost Timer = { λ minutes seconds. minutes * 60 + seconds };
+        ghost any = { 0 };
+    }
+
+    impl Timer {
+        #[total]
+        fn tick(&mut self)
+            requires { 0 < self.old }
+            ensures { self.new + 1 ≡ self.old }
+        {
+            if self.seconds > 0 {
+                self.seconds -= 1;
+            } else {
+                self.minutes -= 1;
+                self.seconds = 59;
+            }
+        }
+
+        #[total]
+        fn shown(&self) -> u8
+            ensures { result ≡ self.now % 60 }
+        {
+            self.seconds
+        }
+    }
+
+    let mut timer = Timer { minutes, seconds };
+    timer.tick();
+    timer.shown()
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(minutes, seconds):
+    if seconds >= 60 or minutes * 60 + seconds == 0:
+        raise ValueError("requires seconds < 60 and some time left")
+    return (minutes * 60 + seconds - 1) % 60
+
+def cases():
+    return [dict(zip(['minutes', 'seconds'], values)) for values in [
+        (2, 0),
+        (0, 1),
+        (0, 59),
+        (1, 0),
+        (255, 0),
+        (255, 59),
+        (7, 30),
+    ]]
+
+def build():
+    return Problem(slug="timer_model", title='Count down a kitchen timer', difficulty="hard",
+                   summary='Prove a borrow from minutes to seconds against a one-number model.',
+                   params=['minutes', 'seconds'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+In the `else` branch the seconds are 0 and the total isn’t, so the minutes are above 0 and the subtraction is safe. The precondition speaks about the total, and the model connects it with the fields.
+
+`shown` needs the invariant. Without `seconds < 60`, the timer could store 1 minute and 75 seconds, and the remainder of 135 by 60 is 15.
+
+`solve` never looks inside the timer. It composes two sentences: the total falls by one, and the display is the total modulo 60.
+
+```rattle
+#[total]
+pub fn solve(minutes: u8, seconds: u8) -> u8
+    requires { (seconds < 60) × (0 < minutes * 60 + seconds) }
+    ensures { result ≡ (minutes * 60 + seconds - 1) % 60 }
+{
+    #[derive(Drop)]
+    struct Timer {
+        minutes: u8,
+        seconds: u8,
+        ghost tidy: { seconds < 60 },
+    }
+
+    impl core::marker::Model for Timer {
+        ghost Value = { ℕ };
+        ghost Timer = { λ minutes seconds. minutes * 60 + seconds };
+        ghost any = { 0 };
+    }
+
+    impl Timer {
+        #[total]
+        fn tick(&mut self)
+            requires { 0 < self.old }
+            ensures { self.new + 1 ≡ self.old }
+        {
+            if self.seconds > 0 {
+                self.seconds -= 1;
+            } else {
+                self.minutes -= 1;
+                self.seconds = 59;
+            }
+        }
+
+        #[total]
+        fn shown(&self) -> u8
+            ensures { result ≡ self.now % 60 }
+        {
+            self.seconds
+        }
+    }
+
+    let mut timer = Timer { minutes, seconds };
+    timer.tick();
+    timer.shown()
+}
+```
 
 ## Write the policy before the update
 id: admission_policy
@@ -6580,7 +9571,7 @@ fn main() {
 2. Accept the three crates. The next calculation reads the updated stock of 9, so it accepts only one of the next five.
 3. Print both receipts and the final stock. The new total equals the old stock plus both accepted quantities.
 
-In a larger program you could put a bound in a `ghost` field of a struct. It contributes a proof obligation whenever the struct is built or changed, without occupying space in the running program. Here the two snapshots make the bound visible at the function boundary.
+In `Bin` this bound was a `ghost` field. The next exercise has no struct. The count is a borrowed byte, so the bound goes into `requires` as `used.old ≤ capacity`, and the `ensures` clause must let the caller prove it again for the next call.
 
 **Predict** · Start with 10 occupied slots. What receipts and final stock will the program print?
 
@@ -6590,7 +9581,7 @@ The program prints `0 0 10`. The first offer finds no free slots. Its receipt is
 
 </details>
 
-**Chapter check** · A proposed contract only demands `used.new ≤ capacity` and `used.new ≡ used.old + result`. Which implementation passes these two requirements for every valid input but violates the policy?
+**Quick check** · A proposed contract only demands `used.new ≤ capacity` and `used.new ≡ used.old + result`. Which implementation passes these two requirements for every valid input but violates the policy?
 
 - Return 0 and leave the inventory unchanged.
 - Return the offer and always add the whole offer.
@@ -6605,13 +9596,13 @@ With 6 of 10 slots occupied and an offer of 3, refusing all three keeps both wea
 ## Project · Admit a batch and issue a receipt
 id: admit_batch
 summary: Update the borrowed count and report the largest batch that fits.
-difficulty: hard
+difficulty: medium
 minutes: 16
 concepts: invariants, contracts, bounded updates
 
 Implement one admission decision. The caller lends the occupied count, supplies capacity and offers a batch. Return the number accepted. Update the borrowed byte by exactly the accepted amount. The caller guarantees the starting count is valid.
 
-The harness shows `[accepted, final use]`. With `(used, capacity, offered) = (6, 10, 8)`, expect `[4, 10]`. With `(250, 254, 255)`, expect `[4, 254]`. Test a full dock and a zero offer too. Can you justify both arithmetic operations without computing an overflowing sum?
+The tests show `[accepted, final use]`. With `(used, capacity, offered) = (6, 10, 8)`, expect `[4, 10]`. With `(250, 254, 255)`, expect `[4, 254]`. Test a full dock and a zero offer too. Can you justify both arithmetic operations without computing an overflowing sum?
 
 ### Hints
 - Compute the available space from the original use. Decide which of the two counts limits the transfer.
@@ -6659,7 +9650,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="admit_batch", title="Project · Admit a batch and issue a receipt", difficulty="hard",
+    return Problem(slug="admit_batch", title="Project · Admit a batch and issue a receipt", difficulty="medium",
                    summary="invariants, contracts, bounded updates", params=['used', 'capacity', 'offered'], reference=reference, functional_cases=cases)
 ```
 
@@ -6815,6 +9806,2121 @@ pub fn solve(used: &mut u8, capacity: u8, order: u8, offered: u8) -> u8
 }
 ```
 
+# 15 · Specifications that say enough
+Write contracts that a caller can use, and audit contracts that only look strict.
+
+## Let a caller test your contract
+id: contract_strength
+minutes: 12
+summary: Find out whether a clause says enough by proving something with it.
+concepts: specification, modularity, strongest postcondition
+
+When the checker proves a caller, it reads the contract of the function that is called, and never its body. So a caller is the best test of a contract. If a caller that should be provable isn’t, the clause says too little.
+
+```rattle
+#[total]
+fn larger(x: u8, y: u8) -> u8
+    ensures at_least { (x ≤ result) × (y ≤ result) }
+    ensures one_of { (result ≡ x) ⊎ (result ≡ y) }
+{
+    if x < y { y } else { x }
+}
+
+#[total]
+fn largest(a: u8, b: u8, c: u8) -> u8
+    ensures { result ≡ max a (max b c) }
+{
+    larger(a, larger(b, c))
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", largest(9, 4, 1), largest(3, 4, 4));
+}
+```
+
+**Expected output**
+
+```text
+9 4
+```
+
+**Step by step**
+
+1. Chapter 1 showed that `at_least` alone allows a body that returns 255.
+2. `one_of` closes that gap. Together the two clauses leave one possible result for each input.
+3. `largest` calls `larger` twice and proves an exact answer. That works only because the clauses fix the result.
+
+**See what a caller sees.** Remove the clause `one_of`. `larger` still passes. The error moves to `largest`, with values that make no sense if you think of the body:
+
+```
+goal returns : ⟦result ≡ max a (max b c)⟧
+  -- the goal fails, at result = 1, a = 0, b = 0, c = 0
+```
+
+`larger(0, 0)` never returns 1. But its contract doesn’t say so, and the contract is all that `largest` may use. When a counterexample looks impossible, look for a clause that is missing, not for a bug in the body.
+
+**Three ways to say the same thing**
+
+| Style | For “the larger one” | Good when |
+|---|---|---|
+| Equation | `result ≡ max x y` | A clear mathematical definition exists |
+| Properties | `at_least` and `one_of` | You know what must hold, and there is no simple formula |
+| Relation of old and new | `x.new + result ≡ x.old + count` | The function changes something |
+
+Prefer an equation when it is simpler than the code. If it only repeats the code in other symbols, it repeats the bugs too, and properties say more.
+
+**Predict** · Does `largest` still pass if `larger` promises only `one_of`?
+
+<details><summary>Show the reasoning</summary>
+
+No. For 9 and 4, `larger` could then return 4. The counterexample would show a result that is one of the inputs and not the largest.
+
+</details>
+
+## Write the contract of a withdrawal
+id: withdrawal_contract
+difficulty: hard
+minutes: 18
+summary: Describe both outcomes of a function that changes a balance or refuses.
+concepts: postconditions, cases, old and new
+
+`withdraw` takes money from a balance and returns `true`, or leaves the balance alone and returns `false`. `solve` calls it once and returns the balance. If the money isn’t enough, it returns 255 as a signal.
+
+All the bodies are right, and `solve` still can’t be proved, because the contract of `withdraw` is too weak. It would also accept a body that returns `false` and empties the account.
+
+Replace the `ensures` clause of `withdraw`. Describe both outcomes: when each happens, what the result is, and what the balance is afterward. Don’t change any body.
+
+### Hints
+- There are two outcomes, so the clause has the form `(...) ⊎ (...)`.
+- Each side needs three facts joined with `×`: the condition, the result as `result ≡ true` or `result ≡ false`, and the new balance.
+- For the balance after a withdrawal, write `balance.new + amount ≡ balance.old`. Don’t forget to say that a refusal changes nothing.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(start: u8, amount: u8) -> u8
+    ensures { result ≡ cond (leb amount start) (start - amount) 255 }
+{
+    #[total]
+    fn withdraw(balance: &mut u8, amount: u8) -> bool
+        ensures { balance.new ≤ balance.old }
+    {
+        if amount <= *balance {
+            *balance -= amount;
+            true
+        } else {
+            false
+        }
+    }
+
+    let mut balance = start;
+    if withdraw(&mut balance, amount) { balance } else { 255 }
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(start: u8, amount: u8) -> u8
+    ensures { result ≡ cond (leb amount start) (start - amount) 255 }
+{
+    #[total]
+    fn withdraw(balance: &mut u8, amount: u8) -> bool
+        ensures {
+            ((amount ≤ balance.old) × (result ≡ true) × (balance.new + amount ≡ balance.old))
+            ⊎ ((balance.old < amount) × (result ≡ false) × (balance.new ≡ balance.old))
+        }
+    {
+        if amount <= *balance {
+            *balance -= amount;
+            true
+        } else {
+            false
+        }
+    }
+
+    let mut balance = start;
+    if withdraw(&mut balance, amount) { balance } else { 255 }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(start, amount):
+    return start - amount if amount <= start else 255
+
+def cases():
+    return [dict(zip(['start', 'amount'], values)) for values in [
+        (9, 4),
+        (4, 9),
+        (0, 0),
+        (255, 255),
+        (255, 0),
+        (0, 1),
+        (7, 7),
+    ]]
+
+def build():
+    return Problem(slug="withdrawal_contract", title='Write the contract of a withdrawal', difficulty="hard",
+                   summary='Describe both outcomes of a function that changes a balance or refuses.',
+                   params=['start', 'amount'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Each side of the “or” is one row of a table: when, what you get back, and what changed. Clauses in this form are easy to review, because you can check the rows one at a time and ask whether a row is missing.
+
+`solve` doesn’t need the last fact, that a refusal leaves the balance alone, since it returns 255 in that case. The checker accepts your clause without it. Write it anyway. The next caller will try again with a smaller amount, and will need to know that nothing was lost.
+
+The condition matters as well. Without `balance.old < amount`, a bank that always refuses would meet the contract.
+
+```rattle
+#[total]
+pub fn solve(start: u8, amount: u8) -> u8
+    ensures { result ≡ cond (leb amount start) (start - amount) 255 }
+{
+    #[total]
+    fn withdraw(balance: &mut u8, amount: u8) -> bool
+        ensures {
+            ((amount ≤ balance.old) × (result ≡ true) × (balance.new + amount ≡ balance.old))
+            ⊎ ((balance.old < amount) × (result ≡ false) × (balance.new ≡ balance.old))
+        }
+    {
+        if amount <= *balance {
+            *balance -= amount;
+            true
+        } else {
+            false
+        }
+    }
+
+    let mut balance = start;
+    if withdraw(&mut balance, amount) { balance } else { 255 }
+}
+```
+
+## Say what stays the same
+id: frame_condition
+minutes: 14
+summary: Promise that a change to one item leaves the others alone.
+concepts: frame condition, mutable slices, set, quantifiers
+
+“Set bin 1 to 40” sounds complete. A lawyer would ask about the other bins. So does the checker: a contract that only mentions bin 1 allows a body that erases the rest.
+
+A promise about what doesn’t change is called a **frame condition**. People forget it more often than any other clause.
+
+```rattle
+ghost { from native.List use set };
+
+#[total]
+fn restock(bins: &mut [u8], place: usize, count: u8)
+    requires { place < length bins.old }
+    ensures { bins.new ≡ set bins.old place count }
+{
+    bins[place] = count;
+}
+
+#[total]
+fn first_after_restock() -> u8
+    ensures { result ≡ 5 }
+{
+    let mut bins = [5u8, 6, 7];
+    restock(&mut bins, 1, 40);
+    bins[0]
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", first_after_restock());
+}
+```
+
+**Expected output**
+
+```text
+5
+```
+
+**Step by step**
+
+1. `ghost { from native.List use set };` imports a name for the contracts in this file. `set xs i v` is the list `xs` with item `i` replaced by `v`.
+2. The clause is one equation about the whole list. It covers the changed bin, the other bins and the length.
+3. `first_after_restock` changes bin 1 and reads bin 0. It can promise 5, because the equation says that bin 0 is untouched.
+
+**Two ways to write it**
+
+| Form | Clause |
+|---|---|
+| One equation | `bins.new ≡ set bins.old place count` |
+| Point by point | The new item, then `(i : ℕ) → i ≢ place → get_elem? bins.new i ≡ get_elem? bins.old i` |
+
+`get_elem? xs i` is `Some v` if position `i` holds `v`, and `None` past the end. Read the second form as “for every `i`, if `i` isn’t `place`, then the items at `i` are equal”. Use the equation if you can. Use the second form if a body changes several places and no single `set` describes it.
+
+**Where to look for a missing frame.** Go through everything that the function could change:
+
+- Other items of a list, and its length
+- Other fields of a struct behind `&mut self`
+- The state after a failure. Is it the old state, or a half-finished one?
+
+**Predict** · A method on a `Bin { used, size }` promises only `self.new.used ≡ 0`. What could a wrong body do?
+
+<details><summary>Show the reasoning</summary>
+
+It could change `size` to anything, even 0. Add `self.new.size ≡ self.old.size`. You met this in the exercise with the bin’s type invariant, where the second delivery couldn’t be proved without it.
+
+</details>
+
+## Protect the neighbors
+id: frame_repair
+difficulty: hard
+minutes: 18
+summary: Add the frame condition that lets a caller read an untouched slot.
+concepts: frame condition, quantifiers, arrays
+
+A panel has three lamps with a brightness each. `solve` sets the lamp in the middle and then returns the brighter one of the first lamp and the middle lamp.
+
+`put` promises the new value at `place` and nothing about the other lamps, so `solve` knows nothing about the first lamp after the call. Add the missing promise to the clause of `put`. Leave all bodies alone.
+
+You can use the equation with `set` or the form for every position. The file `specs/Lib.antt` brings in both names, so write `specs.set` and `specs.get_elem?`.
+
+### Hints
+- Which lamp does `solve` read that `put` didn’t write?
+- Point by point: for every `other : ℕ`, if `other ≢ place`, then the old and the new item there are equal.
+- Or replace the whole clause with one equation, `panel.new ≡ specs.set panel.old place value`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(left: u8, middle: u8, wanted: u8) -> u8
+    ensures { result ≡ max left wanted }
+{
+    #[total]
+    fn put(panel: &mut [u8; 3], place: usize, value: u8)
+        requires { place < 3 }
+        ensures { specs.get_elem? panel.new place ≡ Some value }
+    {
+        panel[place] = value;
+    }
+
+    let mut panel = [left, middle, 0];
+    put(&mut panel, 1, wanted);
+    if panel[0] < panel[1] { panel[1] } else { panel[0] }
+}
+
+//@ specs/Lib.antt
+pub from native.List use get_elem?, set
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(left: u8, middle: u8, wanted: u8) -> u8
+    ensures { result ≡ max left wanted }
+{
+    #[total]
+    fn put(panel: &mut [u8; 3], place: usize, value: u8)
+        requires { place < 3 }
+        ensures { panel.new ≡ specs.set panel.old place value }
+    {
+        panel[place] = value;
+    }
+
+    let mut panel = [left, middle, 0];
+    put(&mut panel, 1, wanted);
+    if panel[0] < panel[1] { panel[1] } else { panel[0] }
+}
+
+//@ specs/Lib.antt
+pub from native.List use get_elem?, set
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(left, middle, wanted):
+    return max(left, wanted)
+
+def cases():
+    return [dict(zip(['left', 'middle', 'wanted'], values)) for values in [
+        (9, 1, 4),
+        (1, 9, 4),
+        (0, 0, 0),
+        (255, 0, 254),
+        (0, 255, 1),
+        (5, 5, 5),
+    ]]
+
+def build():
+    return Problem(slug="frame_repair", title='Protect the neighbors', difficulty="hard",
+                   summary='Add the frame condition that lets a caller read an untouched slot.',
+                   params=['left', 'middle', 'wanted'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The old clause was true, and it answered the question “what did you write?” The caller had another question: “what did you leave alone?”
+
+The equation with `set` answers both, and it also says that the panel still has three lamps. The point-by-point form reads `(specs.get_elem? panel.new place ≡ Some value) × ((other : ℕ) → other ≢ place → specs.get_elem? panel.new other ≡ specs.get_elem? panel.old other)`. It is longer and useful when no single operation describes the change.
+
+In Rust the only protection here is that somebody reads the body of `put`. With the frame in the contract, the body can change and `solve` stays proved.
+
+```rattle
+#[total]
+pub fn solve(left: u8, middle: u8, wanted: u8) -> u8
+    ensures { result ≡ max left wanted }
+{
+    #[total]
+    fn put(panel: &mut [u8; 3], place: usize, value: u8)
+        requires { place < 3 }
+        ensures { panel.new ≡ specs.set panel.old place value }
+    {
+        panel[place] = value;
+    }
+
+    let mut panel = [left, middle, 0];
+    put(&mut panel, 1, wanted);
+    if panel[0] < panel[1] { panel[1] } else { panel[0] }
+}
+
+//@ specs/Lib.antt
+pub from native.List use get_elem?, set
+```
+
+## Ask callers for no more than you need
+id: precondition_design
+minutes: 12
+summary: Find the weakest precondition, and choose between a demand and a check.
+concepts: preconditions, weakest precondition, API design
+
+A postcondition should be strong and a precondition weak. Every extra demand makes the function harder to call, and somebody has to prove it at each call.
+
+```rattle
+#[total]
+fn seats_left(seats: u8, sold: u8, held: u8) -> u8
+    requires { sold + held ≤ seats }
+    ensures { result + sold + held ≡ seats }
+{
+    seats - sold - held
+}
+
+#[total]
+fn try_seats_left(seats: u8, sold: u8, held: u8) -> Option<u8>
+    ensures { result ≡ cond (leb (sold + held) seats) (Some (seats - sold - held)) None }
+{
+    let rest = seats.checked_sub(sold)?;
+    rest.checked_sub(held)
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {:?}", seats_left(200, 150, 50), try_seats_left(200, 150, 51));
+}
+```
+
+**Expected output**
+
+```text
+0 None
+```
+
+**Step by step**
+
+1. `seats_left` subtracts twice. The two subtractions are safe exactly when `sold + held ≤ seats`. A weaker demand would let a bad call through, and a stronger one would refuse good calls.
+2. `try_seats_left` demands nothing. It checks at run time and answers `None` if the numbers don’t work out. Its clause says for which inputs that happens.
+3. In the contract, `sold + held` is the real sum, even when it is above 255. In the body, `sold + held` could overflow, so the body subtracts one at a time.
+
+**How to find the weakest precondition.** Start at the end of the body and walk back:
+
+1. Write down what must hold for the last operation. Here it is `held ≤ seats - sold`.
+2. Go back one step and express it with the values before that step. Add what that step itself needs, `sold ≤ seats`.
+3. Simplify. The two together are `sold + held ≤ seats`.
+
+**Demand it or check it?**
+
+| | `requires` | `Option` or `Result` |
+|---|---|---|
+| Who does the work | The caller, once, in a proof | The function, on every call |
+| Cost at run time | None | A test |
+| Fits when | The caller already knows, such as an index from a loop | The value comes from outside: a file, a network, a person |
+| A mistake shows up | When you build | When you run |
+
+A useful pattern has both: a check at the edge of the program, and `requires` everywhere inside. The check turns an unknown value into one with a known property, and the inner functions rely on it.
+
+**Predict** · Is `(sold < 100) × (held < 100) × (200 ≤ seats)` also enough for `seats_left`? Is it a good precondition?
+
+<details><summary>Show the reasoning</summary>
+
+It is enough, since the sum is then at most 198. It isn’t good: a hall with 80 seats could never use the function, although the subtraction would be safe. The rule describes one hall instead of what the code needs.
+
+</details>
+
+## Loosen a demanding helper
+id: weakest_demand
+difficulty: medium
+minutes: 14
+summary: Weaken a precondition until every honest call is allowed.
+concepts: weakest precondition, division, callers
+
+Pack `items` into boxes that hold `width` items each, and return how many boxes you need. Nine items in boxes of four need 3 boxes, and no items need none.
+
+`solve` rounds up by calling `full_boxes` for all items but one. The body of `full_boxes` is right, but its precondition refuses some of the calls that `solve` makes.
+
+Find the weakest precondition that keeps `full_boxes` safe, and leave its body and its `ensures` clause alone. You don’t need to change `solve`.
+
+### Hints
+- Which operation in `full_boxes` can fail at all?
+- Run the starter. Which call does the checker complain about, and for which values?
+- Is a division of 0 items a problem? Are fewer items than one box a problem?
+
+### Starter
+```rattle
+#[total]
+pub fn solve(items: u8, width: u8) -> u8
+    requires { 0 < width }
+    ensures { result ≡ (items + width - 1) / width }
+{
+    #[total]
+    fn full_boxes(count: u8, size: u8) -> u8
+        requires { (0 < size) × (size ≤ count) }
+        ensures { result ≡ count / size }
+    {
+        count / size
+    }
+
+    if items == 0 {
+        return 0;
+    }
+    full_boxes(items - 1, width) + 1
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(items: u8, width: u8) -> u8
+    requires { 0 < width }
+    ensures { result ≡ (items + width - 1) / width }
+{
+    #[total]
+    fn full_boxes(count: u8, size: u8) -> u8
+        requires { 0 < size }
+        ensures { result ≡ count / size }
+    {
+        count / size
+    }
+
+    if items == 0 {
+        return 0;
+    }
+    full_boxes(items - 1, width) + 1
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(items, width):
+    if width == 0:
+        raise ValueError("requires 0 < width")
+    return (items + width - 1) // width
+
+def cases():
+    return [dict(zip(['items', 'width'], values)) for values in [
+        (9, 4),
+        (8, 4),
+        (0, 4),
+        (1, 4),
+        (255, 1),
+        (255, 255),
+        (3, 200),
+    ]]
+
+def build():
+    return Problem(slug="weakest_demand", title='Loosen a demanding helper', difficulty="medium",
+                   summary='Weaken a precondition until every honest call is allowed.',
+                   params=['items', 'width'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Division fails only for a divisor of 0, so `0 < size` is all that the body needs. The demand `size ≤ count` came from an idea about boxes, “there should be at least one full one”. The function answers 0 there, and that is correct.
+
+A precondition that is too strong doesn’t make the function wrong. It makes correct programs impossible to write. You notice only when a caller fails, so test a contract with callers at the edges: here one item, and fewer items than a box holds.
+
+`items + width - 1` in a body would overflow for large inputs. Subtracting first avoids that, at the price of a separate case for 0.
+
+```rattle
+#[total]
+pub fn solve(items: u8, width: u8) -> u8
+    requires { 0 < width }
+    ensures { result ≡ (items + width - 1) / width }
+{
+    #[total]
+    fn full_boxes(count: u8, size: u8) -> u8
+        requires { 0 < size }
+        ensures { result ≡ count / size }
+    {
+        count / size
+    }
+
+    if items == 0 {
+        return 0;
+    }
+    full_boxes(items - 1, width) + 1
+}
+```
+
+## Contracts that say less than they seem to
+id: misleading_contracts
+minutes: 14
+summary: Recognize clauses that look strict and accept almost anything.
+concepts: audit, patterns, shadowing, vacuous preconditions
+
+A weak contract is easy to overlook when it looks strong. Rattle’s own documentation lists a number of such traps, and the compiler accepts them without a warning. This page shows the three that you are most likely to meet.
+
+```rattle
+const LIMIT: u8 = 10;
+
+#[total]
+fn looks_strict(_n: u8) -> Option<u8>
+    ensures { elim result [ Some LIMIT ↦ ⊤ | None ↦ ⊥ ] }
+{
+    Some(77)
+}
+
+#[total]
+fn is_strict(_n: u8) -> Option<u8>
+    ensures { result ≡ Some types.LIMIT }
+{
+    Some(LIMIT)
+}
+
+#[total]
+fn nobody_can_call(n: u8) -> u8
+    requires { (n < 5) × (9 < n) }
+    ensures { result ≡ 1000 }
+{
+    n
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?} {:?}", looks_strict(0), is_strict(0));
+}
+```
+
+**Expected output**
+
+```text
+Some(77) Some(10)
+```
+
+**Step by step**
+
+1. **A name in a pattern.** `looks_strict` seems to promise `Some(10)`, and it returns `Some(77)`. In a pattern, a name that isn’t a constructor makes a new variable. So `Some LIMIT` matches every `Some`, and calls what is inside `LIMIT`. `⊤` is the claim that is always true. Write an equation instead, `result ≡ Some types.LIMIT`, or bind a fresh name and compare: `Some k ↦ k ≡ types.LIMIT`.
+2. **A precondition that nobody can meet.** No number is below 5 and above 9. From an impossible assumption everything follows, even that a byte is 1000. The function is proved, and no proved code that really runs can call it. The defense is to call it: write one small caller with ordinary values.
+3. **Arithmetic that stops at zero.** `result ≡ a - b` looks like “the difference”. For `a < b` it says 0, because a contract’s `-` on natural numbers stops there. If the two may come in either order, say what you want in each.
+
+| Looks like | Says | Write |
+|---|---|---|
+| `Some LIMIT ↦ ⊤` | Any `Some` | `result ≡ Some types.LIMIT` |
+| `requires { P }`, with `P` impossible | Nothing at all | A caller that proves `P` for real values |
+| `result ≡ a - b` | 0 if `a < b` | `result + b ≡ a`, with `requires { b ≤ a }` |
+| `result ≡ a / b` | `result ≡ 0` if `b` is 0 | Add `requires { 0 < b }` |
+
+**How to audit a contract.** Work through these four questions:
+
+1. Which body would I hate, and does the clause reject it?
+2. Is every name in a pattern a constructor, or a variable that you meant to be new? Is every constant written as `types.NAME`?
+3. Does some real caller meet the precondition?
+4. If I break the body on purpose, does the build fail?
+
+The last one is quick and catches the most. Change a `+` to a `-` and run the checker. If it still accepts the function, nobody was guarding it.
+
+**Predict** · What does `ensures { elim result [ Some n ↦ n ≡ n | None ↦ ⊤ ] }` promise?
+
+<details><summary>Show the reasoning</summary>
+
+Nothing. Each case is true whatever the function returns. The clause has the shape of a case analysis without its content.
+
+</details>
+
+**Chapter check** · A function moves items from one list to another and returns `true` on success. Which clause is most likely missing from its contract?
+
+- What the lists look like when it returns `false`
+- That the result is a `bool`
+- That the lists exist
+
+<details><summary>Check your answer</summary>
+
+The state after a failure. The type already says that the result is a `bool`, and the references already say that the lists exist. Without the clause a failed call may have lost half of the items.
+
+</details>
+
+## Audit a cursor
+id: cursor_audit
+difficulty: hard
+minutes: 18
+summary: Find the pattern that shadows a parameter and write the promise it was meant to be.
+concepts: audit, elim, shadowing, Option
+
+`last_index` returns the last index of a list with `size` items, or `None` for an empty list. `solve` uses it and promises `size - 1`, which is 0 for an empty list.
+
+The clause of `last_index` looks as if it talked about `size`. The checker accepts `last_index` and rejects `solve`. Find out what the clause really says, then rewrite it so that it fixes the result in both cases. Keep the bodies.
+
+First, try this on the starter: change the body of `last_index` to `Some(200)` and run it. What does that tell you about the clause?
+
+### Hints
+- Which `size` does the `Some` arm mean, the parameter or the value inside the `Some`?
+- Give the value its own name: `Some last ↦ ...`. How are `last` and `size` related?
+- The `None` arm needs a claim too. When does the function return `None`?
+
+### Starter
+```rattle
+#[total]
+pub fn solve(size: u8) -> u8
+    ensures { result ≡ size - 1 }
+{
+    #[total]
+    fn last_index(size: u8) -> Option<u8>
+        ensures { elim result [ Some size ↦ size ≡ size | None ↦ ⊤ ] }
+    {
+        if size > 0 { Some(size - 1) } else { None }
+    }
+
+    match last_index(size) {
+        Some(index) => index,
+        None => 0,
+    }
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(size: u8) -> u8
+    ensures { result ≡ size - 1 }
+{
+    #[total]
+    fn last_index(size: u8) -> Option<u8>
+        ensures { elim result [ Some last ↦ last + 1 ≡ size | None ↦ size ≡ 0 ] }
+    {
+        if size > 0 { Some(size - 1) } else { None }
+    }
+
+    match last_index(size) {
+        Some(index) => index,
+        None => 0,
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(size):
+    return max(0, size - 1)
+
+def cases():
+    return [dict(zip(['size'], values)) for values in [
+        (9,),
+        (1,),
+        (0,),
+        (2,),
+        (255,),
+    ]]
+
+def build():
+    return Problem(slug="cursor_audit", title='Audit a cursor', difficulty="hard",
+                   summary='Find the pattern that shadows a parameter and write the promise it was meant to be.',
+                   params=['size'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+In the starter’s clause, the `size` in `Some size` is a new variable that hides the parameter. The arm then says that the value equals itself. With `Some(200)` as its body, `last_index` still passes, and that is the proof that the clause is empty.
+
+The repaired clause has a real claim in each arm. `last + 1 ≡ size` is better than `last ≡ size - 1`, because it also says that `size` isn’t 0. The arm for `None` says that the list was empty. Without it, a body that always returns `None` would pass.
+
+`solve` is the caller that revealed the problem. If nobody had called `last_index` in a proof, the empty clause would still be there.
+
+```rattle
+#[total]
+pub fn solve(size: u8) -> u8
+    ensures { result ≡ size - 1 }
+{
+    #[total]
+    fn last_index(size: u8) -> Option<u8>
+        ensures { elim result [ Some last ↦ last + 1 ≡ size | None ↦ size ≡ 0 ] }
+    {
+        if size > 0 { Some(size - 1) } else { None }
+    }
+
+    match last_index(size) {
+        Some(index) => index,
+        None => 0,
+    }
+}
+```
+
+# 16 · Linear types as protocols
+Make a forgotten step a compile error and account for every unit of a resource.
+
+## Values that must not get lost
+id: linear_values
+minutes: 14
+summary: Use a type without Drop to make a forgotten step a compile error.
+concepts: linear types, Drop, must use, protocols
+
+Some steps come in pairs. What you open you must close, and what you reserve you must confirm or cancel. In most languages a forgotten second step is a bug that you find in production.
+
+In Rattle a type is **linear** unless it says otherwise. A linear value has to be used up. Letting it go out of scope is an error, and you can’t copy it either.
+
+```rattle
+struct Seal {
+    door: u8,
+}
+
+#[total]
+fn open(door: u8) -> Seal
+    ensures { result.door ≡ door }
+{
+    Seal { door }
+}
+
+#[total]
+fn close(seal: Seal) -> u8
+    ensures { result ≡ seal.door }
+{
+    let Seal { door } = seal;
+    door
+}
+
+#[unconfined]
+fn main() {
+    let seal = open(7);
+    println!("closed door {}", close(seal));
+}
+```
+
+**Expected output**
+
+```text
+closed door 7
+```
+
+**Step by step**
+
+1. `Seal` has no `#[derive(Drop)]`, so it is linear. Whoever holds one owes something.
+2. `open` hands a seal to its caller, and with it the duty to close the door.
+3. `close` takes the seal apart with a pattern that names every field. That is how a linear value ends.
+
+**Forget a step.** Delete the call of `close` in `main`, and print something else. The program doesn’t compile:
+
+```
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+```
+
+Nothing was proved here, and nobody wrote a contract about closing. The rule is part of the type.
+
+| A type with | Can be copied | Can be forgotten | Fits |
+|---|---|---|---|
+| `#[derive(Clone, Copy)]` | Yes | Yes | Numbers and small records |
+| `#[derive(Drop)]` | No | Yes, and its memory is cleaned up | Most of your own types |
+| Neither | No | No | Seals, tickets, reservations, open transactions |
+
+**How does this differ from Rust?** In Rust every value may be dropped at any time. `#[must_use]` gives a warning when a result is ignored, and a destructor can clean up. But a destructor can’t report an error or choose between “commit” and “cancel”. A linear type makes the caller choose.
+
+**The price.** Generic code has to say `T: Drop` if it drops a `T`. An early `return` or `?` can’t skip a seal, so each path has to deal with it. That is the point, but it takes some getting used to.
+
+**A gap to know about.** Linear means that safe code can’t lose the value by accident. It can still park it forever, for example in a static or in a cycle of `Rc`s. And a panic ends the process before any later step runs.
+
+**Predict** · Can `close(seal)` be called twice with the same seal?
+
+<details><summary>Show the reasoning</summary>
+
+No. The first call takes ownership, as with any value that isn’t `Copy`. Together the two rules say “exactly once”: moves forbid a second use, and linearity forbids having none.
+
+</details>
+
+## Settle every reservation
+id: settle_hold
+difficulty: medium
+minutes: 16
+summary: Give back a linear reservation on the path that forgets it.
+concepts: linear types, protocols, early return
+
+A shop reserves items before it asks the customer to pay. If the payment works, the reservation is committed and the stock stays lower. If not, the reservation is canceled and the items go back. Return the stock at the end.
+
+`paid` is 0 if the payment failed. For a stock of 9, an order of 4 and a failed payment, return 9. If the order is larger than the stock, nothing is reserved and the stock stays as it is.
+
+The starter forgets the reservation when the payment fails. Read the error, then deal with the `Hold` on every path. Use the methods and leave them unchanged. Their contracts make sure that you can’t commit an unpaid order.
+
+### Hints
+- On which path does the starter lose `hold`?
+- `cancel` uses the hold up and returns the stock with the items back in it.
+- `cancel` has a precondition. The contract of `reserve` gives you what you need for it.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(stock: u8, order: u8, paid: u8) -> u8
+    ensures { result ≡ cond (eqb paid 0) stock (cond (leb order stock) (stock - order) stock) }
+{
+    struct Hold {
+        left: u8,
+        taken: u8,
+        paid: bool,
+    }
+
+    impl Hold {
+        #[total]
+        fn reserve(stock: u8, count: u8, paid: bool) -> Hold
+            requires { count ≤ stock }
+            ensures { (result.left + result.taken ≡ stock) × (result.taken ≡ count) × (result.paid ≡ paid) }
+        {
+            Hold { left: stock - count, taken: count, paid }
+        }
+
+        #[total]
+        fn commit(self) -> u8
+            requires { self.paid ≡ true }
+            ensures { result ≡ self.left }
+        {
+            let Hold { left, taken: _, paid: _ } = self;
+            left
+        }
+
+        #[total]
+        fn cancel(self) -> u8
+            requires { (self.paid ≡ false) × (self.left + self.taken < 256) }
+            ensures { result ≡ self.left + self.taken }
+        {
+            let Hold { left, taken, paid: _ } = self;
+            left + taken
+        }
+    }
+
+    if order > stock {
+        return stock;
+    }
+    let hold = Hold::reserve(stock, order, paid != 0);
+    if paid == 0 {
+        return stock;
+    }
+    hold.commit()
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(stock: u8, order: u8, paid: u8) -> u8
+    ensures { result ≡ cond (eqb paid 0) stock (cond (leb order stock) (stock - order) stock) }
+{
+    struct Hold {
+        left: u8,
+        taken: u8,
+        paid: bool,
+    }
+
+    impl Hold {
+        #[total]
+        fn reserve(stock: u8, count: u8, paid: bool) -> Hold
+            requires { count ≤ stock }
+            ensures { (result.left + result.taken ≡ stock) × (result.taken ≡ count) × (result.paid ≡ paid) }
+        {
+            Hold { left: stock - count, taken: count, paid }
+        }
+
+        #[total]
+        fn commit(self) -> u8
+            requires { self.paid ≡ true }
+            ensures { result ≡ self.left }
+        {
+            let Hold { left, taken: _, paid: _ } = self;
+            left
+        }
+
+        #[total]
+        fn cancel(self) -> u8
+            requires { (self.paid ≡ false) × (self.left + self.taken < 256) }
+            ensures { result ≡ self.left + self.taken }
+        {
+            let Hold { left, taken, paid: _ } = self;
+            left + taken
+        }
+    }
+
+    if order > stock {
+        return stock;
+    }
+    let hold = Hold::reserve(stock, order, paid != 0);
+    if paid == 0 {
+        return hold.cancel();
+    }
+    hold.commit()
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(stock, order, paid):
+    return stock if paid == 0 or order > stock else stock - order
+
+def cases():
+    return [dict(zip(['stock', 'order', 'paid'], values)) for values in [
+        (9, 4, 0),
+        (9, 4, 1),
+        (4, 9, 1),
+        (4, 9, 0),
+        (0, 0, 1),
+        (255, 255, 1),
+        (255, 255, 0),
+    ]]
+
+def build():
+    return Problem(slug="settle_hold", title='Settle every reservation', difficulty="medium",
+                   summary='Give back a linear reservation on the path that forgets it.',
+                   params=['stock', 'order', 'paid'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The starter returns the right number on the failed path, and it is still wrong. A real shop would have sent the reservation to a database, and those four items would stay blocked forever. A test that looks only at the result wouldn’t notice.
+
+The type notices because `Hold` can’t be dropped. The methods that end one are `commit` and `cancel`, and their preconditions decide which of them fits. In one file, a pattern could also take a `Hold` apart. Put the type in a module of its own with private fields, and only its methods can.
+
+The contracts do the arithmetic. `reserve` promises that the two parts add up to the stock. So `cancel` returns exactly the old stock, and the sum fits in a byte.
+
+```rattle
+#[total]
+pub fn solve(stock: u8, order: u8, paid: u8) -> u8
+    ensures { result ≡ cond (eqb paid 0) stock (cond (leb order stock) (stock - order) stock) }
+{
+    struct Hold {
+        left: u8,
+        taken: u8,
+        paid: bool,
+    }
+
+    impl Hold {
+        #[total]
+        fn reserve(stock: u8, count: u8, paid: bool) -> Hold
+            requires { count ≤ stock }
+            ensures { (result.left + result.taken ≡ stock) × (result.taken ≡ count) × (result.paid ≡ paid) }
+        {
+            Hold { left: stock - count, taken: count, paid }
+        }
+
+        #[total]
+        fn commit(self) -> u8
+            requires { self.paid ≡ true }
+            ensures { result ≡ self.left }
+        {
+            let Hold { left, taken: _, paid: _ } = self;
+            left
+        }
+
+        #[total]
+        fn cancel(self) -> u8
+            requires { (self.paid ≡ false) × (self.left + self.taken < 256) }
+            ensures { result ≡ self.left + self.taken }
+        {
+            let Hold { left, taken, paid: _ } = self;
+            left + taken
+        }
+    }
+
+    if order > stock {
+        return stock;
+    }
+    let hold = Hold::reserve(stock, order, paid != 0);
+    if paid == 0 {
+        return hold.cancel();
+    }
+    hold.commit()
+}
+```
+
+## Conserve what you pass around
+id: linear_resources
+minutes: 14
+summary: Combine a linear type with contracts so that money is neither lost nor invented.
+concepts: linear types, conservation, split and merge
+
+A linear type stops you from losing a value. It doesn’t say anything about what is inside. A contract does. Put the two together and you can state a law such as “no operation creates or destroys money”.
+
+```rattle
+struct Coins {
+    amount: u8,
+}
+
+#[total]
+fn split(coins: Coins, part: u8) -> (Coins, Coins)
+    requires { part ≤ coins.amount }
+    ensures { (result.0.amount ≡ part) × (result.0.amount + result.1.amount ≡ coins.amount) }
+{
+    let Coins { amount } = coins;
+    (Coins { amount: part }, Coins { amount: amount - part })
+}
+
+#[total]
+fn merge(a: Coins, b: Coins) -> Coins
+    requires { a.amount + b.amount < 256 }
+    ensures { result.amount ≡ a.amount + b.amount }
+{
+    let Coins { amount: x } = a;
+    let Coins { amount: y } = b;
+    Coins { amount: x + y }
+}
+
+#[total]
+fn deposit(coins: Coins) -> u8
+    ensures { result ≡ coins.amount }
+{
+    let Coins { amount } = coins;
+    amount
+}
+
+#[unconfined]
+fn main() {
+    let purse = Coins { amount: 50 };
+    let (fare, rest) = split(purse, 20);
+    let (tip, rest) = split(rest, 5);
+    let driver = merge(fare, tip);
+    println!("{} {}", deposit(driver), deposit(rest));
+}
+```
+
+**Expected output**
+
+```text
+25 25
+```
+
+**Step by step**
+
+1. `split` uses up one purse and returns two. The clause says that they add up to the old one.
+2. `merge` does the reverse. It needs to know that the sum fits in a byte.
+3. In `main` each purse is used exactly once. The second `split` takes the `rest` of the first and gives a new `rest`.
+4. `deposit` is the only way out. Every coin that was created ends there.
+
+**Who guards what**
+
+| Mistake | Caught by |
+|---|---|
+| `rest` is forgotten | The type, since `Coins` is linear |
+| `purse` is spent twice | The type, since the first use moves it |
+| `split` hands out more than it got | The contract of `split` |
+| Somebody writes `Coins { amount: 99 }` | Neither, inside the same module |
+
+The last row needs a boundary. Put the type in a module of its own and keep the field private. Then only that module can create coins, and it is the only code that you have to read. In one file, as here, that is a convention.
+
+**Where this pattern helps.** Tickets and seats, bytes in a buffer that is split and joined, tokens that allow a request, memory that an allocator hands out. In each case the total is fixed and the pieces move around.
+
+**Predict** · What happens to a purse with 0 coins? May you forget it?
+
+<details><summary>Show the reasoning</summary>
+
+No. The type doesn’t know that the amount is 0. You could write a function `discard_empty` that takes a purse and asks for `coins.amount ≡ 0`. The caller then proves that nothing is lost.
+
+</details>
+
+**Chapter check** · You want the compiler to reject a program that opens a transaction and forgets to finish it. What do you do?
+
+- Derive `Drop` for `Transaction` and commit in the destructor
+- Leave `Drop` out, and give the type a `commit` and a `rollback` that take `self`
+- Add a comment to `begin`
+
+<details><summary>Check your answer</summary>
+
+Leave `Drop` out. A caller then has to end each transaction by one of the two methods. With a destructor the program would compile, and a forgotten transaction would be committed without anybody deciding that.
+
+</details>
+
+## Pay and return the change
+id: pay_exact
+difficulty: hard
+minutes: 20
+summary: Split and merge linear purses so that a proof accounts for every coin.
+concepts: linear types, conservation, contracts
+
+A buyer with `purse` coins pays `price` to a shop that already has `till` coins. Return the shop’s new amount. If the buyer can’t pay, the whole purse goes back and the till stays as it is.
+
+The three helpers are proved, but `split` promises too little, and `solve` loses coins. Fix both:
+
+1. Strengthen the clause of `split` so that a caller knows both amounts.
+2. Finish `solve`. Every purse has to end in `merge`, or in `deposit`, which here returns the amount.
+
+`till + purse` always fits in a byte. For a purse of 30, a price of 12 and a till of 5, return 17.
+
+### Hints
+- Which purses exist after the call to `split`, and where should each one go?
+- The buyer’s change also has to end somewhere. Bind the result of its `deposit` to a name such as `_change`.
+- In the branch where the buyer can’t pay, `money` still exists. Use it up there too.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(purse: u8, price: u8, till: u8) -> u8
+    requires { purse + till < 256 }
+    ensures { result ≡ till + cond (leb price purse) price 0 }
+{
+    struct Coins {
+        amount: u8,
+    }
+
+    #[total]
+    fn split(coins: Coins, part: u8) -> (Coins, Coins)
+        requires { part ≤ coins.amount }
+        ensures { result.0.amount ≤ coins.amount }
+    {
+        let Coins { amount } = coins;
+        (Coins { amount: part }, Coins { amount: amount - part })
+    }
+
+    #[total]
+    fn merge(a: Coins, b: Coins) -> Coins
+        requires { a.amount + b.amount < 256 }
+        ensures { result.amount ≡ a.amount + b.amount }
+    {
+        let Coins { amount: x } = a;
+        let Coins { amount: y } = b;
+        Coins { amount: x + y }
+    }
+
+    #[total]
+    fn deposit(coins: Coins) -> u8
+        ensures { result ≡ coins.amount }
+    {
+        let Coins { amount } = coins;
+        amount
+    }
+
+    let money = Coins { amount: purse };
+    let shop = Coins { amount: till };
+    if price > purse {
+        return deposit(shop);
+    }
+    let (payment, change) = split(money, price);
+    deposit(merge(shop, payment))
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(purse: u8, price: u8, till: u8) -> u8
+    requires { purse + till < 256 }
+    ensures { result ≡ till + cond (leb price purse) price 0 }
+{
+    struct Coins {
+        amount: u8,
+    }
+
+    #[total]
+    fn split(coins: Coins, part: u8) -> (Coins, Coins)
+        requires { part ≤ coins.amount }
+        ensures { (result.0.amount ≡ part) × (result.0.amount + result.1.amount ≡ coins.amount) }
+    {
+        let Coins { amount } = coins;
+        (Coins { amount: part }, Coins { amount: amount - part })
+    }
+
+    #[total]
+    fn merge(a: Coins, b: Coins) -> Coins
+        requires { a.amount + b.amount < 256 }
+        ensures { result.amount ≡ a.amount + b.amount }
+    {
+        let Coins { amount: x } = a;
+        let Coins { amount: y } = b;
+        Coins { amount: x + y }
+    }
+
+    #[total]
+    fn deposit(coins: Coins) -> u8
+        ensures { result ≡ coins.amount }
+    {
+        let Coins { amount } = coins;
+        amount
+    }
+
+    let money = Coins { amount: purse };
+    let shop = Coins { amount: till };
+    if price > purse {
+        let _refund = deposit(money);
+        return deposit(shop);
+    }
+    let (payment, change) = split(money, price);
+    let _change = deposit(change);
+    deposit(merge(shop, payment))
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(purse, price, till):
+    if purse + till > 255:
+        raise ValueError("requires purse + till < 256")
+    return till + price if price <= purse else till
+
+def cases():
+    return [dict(zip(['purse', 'price', 'till'], values)) for values in [
+        (30, 12, 5),
+        (10, 12, 5),
+        (12, 12, 0),
+        (0, 0, 0),
+        (0, 1, 255),
+        (255, 255, 0),
+        (100, 1, 155),
+    ]]
+
+def build():
+    return Problem(slug="pay_exact", title='Pay and return the change', difficulty="hard",
+                   summary='Split and merge linear purses so that a proof accounts for every coin.',
+                   params=['purse', 'price', 'till'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Follow the purses. `money` becomes `payment` and `change`. `payment` and `shop` become one purse, and that one is deposited. `change` goes back to the buyer. On the other path `money` goes back whole. Each name is used exactly once on each path, which is what the compiler checks.
+
+`merge` needs the sum to fit. Even the old clause gives that, since the payment is at most `purse`. What it can’t give is the result: `solve` promises `till + price`, so `split` has to say that the payment is exactly `price`.
+
+`solve` itself promises only the till. A stronger contract would return the change as well and say that the two add up to `purse + till`. That sentence, the total before equals the total after, is the one to look for when you review code that moves things around.
+
+```rattle
+#[total]
+pub fn solve(purse: u8, price: u8, till: u8) -> u8
+    requires { purse + till < 256 }
+    ensures { result ≡ till + cond (leb price purse) price 0 }
+{
+    struct Coins {
+        amount: u8,
+    }
+
+    #[total]
+    fn split(coins: Coins, part: u8) -> (Coins, Coins)
+        requires { part ≤ coins.amount }
+        ensures { (result.0.amount ≡ part) × (result.0.amount + result.1.amount ≡ coins.amount) }
+    {
+        let Coins { amount } = coins;
+        (Coins { amount: part }, Coins { amount: amount - part })
+    }
+
+    #[total]
+    fn merge(a: Coins, b: Coins) -> Coins
+        requires { a.amount + b.amount < 256 }
+        ensures { result.amount ≡ a.amount + b.amount }
+    {
+        let Coins { amount: x } = a;
+        let Coins { amount: y } = b;
+        Coins { amount: x + y }
+    }
+
+    #[total]
+    fn deposit(coins: Coins) -> u8
+        ensures { result ≡ coins.amount }
+    {
+        let Coins { amount } = coins;
+        amount
+    }
+
+    let money = Coins { amount: purse };
+    let shop = Coins { amount: till };
+    if price > purse {
+        let _refund = deposit(money);
+        return deposit(shop);
+    }
+    let (payment, change) = split(money, price);
+    let _change = deposit(change);
+    deposit(merge(shop, payment))
+}
+```
+
+# 17 · Fast code under a fixed contract
+Replace a slow body with a clever one and prove that nobody can tell.
+
+## Keep the contract, replace the loop
+id: closed_form
+minutes: 16
+summary: Prove that a formula gives the same answer as a sum with many steps.
+concepts: optimization, refinement, induction, closed form
+
+A slow program with a clear contract is a good place to start. You can then rewrite the body as cleverly as you like. If the contract fixes the result, as `result ≡ ...` does, and the checker accepts the new body, no caller can tell the difference, except by the clock.
+
+A display stand has rows of 1, 2, 3 and more cans. The contract defines the number of cans in `n` rows by adding row after row. The body doesn’t loop at all.
+
+```rattle
+#[total]
+fn cans(rows: u8) -> u8
+    requires { specs.triangle rows < 256 }
+    ensures { result ≡ specs.triangle rows }
+{
+    (rows as u16 * (rows as u16 + 1) / 2) as u8
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", cans(4), cans(22));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌
+from Prim.Native.Nat use zero, suc
+
+abbrev pub triangle : ℕ → ℕ
+triangle zero = 0
+triangle (suc n) = suc n + triangle n
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≡◌, refl
+from Prim.Native.Nat use zero, suc
+from Rattle.dock.specs use triangle
+from Rattle.dock.crate.needs use cans-returns-goal, cans-cast-result-3-goal
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+doubled : (n : ℕ) → 2 * triangle n ≡ n * (n + 1)
+doubled zero = refl
+doubled (suc n) = grind (doubled n)
+
+pub cans-returns {𝓁} : cans-returns-goal {𝓁}
+cans-returns known = grind (doubled known.args.rows)
+
+pub cans-cast-result-3 {𝓁} : cans-cast-result-3-goal {𝓁}
+cans-cast-result-3 known = grind (doubled known.args.rows)
+```
+
+**Expected output**
+
+```text
+10 253
+```
+
+**Step by step**
+
+1. `triangle` is the definition from chapter 13, where you met it with a loop. It is written for people.
+2. The body is written for the machine: one multiplication, whatever the number of rows.
+3. `doubled` connects them. Its proof is an induction on numbers, just like the one on lists. The claim is about `2 * triangle n`, so no division gets in the way.
+4. The last two answers use the lemma for this call’s `rows`: once for the result, and once to show that the quotient fits in a byte. The names, such as `cans-cast-result-3-goal`, come from the checker’s message: the function, a dash, the name of the open goal, and `-goal`.
+
+**A specification isn’t a slow program.** `triangle` never runs. Choose the definition that a reader can check at a glance, and let the proof deal with the distance to the fast body.
+
+| Where the speed comes from | What you have to prove |
+|---|---|
+| A formula instead of a loop | The formula equals the recursive definition |
+| Multiply and shift instead of dividing | They agree for every input in the range |
+| Stop early | The rest couldn’t change the answer |
+| Keep a running value | It always equals what you would recompute |
+
+**How fast is it?** The checker makes no promise about time. Measure that separately, with a real input and an optimized build. The proof says that the answer stayed the same. The measurement says whether the change was worth it.
+
+**Predict** · Why does the body convert to `u16`, when the result fits in a byte?
+
+<details><summary>Show the reasoning</summary>
+
+The product is twice the result before the division. For 22 rows it is 506. The contract limits the result, not the steps on the way there.
+
+</details>
+
+## Sum odd numbers without a loop
+id: odd_sum_formula
+difficulty: hard
+minutes: 20
+summary: Find a formula, prove it by induction and use it for the result.
+concepts: closed form, induction, optimization
+
+A theater has 1 seat in the first row, 3 in the second, 5 in the third, and so on. Return the number of seats in the first `rows` rows. The contract defines it as a sum. Write a body without a loop.
+
+For 3 rows return 9.
+
+Work out the first few sums and guess the formula. Then prove it as the lemma `formula` in `proofs/Lib.antt`. The answer at the end of the file already uses the lemma. A loop would pass the checker too, with an invariant. Do it without one. At most 15 rows are allowed, so the result fits in a byte.
+
+### Hints
+- The sums are 0, 1, 4, 9, 16. What are they?
+- State the lemma for every `n`: `formula : (n : ℕ) → specs-value ≡ your-formula`, with `odds n` on the left.
+- The proof has two cases, `zero` and `suc n`. The second uses `formula n`, and `grind` can multiply out the product.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(rows: u8) -> u8
+    requires { rows < 16 }
+    ensures { result ≡ specs.odds rows }
+{
+    rows
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌
+from Prim.Native.Nat use zero, suc
+
+abbrev pub odds : ℕ → ℕ
+odds zero = 0
+odds (suc n) = 2 * n + 1 + odds n
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≡◌, refl
+from Prim.Native.Nat use zero, suc
+from Rattle.dock.specs use odds
+from Rattle.dock.crate.needs use solve-returns-goal
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+formula : (n : ℕ) → odds n ≡ n
+formula zero = refl
+formula (suc n) = ?
+
+pub solve-returns {𝓁} : solve-returns-goal {𝓁}
+solve-returns known = grind (formula known.args.rows)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(rows: u8) -> u8
+    requires { rows < 16 }
+    ensures { result ≡ specs.odds rows }
+{
+    rows * rows
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌
+from Prim.Native.Nat use zero, suc
+
+abbrev pub odds : ℕ → ℕ
+odds zero = 0
+odds (suc n) = 2 * n + 1 + odds n
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≡◌, refl
+from Prim.Native.Nat use zero, suc
+from Rattle.dock.specs use odds
+from Rattle.dock.crate.needs use solve-returns-goal
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+formula : (n : ℕ) → odds n ≡ n * n
+formula zero = refl
+formula (suc n) = grind (formula n)
+
+pub solve-returns {𝓁} : solve-returns-goal {𝓁}
+solve-returns known = grind (formula known.args.rows)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(rows):
+    if rows >= 16:
+        raise ValueError("requires rows < 16")
+    return rows * rows
+
+def cases():
+    return [dict(zip(['rows'], values)) for values in [
+        (3,),
+        (0,),
+        (1,),
+        (2,),
+        (10,),
+        (15,),
+    ]]
+
+def build():
+    return Problem(slug="odd_sum_formula", title='Sum odd numbers without a loop', difficulty="hard",
+                   summary='Find a formula, prove it by induction and use it for the result.',
+                   params=['rows'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Adding the next odd number turns one square into the next: `n * n + 2 * n + 1` is `(n + 1) * (n + 1)`. That sentence is the whole proof, and `grind` checks the algebra.
+
+The product fits because 15 × 15 is 225. For 16 rows it would be 256, one too many, which is why the contract stops there.
+
+Trying small cases finds the formula, and only the induction shows that it never stops working. Many patterns hold for the first few numbers and then break.
+
+```rattle
+#[total]
+pub fn solve(rows: u8) -> u8
+    requires { rows < 16 }
+    ensures { result ≡ specs.odds rows }
+{
+    rows * rows
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌
+from Prim.Native.Nat use zero, suc
+
+abbrev pub odds : ℕ → ℕ
+odds zero = 0
+odds (suc n) = 2 * n + 1 + odds n
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≡◌, refl
+from Prim.Native.Nat use zero, suc
+from Rattle.dock.specs use odds
+from Rattle.dock.crate.needs use solve-returns-goal
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+formula : (n : ℕ) → odds n ≡ n * n
+formula zero = refl
+formula (suc n) = grind (formula n)
+
+pub solve-returns {𝓁} : solve-returns-goal {𝓁}
+solve-returns known = grind (formula known.args.rows)
+```
+
+## Divide without dividing
+id: magic_division
+minutes: 12
+summary: Replace a division with a multiplication and a shift, and prove that no input tells them apart.
+concepts: optimization, multiply and shift, exhaustive reasoning
+
+Division is one of the slowest integer instructions. When the divisor is a constant, compilers replace it with a multiplication and a shift, using a **magic number**. For a byte, `n / 10` becomes `n * 205 / 2048`, and dividing by 2,048 is a shift by 11.
+
+It works because 205 / 2048 is about 0.1001, a little more than a tenth. The error is too small to matter, as long as `n` isn’t too large. “Isn’t too large” is where such tricks go wrong, and where a proof is useful.
+
+```rattle
+#[total]
+fn tens(n: u8) -> u8
+    ensures { result ≡ n / 10 }
+{
+    ((n as u32 * 205) >> 11) as u8
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {} {}", tens(9), tens(99), tens(255));
+}
+```
+
+**Expected output**
+
+```text
+0 9 25
+```
+
+**Step by step**
+
+1. The contract keeps the simple form, `n / 10`. A reader never needs to understand 205.
+2. The body multiplies in `u32`, where the largest product, 52,275, fits easily.
+3. The checker proves that the two agree for every byte. A shift right by 11 is a division by `2 ^ 11` in the logic, so the goal is about products and quotients by constants, which tactics handle.
+
+**Find the limit.** Change the parameter, the result and the final cast to `u16`, and keep 205. The checker now refuses the function. The smallest number for which the trick fails is 1,029: the formula gives 103 and the right answer is 102.
+
+**How to find a magic number.** To divide by `d` with a shift by `k`, start with `2^k / d`, rounded up. A larger `k` never makes the error larger and usually makes it smaller, and the product grows. Then prove it, or find out from the counterexample that `k` was too small.
+
+You rarely need to write this yourself, since an optimizing compiler does it for constants. The method is what matters: keep the clear formula as the contract, and let the body be strange.
+
+**Predict** · Would rounding down to 204 work as well?
+
+<details><summary>Show the reasoning</summary>
+
+No. 204 / 2048 is a little less than a tenth, so exact multiples come out too small. For `n = 10` the product is 2,040, and dividing by 2,048 gives 0 where the answer is 1.
+
+</details>
+
+**Chapter check** · You replace a loop with a formula, and the checker accepts the new body under the old contract. What do you still have to measure?
+
+- That the results are the same
+- That the new body is faster
+- That callers still compile
+
+<details><summary>Check your answer</summary>
+
+The speed. The proof covers the results, and callers depend only on the contract, which didn’t change. The checker says nothing about time.
+
+</details>
+
+## Find a magic number for weeks
+id: magic_sevenths
+difficulty: hard
+minutes: 18
+summary: Choose a multiplier and a shift that divide every byte by seven.
+concepts: multiply and shift, counterexamples, rounding
+
+A calendar turns days into full weeks millions of times. A colleague replaced `n / 7` with `(n * 37) >> 8`. It is right for every number of days up to 89 and passed all the tests. The checker rejects it.
+
+Find a multiplier **and** a shift that work for every byte. Keep the `u32` and the form of the expression.
+
+The checker would accept `n / 7` as well. The point of the exercise is to do without it.
+
+### Hints
+- Which way does the error go: is the starter’s result too small or too large at the number in the message?
+- For a shift by `k`, the multiplier is `2^k / 7`, rounded up. What is it for `k = 8`?
+- The multiplier is too large by less than 1, and the error grows with `n`. A larger shift can make that error smaller, though not every step does. Try the next ones and let the checker judge.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(n: u8) -> u8
+    ensures { result ≡ n / 7 }
+{
+    ((n as u32 * 37) >> 8) as u8
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(n: u8) -> u8
+    ensures { result ≡ n / 7 }
+{
+    ((n as u32 * 293) >> 11) as u8
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(n):
+    return n // 7
+
+def cases():
+    return [dict(zip(['n'], values)) for values in [
+        (7,),
+        (0,),
+        (6,),
+        (89,),
+        (90,),
+        (209,),
+        (255,),
+    ]]
+
+def build():
+    return Problem(slug="magic_sevenths", title='Find a magic number for weeks', difficulty="hard",
+                   summary='Choose a multiplier and a shift that divide every byte by seven.',
+                   params=['n'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The rounded multipliers are 37 for a shift by 8, 74 for 9, 147 for 10 and 293 for 11. The first two fail for the first time at 90, and then only for some numbers. With 147 the first failure is at 209, where the formula gives 30 and the answer is 29. Only 293 covers every byte.
+
+Why does it work? 293 / 2048 is larger than a seventh by 3 / 14336. For 255 the extra adds up to about 0.053. The fraction of `n / 7` is at most 6/7, so the next whole number is always at least 0.14 away. The extra never reaches it.
+
+The proof holds for a byte and no further. For `n = 685` this version is wrong too. If you widen the parameter one day, the checker makes you choose again.
+
+```rattle
+#[total]
+pub fn solve(n: u8) -> u8
+    ensures { result ≡ n / 7 }
+{
+    ((n as u32 * 293) >> 11) as u8
+}
+```
+
+## A binary search with nothing left to find
+id: binary_search
+minutes: 18
+summary: Prove the algorithm that hid an overflow for nine years.
+concepts: binary search, sorted input, conditional promise, two-sided invariant
+
+Chapter 1 opened with a bug in a famous binary search. Here is the whole algorithm with a proof. It returns the first position whose value is at least `key`, and it halves the open part of the slice in each pass.
+
+```rattle
+#[total]
+fn first_at_least(items: &[u8], key: u8) -> usize
+    ensures inside { result ≤ length items.now }
+    ensures before { specs.Sorted items.now → specs.AllBelow items.now key result }
+    ensures after { specs.Sorted items.now → specs.AllFrom items.now key result }
+{
+    let mut low = 0;
+    let mut high = items.len();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if items[middle] < key {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
+#[unconfined]
+fn main() {
+    let bays: &[u8] = &[2, 4, 4, 9];
+    println!("{} {} {}", first_at_least(bays, 4), first_at_least(bays, 5), first_at_least(bays, 10));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
+from native.List use get_elem?
+from RattleGenerated.Prelude use Some
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub Sorted : List ℕ → Type 0
+Sorted items = (i j x y : ℕ) → i ≤ j → get_elem? items i ≡ Some x → get_elem? items j ≡ Some y → x ≤ y
+
+abbrev pub AllBelow : List ℕ → ℕ → ℕ → Type 0
+AllBelow items key end = (i x : ℕ) → i < end → get_elem? items i ≡ Some x → x < key
+
+abbrev pub AllFrom : List ℕ → ℕ → ℕ → Type 0
+AllFrom items key start = (i x : ℕ) → start ≤ i → get_elem? items i ≡ Some x → key ≤ x
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use first_at_least-given
+from Rattle.dock.specs use Sorted, AllBelow, AllFrom
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from native.List use length
+
+abbrev pub first_at_least {𝓁} : first_at_least-given {𝓁, _}
+first_at_least = record {
+  loop-low = λ now.
+      (now.low ≤ now.high × now.high ≤ length now.items.now)
+      × (Sorted now.items.now → AllBelow now.items.now now.key now.low)
+      × (Sorted now.items.now → AllFrom now.items.now now.key now.high);
+  loop-low-measure = λ now. now.high - now.low;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.needs use first_at_least-loop-low-init-goal
+from Prim.Native.Nat use zero, suc, ℕ, ◌<◌
+from native.List use get_elem?, length
+from RattleGenerated.Prelude use Some
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+in_range : (items : List ℕ) (i x : ℕ) → get_elem? items i ≡ Some x → i < length items
+in_range [] i x found = grind_qf
+in_range (first ∷ rest) zero x found = omega
+in_range (first ∷ rest) (suc i) x found = grind (in_range rest i x)
+
+pub first_at_least-loop-low-init {𝓁} : first_at_least-loop-low-init-goal {𝓁}
+first_at_least-loop-low-init known = grind in_range
+```
+
+**Expected output**
+
+```text
+1 3 4
+```
+
+**Step by step**
+
+1. `get_elem? items i ≡ Some x` says that position `i` exists and holds `x`. `Sorted` says that values never fall as the position grows.
+2. `before` and `after` split the slice at `result`: everything to the left is below `key`, and everything from `result` on is at least `key`. For a sorted slice only one position does both.
+3. The invariant makes the same two claims about `low` and `high`. The part between them is still open. When the loop ends, `low` equals `high`, and the invariant becomes the contract.
+4. A small value at `middle` settles every position up to `middle`, because the slice is sorted. A large one settles every position from `middle` on. The tactic finds both arguments.
+5. Before the first pass, `after` is a claim about positions past the end, where there is nothing. The lemma `in_range` says that a position that holds a value is inside the list. The proof is by induction on the list.
+
+**A promise with a condition.** Sortedness isn’t in `requires`. It stands inside the promise: **if** the slice is sorted, the answer is right. For an unsorted slice the function still ends, stays in bounds and returns a position in the slice or its length. Rattle’s own `binary_search` is written this way. The caller doesn’t have to prove that the data is sorted, and gets the useful half of the promise only with that proof.
+
+**Break it.** The two classic mistakes give two different messages. With `low = middle` the goal `loop-low-smaller` stays open, because a slice of one element would never shrink. With `<=` in place of `<` the goal `loop-low-preserved` stays open: a value equal to `key` would end up on the left.
+
+**What about speed?** The contract doesn’t mention it. A linear search passes too. The measure proves that the loop ends, not how soon. That the open part halves is something you still argue by hand.
+
+**Predict** · Put the old bug back: `let middle = (low + high) / 2;`. Does the checker refuse the function?
+
+<details><summary>Show the reasoning</summary>
+
+No. A slice in Rattle can’t take up more than half of the address space, and the checker knows that. Both positions are at most the length, so their sum fits in a `usize`. Java stored positions in a signed 32-bit `int`, where the sum of two valid positions doesn’t always fit. The formula isn’t wrong by itself. It’s wrong for some ranges, and a proof tells you which case you are in.
+
+</details>
+
+## Count the readings up to a limit
+id: count_up_to
+difficulty: hard
+minutes: 25
+summary: Repair a binary search that can run forever and write the invariant that proves it.
+concepts: binary search, upper bound, invariant, measure
+
+The readings arrive in increasing order, perhaps with repeats. Return how many of them are at most `limit`. For `[2, 4, 4, 9]` and limit 4 the answer is 3, and for limit 1 it is 0.
+
+The starter searches by halving, but some inputs would keep it running forever. The invariant is also too weak: it knows that `low` and `high` stay in bounds, and nothing about the readings.
+
+Repair the loop and strengthen the invariant in `proofs/Invariants.antt`. The definitions in `specs/Lib.antt` are fixed, and the proof file is complete. A linear scan could meet the contract as well. The exercise is to keep the halving.
+
+### Hints
+- Suppose `low` is 3 and `high` is 4. What is `middle`, and what does the pass change?
+- After any pass, what do you know about the readings before `low`? What do you know about those from `high` on? `specs/Lib.antt` has a name for each.
+- Both facts hold only for a sorted slice, as in the contract. Write each one as `(Sorted now.readings.now → ...)` and join them with `×`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(readings: &[u8], limit: u8) -> u8
+    requires { length readings.now ≤ 255 }
+    ensures {
+        (result ≤ length readings.now)
+        × (specs.Sorted readings.now → specs.AllUpTo readings.now limit result)
+        × (specs.Sorted readings.now → specs.AllAbove readings.now limit result)
+    }
+{
+    let mut low = 0;
+    let mut high = readings.len();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if readings[middle] <= limit {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    low as u8
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
+from native.List use get_elem?
+from RattleGenerated.Prelude use Some
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub Sorted : List ℕ → Type 0
+Sorted readings = (i j x y : ℕ) → i ≤ j → get_elem? readings i ≡ Some x → get_elem? readings j ≡ Some y → x ≤ y
+
+abbrev pub AllUpTo : List ℕ → ℕ → ℕ → Type 0
+AllUpTo readings limit end = (i x : ℕ) → i < end → get_elem? readings i ≡ Some x → x ≤ limit
+
+abbrev pub AllAbove : List ℕ → ℕ → ℕ → Type 0
+AllAbove readings limit start = (i x : ℕ) → start ≤ i → get_elem? readings i ≡ Some x → limit < x
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use Sorted, AllUpTo, AllAbove
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from native.List use length
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-low = λ now. now.low ≤ now.high × now.high ≤ length now.readings.now;
+  loop-low-measure = λ now. now.high - now.low;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.needs use solve-loop-low-init-goal
+from Prim.Native.Nat use zero, suc, ℕ, ◌<◌
+from native.List use get_elem?, length
+from RattleGenerated.Prelude use Some
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+in_range : (readings : List ℕ) (i x : ℕ) → get_elem? readings i ≡ Some x → i < length readings
+in_range [] i x found = grind_qf
+in_range (first ∷ rest) zero x found = omega
+in_range (first ∷ rest) (suc i) x found = grind (in_range rest i x)
+
+pub solve-loop-low-init {𝓁} : solve-loop-low-init-goal {𝓁}
+solve-loop-low-init known = grind in_range
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(readings: &[u8], limit: u8) -> u8
+    requires { length readings.now ≤ 255 }
+    ensures {
+        (result ≤ length readings.now)
+        × (specs.Sorted readings.now → specs.AllUpTo readings.now limit result)
+        × (specs.Sorted readings.now → specs.AllAbove readings.now limit result)
+    }
+{
+    let mut low = 0;
+    let mut high = readings.len();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if readings[middle] <= limit {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low as u8
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
+from native.List use get_elem?
+from RattleGenerated.Prelude use Some
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub Sorted : List ℕ → Type 0
+Sorted readings = (i j x y : ℕ) → i ≤ j → get_elem? readings i ≡ Some x → get_elem? readings j ≡ Some y → x ≤ y
+
+abbrev pub AllUpTo : List ℕ → ℕ → ℕ → Type 0
+AllUpTo readings limit end = (i x : ℕ) → i < end → get_elem? readings i ≡ Some x → x ≤ limit
+
+abbrev pub AllAbove : List ℕ → ℕ → ℕ → Type 0
+AllAbove readings limit start = (i x : ℕ) → start ≤ i → get_elem? readings i ≡ Some x → limit < x
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use Sorted, AllUpTo, AllAbove
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from native.List use length
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-low = λ now.
+      (now.low ≤ now.high × now.high ≤ length now.readings.now)
+      × (Sorted now.readings.now → AllUpTo now.readings.now now.limit now.low)
+      × (Sorted now.readings.now → AllAbove now.readings.now now.limit now.high);
+  loop-low-measure = λ now. now.high - now.low;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.needs use solve-loop-low-init-goal
+from Prim.Native.Nat use zero, suc, ℕ, ◌<◌
+from native.List use get_elem?, length
+from RattleGenerated.Prelude use Some
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+in_range : (readings : List ℕ) (i x : ℕ) → get_elem? readings i ≡ Some x → i < length readings
+in_range [] i x found = grind_qf
+in_range (first ∷ rest) zero x found = omega
+in_range (first ∷ rest) (suc i) x found = grind (in_range rest i x)
+
+pub solve-loop-low-init {𝓁} : solve-loop-low-init-goal {𝓁}
+solve-loop-low-init known = grind in_range
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(readings, limit):
+    if len(readings) > 255:
+        raise ValueError("requires length readings ≤ 255")
+    if list(readings) != sorted(readings):
+        raise ValueError("use sorted readings: the contract doesn't fix the answer for others")
+    return sum(value <= limit for value in readings)
+
+def cases():
+    return [dict(zip(['readings', 'limit'], values)) for values in [
+        ([2, 4, 4, 9], 4),
+        ([2, 4, 4, 9], 1),
+        ([2, 4, 4, 9], 9),
+        ([], 7),
+        ([5], 5),
+        ([5], 4),
+        ([0, 0, 0], 0),
+        ([0, 255], 255),
+        (list(range(0, 200)), 150),
+    ]]
+
+def build():
+    return Problem(slug="count_up_to", title='Count the readings up to a limit', difficulty="hard",
+                   summary='Repair a binary search that can run forever and write the invariant that proves it.',
+                   params=['readings', 'limit'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+With `low = middle` a pass can leave both ends where they were: between 3 and 4 the middle is 3. The reading at `middle` has been compared, so `middle + 1` is safe, and the open part always shrinks.
+
+The invariant is the contract with two positions in place of one. Everything before `low` is at most the limit, and everything from `high` on is above it. Each pass moves one end, and the sorted order carries the result of one comparison to all the readings on that side. At the end both positions meet.
+
+The last two promises leave only one answer for a sorted slice, and that answer is the count. You get a count without counting, and the proof covers slices that no test would try.
+
+```rattle
+#[total]
+pub fn solve(readings: &[u8], limit: u8) -> u8
+    requires { length readings.now ≤ 255 }
+    ensures {
+        (result ≤ length readings.now)
+        × (specs.Sorted readings.now → specs.AllUpTo readings.now limit result)
+        × (specs.Sorted readings.now → specs.AllAbove readings.now limit result)
+    }
+{
+    let mut low = 0;
+    let mut high = readings.len();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if readings[middle] <= limit {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low as u8
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
+from native.List use get_elem?
+from RattleGenerated.Prelude use Some
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub Sorted : List ℕ → Type 0
+Sorted readings = (i j x y : ℕ) → i ≤ j → get_elem? readings i ≡ Some x → get_elem? readings j ≡ Some y → x ≤ y
+
+abbrev pub AllUpTo : List ℕ → ℕ → ℕ → Type 0
+AllUpTo readings limit end = (i x : ℕ) → i < end → get_elem? readings i ≡ Some x → x ≤ limit
+
+abbrev pub AllAbove : List ℕ → ℕ → ℕ → Type 0
+AllAbove readings limit start = (i x : ℕ) → start ≤ i → get_elem? readings i ≡ Some x → limit < x
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use Sorted, AllUpTo, AllAbove
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from native.List use length
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-low = λ now.
+      (now.low ≤ now.high × now.high ≤ length now.readings.now)
+      × (Sorted now.readings.now → AllUpTo now.readings.now now.limit now.low)
+      × (Sorted now.readings.now → AllAbove now.readings.now now.limit now.high);
+  loop-low-measure = λ now. now.high - now.low;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.needs use solve-loop-low-init-goal
+from Prim.Native.Nat use zero, suc, ℕ, ◌<◌
+from native.List use get_elem?, length
+from RattleGenerated.Prelude use Some
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+in_range : (readings : List ℕ) (i x : ℕ) → get_elem? readings i ≡ Some x → i < length readings
+in_range [] i x found = grind_qf
+in_range (first ∷ rest) zero x found = omega
+in_range (first ∷ rest) (suc i) x found = grind (in_range rest i x)
+
+pub solve-loop-low-init {𝓁} : solve-loop-low-init-goal {𝓁}
+solve-loop-low-init known = grind in_range
+```
+
 # 18 · Project · File I/O and a journal importer
 Read an instrument log, reject malformed lines and save the accepted readings as binary data.
 
@@ -6856,6 +11962,17 @@ fn main() {
 The path names a file. Its contents are a `Vec<u8>`. `read` accepts arbitrary bytes, even invalid UTF-8. `read_to_string` would require valid UTF-8 throughout. A small file fits in memory. For a large journal, open `std::fs::File` and consume chunks with `std::io::Read` or lines with `BufRead`.
 
 **On the board**, the driver creates a file from the byte list in the case and passes its path as `input: &str`. Enter `null` for a missing file. Keep `#[unconfined]` for the I/O boundary and use the supplied path. The scratch files disappear after the run. You only submit `solve`.
+
+**Reference card · Files and errors**
+
+| Question | Answer |
+|---|---|
+| What is it for? | Read and write bytes that outlive the program |
+| How do you write it? | `std::fs::read(path)`, `std::fs::write(path, bytes)`, `File::open(path)?` |
+| What must you prove? | Nothing, but the function must be `#[unconfined]` or have an `io` clause, and it can’t be `#[total]`, since a system call may block |
+| What does a contract see? | With `io` clauses, the list of system calls that were made. That isn’t the same as what is on the disk afterward |
+| What differs from Rust? | Mostly the same functions. Contracts can limit which files a program may touch |
+| What goes wrong first? | An error turned into an empty list, so nobody notices that the file was missing |
 
 **Predict** · How does reading a missing path differ from reading an empty file?
 
@@ -8045,6 +13162,17 @@ fn main() {
 
 **Trace a deadlock.** If the parent kept a guard while joining and the child needed that lock, the parent would wait for the child and the child for the parent. Keep unrelated work outside the lock. If several locks are necessary, establish a consistent acquisition order. A standard mutex alone gives no progress guarantee. Rattle also supports leveled locks, with additional proof obligations for their order and release. See the [verified counter](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/tests/programs/counter/src/main.rt).
 
+**Reference card · Arc and Mutex**
+
+| Question | Answer |
+|---|---|
+| What is it for? | Let several threads own and change the same value, one at a time |
+| How do you write it? | `Arc::new(Mutex::new(0u8))`, `shared.clone()` for each thread, `let mut guard = shared.lock();`, `*guard` |
+| What must you prove? | Nothing for a plain mutex, which may deadlock. A leveled mutex asks you to prove the order in which locks are taken |
+| What does a contract see? | Nothing of what is inside. A clause can’t say which value a mutex holds |
+| What differs from Rust? | `lock()` gives the guard directly, with no `Result`, because a panic ends the whole process |
+| What goes wrong first? | Two short critical sections, one for the read and one for the write, where you need a single one |
+
 **Predict** · Replace 7 with 253. Does the order of the updates affect the final count?
 
 <details><summary>Show the reasoning</summary>
@@ -8204,6 +13332,17 @@ fn main() {
 3. After the queue drains, join the worker and load the peak. The last value and highest value both happen to be 7.
 
 The worker owns the only sender. After it exits and the queue drains, `recv` reports disconnection and the loop ends. If the parent retained a sender clone, the receiver could wait forever. The example unwraps send because the parent keeps the receiver alive. A reusable service should explicitly handle consumer shutdown. An unbounded queue may consume growing memory when producers outpace a consumer. In production, decide on a queue limit and a policy for overload.
+
+**Reference card · Atomics and channels**
+
+| Question | Answer |
+|---|---|
+| What is it for? | An atomic is one shared number without a lock. A channel moves values from one thread to another |
+| How do you write it? | `AtomicU8::new(0)`, `a.fetch_max(v, Ordering::Relaxed)`, `let (tx, rx) = channel();`, `tx.send(v)`, `rx.recv()` |
+| What must you prove? | Nothing for memory safety |
+| What does a contract see? | Nothing of an atomic’s value. A stronger claim about shared state needs a proof by hand |
+| What differs from Rust? | A `Relaxed` load acts as an acquire, and a `Relaxed` store as a release |
+| What goes wrong first? | A `load` followed by a `store`, with another thread’s update lost in between |
 
 **Predict** · Send 2 after 7 in the same worker. How do the last message and peak compare?
 
@@ -8909,8 +14048,8 @@ pub fn solve(data: &[u8], limit: u8) -> Vec<u8> {
 }
 ```
 
-# 23 · Futures and async control flow
-Drive a ready future, then trace a task through suspension and completion.
+# 23 · Futures, async control flow and cancellation
+Trace a suspended task, and prove what it leaves behind if nobody finishes it.
 
 ## Suspension, polling and wakeups
 id: async_control
@@ -8961,6 +14100,17 @@ This computation needs no external event. Its first poll can return `Poll::Ready
 The lab uses a no-op waker because its input is immediately ready. That would lose notifications in an executor for real I/O. Do not spin in a tight poll loop. Avoid holding a blocking mutex guard across an await, since a task that could release the wait may need that same lock.
 
 **Cancellation matters.** Dropping an unfinished future can leave earlier changes visible. Decide whether partial work is acceptable before the first suspension. Rattle’s `canceled` clause can constrain the state left on cancellation. For async code, totality concerns the completion of each poll. It does not promise an external event will arrive.
+
+**Reference card · Futures**
+
+| Question | Answer |
+|---|---|
+| What is it for? | Work that can wait without blocking a thread |
+| How do you write it? | `async fn f() -> u8 { .. }`, `f().await` inside another `async fn`, `future.poll(&mut context)` to drive it by hand |
+| What must you prove? | With `#[total]`, that each poll ends. With a `canceled` clause, what holds at each `await` and before the first poll |
+| What does a contract see? | `ensures` when it is ready, and `canceled` when it is dropped before that |
+| What differs from Rust? | Pinning is part of the language, so a poll takes `&pin mut self` |
+| What goes wrong first? | Half-finished changes when a future is dropped at an `await` |
 
 **Predict** · Change the ready value to 254. What happens at the byte limit?
 
@@ -9231,6 +14381,303 @@ pub fn solve(rounds: u8) -> Vec<u8> {
         }
     }
     trace
+}
+```
+
+## Say what a canceled task leaves behind
+id: cancel_safety
+minutes: 14
+summary: Prove what holds when a future is dropped halfway.
+concepts: async, cancellation, canceled clause, atomic update
+
+Dropping a future cancels it. Its code stops at the `await` where it was waiting, and nothing after that line runs. If it was never polled, none of its code ran. A timeout does this all the time. If the task had changed half of its data, that half stays.
+
+An `async` function can promise what holds in that case, with a `canceled` clause.
+
+```rattle
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
+
+#[derive(Drop)]
+struct Pause {
+    waited: bool,
+}
+
+impl Future for Pause {
+    type Output = ();
+
+    #[total]
+    fn poll(&pin mut self, _context: &mut Context<'_>) -> Poll<()> {
+        if self.waited {
+            return Poll::Ready(());
+        }
+        self.waited = true;
+        Poll::Pending
+    }
+
+    fn finish(pin self) {}
+}
+
+async fn move_one(from: &mut u8, to: &mut u8)
+    requires { (0 < from.old) × (to.old < 255) }
+    ensures { (from.new + 1 ≡ from.old) × (to.new ≡ to.old + 1) }
+    canceled { (from.new ≡ from.old) × (to.new ≡ to.old) }
+{
+    Pause { waited: false }.await;
+    *from -= 1;
+    *to += 1;
+}
+
+fn poll_times(polls: u8) -> (u8, u8) {
+    let mut from = 3;
+    let mut to = 0;
+    {
+        let mut job = std::pin::pin!(move_one(&mut from, &mut to));
+        let mut context = Context::from_waker(Waker::noop());
+        for _ in 0..polls {
+            if job.as_mut().poll(&mut context).is_ready() {
+                break;
+            }
+        }
+    }
+    (from, to)
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?} {:?}", poll_times(1), poll_times(2));
+}
+```
+
+**Expected output**
+
+```text
+(3, 0) (2, 1)
+```
+
+**Step by step**
+
+1. `Pause` is a future that isn’t ready the first time. It stands for a network reply.
+2. `move_one` waits first and changes both numbers afterward. There is no `await` between the two changes, so nobody can stop it in between.
+3. `poll_times(1)` polls once and drops the future at the end of the block. The numbers are still 3 and 0.
+4. `poll_times(2)` lets the task finish. The numbers are 2 and 1.
+
+The three clauses cover the three things a caller can meet:
+
+| Clause | When it holds |
+|---|---|
+| `requires` | The caller proves it when it makes the future |
+| `ensures` | The future became ready |
+| `canceled` | The future was dropped before that |
+
+**Break it.** Move `*from -= 1;` above the `await`. Without the checker, one poll would give `(2, 0)`, and one item would have vanished. The checker refuses that version, because the `canceled` clause is false at the `await`.
+
+**Three ways to be safe**
+
+- Do all waiting first, then change everything in one go, as here.
+- Work on a copy, and write it back after the last `await`.
+- Allow a partial state, and say in `canceled` exactly what it can be. Callers then know what they have to repair.
+
+**Predict** · Would `canceled { from.new + to.new ≡ from.old + to.old }` also reject the broken version?
+
+<details><summary>Show the reasoning</summary>
+
+Yes. At the `await` the sum would be one too small. This clause is weaker than the one in the program, and it might be all that a caller needs: nothing is lost, although it could be in either place.
+
+</details>
+
+## Make a transfer cancel-safe
+id: cancel_transfer
+difficulty: hard
+minutes: 18
+summary: Reorder an async transfer until a canceled job changes neither tank.
+concepts: async, canceled, ordering, atomic update
+
+A job pours `amount` from one tank into another. It waits for the outlet valve and for the inlet valve. Here the operator changes their mind and drops the job, so both tanks must keep their old levels. `solve` returns the higher of the two.
+
+`pour` promises in its `canceled` clause that a dropped job changes nothing. The starter’s body breaks that promise. Reorder it, wait for both valves, and leave the clauses as they are.
+
+### Hints
+- At which two lines can the job stop forever?
+- What must be true of both tanks at each of these lines, by the `canceled` clause?
+- Do both changes after the last `await`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(from: u8, to: u8, amount: u8) -> u8
+    requires { (amount ≤ from) × (to + amount < 256) }
+    ensures { result ≡ max from to }
+{
+    #[derive(Drop)]
+    struct Valve {
+        open: bool,
+    }
+
+    impl core::future::Future for Valve {
+        type Output = ();
+
+        #[total]
+        fn poll(&pin mut self, _context: &mut core::task::Context) -> core::task::Poll<()> {
+            if self.open {
+                return core::task::Poll::Ready(());
+            }
+            self.open = true;
+            core::task::Poll::Pending
+        }
+
+        #[total]
+        fn finish(pin self) {}
+    }
+
+    #[total]
+    async fn pour(from: &mut u8, to: &mut u8, amount: u8, outlet: Valve, inlet: Valve)
+        requires { (amount ≤ from.old) × (to.old + amount < 256) }
+        ensures { (from.new + amount ≡ from.old) × (to.new ≡ to.old + amount) }
+        canceled { (from.new ≡ from.old) × (to.new ≡ to.old) }
+    {
+        outlet.await;
+        *from -= amount;
+        inlet.await;
+        *to += amount;
+    }
+
+    let mut a = from;
+    let mut b = to;
+    {
+        let _job = pour(&mut a, &mut b, amount, Valve { open: false }, Valve { open: false });
+    }
+    if a < b { b } else { a }
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(from: u8, to: u8, amount: u8) -> u8
+    requires { (amount ≤ from) × (to + amount < 256) }
+    ensures { result ≡ max from to }
+{
+    #[derive(Drop)]
+    struct Valve {
+        open: bool,
+    }
+
+    impl core::future::Future for Valve {
+        type Output = ();
+
+        #[total]
+        fn poll(&pin mut self, _context: &mut core::task::Context) -> core::task::Poll<()> {
+            if self.open {
+                return core::task::Poll::Ready(());
+            }
+            self.open = true;
+            core::task::Poll::Pending
+        }
+
+        #[total]
+        fn finish(pin self) {}
+    }
+
+    #[total]
+    async fn pour(from: &mut u8, to: &mut u8, amount: u8, outlet: Valve, inlet: Valve)
+        requires { (amount ≤ from.old) × (to.old + amount < 256) }
+        ensures { (from.new + amount ≡ from.old) × (to.new ≡ to.old + amount) }
+        canceled { (from.new ≡ from.old) × (to.new ≡ to.old) }
+    {
+        outlet.await;
+        inlet.await;
+        *from -= amount;
+        *to += amount;
+    }
+
+    let mut a = from;
+    let mut b = to;
+    {
+        let _job = pour(&mut a, &mut b, amount, Valve { open: false }, Valve { open: false });
+    }
+    if a < b { b } else { a }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(source, to, amount):
+    if amount > source or to + amount > 255:
+        raise ValueError("requires amount ≤ from and to + amount < 256")
+    return max(source, to)
+
+def cases():
+    return [dict(zip(['from', 'to', 'amount'], values)) for values in [
+        (9, 4, 5),
+        (4, 9, 4),
+        (0, 0, 0),
+        (255, 0, 255),
+        (100, 155, 100),
+    ]]
+
+def build():
+    return Problem(slug="cancel_transfer", title='Make a transfer cancel-safe', difficulty="hard",
+                   summary='Reorder an async transfer until a canceled job changes neither tank.',
+                   params=['from', 'to', 'amount'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Every `await` is a place where the function may end without returning. Read each one as a hidden exit, and ask whether the state there is one you would hand to a caller.
+
+The starter is right as long as nobody cancels. If the inlet valve is slow and a timeout drops the job, the water has left one tank and never reached the other. A test that waits for the job to finish wouldn’t show it.
+
+You could also delete both `await`s, and the checker would agree, since a body that never waits can’t be stopped halfway. The clauses say nothing about the valves. That is one more thing a full contract would have to mention.
+
+`solve` proves its result from the `canceled` clause alone. It never looks at the body of `pour`.
+
+```rattle
+#[total]
+pub fn solve(from: u8, to: u8, amount: u8) -> u8
+    requires { (amount ≤ from) × (to + amount < 256) }
+    ensures { result ≡ max from to }
+{
+    #[derive(Drop)]
+    struct Valve {
+        open: bool,
+    }
+
+    impl core::future::Future for Valve {
+        type Output = ();
+
+        #[total]
+        fn poll(&pin mut self, _context: &mut core::task::Context) -> core::task::Poll<()> {
+            if self.open {
+                return core::task::Poll::Ready(());
+            }
+            self.open = true;
+            core::task::Poll::Pending
+        }
+
+        #[total]
+        fn finish(pin self) {}
+    }
+
+    #[total]
+    async fn pour(from: &mut u8, to: &mut u8, amount: u8, outlet: Valve, inlet: Valve)
+        requires { (amount ≤ from.old) × (to.old + amount < 256) }
+        ensures { (from.new + amount ≡ from.old) × (to.new ≡ to.old + amount) }
+        canceled { (from.new ≡ from.old) × (to.new ≡ to.old) }
+    {
+        outlet.await;
+        inlet.await;
+        *from -= amount;
+        *to += amount;
+    }
+
+    let mut a = from;
+    let mut b = to;
+    {
+        let _job = pour(&mut a, &mut b, amount, Valve { open: false }, Valve { open: false });
+    }
+    if a < b { b } else { a }
 }
 ```
 
