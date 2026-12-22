@@ -1,0 +1,68 @@
+pub fn solve(yard: u8, dock: u8) -> u8 {
+    fn load(
+        yard: &std::sync::Mutex<u8, std::sync::Leveled>,
+        dock: &std::sync::Mutex<u8, std::sync::Leveled>,
+    )
+        total_if { specs.InOrder yard.now dock.now this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut from = yard.lock();
+        let mut to = dock.lock();
+        let moved = (*from).min(255 - *to);
+        *from = *from - moved;
+        *to = *to + moved;
+        to.unlock();
+        from.unlock();
+    }
+
+    fn send_back(
+        yard: &std::sync::Mutex<u8, std::sync::Leveled>,
+        dock: &std::sync::Mutex<u8, std::sync::Leveled>,
+    )
+        total_if { specs.InOrder yard.now dock.now this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let mut to = yard.lock();
+        let mut from = dock.lock();
+        if *from > 0 && *to < 255 {
+            *from = *from - 1;
+            *to = *to + 1;
+        }
+        from.unlock();
+        to.unlock();
+    }
+
+    let yard_count = std::sync::Mutex::with_level(yard);
+    let dock_count = std::sync::Mutex::with_level(dock);
+    load(&yard_count, &dock_count);
+    send_back(&yard_count, &dock_count);
+    let guard = dock_count.lock();
+    *guard
+}
+
+
+#[unconfined]
+fn main() { println!("{}", solve(9, 3)); }
+
+//@ specs/Lib.antt
+mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
+pub from Rattle.std.specs use MayLock
+
+abbrev pub InOrder : Option ℕ → Option ℕ → ℕ → Type 0
+InOrder yard dock limit = (yard ≡ some 1) × (dock ≡ some 0) × MayLock yard limit
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from std.Option use some
+
+abbrev pub solve {𝓁} : solve-given {𝓁}
+solve = record {
+  with_level-yard_count-ghosts = λ _. record { level = some 1 };
+  with_level-dock_count-ghosts = λ _. record { level = some 0 };
+}
+
