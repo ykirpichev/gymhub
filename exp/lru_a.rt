@@ -27,7 +27,7 @@ pub fn solve(data: &[u8]) -> Vec<u8>
 fn main() { println!("{:?}", solve(&[1, 2, 1, 3, 2, 3])); }
 
 //@ specs/Lib.antt
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, suc, zero
 from native.Bool use eqb
 from std.Bool use Bool, cond
 from std.List use List, [], ◌∷◌
@@ -49,12 +49,16 @@ abbrev pub report : List ℕ → List ℕ → List ℕ
 report _ [] = []
 report cache (key ∷ rest) = holds key cache ∷ report (two (key ∷ without key cache)) rest
 
+abbrev pub cache : ℕ → ℕ → ℕ → List ℕ
+cache zero _ _ = []
+cache (suc zero) a _ = a ∷ []
+cache (suc (suc _)) a b = a ∷ b ∷ []
+
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.dock.crate.given use solve-given
-from Rattle.dock.crate.proofs use cache
-from Rattle.dock.specs use report
+from Rattle.dock.specs use cache, report
 from std.List use [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
@@ -67,10 +71,5 @@ solve = record {
 from Prim.Native.Nat use ℕ, zero, suc
 from std.List use List, [], ◌∷◌, append-nil, append_assoc
 from Rattle.core.specs.Lemmas.Auto use auto
-
-abbrev pub cache : ℕ → ℕ → ℕ → List ℕ
-cache zero _ _ = []
-cache (suc zero) a _ = a ∷ []
-cache (suc (suc _)) a b = a ∷ b ∷ []
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)

@@ -18,7 +18,7 @@ pub fn solve(data: &[u8]) -> Vec<u8>
 fn main() { println!("{:?}", solve(&[7, 254, 255, 0])); }
 
 //@ specs/Lib.antt
-from RattleGenerated.Prelude use ℕ, ◌+◌
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
 from native.Bool use leb
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
@@ -31,11 +31,15 @@ unstuff _ [] = []
 unstuff true (x ∷ rest) = (254 + x) ∷ unstuff false rest
 unstuff false (x ∷ rest) = cond (leb 254 x) (unstuff true rest) (x ∷ unstuff false rest)
 
+abbrev pub stuff : List ℕ → List ℕ
+stuff [] = []
+stuff (x ∷ rest) = cond (leb 254 x) (254 ∷ (x - 254) ∷ stuff rest) (x ∷ stuff rest)
+
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.dock.crate.given use solve-given
-from Rattle.dock.crate.proofs use stuff
+from Rattle.dock.specs use stuff
 from std.List use [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
@@ -46,16 +50,12 @@ solve = record {
 
 //@ proofs/Lib.antt
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌≡◌
-from Rattle.dock.specs use unstuff
+from Rattle.dock.specs use stuff, unstuff
 from native.Bool use leb
 from std.Bool use cond, false, true
 from std.List use List, [], ◌∷◌, append-nil, append_assoc
 from std.Path use ap, refl
 from Rattle.core.specs.Lemmas.Auto use auto
-
-abbrev pub stuff : List ℕ → List ℕ
-stuff [] = []
-stuff (x ∷ rest) = cond (leb 254 x) (254 ∷ (x - 254) ∷ stuff rest) (x ∷ stuff rest)
 
 pub round : (xs : List ℕ) → unstuff false (stuff xs) ≡ xs
 round [] = refl

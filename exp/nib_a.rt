@@ -14,7 +14,7 @@ pub fn solve(data: &[u8]) -> Vec<u8>
 fn main() { println!("{:?}", solve(&[7, 200, 16])); }
 
 //@ specs/Lib.antt
-from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌
 from std.List use List, [], ◌∷◌
 
 abbrev pub join : List ℕ → List ℕ
@@ -22,11 +22,15 @@ join [] = []
 join (_ ∷ []) = []
 join (high ∷ low ∷ rest) = (high * 16 + low) ∷ join rest
 
+abbrev pub split : List ℕ → List ℕ
+split [] = []
+split (x ∷ rest) = (x / 16) ∷ (x % 16) ∷ split rest
+
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.dock.crate.given use solve-given
-from Rattle.dock.crate.proofs use split
+from Rattle.dock.specs use split
 from std.List use [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
@@ -37,14 +41,10 @@ solve = record {
 
 //@ proofs/Lib.antt
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌≡◌
-from Rattle.dock.specs use join
+from Rattle.dock.specs use join, split
 from std.List use List, [], ◌∷◌, append-nil, append_assoc
 from std.Path use ap, refl
 from Rattle.core.specs.Lemmas.Auto use auto
-
-abbrev pub split : List ℕ → List ℕ
-split [] = []
-split (x ∷ rest) = (x / 16) ∷ (x % 16) ∷ split rest
 
 pub round : (xs : List ℕ) → join (split xs) ≡ xs
 round [] = refl
