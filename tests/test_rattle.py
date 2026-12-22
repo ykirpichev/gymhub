@@ -26,7 +26,7 @@ def test_course(course, tmp_path):
         "tools": ["rattle"], "gpu": False, "arch": "amd64", "os": "linux", "avx2": True,
     }
     tracks = course.manifest["tracks"]
-    assert len(tracks) == 27
+    assert len(tracks) == 28
     assert tracks[0]["exercises"][:2] == ["why_proofs", "battery_gauge"]
     assert tracks[1]["exercises"][0] == "first_program"
     assert load_gym(course.root).lang("rattle").kind == "rattle"
@@ -40,9 +40,9 @@ def test_course(course, tmp_path):
             assert set(course.starters(slug)) == set(course.references(slug)) == {"rattle"}
             assert rebuilt.starters(slug) == course.starters(slug)
             assert rebuilt.references(slug)["rattle"].read_text() == course.references(slug)["rattle"].read_text()
-    assert len(labs) == 114 and labs[-2:] == ["search_rows", "parallel_search"]
+    assert len(labs) == 120 and labs[-2:] == ["search_rows", "parallel_search"]
     contracts = [slug for slug in labs if rattle._contract(rattle._header(course.starters(slug)["rattle"]))]
-    assert len(contracts) == 70 and contracts[-2:] == ["two_entry_cache", "search_rows"]
+    assert len(contracts) == 75 and contracts[-2:] == ["exact_visits", "search_rows"]
     for track in tracks:
         assert course.meta(track["exercises"][0])["kind"] == "lesson"
         activities = track["exercises"]
@@ -285,6 +285,74 @@ def test_helper_types_in_contract_labs(course):
             rattle._program(source.replace("#[derive(Drop)]", attribute), starter, [[9, 4, 200]])
 
 
+def test_labs_with_several_source_files(course, tmp_path, monkeypatch):
+    starter = course.starters("quota_module")["rattle"]
+    solution = course.references("quota_module")["rattle"].read_text()
+    row = [[9, 4, 3]]
+    code, files = rattle._split(rattle._program(solution, starter, row))
+    assert code.count("mod quota;") == 1 and "solve(9, 4, 3)" in code
+    assert list(files) == ["src/quota.rt"] and "ghost Quota" in files["src/quota.rt"]
+    module = "//@ src/quota.rt"
+    for changed, message in [
+        (solution.replace("quota.take(second);", ""), "restore the first file"),
+        (solution.replace("ensures { result ≡ limit - (first + second) }", "ensures { ⊤ }"), "restore the first file"),
+        (solution.split(module)[0], "keep the starter’s //@ lines"),
+        (solution + "//@ src/more.rt\nfn more() {}\n", "keep the starter’s //@ lines"),
+        (solution.replace(module, "//@ src/main.rt"), "at most once"),
+        (solution.replace(module, "//@ src/../quota.rt"), "at most once"),
+        (solution + "mod more;\n", "a module can have"),
+        (solution + "extern crate more;\n", "a module can have"),
+        (solution + "unsafe extern fn more() {}\n", "a module can have"),
+        (solution + "#[path(more)] fn more() {}\n", "a module can have"),
+        (solution + "#[unconfined] fn more() {}\n", "a module can have"),
+        (solution + "}\n", "a module can have"),
+        (solution + "fn more() {\n", "the braces of each module"),
+        (solution + 'fn more() { print("{") }\n', "strings"),
+    ]:
+        assert changed != solution
+        with pytest.raises(CompileError, match=re.escape(message)):
+            rattle._program(changed, starter, row)
+
+    # A given module comes back unchanged. Another one is the learner's.
+    starter = course.starters("pair_budget")["rattle"]
+    solution = course.references("pair_budget")["rattle"].read_text()
+    row = [[[1, 9], 10]]
+    rattle._program(solution.replace("let mut left = 0;", "let mut left = 0 + 0;"), starter, row)
+    with pytest.raises(CompileError, match="restore the starter’s src/shelf.rt"):
+        rattle._program(solution.replace("self.coins -= 1;", ""), starter, row)
+
+    # An error in a module names the line in the editor.
+    line = next(i for i, text in enumerate(solution.splitlines(), 1) if "let mut left" in text)
+    inner = rattle._split(solution)[1]["src/pairs.rt"].strip().splitlines()
+    inner = next(i for i, text in enumerate(inner, 1) if "let mut left" in text)
+    assert rattle._locate(f" --> src/pairs.rt:{inner}:5", solution).endswith(f"(solution.rt:{line}:5)")
+
+    monkeypatch.setattr(rattle, "ROOT", tmp_path / "root")
+    for folder in ("inputs", "proofs"):
+        (tmp_path / "root" / folder).mkdir(parents=True)
+    (tmp_path / "root/actions.json").write_text(json.dumps({s: [s, "--checked-logic", "logic"] for s in ("theorem", "verdict")}))
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setattr(rattle, "_invoke", lambda command, folder, timeout: (work / f"dock.{command[1]}").touch() or "")
+    rattle._verify(solution, work)
+    assert sorted(path.name for path in (work / "lab/src").iterdir()) == ["main.rt", "pairs.rt", "shelf.rt"]
+    assert (work / "lab/src/pairs.rt").read_text().splitlines()[inner - 1].strip() == "let mut left = 0;"
+
+
+def test_limits_on_system_calls_are_fixed(course):
+    starter = course.starters("quiet_rules")["rattle"]
+    solution = course.references("quiet_rules")["rattle"].read_text()
+    # A practice lab's module may do IO. The list in specs says how much.
+    assert "#[unconfined]\npub fn load" in rattle._program(solution, starter, [[[5, 7]]])
+    for changed in (solution.replace('("rules", allocations)', '("rules", unrestricted)'),
+                    solution.replace('  ("rules", allocations),\n', "")):
+        assert changed != solution
+        with pytest.raises(CompileError, match="restore the starter’s specs/Allows.antt"):
+            rattle._program(changed, starter, [[[5, 7]]])
+    with pytest.raises(CompileError, match="restore the starter’s specs/Lib.antt"):
+        rattle._program(solution.replace("pub mod Allows", ""), starter, [[[5, 7]]])
+
+
 def test_worker_required(course, monkeypatch):
     monkeypatch.setattr(rattle, "available", lambda: False)
     with pytest.raises(CompileError, match="AVX2"):
@@ -350,7 +418,7 @@ def test_standalone_lesson_programs(course, tmp_path):
 
     sources = lesson_sources()
     lessons = [s for s in course.slugs() if course.meta(s)["kind"] == "lesson"]
-    assert len(lessons) == 114 and list(sources) == lessons
+    assert len(lessons) == 120 and list(sources) == lessons
     for slug in lessons:
         text = course.statement(slug)
         [program] = re.findall(r"```rattle\n(.*?)```", text, re.S)

@@ -7,7 +7,7 @@ gpu: false
 order: 2.35
 ---
 
-Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. Tests check the inputs you thought of. A proof covers the rest, which matters when a bug is rare, expensive, or written by a tool faster than you can review it. The course has 114 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
+Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. Tests check the inputs you thought of. A proof covers the rest, which matters when a bug is rare, expensive, or written by a tool faster than you can review it. The course has 120 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
 
 Chapters 1–2 show the problem that Rattle solves and your first verified functions. Chapter 3 is a quick Rust refresher with links into the [full Rust course](https://gymhub.dev/gyms/rust).
 
@@ -17,7 +17,7 @@ Chapters 11–17 are the heart of the course. Find loop invariants, learn AnTT, 
 
 Chapter 18 opens the lowest layer: unsafe code, raw pointers and a proof in separation logic. You can skip it.
 
-Chapters 19–27 build systems with files, sockets, threads and futures, up to a parallel log search tool. Nearly half of the exercises are proved, among them a two-thread report, a codec, a cache and the search itself. Chapter 26 also proves that a worker pool always finishes. The parts that touch files, networks or shared data are mostly checked by tests, since they are hard to prove with today’s tools.
+Chapters 19–28 build systems with files, sockets, threads and futures, up to a parallel log search tool. Nearly half of the exercises are proved, among them a two-thread report, a codec, a cache and the search itself. Chapter 26 also proves that a worker pool always finishes. Chapter 27 splits programs into files, limits the system calls of a module, bounds the number of expensive reads and proves an exact count across threads. What a program does with files and networks is mostly checked by tests, since it is hard to prove with today’s tools.
 
 **Where to start**
 
@@ -23819,7 +23819,2410 @@ solve-block-1-run = record {
 }
 ```
 
-# 27 · Capstone · A parallel log search tool
+# 27 · Advanced · Several files, limits and shared data
+Split a program into modules that prove their part, limit what each may do, and state exact facts about data that threads share.
+
+## Split a program into files
+id: crate_modules
+minutes: 14
+summary: Give a module its own file, and use it through its contracts alone.
+concepts: mod, pub, private fields, contracts as interfaces
+
+So far each program was one file. Real programs have many, written by different people. In Rust each file is a **module**, and the whole program is a **crate**. Its first file, the root, is `src/main.rt`.
+
+| You write | It means |
+|---|---|
+| `mod gauge;` in the root | The crate has a module `gauge`, in the file `src/gauge.rt` |
+| `use gauge::Gauge;` | Here `Gauge` is short for `gauge::Gauge` |
+| `use crate::gauge::Gauge;` in another module | The same, with a path that starts at the root |
+| `pub fn`, `pub struct` | Other modules may use it |
+| A field without `pub` | Only this module can read or change it |
+
+In this course a line such as `//@ src/gauge.rt` starts the next file. You have seen it for `specs/` and `proofs/`.
+
+The checker proves one function at a time. When it proves `after_two` below, it doesn’t look into the body of `fill`. It reads the contract. So a contract is all that one file has to know about another, for people and for the checker.
+
+```rattle
+mod gauge;
+
+use gauge::Gauge;
+
+#[total]
+fn after_two(limit: u8, first: u8, second: u8) -> u8
+    ensures { result ≡ min limit (first + second) }
+{
+    let mut tank = Gauge::empty(limit);
+    tank.fill(first);
+    tank.fill(second);
+    tank.level()
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", after_two(9, 4, 3), after_two(9, 4, 200));
+}
+
+//@ src/gauge.rt
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Gauge {
+    level: u8,
+    limit: u8,
+    ghost fits: { level ≤ limit },
+}
+
+impl Model for Gauge {
+    ghost Value = { ℕ × ℕ };
+    ghost Gauge = { λ level limit. (level, limit) };
+}
+
+impl Gauge {
+    #[total]
+    pub fn empty(limit: u8) -> Gauge
+        ensures { result ≡ (0, limit) }
+    {
+        Gauge { level: 0, limit }
+    }
+
+    #[total]
+    pub fn fill(&mut self, amount: u8)
+        ensures { self.new ≡ (min self.old.1 (self.old.0 + amount), self.old.1) }
+    {
+        let room = self.limit - self.level;
+        self.level += if amount < room { amount } else { room };
+    }
+
+    #[total]
+    pub fn level(&self) -> u8
+        ensures { result ≡ self.now.0 }
+    {
+        self.level
+    }
+}
+```
+
+**Expected output**
+
+```text
+7 9
+```
+
+**Step by step**
+
+1. `Gauge` keeps both fields private. The root can’t write `tank.level = 200`, so it can’t break the rule `fits`.
+2. The model shows a gauge as the pair `(level, limit)`. In contracts, `self.old.0` is the old level and `self.old.1` the limit.
+3. `fill` promises the new pair. That includes the limit, which stays the same.
+4. `after_two` gets its answer from three contracts: start at 0, add `first`, add `second`, and never pass the limit.
+
+**What a caller doesn’t know.** Suppose `fill` promised only `self.new.0 ≤ self.old.1`. That is true, and the module still passes. But now the error appears in the root, at `after_two`, because nothing there says that the level rose. When a proof fails in one file, the missing sentence is often in another.
+
+**Keep it small.** Put a type and the functions that need its private fields in one module, and nothing else. If somebody asks whether the level can pass the limit, those are the only lines to read.
+
+**Predict** · Someone replaces the body of `fill` with a loop that adds one unit at a time, and keeps the contract. What has to be proved again?
+
+<details><summary>Show the reasoning</summary>
+
+Only `fill`. The proof of `after_two` uses the contract, which didn’t change. The new loop needs an invariant of its own.
+
+</details>
+
+## Repair a module for its caller
+id: quota_module
+difficulty: medium
+minutes: 18
+summary: Fix a quota type in its own file so that a given program can be proved.
+concepts: modules, model, contracts as interfaces
+
+A download service gives each user a quota. The program in `src/main.rt` is finished and belongs to a colleague. It takes `first` and then `second` from a quota of `limit` and returns what is left, which is never less than 0. Your part is `src/quota.rt`.
+
+1. `take` should grant as much of `want` as is left, and return that amount. With 9 left and a request for 12, it returns 9 and leaves 0. The present body refuses such a request altogether.
+2. The contracts of `take` and `left` are true, but they say too little for the caller. Strengthen both.
+
+For example, `solve(9, 4, 3)` is 2, and `solve(5, 4, 3)` is 0.
+
+A file that begins with `// Given` has to stay as it is. In every other file you may change bodies and contracts and add functions.
+
+### Hints
+- Ask what the root has to know after each call. After `take` it needs the new quota. After `left` it needs to know that the result is the quota.
+- `take` changes `self`, so its contract speaks about `self.old` and `self.new`. The model makes both plain numbers.
+- Subtraction of natural numbers stops at 0: `self.new ≡ self.old - want`. The result is `min want self.old`.
+- In the body, `want.min(self.left)` is the amount to grant.
+
+### Starter
+```rattle
+// Given: the program that uses your module.
+mod quota;
+
+use quota::Quota;
+
+#[total]
+pub fn solve(limit: u8, first: u8, second: u8) -> u8
+    ensures { result ≡ limit - (first + second) }
+{
+    let mut quota = Quota::new(limit);
+    quota.take(first);
+    quota.take(second);
+    quota.left()
+}
+
+//@ src/quota.rt
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Quota {
+    left: u8,
+}
+
+impl Model for Quota {
+    ghost Value = { ℕ };
+    ghost Quota = { λ left. left };
+}
+
+impl Quota {
+    #[total]
+    pub fn new(limit: u8) -> Quota
+        ensures { result ≡ limit }
+    {
+        Quota { left: limit }
+    }
+
+    // Grants as much as is left, and returns how much that was.
+    #[total]
+    pub fn take(&mut self, want: u8) -> u8
+        ensures { result ≤ want }
+    {
+        if want <= self.left {
+            self.left -= want;
+            want
+        } else {
+            0
+        }
+    }
+
+    #[total]
+    pub fn left(&self) -> u8
+        ensures { ⊤ }
+    {
+        self.left
+    }
+}
+```
+
+### Solution
+```rattle
+// Given: the program that uses your module.
+mod quota;
+
+use quota::Quota;
+
+#[total]
+pub fn solve(limit: u8, first: u8, second: u8) -> u8
+    ensures { result ≡ limit - (first + second) }
+{
+    let mut quota = Quota::new(limit);
+    quota.take(first);
+    quota.take(second);
+    quota.left()
+}
+
+//@ src/quota.rt
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Quota {
+    left: u8,
+}
+
+impl Model for Quota {
+    ghost Value = { ℕ };
+    ghost Quota = { λ left. left };
+}
+
+impl Quota {
+    #[total]
+    pub fn new(limit: u8) -> Quota
+        ensures { result ≡ limit }
+    {
+        Quota { left: limit }
+    }
+
+    // Grants as much as is left, and returns how much that was.
+    #[total]
+    pub fn take(&mut self, want: u8) -> u8
+        ensures { (result ≡ min want self.old) × (self.new ≡ self.old - want) }
+    {
+        let granted = want.min(self.left);
+        self.left -= granted;
+        granted
+    }
+
+    #[total]
+    pub fn left(&self) -> u8
+        ensures { result ≡ self.now }
+    {
+        self.left
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(limit, first, second):
+    return max(0, limit - first - second)
+
+def cases():
+    return [dict(zip(['limit', 'first', 'second'], values)) for values in [
+        (9, 4, 3),
+        (5, 4, 3),
+        (0, 0, 0),
+        (0, 7, 9),
+        (255, 0, 0),
+        (255, 255, 1),
+        (255, 127, 128),
+        (10, 12, 0),
+        (10, 0, 12),
+        (200, 200, 200),
+        (3, 1, 1),
+    ]]
+
+def build():
+    return Problem(slug="quota_module", title="Repair a module for its caller", difficulty="medium",
+                   summary="Fix a quota type in its own file so that a given program can be proved.", params=['limit', 'first', 'second'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The contract of `take` has to describe both the result and what is left. A contract with only the result says nothing about the quota afterwards, so the caller would have to assume the worst.
+
+**Where the error shows.** With the starter, the checker complains about `solve` in the root, although that file is right. Its goal is about `left.result`, a number about which the module promises nothing. Follow such a name back to the call, then to the contract.
+
+**Why `self.old - want` is enough.** In a contract, 5 minus 7 is 0. That is the promise you want when a request is larger than the rest, so no case distinction is needed. The two takes then give `limit - first - second`, and the checker knows that this equals `limit - (first + second)`.
+
+The two methods to change:
+
+```rattle
+// Grants as much as is left, and returns how much that was.
+    #[total]
+    pub fn take(&mut self, want: u8) -> u8
+        ensures { (result ≡ min want self.old) × (self.new ≡ self.old - want) }
+    {
+        let granted = want.min(self.left);
+        self.left -= granted;
+        granted
+    }
+
+    #[total]
+    pub fn left(&self) -> u8
+        ensures { result ≡ self.now }
+    {
+        self.left
+    }
+}
+```
+
+## Build a program in layers
+id: crate_layers
+minutes: 12
+summary: Share one definition between modules, so that each layer promises exactly what the next one needs.
+concepts: modules, specs across files, layers
+
+A warehouse puts a check digit on each label. The digits of the code are added up, and the check digit completes the sum to a multiple of ten: 4 + 7 is 11, so 47 gets a 9. A scanner that reads 47 with another check digit knows that something went wrong.
+
+The program has three layers. `digits` does arithmetic, `label` has the type, and the root uses both. All three contracts speak about the same two definitions in `specs/Lib.antt`.
+
+```rattle
+mod digits;
+mod label;
+
+use label::Label;
+
+#[unconfined]
+fn main() {
+    let good = Label::print(47);
+    println!("{} {}", good.check(), good.is_valid());
+    let read = Label::read(47, 8);
+    println!("{} {}", read.check(), read.is_valid());
+}
+
+//@ src/digits.rt
+#[total]
+pub fn digit_sum(n: u8) -> u8
+    ensures { result ≡ specs.digit_sum n }
+{
+    n / 100 + n / 10 % 10 + n % 10
+}
+
+//@ src/label.rt
+use crate::digits::digit_sum;
+
+#[derive(Drop)]
+pub struct Label {
+    code: u8,
+    check: u8,
+}
+
+#[total]
+fn check_digit(code: u8) -> u8
+    ensures { result ≡ specs.check_digit code }
+{
+    (10 - digit_sum(code) % 10) % 10
+}
+
+impl Label {
+    #[total]
+    pub fn print(code: u8) -> Label
+        ensures { result ≡ record { code = code; check = specs.check_digit code } }
+    {
+        Label { code, check: check_digit(code) }
+    }
+
+    #[total]
+    pub fn read(code: u8, check: u8) -> Label
+        ensures { result ≡ record { code = code; check = check } }
+    {
+        Label { code, check }
+    }
+
+    #[total]
+    pub fn check(&self) -> u8
+        ensures { result ≡ self.now.check }
+    {
+        self.check
+    }
+
+    #[total]
+    pub fn is_valid(&self) -> bool
+        ensures { result ≡ eqb self.now.check (specs.check_digit self.now.code) }
+    {
+        self.check == check_digit(self.code)
+    }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌
+
+abbrev pub digit_sum : ℕ → ℕ
+digit_sum n = n / 100 + n / 10 % 10 + n % 10
+
+abbrev pub check_digit : ℕ → ℕ
+check_digit code = (10 - digit_sum code % 10) % 10
+```
+
+**Expected output**
+
+```text
+9 true
+8 false
+```
+
+**Step by step**
+
+1. `digit_sum` in Rattle and `digit_sum` in AnTT have the same name and different jobs. One runs, the other says what it should compute. The contract connects them.
+2. `check_digit` has no `pub`, so it is a detail of `label`. It calls `digit_sum` through `use crate::digits::digit_sum;` and knows only its contract.
+3. `Label` has no model here, so its contracts name the fields. `result ≡ record { code = code; check = .. }` gives the whole struct at once.
+4. `is_valid` promises a `bool`. `eqb` compares two numbers and gives a `bool`, while `≡` states a claim.
+
+**Read the layers from below.** Each module is proved without the ones above it. The body of `label` never sees the divisions in `digits`.
+
+| Where | What it adds |
+|---|---|
+| `specs/Lib.antt` | The meaning, which people have to read and agree on |
+| `src/digits.rt` | Code for the sum of digits |
+| `src/label.rt` | A type whose check digit is right when printed |
+| `src/main.rt` | What the user sees |
+
+**Predict** · A colleague changes `digit_sum` in `src/digits.rt` so that the middle digit counts twice, and changes nothing else. Which file reports an error?
+
+<details><summary>Show the reasoning</summary>
+
+`src/digits.rt`. Its body no longer keeps its contract. `label` isn’t affected, because the contract that it relies on is still the old one. If your colleague changes the definition in `specs/` as well, everything passes, and the program now computes other labels. A proof keeps code and definition together. Whether the definition is the one you want remains your decision.
+
+</details>
+
+## Build an alarm from two modules
+id: window_alarm
+difficulty: hard
+minutes: 30
+summary: Write a sliding window and a grader in separate files for a program that is already written.
+concepts: modules, model, layers, max
+
+A cooling system looks at the last three temperatures and grades the highest of them: 0 below the limit, 1 at the limit, 2 above it. Before the first readings, the window holds zeros. The root and all definitions are given. Write the two modules.
+
+1. `src/window.rt`: a `Window` remembers three readings. Its model is the list of them, the newest first. `push` moves a new reading in and the oldest one out. `peak` returns the highest.
+2. `src/alarm.rt`: `grade` compares a peak with the limit.
+
+The starter’s `Window` remembers only the last reading. Choose the fields yourself, and adjust the model to them. The contracts should cite `specs.recent`, `specs.highest` and `specs.grade`, which you find at the end of the file. The loop invariant for the root is given, too.
+
+For the readings `[3, 9, 2, 7, 1, 1, 7]` and the limit 7, the result is `[0, 2, 2, 2, 1, 1, 1]`. The 9 still counts two readings later.
+
+### Hints
+- Start with the contracts. `solve` works once `push` gives `specs.recent x self.old`, `peak` gives `specs.highest self.now` and `grade` gives `specs.grade limit peak`.
+- Three bytes are enough, such as `last`, `middle` and `oldest`. The model is `λ last middle oldest. [ last, middle, oldest ]`, with the fields in the order of the struct.
+- In `push`, move the old values before you store the new one: first `oldest`, then `middle`, then `last`.
+- `a.max(b)` on bytes has a contract with `max`. Two calls give the highest of three.
+
+### Starter
+```rattle
+// Given: the program that uses your two modules.
+mod alarm;
+mod window;
+
+use alarm::grade;
+use window::Window;
+
+#[total]
+pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
+    ensures { result ≡ specs.grades limit [ 0, 0, 0 ] data.now }
+{
+    let mut window = Window::new();
+    let mut out = Vec::new();
+    for &x in data {
+        window.push(x);
+        out.push(grade(window.peak(), limit));
+    }
+    out
+}
+
+//@ src/window.rt
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Window {
+    last: u8,
+}
+
+impl Model for Window {
+    ghost Value = { List ℕ };
+    ghost Window = { λ last. [ last, 0, 0 ] };
+}
+
+impl Window {
+    #[total]
+    pub fn new() -> Window
+        ensures { result ≡ [ 0, 0, 0 ] }
+    {
+        Window { last: 0 }
+    }
+
+    #[total]
+    pub fn push(&mut self, x: u8)
+        ensures { ⊤ }
+    {
+        self.last = x;
+    }
+
+    #[total]
+    pub fn peak(&self) -> u8
+        ensures { ⊤ }
+    {
+        self.last
+    }
+}
+
+//@ src/alarm.rt
+#[total]
+pub fn grade(peak: u8, limit: u8) -> u8
+    ensures { ⊤ }
+{
+    if peak > limit { 1 } else { 0 }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max
+from native.Bool use eqb, ltb
+from native.List use take
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub recent : ℕ → List ℕ → List ℕ
+recent x old = take 3 (x ∷ old)
+
+abbrev pub highest : List ℕ → ℕ
+highest [] = 0
+highest (x ∷ rest) = max x (highest rest)
+
+abbrev pub grade : ℕ → ℕ → ℕ
+grade limit peak = cond (ltb peak limit) 0 (cond (eqb peak limit) 1 2)
+
+abbrev pub grades : ℕ → List ℕ → List ℕ → List ℕ
+grades limit window [] = []
+grades limit window (x ∷ rest) =
+  grade limit (highest (recent x window)) ∷ grades limit (recent x window) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.List use ◌++◌, [], ◌∷◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use grades
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ grades now.limit now.window now.x-iterator
+      ≡ grades now.limit [ 0, 0, 0 ] now.data.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Solution
+```rattle
+// Given: the program that uses your two modules.
+mod alarm;
+mod window;
+
+use alarm::grade;
+use window::Window;
+
+#[total]
+pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
+    ensures { result ≡ specs.grades limit [ 0, 0, 0 ] data.now }
+{
+    let mut window = Window::new();
+    let mut out = Vec::new();
+    for &x in data {
+        window.push(x);
+        out.push(grade(window.peak(), limit));
+    }
+    out
+}
+
+//@ src/window.rt
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Window {
+    last: u8,
+    middle: u8,
+    oldest: u8,
+}
+
+impl Model for Window {
+    ghost Value = { List ℕ };
+    ghost Window = { λ last middle oldest. [ last, middle, oldest ] };
+}
+
+impl Window {
+    #[total]
+    pub fn new() -> Window
+        ensures { result ≡ [ 0, 0, 0 ] }
+    {
+        Window { last: 0, middle: 0, oldest: 0 }
+    }
+
+    #[total]
+    pub fn push(&mut self, x: u8)
+        ensures { self.new ≡ specs.recent x self.old }
+    {
+        self.oldest = self.middle;
+        self.middle = self.last;
+        self.last = x;
+    }
+
+    #[total]
+    pub fn peak(&self) -> u8
+        ensures { result ≡ specs.highest self.now }
+    {
+        self.last.max(self.middle).max(self.oldest)
+    }
+}
+
+//@ src/alarm.rt
+#[total]
+pub fn grade(peak: u8, limit: u8) -> u8
+    ensures { result ≡ specs.grade limit peak }
+{
+    if peak < limit { 0 } else if peak == limit { 1 } else { 2 }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max
+from native.Bool use eqb, ltb
+from native.List use take
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub recent : ℕ → List ℕ → List ℕ
+recent x old = take 3 (x ∷ old)
+
+abbrev pub highest : List ℕ → ℕ
+highest [] = 0
+highest (x ∷ rest) = max x (highest rest)
+
+abbrev pub grade : ℕ → ℕ → ℕ
+grade limit peak = cond (ltb peak limit) 0 (cond (eqb peak limit) 1 2)
+
+abbrev pub grades : ℕ → List ℕ → List ℕ → List ℕ
+grades limit window [] = []
+grades limit window (x ∷ rest) =
+  grade limit (highest (recent x window)) ∷ grades limit (recent x window) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.List use ◌++◌, [], ◌∷◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use grades
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ grades now.limit now.window now.x-iterator
+      ≡ grades now.limit [ 0, 0, 0 ] now.data.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(data, limit):
+    out = []
+    for i in range(len(data)):
+        peak = max(data[max(0, i - 2):i + 1])
+        out.append(0 if peak < limit else 1 if peak == limit else 2)
+    return out
+
+def cases():
+    return [dict(zip(['data', 'limit'], values)) for values in [
+        ([3, 9, 2, 7, 1, 1, 7], 7),
+        ([], 5),
+        ([4], 5),
+        ([5], 5),
+        ([6], 5),
+        ([0, 0, 0, 0], 0),
+        ([9, 1, 1, 1], 5),
+        ([1, 9, 1, 1, 1], 9),
+        ([255, 254, 253, 252, 251], 253),
+        ([1, 2, 3, 4, 5, 6], 4),
+        ([255] * 256, 254),
+        (list(range(256)), 128),
+    ]]
+
+def build():
+    return Problem(slug="window_alarm", title="Build an alarm from two modules", difficulty="hard",
+                   summary="Write a sliding window and a grader in separate files for a program that is already written.", params=['data', 'limit'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The definitions already say everything about the window, so each contract cites one of them. The work is to choose fields and a model for which the bodies keep those contracts.
+
+**Private fields leave you free.** You could keep an array of three bytes and a position that goes around. The model would then put the readings in order, and the root would never notice. That is a good second exercise.
+
+**The order in `push` matters.** If you store `x` first, the next line copies the new value and the old one is lost. The model would show `[x, x, ..]`, while `recent` keeps the old reading in second place. The checker reports it at `push`, not at some later alarm.
+
+**The invariant in the root** says that the grades so far, followed by the grades of the readings still to come, are all the grades. It mentions `now.window`, which is a plain list thanks to the model.
+
+The two modules:
+
+```rattle
+//@ src/window.rt
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Window {
+    last: u8,
+    middle: u8,
+    oldest: u8,
+}
+
+impl Model for Window {
+    ghost Value = { List ℕ };
+    ghost Window = { λ last middle oldest. [ last, middle, oldest ] };
+}
+
+impl Window {
+    #[total]
+    pub fn new() -> Window
+        ensures { result ≡ [ 0, 0, 0 ] }
+    {
+        Window { last: 0, middle: 0, oldest: 0 }
+    }
+
+    #[total]
+    pub fn push(&mut self, x: u8)
+        ensures { self.new ≡ specs.recent x self.old }
+    {
+        self.oldest = self.middle;
+        self.middle = self.last;
+        self.last = x;
+    }
+
+    #[total]
+    pub fn peak(&self) -> u8
+        ensures { result ≡ specs.highest self.now }
+    {
+        self.last.max(self.middle).max(self.oldest)
+    }
+}
+
+//@ src/alarm.rt
+#[total]
+pub fn grade(peak: u8, limit: u8) -> u8
+    ensures { result ≡ specs.grade limit peak }
+{
+    if peak < limit { 0 } else if peak == limit { 1 } else { 2 }
+}
+```
+
+## Prove how much work a program does
+id: cost_budget
+minutes: 15
+summary: Count expensive steps in a type, and let the checker prove an upper bound for them.
+concepts: cost, budget, binary search, lemma
+
+A timer tells you how fast a program ran on one machine, with one input. It varies from run to run. For many programs one kind of step costs the most, such as a read from a disk or a call to a server. You can count those steps, and prove a bound that holds on every machine and for every input.
+
+The idea is a budget. `Shelf` holds sorted data and some coins. The only way to see an item is `look`, which costs one coin and requires that one is left. A search that passes the checker can’t look more often than its coins allow.
+
+```rattle
+mod search;
+mod shelf;
+
+use search::first_at_least;
+use shelf::Shelf;
+
+#[unconfined]
+fn main() {
+    let loads = [2u8, 6, 6, 9, 14, 20, 31];
+    for key in [1u8, 6, 10, 40] {
+        let mut shelf = Shelf::new(&loads, 3);
+        println!("{}", first_at_least(&mut shelf, key));
+    }
+}
+
+//@ src/shelf.rt
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Shelf<'a> {
+    items: &'a [u8],
+    coins: u16,
+}
+
+impl<'a> Model for Shelf<'a> {
+    ghost Value = { List ℕ × ℕ };
+    ghost Shelf = { λ items coins. (items.now, coins) };
+}
+
+impl<'a> Shelf<'a> {
+    #[total]
+    pub fn new(items: &'a [u8], coins: u16) -> Shelf<'a>
+        ensures { result ≡ (items.now, coins) }
+    {
+        Shelf { items, coins }
+    }
+
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.0 }
+    {
+        self.items.len()
+    }
+
+    #[total]
+    pub fn look(&mut self, place: usize) -> u8
+        requires room { place < length self.old.0 }
+        requires paid { 0 < self.old.1 }
+        ensures { self.new ≡ (self.old.0, self.old.1 - 1) }
+    {
+        self.coins -= 1;
+        self.items[place]
+    }
+}
+
+//@ src/search.rt
+use crate::shelf::Shelf;
+
+#[total]
+pub fn first_at_least(shelf: &mut Shelf<'_>, key: u8) -> usize
+    requires { length shelf.old.0 < specs.reach shelf.old.1 }
+    ensures { result ≤ length shelf.old.0 }
+{
+    let mut left = 0;
+    let mut right = shelf.len();
+    while left < right {
+        let middle = left + (right - left) / 2;
+        if shelf.look(middle) < key {
+            left = middle + 1;
+        } else {
+            right = middle;
+        }
+    }
+    left
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌*◌
+from Prim.Native.Nat use zero, suc
+
+abbrev pub reach : ℕ → ℕ
+reach zero = 1
+reach (suc coins) = 2 * reach coins
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, length
+from Rattle.dock.crate.given use search-first_at_least-given
+from Rattle.dock.specs use reach
+
+abbrev pub search-first_at_least {𝓁} : search-first_at_least-given {𝓁, _}
+search-first_at_least = record {
+  loop-left = λ now. (now.shelf.old.0 ≡ now.args.shelf.old.0)
+      × (now.left ≤ now.right)
+      × (now.right ≤ length now.shelf.old.0)
+      × (now.right - now.left < reach now.shelf.old.1);
+  loop-left-measure = λ now. now.right - now.left;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≡◌
+from Prim.Native.Nat use zero, suc
+from Rattle.dock.specs use reach
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub peel : (coins : ℕ) → 0 < coins → reach coins ≡ 2 * reach (coins - 1)
+peel zero some = absurd omega
+peel (suc n) some = grind
+
+pub ruleset default_tactic = (auto, peel)
+```
+
+**Expected output**
+
+```text
+0
+1
+4
+7
+```
+
+**Step by step**
+
+1. `items` is private in `shelf`, so `search` has to call `look`. Its clause `paid` asks for a coin, and its `ensures` takes one away.
+2. `reach coins` is the number of answers that so many looks can tell apart. Each look doubles it. With 3 coins that is 8.
+3. `first_at_least` requires `length .. < reach coins`. Seven items and three coins are fine, because 7 < 8.
+4. The invariant says that the open range is smaller than `reach` of the coins that are left. Each pass halves the range and spends one coin, so both sides shrink together.
+5. The lemma `peel` rewrites `reach coins` as `2 * reach (coins - 1)` when there is a coin. Without it the checker wouldn’t know how the definition grows.
+
+**In the invariant**, `now.shelf` is a `&mut` variable. Its `.old` is what it points to at that moment, and `now.args.shelf.old` is what it pointed to at the start.
+
+**What you have proved.** At most three looks for seven items, and at most 20 for a million, if you call it with 20 coins. You haven’t proved a number of seconds. Memory, caches and the processor decide that, so measure it as well. The bound tells you that the measurement won’t explode for an input you didn’t try.
+
+**Predict** · You call the search with seven items and only 2 coins. What happens? What if the search looked at the items one after the other, with 3 coins?
+
+<details><summary>Show the reasoning</summary>
+
+Both are rejected before the program runs. In the first case the caller can’t prove `7 < 4`. In the second, `look` needs a coin on every pass, and no invariant can promise one for the fourth.
+
+</details>
+
+## Find a pair within a budget
+id: pair_budget
+difficulty: hard
+minutes: 30
+summary: Replace a quadratic search by one whose number of reads is proved to be small.
+concepts: cost, budget, two pointers, loop invariant
+
+You get sorted prices and want to know whether two of them, at different places, add up to `target`. Return 1 if so and 0 if not. Each look at a price is a slow request, and the root pays for `2 * length` looks. A shelf of 100 prices gets 200.
+
+The starter tries every pair. For 100 prices that can take 9,900 looks, so its clause `paid` can’t be proved. Rewrite `has_pair` in `src/pairs.rt`, and give your loop an invariant and a measure in `proofs/Invariants.antt`.
+
+For `[1, 4, 6, 9]` the target 10 gives 1, since 1 + 9 is 10 and 4 + 6 is, too. The target 8 gives 0, because the 4 can’t be used twice. The sum of two bytes may need a `u16`.
+
+The proof covers the number of looks. Whether the answer is right is tested, so think about why your search never skips a pair.
+
+### Hints
+- Look at the smallest and the largest price. If the sum is too small, which of the two can’t be part of any pair?
+- Keep a range from `left` up to but not including `right`. Each pass looks at both ends and then drops one of them. Stop when fewer than two prices are left: `while right - left > 1`.
+- Each pass costs 2 coins and removes one price, so `2 * (now.right - now.left)` coins are enough for the rest. Compare that with `now.shelf.old.1`.
+- The first variable in the loop’s condition names it: `loop-right` and `loop-right-measure`. The invariant also needs that the shelf still holds the same items, `now.left ≤ now.right`, and `now.right ≤ length now.shelf.old.0`.
+
+### Starter
+```rattle
+// Given: the program that pays for the looks.
+mod pairs;
+mod shelf;
+
+use pairs::has_pair;
+use shelf::Shelf;
+
+#[total]
+pub fn solve(sorted: &[u8], target: u8) -> u8
+    requires { length sorted.now ≤ 256 }
+    ensures { result ≤ 1 }
+{
+    let coins = 2 * sorted.len() as u16;
+    let mut shelf = Shelf::new(sorted, coins);
+    if has_pair(&mut shelf, target) { 1 } else { 0 }
+}
+
+//@ src/shelf.rt
+// Given: a sorted shelf where every look costs one coin.
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Shelf<'a> {
+    items: &'a [u8],
+    coins: u16,
+}
+
+impl<'a> Model for Shelf<'a> {
+    ghost Value = { List ℕ × ℕ };
+    ghost Shelf = { λ items coins. (items.now, coins) };
+}
+
+impl<'a> Shelf<'a> {
+    #[total]
+    pub fn new(items: &'a [u8], coins: u16) -> Shelf<'a>
+        ensures { result ≡ (items.now, coins) }
+    {
+        Shelf { items, coins }
+    }
+
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.0 }
+    {
+        self.items.len()
+    }
+
+    #[total]
+    pub fn look(&mut self, place: usize) -> u8
+        requires room { place < length self.old.0 }
+        requires paid { 0 < self.old.1 }
+        ensures { self.new ≡ (self.old.0, self.old.1 - 1) }
+    {
+        self.coins -= 1;
+        self.items[place]
+    }
+}
+
+//@ src/pairs.rt
+use crate::shelf::Shelf;
+
+#[total]
+pub fn has_pair(shelf: &mut Shelf<'_>, target: u8) -> bool
+    requires { 2 * length shelf.old.0 ≤ shelf.old.1 }
+{
+    for i in 0..shelf.len() {
+        for j in 0..i {
+            let sum = shelf.look(i) as u16 + shelf.look(j) as u16;
+            if sum == target as u16 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, length
+from Rattle.dock.crate.given use pairs-has_pair-given
+
+abbrev pub pairs-has_pair {𝓁} : pairs-has_pair-given {𝓁, _}
+pairs-has_pair = record {
+  loop-i = λ now. now.shelf.old.0 ≡ now.args.shelf.old.0;
+  loop-j = λ now. now.shelf.old.0 ≡ now.args.shelf.old.0;
+}
+```
+
+### Solution
+```rattle
+// Given: the program that pays for the looks.
+mod pairs;
+mod shelf;
+
+use pairs::has_pair;
+use shelf::Shelf;
+
+#[total]
+pub fn solve(sorted: &[u8], target: u8) -> u8
+    requires { length sorted.now ≤ 256 }
+    ensures { result ≤ 1 }
+{
+    let coins = 2 * sorted.len() as u16;
+    let mut shelf = Shelf::new(sorted, coins);
+    if has_pair(&mut shelf, target) { 1 } else { 0 }
+}
+
+//@ src/shelf.rt
+// Given: a sorted shelf where every look costs one coin.
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Shelf<'a> {
+    items: &'a [u8],
+    coins: u16,
+}
+
+impl<'a> Model for Shelf<'a> {
+    ghost Value = { List ℕ × ℕ };
+    ghost Shelf = { λ items coins. (items.now, coins) };
+}
+
+impl<'a> Shelf<'a> {
+    #[total]
+    pub fn new(items: &'a [u8], coins: u16) -> Shelf<'a>
+        ensures { result ≡ (items.now, coins) }
+    {
+        Shelf { items, coins }
+    }
+
+    #[total]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.0 }
+    {
+        self.items.len()
+    }
+
+    #[total]
+    pub fn look(&mut self, place: usize) -> u8
+        requires room { place < length self.old.0 }
+        requires paid { 0 < self.old.1 }
+        ensures { self.new ≡ (self.old.0, self.old.1 - 1) }
+    {
+        self.coins -= 1;
+        self.items[place]
+    }
+}
+
+//@ src/pairs.rt
+use crate::shelf::Shelf;
+
+#[total]
+pub fn has_pair(shelf: &mut Shelf<'_>, target: u8) -> bool
+    requires { 2 * length shelf.old.0 ≤ shelf.old.1 }
+{
+    let mut left = 0;
+    let mut right = shelf.len();
+    while right - left > 1 {
+        let sum = shelf.look(left) as u16 + shelf.look(right - 1) as u16;
+        if sum == target as u16 {
+            return true;
+        }
+        if sum < target as u16 {
+            left += 1;
+        } else {
+            right -= 1;
+        }
+    }
+    false
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, length
+from Rattle.dock.crate.given use pairs-has_pair-given
+
+abbrev pub pairs-has_pair {𝓁} : pairs-has_pair-given {𝓁, _}
+pairs-has_pair = record {
+  loop-right = λ now. (now.shelf.old.0 ≡ now.args.shelf.old.0)
+      × (now.left ≤ now.right)
+      × (now.right ≤ length now.shelf.old.0)
+      × (2 * (now.right - now.left) ≤ now.shelf.old.1);
+  loop-right-measure = λ now. now.right - now.left;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(sorted, target):
+    if any(a > b for a, b in zip(sorted, sorted[1:])):
+        raise ValueError("the prices have to be sorted")
+    seen = set()
+    for price in sorted:
+        if target - price in seen:
+            return 1
+        seen.add(price)
+    return 0
+
+def cases():
+    return [dict(zip(['sorted', 'target'], values)) for values in [
+        ([1, 4, 6, 9], 10),
+        ([1, 4, 6, 9], 8),
+        ([], 0),
+        ([5], 10),
+        ([5], 5),
+        ([5, 5], 10),
+        ([0, 0], 0),
+        ([1, 2, 3, 4, 100], 7),
+        ([1, 50, 51, 52, 53], 103),
+        ([200, 250], 194),
+        ([0, 255], 255),
+        ([1, 2, 4, 8, 16, 32, 64, 128], 192),
+        ([1, 2, 4, 8, 16, 32, 64, 128], 193),
+        (list(range(0, 256, 2)), 255),
+        (list(range(256)), 1),
+        ([7] * 256, 15),
+    ]]
+
+def build():
+    return Problem(slug="pair_budget", title="Find a pair within a budget", difficulty="hard",
+                   summary="Replace a quadratic search by one whose number of reads is proved to be small.", params=['sorted', 'target'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+**Why no pair is skipped.** Suppose the smallest and the largest price add up to too little. Then the smallest is too small with every other price as well, so you can drop it. If the sum is too large, the same argument drops the largest.
+
+**Why the budget is enough.** Each pass spends two coins and removes one price. At the start `right - left` is the length, and the root pays two coins for each. The invariant `2 * (right - left) ≤ coins` holds again after each pass, because both sides shrink by 2. The loop runs only while two prices are left, so at least 4 coins are there when it looks.
+
+**What the budget caught.** The starter gives the right answers, and tests with short lists would accept it. The contract of `look` turns its cost into an error that names the line.
+
+The search and its invariant:
+
+```rattle
+//@ src/pairs.rt
+use crate::shelf::Shelf;
+
+#[total]
+pub fn has_pair(shelf: &mut Shelf<'_>, target: u8) -> bool
+    requires { 2 * length shelf.old.0 ≤ shelf.old.1 }
+{
+    let mut left = 0;
+    let mut right = shelf.len();
+    while right - left > 1 {
+        let sum = shelf.look(left) as u16 + shelf.look(right - 1) as u16;
+        if sum == target as u16 {
+            return true;
+        }
+        if sum < target as u16 {
+            left += 1;
+        } else {
+            right -= 1;
+        }
+    }
+    false
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, length
+from Rattle.dock.crate.given use pairs-has_pair-given
+
+abbrev pub pairs-has_pair {𝓁} : pairs-has_pair-given {𝓁, _}
+pairs-has_pair = record {
+  loop-right = λ now. (now.shelf.old.0 ≡ now.args.shelf.old.0)
+      × (now.left ≤ now.right)
+      × (now.right ≤ length now.shelf.old.0)
+      × (2 * (now.right - now.left) ≤ now.shelf.old.1);
+  loop-right-measure = λ now. now.right - now.left;
+}
+```
+
+## Limit what a module may do
+id: call_limits
+minutes: 13
+summary: Write down which system calls each module may make, and let the checker enforce the list.
+concepts: effects, Allows.antt, system calls, least privilege
+
+A report tool uses a small library for its rules. An update of that library could also read your keys and send them away. Its signature wouldn’t show it, since ordinary Rust functions may do anything. How would you notice?
+
+A program reaches files and networks only through **system calls**, requests to the operating system such as `openat` or `read`. In Rattle, `specs/Allows.antt` lists what each module may do. The checker then proves that no function in it does more, however deep the call is.
+
+| Allowance | The module may |
+|---|---|
+| `no_more` | Compute, and nothing else |
+| `allocations` | Also use the heap, so it can build a `Vec` |
+| `calls_named [ "openat", "read" ]` | Also make these system calls |
+| `unrestricted` | Do anything |
+
+```rattle
+mod rules;
+mod store;
+
+#[unconfined]
+fn main() {
+    std::fs::write("in.txt", b"\x07\x02\x09").unwrap();
+    println!("{:?}", rules::accepted(&store::load("in.txt"), 5));
+}
+
+//@ src/store.rt
+#[unconfined]
+pub fn load(path: &str) -> Vec<u8> {
+    std::fs::read(path).unwrap_or_default()
+}
+
+//@ src/rules.rt
+pub fn accepted(data: &[u8], limit: u8) -> Vec<u8> {
+    data.iter().copied().filter(|&x| x >= limit).collect()
+}
+
+//@ specs/Lib.antt
+mod specs {𝓁} where
+pub mod Allows
+
+//@ specs/Allows.antt
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations, unrestricted
+from RattleGenerated.Prelude.Allowed {𝓁} use calls_named
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", unrestricted),
+  ("rules", allocations),
+  ("store", calls_named [ "openat", "fstat", "read", "close" ]),
+]
+```
+
+**Expected output**
+
+```text
+[7, 9]
+```
+
+**Step by step**
+
+1. `store` is the only module that opens files. To read one, Linux needs four calls: `openat`, `fstat`, `read` and `close`.
+2. `rules` gets a slice and returns a vector. Its line says `allocations`, so it can’t open, send or print anything.
+3. The entry `""` is for the whole crate. For each function the longest path that fits counts, so `rules` and `store` have their own entries.
+4. `specs/Lib.antt` needs the line `pub mod Allows`. The first lines of both files have the form shown here.
+
+**What an error looks like.** Let `accepted` call `std::fs::read("keys")`. The checker stops with a goal that ends in `-effects`:
+
+`DoesNoOther (..) (rules-accepted-allows ..)`
+
+The left side is what the callee may do, and the right side is what `accepted` may do. No proof will help, because the claim is false. Move the call to `store`, or change the list, where a reviewer will see it.
+
+**Where the limit ends.** The list has the names of calls and not their arguments: `store` may open any file. It also doesn’t cover `main` itself. Contracts for single calls exist (`always io`), and can say which file is read. Their proofs are written by hand and are much longer. The [language reference](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/REFERENCE.md) shows how they start.
+
+**Predict** · You remove `"openat"` from the list of `store`. Does the program fail when it runs?
+
+<details><summary>Show the reasoning</summary>
+
+It never runs. `load` calls `std::fs::read`, which may open a file, and its entry no longer allows that. The checker reports an open goal in `load`.
+
+</details>
+
+## Take the files away from the rules
+id: quiet_rules
+difficulty: medium
+minutes: 22
+summary: Move file access out of a module until it keeps its limit.
+concepts: effects, Allows.antt, module boundaries, file I/O
+
+A tool filters sensor readings. The first byte of `input` is the limit. The bytes after it are readings. It writes the readings that reach the limit to `output`, in their order, and returns how many there are.
+
+The security team has decided that `rules` may only use the heap. That is written in `specs/Allows.antt`, which you can’t change. The starter’s `rules::export` reads and writes files through `store`, so the checker refuses it.
+
+1. Redesign the modules. `rules` gets bytes and returns bytes. The root connects it with `store`.
+2. The starter has a second error: it treats the limit as a reading. Fix it.
+3. A missing or empty input gives an empty output and 0. An empty output has to be written, too.
+
+For the bytes `[5, 7, 2, 9]` the output is `[7, 9]`, and the result is 2. If more than 255 readings are kept, return 255. You may rename the functions in both modules.
+
+### Hints
+- Read the goals in the error message. Those that end in `-effects` name the two calls that `rules` may not make.
+- Give `rules` a function such as `accepted(data: &[u8]) -> Vec<u8>`. In `solve`, load the bytes, pass them on and save the result.
+- A function without `#[unconfined]` is enough for `rules`, since it no longer touches files.
+- `data.split_first()` gives `Some((&limit, readings))`, or `None` for an empty slice. That also avoids `data[0]` on empty data.
+
+### Starter
+```rattle
+mod rules;
+mod store;
+
+#[unconfined]
+pub fn solve(input: &str, output: &str) -> u8 {
+    rules::export(input, output)
+}
+
+//@ src/store.rt
+#[unconfined]
+pub fn load(path: &str) -> Vec<u8> {
+    std::fs::read(path).unwrap_or_default()
+}
+
+#[unconfined]
+pub fn save(path: &str, bytes: &[u8]) {
+    std::fs::write(path, bytes).unwrap();
+}
+
+//@ src/rules.rt
+use crate::store;
+
+// The first byte is the limit. Keep the readings that reach it.
+#[unconfined]
+pub fn export(input: &str, output: &str) -> u8 {
+    let data = store::load(input);
+    let mut kept: Vec<u8> = Vec::new();
+    for &x in &data {
+        if x >= data[0] {
+            kept.push(x);
+        }
+    }
+    store::save(output, &kept);
+    kept.len().min(255) as u8
+}
+
+//@ specs/Lib.antt
+mod specs {𝓁} where
+pub mod Allows
+
+//@ specs/Allows.antt
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations
+from RattleGenerated.Prelude.Allowed {𝓁} use calls_named
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", calls_named [ "openat", "fstat", "read", "write", "close" ]),
+  ("rules", allocations),
+  ("store", calls_named [ "openat", "fstat", "read", "write", "close" ]),
+]
+```
+
+### Solution
+```rattle
+mod rules;
+mod store;
+
+#[unconfined]
+pub fn solve(input: &str, output: &str) -> u8 {
+    let data = store::load(input);
+    let kept = rules::accepted(&data);
+    store::save(output, &kept);
+    kept.len().min(255) as u8
+}
+
+//@ src/store.rt
+#[unconfined]
+pub fn load(path: &str) -> Vec<u8> {
+    std::fs::read(path).unwrap_or_default()
+}
+
+#[unconfined]
+pub fn save(path: &str, bytes: &[u8]) {
+    std::fs::write(path, bytes).unwrap();
+}
+
+//@ src/rules.rt
+// The first byte is the limit. Keep the readings that reach it.
+pub fn accepted(data: &[u8]) -> Vec<u8> {
+    let mut kept = Vec::new();
+    if let Some((&limit, readings)) = data.split_first() {
+        for &x in readings {
+            if x >= limit {
+                kept.push(x);
+            }
+        }
+    }
+    kept
+}
+
+//@ specs/Lib.antt
+mod specs {𝓁} where
+pub mod Allows
+
+//@ specs/Allows.antt
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations
+from RattleGenerated.Prelude.Allowed {𝓁} use calls_named
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", calls_named [ "openat", "fstat", "read", "write", "close" ]),
+  ("rules", allocations),
+  ("store", calls_named [ "openat", "fstat", "read", "write", "close" ]),
+]
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(input):
+    data = input or []
+    kept = [x for x in data[1:] if x >= data[0]]
+    return [min(len(kept), 255), kept]
+
+def cases():
+    return [dict(zip(['input'], values)) for values in [
+        ([5, 7, 2, 9],),
+        (None,),
+        ([],),
+        ([5],),
+        ([0, 0, 1],),
+        ([255, 254, 255, 0],),
+        ([9, 1, 2, 3],),
+        ([3, 3, 3, 2, 3],),
+        ([10, 13, 10, 0, 26],),
+        ([1] * 256,),
+        (list(range(256)),),
+    ]]
+
+def build():
+    return Problem(slug="quiet_rules", title="Take the files away from the rules", difficulty="medium",
+                   summary="Move file access out of a module until it keeps its limit.", params=['input'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The rules now depend only on their argument. The root is the one place where files and rules meet.
+
+**What the limit gives you.** A later version of `rules` may be long and hard to read. It still can’t open a file, print or use the network, as long as the list stays the same. When you review an update, look at `specs/Allows.antt` first.
+
+**A better design, too.** The new function is easier to test, since it needs no files. It could also get a contract, for example that every result reaches the limit. In the old version, each such claim would have to talk about files.
+
+**What is still open.** `store` may write to any path, and nothing proves that the root passes the right one. The tests check that.
+
+The root and the rules:
+
+```rattle
+mod rules;
+mod store;
+
+#[unconfined]
+pub fn solve(input: &str, output: &str) -> u8 {
+    let data = store::load(input);
+    let kept = rules::accepted(&data);
+    store::save(output, &kept);
+    kept.len().min(255) as u8
+}
+
+//@ src/store.rt
+#[unconfined]
+pub fn load(path: &str) -> Vec<u8> {
+    std::fs::read(path).unwrap_or_default()
+}
+
+#[unconfined]
+pub fn save(path: &str, bytes: &[u8]) {
+    std::fs::write(path, bytes).unwrap();
+}
+
+//@ src/rules.rt
+// The first byte is the limit. Keep the readings that reach it.
+pub fn accepted(data: &[u8]) -> Vec<u8> {
+    let mut kept = Vec::new();
+    if let Some((&limit, readings)) = data.split_first() {
+        for &x in readings {
+            if x >= limit {
+                kept.push(x);
+            }
+        }
+    }
+    kept
+}
+```
+
+## Put a rule on data behind a lock
+id: shared_rule
+minutes: 14
+summary: Let every thread rely on a fact about shared data, whatever the order of their steps.
+concepts: Mutex, type invariant, into_inner, shared state
+
+Two crews load crates from one yard. The numbers are behind a `Mutex`, so only one crew changes them at a time. But which one comes first? With three crews and many steps, the number of orders explodes. A proof that goes through them one by one is hopeless.
+
+So don’t talk about the order. State a rule that holds **whenever the lock is free**. Every crew may rely on it when it takes the lock, and has to restore it before letting go. That is a type invariant, as in chapter 14, on the type inside the `Mutex`.
+
+```rattle
+use std::sync::Mutex;
+
+#[derive(Drop)]
+struct Yard {
+    waiting: u8,
+    loaded: u8,
+    ghost ten: { waiting + loaded ≡ 10 },
+}
+
+impl Yard {
+    fn load(&mut self, crates: u8) {
+        if crates <= self.waiting {
+            self.waiting -= crates;
+            self.loaded += crates;
+        }
+    }
+}
+
+fn two_crews(first: u8, second: u8) -> u8
+    ensures { result ≡ 10 }
+{
+    let yard = Mutex::new(Yard { waiting: 10, loaded: 0 });
+    std::thread::join(|| yard.lock().load(first), || yard.lock().load(second));
+    let Yard { waiting, loaded } = yard.into_inner();
+    waiting + loaded
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", two_crews(4, 3), two_crews(9, 8));
+}
+```
+
+**Expected output**
+
+```text
+10 10
+```
+
+**Step by step**
+
+1. The rule `ten` says that waiting and loaded crates add up to 10. `Mutex::new` puts a `Yard` behind the lock, and creating that yard proves the rule once.
+2. `yard.lock()` waits for its turn. `load` gets the yard through the lock, and knows only that the rule holds. How many crates are waiting depends on the other crew.
+3. Inside `load` the rule is broken for a moment, after the first of the two changes. Nobody sees that. When `load` returns, it holds again.
+4. After `join` both crews are done. `into_inner` takes the yard out of the lock, and the rule comes with it. That proves `result ≡ 10`.
+
+**Why a method?** `load` borrows the whole yard once, and proves the rule when it ends. If a closure writes `guard.waiting -= crates;` and then `guard.loaded += crates;`, each line borrows the yard anew and has to leave the rule intact. The first line alone can’t.
+
+**What the contract leaves open.** Nothing says how many crates were loaded, or that a crew loads any at all. For 9 and 8 crates, the one that comes first wins. The result says only what is true in either order.
+
+`two_crews` has no `#[total]`, because a thread may wait for a lock. So the contract holds **if** the function returns.
+
+**Predict** · Someone writes a second method that changes only `waiting`, to correct a counting error. What does the checker say?
+
+<details><summary>Show the reasoning</summary>
+
+The method can’t restore the rule, so its proof fails, although no thread is involved yet. That is the strength of the approach: you check each method alone, without thinking about who else is running.
+
+</details>
+
+## Keep a shared stock complete
+id: shared_bank
+difficulty: hard
+minutes: 30
+summary: Find the rule that makes a stock add up after two threads have changed it.
+concepts: Mutex, type invariant, ghost trait members, keyed_by
+
+A loading bay starts with `stock` crates. Two crews ship at the same time, each as many as it wants or as are left. `solve` returns the number of shipped crates, and the root is given.
+
+In the lesson the total was always 10. Here it is known only when the program runs, so the rule needs a name for it. A trait can have a **ghost member**, a value that exists only in proofs. `K-Opening.total` is that value for the type `K`. The root sets it to `stock`, with `Brand` as the type and the last file as the place where the number is given. You don’t have to change either.
+
+Work in `src/bank.rt`:
+
+1. `close` promises that waiting and shipped crates add up to the total. Add a second `ghost` field to `Bank` that makes this true.
+2. `ship` breaks your rule if a crew wants more than is waiting. Repair its body: move the crates that are there.
+
+`#[keyed_by(Opening)]` allows a rule in `Bank` to mention `K-Opening`. The rule `fits` is needed so that no sum overflows.
+
+For a stock of 9 and crews that want 4 and 30, the result is 9. For 9, 4 and 3 it is 7. The order of the crews makes no difference to this sum.
+
+### Hints
+- The first field of the rule is the promise of `close`, with the fields in place of the results.
+- `ghost adds_up: { waiting + shipped ≡ K-Opening.total },`
+- In `ship`, compute the number of crates to move first. Then subtract and add that same number.
+- `crates.min(self.waiting)` is never more than what is waiting. With both rules, the checker can prove that the addition fits a byte.
+
+### Starter
+```rattle
+// Given: two crews ship from one bay.
+mod bank;
+
+use bank::{Bank, Opening};
+use std::marker::Brand;
+use std::sync::Mutex;
+
+pub fn solve(stock: u8, first: u8, second: u8) -> u8
+    ensures { result ≤ stock }
+{
+    fn run<K: Opening + Send>(stock: u8, first: u8, second: u8) -> u8
+        requires { stock ≡ K-Opening.total }
+        ensures { result ≤ stock }
+    {
+        let bank = Mutex::new(Bank::<K>::open(stock));
+        std::thread::join(
+            || bank.lock().ship(first),
+            || bank.lock().ship(second),
+        );
+        let (_, shipped) = bank.into_inner().close();
+        shipped
+    }
+
+    run::<Brand>(stock, first, second)
+}
+
+//@ src/bank.rt
+use std::marker::{Brand, PhantomData};
+
+// The total isn't known until the program runs, so a trait stands for it.
+pub trait Opening {
+    ghost total: { ℕ };
+}
+
+impl Opening for Brand {
+    ghost total = { 0 };
+}
+
+#[keyed_by(Opening)]
+pub struct Bank<K: Opening> {
+    waiting: u8,
+    shipped: u8,
+    of: PhantomData<K>,
+    ghost fits: { waiting + shipped < 256 },
+}
+
+impl<K: Opening> Drop for Bank<K> {
+    fn drop(&mut self) {}
+}
+
+impl<K: Opening> Bank<K> {
+    pub fn open(total: u8) -> Bank<K>
+        requires { total ≡ K-Opening.total }
+    {
+        Bank { waiting: total, shipped: 0, of: PhantomData }
+    }
+
+    // Ships as many of the crates as are waiting.
+    pub fn ship(&mut self, crates: u8) {
+        self.waiting = self.waiting.saturating_sub(crates);
+        self.shipped = self.shipped.saturating_add(crates);
+    }
+
+    // Returns what still waits and what was shipped.
+    pub fn close(self) -> (u8, u8)
+        ensures { result.0 + result.1 ≡ K-Opening.total }
+    {
+        (self.waiting, self.shipped)
+    }
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+
+abbrev pub solve {𝓁} : solve-given {𝓁}
+solve = record { Brand-Opening = λ args. record { total = args.stock; is-large = tt } }
+```
+
+### Solution
+```rattle
+// Given: two crews ship from one bay.
+mod bank;
+
+use bank::{Bank, Opening};
+use std::marker::Brand;
+use std::sync::Mutex;
+
+pub fn solve(stock: u8, first: u8, second: u8) -> u8
+    ensures { result ≤ stock }
+{
+    fn run<K: Opening + Send>(stock: u8, first: u8, second: u8) -> u8
+        requires { stock ≡ K-Opening.total }
+        ensures { result ≤ stock }
+    {
+        let bank = Mutex::new(Bank::<K>::open(stock));
+        std::thread::join(
+            || bank.lock().ship(first),
+            || bank.lock().ship(second),
+        );
+        let (_, shipped) = bank.into_inner().close();
+        shipped
+    }
+
+    run::<Brand>(stock, first, second)
+}
+
+//@ src/bank.rt
+use std::marker::{Brand, PhantomData};
+
+// The total isn't known until the program runs, so a trait stands for it.
+pub trait Opening {
+    ghost total: { ℕ };
+}
+
+impl Opening for Brand {
+    ghost total = { 0 };
+}
+
+#[keyed_by(Opening)]
+pub struct Bank<K: Opening> {
+    waiting: u8,
+    shipped: u8,
+    of: PhantomData<K>,
+    ghost adds_up: { waiting + shipped ≡ K-Opening.total },
+    ghost fits: { waiting + shipped < 256 },
+}
+
+impl<K: Opening> Drop for Bank<K> {
+    fn drop(&mut self) {}
+}
+
+impl<K: Opening> Bank<K> {
+    pub fn open(total: u8) -> Bank<K>
+        requires { total ≡ K-Opening.total }
+    {
+        Bank { waiting: total, shipped: 0, of: PhantomData }
+    }
+
+    // Ships as many of the crates as are waiting.
+    pub fn ship(&mut self, crates: u8) {
+        let moved = crates.min(self.waiting);
+        self.waiting -= moved;
+        self.shipped += moved;
+    }
+
+    // Returns what still waits and what was shipped.
+    pub fn close(self) -> (u8, u8)
+        ensures { result.0 + result.1 ≡ K-Opening.total }
+    {
+        (self.waiting, self.shipped)
+    }
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+
+abbrev pub solve {𝓁} : solve-given {𝓁}
+solve = record { Brand-Opening = λ args. record { total = args.stock; is-large = tt } }
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(stock, first, second):
+    return min(stock, first + second)
+
+def cases():
+    return [dict(zip(['stock', 'first', 'second'], values)) for values in [
+        (9, 4, 3),
+        (9, 4, 30),
+        (0, 0, 0),
+        (0, 5, 6),
+        (255, 255, 255),
+        (255, 0, 0),
+        (255, 127, 128),
+        (10, 10, 0),
+        (10, 0, 10),
+        (7, 200, 1),
+        (100, 60, 60),
+    ]]
+
+def build():
+    return Problem(slug="shared_bank", title="Keep a shared stock complete", difficulty="hard",
+                   summary="Find the rule that makes a stock add up after two threads have changed it.", params=['stock', 'first', 'second'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The rule is the promise of `close`, but it has to hold all the time and not only at the end. That is typical for shared data: ask what is true whenever nobody holds the lock.
+
+**What the proof covers.** No crate gets lost and none appears, whatever the crews do and whoever comes first. In the root, `shipped` is therefore at most `stock`.
+
+**What it doesn’t cover.** A body that ships nothing would keep the rule. The tests check that the crews ship what they can. To prove it, the shared state would have to remember what each crew did. The next lesson shows how.
+
+**Why the trait?** A struct can’t have a rule about a number from outside, and a field `total` could be changed by any method. The ghost member is fixed for the type `Bank<K>`, so all threads mean the same number. It takes no memory.
+
+The type and the method:
+
+```rattle
+#[keyed_by(Opening)]
+pub struct Bank<K: Opening> {
+    waiting: u8,
+    shipped: u8,
+    of: PhantomData<K>,
+    ghost adds_up: { waiting + shipped ≡ K-Opening.total },
+    ghost fits: { waiting + shipped < 256 },
+}
+```
+
+```rattle
+    // Ships as many of the crates as are waiting.
+    pub fn ship(&mut self, crates: u8) {
+        let moved = crates.min(self.waiting);
+        self.waiting -= moved;
+        self.shipped += moved;
+    }
+```
+
+## Count exactly across threads
+id: exact_count
+minutes: 18
+summary: Split a counter in two halves, so that a thread knows what it has added to a shared total.
+concepts: Half, ghost state, Mutex, exact result
+
+Two threads each add 1 to a shared total. Afterwards it is 2. Everybody can see that, but the rule from the last lesson can’t say it. While the lock is free the total may be 0, 1 or 2, and all three are fine.
+
+What is missing is a memory of who did what. `std::algebra::Half` provides it. `Half::pair()` makes two halves of one counter. Both always show the same number, and the number changes only when **both halves are together**, in a call of `advance`.
+
+Give one half to the thread and put the other behind the lock:
+
+| | The thread’s half | The half behind the lock |
+|---|---|---|
+| Who can reach it | Only this thread | Whoever holds the lock |
+| What it tells | How often **I** have added | How often **that thread** has added |
+
+The thread’s half can’t change behind its back. So the thread knows its own number exactly, even when it doesn’t hold the lock. The rule on the shared data then says: the total is the sum of both counters.
+
+The program is longer than others in this course. Read `src/tally.rt` first.
+
+```rattle
+mod tally;
+
+use std::algebra::Half;
+use std::marker::Brand;
+use std::sync::Mutex;
+use tally::{Pair, Tally};
+
+fn visit<K: Pair + Send>(first: (Half, Half), second: (Half, Half)) -> u32
+    requires { specs.IsNew K-Pair.first first × specs.IsNew K-Pair.second second }
+    ensures { result ≡ 2 }
+{
+    let (mut mine, held_first) = first;
+    let (mut yours, held_second) = second;
+    let tally = Mutex::new(Tally::<K>::new(held_first, held_second));
+    let (mine, yours) = std::thread::join(
+        || { tally.lock().add_first(&mut mine); mine },
+        || { tally.lock().add_second(&mut yours); yours },
+    );
+    tally.into_inner().finish(mine, yours)
+}
+
+fn named(first: (Half, Half), second: (Half, Half)) -> u32
+    requires { specs.IsNew (first.0).name first × specs.IsNew (second.0).name second }
+    ensures { result ≡ 2 }
+{
+    visit::<Brand>(first, second)
+}
+
+fn two_visits() -> u32
+    ensures { result ≡ 2 }
+{
+    named(Half::pair(), Half::pair())
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", two_visits());
+}
+
+//@ src/tally.rt
+use std::algebra::Half;
+use std::marker::{Brand, PhantomData};
+
+pub trait Pair {
+    ghost first: { ℕ };
+    ghost second: { ℕ };
+}
+
+impl Pair for Brand {
+    ghost first = { 0 };
+    ghost second = { 0 };
+}
+
+#[derive_where(Drop)]
+#[keyed_by(Pair)]
+pub struct Tally<K: Pair> {
+    total: u32,
+    first: Half,
+    second: Half,
+    of: PhantomData<K>,
+    ghost names: { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) },
+    ghost adds_up: { total ≡ specs.count first + specs.count second },
+}
+
+impl<K: Pair> Tally<K> {
+    pub fn new(first: Half, second: Half) -> Tally<K>
+        requires { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) }
+        requires zero { (specs.count first ≡ 0) × (specs.count second ≡ 0) }
+    {
+        Tally { total: 0, first, second, of: PhantomData }
+    }
+
+    pub fn add_first(&mut self, own: &mut Half)
+        requires { own.old.name ≡ K-Pair.first }
+        ensures { (own.new.name ≡ own.old.name) × (specs.count own.new ≡ specs.count own.old + 1) }
+    {
+        own.advance(&mut self.first);
+        self.total = self.total.strict_add(1);
+    }
+
+    pub fn add_second(&mut self, own: &mut Half)
+        requires { own.old.name ≡ K-Pair.second }
+        ensures { (own.new.name ≡ own.old.name) × (specs.count own.new ≡ specs.count own.old + 1) }
+    {
+        own.advance(&mut self.second);
+        self.total = self.total.strict_add(1);
+    }
+
+    pub fn finish(self, first: Half, second: Half) -> u32
+        requires { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) }
+        ensures { result ≡ specs.count first + specs.count second }
+    {
+        let Tally { total, first: mut one, second: mut two, of: _ } = self;
+        let (mut first, mut second) = (first, second);
+        first.advance(&mut one);
+        second.advance(&mut two);
+        total
+    }
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from std.Path use ◌≡◌
+pub from Rattle.core.specs.Threads.Algebra.Halves use count
+
+abbrev pub IsNew : (name : ℕ) → Owned × Owned → Type 0
+IsNew name it = (it.0.name ≡ name) × (it.1.name ≡ name) × (count it.0 ≡ 0) × (count it.1 ≡ 0)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use named-given
+
+abbrev pub named {𝓁} : named-given {𝓁}
+named = record {
+  Brand-Pair = λ args. record {
+    first = (args.first.0).name; second = (args.second.0).name; is-large = tt;
+  };
+}
+```
+
+**Expected output**
+
+```text
+2
+```
+
+**Step by step**
+
+1. The rule `adds_up` ties the total to the two halves behind the lock. The rule `names` says to which pairs they belong, since `advance` works only on halves of the same pair.
+2. `add_first` needs the caller’s half. It advances both halves of the first pair and adds 1 to the total, so `adds_up` holds again. A thread that has no half can’t add anything.
+3. Each closure owns its half while it runs, and gives it back at the end. Its contract says that the count rose from 0 to 1. The other thread can’t affect that.
+4. `finish` brings the halves together once more. Two halves of one pair show the same number, so the total is the sum of what the threads know: 1 + 1.
+5. `named` gives the two pairs their names. The names are known only at run time, so `Brand` stands for them, and `proofs/Invariants.antt` says where they come from.
+
+**What does it cost?** A `Half` is a value for the proof. It has no counter that you could read at run time. What you pay is the longer text.
+
+**When is it worth it?** The simple rule is enough for most shared data: a queue never exceeds its capacity, or a sum stays the same. Use halves when a thread has to know something exact about its own part after others have worked on the same data.
+
+**Predict** · A thread adds 1 to the total under the lock, and its author forgets `own.advance(..)`. What fails?
+
+<details><summary>Show the reasoning</summary>
+
+The method that adds. The total has grown and the two counters haven’t, so `adds_up` doesn’t hold when the method returns.
+
+</details>
+
+**Chapter check** · Two threads share a `Mutex<Yard>` whose rule is `waiting + loaded ≡ 10`. Which statement can you prove from that rule alone, after both have finished?
+
+- The first thread loaded what it wanted
+- At most 10 crates are loaded
+- Exactly 10 crates are loaded
+
+<details><summary>Check your answer</summary>
+
+At most 10 crates are loaded. The rule fixes the sum and not its parts. For the first statement a thread would need a memory of its own part, such as a `Half`. The third is false as long as crates are waiting.
+
+</details>
+
+## Prove an exact total of two threads
+id: exact_visits
+difficulty: hard
+minutes: 45
+summary: Complete a shared tally so that its total is proved to be the sum of what two threads added.
+concepts: Half, type invariant, Mutex, loop invariant
+
+Two doors of a museum count visitors with one shared tally. The first door adds 1 for each of `first` visitors, the second for each of `second`. `solve` has to return exactly `first + second`, for every order in which the threads run. The requirement keeps the sum below 256.
+
+The root is given. Three pieces are missing elsewhere:
+
+1. `src/tally.rt`: `Tally` has the rule `names`. Add the rule that connects `total` with both counters.
+2. `src/tally.rt`: `add_second` adds to the total and forgets its halves. Compare it with `add_first`.
+3. `proofs/Invariants.antt`: each door has a loop. The invariants say that `own` still belongs to the same pair. Add how far it has counted. `now.for-counter` is the number of finished passes, and `count` is already imported.
+
+For `solve(9, 200)` the result is 209.
+
+### Hints
+- The checker shows the first function that fails. If the invariants are too weak, that is `work_first`: it can’t prove `specs.count result ≡ times`.
+- The rule in `Tally` has the same form as in the lesson: `total ≡ specs.count first + specs.count second`.
+- `own.advance(&mut self.second);` moves both halves of the second pair.
+- For a `for _ in 0..times` loop, add `× (count now.own ≡ now.for-counter)` to the invariant. After the last pass the counter is `times`.
+
+### Starter
+```rattle
+// Given: two threads count visits.
+mod tally;
+
+use std::algebra::Half;
+use std::marker::Brand;
+use std::sync::Mutex;
+use tally::{Pair, Tally};
+
+pub fn solve(first: u8, second: u8) -> u8
+    requires { first + second < 256 }
+    ensures { result ≡ first + second }
+{
+    fn work_first<K: Pair>(tally: &Mutex<Tally<K>>, mut own: Half, times: u8) -> Half
+        requires { (own.name ≡ K-Pair.first) × (specs.count own ≡ 0) }
+        ensures { (result.name ≡ own.name) × (specs.count result ≡ times) }
+    {
+        for _ in 0..times {
+            tally.lock().add_first(&mut own);
+        }
+        own
+    }
+    fn work_second<K: Pair>(tally: &Mutex<Tally<K>>, mut own: Half, times: u8) -> Half
+        requires { (own.name ≡ K-Pair.second) × (specs.count own ≡ 0) }
+        ensures { (result.name ≡ own.name) × (specs.count result ≡ times) }
+    {
+        for _ in 0..times {
+            tally.lock().add_second(&mut own);
+        }
+        own
+    }
+    fn run<K: Pair + Send>(a: (Half, Half), b: (Half, Half), first: u8, second: u8) -> u32
+        requires { specs.IsNew K-Pair.first a × specs.IsNew K-Pair.second b }
+        ensures { result ≡ first + second }
+    {
+        let (mine, held_a) = a;
+        let (yours, held_b) = b;
+        let tally = Mutex::new(Tally::<K>::new(held_a, held_b));
+        let (mine, yours) = std::thread::join(
+            || work_first(&tally, mine, first),
+            || work_second(&tally, yours, second),
+        );
+        tally.into_inner().finish(mine, yours)
+    }
+    fn named(a: (Half, Half), b: (Half, Half), first: u8, second: u8) -> u32
+        requires { specs.IsNew (a.0).name a × specs.IsNew (b.0).name b }
+        ensures { result ≡ first + second }
+    {
+        run::<Brand>(a, b, first, second)
+    }
+    named(Half::pair(), Half::pair(), first, second) as u8
+}
+
+//@ src/tally.rt
+use std::algebra::Half;
+use std::marker::{Brand, PhantomData};
+
+pub trait Pair {
+    ghost first: { ℕ };
+    ghost second: { ℕ };
+}
+
+impl Pair for Brand {
+    ghost first = { 0 };
+    ghost second = { 0 };
+}
+
+#[derive_where(Drop)]
+#[keyed_by(Pair)]
+pub struct Tally<K: Pair> {
+    total: u32,
+    first: Half,
+    second: Half,
+    of: PhantomData<K>,
+    ghost names: { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) },
+}
+
+impl<K: Pair> Tally<K> {
+    pub fn new(first: Half, second: Half) -> Tally<K>
+        requires { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) }
+        requires zero { (specs.count first ≡ 0) × (specs.count second ≡ 0) }
+    {
+        Tally { total: 0, first, second, of: PhantomData }
+    }
+
+    pub fn add_first(&mut self, own: &mut Half)
+        requires { own.old.name ≡ K-Pair.first }
+        ensures { (own.new.name ≡ own.old.name) × (specs.count own.new ≡ specs.count own.old + 1) }
+    {
+        own.advance(&mut self.first);
+        self.total = self.total.strict_add(1);
+    }
+
+    pub fn add_second(&mut self, own: &mut Half)
+        requires { own.old.name ≡ K-Pair.second }
+        ensures { (own.new.name ≡ own.old.name) × (specs.count own.new ≡ specs.count own.old + 1) }
+    {
+        self.total = self.total.strict_add(1);
+    }
+
+    pub fn finish(self, first: Half, second: Half) -> u32
+        requires { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) }
+        ensures { result ≡ specs.count first + specs.count second }
+    {
+        let Tally { total, first: mut one, second: mut two, of: _ } = self;
+        let (mut first, mut second) = (first, second);
+        first.advance(&mut one);
+        second.advance(&mut two);
+        total
+    }
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from std.Path use ◌≡◌
+pub from Rattle.core.specs.Threads.Algebra.Halves use count
+
+abbrev pub IsNew : (name : ℕ) → Owned × Owned → Type 0
+IsNew name it = (it.0.name ≡ name) × (it.1.name ≡ name) × (count it.0 ≡ 0) × (count it.1 ≡ 0)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-block-1-named-given, solve-block-1-work_first-given, solve-block-1-work_second-given
+from Rattle.dock.specs use count
+
+abbrev pub solve-block-1-work_first {𝓁} : (generics : _) → solve-block-1-work_first-given {𝓁, _} generics
+solve-block-1-work_first _ = record {
+  loop-own = λ now. now.own.name ≡ now.args.own.name;
+}
+
+abbrev pub solve-block-1-work_second {𝓁} : (generics : _) → solve-block-1-work_second-given {𝓁, _} generics
+solve-block-1-work_second _ = record {
+  loop-own = λ now. now.own.name ≡ now.args.own.name;
+}
+
+abbrev pub solve-block-1-named {𝓁} : solve-block-1-named-given {𝓁}
+solve-block-1-named = record {
+  Brand-Pair = λ args. record {
+    first = (args.a.0).name; second = (args.b.0).name; is-large = tt;
+  };
+}
+```
+
+### Solution
+```rattle
+// Given: two threads count visits.
+mod tally;
+
+use std::algebra::Half;
+use std::marker::Brand;
+use std::sync::Mutex;
+use tally::{Pair, Tally};
+
+pub fn solve(first: u8, second: u8) -> u8
+    requires { first + second < 256 }
+    ensures { result ≡ first + second }
+{
+    fn work_first<K: Pair>(tally: &Mutex<Tally<K>>, mut own: Half, times: u8) -> Half
+        requires { (own.name ≡ K-Pair.first) × (specs.count own ≡ 0) }
+        ensures { (result.name ≡ own.name) × (specs.count result ≡ times) }
+    {
+        for _ in 0..times {
+            tally.lock().add_first(&mut own);
+        }
+        own
+    }
+    fn work_second<K: Pair>(tally: &Mutex<Tally<K>>, mut own: Half, times: u8) -> Half
+        requires { (own.name ≡ K-Pair.second) × (specs.count own ≡ 0) }
+        ensures { (result.name ≡ own.name) × (specs.count result ≡ times) }
+    {
+        for _ in 0..times {
+            tally.lock().add_second(&mut own);
+        }
+        own
+    }
+    fn run<K: Pair + Send>(a: (Half, Half), b: (Half, Half), first: u8, second: u8) -> u32
+        requires { specs.IsNew K-Pair.first a × specs.IsNew K-Pair.second b }
+        ensures { result ≡ first + second }
+    {
+        let (mine, held_a) = a;
+        let (yours, held_b) = b;
+        let tally = Mutex::new(Tally::<K>::new(held_a, held_b));
+        let (mine, yours) = std::thread::join(
+            || work_first(&tally, mine, first),
+            || work_second(&tally, yours, second),
+        );
+        tally.into_inner().finish(mine, yours)
+    }
+    fn named(a: (Half, Half), b: (Half, Half), first: u8, second: u8) -> u32
+        requires { specs.IsNew (a.0).name a × specs.IsNew (b.0).name b }
+        ensures { result ≡ first + second }
+    {
+        run::<Brand>(a, b, first, second)
+    }
+    named(Half::pair(), Half::pair(), first, second) as u8
+}
+
+//@ src/tally.rt
+use std::algebra::Half;
+use std::marker::{Brand, PhantomData};
+
+pub trait Pair {
+    ghost first: { ℕ };
+    ghost second: { ℕ };
+}
+
+impl Pair for Brand {
+    ghost first = { 0 };
+    ghost second = { 0 };
+}
+
+#[derive_where(Drop)]
+#[keyed_by(Pair)]
+pub struct Tally<K: Pair> {
+    total: u32,
+    first: Half,
+    second: Half,
+    of: PhantomData<K>,
+    ghost names: { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) },
+    ghost adds_up: { total ≡ specs.count first + specs.count second },
+}
+
+impl<K: Pair> Tally<K> {
+    pub fn new(first: Half, second: Half) -> Tally<K>
+        requires { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) }
+        requires zero { (specs.count first ≡ 0) × (specs.count second ≡ 0) }
+    {
+        Tally { total: 0, first, second, of: PhantomData }
+    }
+
+    pub fn add_first(&mut self, own: &mut Half)
+        requires { own.old.name ≡ K-Pair.first }
+        ensures { (own.new.name ≡ own.old.name) × (specs.count own.new ≡ specs.count own.old + 1) }
+    {
+        own.advance(&mut self.first);
+        self.total = self.total.strict_add(1);
+    }
+
+    pub fn add_second(&mut self, own: &mut Half)
+        requires { own.old.name ≡ K-Pair.second }
+        ensures { (own.new.name ≡ own.old.name) × (specs.count own.new ≡ specs.count own.old + 1) }
+    {
+        own.advance(&mut self.second);
+        self.total = self.total.strict_add(1);
+    }
+
+    pub fn finish(self, first: Half, second: Half) -> u32
+        requires { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) }
+        ensures { result ≡ specs.count first + specs.count second }
+    {
+        let Tally { total, first: mut one, second: mut two, of: _ } = self;
+        let (mut first, mut second) = (first, second);
+        first.advance(&mut one);
+        second.advance(&mut two);
+        total
+    }
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from std.Path use ◌≡◌
+pub from Rattle.core.specs.Threads.Algebra.Halves use count
+
+abbrev pub IsNew : (name : ℕ) → Owned × Owned → Type 0
+IsNew name it = (it.0.name ≡ name) × (it.1.name ≡ name) × (count it.0 ≡ 0) × (count it.1 ≡ 0)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-block-1-named-given, solve-block-1-work_first-given, solve-block-1-work_second-given
+from Rattle.dock.specs use count
+
+abbrev pub solve-block-1-work_first {𝓁} : (generics : _) → solve-block-1-work_first-given {𝓁, _} generics
+solve-block-1-work_first _ = record {
+  loop-own = λ now. (now.own.name ≡ now.args.own.name) × (count now.own ≡ now.for-counter);
+}
+
+abbrev pub solve-block-1-work_second {𝓁} : (generics : _) → solve-block-1-work_second-given {𝓁, _} generics
+solve-block-1-work_second _ = record {
+  loop-own = λ now. (now.own.name ≡ now.args.own.name) × (count now.own ≡ now.for-counter);
+}
+
+abbrev pub solve-block-1-named {𝓁} : solve-block-1-named-given {𝓁}
+solve-block-1-named = record {
+  Brand-Pair = λ args. record {
+    first = (args.a.0).name; second = (args.b.0).name; is-large = tt;
+  };
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(first, second):
+    if first + second > 255:
+        raise ValueError("first + second must be below 256")
+    return first + second
+
+def cases():
+    return [dict(zip(['first', 'second'], values)) for values in [
+        (9, 200),
+        (0, 0),
+        (0, 5),
+        (5, 0),
+        (1, 1),
+        (255, 0),
+        (0, 255),
+        (127, 128),
+        (100, 100),
+    ]]
+
+def build():
+    return Problem(slug="exact_visits", title="Prove an exact total of two threads", difficulty="hard",
+                   summary="Complete a shared tally so that its total is proved to be the sum of what two threads added.", params=['first', 'second'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Three facts meet in `finish`. Each door knows its own count, which the loop invariant gives. The rule knows the total as a sum of the counts behind the lock. And two halves of a pair show the same number.
+
+**Read the proof from the end.** `solve` needs `first + second`. `finish` gives the sum of the counts of both returned halves. `work_first` and `work_second` give those counts. Each step uses one contract, and no step mentions the order of the threads.
+
+**The overflow.** `strict_add` panics if the total doesn’t fit into 32 bits. The contract holds if the function returns, so nothing has to be proved about that here. In a function that must not panic, you would need a bound for both counters.
+
+**What the approach scales to.** The tally could be a map, and the counters could be lists of what each thread has sent. The library has more such pieces next to `Half`, in `std::algebra`. The pattern is the same: one part with the thread, one behind the lock, and a rule that connects them.
+
+The type and the two invariants:
+
+```rattle
+#[derive_where(Drop)]
+#[keyed_by(Pair)]
+pub struct Tally<K: Pair> {
+    total: u32,
+    first: Half,
+    second: Half,
+    of: PhantomData<K>,
+    ghost names: { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) },
+    ghost adds_up: { total ≡ specs.count first + specs.count second },
+}
+```
+
+```rattle
+abbrev pub solve-block-1-work_first {𝓁} : (generics : _) → solve-block-1-work_first-given {𝓁, _} generics
+solve-block-1-work_first _ = record {
+  loop-own = λ now. (now.own.name ≡ now.args.own.name) × (count now.own ≡ now.for-counter);
+}
+
+abbrev pub solve-block-1-work_second {𝓁} : (generics : _) → solve-block-1-work_second-given {𝓁, _} generics
+solve-block-1-work_second _ = record {
+  loop-own = λ now. (now.own.name ≡ now.args.own.name) × (count now.own ≡ now.for-counter);
+}
+```
+
+# 28 · Capstone · A parallel log search tool
 Prove a line search, then use one in a tool with files and two threads.
 
 ## Search a log one line at a time

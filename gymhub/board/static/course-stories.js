@@ -18,7 +18,7 @@ const courseStories = {
   },
   rattle: {
     hook: "Learn to write programs that come with a proof, from a one-line contract to a log search tool that runs on two threads.",
-    journey: "Each of the 114 coding exercises follows a runnable lesson. See why proofs are worth the trouble, review Rust and learn the language with a card for each construct. Then prove loops, lemmas and contracts in AnTT, use linear types as protocols and build a file importer, a TCP service and an async dispatcher.",
+    journey: "Each of the 120 coding exercises follows a runnable lesson. See why proofs are worth the trouble, review Rust and learn the language with a card for each construct. Then prove loops, lemmas and contracts in AnTT, use linear types as protocols and build a file importer, a TCP service and an async dispatcher.",
     reflect: "If the second worker finishes first, how does your search tool still produce the same file as a single pass over the log?",
     chapters: {
       why_proofs: "Find an overflow that tests miss, then attack a contract that promises too little.",
