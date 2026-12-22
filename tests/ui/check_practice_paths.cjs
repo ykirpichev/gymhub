@@ -69,7 +69,8 @@ async function check(browser, width) {
   await page.locator('.compute-links a[href="#/compute"]').click();
   assert.equal(page.url(), origin + "/#/compute");
   assert.equal(await page.locator(".signin-card h2:focus").innerText(), "Sign in to open Compute");
-  await page.locator('.compute-links a[href="/guest#/tasks/drill/gpu-layout"]').click();
+  assert.equal(await page.locator('.compute-links a[href="/guest#/papers/flash-attention/quick"]').count(), 1);
+  await page.goto(origin + "/guest#/tasks/drill/gpu-layout");
   await page.locator(".drill-choice").first().waitFor();
   await fits();
   await page.goto(origin + "/static/try.html?guest=1");
