@@ -67,16 +67,11 @@ async function check(browser, width) {
     if (fixtures) assert(await canvas.evaluate(c =>
       c.getContext("2d").getImageData(0,0,c.width,c.height).data.some(v=>v<100)));
   };
-  const mode = name => page.locator('.pr-modes a[href$="/'+name+'"]').click();
   await page.goto(origin + "/#/papers/loopserve/skim");
-  await page.locator(".pr-chart").waitFor();
-  assert.equal(await page.locator(".pl-scene:visible, [data-pick]:visible, .paper-step").count(),0);
-  await page.click(".pl-guess summary");
+  await page.waitForSelector("#step-problem[open]");
+  assert.equal(await page.locator(".pr-modes,.pw-map,.pl-review,[data-pick]").count(),0);
   if (width<600) assert.deepEqual(requests,[]);
-  await page.click("[data-pick='0']");
-  await page.locator(".pr-chart").waitFor();
-  assert.match(await page.locator(".pr-summary").innerText(),/1.32×[\s\S]*0.84×[\s\S]*single-GPU/);
-  assert.equal(await page.locator(".paper-check").count(),0);
+  assert.equal(await page.locator(".paper-check").count(),2);
   // A phone starts with the explanation. The PDF waits for a citation or its button.
   if (width<600) {
     assert.equal(await page.locator(".pr-pdf[open]").count(),0);
@@ -94,9 +89,10 @@ async function check(browser, width) {
     assert.equal(await grip.getAttribute("aria-valuenow"),"44");
     await grip.press("Home");
   }
-  await page.click('[data-node="1"]');
+  await page.selectOption(".pw-nav select","method");
   await source(7);
-  assert.match(await page.innerText(".pw-detail"),/pass-2 keys/);
+  await page.selectOption(".pw-nav select","results");
+  assert.match(await page.innerText("#step-results"),/1.32×[\s\S]*0.84×/);
   await page.click("[data-figure]");
   await source(11);
   await shot("loop");
@@ -119,9 +115,7 @@ async function check(browser, width) {
   assert.equal(await page.locator(".ps-text[data-page='4']").count(),0);
   await page.locator(".pr-sheet canvas[aria-label$='page 12']").waitFor();
   await page.click("[data-close]");
-  await page.click('[data-node="2"]');
-  assert.match(await page.innerText(".pw-detail"),/C starts/);
-  await page.click(".pr-summary .primary");
+  await page.selectOption(".pw-nav select","method");
   await page.waitForSelector("#step-method[open]");
   assert.equal(await page.locator(".pr-pdf[open]").count(),0);
   await page.click("[data-open-paper]");
@@ -131,10 +125,10 @@ async function check(browser, width) {
   await source(4);
   // Follow the step's passages from the PDF. The matching citation stays marked in the guide.
   const tour = page.locator(".pr-tour"), marked = page.locator(".pr-guide a[aria-current=true]");
-  assert.match(await tour.innerText(),/1 of 3 · Section 3.1/);
+  assert.match(await tour.innerText(),/1 of 2 · Section 3.1/);
   assert.equal(await marked.count(),1);
   await tour.locator("button").last().click();
-  assert.match(await tour.innerText(),/2 of 3/);
+  assert.match(await tour.innerText(),/2 of 2/);
   assert.equal(await marked.count(),1);
   await tour.locator("button").first().click();
   await source(4);
@@ -144,14 +138,12 @@ async function check(browser, width) {
   await page.click("[data-forward]");
   await page.waitForSelector("#step-problem[open]");
   assert.match(await page.locator(".paper-head").innerText(),/15 min/);
-  await page.check("#step-problem input[value='1']");
-  await page.click("#step-problem .primary");
-  await mode("master");
-  await page.locator("#step-method[open] .pr-exercise").waitFor();
-  assert.match(await page.locator(".paper-head").innerText(),/45 min[\s\S]*1 of 5 done/);
-  await page.click(".pr-summary summary");
-  assert.match(await page.locator(".pr-summary").innerText(), /Limitations/);
-  await page.click("#step-method .paper-claims a");
+  await page.click("#step-problem .paper-next");
+  await page.waitForSelector("#step-method[open]");
+  assert.match(await page.locator(".paper-head").innerText(),/15 min[\s\S]*1 of 5 read/);
+  await page.click("#step-method .fa-extra summary");
+  await page.waitForSelector("#step-method .fa-extra .paper-aid");
+  await page.selectOption(".pw-nav select","problem");
   await source(4);
   if (width >= 1000) {
     await page.click("[data-pin]");
@@ -191,7 +183,7 @@ async function check(browser, width) {
     await source(11);
     await shot("split");
     await page.click("#step-recall summary");
-    await page.locator(".pr-pdf").waitFor({state:"hidden"});
+    await source(10);
   } else await page.click("[data-close]");
   await page.goto(origin + "/#/papers/flash-attention/skim");
   await page.locator(".pr-chart").filter({hasText:"40.3 GB"}).waitFor();

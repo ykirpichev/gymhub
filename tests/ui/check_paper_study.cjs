@@ -179,18 +179,19 @@ async function check(browser,width) {
   await p.waitForSelector("#step-method[open]");
   user = "another";
   await p.reload();
-  // This member has not seen the first member's prediction and can read the evidence immediately.
-  await p.waitForSelector("#step-results [data-pick]",{state:"attached"});
+  await p.waitForSelector("#step-method[open]");
+  assert.equal(await p.locator("[data-pick]").count(),0);
   await p.locator("[data-notebook]").filter({hasText:"(0)"}).waitFor();
   await p.goto(origin+"/#/papers/streamjit/skim");
   await p.click("[data-bookmark]");
   await select();
   await p.locator(".ps-select").getByText("Highlight").click();
-  await p.click(".ps-lab > summary");
+  await p.click("#step-method > summary");
   await p.selectOption("[data-param=a]","1");
   await p.selectOption("[data-param=b]","1");
-  await p.click("[data-explain-lab]");
-  assert.match(await modal.locator(".ps-example").innerText(),/Exactly one = 0/);
+  assert.match(await p.innerText(".ps-lab output"),/Exactly one = 0/);
+  await p.click("[data-companion]");
+  await modal.locator("textarea").fill("Why does this produce zero alerts counted as correct?");
   await modal.getByText("Send question").click();
   await modal.locator(".ps-log article").filter({hasText:"illustrative example"}).waitFor();
   assert.equal(chats.at(-1).paper,"streamjit");
@@ -202,7 +203,8 @@ async function check(browser,width) {
   await history.getByText("StreamJIT",{exact:true}).waitFor();
   assert(!((await history.innerText()).includes("FlashAttention")));
   await history.locator("a").filter({hasText:"1 notebook item"}).click();
-  await p.waitForSelector("article.pr-summary");
+  await p.waitForSelector("#step-method[open]");
+  await p.click("#step-problem > summary");
   await p.waitForFunction(()=>CSS.highlights.get("paper-notes")?.size===1);
   await notebook();
   assert.equal(await modal.locator("blockquote").count(),1);

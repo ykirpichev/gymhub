@@ -217,6 +217,8 @@ const flashReader = (() => {
     const find=s=>root.querySelector(s);
     bindComparison(find(".fa-demo"));
     let x=update(root,space.flashWeight);
+    const {explain,hide}=paperLessons.inlineHelp(root,{space,ask,viewer,available},
+      /\b(?:[Aa]ttention|tokens?|head|HBM|SRAM|tile|[Ss]oftmax|scores?|weights?|gradients?|exp|m|O)\b|ℓ/g,identify,describe);
     find("[data-weight]").onchange=e=>{
       x=update(root,+e.target.value);
       space.flashWeight=x.k;
@@ -231,85 +233,17 @@ const flashReader = (() => {
       control.focus({preventScroll:true});
       control.scrollIntoView({block:"center"});
     };
-    const panel=document.createElement("aside");
-    panel.className="fa-help";
-    panel.tabIndex=-1;
-    let trigger;
-    function hide() {
-      trigger?.setAttribute("aria-expanded","false");
-      panel.remove();
-    }
-    function explain(el,note,key) {
-      const same=trigger===el && panel.isConnected;
-      hide();
-      if (same && key) return;
-      trigger=key ? el : null;
-      trigger?.setAttribute("aria-expanded","true");
-      const id=el.closest(".paper-step")?.dataset.id || find(".paper-step[open]")?.dataset.id || "problem";
-      const term=key || identify(note.quote);
-      const sourceSection=({1:"problem",2:"new",4:"new",5:"equation",6:"problem",8:"recall",21:"backward"})[note?.page];
+    function describe(term,id,pageNumber) {
+      const sourceSection=({1:"problem",2:"new",4:"new",5:"equation",6:"problem",8:"recall",21:"backward"})[pageNumber];
       const section=sourceSection || id;
       const step=steps.find(s=>s.id===section);
-      const unknownPage=note?.page && !sourceSection && !term;
+      const unknownPage=pageNumber && !sourceSection && !term;
       const [label,page,definition]=terms[term] || (unknownPage ?
-        ["Selected passage",note.page,"No local definition for this passage. Select a single term or ask about this excerpt in Discuss."] :
+        ["Selected passage",pageNumber,"No local definition for this passage. Select a single term or ask about this excerpt in Discuss."] :
         [step.title,step.read[0][1],cues[section]]);
       const meaning=typeof definition==="function"?definition(x):definition;
-      panel.innerHTML=`<button class="fa-close" aria-label="Close explanation">×</button>
-        <b>${esc(label)}</b><p>${esc(meaning)}</p>
-        ${unknownPage?"":`<button data-original>See p. ${page}</button>`}
-        ${!term && available?'<button data-followup>Ask about this passage</button>':""}`;
-      const close=()=>{hide();trigger?.focus({preventScroll:true});};
-      panel.querySelector(".fa-close").onclick=close;
-      panel.onkeydown=e=>{if(e.key==="Escape") close();};
-      panel.querySelector("[data-original]")?.addEventListener("click",()=>{hide();viewer.show(page);});
-      panel.querySelector("[data-followup]")?.addEventListener("click",()=>{
-        hide();
-        ask({...note,source:unknownPage?undefined:page,local:unknownPage?undefined:meaning,topic:0,
-          prompt:"Explain this passage in the context of the paper."},0);
-      });
-      if (note?.page) {
-        const rect=window.getSelection().getRangeAt(0).getBoundingClientRect();
-        find(".pr-pdf").append(panel);
-        panel.classList.add("fa-floating");
-        panel.style.left=Math.max(8,Math.min(rect.left,innerWidth-panel.offsetWidth-8))+"px";
-        panel.style.top=Math.max(8,Math.min(rect.bottom+6,innerHeight-panel.offsetHeight-8))+"px";
-      } else {
-        panel.classList.remove("fa-floating");
-        panel.style.cssText="";
-        (el.closest(".paper-aid > p,.pr-chart,.pr-derive p,.fa-calc,.ps-experiment > p,.fa-merge > p") || el).after(panel);
-        panel.scrollIntoView({block:"nearest"});
-      }
-      panel.focus({preventScroll:true});
+      return [label,unknownPage ? null : page,meaning];
     }
-    find(".pr-pdf").addEventListener("close",()=>{if(panel.classList.contains("fa-floating")) hide();});
-    // Only split plain text we own. Keep its characters and offsets intact.
-    const seen=new Set();
-    for (const el of root.querySelectorAll(".paper-aid > p,.fa-merge > p:not([data-scale],[data-scores]),.pr-derive p")) {
-      const matches=[...el.textContent.matchAll(/\b(?:[Aa]ttention|tokens?|head|HBM|SRAM|tile|[Ss]oftmax|scores?|weights?|gradients?|exp|m|O)\b|ℓ/g)];
-      const node=el.firstChild;
-      if (!node || node.nodeType!==Node.TEXT_NODE || el.childNodes.length>1) continue;
-      // Annotate only the first occurrence in the guide.
-      const selected=[];
-      for (const match of matches) {
-        const key=identify(match[0]);
-        if (!key || seen.has(key) || space.ratings?.[key]?.known) continue;
-        seen.add(key);
-        selected.push(match);
-      }
-      for (const match of selected.reverse()) {
-        const word=node.splitText(match.index);
-        word.splitText(match[0].length);
-        const button=document.createElement("button");
-        button.className="pl-inline";
-        button.textContent=word.data;
-        button.setAttribute("aria-label","Explain "+word.data);
-        button.setAttribute("aria-expanded","false");
-        button.onclick=()=>{if(window.getSelection()?.isCollapsed) explain(button,null,identify(match[0]));};
-        word.replaceWith(button);
-      }
-    }
-    for (const el of root.querySelectorAll(".paper-step")) el.addEventListener("toggle",()=>{if(!el.open) hide();});
     return {explain,weight:()=>x.k};
   }
   return {steps,example,body,lab,bind,cues};

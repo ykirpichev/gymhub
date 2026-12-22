@@ -80,17 +80,11 @@ const paperPaths = (() => {
     </section>`;
   }
 
-  function optionalPrediction(lesson,prediction,pick) {
-    return `<details class="pl-guess"><summary>${pick===undefined?"Predict the result":"Review prediction"}</summary>
-      ${lesson.before ? `<p>${esc(lesson.before)}</p>` : ""}${predictionHtml(prediction,pick)}</details>`;
-  }
-
   function stepHtml(paper, step, index, data, open) {
-    const lesson = paperLessons.get(paper);
     const done = data.done.includes(step.id);
     const pick = data.predictions?.[step.id] ?? (done ? -1 : undefined);
     const reads = (step.read || []).map(([label, n]) => `<a href="${pageOf(paper, n)}" target="_blank" rel="noopener noreferrer">${esc(label)} · p. ${n} ↗</a>`).join("");
-    if (paper.flash) {
+    if (paper.singlePath) {
       const next = paper.steps[index+1];
       return `<details class="panel paper-step${done ? " done" : ""}" id="step-${step.id}" data-id="${step.id}" ${open?"open":""}>
         <summary><span class="paper-num">${done?"✓":index+1}</span>
@@ -98,15 +92,17 @@ const paperPaths = (() => {
         <div class="paper-step-body">
           <div class="paper-aid">${step.aid.split("\n\n").map(p=>"<p>"+esc(p)+"</p>").join("")}</div>
           <div class="paper-read">${reads}</div>
-          ${flashReader.body(paper,step)}
-          ${step.check ? `<details class="fa-check"><summary>${step.check.recall?"Try a different row":"What can the GPU discard?"} · optional</summary>
+          ${paper.flash ? flashReader.body(paper,step) : paperLessons.body(paper,step)}
+          ${step.expanded ? `<details class="fa-extra"><summary>Read the full explanation</summary><div class="paper-aid">${text(step.expanded)}</div></details>` : ""}
+          ${step.check ? `<details class="fa-check"><summary>${paper.story ? (step.check.recall?"Try a new case":"Change one input") :
+              (step.check.recall?"Try a different row":"What can the GPU discard?")} · optional</summary>
             ${checkHtml(step,{...data,done:[]})}</details>` : ""}
           ${next ? `<button class="button primary paper-next" type="button" data-continue="${next.id}">Next · ${esc(next.title)} →</button>` :
             `<button type="button" class="button primary paper-next" data-finish ${done?"hidden":""}>Finish reading</button>
             <div data-practice ${done?"":"hidden"}>
               <p class="small" role="status" data-finished>${done?"✓ Reading finished":""}</p>
-              <a class="button" href="${flashJourney.link(guestMode())}">${flashJourney.label(guestMode())}</a>
-              <details class="fa-extra"><summary>Practice details and exercise previews</summary>${proveHtml(paper,new Set())}</details>
+              ${paper.story ? nextHtml(paper) : `<a class="button" href="${flashJourney.link(guestMode())}">${flashJourney.label(guestMode())}</a>
+              <details class="fa-extra"><summary>Practice details and exercise previews</summary>${proveHtml(paper,new Set())}</details>`}
             </div>`}
         </div></details>`;
     }
@@ -116,11 +112,10 @@ const paperPaths = (() => {
       <summary><span class="paper-num">${done ? "✓" : index + 1}</span><span class="paper-step-title"><b>${esc(step.title)}</b>
         <small>${step.minutes} min${done ? " · done" : data.skipped?.includes(step.id) ? " · skipped" : ""}</small></span>${studioIcon("chevron")}</summary>
       <div class="paper-step-body">
-        ${step.prediction ? lesson ? optionalPrediction(lesson,step.prediction,pick) : predictionHtml(step.prediction,pick) : ""}
-        <div class="paper-evidence" ${!lesson && step.prediction && pick === undefined ? "hidden" : ""}>
+        ${step.prediction ? predictionHtml(step.prediction,pick) : ""}
+        <div class="paper-evidence" ${step.prediction && pick === undefined ? "hidden" : ""}>
         ${reads ? `<div class="paper-read"><b>${studioIcon("book")} In the paper</b>${reads}</div>` : ""}
         ${step.aid ? `<div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>` : ""}
-        ${paperLessons.intro(paper,step)}
         ${step.expanded ? `<details class="pr-expand"><summary>Read the full explanation</summary><div class="paper-aid">${text(step.expanded)}</div></details>` : ""}
         ${paperReader.derivation(paper,step)}
         ${paper.guide?.figureStep === step.id ? paperReader.figure(paper) : ""}
@@ -178,7 +173,7 @@ const paperPaths = (() => {
     view.innerHTML = `<div class="studio papers">
       <header class="studio-head">
         <div><h1>Paper library</h1>
-          <p class="papers-lead">Skim in 3 minutes, understand the method in 15 or spend about 45 minutes on the full guide.</p></div>
+          <p class="papers-lead">Follow a worked example, then check the results in the original paper.</p></div>
         <button class="studio-link" aria-expanded="false" aria-controls="paper-import">${studioIcon("plus")} Open by link</button>
       </header>
       <div id="paper-import" hidden>${anyPaperHtml()}</div>
@@ -221,8 +216,8 @@ const paperPaths = (() => {
         : Math.min(done.length, card.steps);
       const progress = !completed ? "new" : completed === card.steps ? "done" : "started";
       const text = [card.full, card.title, "arXiv " + card.arxiv, card.blurb, ...topics.map(topicLabel)].join(" ").toLowerCase();
-      // The Master path includes extra work on the method and results (paper-reader.js).
-      const minutes = !card.flash && card.steps >= 4 ? Math.max(45, card.minutes || 0) : card.minutes;
+      // Reviewed papers share one reading time across all legacy routes.
+      const minutes = paperLessons.reviewed(card) ? 15 : !card.flash && card.steps >= 4 ? Math.max(45, card.minutes || 0) : card.minutes;
       return {card, topics, completed, progress, text, minutes};
     });
     const topics = [...counts.keys()].sort((a,b) => topicLabel(a).localeCompare(topicLabel(b)));
@@ -349,7 +344,7 @@ const paperPaths = (() => {
           ${card.status && card.status !== "published" ? ` · <strong class="paper-status">${esc(card.status)}</strong>` : ""}</small>
         ${card.blurb ? `<span class="paper-blurb">${esc(card.blurb)}</span>` : ""}</span>
       <span class="paper-topic" data-topic="${esc(primary)}">${esc(primary === "rsi" ? "RSI" : topicLabel(primary))}</span>
-      <span class="paper-time"><span>${studioIcon("clock")}${!card.flash && card.steps >= 4 ? "3–" : ""}${esc(minutes)} min</span>
+      <span class="paper-time"><span>${studioIcon("clock")}${!card.flash && !paperLessons.reviewed(card) && card.steps >= 4 ? "3–" : ""}${esc(minutes)} min</span>
         <small class="${completed ? "paper-started" : ""}">${esc(steps)}</small></span>
       ${studioIcon("arrow")}</a>`;
   }
@@ -506,7 +501,7 @@ const paperPaths = (() => {
   function nextHtml(paper) {
     return `<section class="panel paper-prove" id="prove">
       <div class="studio-head"><h2>${studioIcon("book")} Next</h2></div>
-      <p>Use the recall question to check whether you can apply the idea without notes.</p>
+      ${paper.story ? "" : "<p>Use the recall question to check whether you can apply the idea without notes.</p>"}
       <p><a href="${base()}#/papers">More papers →</a></p>
       <div data-related></div>
     </section>`;
@@ -531,9 +526,8 @@ const paperPaths = (() => {
     const result = paper.steps.find(s => s.prediction);
     if (result && Number.isInteger(picked) && result.prediction.options[picked] && data.predictions?.[result.id] == null)
       data.predictions = {...data.predictions, [result.id]:picked};
-    // Older guides predict before opening the PDF. Pilots teach the mechanism first.
-    const lesson = paperLessons.get(paper);
-    if (paper.prediction_first && result && !lesson) {
+    // Preserve prediction gates on unreviewed imports.
+    if (paper.prediction_first && result) {
       if (openingPick !== undefined) data.predictions = {...data.predictions, [result.id]:openingPick};
       if (data.predictions?.[result.id] == null && !data.done.includes(result.id)) {
         view.innerHTML = `<div class="studio paper-path">
@@ -563,37 +557,35 @@ const paperPaths = (() => {
     const next = paper.steps.indexOf(current);
     const study = paperStudy.enabled(paper);
     const focus = study && parts[3] ? parts[3] : ["method","results"].includes(parts[2]) ? parts[2] : null;
-    const requested = paper.steps.findIndex(s => s.id === (paper.flash && focus==="overview" ? "problem" : focus));
+    const requested = paper.steps.findIndex(s => s.id === (paper.singlePath && focus==="overview" ? "problem" : focus));
     const done = paper.steps.filter(s => data.done.includes(s.id)).length;
     const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
     const skim = paper.mode === "skim";
     const guide = paper.guide;
-    const skimPrompt = skim && lesson && result && data.predictions?.[result.id]==null && !data.done.includes(result.id);
-    const prediction = skimPrompt ? optionalPrediction(lesson,result.prediction) : "";
     // Keep an unreviewed or automatic draft's notice in sight. A reviewed one goes with the source details.
     const banner = library.banner(paper);
     const notice = !guide || paper.status || paper.drafted?.automatic;
     const progress = `<div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>`;
     const hint = "Select any text here or in the PDF to highlight it, take a note or ask about it.";
-    view.innerHTML = `<div class="studio paper-path${paper.flash?" fa-reader":""}${guide ? " pr-reader" : ""}">
+    view.innerHTML = `<div class="studio paper-path${paper.singlePath?" fa-reader":""}${guide ? " pr-reader" : ""}">
       ${guide ? paperReader.viewer() + '<div class="pr-guide">' + paperWorkspace.nav(paper, skim ? "" : progress) : ""}
       <header class="paper-head">
-        <small>${paper.flash ? `Five questions · ${minutes} min` : skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
+        <small>${paper.singlePath ? `Five questions · ${minutes} min` : skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
         ${study ? `<div class="pr-title"><h1>${esc(paper.title)}</h1>${paperStudy.controls()}</div>` : `<h1>${esc(paper.title)}</h1>`}
         ${guide ? `<details><summary>Authors, source${banner && !notice ? " and how this guide was made" : ""}</summary>` : ""}
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
         ${guide ? (notice ? "" : banner) + "</details>" : ""}
-        ${guide && !paper.flash ? `<div class="pr-controls">${paperReader.modes(paper)}</div>` : ""}
+        ${guide && !paper.singlePath ? `<div class="pr-controls">${paperReader.modes(paper)}</div>` : ""}
         ${notice && !skim ? banner : ""}
-        ${paper.flash ? `<p class="small" role="status">${done ? done+" of 5 read" : ""}</p>` : skim ? `<p class="small muted">${hint}</p>` : `
+        ${paper.singlePath ? `<p class="small" role="status">${done ? done+" of 5 read" : ""}</p>` : skim ? `<p class="small muted">${hint}</p>` : `
         ${guide ? "" : progress}
         <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : guide ? hint : guestMode() ? "Open the PDF next to this page. Your progress stays in this browser." : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>`}
       </header>
       ${openingPick !== undefined && result && !(guide && openingPick === -1) ? predictionHtml(result.prediction, openingPick) : ""}
-      ${guide && !paper.flash ? paperReader.summary(paper,prediction) : ""}
+      ${guide && !paper.singlePath ? paperReader.summary(paper) : ""}
       ${study && skim ? paperLabs.html(paper,"skim") : ""}
       ${skim ? "" : `${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
-      ${paper.flash ? "" : `${lesson ? paperLessons.finish(paper) + paperWorkspace.html(paper) : ""}
+      ${paper.singlePath ? "" : `
       ${guide ? paperReader.outcome(paper) : ""}
       ${proveHtml(paper, new Set())}`}
       ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}`}
@@ -604,9 +596,6 @@ const paperPaths = (() => {
       window.scrollTo(0,0);
       const viewer = paperReader.bind(root,paper);
       if (study) paperStudy.bind(root,paper,viewer,parts);
-    }
-    if (skimPrompt) {
-      for (const button of view.querySelectorAll("[data-pick]")) button.onclick=()=>recordPrediction(result,button);
     }
     if (skim) return;
     if (openingPick !== undefined && requested < 0) view.querySelector(".paper-predict [role=status]")?.focus();
@@ -685,9 +674,8 @@ const paperPaths = (() => {
 
   function bindStep(paper, el, parts) {
     const form = el.querySelector(".paper-check");
-    if (!form && !paper.flash) return;
+    if (!form && !paper.singlePath) return;
     const step = paper.steps.find(s => s.id === el.dataset.id);
-    const c = step.check;
     const feedback = form?.querySelector(".paper-feedback");
     const finish = (text, good) => {
       feedback.hidden = false;
@@ -695,7 +683,7 @@ const paperPaths = (() => {
       feedback.textContent = text;
     };
     function recordFirst(outcome) {
-      if (!step.recall && !c.recall) return;
+      if (!step.recall && !step.check.recall) return;
       const latest = load(paper.id);
       if (latest.recall) return;
       latest.recall = outcome;
@@ -710,10 +698,10 @@ const paperPaths = (() => {
       el.classList.add("done");
       el.querySelector("[data-skip]")?.remove();
       el.querySelector(".paper-num").textContent = "✓";
-      if (!paper.flash) el.querySelector(".paper-step-title small").textContent = step.minutes + " min · done";
+      if (!paper.singlePath) el.querySelector(".paper-step-title small").textContent = step.minutes + " min · done";
       view.querySelector(".paper-progress div").style.width = Math.round(100 * data.done.length / paper.steps.length) + "%";
       const status = view.querySelector(".paper-head > [role=status]");
-      if (paper.flash) {
+      if (paper.singlePath) {
         status.textContent = data.done.length+" of 5 read";
         const finish = el.querySelector("[data-finish]");
         if (finish) {
@@ -721,6 +709,8 @@ const paperPaths = (() => {
           el.querySelector("[data-practice]").hidden=false;
           el.querySelector("[data-finished]").textContent="✓ Reading finished";
           el.querySelector("[data-practice] a").focus({preventScroll:true});
+          const related=el.querySelector("[data-related]");
+          if (related) research.related(related,paper,guestMode());
         }
         return;
       }
@@ -735,8 +725,7 @@ const paperPaths = (() => {
       nextBtn.className = "button paper-next";
       const index = paper.steps.indexOf(step);
       const following = paper.steps.slice(index + 1).find(s => !data.done.includes(s.id) && !data.skipped?.includes(s.id));
-      const review = view.querySelector(".pl-review");
-      nextBtn.textContent = !following && review ? "Explain it back →" : following ? `Next: ${following.title} →` : paper.prove ? "Prove it →" : "More papers →";
+      nextBtn.textContent = following ? `Next: ${following.title} →` : paper.prove ? "Prove it →" : "More papers →";
       nextBtn.onclick = () => {
         if (following) {
           if (paper.guide) {
@@ -745,14 +734,11 @@ const paperPaths = (() => {
             const target = view.querySelector(`#step-${following.id}`);
             if (target) { target.open = true; target.scrollIntoView({block: "start"}); }
           });
-        } else if (review) {
-          review.focus({preventScroll:true});
-          review.scrollIntoView({block:"start"});
         } else view.querySelector("#prove")?.scrollIntoView({block: "start"});
       };
       form.append(nextBtn);
     };
-    if (paper.flash) {
+    if (paper.singlePath) {
       el.querySelector(".paper-next").addEventListener("click", event=>{
         markDone();
         const next = event.currentTarget.dataset.continue;
@@ -760,29 +746,35 @@ const paperPaths = (() => {
       });
     }
     if (!form) return;
+    // A practice answer should never advance past the final reading section.
+    function checked() {
+      if (!paper.story) markDone();
+    }
     form.onsubmit = event => {
       event.preventDefault();
+      const c=form.currentCheck || step.check;
       if (c.kind === "choice") {
         const picked = form.querySelector("input:checked");
         if (!picked) return finish("Pick an answer first.", false);
         const right = c.choices[Number(picked.value)][1];
         recordFirst(right ? "correct" : "missed");
-        if (right) { finish("✓ " + c.why, true); markDone(); }
+        if (right) { finish("✓ " + c.why, true); checked(); }
         else finish("Not quite. " + (c.hint || "Reconsider the mechanism and try again."), false);
       } else {
         const raw = form.querySelector(".paper-number").value.trim().replace(",", ".");
         const value = Number(raw);
         if (!raw || !Number.isFinite(value)) return finish("Enter a number.", false);
         recordFirst(Math.abs(value - c.answer) <= c.tolerance ? "correct" : "missed");
-        if (Math.abs(value - c.answer) <= c.tolerance) { finish("✓ " + c.why, true); markDone(); }
+        if (Math.abs(value - c.answer) <= c.tolerance) { finish("✓ " + c.why, true); checked(); }
         else finish(c.hint ? "Not yet. " + c.hint : "Not yet. Check the units and try again.", false);
       }
     };
     form.querySelector(".paper-reveal").onclick = () => {
       recordFirst("revealed");
+      const c=form.currentCheck || step.check;
       const answer = c.kind === "choice" ? c.choices.find(([, ok]) => ok)[0] : String(c.answer);
       finish(`Answer: ${answer.replace(/\*\*/g, "")}. ${c.why}`, true);
-      markDone();
+      checked();
     };
   }
 

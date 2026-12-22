@@ -56,9 +56,8 @@ const paperWorkspace = (() => {
 
   function nav(paper,progress) {
     return `<nav class="pw-nav" aria-label="Explore paper"><button data-back aria-label="Back in guide" hidden>←</button><button data-forward aria-label="Forward in guide" hidden>→</button>
-      <select aria-label="Jump to section"><option value="">Jump to…</option>${paper.flash ? "" : `${html(paper) ? '<option value="@map">Overview</option>' : ""}
-      <option value="@summary">Results &amp; limitations</option>
-      ${paper.mode!=="skim" && paperLessons.get(paper)?'<option value="@review">Explain it back</option>':""}`}
+      <select aria-label="Jump to section"><option value="">Jump to…</option>${paper.singlePath ? "" : `${html(paper) ? '<option value="@map">Overview</option>' : ""}
+      <option value="@summary">Results &amp; limitations</option>`}
       ${paper.steps.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select>
       <button data-open-paper title="Toggle original paper">PDF</button><button data-companion title="Reading companion">Discuss</button>${progress}</nav>`;
   }
@@ -73,8 +72,8 @@ const paperWorkspace = (() => {
     const current = ()=>steps.find(el=>el.open)?.dataset.id;
     const isRecall = ()=>paper.steps.some(s=>s.id===current() && s.recall);
     const saved = space.reading;
-    const reading = space.reading = restore && saved?.mode===mode && (!paper.flash || saved.singlePath)
-      ? saved : {mode,back:[],forward:[],singlePath:paper.flash};
+    const reading = space.reading = restore && saved?.mode===mode && (!paper.singlePath || saved.singlePath)
+      ? saved : {mode,back:[],forward:[],singlePath:paper.singlePath};
     // Reset the itinerary without erasing pinned references, conversations or notebook items.
     root.addEventListener("paperreset",()=>{
       delete space.reading;
@@ -151,7 +150,7 @@ const paperWorkspace = (() => {
         pending.querySelector("button")?.focus();
         return;
       }
-      const target = id==="@review" ? find(".pl-review") : id==="@map" ? find(".pw-map") : id==="@summary" ? find("details.pr-summary, article.pr-summary .pr-chart") : steps.find(s=>s.dataset.id===id);
+      const target = id==="@map" ? find(".pw-map") : id==="@summary" ? find("details.pr-summary, article.pr-summary .pr-chart") : steps.find(s=>s.dataset.id===id);
       if (!target) {
         location.hash = "#/papers/"+paper.id+"/understand/"+encodeURIComponent(id);
         return;
@@ -182,7 +181,7 @@ const paperWorkspace = (() => {
       save();
     });
     for (const chart of root.querySelectorAll(".pr-guide .pr-chart")) {
-      if (paper.flash) continue;
+      if (paper.singlePath) continue;
       const group = document.createElement("div");
       group.className = "pw-links pw-guide-link";
       group.innerHTML = '<button>Pin figure</button>';
@@ -191,7 +190,7 @@ const paperWorkspace = (() => {
     }
     for (const section of steps) {
       const step = paper.steps.find(s=>s.id===section.dataset.id);
-      if (!step.recall && !paper.flash) {
+      if (!step.recall && !paper.singlePath) {
         section.querySelector("[data-discuss-step]").onclick = ()=>ask();
         section.querySelector("[data-keep-step]").onclick = ()=>ask({area:step.id,mode,label:step.title,
           section:true,quote:step.aid.slice(0,4000)},null,false,true);

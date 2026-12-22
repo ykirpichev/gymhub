@@ -28,7 +28,7 @@ const paperReader = (() => {
     }
   };
   const loop = {
-    version: "2612.20507v1", page: 11, figureStep: "results",
+    version: "2612.20507v1", page: 11, figureStep: "results", labStep:"method", experiment:paperLabs.loop,
     idea: "One token needs two passes through the model. Another needs four. LoopServe checks after each pass so the GPU can reuse a free slot. Those checks cost time. With Inkling, early exit served 32% more requests per second on GSM8K and 16% fewer on ShareGPT at the same latency threshold.",
     title: "Early exit helps on only one of these workloads",
     caption: "Figure 11 and §6.2 · Inkling 2 Mini. Capacity is the request rate at three times fixed-depth vLLM’s low-load latency.",
@@ -127,7 +127,9 @@ const paperReader = (() => {
     }
     const mode = route === "skim" ? "skim" : ["quick", "understand"].includes(route) ? "understand" : "master";
     // Existing deep links share one guide. Preserve the saved notebook route.
-    if (guide===flash) return {...source,guide,mode:route==="master"?"master":"understand",
+    const story=paperLessons.get({...source,guide});
+    if (guide===flash || story) return {...source,guide,singlePath:true,
+      ...(story ? paperLessons.prepare(source,guide,story) : {}),mode:route==="master"?"master":"understand",
       legacy:route==="quick",pdf:"https://arxiv.org/pdf/"+guide.version};
     const paper=source;
     const steps = paper.steps.map(step => {
@@ -196,13 +198,10 @@ const paperReader = (() => {
       <h3>Practical takeaway</h3><p>${esc(g.takeaway)}</p>`;
   }
 
-  function summary(paper, prediction = "") {
+  function summary(paper) {
     const g = paper.guide, skim = paper.mode === "skim";
     const map = paperWorkspace.html(paper);
-    if (!skim && paperLessons.get(paper)) return "";
-    const extra = paperLessons.get(paper)
-      ? paperLessons.opening(paper) + paperLessons.help(paper,"problem") : "";
-    return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${extra}${prediction}${map}${figure(paper)}${findings(paper)}
+    return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${map}${figure(paper)}${findings(paper)}
         <a class="button primary" href="#/papers/${paper.id}/understand/${esc(paperWorkspace.method(paper).id)}">Walk through the method →</a></article>`
       : map;
   }
@@ -256,7 +255,8 @@ const paperReader = (() => {
           const excerpt = selector === ".paper-read a"
             ? g.anchors?.[n + " " + step.read[i][0]] || step.claims?.find(c => c[1] === n)?.[2]
             : step.claims[i][2];
-          targets.set(link,[n,regions?.[id]?.[i] || g.regions?.[n] || excerpt]);
+          const measured=paper.story && n===g.page && (id==="recall" || id==="results" && !i);
+          targets.set(link,[n,regions?.[id]?.[i] || (measured && g.focus) || g.regions?.[n] || excerpt]);
           link.textContent = link.textContent.replace(" ↗","");
         });
       }
@@ -337,7 +337,7 @@ const paperReader = (() => {
     // bypasses this default when the notebook restores an exact selection.
     const passage = n => g.regions?.[n] || [...targets.values()].find(([p,box])=>p===n && box)?.[1];
     function show(n,box=passage(n),noteId) {
-      if (paper.flash) setStop(stops.findIndex(s=>JSON.stringify(targets.get(s.link))===JSON.stringify([n,box])));
+      if (paper.singlePath) setStop(stops.findIndex(s=>JSON.stringify(targets.get(s.link))===JSON.stringify([n,box])));
       return pdf.show(n,box,noteId);
     }
     return {

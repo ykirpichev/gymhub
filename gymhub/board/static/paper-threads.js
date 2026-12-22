@@ -39,7 +39,7 @@ const paperThreads = (() => {
     function start(step,pick,params,topic,resume,pin,fromNotebook=false) {
       tools=fromNotebook;
       const last = active();
-      if (resume && last && (tools || !paper.flash ||
+      if (resume && last && (tools || !paper.singlePath ||
           (last.step===step?.id && JSON.stringify(last.params)===JSON.stringify(params)))) return show(last);
       const match = threads.find(t=>!t.parent && t.step===step?.id &&
         t.pick?.prompt===pick?.prompt && t.pick?.quote===pick?.quote && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
@@ -60,7 +60,7 @@ const paperThreads = (() => {
     }
     function draw(t) {
       const {answers,context,pages,title} = material(t);
-      const simple=paper.flash && !tools;
+      const simple=paper.singlePath && !tools;
       const role=simple?0:t.role;
       const c = channel(t,role);
       const parent = lookup(t.parent);
@@ -134,7 +134,7 @@ const paperThreads = (() => {
       };
       // A selected sentence is the question's context. Show prepared examples
       // only when the reader chooses a topic or has no access to live answers.
-      if (!available || (!paper.flash && !t.pick?.raw)) examples();
+      if (!available || (!paper.singlePath && !t.pick?.raw)) examples();
       function refresh() { render(t); save(); }
       find("[data-threads]").onchange=e=>show(lookup(e.target.value));
       find("[data-role]").onchange=e=>{ t.role=+e.target.value; if(t.role===t.compare) delete t.compare; refresh(); };

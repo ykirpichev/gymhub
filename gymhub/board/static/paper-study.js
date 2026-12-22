@@ -175,7 +175,8 @@ const paperStudy = (() => {
       ...sources, !step && "Reported result, p. "+g.page+": "+g.result,
       !step && "GymHub interpretation: "+g.limit].filter(Boolean).join("\n\n").slice(0,16000);
     const answers = explain(paper,worked,row,step);
-    if (!row && step && g.short[step.id]) answers[0] = [step.read?.[0]?.[1] || g.page, g.short[step.id][1]];
+    if (paper.story && step) answers[0]=[step.read[0]?.[1] || g.page,step.aid];
+    else if (!row && step && g.short[step.id]) answers[0] = [step.read?.[0]?.[1] || g.page, g.short[step.id][1]];
     if (selection?.diagramPage===g.page) answers[0]=[g.page,g.result+" "+g.limit];
     if (selection?.local && answers[selection.topic]) answers[selection.topic]=[selection.page || selection.source || answers[selection.topic][0],selection.local];
     const title = paper.title+" · "+(selection?.label || step?.title || "Overview");
@@ -206,7 +207,7 @@ const paperStudy = (() => {
     bar.className = "ps-select";
     bar.hidden = true;
     bar.innerHTML = '<button>Highlight</button><button>Add note</button><button>Ask</button><button>Derive</button><button>Challenge</button><button>Code</button>';
-    if (paper.flash) bar.innerHTML = "<button>Highlight</button><button>Add note</button><button>Explain</button>";
+    if (paper.singlePath) bar.innerHTML = "<button>Highlight</button><button>Add note</button><button>Explain</button>";
     root.append(bar);
     let draft;
     function cleanup() {
@@ -280,8 +281,8 @@ const paperStudy = (() => {
     const lab = find(".ps-lab"), experiment = paper.guide.experiment;
     const gym = state.me?.plan_agent ? undefined : paper.course;
     const available = !guest() && studyPlans.canAsk(gym);
-    if (paper.flash && available) bar.insertAdjacentHTML("beforeend","<button>Ask</button>");
-    let flash;
+    if (paper.singlePath && available) bar.insertAdjacentHTML("beforeend","<button>Ask</button>");
+    let help;
     const threads = paperThreads.bind({host,paper,space,save:persist,open:tools=>open(tools?"Saved discussions and tools":"Reading companion",true,tools),
       close,go,reveal,signal,material:t=>material(paper,t),available,gym});
     function ask(pick,topic,resume=false,pin=false,tools=false) {
@@ -291,24 +292,25 @@ const paperStudy = (() => {
         return;
       }
       const step = pick ? paper.steps.find(s=>s.id===pick.area) : current();
-      const params = flash ? [flash.weight()] : experiment && [...lab.querySelectorAll("select")].map(el=>Number(el.value));
+      const params = paper.flash ? [help.weight()] : experiment && [...lab.querySelectorAll("select")].map(el=>Number(el.value));
       threads.start(step,pick,params,topic,resume,pin,tools);
     }
     const workspace = paperWorkspace.bind(root,paper,viewer,space,persist,signal,ask,!parts[3] || parts[3]===space.reading?.step);
-    if (paper.flash) flash=flashReader.bind(root,{space,persist,ask,viewer,available,jump:workspace.jump});
-    else paperLessons.bind(root,paper,{read,space,persist,ask,available,jump:workspace.jump});
+    const context={read,space,persist,ask,viewer,available,jump:workspace.jump};
+    if (paper.flash) help=flashReader.bind(root,context);
+    else if (paper.story) help=paperLessons.bind(root,paper,context);
     root.addEventListener("paperjump",e=>workspace.jump(e.detail),{signal});
-    if (!paper.flash && space.discuss && wide.matches && threads.active() && !current()?.recall && !parts[4]) ask(null,null,true);
+    if (!paper.singlePath && space.discuss && wide.matches && threads.active() && !current()?.recall && !parts[4]) ask(null,null,true);
     else space.discuss=false;
-    if (lab) paperLabs.bind(lab,experiment,paperLessons.get(paper),find(".pl-scene"));
-    if (experiment) find("[data-explain-lab]").onclick = () => ask(undefined,1);
+    if (lab && !paper.singlePath) paperLabs.bind(lab,experiment);
+    if (experiment && !paper.singlePath) find("[data-explain-lab]").onclick = () => ask(undefined,1);
 
     // Only public reading material can be selected. Never include the
     // answers, notebook, chat, controls or other private text in a selection.
     const units = new Map();
     function index(container,area) {
       if (!container) return;
-      const passages = flash ? ".paper-aid > p,.pr-derive p,.pr-chart,.fa-evidence p,.fa-merge > p:not([data-scale],[data-scores])" :
+      const passages = help ? ".paper-aid > p,.pr-derive p,.pr-chart,.fa-evidence p,.fa-merge > p:not([data-scale],[data-scores])" :
         ".paper-aid,.paper-claims li,.pr-derive p,.pr-chart,.pr-exercise p,.pr-summary > p";
       container.querySelectorAll(passages).forEach((el,i) => {
         const token = area + "-" + i;
@@ -320,23 +322,21 @@ const paperStudy = (() => {
     for (const section of root.querySelectorAll(".paper-step")) {
       if (!paper.steps.find(s=>s.id===section.dataset.id)?.recall) index(section,section.dataset.id);
     }
-    // Keep legacy highlight indices stable. Index only the fixed prose, never
-    // the reader’s explanation, glossary state or live simulation outputs.
-    root.querySelectorAll(".pl-story > p").forEach(el=>{
-      const area = el.closest(".paper-step")?.dataset.id || "overview";
-      const token = area+"-story-"+[...el.parentElement.children].indexOf(el);
-      el.dataset.psUnit=token;
-      units.set(token,el);
-    });
-    // The lab introduction is stable. Chart values change with the controls.
-    const intro = lab?.querySelector(".ps-experiment > p");
+    // The lab caption is live. Only the static introduction is a passage.
+    const intro = lab?.querySelector(".ps-experiment > p:first-child");
     if (intro) {
       intro.dataset.psUnit = "lab-intro";
       units.set("lab-intro",intro);
     }
     function target(note) {
       if (note.page) return find(`.ps-text[data-page="${Number(note.page)}"]`);
-      if (flash || note.mode === mode) return units.get(note.unit);
+      if (!help && note.mode !== mode) return;
+      const unit=units.get(note.unit);
+      if (!paper.story || !note.raw || unit?.textContent.includes(note.raw)) return unit;
+      // Older notes used one ID per section, or belonged to the old opening.
+      // Reattach only when exactly one paragraph contains the original quote.
+      const matches=[...units.values()].filter(el=>el.textContent.includes(note.raw));
+      return matches.length===1 ? matches[0] : undefined;
     }
     function paint() {
       if (!CSS.highlights) return;
@@ -399,7 +399,7 @@ const paperStudy = (() => {
     function reveal(note) {
       if (!note) return;
       close();
-      if (!paper.flash && !note.page && mode !== note.mode) {
+      if (!paper.singlePath && !note.page && mode !== note.mode) {
         location.hash = href(id,note.mode,note.area) + "/" + encodeURIComponent(note.id);
         return;
       }
@@ -432,13 +432,13 @@ const paperStudy = (() => {
       host.innerHTML = `<p class="muted">Select a passage in this guide or its PDF to highlight it or attach a note. Saved in this browser.</p>
         <button data-new-note>+ New note</button>`;
       host.querySelector("button").onclick = () => edit({id:newId(),mode,area:current()?.id || "overview",label:current()?.title || "Overview"});
-      if (paper.flash) {
+      if (paper.singlePath) {
         const discussions=document.createElement("button");
         discussions.textContent="Saved discussions and tools";
         discussions.onclick=()=>ask(null,null,true,false,true);
         host.append(discussions);
       }
-      if (paper.flash && space.explanation) {
+      if (paper.singlePath && space.explanation) {
         const draft=document.createElement("article");
         draft.innerHTML="<b>Saved explanation</b><p></p>";
         draft.querySelector("p").textContent=space.explanation;
@@ -469,9 +469,9 @@ const paperStudy = (() => {
       if (!draft || action < 0) return;
       const note = {...draft,id:newId()};
       bar.hidden = true;
-      if (flash && action===2) {
+      if (help && action===2) {
         const el=target(note);
-        if (el && window.getSelection()?.rangeCount) flash.explain(el,note);
+        if (el && window.getSelection()?.rangeCount) help.explain(el,note);
         window.getSelection()?.removeAllRanges();
         draft=null;
         return;
@@ -479,7 +479,7 @@ const paperStudy = (() => {
       window.getSelection()?.removeAllRanges();
       if (action===0) commit(note);
       if (action===1) edit(note);
-      if (action>=2) ask(note,flash?0:[0,2,4,5][action-2]);
+      if (action>=2) ask(note,help?0:[0,2,4,5][action-2]);
       draft = null;
     };
     function savedPassage(id) {

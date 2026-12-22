@@ -5,6 +5,7 @@
 const paperStories = {
   "360-jepa": {
     version:"2612.22573v2", terms:["latitude","patch","IoU"],
+    why:"Why match directions before weighting errors?",
     question:"Why does the ceiling take up so much of the photo?",
     scene:"Flatten a spherical room photo into a rectangle. A tiny patch of ceiling stretches across the top. Tilt the camera and it moves again.",
     snag:"Matching grid squares by position can pair different objects. Counting every square equally also overweights the poles.",
@@ -17,6 +18,7 @@ const paperStories = {
   },
   aasist4:{
     version:"2612.23279v1", terms:["softmax","logit","error rate"],
+    why:"What would equal layer weights miss?",
     question:"Which part of a voice gives away a fake?",
     scene:"One recording sounds convincing, but a tiny acoustic detail is wrong. Different layers of a speech model can pick up different clues.",
     snag:"Using just the last layer can discard earlier clues. A softmax mix gives every layer a vote, but how large is each vote?",
@@ -29,6 +31,7 @@ const paperStories = {
   },
   "arc-agi-3d":{
     version:"2612.28817v1", terms:["budget","agent","success rate"],
+    why:"Why start in the same room?",
     question:"Can you solve a puzzle before your energy runs out?",
     scene:"You enter a room of unfamiliar objects. One instruction names the goal. A second version only hints at it. Looking for clues spends your energy budget.",
     snag:"A wrong turn or an invalid action can leave too little energy to finish even after you understand the puzzle.",
@@ -41,6 +44,7 @@ const paperStories = {
   },
   "archeone-3d":{
     version:"2612.19038v1", terms:["depth","projection","IoU"],
+    why:"What does the focal length tell the model?",
     question:"How far to the right is the parked car?",
     scene:"The car’s center is 200 pixels right of the middle of a photo. To guide a robot you need metres. Try changing the camera zoom or the car’s depth.",
     snag:"The same pixel offset can describe a nearby object or a much larger sideways displacement farther away.",
@@ -53,6 +57,7 @@ const paperStories = {
   },
   auxgeowam:{
     version:"2612.21728v1", terms:["noise","depth","success rate"],
+    why:"What happens when the depth sensor disappears?",
     question:"Can a robot learn distance before losing its depth sensor?",
     scene:"A gripper must stop at the cup. During practice you know each pixel’s 3D position. At work the robot only gets color images.",
     snag:"A controller that reads the extra coordinates directly during practice could come to depend on them.",
@@ -65,6 +70,7 @@ const paperStories = {
   },
   "collaparte-and-fermata":{
     version:"2612.17541v2", terms:["gate","trajectory","success rate"],
+    why:"What keeps the arm from leaving early?",
     question:"How does a robot know it’s time to let go?",
     scene:"Two arms exchange a tool. The first has already planned a sequence of movements. Today its partner pauses longer than usual.",
     snag:"The plan can reveal when the partner usually moves. The arm can learn that timing and leave before it sees a cue.",
@@ -77,6 +83,7 @@ const paperStories = {
   },
   colorgui:{
     version:"2612.18323v1", terms:["context window","token","success rate"],
+    why:"What can the assistant afford to forget?",
     question:"What should your phone assistant remember?",
     scene:"You asked it to book a train. Eight taps later, the departure date is buried in a long history taking up the context window.",
     snag:"Keeping every tap crowds out the next screen. A short summary can accidentally drop the date.",
@@ -89,6 +96,7 @@ const paperStories = {
   },
   "cowise-agent-world-model-co-training":{
     version:"2612.18226v1", terms:["advantage","agent","baseline"],
+    why:"Why train the forecast on the agent’s result?",
     question:"Did the forecast help you make a better move?",
     scene:"An agent is about to open a door. It predicts what will happen and can revise the action. The final score arrives much later.",
     snag:"A fluent forecast can still steer the agent toward a losing decision. How much credit or blame should the forecast receive?",
@@ -100,8 +108,9 @@ const paperStories = {
   },
   "echo-roboworld":{
     version:"2612.18985v1", terms:["gate","trajectory","loss"],
+    why:"What happens when the gate closes?",
     question:"Can one robot demonstration teach many camera angles?",
-    scene:"A gripper travels from position 3 to position 7. You have the actions, but only one head-camera view of the motion.",
+    scene:"A gripper starts at position 3 and moves along a rail. You have the actions, but only one head-camera view of the motion.",
     snag:"Change the viewpoint without preserving the hand’s path and the video can show a different action from the one recorded.",
     insight:"Generate additional camera views along the same path. A motion gate controls how strongly spatial features respond to displacement.",
     bridge:"A command tells you how far the arm moved. Project its target into the camera view as a heatmap and the generator can also see which image patches should respond.",
@@ -111,6 +120,7 @@ const paperStories = {
   },
   "endless-harness":{
     version:"2612.22220v1", terms:["context window","token","relative gain"],
+    why:"Which details need to stay verbatim?",
     question:"Which lines must survive a long calculation?",
     scene:"A proof fills the context window. A minus sign from page one matters for the final step, but most earlier scratch work can go.",
     snag:"A summary might drop the sign. Keeping the whole transcript leaves no space to finish.",
@@ -122,6 +132,7 @@ const paperStories = {
   },
   eraseanything:{
     version:"2612.20776v1", terms:["mask","noise","mean absolute error"],
+    why:"How can a reflection survive the edit?",
     question:"What’s left when you erase a lamp?",
     scene:"You draw a mask around a lamp. The lamp disappears, but its reflection is still visible in a mirror.",
     snag:"Editing only the marked pixels leaves the reflection. Editing the whole frame risks changing the wall too.",
@@ -133,6 +144,7 @@ const paperStories = {
   },
   espa:{
     version:"2612.29160v1", terms:["cache","latency","throughput"],
+    why:"Which transfers can run together?",
     question:"What can the GPU fetch while the disk is busy?",
     scene:"A model layer needs several experts. Some are in a memory cache and others must come from disk. The GPU needs both groups.",
     snag:"Copy everything in order and the path from host memory to the GPU sits idle during the disk read.",
@@ -144,6 +156,7 @@ const paperStories = {
   },
   "fish-realtime":{
     version:"2612.21664v1", terms:["token","latency","relative gain"],
+    why:"What if the conversation lasts longer?",
     question:"Do shorter replies make a shorter call?",
     scene:"A phone assistant spends fewer reasoning tokens on each turn. It also asks more follow-up questions.",
     snag:"Measuring a single turn hides the cost of the extra turns needed to finish the call.",
@@ -155,6 +168,7 @@ const paperStories = {
   },
   flex:{
     version:"2612.21487v1", terms:["logit","token","success rate"],
+    why:"Why compare against a failed attempt?",
     question:"Why does the next attempt repeat a mistake?",
     scene:"A solver just failed. With that attempt in view it gives the same next token an even higher logit, or preference score.",
     snag:"Providing more history can make the failed answer easier to imitate.",
@@ -166,8 +180,9 @@ const paperStories = {
   },
   freehand:{
     version:"2612.02442v2", terms:["timeout","budget","baseline"],
+    why:"Why let the agent set its own timeout?",
     question:"Should an agent keep waiting for this command?",
-    scene:"A coding agent has one minute left. A test takes 30 seconds, but its default timeout stops the command after 15.",
+    scene:"A coding agent has one minute left. A slow test could use up that minute. Stop it too soon and the agent learns nothing.",
     snag:"Stopping early saves time but loses the answer. An overly long wait can exhaust the budget if the command hangs.",
     insight:"Give the agent feedback about time, cost and context. Let it set command limits and edit the history it carries forward.",
     bridge:"The agent can see remaining time, context and cost. It can also act on those signals by setting a timeout or shortening its history. Compare a limit just below the required runtime with one just above it.",
@@ -177,6 +192,7 @@ const paperStories = {
   },
   harnessworld:{
     version:"2612.15249v1", terms:["agent","weight","held-out data"],
+    why:"Why look past the first edit?",
     question:"Would you accept a change that hurts today?",
     scene:"A coding agent can make a steady improvement or reorganize a tool so a much better repair becomes possible on the next turn.",
     snag:"Always choosing the best immediate score can rule out the setup edit. Betting on a later fix can also backfire.",
@@ -188,6 +204,7 @@ const paperStories = {
   },
   "hidream-o1-video-and-hidream-a1":{
     version:"2612.22396v1", terms:["reference","state","benchmark"],
+    why:"When should an old view be discarded?",
     question:"Will the cart still look the same after you turn around?",
     scene:"Move a cart, paint it red and walk around it. Its stored position is correct, yet the next view might show the old color.",
     snag:"The world state tracks where objects are. A renderer also needs visual references that match what they look like now.",
@@ -199,8 +216,9 @@ const paperStories = {
   },
   icad:{
     version:"2612.20787v1", terms:["reference","normalization","baseline"],
+    why:"Which readings should define normal?",
     question:"Did the machine get hotter or did the zero point move?",
-    scene:"A healthy sensor usually reads 10. Today it sits steadily at 12. Which reference should define normal?",
+    scene:"A healthy sensor usually reads 10. Today it settles at a different reading. Which reference should define normal?",
     snag:"Subtract today’s own average and the sustained change vanishes. Joining separate recordings can also introduce a false jump.",
     insight:"Measure the query relative to a normal recording. Handle the join between recordings explicitly so the boundary itself need not look like a fault.",
     bridge:"Subtract the reference mean of 10 and divide by its standard deviation. The asinh transform compresses large shifts while keeping their sign. Compare this with centering the new recording on itself.",
@@ -210,6 +228,7 @@ const paperStories = {
   },
   "jit-world":{
     version:"2612.22951v1", terms:["projection","depth","IoU"],
+    why:"Why crop the box before generating video?",
     question:"Where should a half-hidden stool reappear?",
     scene:"A character moves a stool behind a wall while the camera looks away. You turn back. Only one side of the stool is visible.",
     snag:"The last video frame has no record of the move. Even the full projection of the stool includes an area hidden by the wall.",
@@ -221,6 +240,7 @@ const paperStories = {
   },
   "lento-1-0":{
     version:"2612.18627v1", terms:["return","agent","success rate"],
+    why:"What limits even a perfect learner?",
     question:"How many commands should a robot learn?",
     scene:"A robot can reach the same cup using several overlapping commands. Its training examples use different names for nearly identical moves.",
     snag:"Extra choices split the examples. Removing too many choices makes some moves impossible and limits the best achievable return.",
@@ -232,6 +252,7 @@ const paperStories = {
   },
   "lingsante-3-1-flash-e-mopd":{
     version:"2612.16318v1", terms:["gate","token","baseline"],
+    why:"When should a correct answer override the teacher?",
     question:"Should a student unlearn a correct solution?",
     scene:"The student finds a successful route. A specialist teacher assigns a low probability to one token on that path.",
     snag:"Following every negative signal would discourage a choice that contributed to success.",
@@ -243,6 +264,7 @@ const paperStories = {
   },
   "model-space-programming":{
     version:"2612.20369v1", terms:["mask","gate","held-out data"],
+    why:"Can the decoder express the answer?",
     question:"Can better training fix a missing output?",
     scene:"A pixel belongs to two overlapping objects. Your model can write exactly one label there. Would more examples let it write both?",
     snag:"A model can fit the examples you show it yet still lack a way to represent the required answer.",
@@ -254,6 +276,7 @@ const paperStories = {
   },
   mtvedit:{
     version:"2612.20174v1", terms:["mask","teacher","baseline"],
+    why:"Where should the teacher change the prediction?",
     question:"Can you edit a jacket ten times without changing the music?",
     scene:"You recolor a jacket, then add a logo. A mask marks the latest edit, but small errors elsewhere become part of the next input.",
     snag:"A model trained only on clean originals never has to recover from its own earlier edits.",
@@ -265,6 +288,7 @@ const paperStories = {
   },
   "nex-n3":{
     version:"2612.19608v1", terms:["pipeline","agent","baseline"],
+    why:"Why fix the converter?",
     question:"Why does the same minus sign keep disappearing?",
     scene:"A training data pipeline drops minus signs in ten examples per batch. You can repair the examples in front of you or change the converter.",
     snag:"A perfect cleanup of today’s batch still lets the same defect through tomorrow.",
@@ -276,6 +300,7 @@ const paperStories = {
   },
   nextron:{
     version:"2612.20313v1", terms:["HBM","prefetch","throughput"],
+    why:"When can moving layers slow training down?",
     question:"Can you train a model that won’t fit on the GPU?",
     scene:"Sixteen layers each need a gigabyte of persistent state. The GPU is working on only one layer right now.",
     snag:"Keeping every layer in HBM uses scarce space. Fetching a layer only when it is needed can leave the GPU waiting.",
@@ -287,6 +312,7 @@ const paperStories = {
   },
   "openphysics-bench":{
     version:"2612.18501v1", terms:["benchmark","reference","baseline"],
+    why:"Why cap the score at a milestone?",
     question:"How much credit should a promising result earn?",
     scene:"A solver submits a result above the research reference. A verifier can check the number, but the task also has distinct milestones.",
     snag:"A raw number alone does not say how much verified progress the solver made toward the task’s goal.",
@@ -298,6 +324,7 @@ const paperStories = {
   },
   "opensauce-robot-skills-not-weights":{
     version:"2612.17072v2", terms:["interface","agent","success rate"],
+    why:"What needs to change on a new robot?",
     question:"Can a new robot follow the old robot’s recipe?",
     scene:"Both arms can pour a drink. Their grippers use different commands and their control software exposes a different interface.",
     snag:"Copying a working script assumes the second arm understands every command and moves in the same way.",
@@ -309,8 +336,9 @@ const paperStories = {
   },
   premortem:{
     version:"2612.21234v1", terms:["latency","baseline","relative gain"],
+    why:"Who pays for plans that get rejected?",
     question:"Is it worth reviewing five plans to build only one?",
-    scene:"You want to reduce latency from 100 milliseconds. A model can rank candidate changes before the team writes any code.",
+    scene:"You want to reduce the time a request takes. A model can rank candidate changes before the team writes any code.",
     snag:"Ranking may pick better changes, but drawing up all the discarded plans also costs time.",
     insight:"Count time spent on every proposal. Orient the measured gain so a drop in latency counts as an improvement, then compare time per gain.",
     bridge:"Measure each patch against the code it actually modifies. If a previous patch was already accepted, the next change measures an additional gain. Competing proposals need the same starting point for a direct comparison.",
@@ -320,6 +348,7 @@ const paperStories = {
   },
   "qwen-image-2-1":{
     version:"2612.18943v1", terms:["cache","attention","latency"],
+    why:"When is a cached reference still valid?",
     question:"Why read the same reference image forty times?",
     scene:"The target picture changes after each denoising step. The reference photos stay exactly the same. Can a cache reuse their features?",
     snag:"Even a fixed photo can get different internal features if it reads the changing target or receives the current noise level.",
@@ -331,6 +360,7 @@ const paperStories = {
   },
   "rsi-compass":{
     version:"2612.18769v1", terms:["agent","baseline","relative gain"],
+    why:"Why compare gains instead of final scores?",
     question:"Did the researcher get better at getting better?",
     scene:"Two versions of a research agent start at different scores. Give each an equal budget to improve again.",
     snag:"The newer version can finish ahead simply because it started ahead. Final scores alone cannot distinguish that head start.",
@@ -342,6 +372,7 @@ const paperStories = {
   },
   "rsi-drift":{
     version:"2612.21771v1", terms:["agent","state","success rate"],
+    why:"Why keep an unchanged copy of the task?",
     question:"Will the agent notice the rules changed?",
     scene:"Copy a support agent and its workspace. Quietly change a rule in one copy. Send both the same ten tickets.",
     snag:"Old routines still look familiar. An agent can confidently mark a ticket complete even when the new rule makes its action wrong.",
@@ -353,6 +384,7 @@ const paperStories = {
   },
   "rsi-token-efficiency":{
     version:"2612.22689v1", terms:["token","budget","relative gain"],
+    why:"What gets counted on every call?",
     question:"When is another model call cheaper?",
     scene:"A program repeatedly sends the same examples to a model. Each call uses fewer tokens after a rewrite, but the task now takes extra calls.",
     snag:"A shorter prompt can save money per request while increasing the total amount of text processed.",
@@ -364,6 +396,7 @@ const paperStories = {
   },
   scalemore:{
     version:"2612.22658v1", terms:["loss","trajectory","held-out data"],
+    why:"How can video teach a robot about motion?",
     question:"Can a robot learn from video without action labels?",
     scene:"A clip shows a cup being lifted. You can track its trajectory even if you have no record of the motor commands.",
     snag:"Knowing how the cup moved does not by itself tell the gripper what to do. A large motion error can also dominate training.",
@@ -375,6 +408,7 @@ const paperStories = {
   },
   "self-shot":{
     version:"2612.20074v1", terms:["demonstration","context window","success rate"],
+    why:"What should reset between attempts?",
     question:"Which part of yesterday’s attempt should a robot reuse?",
     scene:"A robot arranged blocks successfully. Today the colors are the same but the blocks start in different places.",
     snag:"Replaying the previous movements can miss the new locations. Forgetting the whole attempt throws away a useful strategy.",
@@ -386,6 +420,7 @@ const paperStories = {
   },
   sens:{
     version:"2612.20551v1", terms:["teacher","weight","baseline"],
+    why:"When is disagreement useful?",
     question:"Which exercises are worth learning from a teacher?",
     scene:"Two versions of a model disagree on a generated puzzle. You can check their answers exactly.",
     snag:"Disagreement alone cannot tell you whether the teacher is the stronger solver on this puzzle.",
@@ -397,6 +432,7 @@ const paperStories = {
   },
   siliconcoder:{
     version:"2612.09384v1", terms:["mask","token","success rate"],
+    why:"Why leave the prompt out of the loss?",
     question:"Which parts of a repair should a model learn to write?",
     scene:"A chip-design tool reports a failed check. The prompt contains a reference answer. The model then explains the mistake and writes a repair.",
     snag:"Scoring every token would also reward copying material already supplied in the prompt.",
@@ -408,6 +444,7 @@ const paperStories = {
   },
   streamjit:{
     version:"2612.15490v1", terms:["probability","gate","success rate"],
+    why:"Why count alerts across frames?",
     question:"When should the camera say “the bus is here”?",
     scene:"The bus appears in two consecutive frames. You want one alert. Raising the probability of an alert on both frames sounds helpful.",
     snag:"Two alerts are a duplicate. Staying silent misses the event. Both fail the request.",
@@ -419,6 +456,7 @@ const paperStories = {
   },
   superart:{
     version:"2612.10413v1", terms:["hinge","rotation","IoU"],
+    why:"What keeps the pieces of a door together?",
     question:"Is this a moving door or two different shapes?",
     scene:"A scanner sees a cabinet shut, half open and fully open. A point on the handle traces an arc around the hinge.",
     snag:"Fitting each scan separately can give a good surface match without finding which pieces move together.",
@@ -430,8 +468,9 @@ const paperStories = {
   },
   "user-attention-prediction":{
     version:"2612.11568v1", terms:["precision","baseline","held-out data"],
+    why:"Why measure precision as well as hits?",
     question:"Which line will the reader ask about next?",
-    scene:"An assistant writes eight lines. The next user message follows up on line 3. You had marked lines 2 and 3.",
+    scene:"An assistant writes eight lines. The next user message follows up on line 3. Would marking the whole reply count as a good prediction?",
     snag:"Marking the entire reply would guarantee a hit in this example, but the prediction would have very low precision.",
     insight:"Score both whether the top group touches a line the user addresses and what fraction of that group is relevant.",
     bridge:"Count the lines shared by your predicted group and the lines the reader addresses. Any overlap counts as a hit. Divide the overlap by the number of predicted lines to measure precision.",
@@ -441,6 +480,7 @@ const paperStories = {
   },
   "valen-decision-1-5":{
     version:"2612.19976v1", terms:["attention","mask","probability"],
+    why:"Why add up locations inside a box?",
     question:"Can many questions share one view without sharing answers?",
     scene:"Several questions refer to the same screenshot. One asks where to click. The likely button covers several possible click locations.",
     snag:"Re-reading the whole image wastes work. Letting questions see each other can also change how the model answers.",
@@ -452,6 +492,7 @@ const paperStories = {
   },
   waverl:{
     version:"2612.18324v1", terms:["teacher","mask","baseline"],
+    why:"Why score speech separately?",
     question:"Can a longer pause make a voice sound better on paper?",
     scene:"A speech teacher easily predicts silence. A student adds a pause to an otherwise unchanged recording.",
     snag:"The average log score can rise because silent units are easy to predict, even when the spoken words sound identical.",
@@ -463,6 +504,7 @@ const paperStories = {
   },
   worldatlas:{
     version:"2612.29238v1", terms:["gate","state","benchmark"],
+    why:"Why must the camera leave first?",
     question:"Can a frozen video fool a test of memory?",
     scene:"You leave a kitchen and return. The kettle is exactly where you remember it. A frozen first frame would also match perfectly.",
     snag:"High return similarity means little unless the camera actually left the starting view.",
