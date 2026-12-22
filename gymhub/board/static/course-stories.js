@@ -69,9 +69,9 @@ const courseStories = {
     },
   },
   rust: {
-    hook: "Learn Rust by writing programs with the standard library, from an integer calculator to a line search tool.",
-    journey: "Start with expressions, ownership, strings and collections. Read compiler diagnostics, test a library through its public API and build a word counter. Implement your own iterators, macros and futures. Read binary data and coordinate workers through channels.",
-    reflect: "How would you test a search that matches the last line of a file and then fails while flushing its output?",
+    hook: "Learn Rust by writing programs with the standard library, from an integer calculator to a key-value store that survives a crash.",
+    journey: "Start with expressions, ownership, strings and collections. Read compiler diagnostics, test a library through its public API and build a word counter. Implement your own iterators, macros and futures. Read binary data and coordinate workers through channels. Then build an LRU cache, a router, an allocator, a job queue and an async executor, and finish with a crash-safe key-value store.",
+    reflect: "Which bytes can a crash leave at the end of your log, and how does the store notice them the next time it opens?",
     chapters: {
       rust_program: "Compile a small program, read its types and calculate with signed integers and floating-point numbers.",
       rust_branches: "Use boolean expressions and patterns to select a branch, then repeat work with ranges and loops.",
@@ -95,6 +95,12 @@ const courseStories = {
       rust_channels: "Send results from several workers to one receiver, handle channel shutdown and count events across threads.",
       rust_await: "Follow an async function through suspension and resumption, then implement and test a Future with the standard library.",
       line_endings: "Build a command-line search program with numbered matches, bounded output buffering and tests for read and write failures.",
+      arena_links: "Store linked nodes in a vector and refer to them by position. Build a cache, a router and a memory allocator.",
+      condvar_wait: "Wait for a condition without spinning, hand out work as threads become free and keep slow work outside a lock.",
+      ready_queue: "Schedule futures by their wakeups, block when nothing is ready and limit how many run at once.",
+      maybe_uninit: "Track which memory is initialized, state the reason each unsafe block is sound and call a C function.",
+      partial_input: "Return slices of the input buffer, wait for incomplete input and measure how often a loop allocates.",
+      log_records: "Append checksummed records to a log, recover after an interrupted write and merge old segments.",
     },
   },
   cpp: {
