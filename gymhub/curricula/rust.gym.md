@@ -7,7 +7,7 @@ gpu: false
 order: 2.3
 ---
 
-Learn Rust from ownership and borrowing to sound unsafe code, locks, an async executor and a crash-safe storage engine. The course has 99 runnable programs and 76 coding exercises, from your first `cargo run` to a key-value store that recovers from a crash. Every lab is graded with Rust 2021 and the standard library alone.
+Learn Rust from ownership and borrowing to sound unsafe code, locks, an async executor and a crash-safe storage engine. The course has 99 runnable programs and 79 coding exercises, from your first `cargo run` to a key-value store that recovers from a crash. Every lab is graded with Rust 2021 and the standard library alone.
 
 **Part 1, chapters 1–10: the language.** Start with expressions, functions and primitive types. Learn how ownership affects strings, slices and collections. Take values apart with patterns, define types, implement traits and test a command-line word counter.
 
@@ -119,6 +119,89 @@ fn main() {
 The inner `let seconds` reads the outer integer on its right-hand side. `format!` creates a `String`, and `:02` pads to at least two digits with zeros. Inside the braces the name now refers to `"03"`. This is **shadowing**. The inner name goes out of scope at `}`, so the next assertion sees the integer 3 again.
 
 The last expression in the block supplies `label`. The semicolon **after** the closing brace ends the surrounding `let` statement. `:?` asks for the debug representation of the tuple. The output is `(1, 3) -> 1:03`.
+
+## Measure a picture frame
+id: frame_border
+summary: Compute the outer size of a framed picture and the area of the border alone from three integers.
+difficulty: easy
+minutes: 8
+concepts: fn, let, tuples, integer arithmetic
+
+A picture is `width` by `height` centimeters. A frame adds a border of `border` centimeters on every side. Return a tuple with three values: the outer width, the outer height and the area of the border alone, without the picture.
+
+| Width | Height | Border | Result |
+|---|---|---|---|
+| `4` | `3` | `1` | `(6, 5, 18)` |
+| `10` | `2` | `0` | `(10, 2, 0)` |
+| `0` | `0` | `2` | `(4, 4, 16)` |
+
+All three inputs are between 0 and 1,000. The grader displays tuples as lists.
+
+### Hints
+- The border appears twice in each direction, once on each side.
+- Name the outer width and the outer height with let. The border area is the outer area minus the picture's area.
+
+### Starter
+```rust
+fn solve(width: i32, height: i32, border: i32) -> (i32, i32, i32) {
+    (0, 0, 0)
+}
+```
+
+### Solution
+```rust
+fn solve(width: i32, height: i32, border: i32) -> (i32, i32, i32) {
+    let outer_width = width + 2 * border;
+    let outer_height = height + 2 * border;
+    let frame = outer_width * outer_height - width * height;
+    (outer_width, outer_height, frame)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(width, height, border):
+    w, h = width + 2 * border, height + 2 * border
+    return [w, h, w * h - width * height]
+
+
+def cases():
+    return [dict(zip(['width', 'height', 'border'], row)) for row in [(4, 3, 1), (10, 2, 0), (0, 0, 2), (1, 1, 1),
+        (7, 0, 3), (0, 9, 4), (30, 20, 5), (1000, 1000, 1000), (999, 1, 250)]]
+
+
+def build():
+    return Problem(slug="frame_border", title="Measure a picture frame", difficulty="easy",
+                   summary="fn, let, tuples, integer arithmetic", params=['width', 'height', 'border'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let width: i32 = gym_io::arg(args, 0);
+        let height: i32 = gym_io::arg(args, 1);
+        let border: i32 = gym_io::arg(args, 2);
+        gym_io::timed(move || solve(width, height, border))
+    }));
+}
+```
+
+### Editorial
+Two names make the last line easy to check. Subtracting the picture from the outer rectangle avoids adding four strips and four corners by hand, where the corners are easy to count twice. The largest input gives an outer area of 9,000,000, far below the `i32` limit of about 2.1 billion. The next lesson shows what happens when a result does not fit.
+
+```rust
+fn solve(width: i32, height: i32, border: i32) -> (i32, i32, i32) {
+    let outer_width = width + 2 * border;
+    let outer_height = height + 2 * border;
+    let frame = outer_width * outer_height - width * height;
+    (outer_width, outer_height, frame)
+}
+```
 
 ## Integer widths, division and floats
 id: numbers
@@ -6309,6 +6392,234 @@ Try `draft.render()` before signing. E0599 says that no such method exists for t
 
 This technique is called typestate. It works well when the order of operations is fixed in the program. If a file contains a mixture of drafts and signed letters, an enum and a runtime `match` may be a better fit. A signature here records a name only. If an empty name is invalid, the transition must validate it too.
 
+## Move an order through typed states
+id: order_states
+summary: Give each stage of an order its own type, so that paying an empty cart or shipping an unpaid order cannot be written.
+difficulty: medium
+minutes: 22
+concepts: typestate, generics, ownership, Result, impl blocks
+
+An order starts as a cart, is paid and is then shipped. Implement the methods of `Order<S>` so that each one exists only in the state where it makes sense. The starter declares the state types and every signature.
+
+- `Order::<Cart>::new()` creates an empty cart, and `add(&mut self, price)` appends a price in cents.
+- `pay(self)` returns `Ok(Order<Paid>)` holding the sum of the prices. For an empty cart it returns `Err(self)`, so the caller gets the cart back and can keep adding to it.
+- `count(&self)` returns the number of items in every state.
+- `total(&self)` exists for a paid order.
+- `ship(self, address)` turns a paid order into `Order<Shipped>`.
+- `label(&self)` exists for a shipped order and returns text such as `items: 2, total: 1250, to: 5 Oak St`.
+
+The grader adds the given prices, tries to pay and ships the order if payment succeeded. It names the type of every intermediate value, so a method that returns the wrong state does not compile.
+
+### Hints
+- A transition takes self by value and builds a new Order whose state field has the next type. Move self.items into it.
+- pay can return Err(self) because nothing was moved out of self before the check.
+- Shipped carries the total forward, because the Paid value is consumed by ship.
+
+### Starter
+```rust
+struct Cart;
+struct Paid { total: u32 }
+struct Shipped { total: u32, address: String }
+
+struct Order<S> { items: Vec<u32>, state: S }
+
+impl Order<Cart> {
+    fn new() -> Self {
+        todo!()
+    }
+
+    fn add(&mut self, price: u32) {
+        todo!()
+    }
+
+    fn pay(self) -> Result<Order<Paid>, Order<Cart>> {
+        todo!()
+    }
+}
+
+impl<S> Order<S> {
+    fn count(&self) -> usize {
+        todo!()
+    }
+}
+
+impl Order<Paid> {
+    fn total(&self) -> u32 {
+        todo!()
+    }
+
+    fn ship(self, address: String) -> Order<Shipped> {
+        todo!()
+    }
+}
+
+impl Order<Shipped> {
+    fn label(&self) -> String {
+        todo!()
+    }
+}
+```
+
+### Solution
+```rust
+struct Cart;
+struct Paid { total: u32 }
+struct Shipped { total: u32, address: String }
+
+struct Order<S> { items: Vec<u32>, state: S }
+
+impl Order<Cart> {
+    fn new() -> Self {
+        Self { items: Vec::new(), state: Cart }
+    }
+
+    fn add(&mut self, price: u32) {
+        self.items.push(price);
+    }
+
+    fn pay(self) -> Result<Order<Paid>, Order<Cart>> {
+        if self.items.is_empty() {
+            return Err(self);
+        }
+        let total = self.items.iter().sum();
+        Ok(Order { items: self.items, state: Paid { total } })
+    }
+}
+
+impl<S> Order<S> {
+    fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+
+impl Order<Paid> {
+    fn total(&self) -> u32 {
+        self.state.total
+    }
+
+    fn ship(self, address: String) -> Order<Shipped> {
+        let total = self.state.total;
+        Order { items: self.items, state: Shipped { total, address } }
+    }
+}
+
+impl Order<Shipped> {
+    fn label(&self) -> String {
+        let Shipped { total, address } = &self.state;
+        format!("items: {}, total: {total}, to: {address}", self.items.len())
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(prices, address):
+    out = [f"cart {len(prices)}"]
+    if not prices:
+        return out + ["unpaid 0"]
+    total = sum(prices)
+    return out + [f"paid {len(prices)} {total}", f"items: {len(prices)}, total: {total}, to: {address}"]
+
+
+def cases():
+    return [dict(zip(['prices', 'address'], row)) for row in [([500, 750], "5 Oak St"), ([], "nowhere"), ([0], "1 Free Rd"),
+        ([1], ""), ([999, 1, 1000, 250, 250], "Box 12, Lund"), ([4000000] * 1000, "Dock 7"), (list(range(1, 201)), "Hill 3")]]
+
+
+def build():
+    return Problem(slug="order_states", title="Move an order through typed states", difficulty="medium",
+                   summary="typestate, generics, ownership, Result, impl blocks", params=['prices', 'address'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let prices: Vec<u32> = gym_io::arg(args, 0);
+        let address: String = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            let mut cart: Order<Cart> = Order::new();
+            for price in prices {
+                cart.add(price);
+            }
+            let mut out = vec![format!("cart {}", cart.count())];
+            match cart.pay() {
+                Err(cart) => {
+                    let cart: Order<Cart> = cart;
+                    out.push(format!("unpaid {}", cart.count()));
+                }
+                Ok(paid) => {
+                    let paid: Order<Paid> = paid;
+                    out.push(format!("paid {} {}", paid.count(), paid.total()));
+                    let shipped: Order<Shipped> = paid.ship(address);
+                    out.push(shipped.label());
+                }
+            }
+            out
+        })
+    }));
+}
+```
+
+### Editorial
+Each transition consumes the old order and moves its item list into the new one, so no vector is copied and no stale order remains to be used by mistake. `pay` checks before it moves anything, which lets the error case hand the whole cart back. Returning the input in `Err` is a common pattern for operations that consume a value and can fail: `String::from_utf8` and `Arc::try_unwrap` do the same.
+
+`total` reads `self.state.total` with no `Option` and no `unwrap`, because an `Order<Paid>` cannot exist without a total. `count` sits in `impl<S>` and is written once for all three states.
+
+```rust
+struct Cart;
+struct Paid { total: u32 }
+struct Shipped { total: u32, address: String }
+
+struct Order<S> { items: Vec<u32>, state: S }
+
+impl Order<Cart> {
+    fn new() -> Self {
+        Self { items: Vec::new(), state: Cart }
+    }
+
+    fn add(&mut self, price: u32) {
+        self.items.push(price);
+    }
+
+    fn pay(self) -> Result<Order<Paid>, Order<Cart>> {
+        if self.items.is_empty() {
+            return Err(self);
+        }
+        let total = self.items.iter().sum();
+        Ok(Order { items: self.items, state: Paid { total } })
+    }
+}
+
+impl<S> Order<S> {
+    fn count(&self) -> usize {
+        self.items.len()
+    }
+}
+
+impl Order<Paid> {
+    fn total(&self) -> u32 {
+        self.state.total
+    }
+
+    fn ship(self, address: String) -> Order<Shipped> {
+        let total = self.state.total;
+        Order { items: self.items, state: Shipped { total, address } }
+    }
+}
+
+impl Order<Shipped> {
+    fn label(&self) -> String {
+        let Shipped { total, address } = &self.state;
+        format!("items: {}, total: {total}, to: {address}", self.items.len())
+    }
+}
+```
+
 # 16 · Declarative macros and testing
 Read macro patterns, expand repetitions and test that an expression is evaluated exactly once.
 
@@ -7755,6 +8066,159 @@ The output is `created`, `doubling 3`, then `doubling 6`. Both inner futures fin
 `Future::poll` takes `self: Pin<&mut Self>` and `&mut Context<'_>`. A suspended function can hold references into its own state. `Box::pin` gives the future a stable location, and `as_mut()` lends a pinned mutable reference for one poll. The context supplies the waker a pending operation can use to tell its executor to poll again.
 
 This one-poll test uses a waker that ignores notifications because both calculations finish immediately. It would lose wakeups from a pending future. Rust's standard library supplies the [`Future` interface](https://doc.rust-lang.org/std/future/trait.Future.html). An executor schedules tasks and polls them when they can make progress. Calling a blocking operation like `thread::sleep` inside `async` still blocks the thread polling it.
+
+## Poll a future until it is ready
+id: drive_future
+summary: Write the loop at the center of every executor: pin a future, poll it and stop at the first ready result or at a poll limit.
+difficulty: medium
+minutes: 20
+concepts: Future, poll, Pin, Waker, Context
+
+Implement `drive(future, limit)`. Poll the future until it returns `Poll::Ready` and return `Some((output, polls))`, where `polls` counts every call to `poll` including the last. If the future is still pending after `limit` polls, return `None`.
+
+Two rules come from the `Future` contract:
+
+- A future must be pinned before it is polled. The grader's future is not `Unpin`, so `drive` has to pin it.
+- A future must not be polled again after it has returned `Ready`. The grader's future panics if that happens.
+
+The grader counts the polls itself and compares its count with yours. A future that needs two pending polls before its result of 7 gives `Some((7, 3))` with a limit of 3 or more, and `None` with a limit of 2 after exactly two polls.
+
+### Hints
+- Box::pin(future) moves the future to the heap and pins it there. The macro std::pin::pin! pins it on the stack.
+- Build one waker that ignores notifications, as the lesson did, and reuse its Context for every poll.
+- as_mut() lends the pinned future for one poll. A range such as 1..=limit gives the poll count and covers a limit of zero.
+
+### Starter
+```rust
+use std::future::Future;
+use std::task::{Context, Poll};
+
+fn drive<F: Future>(future: F, limit: usize) -> Option<(F::Output, usize)> {
+    None
+}
+```
+
+### Solution
+```rust
+use std::future::Future;
+use std::pin::pin;
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
+
+struct Noop;
+
+impl Wake for Noop {
+    fn wake(self: Arc<Self>) {}
+}
+
+fn drive<F: Future>(future: F, limit: usize) -> Option<(F::Output, usize)> {
+    let mut future = pin!(future);
+    let waker = Waker::from(Arc::new(Noop));
+    let mut cx = Context::from_waker(&waker);
+    for polls in 1..=limit {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return Some((output, polls));
+        }
+    }
+    None
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(pending, value, limit):
+    if pending + 1 <= limit:
+        return [True, value, pending + 1, pending + 1]
+    return [False, 0, 0, limit]
+
+
+def cases():
+    return [dict(zip(['pending', 'value', 'limit'], row)) for row in [(2, 7, 3), (2, 7, 2), (0, 5, 1), (0, 5, 0), (0, 9, 100),
+        (1, 4, 1), (10, 1, 11), (10, 1, 10), (500, 123456, 1000), (1000, 3, 999)]]
+
+
+def build():
+    return Problem(slug="drive_future", title="Poll a future until it is ready", difficulty="medium",
+                   summary="Future, poll, Pin, Waker, Context", params=['pending', 'value', 'limit'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let pending: usize = gym_io::arg(args, 0);
+        let value: u32 = gym_io::arg(args, 1);
+        let limit: usize = gym_io::arg(args, 2);
+        gym_io::timed(move || {
+            use std::cell::Cell;
+            use std::marker::PhantomPinned;
+            use std::pin::Pin;
+            use std::rc::Rc;
+
+            struct Steps { left: usize, value: u32, done: bool, seen: Rc<Cell<usize>>, _pin: PhantomPinned }
+
+            impl std::future::Future for Steps {
+                type Output = u32;
+
+                fn poll(self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<u32> {
+                    // SAFETY: no field is moved out of the pinned value.
+                    let this = unsafe { self.get_unchecked_mut() };
+                    assert!(!this.done, "the future was polled after it returned Ready");
+                    this.seen.set(this.seen.get() + 1);
+                    if this.left == 0 {
+                        this.done = true;
+                        return std::task::Poll::Ready(this.value);
+                    }
+                    this.left -= 1;
+                    cx.waker().wake_by_ref();
+                    std::task::Poll::Pending
+                }
+            }
+
+            let seen = Rc::new(Cell::new(0));
+            let steps = Steps { left: pending, value, done: false, seen: Rc::clone(&seen), _pin: PhantomPinned };
+            match drive(steps, limit) {
+                Some((output, polls)) => (true, output, polls, seen.get()),
+                None => (false, 0, 0, seen.get()),
+            }
+        })
+    }));
+}
+```
+
+### Editorial
+The loop polls at most `limit` times and returns from inside the loop, so a ready future is never polled again. `pin!` pins the future in the stack frame of `drive`, which is enough because the future does not outlive the call. `Box::pin` works too and costs one allocation.
+
+This function is a small executor with one weakness: it polls again at once, whether or not the future asked for it. That is a busy loop. A real executor sleeps after `Pending` and polls again only when the waker is called. The next lesson watches that wakeup happen, and chapter 34 builds an executor that waits for it.
+
+```rust
+use std::future::Future;
+use std::pin::pin;
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
+
+struct Noop;
+
+impl Wake for Noop {
+    fn wake(self: Arc<Self>) {}
+}
+
+fn drive<F: Future>(future: F, limit: usize) -> Option<(F::Output, usize)> {
+    let mut future = pin!(future);
+    let waker = Waker::from(Arc::new(Noop));
+    let mut cx = Context::from_waker(&waker);
+    for polls in 1..=limit {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return Some((output, polls));
+        }
+    }
+    None
+}
+```
 
 ## Observe a suspension and a wakeup
 id: rust_wake
