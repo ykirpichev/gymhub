@@ -125,8 +125,8 @@ async function check(browser) {
   await page.locator(".cn-top").waitFor();
   assert.match(await page.locator(".chapter-opening").innerText(), /sequence boundaries/);
   assert.match(await page.locator("#tab-statement").innerText(), /second sequence end/);
-  await page.goto(base + "/#/gym/usaaio-round-2/drill_2_11");
-  await page.locator('[data-quick-refresher="usaaio-round-2/drill_2_11"]').click();
+  await page.goto(base + "/#/gym/usaaio-round-2/shifted_boundary");
+  await page.locator('[data-quick-refresher="usaaio-round-2/shifted_boundary"]').click();
   assert.match(await heading.innerText(), /odds/);
   await drawer.getByRole("button",{name:"NumPy & PyTorch"}).click();
   await drawer.getByRole("button",{name:"← USAAIO Round 2"}).click();
