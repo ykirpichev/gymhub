@@ -123,7 +123,7 @@ const courseStories = {
   },
   cpp: {
     hook: "Learn C++ from your first program to modern, fast and safe code, by writing the parts of real services.",
-    journey: "Start with syntax, types, control flow and functions. Build, test and debug with CMake and gdb. Work with strings, pointers and your own classes, then the standard containers and algorithms. Learn ownership, polymorphism, templates and iterators, graphs and advanced algorithms, files and time, exceptions, threads, atomics, thread pools and coroutines, bits and compile-time code, and what each standard from C++14 to C++26 added. Build a crash-safe key-value store and a server that Redis tools can talk to, and finish with a price-time-priority order book.",
+    journey: "Start with syntax, types, control flow and functions. Build, test and debug with CMake and gdb. Work with strings, pointers and your own classes, then the standard containers and algorithms. Learn ownership, polymorphism, templates and iterators, graphs and advanced algorithms, files and time, exceptions, threads, atomics, thread pools and coroutines, bits and compile-time code, and what each standard from C++14 to C++26 added. Build a crash-safe key-value store a server that Redis tools can talk to and a tensor library that trains a network, and finish with a price-time-priority order book.",
     reflect: "Which mistakes did the compiler catch, which needed a sanitizer, and which only a test with the right input?",
     chapters: {
       cpp_routes: "Compile programs and use types, arithmetic, branches and loops to count pages, classify HTTP statuses, check card numbers and find the longest outage.",
@@ -151,6 +151,7 @@ const courseStories = {
       cpp14: "Use generic lambdas, fold expressions, if constexpr and operator<=> to format CSV rows from any arguments and order endpoints case-insensitively. Tour C++23, and sort release versions from old to new.",
       cpp26_pack: "Run reflection, contracts and new library types on a new compiler, build small senders like those of std::execution, and decide what a project can use today. Build your own function_ref in C++20.",
       server_plan: "Build a server that redis-cli can talk to: cut a byte stream into requests, test and write a database whose values end, own sockets, and serve hundreds of clients with one poll loop. Then let clients wait for work.",
+      tensor_plan: "Write the core of a library like PyTorch: tensors whose views cost nothing, operations on different shapes, a matrix product that suits the cache, and gradients from a recorded graph. Then train a small network with it.",
       book_design: "Use map, list and an id index to match orders by price and time with O(log n) cancels. Test it against a simple version, then add new kinds of orders.",
     },
   },
