@@ -40,9 +40,9 @@ def test_course(course, tmp_path):
             assert set(course.starters(slug)) == set(course.references(slug)) == {"rattle"}
             assert rebuilt.starters(slug) == course.starters(slug)
             assert rebuilt.references(slug)["rattle"].read_text() == course.references(slug)["rattle"].read_text()
-    assert len(labs) == 110 and labs[-2:] == ["search_rows", "parallel_search"]
+    assert len(labs) == 113 and labs[-2:] == ["search_rows", "parallel_search"]
     contracts = [slug for slug in labs if rattle._header(course.starters(slug)["rattle"])["total"]]
-    assert len(contracts) == 60 and contracts[-2:] == ["byte_stuffing", "two_entry_cache"]
+    assert len(contracts) == 63 and contracts[-2:] == ["byte_stuffing", "two_entry_cache"]
     for track in tracks:
         assert course.meta(track["exercises"][0])["kind"] == "lesson"
         activities = track["exercises"]
@@ -333,7 +333,7 @@ def test_standalone_lesson_programs(course, tmp_path):
 
     sources = lesson_sources()
     lessons = [s for s in course.slugs() if course.meta(s)["kind"] == "lesson"]
-    assert len(lessons) == 110 and list(sources) == lessons
+    assert len(lessons) == 113 and list(sources) == lessons
     for slug in lessons:
         text = course.statement(slug)
         [program] = re.findall(r"```rattle\n(.*?)```", text, re.S)

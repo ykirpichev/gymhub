@@ -43,10 +43,10 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "python": 96,
+        "python": 97,
         "rust": 76,
         "cpp": 89,
-        "rattle": 110,
+        "rattle": 113,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
@@ -458,7 +458,7 @@ def test_python_lesson_programs(course, tmp_path):
         assert run.stdout.strip() == printed[1], slug
 
     lessons = [slug for slug in course.slugs() if course.meta(slug)["kind"] == "lesson"]
-    assert len(lessons) == 101
+    assert len(lessons) == 102
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(check, lessons))
     # The short prompt sessions in a lesson show what Python really prints.
@@ -493,6 +493,7 @@ PYTHON_MUTANTS = [
     ("review_upload", [("except BaseException", "except ValueError")]),
     ("place_order", [("with conn:", "if True:")]),
     ("review_customer_search", [('.replace("_", "\\\\_")', "")]),
+    ("stream_pages", [("token is None", "not token")]),
     ("price_search", [("        await asyncio.gather(*tasks.values(), return_exceptions=True)\n", "")]),
     ("repair_ticket_shop", [("        finally:", "        except ValueError:")]),
     ("count_visitors", [("(size + 7) // 8", "size // 8")]),
