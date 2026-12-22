@@ -18,6 +18,34 @@ IMAGE = "ghcr.io/x/task:env-0123456789abcdef@sha256:" + "a" * 64
 CONFIG = {"environment": {"workdir": "/app"}, "verifier": {"timeout_sec": 30, "environment": {"cpus": 1, "memory_mb": 1024}}}
 
 
+def test_modal_drain_releases_wake_on_exit(monkeypatch):
+    import runpy
+    from pathlib import Path
+    from unittest.mock import MagicMock
+
+    modal = MagicMock()
+    modal.is_local.return_value = False
+    modal.App.return_value.function.side_effect = lambda **kw: lambda fn: fn
+    modal.fastapi_endpoint.side_effect = lambda **kw: lambda fn: fn
+    state = {"token": "test", "wake_key": "key", "alive_at": 0}
+    modal.Dict.from_name.return_value = state
+    monkeypatch.setitem(sys.modules, "modal", modal)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setenv("GYMHUB_API", "https://example.invalid")
+    monkeypatch.setenv("GYMHUB_TASK_HOST", "modal")
+    monkeypatch.setenv("GYMHUB_MODAL_APP", "test-host")
+    monkeypatch.setattr(modalhost, "sessions_enabled", lambda: False)
+    monkeypatch.setattr(modalhost, "serve", lambda *args, **kwargs: 0)
+    host = runpy.run_path(str(Path(__file__).resolve().parents[1] / "deploy/modal/taskhost.py"))
+    drain = host["drain"]
+    drain.spawn = MagicMock()
+    assert host["wake"]("key") == {"ok": True}
+    assert host["wake"]("key")["running"]
+    assert drain() == 0
+    assert host["wake"]("key") == {"ok": True}
+    assert drain.spawn.call_count == 2
+
+
 def _snap() -> bytes:
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w") as tar:
