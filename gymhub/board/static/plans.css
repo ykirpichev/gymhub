@@ -900,3 +900,13 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
 .plan-result.incorrect { border-color: var(--bad); }
 .plan-result pre { margin: 8px 0 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; font: 13px/1.5 var(--mono); }
 .study-chat .chat-message.markdown { white-space: normal; }
+.lesson-program { margin: -6px 0 18px; }
+.lp-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.lp-bar button { display: inline-flex; align-items: center; gap: 6px; }
+.lp-bar button[hidden] { display: none; }
+.lp-bar svg { width: 15px; height: 15px; }
+.lp-bar .bad { color: var(--bad); }
+.lp-source { margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.lp-output { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; margin: 8px 0 0; font-size: 13px; }
+.lp-source .plain-editor { font-variant-ligatures: none; }
+@media (max-width: 640px) { .lp-source .plain-editor { font-size: 16px; } }

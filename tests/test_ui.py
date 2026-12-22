@@ -78,7 +78,7 @@ def _populate(store, tmp_path, request, env):
         store.set("runners", worker_id, {"name": name, "worker_id": worker_id, "gpu": "GPU", "platform": "Linux aarch64",
                                          "gyms": ["algo"], "capabilities": caps, "heartbeat_at": now()})
     built_in = {"flash-week": "flash-attention", "diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
-                "catalog": None, "rattle": "rattle", "rattle-guest": "rattle",
+                "catalog": None, "cpp": "cpp", "rattle": "rattle", "rattle-guest": "rattle",
                 "kernels": "flash-kernels", "chip-design": "chip-design", "distributed": "distributed-gpu"}
     if getattr(request, "param", None) in built_in:
         from gymhub import courses
@@ -418,6 +418,12 @@ def test_ml_refresher(live_board, gym):
 def test_rattle_signed_out(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_rattle_guest.cjs"), base], cwd=REPO, check=True, timeout=60)
+
+
+@pytest.mark.parametrize("live_board", ["cpp"], indirect=True)
+def test_cpp_lesson_programs(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_lesson_programs.cjs"), base], cwd=REPO, check=True, timeout=90)
 
 
 @pytest.mark.parametrize("live_board", ["rattle"], indirect=True)

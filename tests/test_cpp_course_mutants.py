@@ -887,6 +887,13 @@ MUTANTS = {
         "copies the rows into a dead vector": ("    Batches(const std::vector<int>& rows, std::size_t n)", "    Batches(const std::vector<int> rows, std::size_t n)"),
         "post-increment returns the new place": ("++*this; return old;", "++*this; return *this;"),
     },
+    "sum_input": {
+        "0 as the first largest number": ("count == 0 || number > largest", "number > largest"),
+        "the sum overflows": ("long long count = 0, sum = 0;", "long long count = 0;\n    int sum = 0;"),
+        "the last number counts twice": ("for (int number; std::cin >> number;) {", "for (int number; std::cin;) {\n        std::cin >> number;"),
+        "stops at the first line break": ("        ++count;\n", "        ++count;\n        if (std::cin.peek() == '\\n') break;\n"),
+        "no answer for empty input": ("count == 0) {", "false) {"),
+    },
     "csv_report": {
         "whole-number average": ("static_cast<double>(s.latency) / s.count", "static_cast<double>(s.latency / s.count)"),
         "counts 4xx as errors": ("status >= 500", "status >= 400"),

@@ -46,6 +46,9 @@ The statement, in Markdown.
 - **Named levels.** Add `levels: Basics, Advanced, Expert` to the front matter to name the easy, medium and hard
   paths, in that order. The board remembers the selected level and keeps course navigation within it. Set
   `difficulty` on lessons too if they belong to a later level.
+- **Runnable lesson programs.** `playground: sum_input` in the front matter names a C++ exercise whose solution is a
+  whole program. Lessons then show **Run** and **Edit** below every `cpp` block with a `main`, and the board runs it
+  with that exercise's grader. The exercise takes one string parameter, `text`: the standard input.
 - **Sources:** lines `- [Title](https://...): note` between the front matter and the first heading list what the gym
   is based on and further reading. The board shows them on the gym's page. The note is optional.
 - **`# Track`** starts a track. The paragraph under it is its one-sentence summary (240 characters at most).

@@ -224,6 +224,8 @@ See the [solo and agent-assisted pilot](practice-pilot.md) for a small group tri
 
 ## Run, submit and test cases
 
+**Run a lesson's program.** In the C++ course, **Run** below a whole program compiles it on the board's machine and shows its output, or the error. **Edit** lets you change it first, for example for a practice step. **Reset** brings back the original. A run records nothing. Some C++23 and C++26 programs need a newer compiler than the machine has; run those on your computer.
+
 **Run vs Submit.** *Run* (Ctrl+Enter) tries the code in the editor on every test case and prints, for each one, the inputs, your output, the expected output, and whatever your code printed. It keeps going after a failure and records nothing: the code goes to a scratch copy, not your solution file, and the job is not listed in history. *Submit* (Ctrl+Shift+Enter) saves the file, runs the full tests, and records progress. On the command line: `gpu-gym run <exercise> [--file path]`, `llm-gym run ...`, `algo-gym run ... --lang cpp`.
 
 **Cloud Python grading.** On boards with [cloud grading](design/gpu-fallback.md), keep **Run on** set to **Auto**. When your own worker is unavailable, **Run** and **Submit** can use an isolated cloud CPU for published Python exercises. GPU courses still use a GPU. You can pick **Cloud CPU (Modal)** explicitly. Check **Compute** for the remaining daily allowance.

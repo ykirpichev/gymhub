@@ -5,6 +5,7 @@ publish: upload
 langs: cpp
 gpu: false
 order: 2.4
+playground: sum_input
 ---
 
 Learn C++ from the first line of code to modern, advanced C++. Start with compiling a program, types, control flow, functions and strings. Then pointers and classes, the standard containers and algorithms, ownership and move semantics, inheritance and variants, templates and concepts, data structures and advanced algorithms (graphs, union-find, Fenwick trees, Dijkstra, topological sort, dynamic programming), exceptions, threads and modern concurrency (futures, thread pools, semaphores, coroutines), and what C++14, 17, 20, 23 and 26 changed. Along the way you build with CMake, write tests and use a debugger. Four chapters are projects: a key-value store that survives crashes, a server that works with the tools of Redis, a tensor library that trains a small network, and a limit order book. If you already know a part of C++, the first page helps you find your starting point. Every lab comes right after a short lesson built around a program you can compile and run, and labs are graded on real inputs, including large ones that only efficient code passes.
@@ -22477,6 +22478,256 @@ int main() {
 
 ### Editorial
 Writing the function against `std::istream&` and `std::ostream&` is what makes it testable: the grader passes string streams, the real job passes an `std::ifstream` and `std::cout`. Splitting with `std::getline(row, field, ',')` drops a trailing empty field (`"api,1,200,"` yields three fields), so the solution adds it back; a hand-written split on `find(',')` avoids that special case. `std::map` sorts the services, `long long` keeps the latency sum safe, and `std::fixed << std::setprecision(1)` matches Python's `:.1f`, both rounding the exact binary value of the double. An empty input has no header: `getline` fails, the loop never runs and the report is just `skipped 0`.
+
+## Filters: programs that work together
+id: cpp_filter
+minutes: 6
+summary: Write small programs that read standard input, so that the shell can connect them.
+concepts: standard input, standard output, standard error, pipe, exit code
+
+**Goal:** write a program that others can use in a pipeline. You need streams.
+
+You want to know how many words are in all your log files. You could write a program that finds the files, opens them, unpacks some of them and counts. Or you write only the counting, and let other programs do the rest:
+
+```bash
+cat *.log | ./count_words
+```
+
+The `|` is a **pipe**: what the left program prints becomes the input of the right one. A program that reads its input and prints a result, without asking where the input comes from, is called a **filter**.
+
+### What each program gets
+
+The system connects every program to three streams before `main` starts:
+
+| Stream | In C++ | In the shell | Use it for |
+|---|---|---|---|
+| Standard input | `std::cin` | `< file` reads a file | The data |
+| Standard output | `std::cout` | `> file` writes a file | The result, and nothing else |
+| Standard error | `std::cerr` | `2> file` writes a file | Error messages and progress |
+
+An error message in `std::cout` would go through the pipe, and the next program would take it for data. In `std::cerr`, it still appears on the screen.
+
+### Read until the input ends
+
+| Read | Loop |
+|---|---|
+| Words, separated by any whitespace | `for (std::string word; std::cin >> word;)` |
+| Numbers | `for (int number; std::cin >> number;)` ends at the first thing that isn't a number, too |
+| Lines, also empty ones | `for (std::string line; std::getline(std::cin, line);)` |
+
+A pipe or a file ends by itself. At the keyboard, you end the input with Ctrl+D (on Windows: Ctrl+Z, then Enter).
+
+### Report success or failure
+
+The value that `main` returns is the **exit code**. 0 means success, and it is what you get without a `return`. Any other value from 1 to 125 means failure. The shell uses it: in `./check && ./deploy`, the second program starts only if the first one returned 0.
+
+### The complete program
+
+```cpp
+#include <iostream>
+#include <string>
+
+int main(int argc, char*[]) {                    // argc is 1 plus the number of arguments
+    if (argc > 1) {                               // ./count_words notes.txt
+        std::cerr << "usage: ./count_words < file\n";
+        return 2;
+    }
+    long long words = 0;
+    for (std::string word; std::cin >> word;) ++words;
+    std::cout << words << " words\n";
+}
+```
+
+With empty input, as here in the lesson, this program prints `0 words`.
+
+### Practice
+
+1. Compile the program on your computer and start `echo "to be or not to be" | ./count_words`. (`6 words`.)
+2. Start `./count_words notes.txt > result.txt`. Where does the message appear? (On the screen. `result.txt` is empty.)
+3. Count lines instead of words. What changes? (Only the loop: `std::getline(std::cin, line)`.)
+4. Return 1 if there were no words, as `grep` does when it finds nothing. When does `./count_words < notes.txt && echo ok` then print `ok`? (Only if the file contains a word.)
+
+**Further reading:** [`std::cin`](https://en.cppreference.com/w/cpp/io/cin), [`main` function](https://en.cppreference.com/w/cpp/language/main_function)
+
+## Write a whole program
+id: sum_input
+difficulty: easy
+minutes: 10
+concepts: main, standard input, standard output, istream, stream state
+
+In the other labs, you write a function, and a program from the course calls it. This time you write the **whole program**, with `main`. It is a filter: it reads from standard input and writes to standard output.
+
+The program reads whole numbers, separated by spaces or line breaks, until the input ends or something other than a number comes. Then it prints one line:
+
+```text
+3 numbers, sum 12, largest 7
+```
+
+| Input | Output |
+|---|---|
+| `2 3 7` | `3 numbers, sum 12, largest 7` |
+| `-5 -2` | `2 numbers, sum -7, largest -2` |
+| `4 1 stop 9` | `2 numbers, sum 5, largest 4` |
+| Nothing | `no numbers` |
+
+Each number fits in an `int`. The sum may need more: there can be 200 000 numbers.
+
+To try your own input, add a case of your own, with the text in `text`. A program that you run on your computer reads from the keyboard. There, Ctrl+D ends the input (on Windows: Ctrl+Z, then Enter).
+
+### Hints
+- `std::cin >> number` is a condition: it is true if a number was read. Put it into the loop.
+- Which value can `largest` have before the first number? With 0, the answer for `-5 -2` is wrong.
+
+### Starter
+```cpp
+#include <iostream>
+
+int main() {
+    int number = 0;
+    std::cin >> number;
+    std::cout << number << '\n';
+}
+```
+
+### Solution
+```cpp
+#include <iostream>
+
+int main() {
+    long long count = 0, sum = 0;
+    int largest = 0;
+    for (int number; std::cin >> number;) {
+        if (count == 0 || number > largest) largest = number;
+        sum += number;
+        ++count;
+    }
+    if (count == 0) {
+        std::cout << "no numbers\n";
+    } else {
+        std::cout << count << " numbers, sum " << sum << ", largest " << largest << '\n';
+    }
+}
+```
+
+### Files
+```python file=problem.py
+"""Write a whole program: read numbers from standard input until something else comes."""
+import random
+import re
+
+from gymkit.spec import Problem
+
+
+def reference(text):
+    numbers = []
+    for word in text.split():
+        if not re.fullmatch(r"[+-]?\d+", word):
+            break
+        numbers.append(int(word))
+    if not numbers:
+        return "no numbers\n"
+    return f"{len(numbers)} numbers, sum {sum(numbers)}, largest {max(numbers)}\n"
+
+
+def compare(got, want, case):
+    """A line break at the end is optional."""
+    assert isinstance(got, str) and got.rstrip() == want.rstrip(), f"the program printed {got!r}, expected {want!r}"
+
+
+def cases():
+    rng = random.Random(7)
+    many = "\n".join(str(rng.randrange(-1000, 1000)) for _ in range(200))
+    texts = ["2 3 7", "-5 -2", "4 1 stop 9", "", "0", "  8\n\n 8\t1 \n", "word", "2000000000 2000000000 2000000000", many]
+    return [{"text": text} for text in texts] + [{"text": "2147483647 " * 200_000, "_name": "200 000 numbers"}]
+
+
+def build():
+    return Problem(slug="sum_input", title="Write a whole program", difficulty="easy",
+                   summary="main, standard input, standard output, istream, stream state", params=["text"],
+                   reference=reference, functional_cases=cases, compare=compare)
+```
+```json file=mistakes.json
+{
+ "e818d6858c2af6fe": "0 as the first largest number",
+ "cadb011e84e0f7c1": "the last number counts twice",
+ "bbcbdaf7923d671f": "stops at the first line break",
+ "7479bce17c5e5c16": "no answer for empty input"
+}
+```
+```cpp file=cpp/harness.cpp
+// The solution is a whole program with its own main. A case is its standard input, and what it prints is the answer.
+#include "solution.cpp"
+
+#include <csignal>
+#include <sys/wait.h>
+
+#include "gym_io.hpp"
+
+namespace gym_program {
+
+FILE* protocol = nullptr;
+FILE* capture = nullptr;
+
+// Registered before the program's own globals exist, so it runs after they are destroyed and std::cout is flushed.
+void answer() {
+    std::string text, line = "{\"ms\":0,\"result\":";
+    gym::write_string(text, gym::read_capture(capture));
+    line += text + ",\"stdout\":" + text + "}\n";
+    std::fputs(line.c_str(), protocol);
+    std::fflush(protocol);
+}
+
+FILE* file_for(const std::string& name) {
+    const char* folder = std::getenv("GYMKIT_CAPTURE_DIR");
+    FILE* file = folder ? std::fopen((std::string(folder) + "/" + name + ".txt").c_str(), "w+") : std::tmpfile();
+    if (!file) std::abort();
+    return file;
+}
+
+void connect(const std::string& input, size_t index) {
+    FILE* in = file_for("input-" + std::to_string(index));
+    std::fwrite(input.data(), 1, input.size(), in);
+    std::fflush(in);
+    ::lseek(fileno(in), 0, SEEK_SET);
+    ::dup2(fileno(in), 0);
+    protocol = ::fdopen(::dup(1), "w");
+    capture = file_for("case-" + std::to_string(index));
+    std::setvbuf(stdout, nullptr, _IOLBF, 1 << 16);  // keeps what a crashing program printed
+    ::dup2(fileno(capture), 1);
+    std::atexit(answer);
+}
+
+// Runs before main. Each case is a process of its own that goes on to main; this one only waits for them.
+__attribute__((constructor(101))) void start() {
+    std::string payload;
+    char buffer[4096];
+    for (ssize_t n; (n = ::read(0, buffer, sizeof buffer)) > 0;) payload.append(buffer, static_cast<size_t>(n));
+    gym::Json root = gym::Parser(payload).parse();
+    const std::vector<gym::Json>& cases = root.fields.at(0).second.items;
+    for (size_t i = 0; i < cases.size(); ++i) {
+        pid_t child = ::fork();
+        if (child < 0) std::abort();
+        if (child == 0) return connect(cases[i].items.at(0).text, i);
+        int status = 0;
+        ::waitpid(child, &status, 0);
+        if (WIFSIGNALED(status)) {
+            std::signal(WTERMSIG(status), SIG_DFL);
+            std::raise(WTERMSIG(status));
+        }
+        if (status != 0) ::_exit(WIFSIGNALED(status) ? 1 : WEXITSTATUS(status));
+    }
+    ::_exit(0);
+}
+
+}  // namespace gym_program
+```
+
+### Editorial
+The loop `for (int number; std::cin >> number;)` ends in both cases that the task names. At the end of the input and in front of a word, `>>` can't read a number, the stream changes to a failed state, and the condition is false. A loop with `while (!std::cin.eof())` looks similar, but it handles one number too many when the input ends with a line break, and it never ends in front of a word.
+
+`count == 0 ||` makes the first number the largest one, whatever its value is. Starting with `std::numeric_limits<int>::min()` works too. The sum is a `long long`, because three numbers of two billion already exceed an `int`.
+
+The program never mentions a file or a keyboard. `./program < numbers.txt` reads a file, and `seq 100 | ./program` reads the output of another program.
 
 ## Paths and directories
 id: cpp_filesystem

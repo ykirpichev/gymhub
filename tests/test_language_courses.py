@@ -43,7 +43,7 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "cpp": 120,
+        "cpp": 121,
         "rust": 79,
         "python": 101,
         "rattle": 114,
@@ -322,7 +322,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             run = subprocess.run([binary], capture_output=True, text=True, check=True)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 137, checked
+    assert len(checked) == 138, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
