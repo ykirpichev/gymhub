@@ -346,7 +346,7 @@ def test_a_deploy_fails_unless_its_revision_serves_and_reports_its_commit(gcp):
     assert result.returncode != 0 and "reports commit '0ld'" in result.stderr
 
 
-def test_promote_deploys_staging_image_to_production_without_building(gcp):
+def test_promote_deploys_staging_image_to_production_without_building(gcp, tmp_path):
     staging = {"status": {"latestReadyRevisionName": "gymhub-board-staging-gabc1234-1214",
                           "traffic": [{"latestRevision": True, "percent": 100}]}}
     digest = "us-central1-docker.pkg.dev/test-project/cloud-run-source-deploy/gymhub-board-staging@sha256:" + "a" * 64
@@ -362,6 +362,10 @@ def test_promote_deploys_staging_image_to_production_without_building(gcp):
     assert deploy.startswith("run deploy gymhub-board ") and f"--image {digest}" in deploy and "--source" not in deploy
     assert f"GYMHUB_COMMIT={commit}" in deploy and "--revision-suffix gabc1234-" in deploy
     assert "GYMHUB_STORE_PREFIX" not in deploy and "GYMHUB_AUTH=app" in deploy  # production's settings, not staging's
+    # In a workflow, the live commit goes to the job that updates the task host.
+    output = tmp_path / "output"
+    result, _ = gcp("promote", GITHUB_OUTPUT=str(output), **env)
+    assert result.returncode == 0 and output.read_text() == f"commit={commit}\n"
     # A tag promotes only the commit staging runs.
     result, calls = gcp("promote", "abc1234", **env)
     assert result.returncode == 0, result.stderr
@@ -539,3 +543,18 @@ def test_deploy_workflow_uploads_course_only_pushes_and_falls_back_to_a_deploy()
     for name in ["Deploy", "Fetch the gyms (gyms.lock pins a commit of the gyms repository)",
                  "Install standalone study reader build dependencies"]:
         assert "steps.sync.outcome != 'success'" in steps[name]["if"]
+
+
+def test_production_release_updates_the_task_host_to_the_same_commit():
+    """The host grades and publishes Rattle with the code it was deployed with, and nothing else wakes it."""
+    yaml = pytest.importorskip("yaml")
+    load = lambda name: yaml.safe_load((REPO / ".github/workflows" / name).read_text())  # noqa: E731
+    jobs, host = load("deploy.yml")["jobs"], load("modal-taskhost.yml")
+    assert jobs["deploy"]["outputs"]["commit"].startswith("${{ steps.deploy.outputs.commit")
+    call = jobs["taskhost"]
+    assert call["uses"] == "./.github/workflows/modal-taskhost.yml" and call["secrets"] == "inherit"
+    assert call["with"] == {"target": "production", "ref": "${{ needs.deploy.outputs.commit }}"}
+    assert call["if"] == "needs.deploy.outputs.commit != ''"  # staging and failed releases leave it alone
+    assert set(host[True]["workflow_call"]["inputs"]) == set(call["with"])  # YAML reads the key `on` as true
+    checkout = next(s for s in host["jobs"]["deploy"]["steps"] if str(s.get("uses")).startswith("actions/checkout"))
+    assert checkout["with"]["ref"] == "${{ inputs.ref || github.sha }}"
