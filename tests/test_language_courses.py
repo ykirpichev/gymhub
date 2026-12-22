@@ -28,7 +28,7 @@ def test_activities(course):
         "python": 12,
         "rust": 22,
         "cpp": 21,
-        "rattle": 22,
+        "rattle": 25,
     }
     assert len(course.manifest["tracks"]) == tracks[course.id]
     labs = {}
@@ -44,7 +44,7 @@ def test_activities(course):
         "python": 38,
         "rust": 31,
         "cpp": 59,
-        "rattle": 58,
+        "rattle": 67,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
@@ -58,7 +58,7 @@ def test_activities(course):
                        "parse_version", "rotate_array", "all_macro", "decode_records", "retry_delays",
                        "endpoint_list", "ordered_messages", "countdown_poll", "stream_search", "search_cli"],
               "rattle": ["first_program", "syntax_units", "dock_contract", "space_left", "native_proof",
-                         "dock_borrow", "dequeue", "admit_batch", "dock_shift", "journal_export",
+                         "dock_borrow", "dequeue", "loop_invariant", "peak_proof", "clamp_proof", "admit_batch", "dock_shift", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
               "cpp": ["cpp_program", "page_count", "cpp_basics", "cpp_strings", "cpp_pointers", "cpp_classes",
                       "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]

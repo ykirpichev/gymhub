@@ -7,13 +7,15 @@ gpu: false
 order: 2.35
 ---
 
-Learn Rattle and prove contracts with AnTT in 58 runnable lessons and 58 coding exercises. Start with a function that counts items and finish with a parallel log search tool. You can follow every example without a compiler or prior experience with Rust.
+Learn Rattle and prove contracts with AnTT in 67 runnable lessons and 67 coding exercises. Start with a function that counts items and finish with a parallel log search tool. You can follow every example without a compiler or prior experience with Rust.
 
 Chapters 1–8 cover functions, control flow, contracts and ownership. Prove a claim about every input a function accepts. Work with slices, strings and your own types.
 
-Chapters 9–14 cover recursion, iterators, search and collections. Combine these skills in a dock controller that accounts for every crate.
+Chapters 9–12 cover recursion and proofs of whole algorithms. Write loop invariants, show that loops and recursive calls end, prove what a vector contains and give a type a rule it can’t break.
 
-Chapters 15–22 connect files and network streams to worker threads and futures. Build a journal importer, a reporting pipeline and an async retry queue before tackling the final project.
+Chapters 13–17 cover iterators, search and collections. Combine these skills in a dock controller that accounts for every crate.
+
+Chapters 18–25 connect files and network streams to worker threads and futures. Build a journal importer, a reporting pipeline and an async retry queue before tackling the final project.
 
 - [Rattle language guide](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md)
 - [Language reference](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/REFERENCE.md)
@@ -78,7 +80,7 @@ The methods `saturating_mul` and `saturating_add` cap a large result at 255. Lat
 
 **Run a copy.** In the signed-in course, open the **Rattle scratchpad** below and change `unpack(3)` to `unpack(4)`. Expect 9. **Run** sends your copy to a fresh Modal sandbox and may incur compute charges. **Reset** restores the example. The original program and walkthrough stay visible as you edit.
 
-**In the signed-in coding exercises**, edit the body of `solve` and keep its signature. The grader supplies `main`. Use **Run** to inspect examples and **Submit** to record a solution. Practice exercises check safety and compare results on test cases. Starting in chapter 3, exercises marked `#[total]` also require a proof of termination and the stated result for every allowed input.
+**In the signed-in coding exercises**, edit the body of `solve` and keep its signature. The grader supplies `main`. Use **Run** to inspect examples and **Submit** to record a solution. Practice exercises check safety and compare results on test cases. Starting in chapter 3, exercises marked `#[total]` also require a proof of termination and the stated result for every allowed input. From chapter 10 on, some also ask for part of the proof, in the same editor.
 
 **Predict** · What does `unpack(130)` return, and what does `main` print after adding one?
 
@@ -565,7 +567,9 @@ minutes: 6
 summary: Call next on a mutable iterator and use break to return a value from the loop.
 concepts: loop, next, Option, match
 
-Call next on a mutable iterator and use break to return a value from the loop. Handle exhaustion explicitly or a search with no match can loop forever.
+A `for` loop calls `next` for you. Call it yourself when the loop has to produce an answer. `next` returns `Some(item)` or `None`, and `break value` ends a `loop` with that value.
+
+Give `None` its own arm. Without it, a search that finds nothing has no way out.
 
 ```rattle
 #[unconfined]
@@ -964,7 +968,7 @@ The `prove!` directive adds a goal and makes the fact available to later steps. 
 
 **Test the postcondition.** In a copy of the program, remove the directive and change the final expression to `capacity`. For a dock with one crate, the postcondition now demands `capacity + 1 ≡ capacity`. That contradiction blocks verification even if every test case happens to use an empty dock. Reset the example before trying the next change.
 
-An unclosed goal can mean a bug, a missing assumption or a fact that the default tactic cannot derive. The worker supplies this tactic in `proofs/Lib.antt`. Larger projects can add mathematical definitions in `specs/Lib.antt` and [handwritten proofs](https://github.com/anthropics/rattle/blob/main/rattle/docs/BY_HAND.md). The board never uses `--unproved`.
+An unclosed goal can mean a bug, a missing assumption or a fact that the default tactic cannot derive. The worker supplies this tactic in `proofs/Lib.antt`. In chapters 10–12 you write definitions in `specs/Lib.antt` and proofs of your own. Code with raw pointers needs [proofs in separation logic](https://github.com/anthropics/rattle/blob/main/rattle/docs/BY_HAND.md). The board never uses `--unproved`.
 
 **Predict** · Replace the proof goal with `used < capacity`. Which call provides a counterexample?
 
@@ -1170,7 +1174,7 @@ minutes: 6
 summary: Use saturating addition for a counter that must stop at its maximum.
 concepts: u8, saturation, overflow
 
-Use saturating addition for a counter that must stop at its maximum. Applying min after an overflowing addition is too late.
+A display with one byte should read 255 when more items arrive than it can count. `saturating_add` stops at the largest value. Writing `(a + b).min(255)` is too late, because `a + b` has already overflowed.
 
 ```rattle
 #[unconfined]
@@ -1419,7 +1423,7 @@ minutes: 6
 summary: Widen each byte before computing a sum that can exceed 255.
 concepts: u16, casts, integer division
 
-Widen each byte before computing a sum that can exceed 255. A later conversion cannot repair an earlier overflow.
+Two sensor readings can add up to 510, and a byte holds at most 255. Convert each reading with `as u16` first, then add. Converting the finished sum can’t bring back what the byte addition lost.
 
 ```rattle
 #[unconfined]
@@ -1700,7 +1704,7 @@ fn main() {
 
 The invariant is that `best` equals the maximum of the prefix already processed. It holds for one value. Combining the current best with the next value preserves it. For `n` nonempty readings this takes `n - 1` comparisons, linear time and constant extra space. An API for arbitrary slices must also decide what an empty slice means. Returning `None` avoids inventing a reading.
 
-This contract lab fixes the length at three. Write out the two updates explicitly. In a full Rattle crate, a loop carries the prefix invariant and a decreasing measure such as the number of unread elements. Those proofs live in `proofs/Invariants.antt`, outside the lab editor. See the [verified loop example](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/REFERENCE.md#a-loop).
+This contract lab fixes the length at three. Write out the two updates explicitly. Chapter 10 proves the same maximum with a loop, for a slice of any length.
 
 **Predict** · Replace the last reading with 12. What are the three snapshots?
 
@@ -1929,7 +1933,7 @@ minutes: 6
 summary: Save a copy of a byte before changing the caller’s variable.
 concepts: mutable borrow, snapshots, assignment
 
-Save a copy of a byte before changing the caller’s variable. A second read through the reference observes the update.
+A function changes the caller’s stock and also reports the old value. Read the old value into a local before you write. After the assignment, `*stock` gives the new value.
 
 ```rattle
 fn double(stock: &mut u8) -> u8 {
@@ -2041,7 +2045,7 @@ minutes: 6
 summary: Bound a transfer by the available supply before updating either balance.
 concepts: min, conservation, mutable state
 
-Bound a transfer by the available supply before updating either balance. Decide whether the caller needs the amount moved, the unmet request or the remaining stock.
+An order asks for 9 crates and only 6 are in stock. Compute the amount that moves first. The stock that remains and the part of the order still waiting both follow from it.
 
 ```rattle
 #[unconfined]
@@ -2298,7 +2302,7 @@ minutes: 6
 summary: Convert each Result to an Option when the caller only needs success or failure.
 concepts: Result, Option, UTF-8, parse
 
-Convert each Result to an Option when the caller only needs success or failure. Converting to Option discards the error details.
+Reading a number from bytes can fail twice: the bytes may not be text, and the text may not be a number. When the caller only needs to know whether it worked, `.ok()` turns a `Result` into an `Option`, and `?` returns `None` at the first failure. The reason for the failure is lost.
 
 ```rattle
 fn number(bytes: &[u8]) -> Option<u8> {
@@ -2465,7 +2469,7 @@ fn main() {
 
 **Organize a larger API.** In a crate, `mod pricing;` declares a module. A path such as `pricing::Voucher` names its type. Mark the type and methods `pub` to expose them across the module boundary. Keep fields private when a constructor must enforce a rule. In the editor, put local types and helpers inside `solve` and use full library paths. The driver supplies the rest of the crate.
 
-**Type invariants.** A full Rattle type can also carry a field like `ghost valid: { used ≤ capacity }`. Its constructors and mutations must preserve the fact. The field occupies no space at runtime. See the [invariant and model example](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#invariants-and-models) for how to give a type a mathematical meaning in a contract.
+**Type invariants.** A type can also carry a field like `ghost valid: { used ≤ capacity }`. Code that creates or changes a value must prove the fact, and the field takes no space at runtime. You will write one in chapter 12. See the [invariant and model example](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/GUIDE.md#invariants-and-models) for how to give a type a mathematical meaning in a contract.
 
 **Predict** · Move `ticket.value()` below `ticket.redeem()`. Can you still read the voucher?
 
@@ -2719,7 +2723,7 @@ minutes: 6
 summary: Use trait bounds to describe what a helper needs from its inputs.
 concepts: generics, Ord, Drop
 
-Use trait bounds to describe what a helper needs from its inputs. A generic function can use different types across calls while requiring matching types within one call.
+`larger` should work for bytes and for 16-bit numbers. The type parameter `T` stands for either one. Its bounds list what the function does with a `T`: compare two of them, and let one go.
 
 ```rattle
 fn larger<T: Ord + Drop>(a: T, b: T) -> T {
@@ -2866,7 +2870,7 @@ For 208, the pairs `(n, digits)` are `(208, 1)`, `(20, 2)` and `(2, 3)`. The ori
 
 **Recursion** uses another function call to process the smaller input. Give the function a base case that returns directly and a recursive case that moves toward it. For byte digits, each unfinished call holds at most one more digit to combine when its child returns. The iteration keeps that state in locals instead. For large inputs, call depth matters because each pending call can occupy stack space.
 
-**Two kinds of proof.** A practice function can pass the checker without proving it terminates. To make termination part of a total contract in a full crate, supply the invariant and decreasing measure in `proofs/Invariants.antt`. In the labs write down a measure before pressing Run. A timeout is evidence that a run took too long, never a proof of nontermination.
+**Two kinds of proof.** A practice function can pass the checker without proving it terminates. Chapters 10 and 11 put the invariant and the measure into a proof that the checker accepts. In this chapter’s labs, write down a measure before you press Run. A timeout is evidence that a run took too long, never a proof of nontermination.
 
 **Predict** · Why does 100 take one more iteration than 99?
 
@@ -2970,7 +2974,7 @@ minutes: 6
 summary: Reduce a decimal number by one digit on each recursive call.
 concepts: recursion, base case, division
 
-Reduce a decimal number by one digit on each recursive call. Check the largest input handled by the base case.
+Find the first decimal digit of a number. If the number has one digit, that digit is the answer. Otherwise drop the last digit and ask the same question again.
 
 ```rattle
 fn leading(n: u8) -> u8 {
@@ -3086,7 +3090,7 @@ concepts: loop invariant, proofs/Invariants.antt, now, counterexample
 
 The checker does not run your loop. It asks for one fact that holds before every pass and uses only that fact afterward. This fact is the **loop invariant**.
 
-Rattle keeps invariants outside the function, in the file `proofs/Invariants.antt`. On this page a line that starts with `//@` begins another file, so a program and its proof fit in one editor.
+Rattle keeps invariants outside the function, in the file `proofs/Invariants.antt`. On this page a line that starts with `//@` begins another file, so a program and its proof fit in one editor. To type a symbol, enter a backslash and its name, such as `\equiv` for `≡`, `\lambda` for `λ` or `\le` for `≤`, and pick the suggestion.
 
 ```rattle
 #[total]
@@ -3820,7 +3824,7 @@ load = record {
 
 `total` works on natural numbers, which have no upper limit. That is why `requires` can compare a sum with 255 at all. In the program the same comparison would come too late, after the overflow.
 
-Add a sixth crate to the first call, such as 1. The checker rejects `main`, because the total is now 256. The function itself is still proved.
+Add a crate of weight 1 to the first list. The checker rejects `main`, because the total is now 256. The function itself is still proved.
 
 **Predict** · Does this contract let a caller pass 300 readings that are all zero?
 
@@ -4048,7 +4052,7 @@ move_all = record {
 2. Each pass moves one crate. `from + to` stays the same, which is the invariant. It also shows that `to += 1` fits a byte.
 3. `from` drops by 1 on each pass. At 0 the loop stops, and the invariant gives `to ≡ left + right`.
 
-The two answers have different jobs. The invariant shows that the result is right if the loop ends. The measure shows that it ends. If you remove `from -= 1`, the measure stays the same and the goal `loop-from-smaller` fails.
+The two answers have different jobs. The invariant shows that the result is right if the loop ends. The measure shows that it ends. Remove `from -= 1` and the checker reports two open goals. `loop-from-preserved` says that the invariant broke, and `loop-from-smaller` says that the measure didn’t shrink.
 
 A measure may skip values. Halving a positive number is fine, since the result is smaller. The checker needs a strict decrease and no exact count of passes.
 
@@ -4676,7 +4680,7 @@ The line that ends in `main-default_tactic` keeps the default tactic for `main`,
 
 <details><summary>Show the reasoning</summary>
 
-Both arms fail. In the first one it knows `x < y` and would have to show `x ≡ max x y`. The proof describes the program that you wrote, so a wrong program has no proof.
+It stops at the first arm. There it knows `x < y` and would have to show `x ≡ max x y`. It also prints a counterexample, `x = 0` and `y = 1`. The proof describes the program that you wrote, so a wrong program has no proof.
 
 </details>
 
@@ -4808,7 +4812,7 @@ minutes: 10
 summary: Attach a fact to a type so that every method can rely on it.
 concepts: ghost field, type invariant, model
 
-In the dock controller labs, every function repeats that the used space fits the capacity. Move the rule into the type. A `ghost` field states a fact about the other fields. It exists only in proofs and takes no memory.
+A function that subtracts `used` from `capacity` needs `used ≤ capacity` in its `requires` clause, and so does the next one. Move the rule into the type. A `ghost` field states a fact about the other fields. It exists only in proofs and takes no memory.
 
 ```rattle
 #[derive(Drop)]
@@ -4854,7 +4858,7 @@ fn main() {
 **Step by step**
 
 1. Creating a `Bin` has to prove the rule. `3 ≤ 10` holds, so the checker accepts the value.
-2. `room` subtracts without a `requires` clause. Whoever has a `Bin` may use `used ≤ size`.
+2. `room` subtracts without a `requires` clause. Any function that receives a `Bin` may use `used ≤ size`.
 3. `add` changes `used`, so it has to prove the rule again. It takes only what fits, and returns the 2 crates that don’t.
 
 Compare the two places for a rule:
@@ -5161,7 +5165,7 @@ minutes: 6
 summary: Use a remainder to locate a position in a repeating group.
 concepts: modulo, alignment, remainder
 
-Use a remainder to locate a position in a repeating group. Subtracting a zero remainder from the width would charge for an entire extra group.
+Crates are packed six to a box. The remainder `n % 6` says how many crates are in the box you are filling. A remainder of 0 means that the last box is full, so no slots are left to fill.
 
 ```rattle
 #[unconfined]
@@ -5410,7 +5414,7 @@ minutes: 6
 summary: Visit overlapping pairs with windows of length two.
 concepts: windows, closures, slices
 
-Visit overlapping pairs with windows of length two. Non-overlapping chunks would miss the pair spanning two chunks.
+To compare each reading with the next one, use `windows(2)`. It slides forward by one item, so three readings give two pairs. `chunks(2)` would jump by two and skip the pair in between.
 
 ```rattle
 #[unconfined]
@@ -5636,7 +5640,7 @@ minutes: 6
 summary: Use a predicate that is true exactly on the prefix to skip.
 concepts: binary search, duplicates, partition_point
 
-Use a predicate that is true exactly on the prefix to skip. A position equal to the length is valid as a boundary but cannot be indexed.
+In a sorted slice, all values below a key come first. `partition_point` finds where they stop, using a test that is true for them and false for everything after. The answer can be the length of the slice, so check it before you use it as an index.
 
 ```rattle
 #[unconfined]
@@ -6028,7 +6032,7 @@ minutes: 6
 summary: Use a map entry to update a running total without a second lookup.
 concepts: HashMap, entry, or_insert
 
-Use a map entry to update a running total without a second lookup. Inserting a new zero on every visit erases the key’s history.
+Keep a running total for each ID. `entry(id)` finds the place for a key, and `or_insert(0)` puts a zero there only if the key is new. You get a mutable reference to the stored total either way.
 
 ```rattle
 #[unconfined]
@@ -6304,7 +6308,7 @@ minutes: 6
 summary: Append arrivals at the back and serve from the front of a queue.
 concepts: VecDeque, FIFO, Option
 
-Append arrivals at the back and serve from the front of a queue. A removal from an empty queue needs an explicit policy.
+Trucks are served in the order they arrive. A `VecDeque` adds at the back and removes at the front. `pop_front` returns an `Option`, because the queue may be empty.
 
 ```rattle
 #[unconfined]
@@ -6428,7 +6432,7 @@ minutes: 6
 summary: Use a max-heap to select the next largest item after each removal.
 concepts: BinaryHeap, rank, duplicates
 
-Use a max-heap to select the next largest item after each removal. A set would merge jobs with identical priorities.
+The most urgent job goes first, and new jobs keep arriving. A `BinaryHeap` always removes its largest item. It keeps duplicates, so two jobs with the same priority are both served.
 
 ```rattle
 #[unconfined]
@@ -6681,7 +6685,7 @@ minutes: 6
 summary: Recompute free space after a dispatch before accepting another delivery.
 concepts: state transitions, conservation, capacity
 
-Recompute free space after a dispatch before accepting another delivery. A saved snapshot describes the instant when you took it.
+Four crates leave the dock before a delivery arrives. How much space is there for the delivery? A value computed before the dispatch still holds the old answer, so subtract again.
 
 ```rattle
 #[unconfined]
@@ -7114,7 +7118,7 @@ minutes: 6
 summary: Compare the bytes of decimal text with the bytes of its numeric value.
 concepts: file I/O, binary records, bytes
 
-Compare the bytes of decimal text with the bytes of its numeric value. Run in a fresh directory because this program replaces `export.bin`. Writing the printed representation changes the file format.
+The number 42 takes two bytes as text and one byte as a number. Decide which one the file should contain. This program replaces `export.bin`, so run it in a fresh directory.
 
 ```rattle
 #[unconfined]
@@ -7597,7 +7601,7 @@ minutes: 6
 summary: Walk a byte stream by consuming one length and its payload at a time.
 concepts: TCP, framing, partial input
 
-Walk a byte stream by consuming one length and its payload at a time. Buffer a reply until the last frame is valid to avoid sending partial results.
+A request is a sequence of frames, and each frame starts with its length. Check that the last frame is complete before you send anything. Otherwise the client could receive half of a reply to a broken request.
 
 ```rattle
 fn complete(mut input: &[u8]) -> bool {
@@ -8289,7 +8293,7 @@ minutes: 6
 summary: Let the receiver drain queued messages after the last sender closes.
 concepts: mpsc, channel, Rust dialect
 
-Let the receiver drain queued messages after the last sender closes. One forgotten sender can prevent a receive loop from ending.
+A receive loop ends when the channel is empty and every sender is gone. Each clone counts as a sender. If you forget to drop one, the loop waits forever.
 
 ```rattle
 #![dialect(Rust)]
@@ -8731,7 +8735,7 @@ minutes: 6
 summary: Attach a zone ID before launching work and use it to restore input order.
 concepts: threads, tuples, sort, deterministic output
 
-Attach a zone ID before launching work and use it to restore input order. Removing IDs before the sort would order rows by their counts.
+Workers finish in any order, but the report should list zone 0 first. Send the zone ID along with each result, then sort by it. Remove the ID only after sorting.
 
 ```rattle
 #[unconfined]

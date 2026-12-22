@@ -10,7 +10,7 @@ on:
       - deploy/rattle/**
       - .github/workflows/rattle-course.yml
   push:
-    branches: [main, claude/project-thread-lq90v5]
+    branches: [main]
     paths: *paths
   workflow_dispatch:
 

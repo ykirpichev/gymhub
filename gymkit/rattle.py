@@ -190,16 +190,28 @@ def _invoke(command: list[str], work: Path, timeout: int) -> str:
         raise CompileError(f"Rattle worker failed: {exc}") from exc
     if done.returncode:
         phase = command[1] if len(command) > 1 else "execution"
-        detail = (done.stdout + done.stderr).replace("lab/src/main.rt", "solution.rt").replace("lab/proofs/", "proofs/").replace("lab/specs/", "specs/")
+        detail = re.sub(r"\blab/(?=proofs/|specs/)", "", (done.stdout + done.stderr).replace("lab/src/main.rt", "solution.rt"))
         raise CompileError(f"Rattle {phase} failed ({done.returncode})\n{detail[-12000:]}")
     return done.stdout
 
 
-def _verify(program: str, work: Path) -> Path:
+def _locate(detail: str, source: str) -> str:
+    """Add the line in the submitted source after each place in one of its AnTT files."""
+    first = {}
+    for part in _SECTION.finditer(source):
+        text = source[part.end():]
+        blank = text[:len(text) - len(text.lstrip("\r\n"))].count("\n")
+        first[part[1]] = source.count("\n", 0, part.end()) + blank
+    return re.sub(r"\b((?:specs|proofs)/\w+\.antt):(\d+):(\d+)", lambda m: (
+        f"{m[0]} (solution.rt:{first[m[1]] + int(m[2])}:{m[3]})" if m[1] in first else m[0]), detail)
+
+
+def _verify(program: str, work: Path, source: str | None = None) -> Path:
     # Replay the two exact compiler steps of a proved baseline rattle_binary.
     # Only immutable inputs come from the image, never the lab theorem or verdict.
     for entry in (ROOT / "inputs").iterdir():
         (work / entry.name).symlink_to(entry)
+    source = source or program
     program, files = _split(program)
     (work / "lab/src").mkdir(parents=True)
     (work / "lab/src/main.rt").write_text(program)
@@ -220,7 +232,10 @@ def _verify(program: str, work: Path) -> Path:
         if args[0] != step or "--unproved" in args or "--checked-logic" not in args:
             raise CompileError("Invalid Rattle proof actions in worker image")
         print(f"Rattle · checking {step}", flush=True)
-        _invoke([str(ROOT / "rattle"), step, *(options if step == "theorem" else []), *args[1:]], work, 110)
+        try:
+            _invoke([str(ROOT / "rattle"), step, *(options if step == "theorem" else []), *args[1:]], work, 110)
+        except CompileError as exc:
+            raise CompileError(_locate(str(exc), source)) from None
         if not (work / f"dock.{step}").is_file():
             raise CompileError(f"Rattle did not produce the {step}")
     return work / "dock.verdict"
@@ -230,7 +245,8 @@ def grade(problem, solution: Path, inputs: list[list]) -> list[dict]:
     if not available():
         raise CompileError("Needs the native Rattle grader on x86-64 Linux with AVX2.")
     starter = (problem.directory / "starter" / "solution.rt").read_text()
-    program = _program(solution.read_text(), starter, inputs)
+    source = solution.read_text()
+    program = _program(source, starter, inputs)
     # Invalid custom inputs must never turn into unsatisfied caller obligations.
     for i, row in enumerate(inputs):
         try:
@@ -238,7 +254,7 @@ def grade(problem, solution: Path, inputs: list[list]) -> list[dict]:
         except ValueError as exc:
             raise CompileError(f"case {i + 1}: invalid input: {exc}") from exc
     with tempfile.TemporaryDirectory(prefix="rattle-") as folder:
-        binary = _verify(program, Path(folder))
+        binary = _verify(program, Path(folder), source)
         print("Rattle · proof checked, running the verified executable", flush=True)
         rows = _invoke([str(binary)], Path(folder), 30).splitlines()
     if len(rows) != len(inputs):

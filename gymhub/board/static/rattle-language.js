@@ -5,6 +5,11 @@ export const rattleKeywords = ("as async await break const continue crate else e
   "requires ensures decreases invariant result").split(" ");
 export const rattleTypes = ("bool char str u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64 " +
   "Arc Mutex Rc RefCell Future Poll Context Waker Pin TcpStream TcpListener UdpSocket").split(" ");
+// Type a backslash and a name to insert a symbol that keyboards lack.
+export const symbols = Object.entries({
+  equiv:"≡", le:"≤", lambda:"λ", to:"→", times:"×", or:"⊎", cons:"∷", N:"ℕ", Z:"ℤ", mapsto:"↦",
+  top:"⊤", bot:"⊥", inst:"⦃⦄", level:"𝓁", hole:"◌",
+});
 export const attributes = ["total", "unconfined"];
 const keywords = new Set(rattleKeywords);
 const types = new Set(rattleTypes);
