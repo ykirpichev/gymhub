@@ -30,11 +30,11 @@ def lab(tmp_path_factory):
 SIMULATIONS = {"rank_groups", "collective_mismatch", "weighted_gradient", "sharded_sgd",
                "row_parallel", "vocab_softmax", "expert_exchange", "dist_link", "dist_algorithm",
                "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_pipeline_schedule",
-               "dist_recompute"}
+               "dist_recompute", "dist_deadlock"}
 DISTRIBUTED = {"dist_gradient", "dist_linear", "dist_softmax", "dist_ring", "dist_ddp",
                "dist_fsdp", "dist_mlp", "dist_moe", "dist_overlap", "dist_cross_entropy",
                "dist_adamw", "dist_accumulate", "dist_mesh", "dist_pipeline", "dist_attention",
-               "dist_attention_backward", "dist_ring_attention", "dist_ulysses",
+               "dist_attention_backward", "dist_ring_attention", "dist_ulysses", "dist_measure",
                "dist_transformer_forward", "dist_transformer_backward", "dist_transformer_train",
                "dist_transformer_text", "dist_transformer_resume", "dist_transformer_profile", "dist_transformer_recover"}
 
@@ -51,6 +51,7 @@ QUIZZES = {
     "dist_accumulate": "dist_accumulate_quiz",
     "dist_recompute": "dist_recompute_quiz",
     "dist_ulysses": "dist_ulysses_quiz",
+    "dist_measure": "dist_nccl_quiz",
     "dist_mesh": "dist_mesh_quiz",
     "dist_pipeline_schedule": "dist_pipeline_quiz",
     "dist_link": "dist_link_quiz",
@@ -73,8 +74,8 @@ QUIZZES = {
     "dist_transformer_profile": "dist_transformer_profile_quiz",
     "dist_transformer_recover": "dist_transformer_recover_quiz",
 }
-# These review a chapter instead of opening a coding exercise.
-REVIEWS = {"dist_choose_quiz", "dist_nccl_quiz"}
+# This reviews earlier chapters instead of opening a coding exercise.
+REVIEWS = {"dist_choose_quiz"}
 
 
 def test_path_teaches_each_layout_before_its_exercises(lab):
@@ -86,12 +87,13 @@ def test_path_teaches_each_layout_before_its_exercises(lab):
         "row_parallel", "vocab_softmax", "expert_exchange", "dist_gradient", "dist_linear",
         "dist_softmax", "dist_ring", "dist_ddp", "dist_fsdp", "dist_mlp", "dist_moe",
         "dist_overlap", "dist_cross_entropy", "dist_adamw", "dist_accumulate",
-        "dist_mesh", "dist_pipeline_schedule", "dist_pipeline",
+        "dist_mesh", "dist_deadlock", "dist_pipeline_schedule", "dist_pipeline",
         "dist_link", "dist_algorithm",
         "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_recompute", "dist_attention",
         "dist_attention_backward", "dist_ring_attention", "dist_ulysses",
         "dist_transformer_forward", "dist_transformer_backward", "dist_transformer_train",
         "dist_transformer_text", "dist_transformer_resume", "dist_transformer_profile", "dist_transformer_recover",
+        "dist_measure",
     ]
     assert {p["slug"] for p in items if p["kind"] not in ("lesson", "code")} == {*QUIZZES.values(), *REVIEWS, "dist_design"}
     for i, item in enumerate(items):
@@ -228,12 +230,12 @@ def test_torchrun_editorials(lab, tmp_path, size):
     dist = pytest.importorskip("torch.distributed")
     if not dist.is_gloo_available():
         pytest.skip("the PyTorch build needs Gloo")
-    # Apply the three worked answers to a copy of the downloaded starter.
+    # Apply the worked answers to a copy of the downloaded starter.
     source = STARTER.read_text()
     for slug in ("weighted_gradient", "row_parallel", "vocab_softmax"):
         assert "PyTorch lab solution" not in lab.editorial(slug)
         assert "dist.all_reduce(" not in lab.editorial(slug)
-    for slug in ("dist_gradient", "dist_linear", "dist_softmax"):
+    for slug in ("dist_gradient", "dist_linear", "dist_softmax", "dist_measure"):
         solution, = re.findall(r"```python\n(def .*?)\n```", lab.editorial(slug), re.S)
         signature = solution.splitlines()[0]
         start = source.index(signature)
@@ -252,8 +254,9 @@ def test_torchrun_editorials(lab, tmp_path, size):
         env=env, capture_output=True, text=True, timeout=60,
     )
     assert run.returncode == 0, run.stdout + run.stderr
-    for task in ("gradient", "linear", "softmax"):
+    for task in ("gradient", "linear", "softmax", "measure"):
         assert f"PASS {task} on {size} ranks (gloo)" in run.stdout
+    assert "GB/s" in run.stdout and len(re.findall(r"^ +\d+ +[\d.]+ +\d+% +[\d.]+$", run.stdout, re.M)) == 5
 
 
 def test_exported_project_restarts_with_the_same_training_state(lab, tmp_path):
@@ -503,6 +506,11 @@ def test_advanced_graders_reject_plausible_errors(lab, tmp_path, slug, original,
     ("dist_accumulate", 2, "if flags:", "if bad:", "skipped should be True on every rank"),
     ("dist_accumulate", 3, "total += grad.float()", "total = (total.half() + grad).float()", "not close"),
     ("dist_accumulate", 2, "(scale * count)", "(scale * len(counts))", "not close|division by zero"),
+    ("dist_measure", 2, "        sync()\n        start", "        start", "median with"),
+    ("dist_measure", 2, "        sync()\n        times", "        times", "median with"),
+    ("dist_measure", 3, "op=dist.ReduceOp.MAX", "op=dist.ReduceOp.SUM", "one MAX"),
+    ("dist_measure", 3, "times.append(clock() - start)",
+     "times.append(clock() - start)\n        dist.all_reduce(torch.zeros(1))", "after the last measurement"),
     ("dist_ulysses", 2, "view(3, B, p, H // p, D).permute(2, 0, 3, 1, 4)", "view(3, p, H // p, B, D).permute(1, 0, 2, 3, 4)", "not close"),
     ("dist_ulysses", 3, "out.view(H // p, p, B, D).transpose(0, 1)", "out.view(p, H // p, B, D)", "not close"),
 ])
@@ -513,6 +521,23 @@ def test_combined_layouts_reject_plausible_errors(lab, tmp_path, slug, size, ori
     file.write_text(source.replace(original, mistake))
     with pytest.raises(AssertionError, match=message):
         load_gym(lab.root).load(slug).call(load_module(file), [size])
+
+
+def test_design_model_answer_can_be_submitted(lab):
+    meta, key = lab.meta("dist_design"), packages.answer_keys(lab)["dist_design"]
+    criteria = re.findall(r"^\d+\. ", key["rubric"], re.M)
+    prompt = []
+
+    def grader(statement, rubric, answer):
+        prompt.append((statement, rubric, answer))
+        return {"score": met / len(criteria), "criteria": [], "feedback": ""}
+
+    # One missed criterion still passes. Two do not.
+    for met, ok in [(7, True), (6, True), (5, False)]:
+        result = kinds.grade("essay", meta, key, key["explanation"], statement=lab.statement("dist_design"),
+                             essay_grader=grader)
+        assert result["ok"] is ok and result["score"] == met / 7
+    assert "40 billion" in prompt[0][0] and "480 GB" in prompt[0][1]
 
 
 def test_planning_solutions_match_exhaustive_search(lab):

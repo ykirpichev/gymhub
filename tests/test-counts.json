@@ -70,7 +70,7 @@
 "tests/test_courses.py": 26,
 "tests/test_diagnostics.py": 11,
 "tests/test_dispatcher.py": 12,
-"tests/test_distributed_gpu.py": 77,
+"tests/test_distributed_gpu.py": 82,
 "tests/test_envtasks.py": 40,
 "tests/test_envtasks_agent_surface.py": 2,
 "tests/test_envtasks_agentboard.py": 5,

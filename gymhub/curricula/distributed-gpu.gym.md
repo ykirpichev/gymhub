@@ -66,13 +66,13 @@ Most topics follow the same three steps. **Study** a small example that you can 
 |---|---|---|
 | Introduction to model parallelism | Decide what workers must exchange, in plain Python | 2¼ h |
 | PyTorch and training | Write collectives, replicas and sharded layers in real processes | 4½ h |
-| Loss, optimizer and combined layouts | Shard a loss and AdamW, train in mixed precision, then combine grids and pipelines | 4½ h |
+| Loss, optimizer and combined layouts | Shard a loss and AdamW, train in mixed precision, then combine grids and pipelines | 5¼ h |
 | Performance | Search for the best buckets, placement and activations to keep | 3¾ h |
 | Attention | Split one long sequence with a ring or an all-to-all | 3¾ h |
 | Checkpoint and capstone | Choose a layout, then build, train and restart a transformer | 6½ h |
-| Production and hardware lab | Move to NCCL and PyTorch's own APIs | 1 h |
+| Production and hardware lab | Time, debug and run your code with NCCL and PyTorch's own APIs | 1¼ h |
 
-The whole course takes about 26 hours. Few people need all of it at once, so pick a route.
+The whole course takes about 27 hours. Few people need all of it at once, so pick a route.
 
 - **Understand the ideas.** Take the first row, then read [Which layout solves your problem?](#/gym/distributed-gpu/dist_choose_study)
 - **Train models at work.** Take the first three rows, then [the checkpoint](#/gym/distributed-gpu/dist_choose_study) and [the production chapter](#/gym/distributed-gpu/dist_nccl_study).
@@ -2028,7 +2028,11 @@ The starter omits those blocking calls so it fails quickly. Repair the schedule 
 2. Call `compute_next()` exactly once while the first request is outstanding. This independent calculation returns the local second bucket.
 3. Wait for the first request using `work.wait()`. Reduce the second bucket with a synchronous SUM. Return `(first_sum, second_sum, hidden_ticks)`.
 
-Use the supplied deterministic timing model. The first communication takes `comm_ticks`, the computation takes `compute_ticks`, and the second communication is unchanged. Report the number of ticks saved compared with serial execution. With 7 and 4 ticks the answer is 4. The grader checks event order separately from the timing calculation. Actual speedup depends on the hardware.
+#### Report the saving
+
+`hidden_ticks` comes from a simple timing model, not from a clock. The first reduction takes `comm_ticks` and `compute_next()` takes `compute_ticks`. Run one after the other, they take the sum. Overlapped, they take as long as the longer one. Return the difference. With 7 and 4 ticks, that is `11 - 7 = 4`.
+
+The grader checks the order of events separately. The speedup on real hardware depends on the device.
 
 **Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
 
@@ -2869,6 +2873,113 @@ A sum over the wrong group is hard to notice. The shapes match, the ranks can ag
 The gradient uses the full prediction, so the row sum must finish first. The gradient itself needs no sum along the row, because each rank already holds every term for its own weights.
 
 **Going further.** Add a third axis for pipeline stages. A 2 × 2 × 2 grid has eight ranks, and each rank belongs to three groups.
+
+## Find the cycle behind a hang
+id: dist_deadlock
+difficulty: hard
+minutes: 35
+summary: Replay a job with overlapping groups and report which ranks block each other.
+concepts: deadlock, process groups, collective ordering, debugging
+
+A job on a 2 × 2 grid hangs. You check each group on its own with [your trace checker](#/gym/distributed-gpu/collective_mismatch), and every group's calls match. How can the job still be stuck?
+
+| Rank | First call | Second call |
+|---|---|---|
+| 0 | Row [0, 1] | Column [0, 2] |
+| 1 | Column [1, 3] | Row [0, 1] |
+| 2 | Column [0, 2] | Row [2, 3] |
+| 3 | Row [2, 3] | Column [1, 3] |
+
+Rank 0 waits for rank 1, which waits for rank 3, which waits for rank 2, which waits for rank 0. Nobody can move. Each group is fine, but the ranks disagree about the **order between groups**.
+
+Write the tool that finds this.
+
+#### Input
+
+- `groups[g]` lists the ranks of group g.
+- `programs[r]` lists the groups that rank r calls, in order. Every entry is a group that contains r. A program can be empty.
+
+A collective on group g completes when **every** member has g as its next call. All members then move on. A rank waits at its next call and does nothing else in the meantime. A rank exits after its last call.
+
+#### Output
+
+Return `[done, verdict, ranks]`.
+
+- `done[r]` is the number of calls that rank r completes before the job ends or gets stuck.
+- `verdict` is `"ok"` if every rank finishes. Then `ranks` is empty.
+- Otherwise follow the waiting ranks. Start at the lowest rank that has not finished. A rank waits for the **lowest-numbered** member of its group that is not at the same call. Go to that rank and repeat.
+    - If you reach a rank that has exited, `verdict` is `"exit"` and `ranks` contains only that rank.
+    - If you reach a rank for the second time, `verdict` is `"cycle"`. `ranks` lists the cycle in the order you follow it, starting with its lowest rank.
+
+```python
+solve([[0, 1], [2, 3], [0, 2], [1, 3]], [[0, 2], [3, 0], [2, 1], [1, 3]])
+# [[0, 0, 0, 0], "cycle", [0, 1, 3, 2]]
+```
+
+This is the job in the table. Groups 0 and 1 are the rows, 2 and 3 the columns.
+
+### Starter
+```python
+def solve(groups, programs):
+    # Complete every collective that can run, then follow the ranks that wait.
+    return [[0] * len(programs), "ok", []]
+```
+
+### Solution
+```python
+def solve(groups, programs):
+    done = [0] * len(programs)
+
+    def current(rank):
+        return programs[rank][done[rank]] if done[rank] < len(programs[rank]) else None
+
+    ready = list(range(len(groups)))
+    while ready:
+        group = ready.pop()
+        if all(current(rank) == group for rank in groups[group]):
+            for rank in groups[group]:
+                done[rank] += 1
+            # Only these ranks moved, so only their next groups can have become ready.
+            ready.extend({current(rank) for rank in groups[group]} - {None})
+    waiting = [rank for rank in range(len(programs)) if current(rank) is not None]
+    if not waiting:
+        return [done, "ok", []]
+    path, rank = [], waiting[0]
+    while rank not in path:
+        group = current(rank)
+        if group is None:
+            return [done, "exit", [rank]]
+        path.append(rank)
+        rank = min(other for other in groups[group] if current(other) != group)
+    cycle = path[path.index(rank):]
+    first = cycle.index(min(cycle))
+    return [done, "cycle", cycle[first:] + cycle[:first]]
+```
+
+### Tests
+```python
+solve([[0, 1], [2, 3], [0, 2], [1, 3]], [[0, 2], [3, 0], [2, 1], [1, 3]]) == [[0, 0, 0, 0], "cycle", [0, 1, 3, 2]]  # the hanging grid
+solve([[0, 1], [2, 3], [0, 2], [1, 3]], [[0, 2], [0, 3], [1, 2], [1, 3]]) == [[2, 2, 2, 2], "ok", []]  # rows first everywhere
+solve([[0, 1], [2, 3], [0, 2], [1, 3]], [[0, 2, 0], [0, 3], [1, 2], [1, 3]]) == [[2, 2, 2, 2], "exit", [1]]  # one extra call on rank 0
+solve([[0, 1, 2], [1, 2]], [[0, 0], [0, 1, 0], [0, 0, 1]]) == [[1, 1, 1], "cycle", [1, 2]]  # rank 0 waits but is not in the cycle
+solve([[0, 1], [1, 2], [2, 3]], [[0], [1, 0], [2, 1], []]) == [[0, 0, 0, 0], "exit", [3]]  # a chain ends at an exited rank
+solve([[0], [0, 1]], [[0, 0, 1], [1]]) == [[3, 1], "ok", []]  # a group with one member never waits
+solve([[0, 1, 2, 3], [2, 3], [0, 1]], [[0, 2, 0, 2], [0, 2, 0, 2], [0, 1, 0], [0, 1, 1, 0]]) == [[2, 2, 2, 2], "cycle", [2, 3]]  # stuck after some progress
+solve([[3, 4], [2, 3], [2, 4], [0, 1]], [[3, 3], [3, 3], [1, 2], [0, 1], [2, 0]]) == [[2, 2, 0, 0, 0], "cycle", [2, 3, 4]]  # an independent pair finishes
+solve([[0, 1]], [[], []]) == [[0, 0], "ok", []]  # nothing to do
+```
+
+### Hints
+- First simulate, then diagnose. The order in which you complete collectives does not change where the job gets stuck.
+- After the simulation, every unfinished rank waits for exactly one other rank under the rule. That makes the search a walk with no choices.
+- The walk can pass through ranks that are not part of the cycle. Cut them off before you rotate the list.
+
+### Editorial
+Completing one collective never prevents another, because each rank has only one next call. So any order gives the same stuck state. Instead of scanning all groups again after each step, look only at the next groups of the ranks that just moved. Each completed call then costs one check per group it leads to.
+
+The walk visits each rank at most once before it repeats or reaches an exited rank. In the fourth test, rank 0 waits for rank 1, but the real problem is between ranks 1 and 2. Reporting everyone who waits would hide that.
+
+**How to prevent it.** Use the same order of groups on every rank, for example always rows before columns. A cycle then cannot form, just as with locks that are always taken in the same order. PyTorch's flight recorder gives you the data for this analysis on a real job. It stores the last calls of each rank with their group.
 
 ## How do you keep a pipeline busy?
 id: dist_pipeline_study
@@ -5902,7 +6013,25 @@ Implement `fit(ids, state, steps, prompt, length)` and `validation_loss(ids, sta
 
 For `validation_loss`, return a scalar float tensor giving mean next-character cross-entropy on the supplied sequence without changing the state. Use exactly the first four reductions from milestone 2, including the row maximum and packed statistics. No backward pass or gather. Keep `fit` as a top-level function so the exported project can call it. A prompt may be longer than the context window.
 
-Inspect the training and validation curves and generated text. The grader compares the held-out metric at each pre-update boundary against the dense trajectory. To train longer, download your Python project and run `torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 40` with PyTorch installed. Try `--temperature 0.7` for seeded sampling, `--patience 4` for early stopping, or `--corpus text.txt --window 12 --batch 3 --accumulate 2 --warmup 4` for deterministic mini-batches with six windows per update. Supply text from the same alphabet. Accumulate equal-size micro-batches before clipping once. The default experiment uses fixed token features and the original full batch.
+#### What the grader checks
+
+It trains a dense model on the same text and compares the training loss before every update, the held-out loss at the same points, the final state and the generated IDs. The run shows you both curves and the text.
+
+#### Train longer on your machine
+
+Download your Python project. With PyTorch installed, run
+
+```bash
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 40
+```
+
+| Add | Effect |
+|---|---|
+| `--temperature 0.7` | Samples from the distribution with a fixed seed instead of taking the best character |
+| `--patience 4` | Stops when the held-out loss no longer improves |
+| `--corpus text.txt --window 12 --batch 3 --accumulate 2 --warmup 4` | Trains on your own text in mini-batches, with six windows per update. Use only characters from the model's alphabet. |
+
+Gradients from equal micro-batches are added up before the single clipping step.
 
 ### Starter
 ```python
@@ -6712,9 +6841,21 @@ Return the same tuple on every worker. Use ordinary Python numbers and do not ro
 4. Largest memory value across ranks, in bytes.
 5. Efficiency in percent relative to ideal linear scaling.
 
-Choose **Benchmark project** to measure your own training loop. The runner warms up once, then times three four-update windows per group on one, two and three CPU workers. Each window predicts 180 tokens. Compare the median rate, the spread between trials, the critical worker's reduction time and the largest persistent parameter and moment allocation. The grader also saves and restores your trained model and checks it against a dense model. Speed has no pass threshold.
+For example, two ranks each predict 100 tokens. Rank 0 takes 50 ms, 10 of them in collectives, and rank 1 takes 80 ms, 20 of them in collectives. Rank 1 is the slowest. The group handles `200 / 0.08 = 2500` tokens/s, and 25% of rank 1's time is communication. With a baseline of 2000 tokens/s, the efficiency is `2500 / (2 × 2000)`, or 62.5%.
 
-In **Benchmark comparison**, switch metrics and select a previous successful run after you change the attention implementation. Look for a speedup larger than the trial spread. A single fast trial is weak evidence. Record which group fits a 10 KiB persistent memory budget and maximizes throughput. Explain how your choice changes at 6 KiB.
+The grader also saves and restores your trained model and checks it against a dense model. Speed has no pass threshold.
+
+#### Benchmark your training loop
+
+Choose **Benchmark project**. The runner warms up once and then times three windows of four updates on one, two and three CPU workers. Each window predicts 180 tokens. Compare
+
+- the median rate and the spread between trials
+- the time the slowest worker spends in reductions
+- the largest allocation for parameters and moments.
+
+In **Benchmark comparison** you can switch metrics and compare with an earlier run after you change the attention code. Trust a speedup only if it is larger than the spread between trials.
+
+**Make a decision.** Which group has the highest throughput within 10 KiB of parameter and moment memory per worker? How does your choice change at 6 KiB?
 
 #### Optimize your own run
 
@@ -7450,17 +7591,39 @@ concepts: fault recovery, integrity checks, resharding, deterministic replay
 
 Keep the earlier helpers, including `profile`, `checkpoint`, `restore` and `fit`. Implement the following two functions using the standard library. No collectives are needed inside either function.
 
-**Publish.** The coordinator calls `commit(folder, meta)` after a barrier. A fresh `step-N` directory must contain exactly `rank-0.pt` through `rank-{world-1}.pt`. Raise `ValueError` if the set differs. The metadata dictionary contains integers `world`, `step`, `seed`, `cursor`, a finite numeric `validation` loss and possibly additional run settings. Preserve all fields. Atomically publish `manifest.json` with keys `meta` and `sha256`. The latter maps each filename to the lowercase SHA-256 hex digest of its bytes.
+#### Publish with `commit(folder, meta)`
 
-**Select.** Implement `select_checkpoint(root, best=False, accept=None)` and call it from `solve`. Examine `step-N` directories. Ignore missing or malformed manifests, mismatched step numbers, absent or extra shards, and any digest mismatch. World sizes are 1, 2, 3 or 6. Return `(folder, meta)` as a Path and dictionary. Choose the greatest valid numeric step by default. With `best=True` minimize validation loss and prefer the later step in a tie. Raise `ValueError` if nothing qualifies.
+All ranks have written their shards to a fresh `step-N` directory and passed a barrier. Now one coordinator calls your function.
 
-Validate integer types strictly, including seed and cursor. Booleans do not count as integers. Step and cursor must be nonnegative. When `accept` is supplied, call `accept(folder, meta)` after validating the hashes and skip the generation if it returns false. This allows the launcher to check run settings, validation history, the optimizer step and the next window before ranking. If you have an older draft, add this optional parameter and check to your selector.
+1. Check that the shards are exactly `rank-0.pt` to `rank-{world-1}.pt`. Raise `ValueError` if one is missing or there is an extra one.
+2. Write `manifest.json` **atomically**, so that a reader never sees half a file. It has two keys. `meta` is the dictionary you received, with all its fields. `sha256` maps each shard's filename to the lowercase hex SHA-256 digest of its bytes.
 
-Choose **Verify project** to run your assembled project with the download launcher. The runner measures scaling, stops a writer at step 8, damages step 6 and restarts from step 4. It uses two windows per micro-batch and accumulates twice, so four further updates must replay precisely 16 windows. Compare the final weights, both AdamW moments, training and validation curves and generated text with an uninterrupted run. Both 2 → 3 and 3 → 2 are tested.
+| Field of `meta` | Valid value |
+|---|---|
+| `world` | The integer 1, 2, 3 or 6 |
+| `step`, `cursor` | Nonnegative integers |
+| `seed` | An integer |
+| `validation` | A finite number, the held-out loss |
+| Anything else | Run settings. Keep them unchanged. |
+
+#### Select with `select_checkpoint(root, best=False, accept=None)`
+
+Look at every `step-N` directory in `root` and call this function from `solve`. **Skip** a checkpoint, without raising an error, in any of these cases:
+
+- its manifest is missing or malformed, or a field above is invalid. A boolean does not count as an integer.
+- the step in the manifest differs from the directory name
+- a shard is missing, there is an extra one, or a digest does not match
+- `accept` is given and `accept(folder, meta)` returns false. Call it only after the digests match. The launcher uses it to check run settings and the next data window.
+
+Return `(folder, meta)`, a `Path` and a dictionary. By default choose the highest step **as a number**. With `best=True` choose the lowest validation loss, and the later step on a tie. Raise `ValueError` if no checkpoint is left.
+
+#### Verify your project
+
+Choose **Verify project** to run everything you have built. The runner measures scaling, stops a writer at step 8, damages the checkpoint of step 6 and restarts from step 4 with a different number of workers. Each update uses two micro-batches of two windows, so the next four updates must replay exactly the same 16 windows. The final weights, both AdamW moments, both loss curves and the generated text must match a run without interruption. It tests 2 → 3 and 3 → 2 workers.
 
 #### Run a failure drill
 
-Use a fresh project directory. The first command intentionally exits unsuccessfully during the third save. The second resumes the last intact generation at step 8 and completes four more steps.
+Use a fresh project directory. The first command fails on purpose during the third save. The second resumes from the last intact checkpoint, at step 8, and completes four more steps.
 
 ```bash
 torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 12 --checkpoints runs --every 4 --fail-at 12
@@ -8028,6 +8191,162 @@ It prints 0.0002 seconds, which would mean about 5 TB per second. Which statemen
 ### Explanation
 The clock measured how long the CPU needed to queue the work. `wait()` orders later GPU operations after the collective, so using `gradient` next is safe. That ordering happens on the GPU, and the CPU does not see it. A call without `async_op=True` also returns once the work is queued and ordered, so it has the same problem. Synchronize before both clock readings.
 
+## Time a collective on a device with a queue
+id: dist_measure
+difficulty: hard
+minutes: 30
+summary: Benchmark work that runs asynchronously and report the slowest rank, not your own clock.
+concepts: benchmarking, CUDA streams, NCCL, stragglers, profiling
+
+Write the timing loop you would use for NCCL. You do not need a GPU. The grader passes in a simulated device that queues work as a GPU does, and three functions to use it.
+
+- `run()` adds the collective to the queue and returns almost at once. On a GPU this is `dist.all_reduce(buffer)`.
+- `sync()` waits until the queue is empty. On a GPU this is `torch.cuda.synchronize()`.
+- `clock()` returns the CPU time in seconds, like `time.perf_counter()`.
+
+#### What to do
+
+1. Call `run()` exactly `warmup` times without measuring. The first calls are slow, because connections are set up.
+2. Measure `repeats` further calls of `run()`, one at a time. Each time must contain the whole collective and nothing that was queued before it.
+3. **After** the last measurement, exchange the times with a single `dist.all_reduce` with MAX on a **float64** tensor of `repeats` elements. For each repetition this gives the time of the slowest rank.
+
+Work from earlier code can still be in the queue when your function starts. `repeats` is odd and positive, and `warmup` can be 0.
+
+#### Output
+
+Return `(median, spread)` as Python floats, equal on all ranks.
+
+- `median` is the median over the repetitions of the slowest rank's time, in seconds.
+- `spread` is the largest of these times minus the smallest, divided by the median.
+
+Suppose rank 0 measures 1, 5 and 2 ms and rank 1 measures 4, 1 and 3 ms. The slowest times are 4, 5 and 3 ms. The median is 4 ms and the spread is 0.5. Both ranks alone would report a smaller median, 2 or 3 ms.
+
+**Submit** checks two and three processes. Then run the same function on real hardware in [the torchrun lab](#/gym/distributed-gpu/torchrun_lab).
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(run, sync, clock, warmup, repeats):
+    start = clock()
+    for _ in range(repeats):
+        run()
+    # What did this clock really measure?
+    return (clock() - start) / repeats, 0.0
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(run, sync, clock, warmup, repeats):
+    for _ in range(warmup):
+        run()
+    times = []
+    for _ in range(repeats):
+        sync()
+        start = clock()
+        run()
+        sync()
+        times.append(clock() - start)
+    slowest = torch.tensor(times, dtype=torch.float64)
+    dist.all_reduce(slowest, op=dist.ReduceOp.MAX)
+    median = slowest.median()
+    return median.item(), ((slowest.max() - slowest.min()) / median).item()
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+class Device:
+    """A CPU clock and one queue. Only sync() makes the CPU wait for the queue."""
+
+    def __init__(self, durations, pending, trace):
+        self.durations, self.trace = list(durations), trace
+        self.now, self.calls = 100., 0
+        self.idle_at = self.now + pending
+
+    def clock(self):
+        assert not self.trace, "Exchange the times after the last measurement."
+        return self.now
+
+    def run(self):
+        assert not self.trace, "Exchange the times after the last measurement."
+        assert self.calls < len(self.durations), "Too many calls of run(). Use warmup + repeats."
+        self.now += 2e-5
+        self.idle_at = max(self.idle_at, self.now) + self.durations[self.calls]
+        self.calls += 1
+
+    def sync(self):
+        self.now = max(self.now, self.idle_at)
+
+
+def check(solve, rank, p, trace):
+    import random
+    import statistics
+    # A slow warm-up, a busy queue at the start, and a different straggler in each repetition.
+    for warmup, repeats, pending in [(2, 5, 0.05), (0, 3, 0.02), (3, 1, 0.), (1, 9, 0.5)]:
+        rng = random.Random(900 + repeats)
+        rows = [[0.2 + 0.1 * r for _ in range(warmup)] + [rng.uniform(0.001, 0.009) for _ in range(repeats)]
+                for r in range(p)]
+        if repeats == 3:  # the two-rank example from the statement
+            rows = [[t / 1000 for t in ([1, 5, 2], [4, 1, 3], [1, 1, 1])[r]] for r in range(p)]
+        slowest = [max(times) + 2e-5 for times in zip(*rows)][warmup:]
+        median = statistics.median(slowest)
+        trace.clear()
+        device = Device(rows[rank], pending, trace)
+        got = solve(device.run, device.sync, device.clock, warmup, repeats)
+        assert device.calls == warmup + repeats, f"Call run() {warmup + repeats} times, not {device.calls}."
+        assert trace == [("MAX", repeats)], f"Expected one MAX of {repeats} elements, got {trace}"
+        assert isinstance(got, tuple) and len(got) == 2, "Return (median, spread)."
+        for name, value, want in zip(("median", "spread"), got, (median, (max(slowest) - min(slowest)) / median)):
+            assert abs(float(value) - want) <= 1e-8 + 1e-6 * want, (
+                f"{name} with warmup={warmup}, repeats={repeats}: expected {want:.6f}, got {float(value):.6f}")
+```
+
+### Hints
+- Before you read the start time, the queue must be empty. Before you read the end time, it must be empty again.
+- Keep a list of times. A reduction between two measurements would disturb the next one.
+- Reduce first and take the median second. The slowest rank can change from one repetition to the next.
+
+### Editorial
+Without the first `sync()`, the time includes the warm-up or other earlier work. Without the second one, it contains only the time to queue the call, a few microseconds here.
+
+The order of the two statistics matters. A synchronous training step waits for the slowest rank **in that step**. If ranks take turns being slow, each rank's own median looks fine while every step is late.
+
+Report the spread together with the median. A new setting that is 3% faster means little if the repetitions differ by 20%.
+
+#### PyTorch lab solution
+
+```python
+def measure(run, sync, clock, warmup, repeats, device):
+    for _ in range(warmup):
+        run()
+    times = []
+    for _ in range(repeats):
+        sync()
+        start = clock()
+        run()
+        sync()
+        times.append(clock() - start)
+    slowest = torch.tensor(times, dtype=torch.float64, device=device)
+    dist.all_reduce(slowest, op=dist.ReduceOp.MAX)
+    median = slowest.median()
+    return median.item(), ((slowest.max() - slowest.min()) / median).item()
+```
+
 ## Which PyTorch API replaces your loop?
 id: dist_api_study
 minutes: 10
@@ -8098,22 +8417,23 @@ The second part prints a `Partial(sum)` placement on both ranks. `DTensor` knows
 # Optional hardware lab
 Run the same calculations with one process per worker and check every rank against a dense reference.
 
-## Run three collectives with torchrun
+## Run your collectives with torchrun
 id: torchrun_lab
 minutes: 30
-summary: Replace three incorrect local calculations with real distributed PyTorch code.
+summary: Replace incorrect local calculations with real distributed PyTorch code, then measure your own link.
 concepts: torch.distributed, torchrun, Gloo, NCCL, all-reduce
 
-Save [distributed_gpu.py](/static/distributed_gpu.py) and open it in an editor. This optional lab runs on your machine with a distributed build of PyTorch. The starter sets up a process group, passes only local tensors to your functions and checks each result against a single-process calculation. It deliberately starts with three **local-only** implementations.
+Save [distributed_gpu.py](/static/distributed_gpu.py) and open it in an editor. This optional lab runs on your machine with a distributed build of PyTorch. The starter sets up a process group, passes only local tensors to your functions and checks each result against a single-process calculation. It deliberately starts with four **incorrect** implementations.
 
 #### Start on two CPU processes
 
-From the folder containing the file, run the first command. Read the per-rank error, fix `gradient` and run it again. Repeat for the other two functions.
+From the folder containing the file, run the first command. Read the per-rank error, fix `gradient` and run it again. Repeat for the other functions.
 
 ```bash
 torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py gradient
 torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py linear
 torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py softmax
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py measure
 ```
 
 | Function to edit | What is local | What to return |
@@ -8121,12 +8441,13 @@ torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py softmax
 | [gradient](#/gym/distributed-gpu/dist_gradient) | Mean gradient vector and integer count | Global example-weighted mean on every rank, including idle workers |
 | [linear](#/gym/distributed-gpu/dist_linear) | Input slice, matching weight rows and full bias | Full output vector on every rank |
 | [softmax](#/gym/distributed-gpu/dist_softmax) | One vocabulary shard | Just this shard's probabilities under the global softmax |
+| [measure](#/gym/distributed-gpu/dist_measure) | The times on this rank's clock | The median and spread of the slowest rank's time |
 
-Use `dist.all_reduce(buffer, op=dist.ReduceOp.SUM)` or `dist.ReduceOp.MAX`. These calls update the tensor in place. All ranks must make matching calls in the same order, even when the local example count is zero. A local vocabulary may have a different length from its neighbors, so reduce scalar summaries. Each process exercise includes the corresponding lab solution in its own editorial after submission. For credit on the board, submit the corresponding [gradient](#/gym/distributed-gpu/dist_gradient), [linear](#/gym/distributed-gpu/dist_linear) and [softmax](#/gym/distributed-gpu/dist_softmax) exercises.
+Use `dist.all_reduce(buffer, op=dist.ReduceOp.SUM)` or `dist.ReduceOp.MAX`. These calls update the tensor in place. All ranks must make matching calls in the same order, even when the local example count is zero. A local vocabulary may have a different length from its neighbors, so reduce scalar summaries. Each process exercise includes the corresponding lab solution in its own editorial after submission. For credit on the board, submit the linked exercises in the table.
 
 #### Change the world size and device
 
-Once each task passes, check all three together. The first command uses Gloo on three CPU processes. The second needs a CUDA build of PyTorch with NCCL and two visible NVIDIA GPUs.
+Once each task passes, check all of them together. The first command uses Gloo on three CPU processes. The second needs a CUDA build of PyTorch with NCCL and two visible NVIDIA GPUs.
 
 ```bash
 torchrun --master-addr=127.0.0.1 --nproc-per-node=3 distributed_gpu.py all
@@ -8136,5 +8457,25 @@ torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py all --cud
 If Gloo cannot resolve the network interface on macOS, run `export GLOO_SOCKET_IFNAME=lo0` in the same terminal and retry. If the default port is busy, add `--master-port=29579` before the filename.
 
 The launcher sets `LOCAL_RANK` to select a device on this host. The process group rank identifies the worker across the job. The script checks every rank and prints a pass line per task. These checks run outside the board and do not affect your graded exercise count.
+
+#### Measure your own link
+
+After `measure` passes, the script times real all-reduces from 4 KiB to 16 MiB. It fits the [startup and rate](#/gym/distributed-gpu/dist_link_study) to the smallest and largest size, then predicts the sizes in between. This is a sample from two CPU processes. Yours will differ.
+
+```text
+All-reduce on 2 ranks (gloo), startup 403 us, 1.64 GB/s
+   KiB  median ms  spread  predicted ms
+     4      0.405     62%         0.405
+    64      0.434     63%         0.443
+  1024      0.989     42%         1.041
+  4096      2.866     43%         2.955
+ 16384     10.612     26%        10.612
+```
+
+Run it with and without `--cuda` if you can, and answer three questions.
+
+1. Where is the prediction off by more than the spread? A library can switch algorithms between small and large tensors, which one straight line cannot describe.
+2. At which size does the transfer take as long as the startup? Tensors much smaller than this gain from being packed together.
+3. On GPUs, remove the second `sync()` and run it again. How fast does your network appear to be now?
 
 **Explain your result.** Which functions return identical outputs across ranks? Why can two correct softmax outputs have different lengths? Predict which test breaks if you move bias inside the reduction, then try it.

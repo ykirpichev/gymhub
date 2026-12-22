@@ -23,7 +23,7 @@ async function check(browser, width) {
     await page.locator(`.track-head a[href="${lab}/${slug}"]`).waitFor();
   }
   await fits();
-  for (const [course, anchor, count] of [["pytorch-numpy", "ddp_lesson", 104], ["gpu-interview", "parallelism_lesson", 115]]) {
+  for (const [course, anchor, count] of [["pytorch-numpy", "ddp_lesson", 106], ["gpu-interview", "parallelism_lesson", 117]]) {
     await page.goto(process.argv[2] + "/#/gym/" + course);
     const track = page.locator(`.course-track:has(a[href="#/gym/${course}/${anchor}"]) + .course-track`);
     const gradient = track.locator(`.ex-row[href="${lab}/dist_gradient/in/${course}"]`);
@@ -46,8 +46,8 @@ async function check(browser, width) {
     if (course === "gpu-interview") await track.locator(`a[href="${lab}"]`).click();
   }
   await page.locator(".gym-intro h2").filter({hasText: "Distributed GPU programming"}).waitFor();
-  assert.equal(await page.locator(".ex-row").count(), 115);
-  assert.match(totals["distributed-gpu"], /^1 of 76 /);
+  assert.equal(await page.locator(".ex-row").count(), 117);
+  assert.match(totals["distributed-gpu"], /^1 of 78 /);
   await fits();
   await page.locator(`.ex-row[href="${lab}/dist_gradient"] .mark.good`).waitFor();
   const shot = async (node, name) => {
@@ -108,7 +108,7 @@ async function check(browser, width) {
     await page.locator(".dg-mesh").waitFor();
     await page.goto(process.argv[2] + "/" + lab);
     await page.locator(`.ex-row[href="${lab}/dist_groups_quiz"] .mark.good`).waitFor();
-    assert.match(await page.locator(".gym-intro .studio-progress").innerText(), /2 of 76/);
+    assert.match(await page.locator(".gym-intro .studio-progress").innerText(), /2 of 78/);
   }
   await page.goto(process.argv[2] + "/" + lab + "/model_quiz");
   await page.locator(".q-match").waitFor();
