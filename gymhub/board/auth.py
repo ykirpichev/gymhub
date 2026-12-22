@@ -505,6 +505,7 @@ def current_user(request: Request) -> User:
     user = _current_user(request)
     if not user.is_admin:
         metrics.activity.seen(user.uid)  # in memory; written once a day per member (gymhub/metrics.py)
+        request.state.member_activity = True
     return user
 
 

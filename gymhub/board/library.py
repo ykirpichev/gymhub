@@ -7,7 +7,6 @@ one marker lookup and (for an exercise) one problem lookup, even on large course
 import json
 import re
 from html import escape
-from threading import Lock
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -18,7 +17,6 @@ from gymhub.board import gyms, papers, previews, seo, study
 from gymhub.store import problem_id
 
 router = APIRouter()
-_lock = Lock()
 _md = MarkdownIt("commonmark", {"html": False}).enable("table")
 LABEL = {"code": "Coding exercise", "lesson": "Lesson", "checklist": "Checklist", "essay": "Written response",
          "answer": "Short answer", "choice": "Multiple choice", "order": "Ordering", "match": "Matching",
@@ -26,31 +24,18 @@ LABEL = {"code": "Coding exercise", "lesson": "Lesson", "checklist": "Checklist"
 
 
 def _courses():
-    store = gyms._board().store
-    rev = (store.get("board_cache", "guest") or {}).get("rev")
-    cached = store.catalog_cache.get("library")
-    if rev and cached and cached[0] == rev:
-        return cached[1]
-    with _lock:
-        for _ in range(3):
-            # Any gym or version write atomically changes this marker, across instances.
-            rev = (store.get("board_cache", "guest") or {}).get("rev")
-            cached = store.catalog_cache.get("library")
-            if rev and cached and cached[0] == rev:
-                return cached[1]
-            courses = {}
-            for gym, doc in store.recent("gyms", "updated_at", catalog.MAX_GYMS):
-                if not packages.GYM_ID.fullmatch(gym) or not gyms._guest_version(store, gym, doc):
-                    continue
-                rows = catalog.browse(store, gym, doc, published_only=True)
-                steps = [p for p in rows if p["kind"] in kinds.KINDS and packages.SLUG.fullmatch(p["slug"] or "")]
-                if steps:
-                    steps.sort(key=lambda p: p["order"] or 0)
-                    courses[gym] = (doc, steps)
-            if (store.get("board_cache", "guest") or {}).get("rev") == rev:
-                store.catalog_cache["library"] = (rev, courses)
-                return courses
-    raise HTTPException(503, "The catalog is changing. Please retry.")
+    return gyms.guest_view(gyms._board().store, "library", _outlines)
+
+
+def _outlines(store, sources):
+    courses = {}
+    for gym, (doc, _) in sources.items():
+        rows = catalog.browse(store, gym, doc, published_only=True)
+        steps = [p for p in rows if p["kind"] in kinds.KINDS and packages.SLUG.fullmatch(p["slug"] or "")]
+        if steps:
+            steps.sort(key=lambda p: p["order"] or 0)
+            courses[gym] = (doc, steps)
+    return courses
 
 
 def _papers():
@@ -114,7 +99,7 @@ def _page(path, title, description, content, *, status=200, index=True, **data):
     name = title + " · GymHub"
     head = seo.head_tags(path, name, _snippet(description), index=index and status == 200)
     member = "#" + path.replace("/gyms/", "/gym/", 1)
-    html = gyms._board().INDEX_HTML.replace("<title>GymHub</title>", head, 1)
+    html = gyms.guest_html().replace("<title>GymHub</title>", head, 1)
     html = (html.replace("<body>", '<body class="guest-mode signed-out public-library">')
             .replace('<script src=', '<script defer src=')
             .replace('href="#/"', 'href="/guest"').replace('href="#/plans"', 'href="/guest#/plans"')

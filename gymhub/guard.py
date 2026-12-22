@@ -8,7 +8,8 @@ Three layers, cheapest first:
 2. `Fuse`, shared by every instance through one document a day (board_usage/{UTC day}, written about
    once a minute under load or every fifteen minutes when quiet): the board counts its Firestore reads and writes, the bytes
    it sends and the requests it answers. Past a daily limit it rests until 00:00 UTC: admins and
-   their machines are served on production. Staging pauses admin work and idle workers as well.
+   their machines are served on production. Public guest practice stays available
+   if only writes are exhausted. Staging pauses admin work and idle workers as well.
    An admin can give it another day's
    allowance (Admin, Daily limits). Past GYMHUB_DAILY_REQUESTS it also asks the kill switch to close the
    door (`close`), because Cloud Run bills even the requests it turns away.
@@ -252,6 +253,20 @@ class Fuse:
     def staging_paused(self) -> bool:
         return self.resting and self.staging()
 
+    def guest_write_pause(self) -> bool:
+        """Public reads may continue only when writes alone stopped production."""
+        if not self.resting or self.staging():
+            return False
+        with self._lock:
+            limits = daily_limits()
+            scale = 1 + self.totals.get("extra", 0)
+            if not limits["writes"] or self.totals.get("writes", 0) <= limits["writes"] * scale:
+                return False
+            # Count this instance's unflushed work too. Don't wait for the next
+            # shared update to stop serving guests at another limit.
+            return all(not limits[k] or self.totals.get(k, 0) + self.pending[k] < limits[k] * scale
+                       for k in ("reads", "requests", "egress"))
+
     def due(self, *, active: bool = False) -> bool:
         if today() != self.day:
             return True
@@ -323,7 +338,12 @@ class Fuse:
                 doc["expire_at"] = expires_in(3 * 86400)
                 return doc
 
-            totals = self._store_fn().transact(USAGE, day, apply)
+            # A fresh instance needs the current limits before it starts serving.
+            # With no activity to record, read the ledger without rewriting it.
+            if not by_route and not any(pending.values()):
+                totals = apply(self._store_fn().get(USAGE, day))
+            else:
+                totals = self._store_fn().transact(USAGE, day, apply)
             with self._lock:
                 self.totals = totals
                 self.resting = bool(totals.get("resting"))
