@@ -159,6 +159,7 @@ async function check(browser, width) {
   const threads = JSON.parse(await read(notebook)).workspace.threads;
   assert.equal(threads.length,2);
   assert.equal(await page.inputValue(".pl-review textarea"),"Member explanation");
+  await page.click("#step-equation .pl-help summary");
   assert.match(await page.innerText("#step-equation [data-term=attention]"),/✓/);
   assert.match(await page.innerText("#step-equation [data-term=mass]"),/✓/);
   assert(threads.some(t=>t.id==="old-thread"));
