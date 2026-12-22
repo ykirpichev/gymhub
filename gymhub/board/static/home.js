@@ -466,7 +466,7 @@ function planIntro({plan, step, day, resume}) {
 }
 
 // Fixed examples so visitors can explore the tools without an account or model calls.
-function learningPreview(visitor) {
+function learningPreview(visitor, heading = "h2") {
   const examples = [
     {
       name: "Personal study plans", icon: "calendar", title: "NumPy · 3-day plan",
@@ -496,7 +496,7 @@ function learningPreview(visitor) {
     },
   ];
   return `<section class="learning-preview" aria-labelledby="preview-heading">
-    <header><h2 id="preview-heading">Learn faster with agents that know your context</h2>
+    <header><${heading} id="preview-heading">Learn faster with agents that know your context</${heading}>
       <a href="${visitor ? "/guest" : ""}#/plans/numpy">Try the NumPy lab ${studioIcon("arrow")}</a></header>
     <div class="preview-layout">
       <div class="preview-choices" role="group" aria-label="Choose an example">
@@ -514,7 +514,7 @@ function learningPreview(visitor) {
           </article>`).join("")}
       </div>
     </div>
-    <small>${visitor ? "Sign in to use the AI features. Guest practice works without an account." : state.me?.can_generate_plans && state.me.study_chat
+    <small>${visitor ? '<button type="button" class="signin-inline" data-signin>Sign in</button> to use the AI features. Guest practice works without an account.' : state.me?.can_generate_plans && state.me.study_chat
       ? 'All three are included with your account. <a href="#/plans/new">Create a plan</a>, or open any lesson and select some text.'
       : "AI features depend on your account and course."} You can also <a href="${visitor ? "/guest" : ""}#/plans/export">give our planning prompt to your own agent</a>.</small>
   </section>`;
@@ -533,27 +533,30 @@ function computePreview(visitor) {
 }
 
 // The public landing page and Home share the same local search.
-function goalIntro(visitor = false, joining = false, focus = null) {
+function goalIntro(visitor = false, joining = false, focus = null, heading = "h1") {
   const prompt = joining ? "" : `<form class="goal-form">
         <label for="learning-goal">What do you want to learn?</label>
         <div class="goal-field">
           ${visitor ? "" : studioIcon("search")}
-          <input type="search" id="learning-goal" required maxlength="3000" autocomplete="off" placeholder="Try “NumPy broadcasting”">
+          <input type="search" id="learning-goal" required maxlength="3000" autocomplete="off" placeholder="Try “${visitor ? "FlashAttention" : "NumPy broadcasting"}”">
           <button class="button">Find practice ${studioIcon("arrow")}</button>
         </div>
       </form>
       <div class="goal-links">${visitor
-        ? `<a href="/guest#/papers/flash-attention/quick">${studioIcon("book")} Read FlashAttention in ${paperPaths.quickMinutes} minutes</a>
-           <a href="/gyms">${studioIcon("layers")} Browse all courses</a>
-           <a class="guest-start" href="/guest">${studioIcon("code")} Fix a bug without an account</a>`
+        ? `<a href="/gyms">${studioIcon("layers")} Browse courses</a>
+           <a class="guest-start" href="/guest">${studioIcon("code")} Fix a bug as a guest</a>`
         : `<a class="goal-plan" href="#/plans/new">${studioIcon("calendar")} ${state.me?.plan_agent || state.me?.can_generate_plans ? "Have an AI agent plan it" : "Plan it day by day"}</a>
            <a href="#/papers">${studioIcon("book")} Predict a paper’s result</a>
            <a href="#/gyms" aria-label="Browse courses">${studioIcon("layers")} Courses</a>`}</div>`;
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
-       <h1>Understand a paper. <span>Then build its key idea.</span></h1>
-       <p>Read with a guide, then write the idea in code and run it. Learn faster with a ${joining ? "personal study plan" : '<a href="#/plans">personal study plan</a>'} made by an AI agent, and get help that already knows your code. Practice <span data-language="rust">Rust</span>, <span data-language="golang">Go</span> or <span data-language="rattle">Rattle</span>, debug PyTorch code and benchmark CUDA kernels on your own GPU.</p>
-       ${prompt}</section>`
+       <div class="welcome-search">
+         <${heading}>Understand a paper. <span>Then build its key idea.</span></${heading}>
+         <p>${joining ? "Get a personal study plan" : 'Try the example or get a <a href="#/plans">personal study plan</a>'} for <span data-language="rust">Rust</span>, <span data-language="golang">Go</span> or <span data-language="rattle">Rattle</span>.</p>
+         ${prompt}
+       </div>
+       ${joining ? "" : paperPaths.feature(true)}
+     </section>`
     : focus
       ? `${planIntro(focus)}
          <details class="panel studio-fold other-goal"><summary><h2>Explore another goal</h2>${studioIcon("chevron")}</summary>${prompt}</details>`
@@ -708,26 +711,50 @@ function bindGoal(gyms) {
     };
   }
   if (view.querySelector(".landing-hero")) {
+    const dialog = view.querySelector(".signin-dialog");
+    const heading = view.querySelector(".signin-card h2");
+    if (dialog) {
+      heading.id = "signin-title";
+      const homeUrl = location.href;
+      const homeTitle = heading.textContent;
+      function dismiss() {
+        if (location.hash === "#/plans" || location.hash === "#/compute") history.replaceState(null, "", homeUrl);
+        heading.textContent = homeTitle;
+        dialog.close();
+      }
+      dialog.querySelector(".signin-close").onclick = dismiss;
+      dialog.oncancel = dismiss;
+      dialog.onclick = event => { if (event.target === dialog) dismiss(); };
+    }
+    function openSignIn() {
+      if (dialog) return dialog.showModal();
+      heading.tabIndex = -1;
+      heading.focus({preventScroll: true});
+      heading.closest(".signin-card").scrollIntoView();
+    }
+    for (const button of document.querySelectorAll("[data-signin]")) {
+      if (dialog) button.setAttribute("aria-haspopup", "dialog");
+      else button.removeAttribute("aria-haspopup");
+      button.onclick = openSignIn;
+    }
     // Jump within the page without replacing a pending post-login route.
-    for (const button of document.querySelectorAll(".landing-nav button")) {
+    for (const button of document.querySelectorAll(".landing-nav [data-section]")) {
       button.onclick = () => {
         const section = view.querySelector("." + button.dataset.section);
-        const title = section.querySelector("h2");
+        const title = section.querySelector("h1, h2");
         title.tabIndex = -1;
         title.focus({preventScroll: true});
         section.scrollIntoView();
       };
     }
     // Keep the destination hash for the router, which starts after sign-in.
-    const heading = view.querySelector(".signin-card h2");
     for (const link of view.querySelectorAll('a[href="#/plans"], a[href="#/compute"]')) {
       const title = link.hash === "#/plans" ? "Sign in to open Plans" : "Sign in to open Compute";
       if (location.hash === link.hash) heading.textContent = title;
       link.onclick = event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         heading.textContent = title;
-        heading.tabIndex = -1;
-        heading.focus();
+        openSignIn();
       };
     }
   }

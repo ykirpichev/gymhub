@@ -779,12 +779,22 @@ const paperPaths = (() => {
     };
   }
 
-  // Home and landing: one card that leads to the first paper.
+  // The public introduction uses a short example. Workspaces show the full reading path.
   function feature(visitor = false, week = null) {
     const paper = papers["flash-attention"];
     const data = load(paper.id);
     const done = paper.steps.filter(s => data.done.includes(s.id)).length;
     const href = (visitor ? "/guest" : "") + pathHref(paper.id) + "/quick";
+    const label = done ? `Continue · ${done} of ${paper.steps.length} done` : "Start reading";
+    if (visitor) return `<aside class="paper-example" aria-labelledby="paper-example-title">
+      <div class="studio-kicker">${studioIcon("book")} Example paper · ${quickMinutes} min read</div>
+      <h3 id="paper-example-title">${paper.title}</h3>
+      <p>See how FlashAttention avoids storing every score, then merge two blocks of attention in Python.</p>
+      <div class="goal-links">
+        <a href="${href}">${label} ${studioIcon("arrow")}</a>
+        <a href="${flashJourney.link(true)}">Code the merge ${studioIcon("arrow")}</a>
+      </div>
+    </aside>`;
     return `<section class="studio paper-feature" aria-labelledby="paper-feature-title">
       <div class="paper-feature-copy">
         <div class="story-label">${studioIcon("book")} Read a paper fast</div>
@@ -793,9 +803,9 @@ const paperPaths = (() => {
       </div>
       <div class="paper-feature-steps">
         <ol>${paper.steps.map(s => `<li class="${data.done.includes(s.id) ? "done" : ""}"><b>${esc(s.title)}</b><span>${s.minutes} min</span></li>`).join("")}
-          <li class="${week ? "done" : ""}"><span>12 min</span><b><a href="${flashJourney.link(visitor || guestMode())}">Code the merge</a></b></li>
+          <li class="${week ? "done" : ""}"><span>12 min</span><b><a href="${flashJourney.link(guestMode())}">Code the merge</a></b></li>
           <li class="${week?.passed_at ? "done" : ""}"><b>Seven-day coding check</b></li></ol>
-        <a class="button primary" href="${href}">${done ? `Continue · ${done} of ${paper.steps.length} done` : "Start reading"} ${studioIcon("arrow")}</a>
+        <a class="button primary" href="${href}">${label} ${studioIcon("arrow")}</a>
       </div>
     </section>`;
   }
