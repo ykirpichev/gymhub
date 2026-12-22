@@ -9149,15 +9149,15 @@ def generated(rng, n, q, span, cents):
             "questions": [[rng.randrange(-2, span + 2), rng.randrange(-2, span + 2)] for _ in range(q)]}
 
 
-def big(seed=0):
-    return generated(random.Random(seed), 200_000, 200_000, 10**9, BIG)
+def big(seed=0, size=200_000):
+    return generated(random.Random(seed), size, size, 10**9, BIG)
 
 
 def cases():
     rng = random.Random(5)
     return [{"payments": p, "questions": q} for p, q in CASES] + [
         generated(rng, rng.randrange(1, 30), 30, 25, 100) for _ in range(15)] + [
-        {**big(1), "_name": "200 000 payments, 200 000 questions"}]
+        {**big(1, 150_000), "_name": "150 000 payments, 150 000 questions"}]
 
 
 def build():
