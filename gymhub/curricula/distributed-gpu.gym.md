@@ -14,6 +14,9 @@ Start with two workers counting correct predictions. Study how they share result
 - [PyTorch distributed communication](https://docs.pytorch.org/docs/2.9/distributed.html): Look up the in-place collective operations and process group lifecycle.
 - [PyTorch torchrun](https://docs.pytorch.org/docs/2.9/elastic/run.html): Launch one process per device and read its rank.
 - [Megatron-LM](https://arxiv.org/abs/1909.08053): Follow a matrix multiply split across GPUs.
+- [GPipe](https://arxiv.org/abs/1811.06965): Read about microbatches and pipeline stages.
+- [Megatron-LM on GPU clusters](https://arxiv.org/abs/2104.04473): See tensor, pipeline and data parallelism combined in one job.
+- [PyTorch DeviceMesh](https://docs.pytorch.org/tutorials/recipes/distributed_device_mesh.html): Build named process groups for a grid of ranks.
 - [Ring Attention](https://arxiv.org/abs/2310.01889): Compare the capstone with blockwise attention across devices.
 - [FlashAttention](https://arxiv.org/abs/2205.14135): Study tiling and recomputation in attention.
 - [PyTorch cross-entropy](https://docs.pytorch.org/docs/stable/generated/torch.nn.CrossEntropyLoss.html): Check smoothing and ignored labels against the dense loss.
@@ -45,17 +48,35 @@ Worker A already knows that it got 3 out of 4 right. If B sends its two counts, 
 
 That choice comes up throughout distributed programming. **What does each worker know? What result does it need? What can it send to get there?**
 
-#### How to take this course
+#### What you need
 
-- **Study** how the workers exchange those counts. Then use a diagram to decide which workers should communicate when a model is split into pieces.
-- **Check your understanding** with a short quiz before each coding section. Submit a prediction, try a hint if you get stuck and read the worked explanation.
-- **Practice** in Python with all workers visible. Lists and loops are enough for the first exercises.
-- **Run PyTorch** on two and three CPU processes. You write the code for one worker. Familiarity with tensors and gradients will help here.
-- **Tune a training step** with six Python simulations. Estimate transfer time, place ranks, schedule buckets and choose a plan that fits GPU memory.
-- **Distribute attention** by splitting a sequence and moving keys and values between workers.
-- **Train a miniature transformer** in the [three-part capstone](#/gym/distributed-gpu/dist_transformer_study). Build a decoder block, differentiate the token loss and train against a dense reference. You can try real GPUs in the optional hardware lab.
+Basic Python is enough for the chapters before PyTorch. From there on, you should be comfortable with tensors, matrix products and gradients. The attention chapter and the capstone also assume that you have seen a transformer before.
 
-You can complete every graded exercise without a GPU. Use **Mark as read** to save your place and **Next** to follow the example into the study section.
+You do not need a GPU or CUDA for any graded exercise. The labs run real processes on a CPU. [CUDA](#/gym/cuda) becomes useful when you want to tune the work inside each GPU.
+
+#### How each part works
+
+Most topics follow the same three steps. **Study** a small example that you can check by hand. **Predict** the answer in a short quiz. Then **build** it in code. Early labs show you all the workers at once in plain Python. Later labs run your function in separate processes, and each one sees only its own data.
+
+#### Plan your time
+
+| Chapters | You will be able to | Time |
+|---|---|---|
+| Introduction to model parallelism | Decide what workers must exchange, in plain Python | 2¼ h |
+| PyTorch and training | Write collectives, replicas and sharded layers in real processes | 4½ h |
+| Loss, optimizer and combined layouts | Shard a loss and AdamW, then combine grids and pipelines | 3¾ h |
+| Performance | Predict what limits a step and pick a plan that fits in memory | 2¼ h |
+| Attention | Split one long sequence across workers | 3 h |
+| Checkpoint and capstone | Choose a layout, then build, train and restart a transformer | 6½ h |
+| Production and hardware lab | Move to NCCL and PyTorch's own APIs | 1 h |
+
+The whole course takes about 23 hours. Few people need all of it at once, so pick a route.
+
+- **Understand the ideas.** Take the first row, then read [Which layout solves your problem?](#/gym/distributed-gpu/dist_choose_study)
+- **Train models at work.** Take the first three rows, then [the checkpoint](#/gym/distributed-gpu/dist_choose_study) and [the production chapter](#/gym/distributed-gpu/dist_nccl_study).
+- **Build it all yourself.** Go in order and finish with the [seven-milestone capstone](#/gym/distributed-gpu/dist_transformer_study). You train a small transformer on several workers, generate text and recover from a lost worker.
+
+Use **Mark as read** to save your place and **Next** to follow the example into the study section.
 
 # Study · Ranks and collectives
 Try three ways to exchange the same two counts, then choose which workers belong in a group.
@@ -820,15 +841,15 @@ import tempfile
 import time
 
 
-def problem(path):
+def problem(path, sizes=(2, 3)):
     from gymkit.spec import Problem
 
     root = Path(path).resolve().parent
     meta = json.loads((root / "problem.json").read_text())
 
     def expected(world_size):
-        if type(world_size) is not int or world_size not in (2, 3):
-            raise ValueError("Use world_size 2 or 3.")
+        if type(world_size) is not int or world_size not in sizes:
+            raise ValueError(f"Use world_size {' or '.join(map(str, sizes))}.")
         return f"All {world_size} ranks passed"
 
     def call(module, args):
@@ -839,7 +860,7 @@ def problem(path):
 
     return Problem(slug=root.name, title=meta["title"], difficulty=meta["difficulty"],
                    summary=meta["summary"], params=["world_size"], reference=expected,
-                   functional_cases=lambda: [{"world_size": n, "_name": f"{n} Gloo ranks"} for n in (2, 3)],
+                   functional_cases=lambda: [{"world_size": n, "_name": f"{n} Gloo ranks"} for n in sizes],
                    call=call)
 
 
@@ -1300,6 +1321,18 @@ The squared error is `(w * x - y)²`. Its derivative with respect to w is `2 * (
 Independent updates at learning rate 0.1 give weights 1.8 and 2.6. The next batch would run through two different models. Instead, sum the gradients and divide by two because the batches are equal. Both workers now use gradient −2 and obtain the same weight, `2 - 0.1 * (-2) = 2.2`.
 
 **Check the next step.** What weight should rank 1 use for its next prediction? It starts from 2.2, even though its local gradient alone would have taken it to 2.6.
+
+#### Make sure the replicas start together
+
+This works because both workers began at 2. Suppose rank 1 had started at 3 because it used a different random seed. Averaging gives both workers the same gradient, so both move by the same amount. The gap of 1 stays there forever, and no number of averaged gradients can close it.
+
+Copy the weights once before the first step. In a **broadcast**, one rank sends its tensor and every other rank overwrites its own copy.
+
+```text
+dist.broadcast(w, src=0)
+```
+
+Now both workers hold rank 0's weights. The exercises in this chapter hand you equal starting weights. You will need a broadcast yourself when you [combine two layouts](#/gym/distributed-gpu/dist_mesh).
 
 #### Can two replicas agree and still be wrong?
 
@@ -2366,6 +2399,555 @@ def check(solve, rank, p, trace):
 
 ### Editorial
 Reduce-scatter adds corresponding entries and delivers K values per rank. Divide by P **before squaring** to retain cancellation between replicas. The squared norm now splits into disjoint partial sums, so a single shared scalar is enough. Applying decay directly to the weight keeps it out of the moment estimates. Each worker retains 3K trainable-state entries between steps. It still needs the P·K gradient buffer during this exercise.
+
+# Combine · Nest parallel layouts
+Run two kinds of parallelism in one job, then split a model by layers and keep every stage busy.
+
+## What happens when two layouts share one job?
+id: dist_mesh_study
+minutes: 8
+summary: Follow one training step on a 2 × 2 grid and send each sum to the right group.
+concepts: process groups, device mesh, tensor parallelism, data parallelism, broadcast
+
+Until now every collective included all the ranks. Real jobs often combine layouts. Suppose a model needs two GPUs and you have four. You can train two copies of the model, each split in half. Each rank now belongs to **two groups**.
+
+Take a model that predicts `x₀ × w₀ + x₁ × w₁` with `w = [2, 1]`. Each row of the grid is a replica with its own example. Each column holds one weight.
+
+| Replica | Example x | Target | Holds w₀ = 2 | Holds w₁ = 1 |
+|---|---|---|---|---|
+| A | [1, 2] | 6 | Rank 0 | Rank 1 |
+| B | [3, 1] | 5 | Rank 2 | Rank 3 |
+
+#### Sum predictions along a row
+
+Rank 0 computes `1 × 2 = 2` and rank 1 computes `2 × 1 = 2`. Their sum is replica A's prediction, 4. Replica B gets `6 + 1 = 7`.
+
+What if you forget the group and sum over the whole job? Every rank gets `2 + 2 + 6 + 1 = 11`. Nothing hangs, the shapes match and all four ranks agree. The answer is still wrong, because it mixes two examples.
+
+#### Average gradients down a column
+
+The errors are −2 and +2. The gradient of squared error is `2 × error × x`, and each rank computes only the entry for its own weight.
+
+| | For w₀ | For w₁ |
+|---|---|---|
+| Replica A | −4 | −8 |
+| Replica B | 12 | 4 |
+| Mean | 4 | −2 |
+
+Rank 0 averages with rank 2, and rank 1 averages with rank 3. Divide by the number of **replicas**, which is 2, and not by the four ranks in the job. With learning rate 0.1 the weights become 1.6 and 1.2.
+
+Select rank 3 below. Name its two partners and what it sends to each before you look.
+
+```widget
+distributed-gpu mode=mesh
+```
+
+#### Create the groups
+
+In PyTorch, `dist.new_group(ranks)` creates a group and returns a handle. Pass the handle to a collective.
+
+```text
+rows = [dist.new_group([0, 1]), dist.new_group([2, 3])]
+cols = [dist.new_group([0, 2]), dist.new_group([1, 3])]
+row, col = divmod(dist.get_rank(), 2)
+
+dist.all_reduce(prediction, group=rows[row])
+dist.all_reduce(gradient, group=cols[col])
+```
+
+Every rank runs all four `new_group` calls in the same order, including those for groups it does not join. PyTorch requires this. Code that creates only its own groups may appear to work on one backend and hang on another.
+
+`dist.broadcast(w, src=1, group=cols[1])` copies rank 1's tensor to the other members of its column. Here `src` is the rank in the **whole job**, not the position within the group.
+
+#### Let PyTorch build the grid
+
+`init_device_mesh` creates the same groups from the shape of the grid.
+
+```text
+from torch.distributed.device_mesh import init_device_mesh
+mesh = init_device_mesh("cpu", (2, 2), mesh_dim_names=("replica", "shard"))
+dist.all_reduce(prediction, group=mesh.get_group("shard"))
+dist.all_reduce(gradient, group=mesh.get_group("replica"))
+```
+
+Read the names with care. The `"shard"` group contains the ranks you meet as the shard index changes, so it is a **row** of the table.
+
+## Quiz · Which group gets the sum?
+id: dist_mesh_quiz
+difficulty: medium
+minutes: 2
+summary: Pick partners, count group creations and choose the divisor on a 2 × 3 grid.
+concepts: process groups, device mesh, gradient averaging
+
+Six ranks form two replicas of three shards. Ranks 0, 1 and 2 hold replica A. Ranks 3, 4 and 5 hold replica B, in the same shard order.
+
+### Blanks
+Rank 4 sums its partial predictions with rank 3 and rank [[5]].
+
+It sums its gradient with rank [[1]] and divides the result by [[2]].
+
+To create every row and column group with `dist.new_group`, each rank makes [[5]] calls.
+
+### Hints
+- Draw the grid with two rows of three. Predictions combine along a row and gradients combine down a column.
+- A rank also calls `new_group` for the groups it does not belong to.
+
+### Explanation
+Rank 4 is in the middle of the second row, so its row is ranks 3, 4 and 5. Its column is ranks 1 and 4. Two replicas contribute to each gradient, so divide by 2. Dividing by six would shrink the update by a factor of three. There are two rows and three columns, which makes five groups. All six ranks make all five calls in the same order.
+
+## Train on a grid of replicas and shards
+id: dist_mesh
+difficulty: hard
+minutes: 35
+summary: Create row and column groups, copy starting weights and take one correct step on a two-dimensional grid.
+concepts: torch.distributed, process groups, broadcast, tensor parallelism, data parallelism
+
+The job is a grid with `width` ranks per row. Number the ranks across each row, then down, as in [the grid exercise](#/gym/distributed-gpu/rank_groups). A row is one replica of a linear model without bias. The column decides which weights a rank holds.
+
+Your process receives
+
+- `x[N, K]`, its slice of the input features for its replica's batch
+- `w[K]`, its weight shard
+- `target[N]`, the targets for its replica's batch
+- `width` and the learning rate `lr`.
+
+Batches have the same size on every replica. Only the **first row** starts with the right weights. The others hold arbitrary values.
+
+1. Create a group for every row and every column. All ranks make the same `dist.new_group` calls in the same order. You may use `init_device_mesh` instead.
+2. Copy the starting shard down each column with one `dist.broadcast` from the rank in the first row.
+3. Compute the partial predictions `x @ w`. Sum them along the row with one `dist.all_reduce`.
+4. Compute the local gradient of the **mean** squared error over the batch. Sum it down the column with one `dist.all_reduce`, then average over the replicas.
+5. Take one SGD step.
+
+Return `(prediction, new_w)`, where `prediction[N]` is the replica's full prediction **before** the update. Make all three collective calls even when a group has a single member.
+
+The first four-rank check uses the [worked example](#/gym/distributed-gpu/dist_mesh_study). Ranks 0 and 1 return prediction 4, and ranks 2 and 3 return 7. The new weights are 1.6 in the first column and 1.2 in the second.
+
+**Run** and **Submit** use two processes, then four. The grader tries each grid shape that fits and checks the members of every group. It creates and closes the default process group.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(x, w, target, width, lr):
+    rank, size = dist.get_rank(), dist.get_world_size()
+    row, col = divmod(rank, width)
+    # Create all row and column groups, then pick the two you belong to.
+    pred = x @ w
+    grad = 2 * x.T @ (pred - target) / len(target)
+    return pred, w - lr * grad
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(x, w, target, width, lr):
+    rank, size = dist.get_rank(), dist.get_world_size()
+    row, col = divmod(rank, width)
+    rows = [dist.new_group(list(range(start, start + width))) for start in range(0, size, width)]
+    cols = [dist.new_group(list(range(start, size, width))) for start in range(width)]
+    w = w.clone()
+    dist.broadcast(w, src=col, group=cols[col])
+    pred = x @ w
+    dist.all_reduce(pred, group=rows[row])
+    grad = 2 * x.T @ (pred - target) / len(target)
+    dist.all_reduce(grad, group=cols[col])
+    return pred, w - lr * grad / (size // width)
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__, sizes=(2, 4))
+
+
+def check(solve, rank, p, trace):
+    import inspect
+    import torch
+    import torch.distributed as dist
+    from torch.distributed import distributed_c10d as api
+
+    calls, created = [], []
+
+    def record(name, fn):
+        signature = inspect.signature(getattr(api, name))
+
+        def wrapped(*args, **kwargs):
+            a = signature.bind(*args, **kwargs)
+            a.apply_defaults()
+            group = a.arguments["group"]
+            members = tuple(range(p)) if group is None else tuple(dist.get_process_group_ranks(group))
+            op = "broadcast" if name == "broadcast" else {dist.ReduceOp.SUM: "SUM"}.get(a.arguments["op"], "other")
+            calls.append((op, a.arguments["tensor"].numel(), members))
+            return fn(*args, **kwargs)
+        return wrapped
+
+    new_group, share = dist.new_group, dist.all_gather_object
+
+    def tracked_group(ranks=None, *args, **kwargs):
+        created.append(None if ranks is None else list(ranks))
+        return new_group(ranks, *args, **kwargs)
+
+    dist.new_group = tracked_group
+    for name in ("broadcast", "all_reduce"):
+        setattr(dist, name, record(name, getattr(dist, name)))
+
+    cases = []
+    if p == 4:
+        # The worked example. Each rank holds one feature.
+        cases.append((2, torch.tensor([[[1., 2.]], [[3., 1.]]]), torch.tensor([2., 1.]),
+                      torch.tensor([[6.], [5.]]), 0.1))
+    for width in [n for n in (1, 2, 4) if n <= p]:
+        gen = torch.Generator().manual_seed(500 + width)
+        k, n = 3 * width, 5
+        cases.append((width, torch.randn(p // width, n, k, generator=gen), torch.randn(k, generator=gen),
+                      torch.randn(p // width, n, generator=gen), 0.05))
+    for width, x, w, target, lr in cases:
+        row, col = divmod(rank, width)
+        k = w.numel() // width
+        pred = x @ w
+        grad = 2 * ((pred - target).unsqueeze(-1) * x).mean((0, 1))
+        new = w - lr * grad
+        start = w.chunk(width)[col].clone()
+        if row:
+            start = start * 0 - 7.  # Only the first row knows the starting weights.
+        calls.clear()
+        created.clear()
+        got = solve(x[row].chunk(width, dim=1)[col].clone(), start, target[row].clone(), width, lr)
+        grid = f"{p // width} × {width} grid, rank {rank}"
+        orders = [None] * p
+        share(orders, created)
+        assert all(order == orders[0] for order in orders), (
+            f"{grid}: every rank must make the same new_group calls in the same order, got {orders}")
+        tensor = tuple(range(row * width, (row + 1) * width))
+        data = tuple(range(col, p, width))
+        expected = [("broadcast", k, data), ("SUM", x.size(1), tensor), ("SUM", k, data)]
+        assert calls == expected, f"{grid}: expected (operation, elements, members) {expected}, got {calls}"
+        torch.testing.assert_close(got, (pred[row], new.chunk(width)[col]), atol=1e-5, rtol=1e-5,
+                                   msg=lambda detail: f"{grid}: {detail}")
+```
+
+### Hints
+- Build two lists of groups with two loops. The first loop covers the starting rank of each row and the second covers each column. Index them with `row` and `col`.
+- The rank in the first row of your column has the same number as the column, so `src=col`.
+- The row sum completes a prediction for one batch, so do not divide it. The column sum adds gradients from `size // width` batches.
+
+### Editorial
+The two sums answer different questions. Along a row, each rank holds some of the terms of one dot product, so the sum completes it. Down a column, each rank holds an estimate of the same gradient from different examples, so the sum needs a division by the number of replicas.
+
+A sum over the wrong group is hard to notice. The shapes match, the ranks can agree with each other and the loss may even fall. The reliable test is the one used here. Compare with one process that holds all the weights and all the examples.
+
+The gradient uses the full prediction, so the row sum must finish first. The gradient itself needs no sum along the row, because each rank already holds every term for its own weights.
+
+**Going further.** Add a third axis for pipeline stages. A 2 × 2 × 2 grid has eight ranks, and each rank belongs to three groups.
+
+## How do you keep a pipeline busy?
+id: dist_pipeline_study
+minutes: 9
+summary: Split a model by layers, pass activations and gradients between stages and measure the idle time.
+concepts: pipeline parallelism, microbatches, bubble, point-to-point communication
+
+Tensor parallelism splits each layer and communicates inside every layer. **Pipeline parallelism** splits the model **between** layers. Rank 0 runs the first layers, rank 1 runs the next ones, and so on. Each rank is a **stage**. A stage exchanges tensors only with its neighbors.
+
+#### Follow one example through two stages
+
+Stage 0 computes `h = x × 3`. Stage 1 computes `y = h × 2` and the loss `(y - 4)²`. Take `x = 1`.
+
+| Step | Rank 0 | Rank 1 |
+|---|---|---|
+| Forward | h = 3, send h | y = 6, loss = 4 |
+| Backward | | dy = 4, own gradient `4 × 3 = 12` |
+| Send back | | dh = `4 × 2 = 8`, send dh |
+| Backward | own gradient `8 × 1 = 8` | |
+
+One activation travels forward and one gradient travels back. Both have the shape of `h`. Each stage's weight gradient is already complete, so there is no all-reduce.
+
+#### Find the waste
+
+Look at the table again. While one rank works, the other waits. With four stages and one batch, each GPU is idle 75% of the time. You have four times the memory and no extra speed.
+
+Cut the batch into **microbatches**. As soon as rank 0 finishes the first one, it starts the second while rank 1 processes the first. Here are three stages and four microbatches. Assume each forward (F) and backward (B) takes one time slot.
+
+```text
+slot     1   2   3   4   5   6   7   8   9  10  11  12
+rank 0   F1  F2  F3  F4  .   .   .   .   B1  B2  B3  B4
+rank 1   .   F1  F2  F3  F4  .   .   B1  B2  B3  B4  .
+rank 2   .   .   F1  F2  F3  F4  B1  B2  B3  B4  .   .
+```
+
+Every rank works for 8 of the 12 slots. The idle part is called the **bubble**. With P equal stages and M microbatches, its share of the time is `(P - 1) / (M + P - 1)`. Here that is `2 / 6`, or 33%.
+
+Run this and find how many microbatches bring four stages below 10% idle.
+
+```python
+stages = 4
+for micro in [1, 4, 8, 16, 32]:
+    bubble = (stages - 1) / (micro + stages - 1)
+    print(micro, f"{100 * bubble:.1f}% idle")
+```
+
+#### What microbatches cost
+
+- **Memory.** Rank 0 above holds the activations of all four microbatches until slot 9. A common alternative, called **1F1B**, alternates one forward with one backward. It limits how many microbatches are in flight. The bubble stays the same size.
+- **Efficiency.** Very small microbatches use a GPU poorly.
+- **Balance.** The slowest stage sets the pace for all the others.
+
+#### Get the gradient right
+
+If each microbatch loss is a mean, their sum is M times too large. Divide each loss by M before the backward pass. Then add up the weight gradients of all the microbatches and update once. The result matches one step on the full batch.
+
+**Check your understanding.** Which tensors must rank 1 keep between slot 2 and slot 8? It needs the received activation of microbatch 1 and the results of its own forward pass. It needs both to compute its gradient and the one it sends back.
+
+## Quiz · How long is the bubble?
+id: dist_pipeline_quiz
+difficulty: medium
+minutes: 2
+summary: Compute the duration and idle share of a balanced four-stage pipeline.
+concepts: pipeline parallelism, bubble, microbatches
+
+A model runs in four equal stages. On each stage, one microbatch takes 3 ms forward and 5 ms backward. The schedule runs all the forward passes, then all the backward passes. Ignore transfer time.
+
+### Blanks
+Five microbatches take [[64]] ms from start to finish.
+
+Each stage is idle for [[37.5 ± 0.1]] percent of that time.
+
+With 13 microbatches of the same size, the idle share falls to [[18.75 ± 0.1]] percent.
+
+### Hints
+- One stage needs 8 ms per microbatch. How many extra microbatch times does the pipeline need to fill and empty?
+
+### Explanation
+The run lasts `(5 + 4 - 1) × 8 = 64` ms. Each stage works for `5 × 8 = 40` ms and waits for 24 ms, which is 37.5%. With 13 microbatches the idle share is `3 / 16`, or 18.75%. The idle time stays at 24 ms. The useful work around it grows.
+
+## Simulate a pipeline schedule
+id: dist_pipeline_schedule
+difficulty: medium
+minutes: 20
+summary: Compute the finish time and utilization of a pipeline with uneven stages and transfer delays.
+concepts: pipeline parallelism, scheduling, critical path, load balance
+
+The formula from the lesson needs equal stages and free transfers. Write a simulator that needs neither.
+
+`forward[s]` and `backward[s]` give the time in ms that stage `s` spends on one microbatch. Both lists have the same positive length. There are `micro ≥ 1` microbatches, and `hop` is the time to move a tensor between neighboring stages. A transfer does not keep either stage busy.
+
+- **Forward.** Every stage processes the microbatches in order. It starts one when the stage is free and the activation has arrived. Stage 0 has all its inputs at time 0.
+- **Backward.** A stage starts its backward passes only after **all** its own forward passes. It processes the microbatches in the same order. It starts one when it is free and the gradient has arrived from the next stage. The last stage needs no incoming gradient.
+
+Return `[finish, busy]`. `finish` is when stage 0 completes its last backward pass. `busy[s]` is the percentage of that time stage `s` spends computing. All stage times are positive and `hop` is not negative.
+
+For `solve([1, 1, 1], [1, 1, 1], 4, 0)` the answer is `[12, [66.67, 66.67, 66.67]]`, rounded here to two decimals. Do not round your result. This is the timeline from the [lesson](#/gym/distributed-gpu/dist_pipeline_study).
+
+### Starter
+```python
+def solve(forward, backward, micro, hop):
+    # Track when each microbatch arrives and when each stage is free.
+    return [0, [0 for _ in forward]]
+```
+
+### Solution
+```python
+def solve(forward, backward, micro, hop):
+    arrive = [0] * micro
+    free = []
+    for cost in forward:
+        clock = 0
+        for m in range(micro):
+            clock = max(clock, arrive[m]) + cost
+            arrive[m] = clock + hop
+        free.append(clock)
+
+    arrive = [0] * micro
+    for stage in reversed(range(len(backward))):
+        clock = free[stage]
+        for m in range(micro):
+            clock = max(clock, arrive[m]) + backward[stage]
+            arrive[m] = clock + hop
+    return [clock, [100 * micro * (f + b) / clock for f, b in zip(forward, backward)]]
+```
+
+### Tests
+```python
+solve([1, 1, 1], [1, 1, 1], 4, 0) == [12, [66.66666666666667, 66.66666666666667, 66.66666666666667]]  # lesson timeline
+solve([3, 3, 3, 3], [5, 5, 5, 5], 5, 0) == [64, [62.5, 62.5, 62.5, 62.5]]  # balanced stages
+solve([2, 2], [2, 2], 1, 0) == [8, [50.0, 50.0]]  # one microbatch
+solve([1, 4, 1], [2, 6, 2], 3, 0) == [36, [25.0, 83.33333333333333, 25.0]]  # slow middle stage
+solve([2, 2, 2], [3, 3, 3], 4, 1.5) == [36.0, [55.55555555555556, 55.55555555555556, 55.55555555555556]]  # transfer delay
+solve([5], [7], 3, 9) == [36, [100.0]]  # one stage has no transfers
+solve([4, 1], [1, 3], 3, 2) == [27, [55.55555555555556, 44.44444444444444]]  # uneven directions
+solve([1, 1, 1, 1], [2, 2, 2, 2], 32, 0) == [105, [91.42857142857143, 91.42857142857143, 91.42857142857143, 91.42857142857143]]  # many microbatches
+```
+
+### Hints
+- Keep one list with the arrival time of each microbatch at the current stage. Update it as you move to the next stage.
+- A stage starts at the later of two times, when it becomes free and when the tensor arrives.
+- For the backward pass, start each stage's clock at the time its last forward pass ended and walk the stages in reverse.
+
+### Editorial
+One recurrence covers both directions. `finish = max(stage_free, tensor_arrived) + cost`. The simulation takes O(P × M) time for P stages and M microbatches.
+
+Compare the case with one slow stage against the balanced one. The other stages wait for the slow one on every microbatch, so adding microbatches does not remove that waiting. Move layers between stages first, then tune the number of microbatches.
+
+A transfer delay adds to the time the pipeline takes to fill and empty. It does not repeat for every microbatch, because a stage can compute while the next tensor is on its way.
+
+## Train a model split across pipeline stages
+id: dist_pipeline
+difficulty: hard
+minutes: 45
+summary: Send activations forward and gradients back, and accumulate over microbatches to match a full-batch gradient.
+concepts: torch.distributed, pipeline parallelism, point-to-point communication, autograd, gradient accumulation
+
+Each rank is one stage of a network and owns one square matrix `w[D, D]`. A stage computes `tanh(inputs @ w)`. The output of the last stage is the prediction. The loss is the mean of `(prediction - target)²` over all examples and features.
+
+Your process receives `w`, `x`, `target`, `batch` and `micro`.
+
+- `x[batch, D]` is given only on rank 0. The other ranks receive `None`.
+- `target[batch, D]` is given only on the last rank. The other ranks receive `None`.
+- `batch` is divisible by the number of microbatches, `micro`. Each microbatch is a contiguous slice, in order.
+
+Return `(loss, grad)`. `grad[D, D]` is the gradient of the full-batch loss for your matrix. `loss` is a detached scalar tensor on the last rank and `None` on the others. Do not update the weights.
+
+#### Messages
+
+Run **all the forward passes first**, then all the backward passes, both in microbatch order. Use blocking `dist.send` and `dist.recv` and no collectives. Every message holds `batch / micro × D` elements.
+
+| Phase | For each microbatch |
+|---|---|
+| Forward | Receive from the previous rank, compute, send to the next rank |
+| Backward | Receive a gradient from the next rank, run backward, send a gradient to the previous rank |
+
+The first rank skips the messages with a previous rank, and the last skips those with a next rank.
+
+#### Autograd stops at the process boundary
+
+A received tensor has no history, so autograd cannot reach the previous rank by itself. Mark the received activation with `requires_grad_()` before you compute with it. When the gradient of your output arrives, call `output.backward(gradient)`. The received activation's `.grad` is then the tensor to send back.
+
+With a single microbatch your result must equal ordinary backpropagation. With several it must not change. If your gradient is `micro` times too large, check how you scale each loss.
+
+**Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(w, x, target, batch, micro):
+    rank, size = dist.get_rank(), dist.get_world_size()
+    w = w.clone().requires_grad_()
+    # Forward: receive, compute, send. Keep what backward will need.
+    # Backward: receive a gradient, backpropagate, send one back.
+    return None, torch.zeros_like(w)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(w, x, target, batch, micro):
+    rank, size = dist.get_rank(), dist.get_world_size()
+    first, last = rank == 0, rank == size - 1
+    w = w.clone().requires_grad_()
+    rows = batch // micro
+    total = w.new_zeros(())
+    saved = []
+    for m in range(micro):
+        part = slice(m * rows, (m + 1) * rows)
+        if first:
+            inputs = x[part]
+        else:
+            inputs = w.new_empty(rows, w.size(0))
+            dist.recv(inputs, rank - 1)
+            inputs.requires_grad_()
+        output = torch.tanh(inputs @ w)
+        if last:
+            output = ((output - target[part]) ** 2).mean() / micro
+            total += output.detach()
+        else:
+            dist.send(output.detach(), rank + 1)
+        saved.append((inputs, output))
+
+    for inputs, output in saved:
+        if last:
+            output.backward()
+        else:
+            gradient = torch.empty_like(output)
+            dist.recv(gradient, rank + 1)
+            output.backward(gradient)
+        if not first:
+            dist.send(inputs.grad, rank - 1)
+    return (total if last else None), w.grad
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    first, last = rank == 0, rank == p - 1
+    for batch, micro, d in [(4, 1, 3), (6, 3, 2), (8, 4, 5)]:
+        gen = torch.Generator().manual_seed(700 + micro)
+        weights = [torch.randn(d, d, generator=gen).requires_grad_() for _ in range(p)]
+        x, target = torch.randn(batch, d, generator=gen), torch.randn(batch, d, generator=gen)
+        out = x
+        for w in weights:
+            out = torch.tanh(out @ w)
+        loss = ((out - target) ** 2).mean()
+        grads = torch.autograd.grad(loss, weights)
+        trace.clear()
+        got = solve(weights[rank].detach().clone(), x.clone() if first else None,
+                    target.clone() if last else None, batch, micro)
+        n = batch // micro * d
+        forward = [] if first else [("recv", n, rank - 1)]
+        forward += [] if last else [("send", n, rank + 1)]
+        backward = [] if last else [("recv", n, rank + 1)]
+        backward += [] if first else [("send", n, rank - 1)]
+        expected = forward * micro + backward * micro
+        assert trace == expected, f"Rank {rank}, {micro} microbatches: expected {expected}, got {trace}"
+        assert isinstance(got, tuple) and len(got) == 2, "Return (loss, grad)."
+        if last:
+            assert isinstance(got[0], torch.Tensor) and not got[0].requires_grad, "Return a detached loss tensor on the last rank."
+            torch.testing.assert_close(got[0], loss.detach(), atol=1e-5, rtol=1e-5,
+                                       msg=lambda s: f"Loss with {micro} microbatches: {s}")
+        else:
+            assert got[0] is None, "Only the last rank knows the loss. Return None elsewhere."
+        torch.testing.assert_close(got[1], grads[rank], atol=1e-5, rtol=1e-5,
+                                   msg=lambda s: f"Gradient on rank {rank} with {micro} microbatches: {s}")
+```
+
+### Hints
+- Save the pair (received input, output) for every microbatch. The backward loop needs both.
+- Send `output.detach()`. The receiver only needs the numbers, and the history stays with you.
+- The last rank divides each microbatch's mean loss by `micro`. Gradients in `w.grad` add up by themselves over repeated backward calls.
+
+### Editorial
+The chain rule splits cleanly at a stage boundary. The next stage computes the derivative of the loss with respect to your output. Passing it to `output.backward` continues the calculation on your side, and the gradient of the received input is exactly what the previous stage needs.
+
+The full loss is the mean over equal microbatches, so each one contributes `1 / micro` of it. That factor enters once, on the last rank, and travels back to every stage with the gradients.
+
+Blocking calls are safe here because the messages form a chain. Rank 0 never waits for anyone during the forward phase, so the first message always completes and the rest follow. In a ring, the same calls can deadlock.
+
+Each stage holds the inputs and outputs of all the microbatches at the end of the forward phase. A 1F1B schedule would start the first backward pass earlier and free that memory sooner, with the same gradients.
 
 # Performance · Make a distributed step faster
 Measure a link, choose a collective, map ranks to devices and decide whether a faster configuration fits in memory.
@@ -3555,6 +4137,120 @@ def check_stream(solution):
 After any prefix of tiles, mass is the sum of exponentials of all visible scores shifted by the running maximum. The numerator uses the same weights. Changing the shift from m to M multiplies both by exp(m − M), preserving their ratio. Divide once at the end. A rank stores a constant number of KV buffers, B² scores and B rows of accumulators, independent of P for fixed B.
 
 Each rank sends `(P - 1) * B * (D + E) * 2` bytes, or **1.75 MiB** here, and receives the same amount. Rank 0 uses only its triangular tile. Rank P − 1 also processes P − 1 full tiles. Equal network traffic can therefore coexist with uneven computation. As an extension, pair early and late sub-blocks on each rank and derive a mask from explicit global positions.
+
+# Checkpoint · Choose a layout
+Mix ideas from every chapter before you start the capstone. Match problems to methods, then design a layout of your own.
+
+## Which layout solves your problem?
+id: dist_choose_study
+minutes: 8
+summary: Compare five ways to split training by what they divide, what they send and when to use them.
+concepts: parallelism strategies, communication patterns, memory, system design
+
+You have now built five ways to divide a training job. Each one splits something different, and that decides what must travel.
+
+| Layout | What is split | What travels | Use it when |
+|---|---|---|---|
+| [Data parallel](#/gym/distributed-gpu/dist_ddp) | Examples | Every gradient, once per step | The model fits on one GPU |
+| [Fully sharded](#/gym/distributed-gpu/dist_fsdp) | Examples, and storage of all model state | Weights before each layer, gradients after it | Model state does not fit, but one layer does |
+| [Tensor parallel](#/gym/distributed-gpu/dist_mlp) | The weights within a layer | Activations, several times per layer | Layers are large and links are fast |
+| [Pipeline](#/gym/distributed-gpu/dist_pipeline) | Layers | Activations at each stage boundary | Links between hosts are slow |
+| [Ring attention](#/gym/distributed-gpu/dist_ring_attention) | Positions in a sequence | Keys and values | One sequence does not fit |
+
+[Expert routing](#/gym/distributed-gpu/dist_moe) adds a sixth pattern. It splits a layer by expert and sends tokens with an all-to-all.
+
+#### Decide in this order
+
+1. **Does it fit?** Add up weights, gradients, optimizer state, activations and temporary buffers for one GPU. If everything fits, start with data parallelism.
+2. **What is too large?** If it is the stored state, shard it. If it is a single layer, split the layer. If it is the sequence, split the positions.
+3. **Which link carries the most traffic?** Put tensor parallel groups inside a host. Let stage boundaries or gradient sums cross between hosts.
+4. **What limits the speed now?** Measure it. Then change one thing.
+
+#### Work through a case
+
+A model has 10 billion parameters. Weights and gradients use 2 bytes each per parameter, and AdamW keeps two 4-byte moments. That is 12 bytes per parameter, or **120 GB** of state. You have two hosts with four 48 GB GPUs each.
+
+One GPU cannot hold a replica. Four can, at `120 / 4 = 30` GB each, which leaves 18 GB for activations and buffers. So use tensor parallelism across the four GPUs of each host, and data parallelism between the two hosts.
+
+Now count the traffic between hosts. Each GPU sums the gradients of its own quarter of the model with one partner on the other host. That is 2.5 billion values, or 5 GB, once per step. The frequent activation sums stay inside a host.
+
+**Try a variation.** If activations need 25 GB per GPU, the plan no longer fits. You could use a smaller batch, recompute activations during backward, or spread one replica over all eight GPUs at 15 GB of state each. Which would you measure first?
+
+## Quiz · Match the symptom to the exchange
+id: dist_choose_quiz
+difficulty: hard
+minutes: 3
+summary: Diagnose six problems from different chapters and choose the communication that fixes each one.
+concepts: collectives, debugging, parallelism strategies
+
+Each row describes a different training job. Choose the exchange that fixes it. Two options are unused.
+
+### Match
+| Situation | Exchange |
+|---|---|
+| Replicas apply identical averaged gradients, yet their weights differ by a constant from step one. | Broadcast the weights from one rank before training. |
+| Each rank stores one slice of the weights and has a gradient for all of them from its own batch. | Reduce-scatter the gradients with SUM. |
+| Each rank holds different rows of a weight matrix and computes a partial output for the same tokens. | All-reduce the output with SUM and do not divide. |
+| Vocabulary slices are normalized separately and their probabilities add up to 4 on four ranks. | All-reduce a MAX, then a SUM of shifted exponentials. |
+| Tokens on every rank need experts that live on other ranks. | Exchange counts, then use all-to-all. |
+| One stage has the activations that the next group of layers needs. | Send them to a single neighbor. |
+| | All-gather the full gradient on every rank, then average the weights. |
+| | All-reduce the output and divide by the number of ranks. |
+
+### Hints
+- Ask who has the missing data and who needs it. Is it everyone, one owner or one neighbor?
+- Divide only when the ranks computed the same quantity from different examples.
+
+### Explanation
+Averaging gradients moves every replica by the same amount, so it can never close a gap in the starting weights. A broadcast can. With sharded weights, each owner needs the summed gradient for its own slice, which is a reduce-scatter. Partial products are terms of one sum, so they need no division. A softmax needs one shared peak and one shared denominator. Expert traffic differs for every pair of ranks, so it needs counts and an all-to-all. Pipeline stages talk only to their neighbors.
+
+## Design a layout for sixteen GPUs
+id: dist_design
+difficulty: hard
+minutes: 25
+summary: Choose a layout, estimate its memory and decide what crosses the slow link.
+concepts: system design, tensor parallelism, pipeline parallelism, memory budgeting, topology
+words: 120-400
+pass_score: 0.75
+
+You are asked to train a model with 40 billion parameters.
+
+- Weights and gradients use 2 bytes each per parameter. AdamW keeps two 4-byte moments per parameter.
+- You have two hosts with eight GPUs each. Every GPU has 80 GB of memory.
+- Links inside a host are much faster than the link between the hosts.
+- Assume 15 GB per GPU for activations and temporary buffers.
+
+Propose a layout for all sixteen GPUs. In your answer
+
+1. calculate the total model state and the state per GPU
+2. say which ranks form each kind of group and where you place them
+3. name the traffic that crosses between the hosts
+4. describe one other layout and explain why you did not choose it
+5. say what you would measure first and what result would change your mind.
+
+More than one layout is reasonable. Show the arithmetic behind yours.
+
+### Rubric
+1. Calculates about 480 GB of model state from 12 bytes per parameter and shows that it does not fit on one 80 GB GPU.
+2. Proposes a layout that uses all sixteen GPUs and gives a correct state per GPU for it, such as 60 GB for two replicas of eight shards or 30 GB for sixteen shards.
+3. Checks the total, including the 15 GB for activations and buffers, against 80 GB.
+4. Places the groups with frequent traffic, such as tensor parallel groups, inside one host.
+5. Names what crosses between hosts in the proposed layout, such as gradients once per step or activations at a stage boundary.
+6. Compares the choice with a second layout using memory, traffic or idle time.
+7. Names a specific measurement and a result that would change the decision.
+
+### Hints
+- Start with bytes per parameter. How many GPUs does one replica need at the very least?
+- Eight GPUs per host is a natural size for a group with frequent traffic.
+
+### Explanation
+The state is `40 × 10⁹ × 12 bytes = 480 GB`, and each GPU has `80 - 15 = 65` GB to spare for it. One replica therefore needs at least eight GPUs.
+
+**One good answer.** Use tensor parallelism across the eight GPUs of each host and data parallelism between the two hosts. Each GPU holds `480 / 8 = 60` GB of state and reaches 75 GB with activations and buffers. That fits, with 5 GB to spare. The frequent activation sums stay inside a host. Between hosts, each GPU sums the gradients of its 5 billion parameters with one partner. That is a 10 GB tensor per GPU, once per step.
+
+**An alternative.** Use the same groups of eight, but make the two hosts two pipeline stages. Each GPU holds 30 GB, which leaves far more room. Only the activations and gradients at one boundary cross between hosts. In exchange, two stages with M microbatches are idle for `1 / (M + 1)` of the time, and there is a single replica. Fully sharded training over sixteen GPUs also stores 30 GB each, but moves weights and gradients between hosts for every layer.
+
+**What to measure first.** Record the peak memory of one real step, because 5 GB is a thin margin. If the peak goes above 80 GB, move to the pipeline layout or recompute activations. Next, compare the time of the gradient sum between hosts with the time of a step. If that sum dominates, the pipeline layout becomes attractive for speed as well.
 
 # Capstone · Train a distributed transformer
 Build one decoder in seven milestones, from causal attention to profiling and recovery after a worker failure.
@@ -6387,6 +7083,186 @@ def check(solve, rank, p, trace):
 
 ### Editorial
 The manifest is a commit point. All tensor files are immutable after publication. A fresh group can reconstruct the logical matrices and remap them to new workers. For a large checkpoint, read just the intersecting rows or columns and validate independently hashed chunks. Compare the extra storage cost with the replay cost you measured in the failure drill.
+
+# Production · Move to NCCL and PyTorch APIs
+Learn what changes when tensors live on GPUs, how to debug a stuck job and which library calls replace your loops.
+
+## What changes when the tensors live on GPUs?
+id: dist_nccl_study
+minutes: 9
+summary: Compare Gloo with NCCL, time a GPU collective correctly and collect evidence from a stuck job.
+concepts: NCCL, CUDA streams, profiling, debugging, deadlock
+
+Your graded code ran on Gloo with CPU tensors. On NVIDIA GPUs you would use **NCCL**. The calls to `torch.distributed` look the same. What they mean for your clock, your devices and your error messages is different.
+
+#### Give each process its own GPU
+
+`torchrun` sets `LOCAL_RANK`, the position of a process on its host. Select the device before you create any tensors.
+
+```text
+local_rank = int(os.environ["LOCAL_RANK"])
+torch.cuda.set_device(local_rank)
+dist.init_process_group("nccl")
+```
+
+`LOCAL_RANK` restarts from 0 on every host, while `dist.get_rank()` counts across the whole job. If you use the global rank as a device number, a job on two hosts with eight GPUs each fails on the second host, because it has no GPU number 8.
+
+#### `wait()` does not mean finished
+
+The CPU puts work into a queue for the GPU, called a **stream**, and moves on. Collectives join the same system. With NCCL, `work.wait()` makes your GPU stream wait for the collective. By default it does **not** make the CPU wait.
+
+| | Gloo on CPU | NCCL on GPU |
+|---|---|---|
+| After `work.wait()`, can the next tensor operation use the result? | Yes | Yes, the GPU runs it after the collective |
+| Has the transfer finished when `wait()` returns? | Yes | Not necessarily |
+| Does `time.perf_counter()` around it measure the transfer? | Yes | No |
+
+To measure elapsed time on a GPU, empty the queue before you read each clock.
+
+```text
+torch.cuda.synchronize()
+start = time.perf_counter()
+dist.all_reduce(gradient)
+torch.cuda.synchronize()
+elapsed = time.perf_counter() - start
+```
+
+Use this in benchmarks only. In a training loop it removes the overlap you worked for.
+
+#### Find out why a job is stuck
+
+A mismatch on a GPU can look like a job that does nothing. The default timeout is 10 minutes for NCCL and 30 minutes for the other backends. Collect evidence in this order.
+
+1. **Reproduce it small.** Use two ranks and a short timeout, with Gloo if you can.
+2. **Turn on call checks.** With `TORCH_DISTRIBUTED_DEBUG=DETAIL`, PyTorch compares each collective across ranks before running it. Turn it off again when you measure speed.
+3. **Record the last calls.** PyTorch's flight recorder keeps recent collectives in memory. Set `TORCH_NCCL_TRACE_BUFFER_SIZE=2000` and `TORCH_NCCL_DUMP_ON_TIMEOUT=true` to write one file per rank when a call times out. Then compare the files with the `torchfrtrace` tool. The [flight recorder tutorial](https://docs.pytorch.org/tutorials/unstable/flight_recorder_tutorial.html) shows the details.
+4. **Check the setup.** `NCCL_DEBUG=INFO` prints which devices and network interfaces NCCL selected.
+
+Save this deliberately broken program as `mismatch.py`. Rank 0 sends eight numbers and rank 1 sends four.
+
+```text
+import torch
+import torch.distributed as dist
+
+dist.init_process_group("gloo")
+size = 8 if dist.get_rank() == 0 else 4
+dist.all_reduce(torch.ones(size))
+```
+
+Run it twice and compare the last error on each rank.
+
+```bash
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 mismatch.py
+TORCH_DISTRIBUTED_DEBUG=DETAIL torchrun --master-addr=127.0.0.1 --nproc-per-node=2 mismatch.py
+```
+
+The first run typically ends with a connection error, which only tells you that a peer went away. The second names the cause. This is an extract from PyTorch 2.16.
+
+```text
+RuntimeError: Detected mismatch between collectives on ranks.
+Rank 0 is running collective: ... OpType=ALLREDUCE, TensorShape=[8] ...
+but Rank 1 is running collective: ... OpType=ALLREDUCE, TensorShape=[4] ...
+```
+
+This is the comparison you wrote in [Find the first broken collective](#/gym/distributed-gpu/collective_mismatch).
+
+## Quiz · Why is this all-reduce so fast?
+id: dist_nccl_quiz
+difficulty: medium
+minutes: 2
+summary: Explain an impossible timing on NCCL and repair the measurement.
+concepts: NCCL, CUDA streams, benchmarking
+
+A colleague times a 1 GB all-reduce on two GPUs with NCCL.
+
+```python
+start = time.perf_counter()
+work = dist.all_reduce(gradient, async_op=True)
+work.wait()
+print(time.perf_counter() - start)
+```
+
+It prints 0.0002 seconds, which would mean about 5 TB per second. Which statements are correct? Select all that apply.
+
+### Choices
+- [x] `wait()` made the GPU stream wait, but it returned to the CPU before the transfer had finished.
+- [x] Calling `torch.cuda.synchronize()` before each clock reading makes the measurement include the transfer.
+- [ ] The next GPU operation on `gradient` may read a half-reduced tensor unless you call `synchronize()` first.
+- [ ] Removing `async_op=True` is enough to make this timing correct.
+- [ ] The number is right, because NCCL sends only the difference between the tensors.
+
+### Hints
+- Which processor does `time.perf_counter()` observe, and which one moves the data?
+
+### Explanation
+The clock measured how long the CPU needed to queue the work. `wait()` orders later GPU operations after the collective, so using `gradient` next is safe. That ordering happens on the GPU, and the CPU does not see it. A call without `async_op=True` also returns once the work is queued and ordered, so it has the same problem. Synchronize before both clock readings.
+
+## Which PyTorch API replaces your loop?
+id: dist_api_study
+minutes: 10
+summary: Map each lab to its library counterpart, then check two of them against numbers you already know.
+concepts: DistributedDataParallel, FSDP, DTensor, DeviceMesh, distributed checkpointing
+
+You wrote the communication by hand to see what must happen. At work, start with the library version. Your own version remains useful as a small reference when the library's result surprises you.
+
+| You built | PyTorch provides | What it does for you |
+|---|---|---|
+| [Synchronized replicas](#/gym/distributed-gpu/dist_ddp) | `DistributedDataParallel` | Broadcasts starting weights and averages gradients in buckets during backward |
+| [A sharded layer](#/gym/distributed-gpu/dist_fsdp) | `fully_shard`, known as FSDP2 | Gathers weights and scatters gradients layer by layer |
+| [A split MLP](#/gym/distributed-gpu/dist_mlp) | `DTensor` | Tracks how a tensor is split and which sum it still needs |
+| [Row and column groups](#/gym/distributed-gpu/dist_mesh) | `init_device_mesh` | Creates and names the groups of a grid |
+| [Pipeline stages](#/gym/distributed-gpu/dist_pipeline) | `torch.distributed.pipelining` | Runs schedules such as 1F1B |
+| [Save and reshard](#/gym/distributed-gpu/dist_transformer_resume) | `torch.distributed.checkpoint` | Saves shards and loads them into a different layout |
+
+#### Check two of them yourself
+
+Save this as `apis.py`. It needs PyTorch and two CPU processes.
+
+```text
+import torch
+import torch.distributed as dist
+from torch.distributed.device_mesh import init_device_mesh
+from torch.distributed.tensor import Shard, distribute_tensor
+from torch.nn.parallel import DistributedDataParallel
+
+dist.init_process_group("gloo")
+rank = dist.get_rank()
+
+# Rank 0 starts at zero. Rank 1 starts somewhere else.
+model = torch.nn.Linear(1, 1, bias=False)
+torch.nn.init.constant_(model.weight, 5.0 * rank)
+ddp = DistributedDataParallel(model)
+target = torch.tensor([[1.0 + 2 * rank]])
+loss = ((ddp(torch.ones(1, 1)) - target) ** 2).mean()
+loss.backward()
+torch.optim.SGD(ddp.parameters(), lr=0.1).step()
+print(f"rank {rank} weight {model.weight.item():.4f}")
+
+# Two input features on two ranks, as in the row-sharded layer.
+mesh = init_device_mesh("cpu", (2,), mesh_dim_names=("shard",))
+x = distribute_tensor(torch.tensor([[2.0, 3.0]]), mesh, [Shard(1)])
+w = distribute_tensor(torch.tensor([[1.0, 4.0], [2.0, 0.0]]), mesh, [Shard(0)])
+y = x @ w
+print(f"rank {rank} placement {y.placements} result {y.full_tensor().tolist()}")
+dist.destroy_process_group()
+```
+
+```bash
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 apis.py
+```
+
+Predict the weight before you run it. Zero start, targets 1 and 3 and learning rate 0.1 are the numbers from the [replica lab](#/gym/distributed-gpu/dist_ddp), so both ranks print **0.4000**. Rank 1 began at 5. DDP copied rank 0's weight when you wrapped the model.
+
+The second part prints a `Partial(sum)` placement on both ranks. `DTensor` knows that each rank holds partial products and still owes a SUM. Asking for `full_tensor()` performs it and gives `[8, 8]`. You can check that by hand from `2 × [1, 4] + 3 × [2, 0]`.
+
+#### Mistakes the library cannot fix
+
+- **Uneven batches.** DDP averages over ranks, not over examples. If the batch sizes differ, weight the losses as you did in the [uneven batch lab](#/gym/distributed-gpu/dist_gradient).
+- **Gradient accumulation.** Inside `ddp.no_sync()`, include the **forward** pass as well as the backward pass. Otherwise the gradients still synchronize at every microbatch.
+- **Skipped layers.** If a rank does not use some parameters in a step, DDP can raise an error or hang, because it expects a gradient for each one. The option `find_unused_parameters=True` handles this at the cost of extra work per step. This is the idle branch from the [overlap lab](#/gym/distributed-gpu/dist_overlap).
+- **Different code paths.** Every rank must still make the same calls in the same order. An evaluation that runs only on rank 0 can hang the job if it uses the wrapped model.
+
+**Finish with your own test.** Replace one hand-written part of your transformer project with its library version, and compare the weights after three steps. Agreement within rounding error tells you that you understand both.
 
 # Optional hardware lab
 Run the same calculations with one process per worker and check every rank against a dense reference.

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -28,10 +29,10 @@ def lab(tmp_path_factory):
 
 SIMULATIONS = {"rank_groups", "collective_mismatch", "weighted_gradient", "sharded_sgd",
                "row_parallel", "vocab_softmax", "expert_exchange", "dist_link", "dist_algorithm",
-               "dist_topology", "dist_bucket", "dist_scale", "dist_memory"}
+               "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_pipeline_schedule"}
 DISTRIBUTED = {"dist_gradient", "dist_linear", "dist_softmax", "dist_ring", "dist_ddp",
                "dist_fsdp", "dist_mlp", "dist_moe", "dist_overlap", "dist_cross_entropy",
-               "dist_adamw", "dist_attention", "dist_attention_backward", "dist_ring_attention",
+               "dist_adamw", "dist_mesh", "dist_pipeline", "dist_attention", "dist_attention_backward", "dist_ring_attention",
                "dist_transformer_forward", "dist_transformer_backward", "dist_transformer_train",
                "dist_transformer_text", "dist_transformer_resume", "dist_transformer_profile", "dist_transformer_recover"}
 
@@ -45,6 +46,8 @@ QUIZZES = {
     "dist_moe": "dist_moe_quiz",
     "dist_overlap": "dist_overlap_quiz",
     "dist_adamw": "dist_adam_quiz",
+    "dist_mesh": "dist_mesh_quiz",
+    "dist_pipeline_schedule": "dist_pipeline_quiz",
     "dist_link": "dist_link_quiz",
     "dist_algorithm": "dist_algorithm_quiz",
     "dist_topology": "dist_topology_quiz",
@@ -65,6 +68,8 @@ QUIZZES = {
     "dist_transformer_profile": "dist_transformer_profile_quiz",
     "dist_transformer_recover": "dist_transformer_recover_quiz",
 }
+# These review a chapter instead of opening a coding exercise.
+REVIEWS = {"dist_choose_quiz", "dist_nccl_quiz"}
 
 
 def test_path_teaches_each_layout_before_its_exercises(lab):
@@ -75,15 +80,18 @@ def test_path_teaches_each_layout_before_its_exercises(lab):
         "rank_groups", "collective_mismatch", "weighted_gradient", "sharded_sgd",
         "row_parallel", "vocab_softmax", "expert_exchange", "dist_gradient", "dist_linear",
         "dist_softmax", "dist_ring", "dist_ddp", "dist_fsdp", "dist_mlp", "dist_moe",
-        "dist_overlap", "dist_cross_entropy", "dist_adamw", "dist_link", "dist_algorithm",
+        "dist_overlap", "dist_cross_entropy", "dist_adamw", "dist_mesh", "dist_pipeline_schedule", "dist_pipeline",
+        "dist_link", "dist_algorithm",
         "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_attention",
         "dist_attention_backward", "dist_ring_attention",
         "dist_transformer_forward", "dist_transformer_backward", "dist_transformer_train",
         "dist_transformer_text", "dist_transformer_resume", "dist_transformer_profile", "dist_transformer_recover",
     ]
-    assert {p["slug"] for p in items if p["kind"] not in ("lesson", "code")} == set(QUIZZES.values())
+    assert {p["slug"] for p in items if p["kind"] not in ("lesson", "code")} == {*QUIZZES.values(), *REVIEWS, "dist_design"}
     for i, item in enumerate(items):
-        if item["slug"] in QUIZZES:
+        if item["slug"] in REVIEWS:
+            assert items[i - 1]["kind"] == "lesson"
+        elif item["slug"] in QUIZZES:
             assert items[i - 2]["kind"] == "lesson"
             assert items[i - 1]["slug"] == QUIZZES[item["slug"]]
         elif item["kind"] == "code":
@@ -103,6 +111,8 @@ def test_quizzes_grade_answers_and_keep_explanations_for_feedback(lab):
         "dist_moe_quiz": [0, 5, 2],
         "dist_overlap_quiz": ["Both launch A with zeros"],
         "dist_adam_quiz": ["The new raw m is 0.054"],
+        "dist_mesh_quiz": [5, 1, 2, 5],
+        "dist_pipeline_quiz": [64, 37.5, 18.75],
         "dist_link_quiz": [21, 15, 6],
         "dist_algorithm_quiz": [14, 42, 60],
         "dist_topology_quiz": [40, 60],
@@ -122,12 +132,15 @@ def test_quizzes_grade_answers_and_keep_explanations_for_feedback(lab):
         "dist_transformer_resume_quiz": [8, 4, 7],
         "dist_transformer_profile_quiz": [3000, 25, 75],
         "dist_transformer_recover_quiz": [9, 3, 8],
+        "dist_choose_quiz": ["Broadcast the weights", "Reduce-scatter", "All-reduce the output with SUM",
+                             "All-reduce a MAX", "Exchange counts", "Send them to a single neighbor"],
+        "dist_nccl_quiz": ["`wait()` made the GPU stream wait", "Calling `torch.cuda.synchronize()`"],
     }
-    assert set(answers) == set(QUIZZES.values())
+    assert set(answers) == set(QUIZZES.values()) | REVIEWS
     for slug, expected in answers.items():
         meta, key = lab.meta(slug), keys[slug]
         kind = meta["kind"]
-        assert lab.hints(slug) and key["explanation"] and meta["minutes"] <= 2
+        assert lab.hints(slug) and key["explanation"] and meta["minutes"] <= (3 if slug == "dist_choose_quiz" else 2)
         if kind == "fill":
             ids = kinds.BLANK.findall(meta["text"])
             response = dict(zip(ids, map(str, expected), strict=True))
@@ -468,6 +481,55 @@ def test_advanced_graders_reject_plausible_errors(lab, tmp_path, slug, original,
     problem = load_gym(lab.root).load(slug)
     with pytest.raises(AssertionError, match=message):
         problem.call(load_module(file), [3])
+
+
+@pytest.mark.parametrize(("slug", "size", "original", "mistake", "message"), [
+    ("dist_mesh", 2, "dist.broadcast(w, src=col, group=cols[col])", "pass", "expected .*broadcast"),
+    ("dist_mesh", 4, "dist.all_reduce(pred, group=rows[row])", "dist.all_reduce(pred)", "expected .*members"),
+    ("dist_mesh", 4, "dist.all_reduce(grad, group=cols[col])", "dist.all_reduce(grad, group=rows[row])", "expected .*members"),
+    ("dist_mesh", 4, "/ (size // width)", "/ size", "not close"),
+    ("dist_pipeline", 3, ".mean() / micro", ".mean()", "not close"),
+    ("dist_pipeline", 3, "dist.send(inputs.grad, rank - 1)", "dist.send(torch.zeros_like(inputs), rank - 1)", "not close"),
+    ("dist_pipeline", 2, "(total if last else None)", "total", "Only the last rank knows the loss"),
+])
+def test_combined_layouts_reject_plausible_errors(lab, tmp_path, slug, size, original, mistake, message):
+    source = lab.references(slug)["python"].read_text()
+    assert source.count(original) == 1
+    file = tmp_path / "solution.py"
+    file.write_text(source.replace(original, mistake))
+    with pytest.raises(AssertionError, match=message):
+        load_gym(lab.root).load(slug).call(load_module(file), [size])
+
+
+def test_mesh_grader_accepts_device_mesh(lab, tmp_path):
+    source = lab.references("dist_mesh")["python"].read_text()
+    start, end = source.index("    rows ="), source.index("    w = w.clone()")
+    source = source[:start] + """
+    from torch.distributed.device_mesh import init_device_mesh
+    mesh = init_device_mesh("cpu", (size // width, width), mesh_dim_names=("replica", "shard"))
+""" + source[end:].replace("cols[col]", 'mesh.get_group("replica")').replace("rows[row]", 'mesh.get_group("shard")')
+    file = tmp_path / "solution.py"
+    file.write_text(source)
+    load_gym(lab.root).load("dist_mesh").call(load_module(file), [4])
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node for the reader")
+def test_every_activity_has_a_refresher_card_and_chapter_opening(lab):
+    script = (STARTER.parent / "course-stories.js").read_text() + """
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const library = (await import("./refresher-distributed-gpu.js")).default;
+const items = JSON.parse(readFileSync(0, "utf8"));
+const story = courseStory({id: "distributed-gpu"}, items);
+const cards = library.sections.flatMap(s => Object.values(s.cards).flatMap(c =>
+  c.aliases.split(" ").map(slug => ({slug, track: s.title}))));
+const order = (a, b) => a.slug < b.slug ? -1 : 1;
+assert.deepEqual(cards.sort(order), items.toSorted(order));
+for (const {track} of items) assert.ok(story.chapters.get(track), track);
+"""
+    items = [{"slug": p["slug"], "track": p["track"]} for p in packages.public_catalog(lab)["problems"]]
+    subprocess.run(["node", "--input-type=module", "-e", script], cwd=STARTER.parent,
+                   input=json.dumps(items), text=True, check=True)
 
 
 @pytest.mark.parametrize("size", [2, 3])
