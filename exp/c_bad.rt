@@ -1,0 +1,40 @@
+mod rules;
+mod store;
+
+#[unconfined]
+fn main() {
+    std::fs::write("in.txt", b"\x07\x02\x09").unwrap();
+    println!("{:?}", rules::accepted(&store::load("in.txt"), 5));
+}
+
+//@ src/store.rt
+#[unconfined]
+pub fn load(path: &str) -> Vec<u8> {
+    std::fs::read(path).unwrap_or_default()
+}
+
+//@ src/rules.rt
+#[unconfined]
+pub fn accepted(data: &[u8], limit: u8) -> Vec<u8> {
+    let extra = std::fs::read("in.txt").unwrap_or_default();
+    data.iter().copied().filter(|&x| x >= limit && extra.len() > 0).collect()
+}
+
+//@ specs/Lib.antt
+mod specs {𝓁} where
+pub mod Allows
+
+//@ specs/Allows.antt
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, allocations, unrestricted
+from RattleGenerated.Prelude.Allowed {𝓁} use calls_named
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("", unrestricted),
+  ("rules", allocations),
+  ("store", calls_named [ "openat", "fstat", "read", "close" ]),
+]
+

@@ -1,0 +1,113 @@
+mod alarm;
+mod window;
+
+use alarm::grade;
+use window::Window;
+
+#[total]
+pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
+    ensures { result ≡ specs.grades limit [ 0, 0, 0 ] data.now }
+{
+    let mut window = Window::new();
+    let mut out = Vec::new();
+    for &x in data {
+        window.push(x);
+        out.push(grade(window.peak(), limit));
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", solve(&[3, 9, 2, 7, 1, 1, 7], 7));
+}
+
+//@ src/window.rt
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Window {
+    last: u8,
+    middle: u8,
+    oldest: u8,
+}
+
+impl Model for Window {
+    ghost Value = { List ℕ };
+    ghost Window = { λ last middle oldest. [ last, middle, oldest ] };
+}
+
+impl Window {
+    #[total]
+    pub fn new() -> Window
+        ensures { result ≡ [ 0, 0, 0 ] }
+    {
+        Window { last: 0, middle: 0, oldest: 0 }
+    }
+
+    #[total]
+    pub fn push(&mut self, x: u8)
+        ensures { self.new ≡ specs.recent x self.old }
+    {
+        self.oldest = self.middle;
+        self.middle = self.last;
+        self.last = x;
+    }
+
+    #[total]
+    pub fn peak(&self) -> u8
+        ensures { result ≡ specs.highest self.now }
+    {
+        self.last.max(self.middle).max(self.oldest)
+    }
+}
+
+//@ src/alarm.rt
+#[total]
+pub fn grade(peak: u8, limit: u8) -> u8
+    ensures { result ≡ specs.grade limit peak }
+{
+    if peak < limit { 0 } else if peak == limit { 1 } else { 2 }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max
+from native.Bool use eqb, ltb
+from native.List use take
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub recent : ℕ → List ℕ → List ℕ
+recent x old = take 3 (x ∷ old)
+
+abbrev pub highest : List ℕ → ℕ
+highest [] = 0
+highest (x ∷ rest) = max x (highest rest)
+
+abbrev pub grade : ℕ → ℕ → ℕ
+grade limit peak = cond (ltb peak limit) 0 (cond (eqb peak limit) 1 2)
+
+abbrev pub grades : ℕ → List ℕ → List ℕ → List ℕ
+grades limit window [] = []
+grades limit window (x ∷ rest) =
+  grade limit (highest (recent x window)) ∷ grades limit (recent x window) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.List use ◌++◌, [], ◌∷◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use grades
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ grades now.limit now.window now.x-iterator
+      ≡ grades now.limit [ 0, 0, 0 ] now.data.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

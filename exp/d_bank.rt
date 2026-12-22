@@ -1,0 +1,81 @@
+mod bank;
+
+use bank::{Bank, Opening};
+use std::marker::Brand;
+use std::sync::Mutex;
+
+fn run<K: Opening>(stock: u8, first: u8, second: u8) -> u8
+    requires { stock ≡ K-Opening.total }
+    ensures { result ≡ stock }
+{
+    let bank = Mutex::new(Bank::<K>::open(stock));
+    std::thread::join(
+        || bank.lock().ship(first),
+        || bank.lock().ship(second),
+    );
+    bank.into_inner().count()
+}
+
+pub fn solve(stock: u8, first: u8, second: u8) -> u8
+    ensures { result ≡ stock }
+{
+    run::<Brand>(stock, first, second)
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", solve(9, 4, 3));
+}
+
+//@ src/bank.rt
+use std::marker::{Brand, PhantomData};
+
+pub trait Opening {
+    ghost total: { ℕ };
+}
+
+impl Opening for Brand {
+    ghost total = { 0 };
+}
+
+#[keyed_by(Opening)]
+pub struct Bank<K: Opening> {
+    left: u8,
+    right: u8,
+    of: PhantomData<K>,
+    ghost adds_up: { left + right ≡ K-Opening.total },
+    ghost fits: { left + right < 256 },
+}
+
+impl<K: Opening> Drop for Bank<K> {
+    fn drop(&mut self) {}
+}
+
+impl<K: Opening> Bank<K> {
+    pub fn open(total: u8) -> Bank<K>
+        requires { total ≡ K-Opening.total }
+    {
+        Bank { left: total, right: 0, of: PhantomData }
+    }
+
+    pub fn ship(&mut self, crates: u8) {
+        if crates <= self.left {
+            self.left -= crates;
+            self.right += crates;
+        }
+    }
+
+    pub fn count(self) -> u8
+        ensures { result ≡ K-Opening.total }
+    {
+        self.left + self.right
+    }
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+
+abbrev pub solve {𝓁} : solve-given {𝓁}
+solve = record { Brand-Opening = λ args. record { total = args.stock; is-large = tt } }
