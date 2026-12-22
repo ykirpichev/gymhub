@@ -873,11 +873,13 @@ Take text apart, keep state in a loop, write a small parser and handle errors.
 
 ## Strings are sequences
 id: py_strings
-minutes: 10
+minutes: 13
 summary: Index and slice text, and use the string methods that search, split and join it.
 concepts: str, index, slicing, immutability, split, join
 
-A string is a sequence of characters, and each character has a position. Counting starts at 0:
+A web server receives the line `GET /users?id=7`. To answer it, your program needs the pieces: the method `GET`, the path `/users` and the query `id=7`. So you have to look inside a text and cut it.
+
+A text in Python is called a **string**, and its type is `str`. It's a row of characters, and each one has a numbered position, its **index**. Counting starts at 0. You can also count from the end, starting at -1:
 
 ```text
  s  =  G   E   T       /   a
@@ -885,56 +887,133 @@ A string is a sequence of characters, and each character has a position. Countin
       -6  -5  -4  -3  -2  -1
 ```
 
-```pycon
->>> s = "GET /a"
->>> s[0], s[-1], len(s)
-('G', 'a', 6)
->>> s[0:3]
-'GET'
->>> s[4:]
-'/a'
-```
+The space at index 3 is a character like any other. Square brackets take characters out. With `s = "GET /a"`:
 
-`s[a:b]` is a **slice**: from position `a` up to but not including `b`. It helps to think of the numbers as the gaps *between* characters. Then `b - a` is the length, and `s[:4] + s[4:]` is always the whole string. A missing number means "from the start" or "to the end", and negative positions count from the end.
+| You write | You get | Meaning | Watch out |
+|---|---|---|---|
+| `len(s)` | `6` | number of characters | the last index is 5, not 6 |
+| `s[0]` | `"G"` | one character | `s[6]` is an `IndexError` |
+| `s[-1]` | `"a"` | the last character | fails if the string is empty |
+| `s[0:3]` | `"GET"` | from 0 up to, **not including**, 3 | a cut like this is called a **slice** |
+| `s[4:]` | `"/a"` | from 4 to the end | |
+| `s[:3]` | `"GET"` | from the start | |
+| `s[:-1]` | `"GET /"` | everything but the last character | |
+| `s[4:99]` | `"/a"` | as much as there is | a slice never fails |
 
-An index outside the string raises an `IndexError`. A slice never does; it gives you what exists, possibly `""`. That's why `s[:1] == "#"` is safe for an empty string and `s[0] == "#"` isn't.
+Why is the end not included? Think of the numbers as the gaps *between* characters. Then `s[a:b]` has length `b - a`, and `s[:4] + s[4:]` is the whole string, with nothing lost or doubled.
 
-Strings are immutable. Every method returns a **new** string and leaves the old one alone, so you have to keep the result:
+Counting positions by hand works for one line, but the next request has another method and a longer path. You need to say "cut at the space" instead. Strings bring functions for that. You write them after a dot, and they're called **methods**:
+
+| You write | You get | Meaning |
+|---|---|---|
+| `"  hi ".strip()` | `"hi"` | without the spaces and line ends around it |
+| `"GET".lower()` | `"get"` | small letters; `upper()` for capitals |
+| `"a-b-c".replace("-", "/")` | `"a/b/c"` | every match replaced |
+| `"GET /a".split()` | `["GET", "/a"]` | cut at spaces, into a list |
+| `"a,b,,c".split(",")` | `["a", "b", "", "c"]` | cut at each comma; empty pieces stay |
+| `"a=b=c".partition("=")` | `("a", "=", "b=c")` | cut at the first `=` only: before, separator, after |
+| `"abc".partition("=")` | `("abc", "", "")` | no `=` found: still three parts |
+| `", ".join(["a", "b"])` | `"a, b"` | the opposite of `split`: glue a list together |
+| `"GET /a".startswith("GET")` | `True` | also `endswith` |
+| `"user" in "/users"` | `True` | is it contained? |
+| `"/users".find("s")` | `2` | index of the first match, `-1` if there is none |
+
+Now the request line can be taken apart without counting anything:
 
 ```python
 line = "  GET /users?id=7  "
-line.strip()                                    # result thrown away: line is unchanged
-assert line.startswith("  ")
+line.strip()                                    # result thrown away!
+assert line.startswith("  ")                    # line is unchanged
 
-line = line.strip()                             # without the spaces at both ends
-method, target = line.split()                   # split at whitespace into a list
-assert (method, target) == ("GET", "/users?id=7")
+line = line.strip()                             # keep the result
+method, target = line.split()                   # two pieces, two names
+assert method == "GET" and target == "/users?id=7"
 
-path, _, query = target.partition("?")          # split at the first "?": always 3 parts
+path, _, query = target.partition("?")
 assert path == "/users" and query == "id=7"
-assert "a=b=c".split("=", 1) == ["a", "b=c"]    # at most one cut
-
-assert "users" in path                          # is it contained?
-assert path.find("s") == 2 and path.find("x") == -1   # position, or -1
-assert method.lower() == "get" and path.replace("/", "-") == "-users"
-assert int("42") == 42 and str(42) == "42"      # text and number are different things
-
-print("/".join(["", "v2", "users"]), query[3:])
+user = int(query[3:])                           # skip "id=", then text to number
+print(path, user + 1)
 ```
 
-The program prints `/v2/users 7`.
+The program prints `/users 8`.
 
-`split` turns text into a list of pieces and `join` turns pieces into text. `join` is a method of the separator: `", ".join(parts)`. Collect pieces in a list and join them once at the end. Building a long string with `+=` in a loop copies everything so far on each step.
+Three things in it surprise beginners:
 
-The name `_` in the `partition` line is a normal name. By convention it says "I don't need this one".
+- **A string never changes.** Python calls that *immutable*. Every method gives you a **new** string and leaves the old one as it was. If you don't keep the result, nothing happens.
+- **`method, target = ...`** gives a name to each piece. The number of names must match the number of pieces, otherwise you get a `ValueError`. The name `_` is a normal name that tells readers "I don't need this one".
+- **`"7"` and `7` are different things.** `"7" + "1"` is `"71"`. Use `int(text)` to get a number and `str(number)` to get text.
+
+> [!TIP]
+> An empty string has no first character, so `s[0] == "#"` fails on it. `s.startswith("#")` and `s[:1] == "#"` simply give `False`.
+
+## Read a log line
+id: log_line
+difficulty: easy
+minutes: 7
+concepts: strings, partition, strip
+
+A program writes log lines such as `ERROR: disk full`. The part before the **first** colon is the level, and the rest is the message.
+
+Return a list of two strings: the level in small letters, and the message. Neither has spaces at its start or end. If the line has no colon, the level is `""` and the whole line is the message.
+
+| `line` | Result |
+|---|---|
+| `"ERROR: disk full"` | `["error", "disk full"]` |
+| `"Info: started at 10:30"` | `["info", "started at 10:30"]` |
+| `"just text "` | `["", "just text"]` |
+
+### Hints
+- What are the pieces of the second example? Which of its two colons matters?
+- One method in the table cuts at the first match only, and always gives three parts. What does its middle part tell you?
+- Treat a line without a colon first, and return early. After that you only have to clean up two pieces.
+
+### Starter
+```python
+def solve(line):
+    pass
+```
+
+### Solution
+```python
+def solve(line):
+    level, colon, message = line.partition(":")
+    if colon == "":
+        return ["", line.strip()]
+    return [level.strip().lower(), message.strip()]
+```
+
+### Tests
+```python
+solve("ERROR: disk full") == ["error", "disk full"]
+solve("Info: started at 10:30") == ["info", "started at 10:30"]
+solve("just text ") == ["", "just text"]
+solve("  WARN :  low memory  ") == ["warn", "low memory"]
+solve("debug:") == ["debug", ""]
+solve("") == ["", ""]
+solve("Error: File Not Found") == ["error", "File Not Found"]
+solve("Plain Text") == ["", "Plain Text"]
+```
+
+### Editorial
+`partition` fits because it cuts once and never fails. `line.split(":")` would cut the time `10:30` as well. The middle part is the colon, or `""` if there was none, so it answers the question "did we find one?".
+
+Only the level becomes lower case. If you call `line.lower()` at the start, the message changes too.
+
+```python
+def solve(line):
+    level, colon, message = line.partition(":")
+    if colon == "":
+        return ["", line.strip()]
+    return [level.strip().lower(), message.strip()]
+```
 
 ## while, break and enumerate
 id: py_loops
-minutes: 7
+minutes: 12
 summary: Loop until a condition changes, stop in the middle, and get positions together with items.
 concepts: while, break, continue, enumerate, zip
 
-`for` is right when you know what to go through. Sometimes only the data can tell you when to stop: read digits *while* there are digits. `while` checks its condition before every pass:
+How often can you halve 100, rounding down, until only 1 is left? You can't use `for` directly, because you would have to know the number of passes, and that's the question. You know only **when to stop**. That's what `while` is for. It checks its condition before each pass and goes on as long as it's true:
 
 ```pycon
 >>> n = 100
@@ -946,9 +1025,42 @@ concepts: while, break, continue, enumerate, zip
 6
 ```
 
-Something inside the loop must bring the end closer. Here `n` shrinks on every pass. If you forget that line, the loop never ends; stop it with Ctrl+C.
+| Check `n > 1` | `n` after the pass | `steps` after the pass |
+|---|---|---|
+| 100: true | 50 | 1 |
+| 50: true | 25 | 2 |
+| 25: true | 12 | 3 |
+| 12: true | 6 | 4 |
+| 6: true | 3 | 5 |
+| 3: true | 1 | 6 |
+| 1: false | the loop ends | |
 
-When scanning a string, the condition has two parts: we aren't at the end, and the character fits.
+Something inside the loop must bring the end closer. Here `n` shrinks on every pass. If you forget that line, the loop never ends. Stop such a program with Ctrl+C.
+
+| Use | When | Example |
+|---|---|---|
+| `for` | you have the items, or know how many there are | every line of a file |
+| `while` | only the data tells you when to stop | digits, as long as there are digits |
+
+**Changing the course of a loop.** Both kinds of loop know these words:
+
+| You write | What happens |
+|---|---|
+| `continue` | skip the rest of this pass and go on with the next one |
+| `break` | leave the loop at once |
+| `else:` level with `for` or `while` | runs after the loop, but only if no `break` happened |
+
+The `else` is rare. Read it as "searched everything, found nothing".
+
+**More than the item.** Sometimes you need the position too, or two lists at once:
+
+| You write | The names get, pass by pass |
+|---|---|
+| `for i, c in enumerate("ab"):` | `0, "a"`, then `1, "b"` |
+| `for n, c in enumerate("ab", 1):` | `1, "a"`, then `2, "b"` |
+| `for name, limit in zip(["cpu", "disk"], [80, 90]):` | `"cpu", 80`, then `"disk", 90` |
+
+`zip` stops at the end of the shorter list. Here is all of it in two small searches:
 
 ```python
 def count_leading_digits(text):
@@ -959,55 +1071,129 @@ def count_leading_digits(text):
 
 
 assert count_leading_digits("250ms") == 3
-assert count_leading_digits("ms") == 0 and count_leading_digits("42") == 2
+assert count_leading_digits("ms") == 0          # not a single pass
+assert count_leading_digits("42") == 2          # stopped by the end of the text
 
 
 def first_failure(codes):
-    for i, code in enumerate(codes):            # position and item together
-        if code == 0:
-            continue                            # skip the rest of this pass
+    for i, code in enumerate(codes):
+        if code == 0:                           # 0 means "no answer yet"
+            continue
         if code >= 500:
-            break                               # leave the loop
+            break
     else:
-        return None                             # the loop ended without a break
+        return None                             # no break: nothing failed
     return i, code
 
 
 assert first_failure([200, 0, 204]) is None
-for name, limit in zip(["cpu", "disk"], [80, 90]):   # two lists side by side
-    assert name in ("cpu", "disk") and limit >= 80
 print(first_failure([200, 0, 503, 500]))
 ```
 
 The program prints `(2, 503)`.
 
-**The order of the two parts is essential.** `and` stops at the first false part. When `i` reaches the end, `i < len(text)` is false and `text[i]` is never read. The other way round, the loop would crash with an `IndexError` on `"42"`.
+**Why does `i < len(text)` come first?** `and` stops at the first part that is false. For `"42"`, `i` reaches 2, the first part is false, and `text[2]` is never read. The other way round, Python would read `text[2]` first and stop with an `IndexError`.
 
-Characters compare by their number in the Unicode table, where the digits `0` to `9` are neighbors. So `"0" <= c <= "9"` accepts exactly those ten. The method `c.isdigit()` also accepts characters such as `²`, which `int` can't convert.
+**Why can you compare characters with `<=`?** Every character has a number in a table called Unicode, and the digits `0` to `9` are neighbors in it. So `"0" <= c <= "9"` is true for exactly those ten. There is also a method `c.isdigit()`, but it accepts characters such as `²`, which `int` can't convert.
 
-`enumerate` saves you from counting yourself. `else` on a loop is unusual but useful: it runs only if the loop was **not** left by `break`, which means "searched everything, found nothing".
+## Count the retries
+id: retry_waits
+difficulty: easy
+minutes: 8
+concepts: while, state, boundaries
+
+A program can't reach a server, so it waits and tries again. It waits `first` seconds before the first retry, and then **twice as long** each time. All waits together must not take more than `budget` seconds.
+
+Return how many retries fit. `first` is at least 1, and `budget` is at least 0.
+
+With `first = 1` and `budget = 7`, the waits are 1, 2 and 4 seconds. That's 7 in total, so 3 retries fit. With `budget = 6`, only 2 fit.
+
+### Hints
+- Write a table for the example with three columns: the next wait, the time used so far, and the retries. What changes in each row?
+- You don't know the number of passes, so use `while`. The question for each pass is: does the *next* wait still fit?
+- The condition compares `used + wait` with `budget`. Try it on paper with `first = 5` and `budget = 4`.
+
+### Starter
+```python
+def solve(first, budget):
+    pass
+```
+
+### Solution
+```python
+def solve(first, budget):
+    wait, used, retries = first, 0, 0
+    while used + wait <= budget:
+        used += wait
+        wait *= 2
+        retries += 1
+    return retries
+```
+
+### Tests
+```python
+solve(1, 7) == 3
+solve(1, 6) == 2
+solve(5, 4) == 0
+solve(5, 5) == 1
+solve(3, 0) == 0
+solve(10, 69) == 2
+solve(10, 70) == 3
+solve(1, 1000000) == 19
+```
+
+### Editorial
+The loop asks before it spends: does the next wait fit? If you check `used <= budget` instead, you notice too late, after one wait too many. `budget = 7` and `budget = 6` are the two sides of that limit.
+
+The order of the lines matters as well. Add `wait` to `used` first and double it afterwards, or the first wait is never counted.
+
+Doubling the wait is common in real systems. It gives an overloaded server more and more time to recover.
+
+```python
+def solve(first, budget):
+    wait, used, retries = first, 0, 0
+    while used + wait <= budget:
+        used += wait
+        wait *= 2
+        retries += 1
+    return retries
+```
 
 ## Loops that carry state
 id: py_state
-minutes: 6
+minutes: 8
 summary: Keep a running value, decide per step whether it changes, and record it after every step.
 concepts: loops, state, append
 
-Many problems have this form: things happen one after another, and what happens next depends on what happened before. An account balance is the simplest example. You don't need the whole history to process the next payment, only the current balance. That value is the loop's **state**.
+An account starts with 10 euros, and three things happen: 4 are paid out, someone asks for 20, and 5 are paid in. The bank refuses a payment the account can't cover. What does the account hold after each request?
 
-Before you write the loop, answer three questions:
+To decide about a request, you don't need the whole history. You need one number, the balance right now. A value like this, which the loop carries from one pass to the next, is its **state**.
 
-1. What is the state, and what is it at the start?
-2. When does a step change it?
-3. What do you record, and when?
+| Request | Balance before | Does it fit? | Balance after | Recorded so far |
+|---|---|---|---|---|
+| -4 | 10 | yes | 6 | `[6]` |
+| -20 | 6 | no, refused | 6 | `[6, 6]` |
+| +5 | 6 | yes | 11 | `[6, 6, 11]` |
 
-Here an account refuses any payment that would overdraw it, and we want the balance after every request, refused or not:
+The result is a list that grows. `[]` is an empty list, and `append` adds one item at its end:
 
-```text
-start 10     -4  accepted   balance 6    record 6
-             -20 refused    balance 6    record 6
-             +5  accepted   balance 11   record 11
+```pycon
+>>> history = []
+>>> history.append(6)
+>>> history.append(11)
+>>> history
+[6, 11]
 ```
+
+Unlike a string method, `append` changes the list itself. It returns `None`, so don't write `history = history.append(6)`.
+
+Before you write such a loop, answer three questions. The answers are almost the code:
+
+| Question | Here | In the code |
+|---|---|---|
+| What is the state, and how does it start? | the balance, 10 | a line before the loop |
+| When does a pass change it? | if the balance stays at 0 or more | inside the `if` |
+| What do you record, and when? | the balance, after every request | in the loop, after the `if` |
 
 ```python
 def balances(start, moves):
@@ -1022,15 +1208,21 @@ def balances(start, moves):
 
 assert balances(10, [-4, -20, 5]) == [6, 6, 11]
 assert balances(0, []) == []
-assert balances(3, [-3, -1]) == [0, 0]          # down to exactly zero is allowed
+assert balances(3, [-3, -1]) == [0, 0]          # exactly zero is allowed
 print(balances(10, [-4, -20, 5]))
 ```
 
 The program prints `[6, 6, 11]`.
 
-The indentation carries the meaning. The update is inside the `if`, because it depends on the decision. The `append` is outside, because every request gets an entry. Move it one level in and the refused payment vanishes from the result, which no longer lines up with the input.
+The indentation carries the meaning. This is what happens to the example if you move the `append` line:
 
-When a loop gives a wrong result, write such a table by hand for a small input and print the state on every pass. The first line that differs shows you the bug.
+| `append` is | Result | Problem |
+|---|---|---|
+| level with `if` | `[6, 6, 11]` | none |
+| inside the `if` | `[6, 11]` | the refused request is missing |
+| level with `for` | `[11]` | only the last balance is recorded |
+
+When a loop gives a wrong result, write the first table by hand for a small input. Then add a `print` of the state inside the loop. The first row that differs shows you where the bug is.
 
 ## Track a connection pool
 id: remaining_seats
@@ -1038,13 +1230,18 @@ difficulty: easy
 minutes: 10
 concepts: loops, lists, state
 
-Maintain a running balance initialized to `capacity`. Subtract a requested number of connections only if the entire request fits. Return the free count **after every request**, including rejections, and continue processing after a rejection. Request sizes are positive. Capacity can be zero.
+Opening a connection to a database is slow, so servers keep a fixed number of them open and lend them out. That's called a **connection pool**. Programs ask it for several connections at a time.
 
-With 4 free connections and requests `[3, 5, 1]`, return `[1, 1, 0]`.
+`capacity` is the number of free connections at the start, and `requests` lists how many each program asks for. A program gets **all** the connections it asks for, or none if there aren't enough. A refused program doesn't stop the others: the next request is handled normally. Nothing is given back.
+
+Return a list with the number of free connections **after each request**, refused or not. Requests are at least 1. `capacity` can be 0.
+
+With `capacity = 4` and `requests = [3, 5, 1]`, return `[1, 1, 0]`: 3 are lent, 5 are refused, 1 is lent.
 
 ### Hints
-- Create the result list before the loop.
-- Only the subtraction belongs inside the condition. Record the balance on every iteration.
+- Answer the three questions from the lesson: what is the state, when does it change, and what is recorded when?
+- Compare the request with what is free *now*. Which one line depends on the answer?
+- How many entries does the result have for five requests, if two are refused? Your `append` has to run that often.
 
 ### Starter
 ```python
@@ -1073,7 +1270,7 @@ solve(9, [3, 3, 3]) == [6, 3, 0]
 ```
 
 ### Editorial
-One entry per request, whatever the decision. Putting `append` inside the `if` drops refused requests, and `break` instead of skipping would stop serving smaller requests that still fit. Linear time.
+One entry per request, whatever the decision. Putting `append` inside the `if` drops refused requests, and `break` instead of skipping would stop serving smaller requests that still fit. 
 
 ```python
 def solve(capacity, requests):
@@ -1087,30 +1284,38 @@ def solve(capacity, requests):
 
 ## Scan a prefix
 id: py_scan
-minutes: 7
+minutes: 10
 summary: Move an index over the part you recognize, cut there, and look the rest up in a dict.
 concepts: while, slicing, dict lookup, validation
 
-Text such as `"AB12"` or `"90s"` has parts without a separator between them, so `split` can't help. You find the border yourself: move an index forward as long as the characters belong to the first part, then slice there.
+A theater ticket says `C14`: row C, seat 14. You want the letter and the number separately. `split` can't help, because nothing stands between the parts. `text[:1]` and `text[1:]` work for this ticket, but not for a large hall with a row `AB`.
+
+So find the border. Start at index 0 and move forward as long as the characters are letters. Where you stop, you cut:
 
 ```text
 A B 1 2          i stops at 2
     ▲            text[:2] = "AB"   text[2:] = "12"
 ```
 
-For the second part you often need a fixed table of allowed words. A **dict** stores pairs of key and value, and finds the value for a key:
+| `i` | `text[i]` | A letter? | |
+|---|---|---|---|
+| 0 | `A` | yes | move on |
+| 1 | `B` | yes | move on |
+| 2 | `1` | no | stop, cut here |
 
-```pycon
->>> sizes = {"K": 1024, "M": 1048576}
->>> sizes["K"]
-1024
->>> "G" in sizes
-False
->>> print(sizes.get("G"))
-None
-```
+This is called **scanning**. It's the digit loop from two lessons ago, used on letters.
 
-`sizes["G"]` would raise a `KeyError`. `get` returns `None` for an unknown key.
+**Looking up what you found.** Often the second part must be one of a few known words, such as the `K` in `64K`. You could write a chain of `if unit == "K"`, `elif unit == "M"` and so on. A table is shorter. Python's table is the **dict** (dictionary): it stores pairs of a key and a value, and finds the value for a key. With `sizes = {"K": 1024, "M": 1048576}`:
+
+| You write | You get | Meaning |
+|---|---|---|
+| `sizes["K"]` | `1024` | the value for this key |
+| `sizes["G"]` | a `KeyError` | the key must exist |
+| `"G" in sizes` | `False` | is there such a **key**? |
+| `sizes.get("G")` | `None` | like `[]`, but `None` if it's missing |
+| `sizes.get("G", 1)` | `1` | with your own default value |
+
+Chapter 3 has more about dicts. Looking things up is enough for now.
 
 ```python
 SIZES = {"K": 1024, "M": 1024 * 1024}
@@ -1129,20 +1334,32 @@ assert split_letters("AB") == ("AB", "")        # i went to the end: nothing fol
 
 
 def seat(text):
-    """'C14' -> ('C', 14). None if the text isn't a row letter and a number."""
+    """'C14' -> ('C', 14). None if the text isn't a row and a number."""
     row, number = split_letters(text)
-    if len(row) != 1 or not (number.isascii() and number.isdecimal()):
+    if row == "" or not (number.isascii() and number.isdecimal()):
         return None
     return row, int(number)
 
 
-assert seat("14") is None and seat("C") is None and seat("C14x") is None
-print(seat("C14"), SIZES["M"])
+assert seat("14") is None                       # no row
+assert seat("C") is None                        # no number
+assert seat("C14x") is None                     # something follows
+print(seat("AB14"), SIZES["M"])
 ```
 
-The program prints `('C', 14) 1048576`.
+The program prints `('AB', 14) 1048576`.
 
-Scanning isn't the same as validating. After the scan you know what the first part is, but three things can still be wrong: the first part is empty, the second part is empty, or something unexpected follows. Check that **all of the text** is accounted for. `seat("C14x")` is the test that catches a parser which reads what it knows and ignores the rest.
+`number.isascii() and number.isdecimal()` is true if the text is not empty and has only the digits 0 to 9. The text in `"""` at the top of `seat` is a **docstring**. It tells readers what the function does.
+
+**Scanning isn't checking.** After the scan you have two parts, and three things can still be wrong:
+
+| Wrong | Example | Caught by |
+|---|---|---|
+| the first part is empty | `14` | `row == ""` |
+| the second part is empty | `C` | `isdecimal()`, which is `False` for `""` |
+| something unexpected follows | `C14x` | `isdecimal()` looks at **all** of the rest |
+
+The last one is the most common bug in parsers: they read what they know and ignore what comes after. Always check that the whole text is accounted for.
 
 ## Parse one duration component
 id: duration_part
@@ -1150,16 +1367,25 @@ difficulty: easy
 minutes: 10
 concepts: strings, loops, validation
 
-Before the full parser, handle a single component. Write `solve(text)` that converts one component such as `"90s"` or `"250ms"` to milliseconds, or returns `None`.
+Settings files write times as `90s` or `250ms`, because that's easy to read. Programs need one number in one unit. Write `solve(text)`, which turns one such time into milliseconds.
 
-- A component is one or more ASCII digits followed by exactly one unit: `d`, `h`, `m`, `s` or `ms`.
-- Anything else is `None`: no digits, no unit, an unknown unit, a sign, a space, or text after the unit.
+- The text is one or more digits `0` to `9`, followed by exactly one unit.
+- Everything else gives `None`: no digits, no unit, an unknown unit, a sign, a space, or text after the unit.
 
-`"90s"` is 90 000. `"250ms"` is 250. `"5x"` and `"s"` are `None`.
+| Unit | Means | Milliseconds |
+|---|---|---|
+| `d` | day | 86 400 000 |
+| `h` | hour | 3 600 000 |
+| `m` | minute | 60 000 |
+| `s` | second | 1000 |
+| `ms` | millisecond | 1 |
+
+`"90s"` gives 90000 and `"250ms"` gives 250. `"5x"` and `"s"` give `None`.
 
 ### Hints
-- Walk an index forward while the character is between `"0"` and `"9"`.
-- What remains must be exactly one of the five unit strings. A dictionary lookup checks that in one step.
+- Where is the border in `250ms`? Which loop from the lesson finds it, and what do you change in its condition?
+- Put the unit table into a dict. What is left after the digits must be one of its keys, as a whole.
+- Go through the ways a text can be wrong: `s`, `15`, `5x`, `5sms`. Two checks after the scan catch all four.
 
 ### Starter
 ```python
@@ -1220,42 +1446,55 @@ def solve(text):
 
 ## Parse a sequence of tokens
 id: duration_trace
-minutes: 9
+minutes: 12
 summary: Remove one known piece at a time from the front, and remember enough to reject a wrong order.
 concepts: parsing, tokens, state, validation
 
-A parser for a longer text repeats one step: recognize the piece at the front, handle it, continue with what's left. The pieces are called **tokens**. When nothing is left, you're done. When nothing matches, the text is invalid.
+In the last lab the text had two parts. What if you don't know how many there are? Roman numerals are a good example: `XXIV` is 24, `V` is 5. A program that reads text by rules like these is a **parser**.
 
-Roman numerals below 40 make a good example. They use the tokens `X`, `IX`, `V`, `IV` and `I`. This is how `XXIV` is read:
+You read `XXIV` from the left: an X, another X, then IV. Each piece you recognize is called a **token**. We stay below 40, where five tokens are enough:
 
-```text
-rest     token   total
-XXIV     X       10
-XIV      X       20
-IV       IV      24
-(empty)
-```
+| Token | `X` | `IX` | `V` | `IV` | `I` |
+|---|---|---|---|---|---|
+| Value | 10 | 9 | 5 | 4 | 1 |
+
+The parser repeats one step: find the token at the front, add its value, cut it off. When nothing is left, it's done:
+
+| Rest before | Token | Total | Rest after |
+|---|---|---|---|
+| `XXIV` | `X` | 10 | `XIV` |
+| `XIV` | `X` | 20 | `IV` |
+| `IV` | `IV` | 24 | empty: done |
+
+Cutting is a slice: `rest[len(token):]` is everything after the token. If no token fits at the front, the text is invalid.
 
 Two details need thought.
 
-**Which token comes first?** `IV` starts with `I`, so both `I` and `IV` match at the front. If you take `I`, a `V` is left over in the wrong place. When one token is the beginning of another, try the longer one first.
+**Which token do you try first?** `IV` starts with `I`, so both fit at the front of `IV`. If you take `I`, a `V` is left over that no rule allows after an `I`, and a valid number is rejected. When one token is the beginning of another, try the longer one first.
 
-**Is the order allowed?** `VX` consists of valid tokens but isn't a valid number. To notice, the parser has to remember something about the past. The position of the last token in the table is enough: positions may never go backwards.
+**Is the order allowed?** `VX` has valid tokens, but it isn't a number. To notice that, the parser must remember something about the past. In the table above, a valid number only moves from left to right, or stays where it is. So it's enough to remember the position of the last token. That's one more piece of state.
 
 ```python
 TOKENS = [("X", 10), ("IX", 9), ("V", 5), ("IV", 4), ("I", 1)]
 
 
+def find_token(rest, start):
+    """Position of the token at the front of rest, searching from start on."""
+    for i, (name, value) in enumerate(TOKENS):
+        if i >= start and rest.startswith(name):
+            return i
+    return None
+
+
 def roman(text):
     rest, total, last = text, 0, 0
-    while rest:                                 # an empty string counts as false
-        for rank, (name, value) in enumerate(TOKENS):
-            if rank >= last and rest.startswith(name):
-                break                           # found a token in a legal position
-        else:
-            return None                         # no token fits here
+    while rest != "":
+        i = find_token(rest, last)
+        if i is None:
+            return None                         # nothing fits here
+        name, value = TOKENS[i]
         total += value
-        last = rank
+        last = i                                # never go back before this one
         rest = rest[len(name):]                 # cut the token off
     return total
 
@@ -1263,16 +1502,16 @@ def roman(text):
 assert roman("XXIV") == 24
 assert roman("VX") is None                      # wrong order
 assert roman("XZ") is None                      # unknown character
-print([roman(t) for t in ["I", "IV", "IX", "XIV", "XXXIX"]])
+print(roman("IV"), roman("XIV"), roman("XXXIX"))
 ```
 
-The program prints `[1, 4, 9, 14, 39]`.
+The program prints `4 14 39`.
 
-`[roman(t) for t in [...]]` builds a list by calling `roman` for every item. Chapter 3 explains this form.
+`for i, (name, value) in enumerate(TOKENS)` takes each pair apart: `i` is the position, and the pair's two parts get a name each.
 
-The loop is certain to end, because every pass either returns or makes `rest` shorter. Ask that question of each parser you write.
+**Does the loop always end?** Every pass either returns or makes `rest` shorter, so yes. Ask this about each parser you write.
 
-The variables `rest`, `total` and `last` are everything the parser knows. This version still accepts `IIIII`, since nothing counts repetitions. To forbid that you would add to the state, not to the table. In the next lab each unit may appear once at most: which comparison with `last` expresses that?
+**What the parser doesn't notice.** `rest`, `total` and `last` are everything it knows. It still accepts `IIIII`, because nothing counts repetitions, and it gives 0 for an empty text. Both are decisions you have to make for your own format. In the next lab, each unit may appear at most once. How do you have to change `i >= start` for that?
 
 ## Parse a duration string
 id: parse_duration
@@ -1280,20 +1519,21 @@ difficulty: medium
 minutes: 20
 concepts: strings, parsing, validation
 
-Write `solve(text)` to convert a duration such as `1h30m` or `250ms` into **milliseconds**. Return `None` for invalid text.
+People write longer times with several units: `1h30m` is an hour and a half. Write `solve(text)`, which turns such a text into **milliseconds**, or returns `None` if it's invalid.
 
-- Units are `d`, `h`, `m`, `s` and `ms` (86 400 000, 3 600 000, 60 000, 1000 and 1 ms).
-- Each component is one or more ASCII digits followed by a unit, with nothing between components.
-- Units must appear in strictly decreasing size, each at most once. `1h1d` and `5m5m` are invalid.
-- The empty string, a bare number, whitespace and signs are invalid. `0s` is valid and equals 0.
-- Leading zeros are allowed. Numbers can be large: Python ints don't overflow.
+- The units are the same as before: `d`, `h`, `m`, `s` and `ms` (86 400 000, 3 600 000, 60 000, 1000 and 1 ms).
+- Each part is one or more digits `0` to `9` and a unit. Nothing stands between the parts.
+- Units go from large to small, each at most once. `1m1h` and `5m5m` are invalid.
+- The empty text, a number without a unit, spaces and signs are invalid. `0s` is valid and equals 0.
+- Zeros at the front are allowed. Numbers can be very large, which Python handles by itself.
 
-`"1h30m"` is 5 400 000. `"2m500ms"` is 120 500. `"1m1h"` is `None`.
+`"1h30m"` gives 5400000, `"2m500ms"` gives 120500, and `"1m1h"` gives `None`.
 
 ### Hints
-- `"ms"` starts with `"m"`. Check for the two-letter unit first.
-- Keep the rank of the last unit you accepted and require the next one to be smaller.
-- `str.isdigit()` is true for characters like `"²"`. Compare with `"0"` to `"9"` instead.
+- Write the table from the lesson for `2m500ms`: rest before, number, unit, total, rest after. One row is one pass of your loop.
+- Each pass has two steps you know: scan the digits, then recognize the unit. After the digits of `500ms`, two units fit at the front. Which one do you try first?
+- For the order, remember the position of the last unit in a list from large to small. The next position must be larger, not just as large.
+- If `500ms` gives `None` or a huge number, print `rest` and the unit on each pass.
 
 ### Starter
 ```python
@@ -1303,26 +1543,30 @@ def solve(text):
 
 ### Solution
 ```python
-UNITS = [("d", 86_400_000), ("h", 3_600_000), ("m", 60_000), ("s", 1000), ("ms", 1)]
+UNIT_MS = {"d": 86_400_000, "h": 3_600_000, "m": 60_000, "s": 1000, "ms": 1}
+ORDER = ["d", "h", "m", "s", "ms"]
 
 
 def solve(text):
-    if not text:
+    if text == "":
         return None
     rest, total, last = text, 0, -1
-    while rest:
+    while rest != "":
         i = 0
         while i < len(rest) and "0" <= rest[i] <= "9":
             i += 1
-        if i == 0:
+        number, rest = rest[:i], rest[i:]
+        unit = rest[:1]
+        if rest.startswith("ms"):               # before "m", which also fits
+            unit = "ms"
+        if number == "" or unit not in ORDER:
             return None
-        number, rest = int(rest[:i]), rest[i:]
-        unit = "ms" if rest.startswith("ms") else rest[:1]
-        rank = next((r for r, (name, _) in enumerate(UNITS) if name == unit), None)
-        if rank is None or rank <= last:
+        rank = ORDER.index(unit)                # its position in the list
+        if rank <= last:
             return None
-        total += number * UNITS[rank][1]
-        last, rest = rank, rest[len(unit):]
+        total += int(number) * UNIT_MS[unit]
+        last = rank
+        rest = rest[len(unit):]
     return total
 ```
 
@@ -1349,61 +1593,94 @@ solve("99999999999999999999d") == 8639999999999999999913600000
 ```
 
 ### Editorial
-Scan left to right: digits, then a unit. The ordering rule is what makes the format unambiguous, so enforce it with a rank that must strictly increase through the `UNITS` list. Two traps catch most first attempts: matching `m` before `ms` (so `500ms` parses as 500 minutes followed by a stray `s`), and `isdigit()`, which accepts superscripts and other Unicode digits that `int()` then rejects or misreads.
+Scan left to right: digits, then a unit. The ordering rule is what makes the format unambiguous, so enforce it with a rank, the position in `ORDER`, that must grow with every component. Two traps catch most first attempts: matching `m` before `ms` (so `500ms` parses as 500 minutes followed by a stray `s`), and `isdigit()`, which accepts superscripts and other Unicode digits that `int()` then rejects or misreads.
 
-A regular expression is a fine alternative: `(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+)s)?(?:(\d+)ms)?` with `re.fullmatch` and the `re.ASCII` flag, plus a separate check for the empty string. Linear time either way.
+Later you will meet regular expressions, a small language for text patterns. They are a fine alternative here: `(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+)s)?(?:(\d+)ms)?` with `re.fullmatch` and the `re.ASCII` flag, plus a separate check for the empty string. Linear time either way.
 
 ```python
-UNITS = [("d", 86_400_000), ("h", 3_600_000), ("m", 60_000), ("s", 1000), ("ms", 1)]
+UNIT_MS = {"d": 86_400_000, "h": 3_600_000, "m": 60_000, "s": 1000, "ms": 1}
+ORDER = ["d", "h", "m", "s", "ms"]
 
 
 def solve(text):
-    if not text:
+    if text == "":
         return None
     rest, total, last = text, 0, -1
-    while rest:
+    while rest != "":
         i = 0
         while i < len(rest) and "0" <= rest[i] <= "9":
             i += 1
-        if i == 0:
+        number, rest = rest[:i], rest[i:]
+        unit = rest[:1]
+        if rest.startswith("ms"):               # before "m", which also fits
+            unit = "ms"
+        if number == "" or unit not in ORDER:
             return None
-        number, rest = int(rest[:i]), rest[i:]
-        unit = "ms" if rest.startswith("ms") else rest[:1]
-        rank = next((r for r, (name, _) in enumerate(UNITS) if name == unit), None)
-        if rank is None or rank <= last:
+        rank = ORDER.index(unit)                # its position in the list
+        if rank <= last:
             return None
-        total += number * UNITS[rank][1]
-        last, rest = rank, rest[len(unit):]
+        total += int(number) * UNIT_MS[unit]
+        last = rank
+        rest = rest[len(unit):]
     return total
 ```
 
 ## Errors: raise and catch
 id: py_exceptions
-minutes: 10
-summary: Signal a problem with raise, handle it where you know what to do, and let everything else pass.
+minutes: 14
+summary: Read a traceback, signal a problem with raise, and handle it where you know what to do.
 concepts: exceptions, raise, try, except, finally, tracebacks
 
-A function that can't do its job needs a way to say so. Returning `None` works, but every caller has to remember to check. Python's usual answer is an **exception**:
+A program reads port numbers from a settings file, and someone wrote `http` instead of `80`. This is what Python shows:
 
-```pycon
->>> int("42")
-42
->>> int("4x2")
+```text
 Traceback (most recent call last):
-  ...
-ValueError: invalid literal for int() with base 10: '4x2'
+  File "ports.py", line 9, in <module>
+    load("http")
+  File "ports.py", line 6, in load
+    return parse_port(line)
+  File "ports.py", line 2, in parse_port
+    return int(text)
+ValueError: invalid literal for int() with base 10: 'http'
 ```
 
-An exception stops the current function at once. It then stops the caller, and the caller's caller, until some function catches it. If none does, the program ends and prints the traceback. So an error can't be overlooked: either somebody handles it, or the program stops near the cause.
+It looks alarming, but it's the most useful help you get. Read it **from the bottom up**:
 
-You catch one with `try` and `except`, and you raise your own with `raise`:
+| Part | Tells you |
+|---|---|
+| the last line | what happened: the kind of error and a message |
+| the entry above it | where it happened: file, line and function |
+| the entries further up | who called that function, back to the start of the program |
+
+Newer Python versions also mark the exact spot with `^^^^`. The error may appear in a function you didn't write. Then go up until you find a line of your own.
+
+What you see is an **exception**. When a function can't do its job, it stops at once. Then its caller stops, then the caller's caller, until some function handles the problem. If none does, the program ends with a traceback. These are the kinds you will meet first:
+
+| Kind | Meaning | Example |
+|---|---|---|
+| `NameError` | unknown name, often a typo | `prnit("a")` |
+| `TypeError` | the wrong type of value | `"a" + 1` |
+| `ValueError` | the right type, but an unusable value | `int("http")` |
+| `ZeroDivisionError` | a division by zero | `1 / 0` |
+| `IndexError` | no such position | `[7][3]` |
+| `KeyError` | no such key in a dict | `{"a": 1}["b"]` |
+| `FileNotFoundError` | no such file | `open("missing.txt")` |
+
+So far you returned `None` for bad input. That works if every caller remembers to check. If one forgets, `None` travels on and causes trouble somewhere else. An exception can't be overlooked.
+
+**Handling an exception.** You may not want to stop the whole program for one bad line:
+
+| You write | Meaning |
+|---|---|
+| `try:` | run these lines; if one fails, skip the rest of them |
+| `except ValueError:` | runs only if a `ValueError` happened |
+| `except ValueError as e:` | the same, and `e` is the exception; `str(e)` is its message |
+| `finally:` | runs in every case, with or without an error |
+| `raise ValueError("port out of range")` | stop here and report a problem yourself |
 
 ```python
 def parse_port(text):
-    try:
-        port = int(text)                        # only the call that can fail
-    except ValueError:
-        raise ValueError(f"port must be a number, got {text!r}") from None
+    port = int(text)                            # may raise a ValueError itself
     if not 1 <= port <= 65535:
         raise ValueError(f"port out of range: {port}")
     return port
@@ -1411,17 +1688,18 @@ def parse_port(text):
 
 def load(lines):
     ports, problems = [], []
-    for line in lines:
+    for number, line in enumerate(lines, 1):
         try:
             ports.append(parse_port(line))
-        except ValueError as e:                 # e is the exception object
-            problems.append(str(e))             # note it and go on with the next line
+        except ValueError as e:
+            problems.append(f"line {number}: {e}")   # note it, go on with the next line
     return ports, problems
 
 
 ports, problems = load(["80", "http", "99999", "443"])
 assert ports == [80, 443]
-assert problems == ["port must be a number, got 'http'", "port out of range: 99999"]
+assert problems[0] == "line 2: invalid literal for int() with base 10: 'http'"
+assert problems[1] == "line 3: port out of range: 99999"
 
 steps = []
 try:
@@ -1431,32 +1709,128 @@ try:
 except ValueError:
     steps.append("handle")
 finally:
-    steps.append("close")                       # runs with or without an error
+    steps.append("close")
 print(ports, steps)
 ```
 
 The program prints `[80, 443] ['open', 'handle', 'close']`.
 
-`parse_port` and `load` share the work in a typical way. `parse_port` knows *what* is wrong but not what to do about it, so it raises. `load` knows what to do, which is to report the line and continue, so it catches.
+**Who raises, and who catches?** `parse_port` knows *what* is wrong, but not what to do about it. Maybe the program should stop, maybe it should ask again. So it raises. `load` knows what to do, which is to report the line and continue. So it catches.
 
-Three rules keep error handling honest:
+Three habits keep error handling honest:
 
-- **Name the exception you expect.** `except:` or `except Exception:` also hides your own typos.
-- **Put little inside `try`**, ideally the one call that can fail.
-- **Catch only if you can do something useful.** Otherwise let it pass. A crash with a traceback is better than a wrong result.
+| Do | Because |
+|---|---|
+| name the exception you expect | a bare `except:` also hides your own typos |
+| put little inside `try`, ideally the one call that can fail | otherwise you catch errors you didn't think of |
+| catch only if you can do something useful | a crash with a traceback is better than a wrong result |
 
-The type of an exception tells callers what happened. Common ones are `ValueError` (right type, unusable value), `TypeError` (wrong type), `KeyError` and `IndexError` (not in this dict or list) and `OSError` (files and network). In the f-string, `!r` shows a value the way you would type it, with quotes, so that `''` and `' 80'` stand out.
+> [!TIP]
+> In an f-string, `{text!r}` shows a value the way you would type it, with quotes. That makes `''` and `' 80'` visible in error messages.
+
+## Add up the good lines
+id: sum_lines
+difficulty: easy
+minutes: 8
+concepts: exceptions, try, except, enumerate
+
+Someone typed numbers into a file, one per line, and made a few mistakes. Add up the lines that are whole numbers and report the others.
+
+Return a list of two things: the total, and a list of the numbers of the bad lines. Lines are counted from 1. A line is good if `int(line)` accepts it, so `" 7 "` and `"-3"` are good, while `""` and `"2.5"` are bad.
+
+With `["10", "ten", "-3"]`, return `[7, [2]]`.
+
+### Hints
+- How do you find out whether `int` accepts a line? You don't have to look at the characters yourself.
+- Two things change from line to line: the total and the list of bad lines. Which one changes in `try`, and which in `except`?
+- `enumerate` can start counting at 1.
+
+### Starter
+```python
+def solve(lines):
+    pass
+```
+
+### Solution
+```python
+def solve(lines):
+    total, bad = 0, []
+    for number, line in enumerate(lines, 1):
+        try:
+            total += int(line)
+        except ValueError:
+            bad.append(number)
+    return [total, bad]
+```
+
+### Tests
+```python
+solve(["10", "ten", "-3"]) == [7, [2]]
+solve([]) == [0, []]
+solve(["1", "2", "3"]) == [6, []]
+solve(["", "2.5", "x"]) == [0, [1, 2, 3]]
+solve([" 7 ", "+5"]) == [12, []]
+solve(["x", "1", "x", "2"]) == [3, [1, 3]]
+solve(["²", "4"]) == [4, [1]]
+```
+
+### Editorial
+Python programmers often try first and handle the failure, instead of checking beforehand. Your own check would have to repeat every rule of `int`: spaces around the number, signs, and characters such as `²`. `line.isdigit()` gets all three wrong.
+
+The `try` must be **inside** the loop. If the loop is inside the `try`, the first bad line ends everything.
+
+If `int` fails, `total += int(line)` never gets to the addition, so the total stays correct.
+
+```python
+def solve(lines):
+    total, bad = 0, []
+    for number, line in enumerate(lines, 1):
+        try:
+            total += int(line)
+        except ValueError:
+            bad.append(number)
+    return [total, bad]
+```
 
 # 3 · Lists, tuples, dicts and sets
 The four built-in containers, what makes some operations fast and others slow, and sorting.
 
 ## Lists and tuples
 id: py_collections
-minutes: 9
+minutes: 13
 summary: A list grows and changes in place; a tuple is a fixed record. Slices, unpacking and what each operation costs.
 concepts: list, tuple, slicing, unpacking, append
 
-A **list** holds any number of items in order. Internally it is a row of numbered slots, side by side in memory:
+A small shop keeps the prices of the day's sales. In the morning there are none, and nobody knows how many there will be in the evening. You can't make a name for each (`price1`, `price2`, …). You need one name for a row of values that can grow. That's a **list**.
+
+A list works like a string in many ways. Its items have an index from 0, and slices follow the same rules. With `xs = [5, 3, 8]`:
+
+| You write | You get | Watch out |
+|---|---|---|
+| `xs[0]`, `xs[-1]` | `5`, `8` | `xs[3]` is an `IndexError` |
+| `xs[1:]` | `[3, 8]` | a slice is a **new** list |
+| `len(xs)` | `3` | |
+| `8 in xs` | `True` | looks at the items one after another |
+| `xs + [1]` | `[5, 3, 8, 1]` | a new list, `xs` stays as it was |
+| `sum(xs)`, `min(xs)`, `max(xs)` | `16`, `3`, `8` | `min([])` and `max([])` are errors |
+| `sorted(xs)` | `[3, 5, 8]` | a new list, `xs` stays as it was |
+
+One thing is different: a string never changes, but a list can. Each row starts again from `xs = [5, 3, 8]`:
+
+| You write | `xs` afterwards | The call returns |
+|---|---|---|
+| `xs[0] = 6` | `[6, 3, 8]` | |
+| `xs.append(1)` | `[5, 3, 8, 1]` | `None` |
+| `xs.extend([1, 2])` | `[5, 3, 8, 1, 2]` | `None` |
+| `xs.insert(0, 9)` | `[9, 5, 3, 8]` | `None` |
+| `xs.pop()` | `[5, 3]` | the removed item, `8` |
+| `xs.sort()` | `[3, 5, 8]` | `None` |
+| `xs.reverse()` | `[8, 3, 5]` | `None` |
+
+> [!WARNING]
+> `xs = xs.sort()` sorts the list and then loses it, because `sort` returns `None`. Write `xs.sort()` alone, or `ys = sorted(xs)`.
+
+**What is fast, and why.** Inside the computer, a list is a row of numbered slots with some free space at the end:
 
 ```text
 index    0    1    2    3
@@ -1465,127 +1839,275 @@ index    0    1    2    3
        └────┴────┴────┴────┴ ─ ─ ┘
 ```
 
-The picture tells you what is fast. Python can jump straight to slot 2, so `xs[2]` takes the same time in a list of ten items or ten million. `append` writes into the next free slot. But `insert(0, x)` has to move every other item one place to the right, and `x in xs` has to look at the slots one after another.
+| Operation | What happens | Time |
+|---|---|---|
+| `xs[2]` | jump straight to slot 2 | the same for ten items or ten million |
+| `xs.append(x)`, `xs.pop()` | use the last slot | the same |
+| `xs.insert(0, x)`, `xs.pop(0)` | every other item moves by one slot | grows with the list |
+| `x in xs` | look at one slot after another | grows with the list |
 
-```pycon
->>> xs = [5, 3, 8]
->>> xs.append(1)
->>> xs[0], xs[-1], len(xs)
-(5, 1, 4)
->>> xs[1:3]
-[3, 8]
->>> xs[0] = 6
->>> xs
-[6, 3, 8, 1]
-```
+**Tuples: one thing with several parts.** A sale has a name and a price. They belong together, and there will never be a third part. For that there is the **tuple**, written with parentheses. You can read it like a list, but not change it:
 
-Slices work as they do on strings, and a slice of a list is a new list.
+| | List `[5, 3, 8]` | Tuple `("tea", 3)` |
+|---|---|---|
+| Use it for | many things of the same kind | one thing with a few parts |
+| Can change | yes | no: `t[0] = 1` is a `TypeError` |
+| Can be a key in a dict | no | yes, if its parts can't change either |
 
-A **tuple** is written with parentheses and can't be changed after it is made. Use a list for many things of the same kind, such as all prices. Use a tuple for one thing with a few parts, such as a point or a row of a table. Since a tuple can't change, it can also serve as a key in a dict, which a list can't.
+To use the parts, give each one a name. This is called **unpacking**, and it works in a `for` line too:
+
+| You write | Result |
+|---|---|
+| `name, price = ("tea", 3)` | `name` is `"tea"`, `price` is `3` |
+| `first, *rest = [5, 3, 8]` | `first` is `5`, `rest` is `[3, 8]` |
+| `a, b = b, a` | `a` and `b` swap their values |
 
 ```python
-point = (2, 3)
-x, y = point                                    # unpacking: one name per part
-assert x == 2 and y == 3
+sales = [("tea", 3), ("cake", 5), ("coffee", 4)]
 
-first, *rest = [5, 3, 8, 1]                     # * takes whatever is left
-assert first == 5 and rest == [3, 8, 1]
+expensive = []
+for name, price in sales:                       # unpack each row
+    if price >= 4:
+        expensive.append(name)
+assert expensive == ["cake", "coffee"]
 
-a, b = 1, 2
-a, b = b, a                                     # swap: the right side is built first
-assert (a, b) == (2, 1)
-
-log = [("ann", 30), ("bob", 12), ("cy", 45)]
-adults = []
-for name, age in log:                           # unpack each row in the for line
-    if age >= 18:
-        adults.append(name)
-assert adults == ["ann", "cy"]
-
-stack = [1, 2, 3]
-assert stack.pop() == 3 and stack == [1, 2]     # remove and return the last item
-stack.extend([7, 8])                            # append several
-copy = stack[:]                                 # a slice of everything is a copy
-copy.sort()                                     # sorts in place and returns None
-print(adults, stack, copy, sum(copy), max(copy))
+prices = []
+for _, price in sales:
+    prices.append(price)
+in_order = prices[:]                            # a slice of everything is a copy
+in_order.sort()                                 # changes only the copy
+assert prices == [3, 5, 4]
+print(expensive, in_order, sum(prices))
 ```
 
-The program prints `['ann', 'cy'] [1, 2, 7, 8] [1, 2, 7, 8] 18 8`.
+The program prints `['cake', 'coffee'] [3, 4, 5] 12`.
 
-Unpacking makes code readable: `for name, age in log` says what the columns are, while `row[0]` and `row[1]` make the reader count.
+Unpacking makes code readable. `for name, price in sales` says what the parts are, while `row[0]` and `row[1]` make the reader count.
 
-Methods that change a list, such as `append`, `sort` and `reverse`, return `None`, to remind you that they work in place. `xs = xs.sort()` is therefore a classic mistake: it sorts the list and then throws it away.
+Why the copy? Without `[:]`, `in_order` would be a second name for the **same** list, as you saw in chapter 1, and sorting it would change `prices` too.
+
+## Find what to reorder
+id: low_stock
+difficulty: easy
+minutes: 6
+concepts: lists, unpacking, append
+
+A shop's stock list has one row per product: `[name, stock, minimum]`. A product must be reordered when its stock is **below** the minimum.
+
+Return a list with the names of those products, in the order of the stock list.
+
+With `[["tea", 2, 5], ["milk", 9, 4], ["salt", 3, 3]]`, return `["tea"]`. There is enough salt: 3 isn't below 3.
+
+### Hints
+- Which question do you ask about each row? Say it with the names of the three parts, not with positions.
+- Unpack the row in the `for` line, so that you can use those names.
+- Start with an empty list and append the names that fit.
+
+### Starter
+```python
+def solve(rows):
+    pass
+```
+
+### Solution
+```python
+def solve(rows):
+    names = []
+    for name, stock, minimum in rows:
+        if stock < minimum:
+            names.append(name)
+    return names
+```
+
+### Tests
+```python
+solve([["tea", 2, 5], ["milk", 9, 4], ["salt", 3, 3]]) == ["tea"]
+solve([]) == []
+solve([["a", 0, 1], ["b", 1, 1], ["c", 2, 1]]) == ["a"]
+solve([["z", 1, 9], ["a", 1, 9], ["z", 0, 9]]) == ["z", "a", "z"]
+solve([["x", 0, 0]]) == []
+```
+
+### Editorial
+Three names in the `for` line replace `row[0]`, `row[1]` and `row[2]`. With `if stock < minimum`, a mistake such as swapping the two is easy to see. With `if row[1] < row[2]` it isn't.
+
+```python
+def solve(rows):
+    names = []
+    for name, stock, minimum in rows:
+        if stock < minimum:
+            names.append(name)
+    return names
+```
 
 ## Dicts and sets
 id: py_dicts
-minutes: 9
+minutes: 13
 summary: Find things by key in one step, and how hashing makes that possible.
 concepts: dict, set, hashing, get, items
 
-Suppose you have 100 000 users in a list and want the one named `"mia"`. You have to look at one after the other. A **dict** goes straight to it, whether it holds ten entries or ten million.
+You have 100 000 users in a list of pairs, `("mia", 31)` and so on. How old is Mia? With a list, you look at one pair after another, on average 50 000 of them. For the next user you start again.
 
-The trick is called **hashing**. A dict keeps its entries in a table with numbered slots. From the key it computes a number, the hash, and that number says which slot to use. To look a key up, Python computes the same number again and goes to the same slot:
+In chapter 2 you looked up a unit in a small **dict**. A dict goes straight to the entry for a key, whether it holds ten entries or ten million. With `ages = {"mia": 31, "bob": 12}`:
+
+| You write | You get | Watch out |
+|---|---|---|
+| `ages["mia"]` | `31` | an unknown key is a `KeyError` |
+| `ages.get("zoe", 0)` | `0` | the default is returned, not stored |
+| `"bob" in ages` | `True` | looks at the keys, not at the values |
+| `len(ages)` | `2` | number of pairs |
+| `list(ages)` | `["mia", "bob"]` | the keys, in the order they were added |
+| `list(ages.values())` | `[31, 12]` | |
+| `list(ages.items())` | `[("mia", 31), ("bob", 12)]` | pairs, ready to unpack |
+
+These change it. Each row starts from the same `ages`:
+
+| You write | `ages` afterwards |
+|---|---|
+| `ages["cy"] = 45` | `{"mia": 31, "bob": 12, "cy": 45}` |
+| `ages["mia"] = 32` | `{"mia": 32, "bob": 12}`: a key exists only once |
+| `ages["mia"] += 1` | `{"mia": 32, "bob": 12}`: the key must exist already |
+| `del ages["bob"]` | `{"mia": 31}` |
+
+**How does it find the entry so fast?** With a trick called **hashing**. A dict keeps its entries in numbered slots. From the key, it computes a number, the *hash*, which says where to put the entry. To find the key again, it computes the same number and goes to the same place:
 
 ```text
 "mia" ──hash──▶ 5 ──▶ slot 5: ("mia", 31)
 ```
 
-Two consequences follow. Lookup time doesn't grow with the size of the dict. And a key must not change while it's in there, or Python would search in the wrong slot. So keys have to be immutable: strings, numbers and tuples work, and a list raises `TypeError: unhashable type`.
+This works only if the key never changes. Otherwise Python would look in the wrong slot. So strings, numbers and tuples of them can be keys. A list can't: you get `TypeError: unhashable type`.
 
-```pycon
->>> ages = {"mia": 31, "bob": 12}
->>> ages["cy"] = 45
->>> ages["mia"] += 1
->>> ages
-{'mia': 32, 'bob': 12, 'cy': 45}
->>> ages.get("zoe", 0)
-0
-```
+**Counting** is the most common use of a dict: one counter per key. Follow the words `the`, `cat`, `the`:
 
-A **set** is a dict without values. It answers one question, "is this in there?", and it holds each item once.
+| `w` | `counts.get(w, 0)` | `counts` afterwards |
+|---|---|---|
+| `the` | 0, not there yet | `{"the": 1}` |
+| `cat` | 0, not there yet | `{"the": 1, "cat": 1}` |
+| `the` | 1 | `{"the": 2, "cat": 1}` |
+
+**Sets: only the keys.** Sometimes there is no value to store, and the only question is "is this in there?". A **set** is made for that. It holds each item once. With `a = {1, 2}` and `b = {2, 3}`:
+
+| You write | You get | Meaning |
+|---|---|---|
+| `2 in a` | `True` | as fast as in a dict |
+| `a & b` | `{2}` | in both |
+| `a \| b` | `{1, 2, 3}` | in at least one |
+| `a - b` | `{1}` | in `a` but not in `b` |
+| `len({3, 3, 3})` | `1` | duplicates disappear |
+| `set([3, 1, 3])` | `{1, 3}` | make a set from a list |
+| `a.add(5)` | `None` | changes `a` to `{1, 2, 5}` |
+
+An empty set is `set()`, because `{}` is an empty dict.
 
 ```python
 def count_words(words):
     counts = {}
     for w in words:
-        counts[w] = counts.get(w, 0) + 1        # 0 if we haven't seen w yet
+        counts[w] = counts.get(w, 0) + 1
     return counts
 
 
 counts = count_words("the cat and the hat".split())
 assert counts == {"the": 2, "cat": 1, "and": 1, "hat": 1}
 
-longest = ""
 for word, n in counts.items():                  # key and value together
-    if len(word) > len(longest):
-        longest = word
-assert longest == "the"                         # dicts remember insertion order
+    if n > 1:
+        print(word, "appears", n, "times;", end=" ")
 
-assert "cat" in counts                          # looks at keys, in one step
-del counts["cat"]
-assert "cat" not in counts
-
-old, new = {"a", "b"}, {"b", "c"}
-assert old & new == {"b"}                       # in both
-assert old | new == {"a", "b", "c"}             # in either
-print(new - old, len({3, 3, 3}), sorted(counts))
+known = {"the", "and"}
+unknown = set(counts) - known                   # set(counts) takes the keys
+print(sorted(unknown))
 ```
 
-The program prints `{'c'} 1 ['and', 'hat', 'the']`.
+The program prints `the appears 2 times; ['cat', 'hat']`.
 
-Looping over a dict gives its keys, `.values()` the values and `.items()` both. A dict keeps the order in which keys were added. A set has **no** order you can rely on, so sort it before you print it or return it.
+A dict keeps the order in which its keys were added. A set has **no** order you can rely on. Use `sorted` before you print or return its items, as the last line does. (`end=" "` makes `print` finish with a space instead of a new line.)
 
-`{}` is an empty dict. An empty set is written `set()`.
+**Which container?** Ask what you will do with it most often:
+
+| You need | Use |
+|---|---|
+| things in order, one after another | list |
+| a few parts that belong together | tuple |
+| the value that belongs to a key | dict |
+| only "is it in there?", or no duplicates | set |
+
+## Add up a shopping cart
+id: cart_total
+difficulty: easy
+minutes: 9
+concepts: dicts, sets, sorting
+
+An online shop has its prices in a dict, and the cart is a list of product names. A product that is in the cart twice is paid twice. Some names may not be in the price list, for example because the shop no longer sells them.
+
+Return a list of two things: the total of all known products, and the unknown names, sorted and each only once.
+
+With `prices = {"tea": 3, "milk": 2}` and `cart = ["tea", "rice", "tea", "rice"]`, return `[6, ["rice"]]`.
+
+A price can be 0, for a free sample. That product is known.
+
+### Hints
+- For each name in the cart there are two cases. Which question separates them, and which container answers it in one step?
+- Each unknown name should appear only once. Which container takes care of that?
+- If your free sample ends up among the unknown names, look at your condition. What does `if` make of the value 0?
+
+### Starter
+```python
+def solve(prices, cart):
+    pass
+```
+
+### Solution
+```python
+def solve(prices, cart):
+    total = 0
+    unknown = set()
+    for name in cart:
+        if name in prices:
+            total += prices[name]
+        else:
+            unknown.add(name)
+    return [total, sorted(unknown)]
+```
+
+### Tests
+```python
+solve({"tea": 3, "milk": 2}, ["tea", "rice", "tea", "rice"]) == [6, ["rice"]]
+solve({}, []) == [0, []]
+solve({"tea": 3}, []) == [0, []]
+solve({"sample": 0, "tea": 3}, ["sample", "tea"]) == [3, []]
+solve({"a": 1}, ["z", "b", "a", "m", "b"]) == [1, ["b", "m", "z"]]
+solve({}, ["x"]) == [0, ["x"]]
+```
+
+### Editorial
+`name in prices` asks exactly the right question: is there an entry? `if prices.get(name):` looks similar, but it also says no when the price is 0.
+
+`sorted` turns the set into a list with a fixed order. Returning `list(unknown)` might work in one run and fail in the next.
+
+```python
+def solve(prices, cart):
+    total = 0
+    unknown = set()
+    for name in cart:
+        if name in prices:
+            total += prices[name]
+        else:
+            unknown.add(name)
+    return [total, sorted(unknown)]
+```
 
 ## How running time grows
 id: py_big_o
-minutes: 8
+minutes: 10
 summary: Count steps instead of seconds, read O(n) and O(n²), and see why a loop inside a loop fails on big inputs.
 concepts: complexity, O notation, linear, quadratic
 
-The labs in this course run your code on large inputs. A solution can be correct on ten items and still take an hour on 200 000. You can predict that without a stopwatch: count how the number of steps grows when the input grows.
+You write a program that finds out whether two customer lists share a name. You try it with ten names each, and it answers at once. Then someone runs it with 200 000 names each, and an hour later it's still running. The result would be correct. Nobody waits for it.
 
-Do two lists share an item? Here are two ways to find out, and each counts its steps:
+You could have known that before, without a clock. Don't measure seconds, which differ from computer to computer. Count the **steps**, and ask how their number grows when the input grows.
+
+The program below does the job in two ways and counts its steps. The slow way compares each name in `a` with each name in `b`. The fast way puts `a` into a set first:
 
 ```python
 def shared_slow(a, b):
@@ -1615,29 +2137,43 @@ for n in (10, 100, 1000):
 
 The program prints `10 100 20; 100 10000 200; 1000 1000000 2000;`.
 
-Ten times the input means ten times the steps for the fast version, and a hundred times for the slow one. At 200 000 items that is 400 thousand steps against 40 billion. Python does very roughly 10 to 50 million simple steps per second, so the first takes a moment and the second an hour or more.
+| Items in each list | Slow way | Fast way |
+|---|---|---|
+| 10 | 100 | 20 |
+| 100 | 10 000 | 200 |
+| 1000 | 1 000 000 | 2000 |
+| 200 000 | 40 000 000 000 | 400 000 |
 
-**O notation** is a short way to write this. `n` is the size of the input, and constant factors are dropped, because they don't change how the cost grows:
+Ten times the input means **ten** times the steps for the fast way, and a **hundred** times for the slow way. Python does very roughly 10 to 50 million simple steps per second. So with 200 000 items, one takes a moment and the other a quarter of an hour or more.
 
-| Written | Name | Typical code | n = 200 000 |
-|---|---|---|---|
-| O(1) | constant | `d[key]`, `x in some_set`, `xs.append(x)` | 1 |
-| O(log n) | logarithmic | binary search | 18 |
-| O(n) | linear | one loop, `x in some_list`, `sum(xs)` | 200 000 |
-| O(n log n) | | sorting | 3.5 million |
-| O(n²) | quadratic | a loop inside a loop | 40 billion |
+**O notation** is the short way to write how the steps grow. `n` is the size of the input. The fast way takes `2 * n` steps, but the 2 is dropped, because it doesn't change the growth: it's O(n), read "order n". The slow way is O(n²).
 
-The hidden loops are the dangerous ones. `x in some_list`, `min(xs)`, `xs.insert(0, x)` and `xs[1:]` each look like one step, and each goes through the whole list. Inside a loop, they make it quadratic.
+| Written | Name | Ten times the input means | Typical code | Steps for n = 200 000 |
+|---|---|---|---|---|
+| O(1) | constant | the same | `d[key]`, `x in some_set`, `xs.append(x)` | 1 |
+| O(log n) | logarithmic | a few steps more | halving again and again | 18 |
+| O(n) | linear | 10 times the steps | one loop, `x in some_list`, `sum(xs)` | 200 000 |
+| O(n log n) | | a bit more than 10 times | sorting | 3.5 million |
+| O(n²) | quadratic | 100 times the steps | a loop inside a loop | 40 billion |
 
-So when an input can be large, ask of every line inside the loop: how much does this cost, and how often does it run?
+**Hidden loops** are the dangerous ones. These look like one step, but each goes through the list:
+
+| Looks harmless | Really does | Often better |
+|---|---|---|
+| `x in some_list` | compares item by item | a set |
+| `min(xs)`, `sum(xs)` | visits all items | keep a running value |
+| `xs.insert(0, x)`, `xs.pop(0)` | moves all items | work at the end of the list |
+| `xs[1:]` | copies almost all items | keep an index |
+
+Used once, they're fine. Inside a loop, they make it quadratic. So when an input can be large, ask about every line in the loop: what does it cost, and how often does it run? From here on, some labs also test your code on large inputs.
 
 ## Comprehensions
 id: py_comprehensions
-minutes: 6
+minutes: 9
 summary: Build a list, dict or set in one expression, and know when a plain loop reads better.
 concepts: list comprehension, dict comprehension, filtering, any, all
 
-Many loops do the same thing: start with an empty list, go through some items, append something for each. Python has a short form for this:
+You have written this kind of loop several times now: start with an empty list, go through some items, append something for each that fits.
 
 ```pycon
 >>> sizes = [40, 5, 120]
@@ -1647,13 +2183,35 @@ Many loops do the same thing: start with an empty list, go through some items, a
 ...         out.append(s * 2)
 >>> out
 [80, 240]
+```
+
+Only three parts of it are special: which items, which condition, and what to append. The rest is the same each time. A **comprehension** contains just those three parts:
+
+```pycon
 >>> [s * 2 for s in sizes if s > 30]
 [80, 240]
 ```
 
-Both build the same list. Read the short one from the middle: **for** each `s` in `sizes`, **if** it's greater than 30, take `s * 2`. The pieces are the same as in the loop, except that the result moves to the front.
+| Part | In the loop | In the comprehension |
+|---|---|---|
+| what to collect | `out.append(s * 2)` | `s * 2`, at the front |
+| the items | `for s in sizes:` | `for s in sizes` |
+| the condition | `if s > 30:` | `if s > 30`, can be left out |
 
-With braces you get a set, or a dict if you write `key: value`:
+Read it from the middle: **for** each `s` in `sizes`, **if** it's greater than 30, take `s * 2`.
+
+The brackets decide what you build. With `sizes = [40, 5, 120]`:
+
+| You write | You get |
+|---|---|
+| `[s // 10 for s in sizes]` | a list: `[4, 0, 12]` |
+| `{s % 2 for s in sizes}` | a set: `{0, 1}` |
+| `{s: s > 30 for s in sizes}` | a dict: `{40: True, 5: False, 120: True}` |
+| `sum(s for s in sizes if s > 30)` | `160`; inside a call you need no brackets |
+| `any(s > 100 for s in sizes)` | `True`: at least one fits |
+| `all(s > 100 for s in sizes)` | `False`: not every one fits |
+
+`any` and `all` stop as soon as the answer is certain. For an empty list, `any` is `False` and `all` is `True`, because no item breaks the rule.
 
 ```python
 files = [("a.log", 40), ("b.txt", 5), ("c.log", 120)]
@@ -1662,33 +2220,35 @@ names = [name for name, _ in files]
 logs = {name: size for name, size in files if name.endswith(".log")}
 endings = {name.split(".")[1] for name, _ in files}
 assert names == ["a.log", "b.txt", "c.log"]
-assert logs == {"a.log": 40, "c.log": 120} and endings == {"log", "txt"}
-
-total = sum(size for _, size in files)          # no brackets needed inside a call
-assert total == 165
-assert any(size > 100 for _, size in files)     # is it true for at least one?
-assert not all(size > 100 for _, size in files) # is it true for every one?
+assert logs == {"a.log": 40, "c.log": 120}
+assert endings == {"log", "txt"}
+assert sum(size for _, size in files) == 165
 
 grid = [[0] * 3 for _ in range(2)]              # two separate rows
 grid[0][1] = 7
-print(grid, max(logs, key=logs.get))
+print(logs, grid)
 ```
 
-The program prints `[[0, 7, 0], [0, 0, 0]] c.log`.
+The program prints `{'a.log': 40, 'c.log': 120} [[0, 7, 0], [0, 0, 0]]`.
 
-`any` and `all` stop as soon as the answer is certain.
+The `grid` line avoids a trap. `[0] * 3` is `[0, 0, 0]`, but `[[0] * 3] * 2` holds the **same** inner list twice. If you change one row, both change. The comprehension runs `[0] * 3` once per pass, so it makes a new row each time.
 
-Use a comprehension when it fits on one line and only builds a value. Use a loop when there are several steps, when you have to keep state from one item to the next, or when you need `break`. A comprehension with two `for`s and two `if`s is shorter than a loop, but slower to read.
+**When is a loop better?**
 
-The `grid` line avoids a trap from chapter 1. `[[0] * 3] * 2` would hold the **same** row twice, and a change to one would show in both.
+| Use a comprehension if | Use a loop if |
+|---|---|
+| it fits on one line | there are several steps per item |
+| it only builds a value | it also prints, writes or changes something |
+| each item stands alone | an item depends on earlier ones |
+| | you need `break`, or `try` and `except` |
 
 ## Group into a dict of sets
 id: py_groups
-minutes: 6
+minutes: 9
 summary: Collect items under a key, create each group on first use, and return a predictable order.
 concepts: dict, set, setdefault, grouping, sorting
 
-"All users per region", "all errors per host", "all pages per word": grouping turns a flat list of pairs into a dict whose values are collections.
+A system writes down each login as a pair of region and user. Which users were seen in each region? The input is a flat list, and the answer needs one collection **per region**:
 
 ```text
 ("eu", "ann")                      "eu" ──▶ {"ann", "cy"}
@@ -1696,7 +2256,9 @@ concepts: dict, set, setdefault, grouping, sorting
 ("eu", "cy")
 ```
 
-The awkward part is the first item of a group, because its collection doesn't exist yet. You can test for that:
+This is called **grouping**, and you will need it all the time: errors per server, orders per customer, pages per word. The result is a dict whose values are collections.
+
+The awkward part is the first item of each group. `groups["eu"].add("ann")` is a `KeyError` as long as there is no set under `"eu"`. You can check for that first:
 
 ```pycon
 >>> groups = {}
@@ -1707,7 +2269,21 @@ The awkward part is the first item of a group, because its collection doesn't ex
 {'eu': {'ann'}}
 ```
 
-`setdefault(key, new)` does these steps in one call: it returns the value under `key`, and if there is none, it stores `new` first.
+Because this is so common, there is one call for it. `groups.setdefault(key, new)` returns the value under `key`. If there is none, it stores `new` there first:
+
+| Pair | Is there a group? | `groups` after `groups.setdefault(region, set()).add(name)` |
+|---|---|---|
+| `eu`, `ann` | no, a new set is stored | `{"eu": {"ann"}}` |
+| `us`, `bob` | no, a new set is stored | `{"eu": {"ann"}, "us": {"bob"}}` |
+| `eu`, `cy` | yes, it's used | `{"eu": {"ann", "cy"}, "us": {"bob"}}` |
+
+What you keep per group depends on the question:
+
+| Question | Value per key | Update |
+|---|---|---|
+| which ones, without duplicates? | a set | `groups.setdefault(key, set()).add(x)` |
+| all of them, in order? | a list | `groups.setdefault(key, []).append(x)` |
+| how many? | a number | `counts[key] = counts.get(key, 0) + 1` |
 
 ```python
 logins = [["eu", "Ann"], ["us", "bob"], ["eu", "ann"], ["eu", "Cy"]]
@@ -1718,20 +2294,17 @@ for region, name in logins:
 assert by_region["eu"] == {"ann", "cy"}         # Ann and ann became one
 
 table = []
-for region, names in sorted(by_region.items()): # sorted by region
-    table.append([region, sorted(names)])       # a set becomes a sorted list
-assert table == [["eu", ["ann", "cy"]], ["us", ["bob"]]]
-
-assert " a  b\t".split() == ["a", "b"]          # any amount of whitespace
-assert " a  b".split(" ") == ["", "a", "", "b"] # exactly one space per cut
+for region, names in sorted(by_region.items()):   # sorted by region
+    table.append([region, sorted(names)])         # a set becomes a sorted list
 print(table)
 ```
 
 The program prints `[['eu', ['ann', 'cy']], ['us', ['bob']]]`.
 
-Choose the collection by what you need from a group. A set drops duplicates, a list keeps every item in order, and a number is enough if you only count.
+`sorted(by_region.items())` sorts pairs. Pairs are compared by their first part, so the regions come out in alphabetical order.
 
-Sort at the end, before anything leaves the function. A set can come out in a different order each time the program runs. A test that depends on it passes today and fails tomorrow.
+> [!WARNING]
+> Sort before anything leaves the function. A set of strings can come out in a different order each time the program runs. A test that depends on it passes today and fails tomorrow.
 
 ## Build an inverted index
 id: invert_index
@@ -1739,13 +2312,18 @@ difficulty: easy
 minutes: 12
 concepts: dicts, sets, comprehensions, sorting
 
-A search service maps each word to the documents that contain it. `docs` is a list of `[doc_id, text]`. Lowercase the text and split it on whitespace. Return `[word, doc_ids]` pairs sorted by word, each `doc_ids` sorted and without duplicates.
+When you search for a word, a search engine doesn't read all documents. It has prepared a table that says for each word **which documents contain it**. This is called an inverted index, and you build a small one here.
+
+`docs` is a list of `[doc_id, text]`. Words are separated by any amount of whitespace, and `Disk` and `disk` are the same word: use small letters.
+
+Return a list of `[word, doc_ids]`, sorted by word. Each `doc_ids` is sorted and has no duplicates.
 
 `[[2, "Disk full"], [1, "disk OK"]]` gives `[["disk", [1, 2]], ["full", [2]], ["ok", [1]]]`.
 
 ### Hints
-- `index.setdefault(word, set()).add(doc_id)` builds a dict of sets in one line.
-- `str.split()` with no argument splits on any run of whitespace and drops empty strings.
+- This is a grouping problem. What is the key, and what do you collect under it?
+- A document has many words, so you need a loop inside the loop. `text.split()` without an argument handles spaces, tabs and line ends alike.
+- A word may appear twice in a document, but its id only once. Which collection per word solves that? Turn it into a sorted list only at the end.
 
 ### Starter
 ```python
@@ -1777,51 +2355,76 @@ A set per word removes duplicate document ids as you go. Sorting the dict's item
 
 ## Sort by several keys
 id: py_sort_keys
-minutes: 7
+minutes: 10
 summary: Sort by a computed key, break ties with a tuple, and mix ascending with descending.
 concepts: sorted, key, lambda, tuples, stability
 
-`sorted` returns a new list in ascending order. Usually you want to sort records by *something about them*: files by size, users by age. You pass a function that computes that something, and `sorted` compares the results instead of the items:
-
-```pycon
->>> sorted(["pear", "fig", "banana"], key=len)
-['fig', 'pear', 'banana']
-```
-
-For a one-off function there is a short form. `lambda f: f[1]` means "a function that takes `f` and returns `f[1]`". It has no name and needs no `return`.
+You want to list files by size, the largest first. But `sorted` compares the pairs from the left, so it sorts by name:
 
 ```pycon
 >>> files = [("b.log", 40), ("a.log", 40), ("c.log", 90)]
->>> sorted(files, key=lambda f: f[1])
+>>> sorted(files)
+[('a.log', 40), ('b.log', 40), ('c.log', 90)]
+```
+
+You have to tell it **what to compare**. Write a function that takes one item and returns the part that counts, and pass it as `key`:
+
+```pycon
+>>> def size_of(f):
+...     return f[1]
+>>> sorted(files, key=size_of)
 [('b.log', 40), ('a.log', 40), ('c.log', 90)]
 ```
 
-Two files have the same size. What should happen on a tie? Make the key a **tuple**. Tuples compare like words in a dictionary: the first parts decide, and the second parts matter only if the first are equal.
+There are no parentheses after `size_of`: you hand over the function itself, and `sorted` calls it for each item. For such a tiny function there is a short form, the **lambda**:
 
-"Largest first, ties by name" mixes two directions. Negate the number: if 90 is larger than 40, then −90 is smaller than −40 and comes first.
+| With a name | As a lambda |
+|---|---|
+| `def size_of(f): return f[1]` | `lambda f: f[1]` |
+| before the colon: the parameter | after the colon: what it returns, without `return` |
+
+**What about a tie?** Two files have 40 bytes, and you want those in alphabetical order. Return a **tuple** as the key. Tuples are compared like words in a dictionary: the first parts decide, and the second parts count only if the first are equal.
+
+You also want the largest first, but the names from a to z. For numbers there is a trick: put a minus in front. 90 is larger than 40, so -90 is smaller than -40 and comes first:
+
+| File | Key `(-f[1], f[0])` | Place |
+|---|---|---|
+| `("c.log", 90)` | `(-90, "c.log")` | 1 |
+| `("a.log", 40)` | `(-40, "a.log")` | 2, because `a` comes before `b` |
+| `("b.log", 40)` | `(-40, "b.log")` | 3 |
+
+These keys cover most cases:
+
+| You want | You write |
+|---|---|
+| shortest first | `sorted(words, key=len)` |
+| largest first | `sorted(xs, reverse=True)` |
+| ignore capitals | `sorted(names, key=str.lower)` |
+| largest size first, ties by name | `sorted(files, key=lambda f: (-f[1], f[0]))` |
+| the keys of a dict by their value | `sorted(d, key=lambda k: d[k])` |
+| only the largest file | `max(files, key=lambda f: f[1])` |
 
 ```python
 files = [("b.log", 40), ("a.log", 40), ("c.log", 90)]
-assert (-90, "c.log") < (-40, "a.log") < (-40, "b.log")
-
 by_size = sorted(files, key=lambda f: (-f[1], f[0]))
 assert by_size == [("c.log", 90), ("a.log", 40), ("b.log", 40)]
 
-two_steps = sorted(files, key=lambda f: f[0])   # by name first
-two_steps.sort(key=lambda f: f[1], reverse=True)   # then by size; ties keep the name order
+turned = sorted(files, key=lambda f: (f[1], f[0]), reverse=True)
+assert turned == [("c.log", 90), ("b.log", 40), ("a.log", 40)]   # names reversed too!
+
+two_steps = sorted(files, key=lambda f: f[0])   # the less important key first
+two_steps.sort(key=lambda f: f[1], reverse=True)
 assert two_steps == by_size
 
 usage = {"api": 7, "web": 9, "db": 7}
-ranked = sorted(usage, key=lambda name: (-usage[name], name))   # sorts the dict's keys
-assert max(files, key=lambda f: f[1]) == ("c.log", 90)
-print(ranked, sorted(["b", "A", "c"]), sorted(["b", "A", "c"], key=str.lower))
+print(sorted(usage, key=lambda name: (-usage[name], name)))
 ```
 
-The program prints `['web', 'api', 'db'] ['A', 'b', 'c'] ['A', 'b', 'c']`.
+The program prints `['web', 'api', 'db']`.
 
-You can't negate a string. To sort by a string in descending order and something else in ascending order, sort twice, starting with the *less* important key. This works because Python's sort is **stable**: items that compare equal keep their previous order.
+`reverse=True` turns the **whole** order around, the names as well. That's why the minus is needed when the directions differ.
 
-`sorted(xs)` returns a new list. `xs.sort()` changes `xs` and returns `None`. Both take `key` and `reverse`.
+You can't put a minus in front of a string. If a string has to go from z to a and something else upwards, sort twice, with the *less* important key first. That works because Python's sort is **stable**: items with equal keys keep the order they had before.
 
 ## Rank endpoints by traffic
 id: rank_shows
@@ -1829,13 +2432,16 @@ difficulty: medium
 minutes: 12
 concepts: dictionaries, sorting, tuples
 
-Each record is `[endpoint, requests]` with a lowercase ASCII endpoint name and a positive count, and an endpoint can appear many times. Return the distinct endpoints ordered by total requests, highest first, ties alphabetical.
+A web service has several addresses it answers, such as `login` or `search`. They're called **endpoints**. Several servers report how many requests each endpoint had, and you want to know which ones are used most.
 
-`[["late", 2], ["early", 4], ["late", 2]]` gives `["early", "late"]`.
+Each record is `[endpoint, requests]`, and an endpoint can appear in many records. Names are in small letters, and counts are at least 1. Return each endpoint once, the one with the most requests **in total** first. Endpoints with equal totals are in alphabetical order.
+
+`[["late", 2], ["early", 4], ["late", 2]]` gives `["early", "late"]`: both have 4 in total.
 
 ### Hints
-- Accumulate totals in a dictionary first, then sort its keys.
-- The key `(-total, name)` sorts larger totals first and smaller names first on ties.
+- You can't sort before you know the totals. What are the two steps, and which container belongs between them?
+- After the first step you have a dict from name to total. Sorting a dict sorts its keys. Where does the `key` function get the total from?
+- Two directions: totals from large to small, names from a to z. Write down the key tuple for both names of the example.
 
 ### Starter
 ```python
@@ -1874,18 +2480,37 @@ def solve(records):
 
 ## Remember what you have seen
 id: py_seen
-minutes: 6
+minutes: 8
 summary: Let a set answer "have I seen this?" and a list keep the order.
 concepts: set, membership, order, complexity
 
-Removing duplicates while keeping the order of first appearance needs two abilities at once. You must know quickly whether an item came up before, and you must remember the order. No single basic container is made for both, so use two: a set for the question and a list for the order.
+A shop wants to list its customers in the order of their first order today, each only once. From `["bob", "ann", "bob"]` it needs `["bob", "ann"]`.
 
-```text
-item   seen before?   seen          out
-b      no             {b}           [b]
-a      no             {b, a}        [b, a]
-b      yes            {b, a}        [b, a]
+The first idea is `set(names)`. It removes the duplicates, but it loses the order. The second idea is to append a name only if it isn't in the result yet:
+
+```pycon
+>>> out = []
+>>> for name in ["bob", "ann", "bob"]:
+...     if name not in out:
+...         out.append(name)
+>>> out
+['bob', 'ann']
 ```
+
+That's correct, and for a small shop it's good enough. But `in` on a list is a hidden loop. With 200 000 different names, it makes about 20 billion comparisons.
+
+You need two abilities at once, and no single basic container is best at both. So use two, each for what it's good at:
+
+| Container | Its job |
+|---|---|
+| a set, `seen` | answer "was this here before?" in one step |
+| a list, `out` | keep the order |
+
+| Name | In `seen`? | `seen` afterwards | `out` afterwards |
+|---|---|---|---|
+| `bob` | no | `{"bob"}` | `["bob"]` |
+| `ann` | no | `{"bob", "ann"}` | `["bob", "ann"]` |
+| `bob` | yes, skip | `{"bob", "ann"}` | `["bob", "ann"]` |
 
 ```python
 def first_seen(items):
@@ -1899,19 +2524,19 @@ def first_seen(items):
     return out
 
 
-assert first_seen(["b", "a", "b"]) == ["b", "a"]
+assert first_seen(["bob", "ann", "bob"]) == ["bob", "ann"]
 assert first_seen([]) == []
-assert list(dict.fromkeys(["b", "a", "b"])) == ["b", "a"]   # a dict can do both: keys keep their order
-
-yesterday, today = {"a", "b"}, {"b", "c"}
-print(first_seen("banana"), sorted(today - yesterday))
+assert list(dict.fromkeys(["bob", "ann", "bob"])) == ["bob", "ann"]
+print(first_seen("banana"))
 ```
 
-The program prints `['b', 'a', 'n'] ['c']`.
+The program prints `['b', 'a', 'n']`.
 
-You could leave out the set and write `if x in out`. The result would be the same, and on small inputs so would the speed. But `in` on a list looks at every item, so with 200 000 different items this makes 20 billion comparisons. The set turns them into 200 000 lookups. The extra memory buys that time, a trade you will make often.
+The set stores every name a second time. You pay with memory and get speed, a trade you will make often.
 
-Think about how many **states** an item can be in. Here there are two: new, or seen. If a third matters, such as "seen, and already reported", one set can't express it. Add a second set, or a dict that maps each item to its state.
+The `dict.fromkeys` line is a well-known shortcut. It makes a dict with the items as keys, and a dict has each key once and keeps the order. Use it when you need nothing else. The longer version is worth knowing, because you can extend it.
+
+**How many states can an item be in?** Here there are two: new, or seen. That's why one set is enough. If you need a third, such as "seen, and already reported", you need a second set, or a dict from each item to its state. Ask this question before you write the loop.
 
 ## Flag retried requests
 id: repeat_scans
@@ -1919,13 +2544,16 @@ difficulty: medium
 minutes: 12
 concepts: sets, membership, order
 
-Return each repeated request ID **once**, in the order of its second occurrence. IDs are case-sensitive strings.
+Each request to a server carries an ID. When a program gets no answer, it sends the same request again with the same ID. You want a list of the requests that were sent more than once.
 
-`["B", "A", "A", "B", "A"]` gives `["A", "B"]`.
+`ids` lists the IDs in the order they arrived. Return each repeated ID **once**, in the order in which their *second* arrivals happened. IDs are strings, and `"x"` and `"X"` are different.
+
+`["B", "A", "A", "B", "A"]` gives `["A", "B"]`: the second `A` arrives before the second `B`. The third `A` changes nothing.
 
 ### Hints
-- An ID has three states: unseen, seen once, already reported.
-- A second set remembers what you've reported.
+- Write down the states an ID can be in. When does an ID go into the result: at its first, second or third arrival?
+- Three states need more than one set. What does the second one remember?
+- Go through the example by hand with a table: ID, in the first set, in the second set, result.
 
 ### Starter
 ```python
@@ -1974,23 +2602,30 @@ def solve(ids):
 
 ## Sort, then sweep
 id: py_sweep
-minutes: 9
+minutes: 12
 summary: Put events in time order, then go through them once while a small state changes.
 concepts: sorting, sweep, intervals, defaultdict
 
-How many people were in the building at the busiest moment? You know when each one came and left. Comparing every person with every other one is quadratic. Instead, imagine standing at the door with a counter: +1 when somebody enters, −1 when somebody leaves. The highest number you see is the answer.
+A museum notes when each visitor came and left. How many people were inside at the busiest moment?
 
-```text
-visits   [1, 5)   [4, 8)   [5, 6)
+You could compare every visit with every other one, but that's quadratic. Imagine instead that you stand at the door with a counter. When somebody enters you add 1, and when somebody leaves you subtract 1. The highest number you see is the answer. You need only the **events** at the door, in the order of time.
 
-time      1    4    5         6    8
-change   +1   +1   -1  +1    -1   -1
-inside    1    2    1   2     1    0
-```
+Take three visits: from 1 to 5, from 4 to 8, and from 5 to 6. Each gives two events:
 
-That is a **sweep**. Turn the data into events, sort them by time, and pass over them once with a small state. The sort costs O(n log n) and the pass O(n).
+| Time | Event | Inside | Highest so far |
+|---|---|---|---|
+| 1 | +1 | 1 | 1 |
+| 4 | +1 | 2 | 2 |
+| 5 | -1 | 1 | 2 |
+| 5 | +1 | 2 | 2 |
+| 6 | -1 | 1 | 2 |
+| 8 | -1 | 0 | 2 |
 
-The interesting question is what happens at time 5, when one person leaves and another arrives. The notation `[1, 5)` means that 1 is included and 5 is not: at time 5 the first person is already gone. So the −1 must be handled before the +1. Events are tuples `(time, change)`, and −1 sorts before +1, so the order comes out right by itself.
+This is called a **sweep**: turn the data into events, sort them, and pass over them once with a small state. The sort costs O(n log n) and the pass O(n), so it works for large inputs too.
+
+**What happens at time 5?** One person leaves and another arrives. Were they inside together? That's a decision, and here the answer is no: a visitor is no longer inside at the end time. People write such a span as `[1, 5)`, where the square bracket means "1 is included" and the round one "5 is not". It's called **half-open**, and you know the idea from slices.
+
+So at the same time, the -1 must come before the +1. As tuples `(time, change)`, the events sort that way by themselves, because -1 is smaller than 1.
 
 ```python
 from collections import defaultdict
@@ -2001,7 +2636,8 @@ def peak(visits):
     for start, end in visits:
         events.append((start, 1))
         events.append((end, -1))
-    inside = best = 0
+    inside = 0
+    best = 0
     for _, change in sorted(events):
         inside += change
         best = max(best, inside)
@@ -2020,9 +2656,18 @@ print({room: peak(visits) for room, visits in rooms.items()})
 
 The program prints `{'a': 2, 'b': 1}`.
 
-`defaultdict(list)` does what `setdefault` did: on first use of a key it calls `list()` to make the value.
+`from collections import defaultdict` fetches a tool that comes with Python but isn't loaded by itself. A `defaultdict(list)` is a dict that puts an empty list under a missing key the first time you use it. It replaces `setdefault` when you group a lot.
 
-The next lab merges intervals, which is the same idea with a different state. After sorting by start, the only thing you need to remember is the interval you're currently building. Each new one either touches it and extends it, or starts a new one. Two cases deserve a test: an interval that lies completely inside the previous one, and one that starts exactly where the previous one ends.
+**The same idea with another state.** In the next lab you merge time spans that overlap. You sort them by their start, and the state is the span you're currently building. Each new span falls into one of these cases:
+
+| Current span | New span | What to do |
+|---|---|---|
+| `[1, 5)` | `[4, 8)` overlaps | extend to `[1, 8)` |
+| `[1, 5)` | `[5, 6)` touches | extend to `[1, 6)` |
+| `[1, 9)` | `[2, 3)` lies inside | stays `[1, 9)` |
+| `[1, 5)` | `[7, 8)` comes later | keep `[1, 5)`, start a new one |
+
+The third case is the one people forget. Give it a test of its own.
 
 ## Merge outage windows
 id: merge_outages
@@ -2030,15 +2675,23 @@ difficulty: medium
 minutes: 25
 concepts: intervals, sorting, dictionaries
 
-Monitoring reports outages as `[service, start, end]` with integer timestamps. Intervals are half-open: `[start, end)`. Reports overlap and arrive in any order. Drop any report with `end <= start` (clock skew).
+Several monitors watch your services and report when one was down. Two monitors often report the same outage with slightly different times. You want to know how long each service was really down, without counting anything twice.
 
-For each service, merge overlapping or touching intervals (`[1, 3)` and `[3, 5)` become `[1, 5)`) and return `[service, total_downtime, merged_intervals]`, with services in ascending order and intervals sorted by start. Inputs can hold 200 000 reports. Services with no valid report don't appear.
+Each report is `[service, start, end]` with whole numbers as times. Reports come in any order. The span is half-open: at `end`, the service works again.
+
+- Ignore reports with `end <= start`. They come from clocks that are set wrong.
+- For each service, merge spans that overlap or touch: `[1, 3)` and `[3, 5)` become `[1, 5)`.
+- Return one `[service, total_downtime, merged_spans]` per service, sorted by service. The spans are sorted by start.
+- A service without a valid report doesn't appear.
+- There can be 200 000 reports, so comparing each with each takes too long.
 
 `[["db", 5, 9], ["api", 0, 3], ["db", 9, 12], ["db", 1, 4]]` gives `[["api", 3, [[0, 3]]], ["db", 10, [[1, 4], [5, 12]]]]`.
 
 ### Hints
-- Group by service first, then sort each group by start.
-- Compare a new interval's start with the end of the last merged interval. The new end is the larger of the two ends.
+- Split the work: group the valid reports by service, merge the spans of one service, then add up. Get the middle part right first, with a list you make up.
+- Sort the spans of one service by start. Then you only have to compare each new span with the **last** merged one.
+- Write down the four cases from the lesson's table. Two of them extend the last span. Which value is its new end if the new span lies inside it?
+- If the large test is too slow, look for a hidden loop, or for a sort inside a loop.
 
 ### Starter
 ```python
@@ -2154,37 +2807,61 @@ Functions that take, return and remember things, up to decorators and caches of 
 
 ## Functions are values
 id: py_functions
-minutes: 9
+minutes: 13
 summary: Pass functions around like any other object, and build functions that remember something.
 concepts: first-class functions, closures, nonlocal, lambda
 
-`def` creates an object and attaches a name to it, just like `x = 5` does. The name without parentheses is the function itself. With parentheses you call it.
+You have written one function that keeps the words longer than 3 letters. Now you need one for longer than 5, and one that keeps the words starting with `a`. The loop is the same each time, and only the question differs. You would like to write the loop once and hand it the question.
+
+You can, because in Python a function is a value, like a number or a list. You used that already when you wrote `sorted(words, key=len)`. `def` makes the function and attaches a name to it:
+
+| You write | Meaning |
+|---|---|
+| `double(4)` | **call** the function; you get its result |
+| `double` | the function **itself**; nothing runs |
+| `f = double` | a second name for the same function |
+| `[abs, double]` | a list with two functions in it |
+| `keep(words, is_long)` | hand a function to another one |
+
+So the loop has to be written only once:
 
 ```pycon
->>> def double(x):
-...     return x * 2
->>> f = double
->>> f(4)
-8
->>> [g(-3) for g in [abs, double, str]]
-[3, -6, '-3']
+>>> def keep(words, check):
+...     return [w for w in words if check(w)]
+>>> def is_long(w):
+...     return len(w) > 3
+>>> keep(["bee", "tree"], is_long)
+['tree']
+>>> keep(["bee", "tree"], lambda w: w.startswith("b"))
+['bee']
 ```
 
-So a function can sit in a list, be passed to another function (you did that with `key=len`), or be **returned** from one. The last case is the interesting one:
+**Functions that make functions.** Now the limit 3 is fixed inside `is_long`. `keep` calls `check` with one word, so there's no place to pass a limit. The way out is a function that **builds** the check you need:
 
 ```pycon
 >>> def longer_than(n):
-...     def check(s):
-...         return len(s) > n
+...     def check(w):
+...         return len(w) > n
 ...     return check
 >>> over3 = longer_than(3)
->>> over3("tree"), over3("bee")
-(True, False)
+>>> over3("tree")
+True
+>>> keep(["bee", "tree", "banana"], longer_than(5))
+['banana']
 ```
 
-`longer_than(3)` has finished, and yet `check` still knows that `n` is 3. An inner function keeps the variables around it alive. Such a function, together with the variables it remembers, is called a **closure**. Each call of `longer_than` creates a new `n`, so `longer_than(3)` and `longer_than(9)` don't affect each other.
+Go through it slowly:
 
-A closure can also change what it remembers. Assigning to a name makes it local by default, so you have to announce that you mean the outer one, with `nonlocal`:
+| Step | What happens |
+|---|---|
+| `longer_than(3)` is called | `n` is 3, and a new function `check` is made |
+| `return check` | the function itself is returned, without parentheses |
+| `over3 = ...` | `over3` is now a name for that function |
+| `over3("tree")` | `check` runs with `w = "tree"`, and `n` is still 3 |
+
+The last row is the surprising one. `longer_than` finished long ago, and still its `n` is there. An inner function keeps the names around it that it uses. A function together with the names it remembers is called a **closure**. Each call of `longer_than` has its own `n`, so different checks don't disturb each other.
+
+**Changing what is remembered.** A closure can also count. But an assignment such as `n += 1` normally makes a new local name. The word `nonlocal` says "I mean the `n` outside":
 
 ```python
 def counter():
@@ -2203,60 +2880,74 @@ visits()
 visits()
 assert visits() == 3 and errors() == 1          # two separate counts
 
-
-def apply_all(functions, value):
-    for f in functions:
-        value = f(value)
-    return value
-
-
-assert apply_all([str.strip, str.lower, len], "  Hello ") == 5
-
-late = [lambda: i for i in range(3)]            # all three share one variable i
+late = [lambda: i for i in range(3)]            # all three share one name i
 fixed = [lambda i=i: i for i in range(3)]       # a default stores the value now
 print([f() for f in late], [f() for f in fixed])
 ```
 
 The program prints `[2, 2, 2] [0, 1, 2]`.
 
-The last lines show the one trap. A closure remembers the **variable**, not the value it had. All three lambdas look at `i` when they are called, and by then the loop has left it at 2. A default argument is evaluated when the function is created, so `i=i` stores the current value.
+**The trap in the last lines.** Most people expect `[0, 1, 2]` twice. But a closure remembers the **name**, not the value it had. The three functions look at `i` when they are called, and by then the loop has left it at 2. A default value, as in `i=i`, is computed when the function is made, so it keeps the current number.
 
-A closure and an object with one method do the same job. Use a closure for one small behavior and a class when there are several.
+| You need | Use |
+|---|---|
+| one small behavior with a setting | a closure |
+| several functions that share data | a class (chapter 5) |
 
 ## Dispatch through a dict
 id: py_dispatch
-minutes: 7
+minutes: 11
 summary: Replace a long if chain by a table of functions, and prepare the work before the data arrives.
 concepts: dispatch table, closures, factories, configuration
 
-A program often has to choose an action by name: a command, an event type, a step from a config file. A chain of `if name == ...` works, but it grows with every new name and mixes choosing with doing. Since functions are values, the choice can be a lookup:
+A text tool reads commands from its user: `up` for capitals, `strip` to remove spaces, and so on. The plain way is a chain:
+
+```text
+if name == "up":
+    result = text.upper()
+elif name == "strip":
+    result = text.strip()
+elif ...
+```
+
+With three commands that's fine. With thirty, it's a long function that everyone has to edit. But it's really just a table from a name to an action, and Python's table is the dict. Functions can be the values:
 
 ```pycon
->>> actions = {"up": str.upper, "strip": str.strip}
+>>> actions = {"up": str.upper, "strip": str.strip, "size": len}
 >>> actions["up"]("ok")
 'OK'
 ```
 
-Many actions need a setting as well, such as the 3 in `longer=3`. That suggests two phases. First read the configuration and **build** a ready function for each step. Then run those functions on the data. A closure carries the setting from the first phase to the second.
+`actions["up"]` looks up the function, and `("ok")` calls it. This is called a **dispatch table**. (`str.upper` is the method `upper` as a function: `str.upper("ok")` does the same as `"ok".upper()`.)
+
+**Actions with a setting.** Now take a word filter that reads its rules from a settings file, such as `longer=3` and `starts=ap`. Each rule has a name and a setting. That gives two phases:
+
+| Phase | Runs | Does |
+|---|---|---|
+| 1. build | once per rule | read the text, check it, make a function |
+| 2. use | once per word | call the finished function |
+
+The setting has to travel from phase 1 to phase 2. A closure does that. So the table holds functions that **build** the checks:
 
 ```python
 def longer(raw):
-    n = int(raw)                                # phase 1: runs once per rule
-    return lambda word: len(word) > n           # phase 2: runs once per word
+    n = int(raw)                                # phase 1: once per rule
+    return lambda word: len(word) > n           # phase 2: once per word
 
 
 def starts(prefix):
     return lambda word: word.startswith(prefix)
 
 
-RULES = {"longer": longer, "starts": starts}    # rule name -> function that builds the check
+RULES = {"longer": longer, "starts": starts}
 
 
 def build(text):
     name, _, setting = text.partition("=")
     if name not in RULES:
         raise ValueError(f"unknown rule {name!r}")
-    return RULES[name](setting)
+    make = RULES[name]                          # look up the builder ...
+    return make(setting)                        # ... and let it build the check
 
 
 checks = [build(text) for text in ["longer=3", "starts=ap"]]
@@ -2271,11 +2962,30 @@ except ValueError as e:
 
 The program prints `['apply'] | unknown rule 'shorter'`.
 
-Separating the phases has two advantages. A mistake in the configuration shows up immediately, before any data is touched, even if there is no data at all. And the parsing (`int(raw)`) happens once per rule, not once per word.
+Follow one rule through the program:
 
-To add a rule you write a function and one line in `RULES`. The code in `build` stays the same.
+| Expression | Value |
+|---|---|
+| `text` | `"longer=3"` |
+| `name`, `setting` | `"longer"`, `"3"` |
+| `make` | the function `longer` |
+| `make(setting)` | a new function that remembers `n = 3` |
+| `check("api")` | `False` |
 
-If the settings have several parts, `name, *settings = "clamp:0:9".split(":")` gives you the name and a list of the rest. Check the length of that list before you use it.
+What do you gain from two phases?
+
+- **Mistakes show up early.** A wrong rule is reported before any word is touched, even if there are no words.
+- **Work is done once.** `int(raw)` runs once per rule and not once per word.
+- **Adding is easy.** A new rule is a function and one line in `RULES`. `build` stays as it is.
+
+**Rules with several settings.** For the next lab you need two more tools:
+
+| You write | You get |
+|---|---|
+| `name, *settings = "clamp:0:9".split(":")` | `name` is `"clamp"`, `settings` is `["0", "9"]` |
+| `make(*[0, 9])` | the same as `make(0, 9)`: the star spreads a list out into arguments |
+
+Check the length of such a list before you use it. A call with too few or too many arguments is a `TypeError`.
 
 ## Run a transform pipeline
 id: apply_steps
@@ -2283,23 +2993,26 @@ difficulty: easy
 minutes: 15
 concepts: functions as values, closures, dispatch tables
 
-A metrics agent reads transforms from config as strings and applies them in order to every value:
+A program collects measurements, and its settings file says how to correct them before they are stored. Each correction is a short text, a **step**:
 
-| Step | Effect |
-|---|---|
-| `scale:k` | `x * k` |
-| `offset:d` | `x + d` |
-| `clamp:lo:hi` | `min(max(x, lo), hi)` |
-| `abs` | `abs(x)` |
+| Step | Effect on a value `x` | Example |
+|---|---|---|
+| `scale:k` | `x * k` | `scale:3` turns 5 into 15 |
+| `offset:d` | `x + d` | `offset:-2` turns 5 into 3 |
+| `clamp:lo:hi` | `min(max(x, lo), hi)`: at least `lo`, at most `hi` | `clamp:0:4` turns 5 into 4 |
+| `abs` | `abs(x)` | `abs` turns -5 into 5 |
 
-Arguments are integers (`int` accepts `+3` and `-2`). Return the transformed values, or `None` if any step is unknown, has the wrong number of arguments or a non-integer argument, even when `values` is empty. Parse the steps once, not once per value.
+Apply all steps in order to each value, and return the list of results.
+
+Return `None` if any step is wrong: an unknown name, the wrong number of settings, or a setting that `int` doesn't accept. This applies **even when `values` is empty**. (`int` accepts `+3` and `-2`.)
 
 `solve([1, -5, 50], ["scale:3", "offset:-2", "clamp:0:100"])` gives `[1, 0, 100]`.
 
 ### Hints
-- A dict maps each step name to its argument count and a function that builds the transform: `"scale": (1, lambda k: lambda x: x * k)`.
-- `name, *raw = step.split(":")` separates the name from its arguments.
-- Build the list of functions first, then run each value through it.
+- What are the two phases here? Which of them finds a wrong step when there are no values?
+- For each step name you need two things: how many settings it takes, and a function that builds the correction. A dict can hold both as a pair.
+- An entry can look like this: `"scale": (1, lambda k: lambda x: x * k)`. The outer lambda takes the setting, the inner one the value.
+- When the list of functions is ready, each value goes through all of them. The result of one is the input of the next.
 
 ### Starter
 ```python
@@ -2395,11 +3108,13 @@ def solve(values, steps):
 
 ## How a decorator works
 id: py_decorators
-minutes: 9
+minutes: 13
 summary: Wrap a function in another one that adds behavior before and after the call.
 concepts: decorators, wrapper, args, kwargs, functools.wraps
 
-Say you want to know how often some functions are called. You could add a counting line to each of them. But the counting has nothing to do with what they do, and next week you'll want to take it out again. Better: build a new function *around* the old one.
+A program is slow, and you want to know which functions are called, and with what. You could add a `print` at the top of each function and remove them all tomorrow. But that has nothing to do with what the functions do, and it's easy to forget one.
+
+You know how to build a function that remembers another value. That value can be a function too. So build a new function **around** the old one, which prints and then calls the original:
 
 ```pycon
 >>> def loud(fn):
@@ -2415,22 +3130,41 @@ calling with 10
 5.0
 ```
 
-`loud` takes a function and returns a replacement. The replacement does something extra and calls the original, which it remembers as a closure. After `half = loud(half)`, everybody who calls `half` gets the wrapper without noticing.
+| Step | What happens |
+|---|---|
+| `loud(half)` | `fn` is the original function, and a new `wrapper` is made and returned |
+| `half = ...` | the name `half` now means the wrapper |
+| `half(10)` | the wrapper runs: it prints, calls the original through `fn`, and returns its result |
 
-That is a **decorator**, and `@` is just a shorter way to write the last step. `@loud` above `def half(x):` means exactly `half = loud(half)`.
+Everybody who calls `half` gets the extra behavior without changing a line. `loud` is a **decorator**: a function that takes a function and returns a replacement.
 
-The wrapper above only fits functions with one argument. `*args` and `**kwargs` make it fit all. In a `def`, `*args` collects the positional arguments into a tuple and `**kwargs` the named ones into a dict. In a call, the same stars spread them out again:
+Because the line `half = loud(half)` is so common, it has a short form, which goes above the `def`:
+
+| Short | Means |
+|---|---|
+| `@loud` in the line above `def half(x):` | after the `def`, run `half = loud(half)` |
+
+That's all the `@` does.
+
+**Fitting every function.** The wrapper above takes exactly one argument. A useful decorator has to work for any function. Stars make that possible:
+
+| Where | You write | Meaning |
+|---|---|---|
+| in a `def` | `def wrapper(*args, **kwargs):` | collect all arguments: the ones by position in the tuple `args`, the named ones in the dict `kwargs` |
+| in a call | `fn(*args, **kwargs)` | spread them out again |
+
+For `price(1000, tax=0)`, `args` is `(1000,)` and `kwargs` is `{"tax": 0}`. (The comma makes `(1000,)` a tuple with one item.)
 
 ```python
 import functools
 
 
 def counted(fn):
-    @functools.wraps(fn)                        # copy the name and the documentation
+    @functools.wraps(fn)                        # copy the name and the description
     def wrapper(*args, **kwargs):
         wrapper.calls += 1
         return fn(*args, **kwargs)              # pass everything on, and pass the result back
-    wrapper.calls = 0                           # a function can have attributes
+    wrapper.calls = 0                           # you can attach data to a function
     return wrapper
 
 
@@ -2440,40 +3174,54 @@ def price(net, *, tax=20):
     return net + net * tax // 100
 
 
-assert price(1000) == 1200 and price(1000, tax=0) == 1000
+assert price(1000) == 1200
+assert price(1000, tax=0) == 1000
 print(price.calls, price.__name__, price.__doc__)
 ```
 
 The program prints `2 price Price in cents, with tax.`.
 
-Three things are easy to forget:
+The code of `counted` runs **once**, when Python reaches the `def`. The code of `wrapper` runs on **every call**.
 
-- **Return the result.** Without `return fn(...)`, the decorated function returns `None`.
-- **Return the wrapper**, not `wrapper()`. The decorator hands back a function; it doesn't call it.
-- **Use `functools.wraps`.** Otherwise every decorated function is called `wrapper` in error messages and logs.
+A function knows its own name (`__name__`) and its docstring (`__doc__`). `functools.wraps(fn)` copies them to the wrapper. It's a decorator itself, from Python's standard library.
 
-The code of `counted` runs once, when Python reaches the `def`. The code of `wrapper` runs on every call.
+If a decorator misbehaves, it's usually one of these:
+
+| You see | You forgot |
+|---|---|
+| the decorated function returns `None` | the `return` in `return fn(*args, **kwargs)` |
+| `'NoneType' object is not callable` | `return wrapper` at the end |
+| the function runs right at the `@` line | you wrote `return wrapper()` with parentheses |
+| every function is called `wrapper` in error messages | `functools.wraps` |
 
 ## Decorators with arguments
 id: py_decorator_args
-minutes: 8
+minutes: 11
 summary: Add one more function around a decorator, so that it can be configured.
 concepts: decorators, closures, exceptions, raise
 
-Some decorators need settings: retry *three* times, return *this* value on failure. You write `@fallback(-1)`. To see how that can work, replace the `@` by what it stands for:
+Your program reads a port number from its settings. If the setting is missing or broken, it should use -1. You could put `try` and `except` into the function. But ten other functions need the same with other values, so a decorator is a good fit. You would like to write this:
 
 ```text
-@counted            port = counted(port)
-@fallback(-1)       port = fallback(-1)(port)
+@fallback(-1)
+def port(config):
+    return int(config["port"])
 ```
 
-`fallback(-1)` is an ordinary call and happens first. Its result is then applied to the function, so the result has to *be* a decorator. That gives three functions inside each other, and each runs at a different time:
+New here is that the decorator has a **setting**. To see how that can work, replace the `@` with what it stands for:
 
-| Function | Receives | Runs |
-|---|---|---|
-| `fallback` | the settings | once, at the `@` line |
-| `decorate` | the function | once, right after |
-| `wrapper` | the arguments of a call | on every call |
+| With `@` | Means |
+|---|---|
+| `@counted` | `port = counted(port)` |
+| `@fallback(-1)` | `port = fallback(-1)(port)` |
+
+In the second row there are two calls, one after the other. `fallback(-1)` runs first, and its result is called with `port`. So the result of `fallback(-1)` has to **be** a decorator. You know the pattern: a function that builds a function. Here it happens twice, which gives three functions inside each other:
+
+| Function | Receives | Runs | Returns |
+|---|---|---|---|
+| `fallback` | the settings | once, at the `@` line | `decorate` |
+| `decorate` | the function | once, right after | `wrapper` |
+| `wrapper` | the arguments of a call | on every call | the result |
 
 ```python
 import functools
@@ -2497,20 +3245,33 @@ def port(config):
 
 
 assert port({"port": "80"}) == 80
-assert port({}) == -1                           # KeyError was caught
-assert port({"port": "x"}) == -1                # ValueError was caught
+assert port({}) == -1                           # the KeyError was caught
+assert port({"port": "x"}) == -1                # the ValueError was caught
 
 try:
-    port(None)                                  # TypeError isn't in the list
+    port(None)                                  # a TypeError isn't in the list
 except TypeError:
     print(port.__name__, "passed the TypeError on")
 ```
 
 The program prints `port passed the TypeError on`.
 
-`wrapper` uses `value` and `on` from the outermost function and `fn` from the middle one. Closures reach through any number of levels.
+`wrapper` uses `value` and `on` from the outermost function and `fn` from the middle one. A closure can remember names from several levels.
 
-The next lab repeats a call that fails. You'll need one more tool for it. Inside an `except` block, a bare `raise` raises the caught exception again, unchanged, with its original traceback. That is how you say "I tried, and now it's your problem". Think about which attempt is the last one before you write the loop.
+The setting `on` says which errors are expected. Calling `port(None)` is a mistake in the program, and hiding it behind a -1 would only make it harder to find.
+
+> [!TIP]
+> Write such a decorator from the inside out. First write a plain function that does the work for one fixed `fn` and fixed settings. Then wrap `decorate` around it, and then the settings.
+
+**For the next lab: passing an error on.** You will repeat a call that fails, and give up after some attempts. Giving up means that the caller should get the error. Inside an `except` block, `raise` alone does that:
+
+| Inside `except` you write | The caller sees |
+|---|---|
+| `raise` | the same exception, with its original traceback |
+| `return None` | no error at all |
+| nothing | the function continues after the `try` |
+
+Decide which attempt is the last one before you write the loop.
 
 ## Write a retry decorator
 id: retry_decorator
@@ -2518,24 +3279,28 @@ difficulty: medium
 minutes: 20
 concepts: decorators, exceptions, functools.wraps
 
-Clients retry calls that fail with transient errors. Write `retry(times, on)`:
+A call to another server sometimes fails for a moment: the network drops a packet, or the server is busy. Trying again often helps. Other errors, such as a wrong value, will never go away by trying again.
 
-- `times` is the total number of attempts (at least 1). `on` is a tuple of exception classes.
-- The decorated function is called until it returns. If it raises one of `on`, try again while attempts remain; after the last attempt, re-raise that exception.
-- Any other exception propagates immediately, without a retry.
-- Keep the decorated function's `__name__` and `__doc__`.
+Write a decorator `retry(times, on)` that handles this:
+
+- `times` is the **total** number of attempts, at least 1. `on` is a tuple of exception classes that are worth another try.
+- The decorated function is called until it returns. If it raises one of the exceptions in `on`, it's called again, as long as attempts are left.
+- If the last attempt fails too, the caller gets its exception.
+- Any other exception goes to the caller at once, without another try.
+- The decorated function keeps its `__name__` and `__doc__`.
 
 ```python
 @retry(3, on=(TimeoutError,))
 def fetch(): ...
 ```
 
-The grader decorates functions that fail a set number of times and checks the result, the attempt count and the name.
+The tests decorate functions that fail a certain number of times. They check the result, how often the function was called, and its name.
 
 ### Hints
-- Three levels: `retry(times, on)` returns `decorate(fn)`, which returns `wrapper(*args, **kwargs)`.
-- `except on:` accepts a tuple of classes.
-- A bare `raise` inside `except` re-raises the current exception with its traceback.
+- Start with the table of three functions from the lesson. What does each one receive and return?
+- Write the wrapper for `times = 3` first. In which of the attempts may an exception from `on` leave the loop?
+- `except on:` accepts the tuple directly. What happens to an exception that isn't in it, if you do nothing?
+- In the last attempt, a bare `raise` hands the exception on. `for attempt in range(times)` tells you which attempt you're in.
 
 ### Starter
 ```python
@@ -2626,11 +3391,13 @@ A decorator with arguments is a function that returns a decorator. The retry loo
 
 ## Cache results
 id: py_cache
-minutes: 9
+minutes: 13
 summary: Remember results by their arguments, choose a safe key, and tell "not cached" from "cached None".
 concepts: memoization, lru_cache, cache keys, sentinel
 
-If a function always returns the same result for the same arguments, you can compute it once and remember it. The standard library has a decorator for that:
+A page shows the name of the author next to each of 50 comments. For each one, your function asks the database, and that takes 20 milliseconds. Together that's a whole second. But most comments are by the same three people, so the program asks the same questions again and again.
+
+If a function gives the same result for the same arguments, compute it once and remember it. The stored results are called a **cache**. Python has a decorator for it:
 
 ```pycon
 >>> import functools
@@ -2645,14 +3412,22 @@ computing 4
 16
 ```
 
-The second call never reaches the function. Inside, a cache is just a dict from arguments to results. Writing one yourself comes down to two decisions.
+The second call never reaches the function. Inside, a cache is just a dict from the arguments to the result. When you write one yourself, you have two decisions to make.
 
-**What is the key?** It must be hashable and contain everything that can change the result. Positional arguments already form a tuple. The named ones are a dict, which isn't hashable, so turn it into a sorted tuple of pairs. Sorting makes `f(a=1, b=2)` and `f(b=2, a=1)` share an entry.
+**First: what is the key?** It must contain everything that can change the result, and it must be allowed as a key in a dict:
 
-**How do you recognize a missing entry?** `cache.get(key)` returns `None` if there is none, but `None` may also be a result that you stored. Use a special object that can't be a result.
+| Part | Is | As a key |
+|---|---|---|
+| `args` | a tuple, such as `("ann",)` | works as it is |
+| `kwargs` | a dict, such as `{"b": 2, "a": 1}` | can change, so it's not allowed |
+| `tuple(sorted(kwargs.items()))` | `(("a", 1), ("b", 2))` | works |
+
+Sorting has a second use: `f(a=1, b=2)` and `f(b=2, a=1)` mean the same, and now they get the same key.
+
+**Second: how do you notice that an entry is missing?** `cache.get(key)` returns `None` if there is none. But `None` can also be a result, for example "no such user". You need a value that can't be a result. `object()` makes a new object that is equal to nothing else, and `is` checks for exactly that object:
 
 ```python
-MISSING = object()                              # a new object, equal to nothing else
+MISSING = object()
 
 
 def remember(fn):
@@ -2661,7 +3436,7 @@ def remember(fn):
     def wrapper(*args, **kwargs):
         key = (args, tuple(sorted(kwargs.items())))
         result = cache.get(key, MISSING)
-        if result is MISSING:
+        if result is MISSING:                   # really no entry
             result = fn(*args, **kwargs)
             cache[key] = result
         return result
@@ -2682,15 +3457,31 @@ def find_user(name, active=True):
 assert find_user("ann") == 7 and find_user("ann") == 7
 assert find_user("bob") is None and find_user("bob") is None
 assert calls == ["ann", "bob"]                  # the stored None was used
-find_user("ann", active=False)
+find_user("ann", active=False)                  # another key, so another call
 print(len(calls), list(find_user.cache)[-1])
 ```
 
 The program prints `3 (('ann',), (('active', False),))`.
 
-With `if not result:` as the test, every `None`, `0` and empty list would be computed again and again. The answers would still be right, so nobody would notice that the cache does nothing.
+What if you test the result with something simpler?
 
-Two questions remain for every cache. When does an entry become **wrong**? And when does it have to go because memory is limited? `lru_cache` answers only the second: when it's full, it drops the entry that was unused for longest. The next lab deals with the first.
+| Test | Goes wrong for |
+|---|---|
+| `if not result:` | `None`, `0`, `""` and `[]`: computed again each time |
+| `if result is None:` | `None`: computed again each time |
+| `if result is MISSING:` | nothing |
+
+The nasty part is that the answers are still right. Nobody notices that the cache does nothing, except that the page is slow.
+
+**Before you cache anything**, ask three questions:
+
+| Question | If you ignore it |
+|---|---|
+| Does the result depend only on the arguments? | you get answers that belong to another situation |
+| When does an entry become wrong? | users see old data |
+| How large can the cache grow? | the program runs out of memory |
+
+`lru_cache` answers only the third one: when it's full, it drops the entry that was unused for the longest time. The next lab is about the second.
 
 ## Cache results for a while
 id: ttl_cache
@@ -2698,20 +3489,23 @@ difficulty: medium
 minutes: 25
 concepts: decorators, caching, closures, time
 
-A service caches lookups, but an entry may only be used for a limited time. Write `ttl_cache(seconds, clock)`, a decorator factory:
+A service looks up exchange rates. They change, but not every second, so an answer may be used again for a limited time. This time is often called *time to live*, or TTL.
 
-- A call returns the cached result if one was stored for the same arguments **less than** `seconds` ago. Otherwise it calls the function and stores the result.
-- An entry's age counts from the moment the function **returned**. `clock()` gives the current time in seconds.
-- Keyword order doesn't matter: `f(1, a=2, b=3)` and `f(1, b=3, a=2)` share an entry. `f(1, ("a", 2))` and `f(1, a=2)` don't.
-- `None` is a result like any other and is cached. An exception propagates and is not cached.
-- `f.cache_clear()` drops every entry. Keep the function's `__name__`.
+Write `ttl_cache(seconds, clock)`, a decorator with settings. `clock` is a function: `clock()` gives the current time in seconds. The tests pass their own clock, so they don't have to wait.
 
-Arguments are always hashable.
+- If a result for the same arguments was stored **less than** `seconds` ago, the call returns it. Otherwise it calls the function and stores the result.
+- The age of an entry counts from the moment the function **returned**. Using an entry doesn't make it younger.
+- The order of named arguments doesn't matter: `f(1, a=2, b=3)` and `f(1, b=3, a=2)` share an entry. But `f(1, ("a", 2))` and `f(1, a=2)` are different calls.
+- `None` is a result like any other and is stored. If the function raises an exception, the caller gets it and nothing is stored.
+- `f.cache_clear()` removes all entries. The function keeps its `__name__`.
+
+All arguments can be used in a dict key.
 
 ### Hints
-- Keep a dict from key to `(stored_at, result)` in the closure.
-- Read the clock twice: once to check the entry's age, once after the function returns.
-- `wrapper.cache_clear = cache.clear` attaches the method.
+- Start with `remember` from the lesson and add the three levels of a decorator with settings. Where must the dict be created, so that each decorated function has its own?
+- What do you have to store next to the result, to know later how old it is?
+- A slow function may need 5 seconds. At which two moments do you have to ask the clock?
+- `cache.clear` is a function that empties the dict. You can attach it to the wrapper, like `calls` in the lesson about decorators.
 
 ### Starter
 ```python
@@ -2838,11 +3632,22 @@ Classes that protect a rule about their data, compare and sort, and clean up aft
 
 ## Classes: data with its functions
 id: py_classes
-minutes: 12
+minutes: 15
 summary: Bundle data with the functions that work on it, and let only those functions change it.
 concepts: class, __init__, self, methods, property, __repr__
 
-Suppose you track a download: bytes received, total size, and a few functions that use both. You could pass the two numbers around everywhere. A **class** keeps them together with the functions that belong to them.
+A program downloads files and shows how far it is. For each file you need the name, the size and the bytes received so far. You could use a dict:
+
+```pycon
+>>> d = {"name": "a.iso", "size": 100, "received": 0}
+>>> d["received"] += 130
+>>> d["received"]
+130
+```
+
+Now 130 of 100 bytes have arrived. Nothing stopped it, because a dict doesn't know what its values mean. Every place in the program that changes `received` has to remember the rule, and one of them will forget.
+
+A **class** describes a new kind of object: which data it holds, and which functions work with that data. Here is a first version without the check:
 
 ```pycon
 >>> class Download:
@@ -2857,22 +3662,29 @@ Suppose you track a download: bytes received, total size, and a few functions th
 30
 ```
 
-What happens here, step by step:
+You know objects like this already. A list is an object with data (its items) and functions (`append`, `sort`). Now you're making your own kind:
 
-- `Download(100)` creates a new empty object, an **instance**, and calls `__init__` with it. `__init__` fills in the starting values.
-- `self` is that instance. `self.size = size` stores a value on it.
-- A function inside a class is a **method**. `d.add(30)` means `Download.add(d, 30)`: the object before the dot becomes `self`.
+| Word | Meaning | In the example |
+|---|---|---|
+| class | the description, a plan | `Download` |
+| instance | one object made from it | `d` |
+| attribute | a value stored on an instance | `d.size`, `d.received` |
+| method | a function inside the class | `add` |
+| `__init__` | the method that fills a new instance with its first values | runs at `Download(100)` |
+| `self` | the instance the method is working on | in `d.add(30)`, `self` is `d` |
 
-So `self` isn't magic. It's the first parameter, and Python fills it in. Every instance has its own values, and all of them share the methods.
+`self` is the first parameter of each method, and Python fills it in: `d.add(30)` means `Download.add(d, 30)`. Forgetting it in the `def` line is the most common first mistake. The error then says that `add` takes 1 argument but 2 were given.
 
-Why not just use a dict? Because a class can protect a rule about its data. Here the rule is that `received` never exceeds `size`. If changes go only through `add`, there is one place that has to get it right:
+Each instance has its own attributes. All instances share the methods.
+
+**Protecting the rule.** If only `add` changes the number, there is a single place that has to check it:
 
 ```python
 class Download:
     def __init__(self, name, size):
         self.name = name
         self.size = size
-        self._received = 0                      # leading underscore: please don't touch from outside
+        self._received = 0                      # underscore: please don't touch from outside
 
     def add(self, n):
         if n < 0 or self._received + n > self.size:
@@ -2895,28 +3707,53 @@ assert a.percent == 75 and b.percent == 0       # each has its own data
 try:
     a.add(100)
 except ValueError as e:
-    assert "a.iso" in str(e)
+    assert str(e) == "can't add 100 bytes to Download('a.iso', 150/200)"
 assert a.percent == 75                          # the refused call changed nothing
 print([a, b])
 ```
 
 The program prints `[Download('a.iso', 150/200), Download('b.iso', 0/50)]`.
 
-`@property` turns a method into something you read without parentheses. Use it for values that follow from others, like the percentage, so that they can't get out of date.
+Three new things appear here:
 
-Names with two underscores on both sides are **special methods**. Python calls them for you: `__repr__` when an object is printed in a list or an error message, `__len__` for `len(x)`, `__eq__` for `==`. Always write a `__repr__`. Without it you'd see `<Download object at 0x7f...>` while debugging.
+| You see | Meaning |
+|---|---|
+| `_received` | an agreement: only the class itself changes this. Python doesn't enforce it |
+| `@property` | a method you read without parentheses. Good for values that follow from others, because they can't get out of date |
+| `__repr__` | returns the text that represents the object in lists and error messages |
 
-Python doesn't enforce the underscore in `_received`. It's an agreement: whoever changes it from outside also takes responsibility for the rule.
+Names with two underscores on both sides are **special methods**. You write them, and Python calls them:
+
+| Method | Python calls it for |
+|---|---|
+| `__init__` | `Download("a.iso", 200)` |
+| `__repr__` | `print([d])`, `f"{d!r}"` |
+| `__len__` | `len(d)` |
+| `__eq__` | `d == other` |
+| `__lt__` | `d < other`, and so also for sorting |
+
+Always write a `__repr__`. Without it, you see something like `<Download object at 0x7f3a...>` while you're looking for a bug.
+
+**When is a class worth it?** When data has a rule to protect, or when several functions share the same data. For one function without memory, a function is enough. For a few values without a rule, there is something shorter, which comes next.
 
 ## Dataclasses and enums
 id: py_dataclasses
-minutes: 7
+minutes: 11
 summary: Let Python write the routine methods of a class that mostly holds data.
 concepts: dataclass, frozen, field, Enum
 
-Many classes are plain records, like a route with a method and a path. Written by hand, each needs an `__init__` that copies its parameters, a `__repr__` and an `__eq__`. Without `__eq__`, two objects with the same content aren't equal, because Python compares identity by default.
+A web server has routes, each with a path and a method such as `GET`. As a tuple, `("/users", "GET")` is short, but nobody remembers which part comes first. As a class, it has names, but look what you have to write, and what still doesn't work:
 
-`@dataclass` writes these methods from a list of fields. The part after the colon is the type. Python doesn't check it, but it documents the field and tools can use it.
+```pycon
+>>> class Route:
+...     def __init__(self, path, method):
+...         self.path = path
+...         self.method = method
+>>> Route("/users", "GET") == Route("/users", "GET")
+False
+```
+
+By default, two objects are equal only if they're the same object. To fix that you need an `__eq__`, and for useful output a `__repr__`. Those methods look the same in every such class. `@dataclass` writes them for you from a list of fields:
 
 ```pycon
 >>> from dataclasses import dataclass
@@ -2930,9 +3767,30 @@ Route(path='/users', method='GET')
 True
 ```
 
-With `frozen=True`, instances can't be changed after they are created. In return they are hashable: you can use them as dict keys and put them in sets, just like tuples, but with named parts.
+After the colon comes the type of the field. Python doesn't check it while the program runs, but it tells readers and tools what belongs there. After `=` comes a default value.
 
-An **Enum** is for a value that can only be one of a few. A string works too until someone writes `"runing"`.
+| You write | You also get |
+|---|---|
+| `@dataclass` | `__init__`, `__repr__` and `__eq__` |
+| `@dataclass(frozen=True)` | instances can't be changed, so they can be dict keys and set members |
+| `@dataclass(order=True)` | `<`, `<=`, `>`, `>=`, comparing field by field like a tuple |
+
+So which one do you take for a record with a few parts?
+
+| Use | When |
+|---|---|
+| a tuple | two or three parts, used only nearby |
+| a dict | the names of the parts are known only when the program runs |
+| a dataclass | a fixed set of named parts, used in several places |
+| a class of your own | there is a rule to protect |
+
+**A value out of a fixed set.** A job is either running or done. As text, `"runing"` is also possible, and no one notices the typo. An **Enum** lists the allowed values:
+
+| You write | Meaning |
+|---|---|
+| `State.DONE` | one of the values; a typo here is an error at once |
+| `State.DONE.value` | the text behind it, `"done"` |
+| `State("done")` | from text to the value; a `ValueError` if there is none |
 
 ```python
 from dataclasses import dataclass, field
@@ -2944,7 +3802,7 @@ class State(Enum):
     DONE = "done"
 
 
-@dataclass(frozen=True, order=True)             # order=True adds <, comparing field by field
+@dataclass(frozen=True, order=True)
 class Key:
     user: str
     day: int
@@ -2959,12 +3817,12 @@ class Job:
 
 hits = {Key("ann", 1): 5}
 assert hits[Key("ann", 1)] == 5                 # an equal key finds the entry
-assert sorted([Key("bob", 1), Key("ann", 2), Key("ann", 1)])[0] == Key("ann", 1)
+assert Key("ann", 2) < Key("bob", 1)            # user first, then day
 
 a, b = Job("a"), Job("b")
 a.tags.append("slow")
 assert b.tags == []
-assert State("done") is State.DONE              # from text to enum
+assert State("done") is State.DONE
 try:
     State("runing")
 except ValueError as e:
@@ -2973,33 +3831,51 @@ except ValueError as e:
 
 The program prints `running ['slow'] | 'runing' is not a valid State`.
 
-`default_factory=list` deserves a closer look. A default value is created **once**, when the class or function is defined. If it's a list, all instances share it, and a tag added to one job shows up on all of them. `default_factory` calls `list()` for every new object instead. Dataclasses refuse `tags: list = []` for that reason. In a plain function, nothing stops you from writing `def f(tags=[])`, and it has the same problem: use `tags=None` and create the list inside.
+**Why `default_factory`?** A default value is made **once**, when Python reads the class or the function. If that value is a list, everyone shares it, and a tag added to one job would show up on all of them. `field(default_factory=list)` calls `list()` for each new object instead.
+
+| Where | With a list as default | Do this instead |
+|---|---|---|
+| dataclass | `tags: list = []` is refused with an error | `field(default_factory=list)` |
+| function | `def f(tags=[])` is **accepted**, and the list is shared by all calls | `tags=None`, and make the list inside |
 
 ## Values that compare and sort
 id: py_order_methods
-minutes: 9
+minutes: 12
 summary: Teach your own class what equal and smaller mean, with one key for both.
 concepts: __eq__, __lt__, __hash__, total_ordering, sort keys
 
-`sorted` works on anything that can answer `a < b`. For your own class you define the answer in `__lt__` (less than). `==` is `__eq__`. For a set or a dict key you also need `__hash__`.
+Support tickets have a priority: low, normal or high. You want to sort them, but as text they come out in alphabetical order:
 
-That's three methods, and they have to agree. If two objects are equal but have different hashes, a set would hold both. The safest way is to compute **one key** from the object and base everything on it. The key is a value that already compares the way you want, usually a number or a tuple.
+```pycon
+>>> sorted(["low", "high", "normal"])
+['high', 'low', 'normal']
+```
 
-Take priorities: `low < normal < high`. As strings they would sort alphabetically, with `high` first. Their position in a list has the right order.
+You could pass a `key` to each `sorted`. If priorities are compared in many places, it's better to teach the value itself what "smaller" means. Python asks an object through special methods:
+
+| Expression | Python calls | Needed for |
+|---|---|---|
+| `a == b` | `a.__eq__(b)` | comparing, `in` |
+| `a < b` | `a.__lt__(b)`, "less than" | `sorted`, `min`, `max` |
+| `hash(a)` | `a.__hash__()` | sets and dict keys |
+
+These three have to agree with each other. If two objects are equal but have different hashes, a set may keep both. The safest way is to compute **one key** from the object and let all three use it. The key is a value that already compares the way you want, usually a number or a tuple.
+
+For priorities, that's the position in a list:
 
 ```pycon
 >>> levels = ["low", "normal", "high"]
->>> levels.index("high") > levels.index("low")
-True
+>>> levels.index("high"), levels.index("low")
+(2, 0)
 ```
 
 ```python
 import functools
 
 
-@functools.total_ordering                       # derives <=, > and >= from __eq__ and __lt__
+@functools.total_ordering                       # adds <=, > and >= for you
 class Priority:
-    LEVELS = ["low", "normal", "high"]          # belongs to the class, shared by all instances
+    LEVELS = ["low", "normal", "high"]          # belongs to the class, shared by all
 
     def __init__(self, text):
         if text not in self.LEVELS:
@@ -3020,20 +3896,28 @@ class Priority:
 a, b = Priority("high"), Priority("low")
 assert b < a and a >= b
 assert a != "high"                              # another type is simply not equal
-assert len({Priority("high"), a}) == 1
-
-parts = [("report", True), ("report", False), ("index", True)]
-assert sorted(parts) == [("index", True), ("report", False), ("report", True)]
+assert len({Priority("high"), a}) == 1          # equal, so the set keeps one
 print([p.text for p in sorted([a, b, Priority("normal")])])
 ```
 
 The program prints `['low', 'normal', 'high']`.
 
-`isinstance(other, Priority)` asks whether `other` is an instance of that class. Without the check, comparing with a string would crash instead of returning `False`.
+| Line | Why it's there |
+|---|---|
+| `isinstance(other, Priority)` | is `other` a `Priority` at all? Without this, `a == "high"` fails with an `AttributeError`, because a string has no `_key` |
+| `__hash__` | if you write `__eq__` and leave this out, Python forbids your objects in sets and as dict keys |
+| `@functools.total_ordering` | otherwise you would have to write four comparison methods |
 
-If you define `__eq__` and forget `__hash__`, Python makes the class unhashable. That is protection: the inherited hash wouldn't fit your idea of equality.
+Often a dataclass with `order=True` is enough. Write the methods yourself if the order isn't simply "field by field", as here.
 
-For the next lab you need a key that puts one group before another. The `parts` line shows how: `False` counts as 0 and `True` as 1, so a boolean in the tuple sorts the `False` group first. Which condition would put pre-releases ahead of the final version? And note that a version's numbers must be compared as numbers, since as text `"10"` comes before `"9"`.
+**For the next lab: keys with groups.** You will sort version numbers such as `1.10.0`. Two ideas help:
+
+| Idea | Example |
+|---|---|
+| compare numbers as numbers | as text, `"10" < "9"` is `True`; as numbers, `10 < 9` is `False` |
+| a yes/no value in a tuple makes two groups | `False` counts as 0 and `True` as 1, so `("report", False)` comes before `("report", True)` |
+
+Early versions such as `2.0.0-beta` come before the finished `2.0.0`. Which yes/no question puts them first?
 
 ## Sort release versions
 id: semver_sort
@@ -3041,18 +3925,24 @@ difficulty: medium
 minutes: 20
 concepts: classes, special methods, total_ordering, hashing
 
-Deploy tools sort versions like `1.10.0` after `1.9.3`, which string sorting gets wrong. Write `class Version`:
+Programs are released with version numbers such as `1.9.3` and then `1.10.0`. Sorted as text, `1.10.0` comes first, and a tool that installs "the newest version" picks the wrong one.
 
-- `Version(text)` parses `MAJOR.MINOR.PATCH` with an optional pre-release: `1.2.3-rc.1`. Each of the three numbers is a non-negative integer without leading zeros (`0` itself is fine). Raise `ValueError` for anything else.
-- `str(v)` returns the original text. `==` and `hash` treat equal versions as one key.
-- Order: compare `(major, minor, patch)` numerically. A version with a pre-release sorts **before** the same version without one. Two pre-releases compare as strings.
+Write `class Version`:
 
-The grader parses a list of strings, sorts the valid ones, removes duplicates with a set and reports the rejected strings.
+- `Version(text)` accepts three numbers with dots between them, `1.2.3`. After a `-` there may be a name for an early version, a **pre-release**: `1.2.3-rc.1`. This name is the rest of the text and must not be empty.
+- Each number consists of the digits `0` to `9`, without extra zeros at the front. `0` itself is fine, `01` isn't.
+- Anything else raises a `ValueError`.
+- `str(v)` returns the original text. For that you write the special method `__str__`.
+- Equal versions are equal with `==` and count once in a set.
+- The three numbers are compared as numbers, from left to right. If they are the same, a pre-release comes **before** the finished version. Two pre-releases are compared as text.
+
+The tests make a `Version` from each string, sort the valid ones, count the different ones with a set, and list the rejected strings.
 
 ### Hints
-- `text.partition("-")` separates the pre-release.
-- Order by the key `(major, minor, patch, pre is None, pre or "")`: `False < True` puts pre-releases first.
-- With `__eq__` defined you must also define `__hash__`, or instances can't go in a set.
+- Take the text apart in two steps: first the pre-release, then the three numbers. Which method cuts at the first `-` only and tells you whether there was one?
+- Check before you convert. `int` also accepts `"01"`, `" 1"` and digits of other alphabets.
+- All comparisons should use one key. Which five values, in which order, make a tuple that sorts correctly?
+- If `len(set(...))` raises a `TypeError`, look at the table of the three special methods again.
 
 ### Starter
 ```python
@@ -3157,13 +4047,11 @@ Parse once into a key tuple and define every comparison through it; `total_order
 
 ## Keep an invariant
 id: py_ledger
-minutes: 7
+minutes: 10
 summary: Name what must always be true, check before you change, and change related values together.
 concepts: invariants, state, validation
 
-An **invariant** is a statement about your data that is true before and after every operation. When goods move between shelves, the total doesn't change. In a bank transfer, the sum of both accounts stays the same. Invariants are useful because you can check them even when you don't know the right answer.
-
-They usually break in the same way. An operation consists of two changes, the first one happens, and then the second turns out to be impossible:
+A warehouse has 5 boxes on shelf `a`. A program should move 3 of them to shelf `b`, but nobody has set up shelf `b`:
 
 ```pycon
 >>> stock = {"a": 5}
@@ -3176,11 +4064,31 @@ KeyError: 'b'
 {'a': 2}
 ```
 
-Three units are gone. The cure is a fixed order: **first check everything, then change everything.** After the checks, nothing in the second part may fail.
+Three boxes are gone. The move consists of two changes, and the program stopped between them.
+
+You can state precisely what went wrong: moving boxes must not change how many there are. Such a statement, true before and after each operation, is called an **invariant**:
+
+| Situation | Invariant |
+|---|---|
+| boxes move between shelves | the total stays the same |
+| a bank transfer | the sum of both accounts stays the same |
+| a download | received is never more than the size |
+| a set and a list that belong together | both hold the same items |
+
+An invariant is useful because you can check it even when you don't know the right result.
+
+The cure is a fixed order: **first check everything, then change everything.** Once the checks are done, nothing in the second part can fail.
+
+| Order `(source, target, n)` | Problem | Check |
+|---|---|---|
+| `("a", "b", 9)` | not enough on `a` | `stock.get(source, 0) >= n` |
+| `("x", "b", 1)` | no shelf `x` | the same check: `get` gives 0 |
+| `("a", "x", 1)` | no shelf `x` to move to | `target in stock` |
+| `("a", "b", -2)` | would move boxes backwards | `n > 0` |
 
 ```python
 def move(stock, orders):
-    """Move n units from one shelf to another. Returns how many orders were refused."""
+    """Move n boxes from one shelf to another. Returns how many orders were refused."""
     total = sum(stock.values())
     refused = 0
     for source, target, n in orders:
@@ -3196,19 +4104,26 @@ def move(stock, orders):
 
 shelves = {"a": 5, "b": 0}
 refused = move(shelves, [("a", "b", 3), ("a", "b", 3), ("a", "x", 1), ("b", "a", -2)])
-assert refused == 3
-
-loans = {"ann": 2}
-returned = loans.pop("ann")                     # read and remove in one step
-assert returned == 2 and loans == {}
 print(shelves, refused)
 ```
 
 The program prints `{'a': 2, 'b': 3} 3`.
 
-Writing the invariant as an `assert` while you develop pays off quickly. The program then stops at the order that broke it, not a thousand orders later when some total looks odd. Checking a sum in every step is slow, so remove it, or keep it only in tests, once the code works.
+The last order is the sneaky one. A check that only asks "is there enough?" would accept -2, because there are more than -2 boxes on the shelf. Always think about zero and negative numbers.
 
-Before you start the next lab, write down its invariant and the conditions for each kind of request. The code follows almost directly from that list. Mind the negative and zero cases: a move of −2 would have passed a check that only asks for "enough stock".
+**An `assert` for the invariant** pays off while you develop. The program stops at the order that broke the rule, and not a thousand orders later, when some total looks odd. But adding up all shelves for each order takes time. Once the code works, keep the check only in your tests.
+
+**One more tool for the next lab.** `pop` also works on a dict. It returns a value and removes the entry in one step:
+
+```pycon
+>>> loans = {"ann": 2, "bob": 1}
+>>> loans.pop("ann")
+2
+>>> loans
+{'bob': 1}
+```
+
+Before you start the lab, write down its invariant and the conditions for each kind of request. The code follows almost directly from that list.
 
 ## Lease pool connections
 id: box_office
@@ -3216,20 +4131,33 @@ difficulty: medium
 minutes: 18
 concepts: dictionaries, state, invariants
 
-A database proxy hands out connections from a pool of `capacity`. Process requests in order. Each request is `[client, n]` with a case-sensitive client ID and a non-negative integer `n`.
+In chapter 2, connections were lent out and never came back. Now they do. A pool has `capacity` connections. Programs, called **clients**, borrow some and later return all of them.
 
-- `n > 0` leases `n` connections if the client holds none and at least `n` are free.
-- `n == 0` releases every connection the client holds. The client may lease again later.
-- Any other request is rejected and changes nothing.
+Handle the requests in order. Each one is `[client, n]`, where `n` is 0 or more:
 
-Return `[free, rejected, holders]` with the holding clients sorted. With capacity 4 and `[["A", 3], ["B", 2], ["A", 0], ["B", 2], ["B", 1]]`: A leases 3 (free 1), B is rejected (2 > 1), A releases (free 4), B leases 2 (free 2), B is rejected because it already holds a lease. Return `[2, 2, ["B"]]`.
+| Request | Valid if | Effect |
+|---|---|---|
+| `n > 0`: borrow | the client has none now, and at least `n` are free | the client gets `n` |
+| `n == 0`: return | the client has some now | all its connections are free again |
 
-The invariant to keep: `free + sum(held.values()) == capacity` after every request.
+Every other request is **refused**: it changes nothing and is only counted. After returning, a client may borrow again. `"A"` and `"a"` are different clients.
+
+Return `[free, refused, clients]`, where `clients` is the sorted list of those that still have connections.
+
+With `capacity = 4` and these requests, the result is `[2, 2, ["B"]]`:
+
+| Request | What happens | Free |
+|---|---|---|
+| `["A", 3]` | A gets 3 | 1 |
+| `["B", 2]` | refused, only 1 is free | 1 |
+| `["A", 0]` | A returns 3 | 4 |
+| `["B", 2]` | B gets 2 | 2 |
+| `["B", 1]` | refused, B already has some | 2 |
 
 ### Hints
-- Store each holder's lease size by client ID.
-- Two branches change state: a valid release and a valid lease. Everything else is a rejection.
-- Sorting a dictionary yields its keys.
+- Say the invariant in one sentence: what do the free and the borrowed connections add up to, after every request?
+- For a return, you have to know how many connections that client has. Which container stores that?
+- Only two kinds of request change something. Write a condition for each. Everything else ends in the same `else`.
 
 ### Starter
 ```python
@@ -3270,11 +4198,13 @@ Only two branches change the ledger, and in each the change to `free` is the exa
 
 ## A window over time
 id: py_time_window
-minutes: 8
+minutes: 11
 summary: Keep only recent events in a queue and update the answer as they come and go.
 concepts: deque, sliding window, amortized cost
 
-"How many errors in the last 10 seconds?" is a question about a **sliding window**. The window moves with time: new events enter on the right, old ones leave on the left.
+An online shop wants an alarm when many requests fail. "How many failed since the program started?" doesn't help, because a bad hour last week would count forever. The useful question is: which part of the requests **in the last 10 seconds** failed?
+
+The span you look at moves along with the time. New events enter on the right, and old ones leave on the left. That's a **sliding window**:
 
 ```text
 time  0    5    10   16
@@ -3282,9 +4212,17 @@ time  0    5    10   16
            └─ window at 10: (0, 10] ─┘   0 has just left
 ```
 
-You could keep all events and filter them each time, but the list grows forever, and every question gets slower. Events arrive in time order, so the oldest is always at the front. Look only there: while the first event is too old, remove it.
+The plain way is to keep all events in a list and go through them for each question. That gets slower with every event. But events arrive in the order of time, so the oldest is always at the front. You only have to look there: as long as the first event is too old, remove it.
 
-Removing at the front of a list means moving all other items. A **deque** ("double-ended queue") is built for adding and removing at both ends:
+One problem is left. Removing the first item of a list moves all others, as you saw in chapter 3. A **deque** (say "deck") is a row that is fast at both ends:
+
+| You want | List | Deque `q` |
+|---|---|---|
+| add at the end | `xs.append(x)`: fast | `q.append(x)`: fast |
+| remove at the end | `xs.pop()`: fast | `q.pop()`: fast |
+| remove at the front | `xs.pop(0)`: slow | `q.popleft()`: fast |
+| look at the first item | `xs[0]`: fast | `q[0]`: fast |
+| look in the middle | `xs[5000]`: fast | `q[5000]`: slow |
 
 ```pycon
 >>> from collections import deque
@@ -3292,9 +4230,11 @@ Removing at the front of a list means moving all other items. A **deque** ("doub
 >>> q.append(3)
 >>> q.popleft()
 1
->>> q[0], len(q)
-(2, 2)
+>>> q
+deque([2, 3])
 ```
+
+There is a second saving. Don't count the failures in the window each time. Keep the number, add 1 when a failure enters, and subtract 1 when it leaves:
 
 ```python
 from collections import deque
@@ -3303,15 +4243,17 @@ from collections import deque
 class ErrorRate:
     def __init__(self, window):
         self.window = window
-        self.events = deque()                   # (time, is_error), oldest first
-        self.errors = 0                         # errors among self.events
+        self.events = deque()                   # (time, failed), oldest first
+        self.errors = 0                         # failures among self.events
 
-    def record(self, now, is_error):
-        self.events.append((now, is_error))
-        self.errors += is_error                 # True counts as 1
-        while self.events[0][0] <= now - self.window:
-            _, was_error = self.events.popleft()
-            self.errors -= was_error            # it leaves the window and the count
+    def record(self, now, failed):
+        self.events.append((now, failed))
+        if failed:
+            self.errors += 1
+        while self.events[0][0] <= now - self.window:   # the oldest is too old
+            _, had_failed = self.events.popleft()
+            if had_failed:
+                self.errors -= 1                # it leaves the window and the count
         return self.errors / len(self.events)
 
 
@@ -3324,13 +4266,20 @@ print(rate.record(16, True), list(rate.events))
 
 The program prints `0.5 [(10, False), (16, True)]`.
 
-The running count `errors` is adjusted when an event enters and when it leaves. That's cheaper than counting all events in the window each time, and it's an invariant: `errors` always matches the content of the deque.
+| Call | Leaves the window | Events in it | `errors` | Result |
+|---|---|---|---|---|
+| `record(0, True)` | | 0 | 1 | 1.0 |
+| `record(5, False)` | | 0, 5 | 1 | 0.5 |
+| `record(10, False)` | 0 | 5, 10 | 0 | 0.0 |
+| `record(16, True)` | 5 | 10, 16 | 1 | 0.5 |
 
-There is a loop inside `record`, and still it is fast. Each event is added once and removed once, so a million calls do at most a million removals *in total*. Spread over all calls, that's constant time per call. This is called **amortized** O(1).
+`errors` always matches the content of the deque. That's an invariant, like in the last lesson.
 
-Decide exactly what happens at the edge. "Within the last 10 seconds" could include an event that is exactly 10 seconds old or not, and `<=` or `<` in the `while` line settles it.
+**Isn't the loop slow?** One call may remove many events. But each event enters once and leaves once, so a million calls remove at most a million events *altogether*. Spread over all calls, that's a constant amount of work per call. This is called **amortized** O(1).
 
-The time comes in as a parameter instead of from the system clock. A test can then try the exact edge without waiting ten seconds.
+**The edge is a decision.** Is an event that is exactly 10 seconds old still inside? Here it isn't, because of `<=`. With `<` it would be. Decide, and test exactly that moment.
+
+**The time is a parameter.** `record` could ask the computer's clock itself. But then a test for "exactly 10 seconds later" would have to wait 10 seconds. With `now` as a parameter, the test simply passes 10.
 
 ## Build a sliding-window rate limiter
 id: rate_limiter
@@ -3338,20 +4287,33 @@ difficulty: hard
 minutes: 30
 concepts: classes, deque, sliding window, API design
 
-Implement `class RateLimiter` for an API gateway.
+If one user sends thousands of requests per second, the service gets slow for all others. So public services limit how many requests each client may send in a certain time. The part that decides is called a **rate limiter**.
 
-- `RateLimiter(limit, window_ms)`: at most `limit` accepted requests per client in any window of `window_ms` milliseconds.
-- `allow(client, now_ms) -> bool`: accept the request if the client has fewer than `limit` accepted requests with timestamps in `(now_ms − window_ms, now_ms]`. Record only accepted requests.
-- `retry_after(client, now_ms) -> int`: 0 if `allow` would accept now, otherwise the milliseconds until it would. It doesn't record anything.
+Write `class RateLimiter`:
 
-Timestamps never decrease across calls. There can be 200 000 calls and 10 000 clients, and `limit` can be 10 000, so scanning a client's full history on every call is too slow.
+- `RateLimiter(limit, window_ms)`: each client may have at most `limit` accepted requests in any window of `window_ms` milliseconds.
+- `allow(client, now_ms)` returns `True` and remembers the request if the client has fewer than `limit` accepted requests in the window `(now_ms - window_ms, now_ms]`. Otherwise it returns `False`. **Refused requests aren't remembered.**
+- `retry_after(client, now_ms)` returns 0 if `allow` would accept a request now. Otherwise it returns how many milliseconds the client has to wait. It doesn't remember anything.
 
-With `limit = 2, window_ms = 1000`: `allow("u", 0)` and `allow("u", 10)` are true, `allow("u", 999)` is false and `retry_after("u", 999)` is 1, then `allow("u", 1000)` is true.
+The window `(a, b]` leaves out `a` and includes `b`. An accepted request that is exactly `window_ms` old no longer counts.
+
+With `limit = 2` and `window_ms = 1000`:
+
+| Call | Result | Why |
+|---|---|---|
+| `allow("u", 0)` | `True` | the first request |
+| `allow("u", 10)` | `True` | the second |
+| `allow("u", 999)` | `False` | 0 and 10 are still in the window |
+| `retry_after("u", 999)` | `1` | the request from 0 leaves the window at 1000 |
+| `allow("u", 1000)` | `True` | |
+
+Times never go backwards from one call to the next. There can be 200 000 calls, 10 000 clients and a `limit` of 10 000. Going through all of a client's requests on each call is too slow.
 
 ### Hints
-- Keep one `collections.deque` of accepted timestamps per client.
-- Before answering, drop timestamps `t` with `t <= now − window_ms` from the left.
-- When the client is full, the oldest kept timestamp decides when a slot opens.
+- What do you have to remember per client? Compare it with the events in the lesson: what do you need, and what not?
+- `allow` and `retry_after` both start by removing what's too old. Write a method for that and use it in both.
+- If the client has reached its limit, which of its requests leaves the window first, and at what time?
+- If the large tests are too slow, look for a loop over all remembered requests, or for a list where a deque belongs.
 
 ### Starter
 ```python
@@ -3523,11 +4485,22 @@ class RateLimiter:
 
 ## Context managers that clean up
 id: py_context
-minutes: 10
+minutes: 13
 summary: Guarantee that something is undone or closed, with a with block of your own.
 concepts: with, contextmanager, yield, try, finally
 
-Some actions come in pairs: open and close, lock and unlock, change and restore. The second half is needed even if something fails in between. `try`/`finally` does that, but you'd have to write it at every use. A **context manager** packs the pair into one object, and `with` uses it:
+To look for a bug, a program turns on a debug setting, runs a task, and turns it off again. The task fails with an exception, so the last line never runs. From then on, the setting stays on, and the log fills up with details.
+
+Many actions come in such pairs, and the second half is needed even if something fails in between:
+
+| First | Afterwards, in every case |
+|---|---|
+| open a file | close it |
+| lock something | unlock it |
+| change a setting | restore it |
+| start a transaction | finish it or undo it |
+
+You know a tool for this: `try` and `finally`. But you'd have to write it at every place that needs the pair. A **context manager** packs both halves into one thing, and `with` uses it:
 
 ```pycon
 >>> import io
@@ -3538,9 +4511,9 @@ Some actions come in pairs: open and close, lock and unlock, change and restore.
 True
 ```
 
-`with` runs the first half, then the indented body, then the second half. It runs the second half however the body ends: normally, by `return`, or by an exception.
+(`io.StringIO` is a file that exists only in memory.) `with` runs the first half, then the indented lines, called the **body**, and then the second half. It does so however the body ends: normally, with `return`, or with an exception.
 
-The easiest way to write one is a function with `@contextmanager` and one `yield`. Everything before `yield` is the first half and everything after it the second. At `yield` the function pauses, and the body of the `with` block runs:
+**Writing your own.** The easiest way is a function with `@contextmanager` that contains one `yield`. At `yield` the function pauses, and the body of the `with` block runs. Then the function continues:
 
 ```python
 from contextlib import contextmanager
@@ -3551,48 +4524,58 @@ log = []
 
 @contextmanager
 def override(name, value):
-    old = settings[name]
+    old = settings[name]                        # first half
     settings[name] = value
     try:
         yield                                   # the body runs here
     finally:
-        settings[name] = old                    # always
+        settings[name] = old                    # second half, in every case
 
 
 @contextmanager
 def step(name):
     try:
         yield
-    except Exception as e:                      # only if the body raised
+    except Exception as e:                      # only if the body failed
         log.append(f"{name} failed: {e}")
         raise                                   # let the exception go on
     log.append(f"{name} ok")                    # only if it didn't
 
 
-with override("debug", True), step("first"):
-    assert settings["debug"] is True
+with override("debug", True):
+    with step("first"):
+        assert settings["debug"] is True
 
 try:
     with override("debug", True), step("second"):
         raise RuntimeError("disk full")
 except RuntimeError:
-    pass
-print(log, settings)
+    print(log, settings)
 ```
 
 The program prints `['first ok', 'second failed: disk full'] {'debug': False}`.
 
-If the body raises, the exception appears inside your function **at the `yield`**, as if the `yield` line itself had failed. That's why the `yield` has to be inside the `try`. It also gives you a choice:
+If the body fails, the exception appears in your function **at the `yield`**, as if that line had failed. That's why `yield` has to be inside the `try`. It gives you three places for your code:
 
-- `finally` cleans up and doesn't care why.
-- `except` runs only on failure. That's the place to undo work.
-- The code after the `try` runs only on success.
+| Place | Runs | Good for |
+|---|---|---|
+| `finally` | in every case | closing, restoring |
+| `except` | only if the body failed | undoing, noting the error |
+| after the `try` | only if the body succeeded | confirming |
 
-The `raise` in `step` is essential. A context manager that catches the exception and doesn't raise it again swallows it, and the program continues after the `with` as if all had gone well.
+> [!WARNING]
+> Don't forget the `raise` in `except`. Without it, the exception ends there, and the program goes on after the `with` as if all were well.
 
-If you write `with a(), b():`, `b` ends first and `a` last, like brackets.
+`with a(), b():` is the short form of two `with` blocks, one inside the other. `b` ends first and `a` last, like brackets.
 
-For the next lab, think about how to undo a change. For each one, note what you need to restore the old state, and go through the notes **backwards**. Is "the key had the value `None`" the same as "the key wasn't there"?
+**For the next lab: undoing changes.** You will write a store that can take back several changes. Before each change, note the key and its old value. To undo, go through the notes **from the last to the first**:
+
+| Change | Note before it | Undo, from bottom to top |
+|---|---|---|
+| `x` from 1 to 2 | `x` was 1 | then 1: correct |
+| `x` from 2 to 3 | `x` was 2 | first back to 2 |
+
+From the first to the last, `x` would end up as 2. And one more question: what do you note if the key didn't exist at all? `None` could also be a value that someone stored. The lesson about caches had an answer to that.
 
 ## Roll back a failed transaction
 id: transaction
@@ -3600,20 +4583,29 @@ difficulty: hard
 minutes: 35
 concepts: context managers, undo log, exceptions
 
-Write `class Store`, an in-memory key-value store whose changes can be rolled back:
+A shop program books an order in several steps: reduce the stock, add the invoice, note the customer. If step three fails, steps one and two must not remain. Databases solve this with **transactions**: a group of changes that takes effect as a whole or not at all.
 
-- `get(key)` returns the value or `None`. `set(key, value)` stores it. `delete(key)` removes the key if present.
-- `items()` returns all `(key, value)` pairs sorted by key.
-- `with store.transaction():` groups changes. If the body raises, undo every change made in it and let the exception continue. If it finishes, keep the changes.
-- Transactions nest. A failed inner transaction undoes only its own changes. A failed outer one also undoes inner transactions that had finished.
-- `None` is a valid value: a key set to `None` is present in `items()`.
+Write `class Store`, which keeps keys and values in memory and can do the same:
 
-A store can hold 200 000 keys and run 20 000 small transactions, so copying the dict at the start of each one is too slow.
+| Call | Effect |
+|---|---|
+| `get(key)` | returns the value, or `None` if there is no such key |
+| `set(key, value)` | stores the value |
+| `delete(key)` | removes the key if it's there |
+| `items()` | returns all pairs `(key, value)`, sorted by key |
+| `with store.transaction():` | groups the changes made in the body |
+
+- If the body raises an exception, undo every change made in it, and let the exception go on. If the body finishes, keep the changes.
+- Transactions can be nested, one `with` inside another. If the inner one fails, only its own changes are undone. If the outer one fails, everything is undone, also what a finished inner transaction changed.
+- `None` is a value like any other. A key that was set to `None` appears in `items()`.
+
+A store can have 200 000 keys and run 20 000 small transactions. Copying the whole dict for each one is too slow.
 
 ### Hints
-- Before each change inside a transaction, append `(key, old_value)` to a list. Undo by walking that list backwards.
-- A nested transaction can share the list: remember its length on entry and undo back to that length.
-- Use a unique marker such as `MISSING = object()` for "the key did not exist".
+- Begin with one transaction, not nested. What do you have to note before each change, and in which order do you undo?
+- How do you note "this key didn't exist"? Test it with a key that is set for the first time in a failing transaction.
+- For nesting, all transactions can use the same list of notes. What does a transaction have to remember at its start, to know which notes are its own?
+- When may you throw the notes away? Think of an inner transaction that has finished while the outer one is still running.
 
 ### Starter
 ```python
