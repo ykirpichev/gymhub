@@ -32047,29 +32047,110 @@ Four details decide whether it is right:
 Nothing here extends the lifetime of the callable. `FunctionRef<int(int)> f = [](int x) { return x; };` compiles, but the lambda no longer exists on the next line. As a parameter it is safe, because the temporary object lives until the call has ended.
 
 # 23 · Project · A limit order book
-Price-time priority matching with O(log n) cancels.
+Build the heart of an exchange: match buyers and sellers in the right order, cancel in constant time, and prove with random tests that it is correct.
 
-## Design the book
+## Plan the order book
 id: book_design
-minutes: 9
-summary: Price-time priority, the containers that make every operation fast and the cancel index.
-concepts: order books, std::map, std::list, unordered_map, iterator stability
+minutes: 10
+summary: Learn the rules of an exchange, work through an example by hand, and choose a container for each question.
+concepts: order books, price-time priority, design, iterator stability, complexity
 
-A **limit order** says "buy up to `qty` at `price` or better". If it crosses the best opposite price, it trades immediately against resting orders; whatever remains rests on the book. A **market order** trades against the book at any price and the remainder is discarded. A **cancel** removes a resting order.
+**Goal:** a plan for the last project. You need the containers of chapter 7, and iterators from chapter 8.
 
-**Priority.** A buy matches the lowest ask first, a sell the highest bid. At the same price, the order that arrived first fills first (FIFO). Each fill trades at the **resting** order's price.
+At an exchange, thousands of people want to buy and sell the same share, each at a different price. A program must decide in microseconds who trades with whom. It must also be fair: whoever offers the better price, or was there first, comes first. This program is called a **matching engine**, and its most important data structure is the **order book**.
 
-| Operation | Needs | Container |
-|---|---|---|
-| Best bid / best ask | ordered prices | `std::map<price, Level, std::greater<>>` for bids, `std::map<price, Level>` for asks: `begin()` is the best |
-| FIFO within a price | queue with removal from the middle | `std::list<Resting>` per level |
-| Cancel by id without scanning | where an order lives | `std::unordered_map<id, {side, price, list iterator}>` |
+### The words
 
-`std::list` and `std::map` iterators stay valid when other elements are inserted or erased, which is what makes storing an iterator in the index safe. A `std::vector` per level would invalidate them on every insert or erase.
+| Word | Meaning |
+|---|---|
+| **Bid** | An order to buy. The best bid is the **highest** |
+| **Ask** | An order to sell. The best ask is the **lowest** |
+| **Limit order** | "Buy 5, but pay at most 101." What can't be traded at once stays in the book |
+| **Market order** | "Buy 5 at any price." What can't be traded is discarded |
+| **Resting** order | An order that waits in the book |
+| **Taker** and **maker** | The new order takes. The resting order that it meets was the maker |
+| **Fill** | One trade between two orders |
 
-Keep a running total quantity per level so that reporting the top of book is O(1). Every fill, rest and cancel updates it.
+### A book
 
-**Trace** (asks only): resting `S1` 5 @ 101, `S2` 3 @ 101, `S3` 4 @ 102. A limit buy `B9` 10 @ 101 fills 5 from `S1` and 3 from `S2` at 101, then stops: 102 is above its limit. The remaining 2 rest as the best bid at 101.
+<figure>
+<svg viewBox="0 0 600 230" width="600" role="img" aria-label="An order book. Asks: 102 with S3 for 4, and 101 with S1 for 5 and then S2 for 3. Bids: 99 with B1 for 6, and 98 with B2 for 2. The best ask is 101 and the best bid is 99." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M130 20h110v34H130zM130 64h110v34H130zM240 64h110v34H240zM130 134h110v34H130zM130 178h110v34H130z"/>
+<path stroke-dasharray="5 4" d="M20 116h560"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none">
+<text x="20" y="42">ask 102</text><text x="20" y="86">ask 101</text><text x="20" y="156">bid 99</text><text x="20" y="200">bid 98</text>
+<text x="150" y="42">S3: 4</text><text x="150" y="86">S1: 5</text><text x="260" y="86">S2: 3</text><text x="150" y="156">B1: 6</text><text x="150" y="200">B2: 2</text>
+<text x="375" y="86">← best ask, total 8</text><text x="375" y="156">← best bid, total 6</text>
+</g>
+</svg>
+<figcaption>Each price has a queue. The order on the left was there first.</figcaption>
+</figure>
+
+### The rules
+
+1. A buyer gets the lowest ask first, and a seller the highest bid.
+2. At the same price, the oldest order comes first. Together with rule 1, this is called **price-time priority**.
+3. Each fill has the price of the **resting** order. So a buyer who would pay 105 pays only 101 if somebody sells at 101.
+4. A limit order trades as long as the prices fit: a buyer's limit is at least the ask.
+
+### Work through an example
+
+`B9` arrives and wants to buy 10 at no more than 101:
+
+| Step | Best ask | What happens | `B9` still needs |
+|---|---|---|---|
+| 1 | `S1`: 5 at 101 | Fill of 5. `S1` is finished and leaves the book | 5 |
+| 2 | `S2`: 3 at 101 | Fill of 3. `S2` is finished, and the price 101 is now empty | 2 |
+| 3 | `S3`: 4 at 102 | 102 is above the limit. Stop | 2 |
+| 4 | | `B9` stays in the book as a bid: 2 at 101. This is the new best bid | |
+
+Do such an example by hand before you write code. Nearly every rule and every edge case appears in it.
+
+### From questions to containers
+
+| Question | How often | Container | Cost |
+|---|---|---|---|
+| What is the best price? | After each order | `std::map` from the price to its level, with the best price first | O(1) with `begin()` |
+| Who is first at this price? | At each fill | `std::list` of orders in each level | O(1) |
+| How much is there at the best price? | After each order | A total in each level, updated with each change | O(1) |
+| Where is order 4711? | At each cancel, which is most of the traffic at real exchanges | `std::unordered_map` from the id to its place | O(1) on average |
+
+For the bids, the map gets `std::greater<>` as its order. Then `begin()` is the best price on both sides, and one template can do the work for both.
+
+The last line needs care. The "place" is an iterator into the list. It must stay valid while other orders come and go:
+
+| Container | Iterators to the other elements after `erase` |
+|---|---|
+| `std::vector`, `std::deque` | Can become invalid |
+| `std::list`, `std::map` | Stay valid |
+
+### Invariants
+
+These sentences must be true after every operation. Write them down now. You will use them later as tests:
+
+- The best bid is lower than the best ask. Otherwise the two orders would have traded.
+- No level is empty.
+- The total of a level is the sum of its orders.
+- An id is in the index exactly if its order is in the book.
+
+### The steps of the project
+
+| Step | You build |
+|---|---|
+| 1 | The two sides with their levels, without trading |
+| 2 | Matching with price-time priority |
+| 3 | A test that compares your book with a simple one |
+| 4 | More kinds of orders |
+
+### Practice
+
+1. In the figure, `S9` arrives: sell 7 at 98. Write down all fills, and what remains. (6 with `B1` at 99, then 1 with `B2` at 98. `B2` still has 1.)
+2. `S1` is canceled in the figure. What are the best ask and its total? (101, with a total of 3.)
+3. Why isn't a `std::priority_queue` enough for the prices? (You can't remove or change an element in the middle, and a cancel needs that.)
+
+**Further reading:** [Order book](https://en.wikipedia.org/wiki/Order_book), [Iterator invalidation](https://en.cppreference.com/w/cpp/container#Iterator_invalidation)
 
 ## Keep depth by price level
 id: price_levels
@@ -32333,14 +32414,64 @@ A frequent bug: `fill` with more than the remaining quantity. Subtracting the re
 
 ## Match orders level by level
 id: cpp_book_matching
-minutes: 8
-summary: A matching loop over a sorted map of FIFO levels, with an id index of list iterators for O(1) cancel.
-concepts: std::map, std::list, iterators, matching loop, cancel index
+minutes: 11
+summary: Write the matching loop, and keep the levels, the queues and the index consistent.
+concepts: matching loop, std::map, std::list, stored iterators, cancel index
+
+**Goal:** match a buy order against the asks, and cancel an order without searching. You need the plan of this chapter and your solution for the levels.
+
+Three containers now describe the same orders: the map of the levels, the list in each level, and the index. Each operation must change all of them. If you forget one, the program works at first and fails much later in another place.
+
+### The matching loop
+
+While the new order still needs something, and there is an ask that fits:
+
+1. Take the best level, `asks.begin()`.
+2. Take the oldest order in it, `front()`.
+3. Trade the smaller of the two quantities, at the price of the level.
+4. If the resting order is finished, remove it.
+
+### Who must be updated?
+
+| Event | List | Total of the level | Index | Map of the levels |
+|---|---|---|---|---|
+| A new order rests | `push_back` | `+= qty` | Insert | A new level, if necessary |
+| A fill, and the resting order keeps something | | `-= traded` | | |
+| A fill, and the resting order is finished | `pop_front` | `-= traded` | `erase` | `erase`, if the level is empty |
+| A cancel | `erase(iterator)` | `-= rest` | `erase` | `erase`, if the level is empty |
+
+Use this table as a checklist. An empty level that stays in the map is the most common mistake: then `begin()` shows a price at which nobody sells.
+
+### Store an iterator
+
+`push_back` returns nothing. The iterator to the last element is `std::prev(list.end())`:
+
+```cpp
+level.queue.push_back({id, qty});
+index[id] = {price, std::prev(level.queue.end())};
+```
+
+Later, `erase` on this iterator removes the order in constant time. The order of two steps matters when you remove an order: if `maker` is a reference to an element of the list, read `maker.id` **before** `pop_front()`. After that, the reference points to nothing.
+
+### Two sides, one function
+
+For the bids, only two things are different: the order of the map, and the direction of the comparison. So write the loop as a template with the map as a parameter:
+
+| | A buyer takes from the asks | A seller takes from the bids |
+|---|---|---|
+| Map | `std::map<long long, Level>` | `std::map<long long, Level, std::greater<>>` |
+| Best level | `begin()` | `begin()` |
+| The price fits | `price <= limit` | `price >= limit` |
+
+A market order is a limit order with a limit that always fits, and without a rest in the book.
+
+### The complete program
+
+It contains only the side of the asks. The other one is your task in the next lab.
 
 ```cpp
 #include <algorithm>
 #include <cassert>
-#include <functional>
 #include <iostream>
 #include <iterator>
 #include <list>
@@ -32348,69 +32479,91 @@ concepts: std::map, std::list, iterators, matching loop, cancel index
 #include <unordered_map>
 #include <vector>
 
-struct Resting { long long id, qty; };
-using Level = std::list<Resting>;
+struct Order { long long id, qty; };
+struct Level { std::list<Order> queue; long long total = 0; };
+struct Place { long long price; std::list<Order>::iterator order; };
+struct Fill { long long maker, price, qty; };
 
-std::map<long long, Level> asks;                    // lowest price first
-struct Where { long long price; Level::iterator it; };
-std::unordered_map<long long, Where> index;
-
-void rest_ask(long long id, long long price, long long qty) {
-    Level& level = asks[price];
-    level.push_back({id, qty});
-    index[id] = {price, std::prev(level.end())};    // list iterators stay valid
-}
-
-// buy up to qty at limit or better; returns the quantity bought
-long long buy(long long qty, long long limit, std::vector<long long>& makers) {
-    long long done = 0;
-    while (qty > 0 && !asks.empty() && asks.begin()->first <= limit) {
-        auto level = asks.begin();
-        Resting& maker = level->second.front();     // oldest order at the best price
-        long long q = std::min(qty, maker.qty);
-        maker.qty -= q;
-        qty -= q;
-        done += q;
-        makers.push_back(maker.id);
-        if (maker.qty == 0) {
-            index.erase(maker.id);
-            level->second.pop_front();
-            if (level->second.empty()) asks.erase(level);   // no empty levels
-        }
+class Asks {
+public:
+    void rest(long long id, long long price, long long qty) {
+        Level& level = levels_[price];                        // creates the level if necessary
+        level.queue.push_back({id, qty});
+        level.total += qty;
+        index_[id] = {price, std::prev(level.queue.end())};
     }
-    return done;
-}
 
-bool cancel(long long id) {
-    auto found = index.find(id);
-    if (found == index.end()) return false;
-    auto level = asks.find(found->second.price);
-    level->second.erase(found->second.it);          // O(1) inside the level
-    if (level->second.empty()) asks.erase(level);
-    index.erase(found);
-    return true;
-}
+    std::vector<Fill> buy(long long qty, long long limit) {
+        std::vector<Fill> fills;
+        while (qty > 0 && !levels_.empty() && levels_.begin()->first <= limit) {
+            const auto best = levels_.begin();
+            Level& level = best->second;
+            Order& maker = level.queue.front();
+            const long long traded = std::min(qty, maker.qty);
+            fills.push_back({maker.id, best->first, traded});
+            qty -= traded;
+            maker.qty -= traded;
+            level.total -= traded;
+            if (maker.qty == 0) {
+                index_.erase(maker.id);                       // before the order is destroyed
+                level.queue.pop_front();
+            }
+            if (level.queue.empty()) levels_.erase(best);
+        }
+        return fills;
+    }
+
+    bool cancel(long long id) {
+        const auto found = index_.find(id);
+        if (found == index_.end()) return false;
+        const auto [price, order] = found->second;
+        const auto level = levels_.find(price);
+        level->second.total -= order->qty;
+        level->second.queue.erase(order);
+        if (level->second.queue.empty()) levels_.erase(level);
+        index_.erase(found);
+        return true;
+    }
+
+    long long best_price() const { return levels_.empty() ? 0 : levels_.begin()->first; }
+    long long best_total() const { return levels_.empty() ? 0 : levels_.begin()->second.total; }
+    std::size_t size() const { return index_.size(); }
+
+private:
+    std::map<long long, Level> levels_;
+    std::unordered_map<long long, Place> index_;
+};
 
 int main() {
-    rest_ask(1, 101, 5);
-    rest_ask(2, 100, 3);
-    rest_ask(3, 100, 4);
-    assert(cancel(3) && !cancel(3));
-    std::vector<long long> makers;
-    assert(buy(6, 101, makers) == 6);               // 3 at 100 from order 2, then 3 at 101 from order 1
-    assert((makers == std::vector<long long>{2, 1}));
-    assert(asks.size() == 1 && asks.begin()->second.front().qty == 2 && index.size() == 1);
-    std::cout << asks.begin()->first << ' ' << makers.size() << '\n';
+    Asks asks;                                                // the book from the figure, plus order 4
+    asks.rest(1, 101, 5);
+    asks.rest(2, 101, 3);
+    asks.rest(3, 102, 4);
+    asks.rest(4, 100, 1);
+    assert(asks.best_price() == 100);
+    assert(asks.cancel(4) && !asks.cancel(4));                // the level 100 is gone, too
+    assert(asks.best_price() == 101 && asks.best_total() == 8);
+
+    const std::vector<Fill> fills = asks.buy(10, 101);
+    assert(fills.size() == 2);
+    assert(fills[0].maker == 1 && fills[0].qty == 5);
+    assert(fills[1].maker == 2 && fills[1].qty == 3);
+    assert(asks.size() == 1 && !asks.cancel(1));              // finished orders are gone
+
+    asks.buy(1, 200);
+    std::cout << asks.best_total() << " left at " << asks.best_price() << '\n';
 }
 ```
 
-The program prints `101 2`.
+This program prints `3 left at 102`.
 
-The matching loop takes the best level (`asks.begin()`), trades with the oldest order there, and repeats while the incoming order has quantity left and the prices still cross. Each fill takes the minimum of the two quantities. A maker that reaches zero leaves its level and the index; a level that becomes empty leaves the map, so `begin()` is always a real price.
+### Practice
 
-The id index stores the price and a `std::list` iterator. Erasing other list elements and inserting into the map don't invalidate it, so `cancel` finds the order in O(1) and removes it in O(1) plus the map lookup. Erase from the index whenever an order leaves the book for any reason, filled or cancelled. A stale entry would point at an erased node.
+1. Remove `index_.erase(maker.id);`. Which assert fails? (`asks.size() == 1`. Without this assert, `cancel(1)` would look for a level that no longer exists.) Undo it.
+2. Remove the line that erases an empty level in `buy`. What does the program do? (It calls `front()` on an empty list, which is undefined. With `-fsanitize=address` you get a report.) Undo it.
+3. Replace `std::list` by `std::vector` and keep the iterators in the index. Why is that wrong, even if the asserts pass? (The next `push_back` can move all orders, and all stored iterators become invalid.)
 
-The bid side is the mirror image: `std::map<long long, Level, std::greater<>>` puts the highest price first, and a sell crosses while the bid is at or above its limit.
+**Further reading:** [`std::list::erase`](https://en.cppreference.com/w/cpp/container/list/erase), [`std::map`](https://en.cppreference.com/w/cpp/container/map)
 
 ## Match orders with price-time priority
 id: order_book
@@ -32844,3 +32997,658 @@ public:
     std::pair<long long, long long> best_ask() const { return top(asks_); }
 };
 ```
+
+## Test against a simple version
+id: book_testing
+minutes: 11
+summary: Let a slow but obvious version check the fast one with thousands of random operations, and shrink a failure to a few lines.
+concepts: random testing, reference models, invariants, reproducible seeds, shrinking
+
+**Goal:** find mistakes that you haven't thought of. You need your order book, and random numbers with a seed.
+
+You wrote ten tests, and all of them pass. But you wrote them with the same ideas in mind as the code. If you forgot a case there, you also forgot it here. A machine doesn't have this problem: it tries out combinations that nobody would think of.
+
+### Who knows the right answer?
+
+For a random test, somebody must know the correct result. Write the program a second time, as **simply** as possible. Speed doesn't matter:
+
+| | Fast version | Simple version |
+|---|---|---|
+| Orders | Map, lists, index | One `std::vector` in order of arrival |
+| Best price | `begin()` | A loop over everything |
+| Cancel | Index and iterator | `std::erase_if` |
+| Easy to check by reading? | No | Yes |
+
+Then give both the same operations and compare the results after each one. This is called a **reference model**. The hidden tests of this course work in the same way.
+
+### Good random numbers for a test
+
+| Choice | Why |
+|---|---|
+| Few different prices, for example 5 | Orders meet each other often |
+| Few different ids, for example 8 | An id is used twice, or canceled twice |
+| Small quantities | Orders are often filled exactly |
+| A fixed seed that is printed on failure | You can repeat the failure |
+
+With prices from 1 to 1 000 000, hardly any two orders would ever have the same price, and the queue at a price would never be tested.
+
+### Check the invariants, too
+
+Compare not only the results. After each operation, also check the sentences from the plan: no empty level, the total is the sum, the best bid is below the best ask. An invariant fails at the moment of the mistake. A wrong result often appears only much later.
+
+### Make the failure small
+
+A failure after 731 operations is hard to understand. But most of them have nothing to do with it. Remove one operation, and run the rest again. If it still fails, leave it out for good. Repeat this until nothing more can be removed. Often three or four operations remain, and you see the mistake at once.
+
+### The complete program
+
+The fast version here contains a mistake on purpose. The test finds it and shrinks the failure.
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <map>
+#include <random>
+#include <unordered_map>
+#include <vector>
+
+struct Op { char kind; int id, price, qty; };                 // '+' adds an order, '-' cancels one
+
+class FastBids {
+public:
+    void apply(const Op& op) {
+        const auto found = orders_.find(op.id);
+        if (op.kind == '+') {
+            if (found != orders_.end()) return;               // the id is in use
+            orders_[op.id] = op;
+            totals_[op.price] += op.qty;
+        } else if (found != orders_.end()) {
+            totals_[found->second.price] -= found->second.qty;
+            orders_.erase(found);                             // mistake: an empty level stays
+        }
+    }
+    int best() const { return totals_.empty() ? 0 : totals_.rbegin()->first; }
+
+private:
+    std::unordered_map<int, Op> orders_;
+    std::map<int, int> totals_;
+};
+
+class SimpleBids {                                            // slow, but easy to check by reading
+public:
+    void apply(const Op& op) {
+        const auto same = [&](const Op& other) { return other.id == op.id; };
+        if (op.kind == '-') std::erase_if(orders_, same);
+        else if (std::none_of(orders_.begin(), orders_.end(), same)) orders_.push_back(op);
+    }
+    int best() const {
+        int price = 0;
+        for (const Op& order : orders_) price = std::max(price, order.price);
+        return price;
+    }
+
+private:
+    std::vector<Op> orders_;
+};
+
+bool fails(const std::vector<Op>& ops) {
+    FastBids fast;
+    SimpleBids simple;
+    for (const Op& op : ops) {
+        fast.apply(op);
+        simple.apply(op);
+        if (fast.best() != simple.best()) return true;
+    }
+    return false;
+}
+
+std::vector<Op> random_ops(unsigned seed, int count) {
+    std::mt19937 random(seed);
+    const auto pick = [&](int n) { return static_cast<int>(random() % static_cast<unsigned>(n)) + 1; };
+    std::vector<Op> ops;
+    for (int i = 0; i < count; ++i) ops.push_back({pick(3) == 1 ? '-' : '+', pick(8), pick(5), pick(9)});
+    return ops;
+}
+
+std::vector<Op> shrink(std::vector<Op> ops) {
+    for (std::size_t i = 0; i < ops.size();) {
+        std::vector<Op> without = ops;
+        without.erase(without.begin() + static_cast<std::ptrdiff_t>(i));
+        if (fails(without)) {
+            ops = without;                                    // not needed for the failure
+            i = 0;                                            // now others may not be needed either
+        } else {
+            ++i;
+        }
+    }
+    return ops;
+}
+
+int main() {
+    unsigned seed = 1;
+    while (!fails(random_ops(seed, 200))) ++seed;             // here the first ones already fail
+    const std::vector<Op> small = shrink(random_ops(seed, 200));
+    std::cerr << "seed " << seed << '\n';
+    for (const Op& op : small) std::cerr << op.kind << " id " << op.id << " price " << op.price << '\n';
+
+    assert(small.size() == 2);
+    assert(small[0].kind == '+' && small[1].kind == '-' && small[0].id == small[1].id);
+    std::cout << "a failure with " << small.size() << " operations\n";
+}
+```
+
+This program prints `a failure with 2 operations`. On `std::cerr` you see them: one order is added and canceled, and its price stays the best one.
+
+### Practice
+
+1. Repair `FastBids`: remove a level when its total is 0. What does the program do now? (The `while` loop never ends, because no seed fails any more. In a real test, try a fixed number of seeds.)
+2. Let the prices go up to 1 000 000 and the ids too, with the mistake still in the code. Is it found? (Yes, but on our computer only with seed 1614. A cancel hardly ever hits an existing id.)
+3. Write a simple version of your order book from the last lab, with a `std::vector` of orders. Compare both with 1000 seeds of 100 operations.
+
+**Further reading:** [Property-based testing with RapidCheck](https://github.com/emil-e/rapidcheck), [libFuzzer](https://llvm.org/docs/LibFuzzer.html), [Pseudo-random number generation](https://en.cppreference.com/w/cpp/numeric/random)
+
+## Review: the project and the course
+id: cpp_course_review
+minutes: 8
+summary: Look back at the decisions in the order book, check what you have learned, and choose what comes next.
+concepts: review, design decisions, next steps
+
+**Goal:** extend a program that already works, and know how to go on after this course.
+
+### The decisions in this project
+
+| Decision | Reason | Learned in |
+|---|---|---|
+| `std::map` for the prices | Sorted, and the best price is at `begin()` | Chapter 7 |
+| An iterator in the index | `std::list` keeps it valid | Chapter 8 |
+| One template for both sides | The same loop exists only once | Chapter 14 |
+| A total in each level | Read often, so kept up to date with each change | This chapter |
+| A simple version as a test | Finds cases that nobody has thought of | This chapter |
+
+Real exchanges go further: an array instead of the map, because prices come in fixed steps, and lists in memory that was reserved before (chapter 20). They measure first, and then they change one thing at a time.
+
+### Add something to finished code
+
+| Step | Question |
+|---|---|
+| 1 | Which existing function already does most of the work? Use it, don't copy it |
+| 2 | Can the operation fail halfway? Then check everything first, and change something only after that |
+| 3 | Which invariants could break? Test them after the new operation |
+| 4 | Do the old tests still pass? |
+
+Step 2 is the most important one here. "All or nothing" is easy if you look first and act later. It is hard if you must undo fills.
+
+### What you can do now
+
+| Area | You can |
+|---|---|
+| Read and build | Compile a project with several files, read error messages, use a debugger and sanitizers |
+| Data | Choose a container from the operations that you need |
+| Memory | Say who owns each object, and move it instead of copying it |
+| Design | Use classes with invariants, interfaces, and templates with concepts |
+| Errors | Decide between a return value, an exception and an `assert` |
+| Concurrency | Share data between threads without a data race |
+| Speed | Estimate, measure, and then improve |
+
+### How to go on
+
+| If you want | Do this |
+|---|---|
+| To stay in practice | Repeat the last lab of each chapter after a few weeks, without looking at your solution |
+| To write better code | Read the C++ Core Guidelines, and good code such as `fmt` or `abseil` |
+| To build something | Choose a small program that you need yourself. Give it tests, CMake and a sanitizer build from the first day |
+| To work with others | Repair a small issue in an open-source project. You learn the most from the reviews |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. Fills have the price of the resting order.
+2. A stored iterator is safe in a `std::list` and dangerous in a `std::vector`.
+3. A random test needs a seed that you can repeat.
+
+The last lab adds new kinds of orders to your book. Start with your own solution of the lab *Match orders with price-time priority*.
+
+**Further reading:** [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines), [cppreference](https://en.cppreference.com), [CppCon talks](https://www.youtube.com/user/CppCon)
+
+## Add new kinds of orders
+id: order_types
+difficulty: hard
+minutes: 60
+summary: Extend your order book with orders that trade at once or not at all, and with changes to waiting orders.
+concepts: mixed practice
+
+Your order book works. Now the customers want more: "trade now or forget it", "all or nothing", "never trade at once", and "change my order without losing my place". Extend it:
+
+```cpp
+enum class Kind { limit, immediate, all_or_nothing, only_rest };
+
+class Exchange {
+public:
+    bool submit(long long id, Kind kind, char side, long long price, long long qty, std::vector<Fill>& fills);
+    bool change(long long id, long long price, long long qty, std::vector<Fill>& fills);
+    bool cancel(long long id);
+    std::vector<std::pair<long long, long long>> depth(char side, std::size_t levels) const;
+};
+```
+
+`side` is `'B'` for buy or `'S'` for sell. Trading works as in the lab before: the best price first, then the oldest order, always at the price of the resting order. Each trade appends one `Fill{taker, maker, price, qty}`. All prices and quantities are positive.
+
+**`submit`** returns `false` and changes nothing if an order with this `id` is resting. Otherwise it depends on the kind:
+
+| Kind | Trades | The rest |
+|---|---|---|
+| `limit` | What fits | Stays in the book |
+| `immediate` | What fits | Is discarded. Returns `true`, even without a trade |
+| `all_or_nothing` | Everything at once, over several prices if necessary. If the full quantity isn't available within the limit: no trade, no change, returns `false` | There is none |
+| `only_rest` | Never. If any trade were possible: no change, returns `false` | Stays in the book |
+
+**`change`** gives a resting order a new price and a new remaining quantity. It returns `false` if the order isn't resting.
+
+- The same price and the same or a smaller quantity: the order keeps its place in the queue.
+- Otherwise it loses its place: it behaves as if it had been canceled and submitted again as a `limit` order with the same `id`. It can trade at once.
+
+**`cancel`** removes a resting order, or returns `false`.
+
+**`depth`** returns the best `levels` prices of a side, the best one first, each with its total quantity. If there are fewer, it returns fewer.
+
+For example, asks of 5 at 101 and 3 at 102 are resting. `all_or_nothing` to buy 7 at 101 returns `false`, because only 5 are available. At 102 it trades 5 at 101 and 2 at 102.
+
+There are up to 50 000 operations. No operation should go through all orders: a real book has many more of them than this test.
+
+### Hints
+- Which of the four kinds can use your matching loop without a change? What must happen before or after it?
+- How do you find out whether 7 are available, without trading and without looking at each order?
+- What does your code do if a change makes an order trade, and it is filled completely?
+
+### Starter
+```cpp
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+struct Fill {
+    long long taker, maker, price, qty;
+};
+
+enum class Kind { limit, immediate, all_or_nothing, only_rest };
+
+class Exchange {
+public:
+    bool submit(long long id, Kind kind, char side, long long price, long long qty, std::vector<Fill>& fills) {
+        return false;
+    }
+    bool change(long long id, long long price, long long qty, std::vector<Fill>& fills) { return false; }
+    bool cancel(long long id) { return false; }
+    std::vector<std::pair<long long, long long>> depth(char side, std::size_t levels) const { return {}; }
+};
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <iterator>
+#include <list>
+#include <map>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+struct Fill {
+    long long taker, maker, price, qty;
+};
+
+enum class Kind { limit, immediate, all_or_nothing, only_rest };
+
+class Exchange {
+public:
+    bool submit(long long id, Kind kind, char side, long long price, long long qty, std::vector<Fill>& fills) {
+        if (index_.contains(id)) return false;
+        if (side == 'B') return submit_to(bids_, asks_, id, kind, side, price, qty, fills);
+        return submit_to(asks_, bids_, id, kind, side, price, qty, fills);
+    }
+
+    bool change(long long id, long long price, long long qty, std::vector<Fill>& fills) {
+        const auto found = index_.find(id);
+        if (found == index_.end()) return false;
+        const Place place = found->second;                    // a copy: cancel erases the entry
+        if (price == place.price && qty <= place.order->qty) {
+            Level& level = place.side == 'B' ? bids_.at(price) : asks_.at(price);
+            level.total -= place.order->qty - qty;
+            place.order->qty = qty;
+            return true;
+        }
+        cancel(id);
+        return submit(id, Kind::limit, place.side, price, qty, fills);
+    }
+
+    bool cancel(long long id) {
+        const auto found = index_.find(id);
+        if (found == index_.end()) return false;
+        const Place place = found->second;
+        index_.erase(found);
+        if (place.side == 'B') remove(bids_, place);
+        else remove(asks_, place);
+        return true;
+    }
+
+    std::vector<std::pair<long long, long long>> depth(char side, std::size_t levels) const {
+        return side == 'B' ? best(bids_, levels) : best(asks_, levels);
+    }
+
+private:
+    struct Order { long long id, qty; };
+    struct Level { std::list<Order> queue; long long total = 0; };
+    struct Place { char side; long long price; std::list<Order>::iterator order; };
+    using Bids = std::map<long long, Level, std::greater<>>;
+    using Asks = std::map<long long, Level>;
+
+    // Does a resting price fit the limit? The order of the map knows the direction:
+    // it doesn't fit if the limit comes before it.
+    template <class Side>
+    static bool fits(const Side& side, long long price, long long limit) {
+        return !side.key_comp()(limit, price);
+    }
+
+    template <class Own, class Other>
+    bool submit_to(Own& own, Other& other, long long id, Kind kind, char side, long long price, long long qty,
+                   std::vector<Fill>& fills) {
+        // First check, then change something.
+        if (kind == Kind::only_rest && !other.empty() && fits(other, other.begin()->first, price)) return false;
+        if (kind == Kind::all_or_nothing && !available(other, price, qty)) return false;
+
+        const long long rest = take(other, id, price, qty, fills);
+        if (rest > 0 && kind != Kind::immediate) {
+            Level& level = own[price];
+            level.queue.push_back({id, rest});
+            level.total += rest;
+            index_[id] = {side, price, std::prev(level.queue.end())};
+        }
+        return true;
+    }
+
+    template <class Side>
+    static bool available(const Side& side, long long limit, long long qty) {
+        for (const auto& [price, level] : side) {
+            if (!fits(side, price, limit)) return false;
+            qty -= level.total;
+            if (qty <= 0) return true;
+        }
+        return false;
+    }
+
+    template <class Side>
+    long long take(Side& side, long long id, long long limit, long long qty, std::vector<Fill>& fills) {
+        while (qty > 0 && !side.empty() && fits(side, side.begin()->first, limit)) {
+            const auto best = side.begin();
+            Level& level = best->second;
+            Order& maker = level.queue.front();
+            const long long traded = std::min(qty, maker.qty);
+            fills.push_back({id, maker.id, best->first, traded});
+            qty -= traded;
+            maker.qty -= traded;
+            level.total -= traded;
+            if (maker.qty == 0) {
+                index_.erase(maker.id);
+                level.queue.pop_front();
+            }
+            if (level.queue.empty()) side.erase(best);
+        }
+        return qty;
+    }
+
+    template <class Side>
+    static void remove(Side& side, const Place& place) {
+        const auto level = side.find(place.price);
+        level->second.total -= place.order->qty;
+        level->second.queue.erase(place.order);
+        if (level->second.queue.empty()) side.erase(level);
+    }
+
+    template <class Side>
+    static std::vector<std::pair<long long, long long>> best(const Side& side, std::size_t levels) {
+        std::vector<std::pair<long long, long long>> result;
+        for (const auto& [price, level] : side) {
+            if (result.size() == levels) break;
+            result.emplace_back(price, level.total);
+        }
+        return result;
+    }
+
+    Bids bids_;
+    Asks asks_;
+    std::unordered_map<long long, Place> index_;
+};
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+# Each operation is a list: [kind, id, side, price, qty], ["change", id, price, qty] or ["cancel", id].
+KINDS = ("limit", "immediate", "all_or_nothing", "only_rest")
+
+
+class Book:
+    """The simple version: each side maps a price to its orders, a dict from id to quantity in order of arrival."""
+
+    def __init__(self):
+        self.sides = {"B": {}, "S": {}}
+        self.where = {}
+
+    def prices(self, side):
+        return sorted(self.sides[side], reverse=side == "B")
+
+    def submit(self, kind, oid, side, price, qty, fills):
+        if oid in self.where:
+            return False
+        other = "S" if side == "B" else "B"
+        fitting = [p for p in self.prices(other) if (p <= price if side == "B" else p >= price)]
+        levels = self.sides[other]
+        if kind == "only_rest" and fitting:
+            return False
+        if kind == "all_or_nothing" and sum(sum(levels[p].values()) for p in fitting) < qty:
+            return False
+        for p in fitting:
+            for maker in list(levels[p]):
+                if qty == 0:
+                    break
+                traded = min(qty, levels[p][maker])
+                fills.append([oid, maker, p, traded])
+                qty -= traded
+                levels[p][maker] -= traded
+                if levels[p][maker] == 0:
+                    self.cancel(maker)
+        if qty and kind != "immediate":
+            self.sides[side].setdefault(price, {})[oid] = qty
+            self.where[oid] = (side, price)
+        return True
+
+    def change(self, oid, price, qty, fills):
+        if oid not in self.where:
+            return False
+        side, old = self.where[oid]
+        if price == old and qty <= self.sides[side][old][oid]:
+            self.sides[side][old][oid] = qty
+            return True
+        self.cancel(oid)
+        return self.submit("limit", oid, side, price, qty, fills)
+
+    def cancel(self, oid):
+        if oid not in self.where:
+            return False
+        side, price = self.where.pop(oid)
+        level = self.sides[side][price]
+        del level[oid]
+        if not level:
+            del self.sides[side][price]
+        return True
+
+    def depth(self, side, n):
+        return [[p, sum(self.sides[side][p].values())] for p in self.prices(side)[:n]]
+
+
+def reference(ops, levels):
+    book, out = Book(), []
+    for op in ops:
+        fills = []
+        if op[0] == "change":
+            ok = book.change(*op[1:], fills)
+        elif op[0] == "cancel":
+            ok = book.cancel(op[1])
+        else:
+            ok = book.submit(*op, fills)
+        out.append([int(ok), fills, book.depth("B", levels), book.depth("S", levels)])
+    return out
+
+
+def traffic(seed, n, ids, low, high, apart=0):
+    """Random operations. With `apart`, buyers and sellers mostly stay on their own side, so the book grows."""
+    rng = random.Random(seed)
+    ops = []
+    for _ in range(n):
+        oid, r, side = rng.randrange(ids), rng.random(), rng.choice("BS")
+        price = rng.randrange(low, high) + (apart if side == "S" else 0)
+        if r < 0.15:
+            ops.append(["cancel", oid])
+        elif r < 0.4:
+            ops.append(["change", oid, rng.randrange(low, high + apart), rng.randrange(1, 12)])
+        else:
+            kind = rng.choices(KINDS, (6, 2, 2, 2))[0]
+            ops.append([kind, oid, side, price, rng.randrange(1, 40 if kind == "all_or_nothing" else 12)])
+    return ops
+
+
+def busy(seed, n):
+    """Many orders at few prices."""
+    rng = random.Random(seed)
+    ops = [["limit", i, "BS"[i % 2], rng.randrange(90, 100) + i % 2 * 10, rng.randrange(5, 50)] for i in range(n // 2)]
+    for i in range(n // 2, n):
+        r = rng.random()
+        if r < 0.4:
+            ops.append(["cancel", rng.randrange(n // 2)])
+        elif r < 0.7:
+            ops.append(["change", rng.randrange(n // 2), rng.randrange(90, 110), rng.randrange(1, 50)])
+        else:
+            side = rng.choice("BS")
+            ops.append(["all_or_nothing", i, side, 99 if side == "S" else 100, rng.randrange(1, 50)])
+    return ops
+
+
+def cases():
+    def case(name, *ops, levels=5):
+        return {"ops": list(ops), "levels": levels, "_name": name}
+
+    asks = (["limit", 1, "S", 101, 5], ["limit", 2, "S", 102, 3])
+    return [
+        case("the example", *asks, ["all_or_nothing", 3, "B", 101, 7], ["all_or_nothing", 4, "B", 102, 7]),
+        case("nothing"),
+        case("all or nothing, exactly", *asks, ["all_or_nothing", 3, "B", 102, 9], ["all_or_nothing", 4, "B", 102, 8]),
+        case("all or nothing, sell", ["limit", 1, "B", 99, 2], ["limit", 2, "B", 98, 2], ["all_or_nothing", 3, "S", 99, 3],
+             ["all_or_nothing", 4, "S", 98, 3], ["all_or_nothing", 5, "S", 97, 9]),
+        case("immediate", *asks, ["immediate", 3, "B", 101, 7], ["immediate", 4, "B", 101, 1], ["limit", 4, "B", 90, 1], ["cancel", 3]),
+        case("only rest", *asks, ["only_rest", 3, "B", 101, 1], ["only_rest", 4, "B", 100, 1], ["only_rest", 5, "S", 100, 1],
+             ["only_rest", 6, "S", 101, 1], ["only_rest", 6, "B", 90, 1]),
+        case("a smaller order keeps its place", ["limit", 1, "S", 100, 5], ["limit", 2, "S", 100, 5], ["change", 1, 100, 2],
+             ["change", 1, 100, 2], ["limit", 3, "B", 100, 3]),
+        case("a larger order loses its place", ["limit", 1, "S", 100, 5], ["limit", 2, "S", 100, 5], ["change", 1, 100, 6],
+             ["limit", 3, "B", 100, 6]),
+        case("a new price can trade", *asks, ["limit", 3, "B", 99, 4], ["change", 3, 101, 7], ["change", 3, 102, 2], ["change", 3, 100, 1]),
+        case("filled in part, then changed", ["limit", 1, "S", 100, 5], ["limit", 2, "S", 100, 5], ["limit", 3, "B", 100, 3],
+             ["change", 1, 100, 3], ["limit", 4, "B", 100, 4]),
+        case("ids are used again", ["limit", 1, "B", 100, 5], ["immediate", 1, "S", 100, 5], ["limit", 2, "S", 100, 5],
+             ["limit", 1, "S", 101, 5], ["cancel", 1], ["cancel", 1], ["limit", 1, "B", 99, 5], ["change", 9, 99, 1]),
+        case("two levels are enough", *[["limit", i, "B", 90 + i, i + 1] for i in range(5)], ["cancel", 4], levels=2),
+        *[{"ops": traffic(s, 300, 12, 95, 105), "levels": 3, "_name": f"random {s}"} for s in range(12)],
+        {"ops": traffic(50, 3000, 200, 80, 105, 15), "levels": 5, "_name": "3000 operations"},
+        {"ops": busy(1, 50_000), "levels": 1, "_name": "50 000 operations"},
+    ]
+
+
+def build():
+    return Problem(slug="order_types", title="Add new kinds of orders", difficulty="hard",
+                   summary="mixed practice", params=["ops", "levels"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"ops": traffic(7, 100_000, 5000, 9000, 9600, 400), "levels": 5})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+std::string pairs(const std::vector<std::pair<long long, long long>>& levels) {
+    std::string out = "[";
+    for (const auto& [price, qty] : levels) {
+        if (out.size() > 1) out += ',';
+        out += "[" + std::to_string(price) + "," + std::to_string(qty) + "]";
+    }
+    return out + "]";
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        struct Op { char name; Kind kind; char side; long long id, price, qty; };
+        std::vector<Op> ops;
+        for (const gym::Json& op : args[0].items) {
+            const auto name = gym::as<std::string>(op.items[0]);
+            const auto number = [&](std::size_t i) { return gym::as<long long>(op.items[i]); };
+            if (name == "cancel") {
+                ops.push_back({'-', Kind::limit, ' ', number(1), 0, 0});
+            } else if (name == "change") {
+                ops.push_back({'c', Kind::limit, ' ', number(1), number(2), number(3)});
+            } else {
+                const Kind kind = name == "limit" ? Kind::limit : name == "immediate" ? Kind::immediate
+                                : name == "only_rest" ? Kind::only_rest : Kind::all_or_nothing;
+                ops.push_back({'+', kind, gym::as<std::string>(op.items[2])[0], number(1), number(3), number(4)});
+            }
+        }
+        const auto levels = static_cast<std::size_t>(gym::as<long long>(args[1]));
+        return gym::timed([&] {
+            Exchange exchange;
+            std::string out = "[";
+            std::vector<Fill> fills;
+            for (const Op& op : ops) {
+                fills.clear();
+                const bool ok = op.name == '-' ? exchange.cancel(op.id)
+                              : op.name == 'c' ? exchange.change(op.id, op.price, op.qty, fills)
+                              : exchange.submit(op.id, op.kind, op.side, op.price, op.qty, fills);
+                if (out.size() > 1) out += ',';
+                out += ok ? "[1,[" : "[0,[";
+                for (std::size_t i = 0; i < fills.size(); ++i) {
+                    const Fill& f = fills[i];
+                    out += (i ? ",[" : "[") + std::to_string(f.taker) + "," + std::to_string(f.maker) + "," +
+                           std::to_string(f.price) + "," + std::to_string(f.qty) + "]";
+                }
+                out += "]," + pairs(exchange.depth('B', levels)) + "," + pairs(exchange.depth('S', levels)) + "]";
+            }
+            return gym::Raw{out + "]"};
+        });
+    });
+}
+```
+
+### Editorial
+The matching loop stays as it was. The new kinds are only decisions before and after it:
+
+| Kind | Before | After |
+|---|---|---|
+| `limit` | | The rest goes into the book |
+| `immediate` | | The rest is discarded |
+| `all_or_nothing` | Is enough available? | There is no rest |
+| `only_rest` | Does the best price fit? | Everything goes into the book |
+
+Both questions are asked before anything changes. So there is never something to undo.
+
+`available` adds up the totals of the levels. It doesn't look at the orders. This is another advantage of the totals, which were only made for the best price at first. The cost depends on the number of prices up to the limit.
+
+`fits` has no `if` for the two sides. The map already knows its order: for the asks, smaller prices come first, and for the bids, larger ones. A resting price fits if the limit doesn't come before it.
+
+In `change`, a smaller quantity is only written into the order and subtracted from the total. In all other cases, `change` calls `cancel` and `submit`, which exist already. The copy of `Place` is important: `cancel` erases the entry in the index, and a reference to it would point to nothing.
+
+A changed order can trade and be filled completely. Then it isn't in the book any more, and `change` still returns `true`. This needs no special case, because `submit` handles it.
+
+Why does a larger order lose its place? Otherwise people would put tiny orders into the book early, and make them large when they are at the front. Real exchanges have the same rule.
