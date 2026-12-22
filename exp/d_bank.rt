@@ -4,7 +4,7 @@ use bank::{Bank, Opening};
 use std::marker::Brand;
 use std::sync::Mutex;
 
-fn run<K: Opening>(stock: u8, first: u8, second: u8) -> u8
+fn run<K: Opening + Send>(stock: u8, first: u8, second: u8) -> u8
     requires { stock ≡ K-Opening.total }
     ensures { result ≡ stock }
 {

@@ -7,11 +7,12 @@ struct Yard {
     ghost ten: { waiting + loaded ≡ 10 },
 }
 
-fn load(yard: &Mutex<Yard>, crates: u8) {
-    let mut guard = yard.lock();
-    if crates <= guard.waiting {
-        guard.waiting -= crates;
-        guard.loaded += crates;
+impl Yard {
+    fn load(&mut self, crates: u8) {
+        if crates <= self.waiting {
+            self.waiting -= crates;
+            self.loaded += crates;
+        }
     }
 }
 
@@ -19,7 +20,7 @@ fn two_crews(first: u8, second: u8) -> u8
     ensures { result ≡ 10 }
 {
     let yard = Mutex::new(Yard { waiting: 10, loaded: 0 });
-    std::thread::join(|| load(&yard, first), || load(&yard, second));
+    std::thread::join(|| yard.lock().load(first), || yard.lock().load(second));
     let Yard { waiting, loaded } = yard.into_inner();
     waiting + loaded
 }

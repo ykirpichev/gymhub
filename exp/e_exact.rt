@@ -5,58 +5,116 @@ use std::marker::Brand;
 use std::sync::Mutex;
 use tally::{Pair, Tally};
 
-fn count<K: Pair>(shared: &Mutex<Tally<K>>, mut own: Half, times: u8) -> Half
-    requires { (own.name ≡ K-Pair.left) × (specs.count own ≡ 0) }
-    ensures { (result.name ≡ own.name) × (specs.count result ≡ times) }
+fn visit<K: Pair + Send>(first: (Half, Half), second: (Half, Half)) -> u32
+    requires { specs.IsNew K-Pair.first first × specs.IsNew K-Pair.second second }
+    ensures { result ≡ 2 }
 {
-    for _ in 0..times {
-        shared.lock().add_left(&mut own);
-    }
-    own
+    let (mut mine, held_first) = first;
+    let (mut yours, held_second) = second;
+    let tally = Mutex::new(Tally::<K>::new(held_first, held_second));
+    let (mine, yours) = std::thread::join(
+        || { tally.lock().add_first(&mut mine); mine },
+        || { tally.lock().add_second(&mut yours); yours },
+    );
+    tally.into_inner().finish(mine, yours)
 }
 
-fn main() {}
+fn named(first: (Half, Half), second: (Half, Half)) -> u32
+    requires { specs.IsNew (first.0).name first × specs.IsNew (second.0).name second }
+    ensures { result ≡ 2 }
+{
+    visit::<Brand>(first, second)
+}
+
+fn two_visits() -> u32
+    ensures { result ≡ 2 }
+{
+    named(Half::pair(), Half::pair())
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", two_visits());
+}
 
 //@ src/tally.rt
 use std::algebra::Half;
 use std::marker::{Brand, PhantomData};
 
 pub trait Pair {
-    ghost left: { ℕ };
-    ghost right: { ℕ };
+    ghost first: { ℕ };
+    ghost second: { ℕ };
 }
 
 impl Pair for Brand {
-    ghost left = { 0 };
-    ghost right = { 0 };
+    ghost first = { 0 };
+    ghost second = { 0 };
 }
 
 #[derive_where(Drop)]
 #[keyed_by(Pair)]
 pub struct Tally<K: Pair> {
     total: u32,
-    left: Half,
-    right: Half,
+    first: Half,
+    second: Half,
     of: PhantomData<K>,
-    ghost names: { (left.name ≡ K-Pair.left) × (right.name ≡ K-Pair.right) },
-    ghost adds_up: { total ≡ specs.count left + specs.count right },
+    ghost names: { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) },
+    ghost adds_up: { total ≡ specs.count first + specs.count second },
 }
 
 impl<K: Pair> Tally<K> {
-    pub fn add_left(&mut self, own: &mut Half)
-        requires { own.old.name ≡ K-Pair.left }
+    pub fn new(first: Half, second: Half) -> Tally<K>
+        requires { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) }
+        requires zero { (specs.count first ≡ 0) × (specs.count second ≡ 0) }
+    {
+        Tally { total: 0, first, second, of: PhantomData }
+    }
+
+    pub fn add_first(&mut self, own: &mut Half)
+        requires { own.old.name ≡ K-Pair.first }
         ensures { (own.new.name ≡ own.old.name) × (specs.count own.new ≡ specs.count own.old + 1) }
     {
-        own.advance(&mut self.left);
+        own.advance(&mut self.first);
         self.total = self.total.strict_add(1);
+    }
+
+    pub fn add_second(&mut self, own: &mut Half)
+        requires { own.old.name ≡ K-Pair.second }
+        ensures { (own.new.name ≡ own.old.name) × (specs.count own.new ≡ specs.count own.old + 1) }
+    {
+        own.advance(&mut self.second);
+        self.total = self.total.strict_add(1);
+    }
+
+    pub fn finish(self, first: Half, second: Half) -> u32
+        requires { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) }
+        ensures { result ≡ specs.count first + specs.count second }
+    {
+        let Tally { total, first: mut one, second: mut two, of: _ } = self;
+        let (mut first, mut second) = (first, second);
+        first.advance(&mut one);
+        second.advance(&mut two);
+        total
     }
 }
 
 //@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from std.Path use ◌≡◌
 pub from Rattle.core.specs.Threads.Algebra.Halves use count
+
+abbrev pub IsNew : (name : ℕ) → Owned × Owned → Type 0
+IsNew name it = (it.0.name ≡ name) × (it.1.name ≡ name) × (count it.0 ≡ 0) × (count it.1 ≡ 0)
 
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use count-given
-from Rattle.dock.specs as s
+from Rattle.dock.crate.given use named-given
+
+abbrev pub named {𝓁} : named-given {𝓁}
+named = record {
+  Brand-Pair = λ args. record {
+    first = (args.first.0).name; second = (args.second.0).name; is-large = tt;
+  };
+}
