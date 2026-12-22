@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from gymhub import bundle, gpufallback, gymaccess, gymversions, health, jobqueue, poolview, routing
+from gymhub import bundle, gpufallback, guard, gymaccess, gymversions, health, jobqueue, poolview, routing
 from gymhub.board import auth
 from gymhub.board.auth import User, current_user, require_admin
 from gymhub.store import expires_in, now, problem_id
@@ -65,6 +65,9 @@ _last_seen: dict[str, float] = {}
 _own_workers: dict[tuple[int, str], tuple[float, list[str]]] = {}  # (store, uid) -> (time, ids of the workers they own)
 _user_activity_written: dict[tuple[int, str], float] = {}  # (store, uid) -> when this instance last marked their workers
 _idle_checked: dict[str, tuple[float, bool]] = {}  # last idle queue check and whether board jobs can wake it
+# On-demand hosts poll each second while busy, even with a backlog only other machines can run.
+STAGING_RESCAN_SECONDS = 30
+_staging_misses: dict[str, tuple[float, str, list[str], dict]] = {}
 _heartbeats: dict[str, tuple[float, dict, dict]] = {}  # worker id -> (when written, its fields, the doc written)
 
 
@@ -569,7 +572,7 @@ def lease(body: LeaseRequest, worker: Worker | None = Depends(_lease_worker)):
         return {"job": None, "poll_ms": IDLE_POLL_MS}
     store = _store()
     poll_ms = poll_interval_ms(worker)
-    # An on-demand host (one with a wake link) runs only when the board woke it for a job: always look.
+    # An on-demand host (one with a wake link) must see newly queued work on its next poll.
     woken = worker.owner_is_admin and bool((_worker_capabilities(store, worker.id) or {}).get("wake_url"))
     idle = poll_ms == IDLE_POLL_MS and not pools_enabled() and not woken
     revision = store.work_revision()
@@ -585,8 +588,23 @@ def lease(body: LeaseRequest, worker: Worker | None = Depends(_lease_worker)):
         _sweep["at"] = time.time()
         jobqueue.sweep(store)
     capabilities = _worker_capabilities(store, worker.id)
+    marker = None
+    if woken and guard.Fuse.staging():
+        # Every enqueue and requeue atomically replaces this marker. Read it before scanning,
+        # without the idle workers' five-minute cache. A miss can only defer another scan.
+        marker = (store.get("board_cache", "work") or {}).get("rev")
+        miss = _staging_misses.get(worker.id)
+        if (marker and miss and time.monotonic() < miss[0]
+                and miss[1:] == (marker, body.gyms, capabilities)):
+            return {"job": None, "poll_ms": _next_poll(worker.id, poll_ms, False)}
     job = jobqueue.lease(store, body.gyms, worker.id, capabilities=capabilities, skip=_lease_rules(store, worker, capabilities),
                          name=worker.name, scopes=_lease_scopes(worker, capabilities))
+    if marker:
+        if job is None:
+            # Existing jobs can become eligible without a write, e.g. their owner's machine goes offline.
+            _staging_misses[worker.id] = (time.monotonic() + STAGING_RESCAN_SECONDS, marker, body.gyms, capabilities)
+        else:
+            _staging_misses.pop(worker.id, None)
     # Only skip recovery sweeps on a genuinely empty board. Running jobs still
     # need expiry checks, even if they belong to a different machine.
     if (idle and job is None
@@ -1075,6 +1093,7 @@ def _revoke(worker_id: str) -> dict:
     # row behind for a worker that had never connected).
     store.delete("runners", worker_id)
     _heartbeats.pop(worker_id, None)
+    _staging_misses.pop(worker_id, None)
     with _lock:
         _cache.pop(worker_id, None)
     # The machine can no longer report, so its running jobs end here: a cancelled one is closed,
