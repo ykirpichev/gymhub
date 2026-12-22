@@ -681,6 +681,14 @@ class Answer(BaseModel):
     response: Any = None
 
 
+def _grading_key(store, gym, slug, gym_doc, problem):
+    row = gymversions.answer_key(store, gym, slug, gym_doc, problem)
+    if (gym_doc.get("grading_manifest") is not None and not row) or (
+            row.get("version") is not None and row["version"] != problem.get("version")):
+        raise HTTPException(503, "The answer key is unavailable. Try again later.")
+    return row.get("key")
+
+
 @router.post("/api/gyms/{gym}/problems/{slug}/check")
 def check_answer(gym: str, slug: str, body: Answer, user: User = Depends(current_user)):
     """Practice with the course answer key, without recording a submission."""
@@ -711,6 +719,7 @@ def _grade_answer(gym: str, slug: str, body: Answer, user: User, *, practice: bo
         raise HTTPException(400, "Answer exercises are supported in uploaded gyms")
     if len(json.dumps(body.response)) > kinds.MAX_RESPONSE + 1000:
         raise HTTPException(413, "That answer is too long")
+    key = _grading_key(store, gym, slug, gym_doc, problem)
     ai_grading = not practice and not tutor.board_cap_reached(store)
     if kind == "essay" and isinstance(body.response, dict) and not isinstance(body.response.get("self_assessed"), bool):
         raise HTTPException(400, "Submit essay text or a self-assessment.")
@@ -726,7 +735,6 @@ def _grade_answer(gym: str, slug: str, body: Answer, user: User, *, practice: bo
             quotas.begin_attempt(store, user.uid, problem_id(gym, slug))
         except quotas.QuotaExceeded as exc:
             raise HTTPException(429, str(exc)) from exc
-    key = (store.get("answer_keys", problem_id(gym, slug)) or {}).get("key")
     if practice and not key:
         raise HTTPException(503, "The answer key is unavailable. Try again later.")
     try:
@@ -792,7 +800,7 @@ def reveal_answer(gym: str, slug: str, user: User = Depends(current_user)):
     state = entry.setdefault("langs", {}).setdefault(kind, {})
     if not int(state.get("attempts", 0)) and not user.is_admin:
         raise HTTPException(400, "Try it first: the answer opens after a first attempt")
-    key = (store.get("answer_keys", problem_id(gym, slug)) or {}).get("key")
+    key = _grading_key(store, gym, slug, gym_doc, problem)
     shown = kinds.reveal(kind, problem, key)
     if "revealed" not in state:
         state["revealed"] = time.strftime("%Y-%m-%dT%H:%M:%S")
