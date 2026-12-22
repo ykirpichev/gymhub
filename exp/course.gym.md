@@ -1643,3 +1643,925 @@ total-set (x ∷ rest) (suc i) old new found = grind (total-set rest i old new f
 
 pub ruleset default_tactic = (auto, total-set)
 ```
+
+## Two answers from one pass
+id: loop_fusion
+minutes: 12
+summary: Merge two loops into one and keep a separate contract for each answer.
+concepts: loop fusion, optimization, contracts, loop invariant
+
+A monitor asks two questions about the same readings: was any of them above the limit, and what was the highest? The clear program has two functions, each with its own loop. For a long list, reading the data twice costs time, so you merge the loops. This is called **loop fusion**. The body gets faster and harder to read. The contract doesn’t have to change at all.
+
+```rattle
+#[total]
+fn above_peak(data: &[u8], limit: u8) -> (bool, u8)
+    ensures busy { result.0 ≡ specs.any_above limit data.now }
+    ensures top { result.1 ≡ specs.peak data.now }
+{
+    let mut busy = false;
+    let mut top = 0;
+    for &x in data {
+        if x > limit {
+            busy = true;
+        }
+        if x > top {
+            top = x;
+        }
+    }
+    (busy, top)
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", above_peak(&[30, 90, 40], 80));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max
+from native.Bool use ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub any_above : ℕ → List ℕ → Bool
+any_above _ [] = false
+any_above limit (x ∷ rest) = cond (ltb limit x) true (any_above limit rest)
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max
+from std.Bool use cond, true
+from Rattle.dock.crate.given use above_peak-given
+from Rattle.dock.specs use any_above, peak
+
+abbrev pub above_peak {𝓁} : above_peak-given {𝓁, _}
+above_peak = record {
+  loop-x = λ now.
+      (cond now.busy true (any_above now.limit now.x-iterator) ≡ any_above now.limit now.data.now)
+      × (max now.top (peak now.x-iterator) ≡ peak now.data.now);
+}
+```
+
+**Expected output**
+
+```text
+(true, 90)
+```
+
+**Step by step**
+
+1. `any_above` and `peak` are defined separately. Each is the obvious description of one answer.
+2. The function returns a pair, and each clause speaks about one part of it: `result.0` and `result.1`.
+3. The invariant is the “and” of the two invariants that the separate loops would have. Neither half mentions the other’s variable.
+4. `cond now.busy true (...)` reads: if `busy` is already set, the answer is true, and otherwise it depends on the rest.
+
+**When fusion goes wrong.** The two loops didn’t interact, and the merged one must not either. These are the usual mistakes:
+
+| Mistake | What happens |
+|---|---|
+| An early `return` or `break` for one answer | The other answer misses the remaining items |
+| `else if` between two tests that aren’t exclusive | One item can’t count for both |
+| One answer used before the pass has ended | It is computed from only a part of the data |
+
+A review often misses them, because each half looks right on its own. In the proof, the half of the invariant that is affected fails.
+
+**Predict** · Suppose the loop returned `(true, top)` as soon as a reading is above the limit. Which clause fails?
+
+<details><summary>Show the reasoning</summary>
+
+`top`. For `[90, 95]` and a limit of 80, the function would return 90 as the highest reading. The clause `busy` still holds.
+
+</details>
+
+## Find the range in one pass
+id: range_one_pass
+difficulty: medium
+minutes: 18
+summary: Repair a merged loop that forgets one of its two answers and write its invariant.
+concepts: loop fusion, minimum, maximum, loop invariant
+
+The **range** of some readings is the highest minus the lowest. For `[30, 90, 40]` it is 60. An empty list has range 0.
+
+Somebody merged the loops for the highest and the lowest reading into one. It is right for most lists, and wrong for `[5]` and for `[1, 2, 3]`.
+
+The contract uses two separate definitions, `peak` and `low`. Repair the body and complete the invariant, which so far covers only the highest reading.
+
+### Hints
+- Follow `[5]` through the loop. Which of the two variables should change, and which one does?
+- One reading can be both the highest and the lowest so far. Can both tests succeed for it?
+- The second half of the invariant looks like the first, with `min`, `now.low` and `low`. Join the halves with `×` and put each in parentheses.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> u8
+    ensures { result ≡ specs.peak data.now - specs.low data.now }
+{
+    let mut high = 0;
+    let mut low = 255;
+    for &x in data {
+        if x > high {
+            high = x;
+        } else if x < low {
+            low = x;
+        }
+    }
+    if high < low { 0 } else { high - low }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max, min
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+abbrev pub low : List ℕ → ℕ
+low [] = 255
+low (x ∷ rest) = min x (low rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max, min
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use low, peak
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. max now.high (peak now.x-iterator) ≡ peak now.data.now;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> u8
+    ensures { result ≡ specs.peak data.now - specs.low data.now }
+{
+    let mut high = 0;
+    let mut low = 255;
+    for &x in data {
+        if x > high {
+            high = x;
+        }
+        if x < low {
+            low = x;
+        }
+    }
+    if high < low { 0 } else { high - low }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max, min
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+abbrev pub low : List ℕ → ℕ
+low [] = 255
+low (x ∷ rest) = min x (low rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max, min
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use low, peak
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. (max now.high (peak now.x-iterator) ≡ peak now.data.now)
+      × (min now.low (low now.x-iterator) ≡ low now.data.now);
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(data):
+    return max(data) - min(data) if data else 0
+
+def cases():
+    return [dict(zip(['data'], values)) for values in [
+        ([30, 90, 40],),
+        ([],),
+        ([5],),
+        ([1, 2, 3],),
+        ([3, 2, 1],),
+        ([0, 255],),
+        ([255, 255],),
+        ([0],),
+    ]]
+
+def build():
+    return Problem(slug="range_one_pass", title='Find the range in one pass', difficulty="medium",
+                   summary='Repair a merged loop that forgets one of its two answers and write its invariant.',
+                   params=['data'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+With `else if`, a reading that raises `high` is never compared with `low`. If the readings only rise, `low` stays at 255. The merged loop lets one answer disturb the other, and the proof finds it in the half of the invariant for `low`.
+
+For an empty list, `peak` is 0 and `low` is 255. In the contract, `0 - 255` is 0. In the body the subtraction would go below zero, so the last line tests first.
+
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> u8
+    ensures { result ≡ specs.peak data.now - specs.low data.now }
+{
+    let mut high = 0;
+    let mut low = 255;
+    for &x in data {
+        if x > high {
+            high = x;
+        }
+        if x < low {
+            low = x;
+        }
+    }
+    if high < low { 0 } else { high - low }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max, min
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+abbrev pub low : List ℕ → ℕ
+low [] = 255
+low (x ∷ rest) = min x (low rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max, min
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use low, peak
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. (max now.high (peak now.x-iterator) ≡ peak now.data.now)
+      × (min now.low (low now.x-iterator) ≡ low now.data.now);
+}
+```
+
+## A program that follows a table
+id: state_machine
+minutes: 14
+summary: Describe a device by its states and prove that a program follows the description.
+concepts: state machine, specification, loop invariant, match
+
+Doors, network connections and orders in a shop have something in common: they are in one of a few **states**, and an event may move them to another one. Such a **state machine** is easy to draw and easy to get wrong in code, since each pair of a state and an event needs an answer.
+
+This elevator door is closed (0), open (1) or closed while the cabin moves (2). The events are: close (0), open (1), start (2) and arrive (3).
+
+| State | Close | Open | Start | Arrive |
+|---|---|---|---|---|
+| 0, closed | stays | 1 | 2 | stays |
+| 1, open | 0 | stays | stays | stays |
+| 2, moving | stays | stays | stays | 0 |
+
+```rattle
+#[total]
+fn ends(events: &[u8]) -> u8
+    ensures { result ≡ specs.run 0 events.now }
+{
+    const CLOSED: u8 = 0;
+    const OPEN: u8 = 1;
+    const MOVING: u8 = 2;
+    let mut state = CLOSED;
+    for &event in events {
+        state = match (state, event) {
+            (CLOSED, 1) => OPEN,
+            (OPEN, 0) => CLOSED,
+            (CLOSED, 2) => MOVING,
+            (MOVING, 3) => CLOSED,
+            _ => state,
+        };
+    }
+    state
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", ends(&[2, 1, 3, 1]), ends(&[1, 2]));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌
+
+abbrev pub step : ℕ → ℕ → ℕ
+step 0 1 = 1
+step 1 0 = 0
+step 0 2 = 2
+step 2 3 = 0
+step state _ = state
+
+abbrev pub run : ℕ → List ℕ → ℕ
+run state [] = state
+run state (event ∷ rest) = run (step state event) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use ends-given
+from Rattle.dock.specs use run
+
+abbrev pub ends {𝓁} : ends-given {𝓁, _}
+ends = record {
+  loop-event = λ now. run now.state now.event-iterator ≡ run 0 now.events.now;
+}
+```
+
+**Expected output**
+
+```text
+1 1
+```
+
+**Step by step**
+
+1. `step` is the table. Each line is one arrow, and the last line says that everything else leaves the state as it is. `run` applies `step` to all events, one after the other.
+2. The program uses named constants and a `match`. In a `match`, a constant’s name stands for its value.
+3. The invariant is short: continuing from the current state with the events left ends where the whole run ends. You can reuse it for any state machine.
+4. In the first call the door gets the event “open” while the cabin moves. The table ignores it. It opens after the cabin has arrived.
+
+**Read the table for safety.** The important rule is that the door never opens during a ride. In the table you can check that by looking at one row: from state 2, no event leads to state 1. Because the program is proved to follow the table, the rule holds for the program too. Checking the program directly would take a look at every path through the loop.
+
+Two states that must not mix are best made impossible to mix. A design with two flags, `open` and `moving`, has a fourth combination that nobody wants. One variable with three values has no way to say it.
+
+**Predict** · Somebody adds the arrow `step 1 2 = 2`, so that an open door may start. The program stays the same. Does the proof still pass?
+
+<details><summary>Show the reasoning</summary>
+
+No. For the events 1, 2, the table now says 2, and the program stays at 1. The proof can’t tell which of the two is right. It reports that they differ.
+
+</details>
+
+## Lock after three wrong codes
+id: code_lock
+difficulty: medium
+minutes: 20
+summary: Repair a lock that opens again and prove that it follows its table.
+concepts: state machine, loop invariant, safety
+
+A door lock counts wrong codes in a row. The events are 0 for a wrong code and any other number for a right one.
+
+- A right code sets the count back to 0.
+- After three wrong codes in a row the lock is blocked, which is state 3. From then on nothing changes it.
+
+`solve` returns the state after all events. For `[0, 0, 1, 0]` it is 1, and for `[0, 0, 0, 1]` it is 3.
+
+The definitions `step` and `run` in `specs/Lib.antt` are right. The program lets a right code reopen a blocked lock. Repair it, and write the invariant.
+
+### Hints
+- What should the loop do with an event when `state` is already 3?
+- The invariant is the one from the lesson: continuing from the current state with the events left ends where the whole run ends.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(events: &[u8]) -> u8
+    ensures { result ≡ specs.run 0 events.now }
+{
+    let mut state = 0;
+    for &event in events {
+        if event != 0 {
+            state = 0;
+        } else if state < 3 {
+            state += 1;
+        }
+    }
+    state
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ◌+◌
+from native.Bool use eqb, ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 0, 1 or 2 wrong codes in a row, or 3 for locked
+abbrev pub step : ℕ → ℕ → ℕ
+step state event = cond (ltb state 3) (cond (eqb event 0) (state + 1) 0) state
+
+abbrev pub run : ℕ → List ℕ → ℕ
+run state [] = state
+run state (event ∷ rest) = run (step state event) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use run
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-event = λ now. now.state ≡ now.state;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl
+from Rattle.dock.specs use run
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Once locked, always locked
+pub stays-locked : (events : List ℕ) → run 3 events ≡ 3
+stays-locked [] = refl
+stays-locked (event ∷ rest) = stays-locked rest
+
+pub ruleset default_tactic = (auto, stays-locked)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(events: &[u8]) -> u8
+    ensures { result ≡ specs.run 0 events.now }
+{
+    let mut state = 0;
+    for &event in events {
+        if state < 3 {
+            if event == 0 {
+                state += 1;
+            } else {
+                state = 0;
+            }
+        }
+    }
+    state
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ◌+◌
+from native.Bool use eqb, ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 0, 1 or 2 wrong codes in a row, or 3 for locked
+abbrev pub step : ℕ → ℕ → ℕ
+step state event = cond (ltb state 3) (cond (eqb event 0) (state + 1) 0) state
+
+abbrev pub run : ℕ → List ℕ → ℕ
+run state [] = state
+run state (event ∷ rest) = run (step state event) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use run
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-event = λ now. run now.state now.event-iterator ≡ run 0 now.events.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl
+from Rattle.dock.specs use run
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Once locked, always locked
+pub stays-locked : (events : List ℕ) → run 3 events ≡ 3
+stays-locked [] = refl
+stays-locked (event ∷ rest) = stays-locked rest
+
+pub ruleset default_tactic = (auto, stays-locked)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(events):
+    state = 0
+    for event in events:
+        if state < 3:
+            state = 0 if event else state + 1
+    return state
+
+def cases():
+    return [dict(zip(['events'], values)) for values in [
+        ([0, 0, 1, 0],),
+        ([0, 0, 0, 1],),
+        ([],),
+        ([0, 0, 0],),
+        ([0, 0, 0, 0, 0],),
+        ([1, 1, 1],),
+        ([0, 1, 0, 1, 0, 0],),
+        ([0, 0, 7, 0, 0, 0, 9, 0],),
+    ]]
+
+def build():
+    return Problem(slug="code_lock", title='Lock after three wrong codes', difficulty="medium",
+                   summary='Repair a lock that opens again and prove that it follows its table.',
+                   params=['events'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The starter treats a right code the same way in every state. In the table, state 3 has no way out.
+
+`proofs/Lib.antt` already contains a fact about the table alone: `stays-locked` says that a run from state 3 ends in state 3, for any events. That is the safety rule that the owner of the door cares about, and it is proved without looking at the program. The program inherits it, because it follows the table.
+
+The rule set also hands this fact to the tactic, so you could use it for a shortcut: return as soon as the state is 3. The proof needs exactly `stays-locked` for that early exit.
+
+```rattle
+#[total]
+pub fn solve(events: &[u8]) -> u8
+    ensures { result ≡ specs.run 0 events.now }
+{
+    let mut state = 0;
+    for &event in events {
+        if state < 3 {
+            if event == 0 {
+                state += 1;
+            } else {
+                state = 0;
+            }
+        }
+    }
+    state
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ◌+◌
+from native.Bool use eqb, ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 0, 1 or 2 wrong codes in a row, or 3 for locked
+abbrev pub step : ℕ → ℕ → ℕ
+step state event = cond (ltb state 3) (cond (eqb event 0) (state + 1) 0) state
+
+abbrev pub run : ℕ → List ℕ → ℕ
+run state [] = state
+run state (event ∷ rest) = run (step state event) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use run
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-event = λ now. run now.state now.event-iterator ≡ run 0 now.events.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl
+from Rattle.dock.specs use run
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Once locked, always locked
+pub stays-locked : (events : List ℕ) → run 3 events ≡ 3
+stays-locked [] = refl
+stays-locked (event ∷ rest) = stays-locked rest
+
+pub ruleset default_tactic = (auto, stays-locked)
+```
+
+## Describe a list by how it is built
+id: list_contracts
+minutes: 14
+summary: Write a definition for a result with many items, and test it with callers.
+concepts: specification, recursion, lists, test callers
+
+“The result is the smaller of two numbers” is easy to write as a clause. A list has many items, their order and a length, and a contract has to settle all of them. The shortest way is often a recursive definition that builds the list you expect: what comes first, and what follows for the rest of the input.
+
+This function turns a list of readings into the highest reading so far, as a max-hold display shows it.
+
+```rattle
+#[total]
+fn running_peaks(data: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.peaks 0 data.now }
+{
+    let mut out = Vec::new();
+    let mut high = 0;
+    for &x in data {
+        if x > high {
+            high = x;
+        }
+        out.push(high);
+    }
+    out
+}
+
+#[total]
+fn small_case() -> Vec<u8>
+    ensures { result ≡ 3 ∷ 3 ∷ 7 ∷ [] }
+{
+    running_peaks(&[3, 1, 7])
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", small_case());
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max
+from std.List use List, [], ◌∷◌
+
+abbrev pub peaks : ℕ → List ℕ → List ℕ
+peaks _ [] = []
+peaks high (x ∷ rest) = max high x ∷ peaks (max high x) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use running_peaks-given
+from Rattle.dock.specs use peaks
+from std.List use ◌++◌
+
+abbrev pub running_peaks {𝓁} : running_peaks-given {𝓁, _}
+running_peaks = record {
+  loop-x = λ now. now.out ++ peaks now.high now.x-iterator ≡ peaks 0 now.data.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+**Expected output**
+
+```text
+[3, 3, 7]
+```
+
+**Step by step**
+
+1. `peaks high data` is the display for the rest of the data when `high` was the highest reading so far. With no data left, nothing is shown. For a reading `x`, the display shows the larger of the two, and that number is carried on.
+2. `small_case` is a caller that tests the contract. It must prove the whole list `3 ∷ 3 ∷ 7 ∷ []` and sees only the clause of `running_peaks`.
+3. The invariant is the usual one for a loop that builds a vector: what is written so far, followed by what the definition still produces, is the full result.
+
+**How to find the definition**
+
+1. Write one example by hand: `[3, 1, 7]` gives `[3, 3, 7]`.
+2. What does the result look like for an empty list?
+3. Remove the first item of the input. What part of the result does it decide?
+4. Does the rest of the result depend on anything that came before? If so, give the definition one more argument that carries it. Here that is `high`.
+
+| The result has | Shape of the case for `x ∷ rest` |
+|---|---|
+| One item for each input item | `f x ∷ all rest` |
+| Only some of the items | `cond (test x) (x ∷ some rest) (some rest)` |
+| Items that depend on earlier ones | `item ∷ next (carried on) rest` |
+
+**Predict** · Suppose the clause said only that the result is as long as the input and never falls. Would `small_case` still be proved?
+
+<details><summary>Show the reasoning</summary>
+
+No. `[0, 0, 0]` has three items and never falls, so the caller can’t rule it out.
+
+</details>
+
+## Specify a log of changes
+id: changes_contract
+difficulty: hard
+minutes: 30
+summary: Define the list that a finished function returns, precisely enough for its callers.
+concepts: specification, recursion, lists, loop invariant
+
+A sensor reports a reading every second, and most of them repeat the last one. To save space, a logger keeps only the changes:
+
+> The first reading is kept. After that, a reading is kept if it differs from the one just before it.
+
+For `[4, 4, 7, 7, 4]` the log is `[4, 7, 4]`. The body of `solve` is right, and its contract says `ensures { ⊤ }`.
+
+1. Complete the definitions in `specs/Lib.antt`. `changes readings` is the log for a whole list, and `after last readings` is the log for the rest when `last` was the reading just before.
+2. Use `changes` in the contract of `solve`.
+3. Write the loop invariant.
+
+For each test case, a caller has to prove the whole log from your contract alone.
+
+### Hints
+- `changes` always keeps the first reading. What follows is the log of the rest, after that reading.
+- `after last (x ∷ rest)` has two cases. `cond (eqb x last) a b` is `a` if they are equal and `b` otherwise. In both cases, `x` is the reading just before the rest.
+- The loop has two situations: nothing read yet, or a last reading. `cond now.started a b` tells them apart, where `a` is the log still to come after `now.last`.
+- The invariant then says that `now.out ++ cond now.started (...) (...)` is the log of all readings.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> Vec<u8>
+    ensures { ⊤ }
+{
+    let mut out = Vec::new();
+    let mut started = false;
+    let mut last = 0;
+    for &x in readings {
+        if !started || x != last {
+            out.push(x);
+        }
+        started = true;
+        last = x;
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub after : ℕ → List ℕ → List ℕ
+after last [] = []
+after last (x ∷ rest) = []
+
+abbrev pub changes : List ℕ → List ℕ
+changes [] = []
+changes (x ∷ rest) = []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, changes
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ≡ now.out;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.changes readings.now }
+{
+    let mut out = Vec::new();
+    let mut started = false;
+    let mut last = 0;
+    for &x in readings {
+        if !started || x != last {
+            out.push(x);
+        }
+        started = true;
+        last = x;
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub after : ℕ → List ℕ → List ℕ
+after last [] = []
+after last (x ∷ rest) = cond (eqb x last) (after x rest) (x ∷ after x rest)
+
+abbrev pub changes : List ℕ → List ℕ
+changes [] = []
+changes (x ∷ rest) = x ∷ after x rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, changes
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ cond now.started (after now.last now.x-iterator) (changes now.x-iterator)
+      ≡ changes now.readings.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(readings):
+    return [x for i, x in enumerate(readings) if i == 0 or readings[i - 1] != x]
+
+def cases():
+    return [dict(zip(['readings'], values)) for values in [
+        ([4, 4, 7, 7, 4],),
+        ([],),
+        ([0],),
+        ([0, 0, 0],),
+        ([1, 2, 3],),
+        ([255, 255, 0, 0, 255],),
+        ([5, 6, 5, 6],),
+    ]]
+
+def build():
+    return Problem(slug="changes_contract", title='Specify a log of changes', difficulty="hard",
+                   summary='Define the list that a finished function returns, precisely enough for its callers.',
+                   params=['readings'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The first reading needs care. A definition that starts with “the last reading was 0” drops a first reading of 0, and the case `[0]` catches it. The body has the same problem, and its variable `started` solves it. In the definition, two functions do: `changes` for the start and `after` for everything else.
+
+The invariant shows the same two situations. Before the first pass `started` is false, and the log still to come is `changes` of everything.
+
+Notice what the contract makes plain: the log forgets how long each reading lasted, so nobody can restore the readings from it. A real logger keeps the times too.
+
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.changes readings.now }
+{
+    let mut out = Vec::new();
+    let mut started = false;
+    let mut last = 0;
+    for &x in readings {
+        if !started || x != last {
+            out.push(x);
+        }
+        started = true;
+        last = x;
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub after : ℕ → List ℕ → List ℕ
+after last [] = []
+after last (x ∷ rest) = cond (eqb x last) (after x rest) (x ∷ after x rest)
+
+abbrev pub changes : List ℕ → List ℕ
+changes [] = []
+changes (x ∷ rest) = x ∷ after x rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, changes
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ cond now.started (after now.last now.x-iterator) (changes now.x-iterator)
+      ≡ changes now.readings.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```

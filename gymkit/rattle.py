@@ -128,12 +128,15 @@ def _caller(i: int, mode: str, args: list[str], expected) -> str:
     name, call = f"contract_case_{i + 1}", ", ".join(args)
     if mode == "u8":
         return f"#[total]\nfn {name}() -> u8\n    ensures {{ result ≡ {int(expected)} }}\n{{ solve({call}) }}"
+    if mode == "Vec<u8>":
+        items = "".join(f"{int(item)} ∷ " for item in expected) + "[]"
+        return f"#[total]\nfn {name}() -> Vec<u8>\n    ensures {{ result ≡ {items} }}\n{{ solve({call}) }}"
     if mode == "mutable":
         result, new = map(int, expected)
         call = ", ".join(["stock", *args[1:]])
         return (f"#[total]\nfn {name}(stock: &mut u8) -> u8\n    requires {{ stock.old ≡ {args[0]} }}\n"
                 f"    ensures {{ (result ≡ {result}) × (stock.new ≡ {new}) }}\n{{ solve({call}) }}")
-    raise CompileError("A lab with an open contract has to return u8.")
+    raise CompileError("A lab with an open contract has to return u8 or Vec<u8>.")
 
 
 def _contract_hint(detail: str, inputs: list[list]) -> str:
