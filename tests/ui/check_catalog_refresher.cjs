@@ -60,12 +60,6 @@ async function check(browser) {
       const route = (env.length ? "task/" : "gym/") + key;
       await page.goto(base + "/#/" + route);
       const button = page.locator('[data-quick-refresher="' + key + '"]');
-      if (env.length) {
-        // The board can automatically include a task in the current weekly challenge.
-        const mode = page.locator("#env-attempt-mode");
-        await button.or(mode).first().waitFor();
-        if (await mode.count()) await mode.selectOption("practice");
-      }
       await button.waitFor();
       assert.equal(await page.locator("[data-quick-refresher]").count(), 1, key);
       await button.evaluate(b => b.click());
@@ -140,24 +134,12 @@ async function check(browser) {
   assert(await drawer.evaluate(d => d.scrollWidth <= d.clientWidth));
   await page.keyboard.press("Escape");
 
-  // No session or workspace is created. Simulate a task being offered in both modes.
-  await page.route("**/api/env/tasks/terminal/log_report", async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    data.week = {competition_id:"week", title:"Mock week"};
-    await route.fulfill({response, json:data});
-  });
+  // No session or workspace is created.
   await page.goto(base + "/#/task/terminal/log_report");
-  const mode = page.locator("#env-attempt-mode");
-  await mode.waitFor();
-  await page.keyboard.press("Alt+Shift+r");
-  assert.equal(await drawer.count(), 0);
-  await mode.selectOption("practice");
+  await page.locator('[data-quick-refresher="terminal/log_report"]').waitFor();
   await page.keyboard.press("Alt+Shift+r");
   assert.match(await heading.innerText(), /Log aggregation/);
   await page.keyboard.press("Escape");
-  await mode.selectOption("challenge");
-  assert.equal(await page.locator("[data-quick-refresher], .refresher-panel").count(), 0);
   assert.deepEqual(failures, []);
 }
 

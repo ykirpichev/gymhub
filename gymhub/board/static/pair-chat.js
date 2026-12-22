@@ -37,17 +37,10 @@ const pairWorkspace = (() => {
     for (const item of [...launch.children]) {
       if (item.id === "env-attempt-policy" || item.matches("details, p") && !item.querySelector("select") && !item.textContent.includes("Your last workspace ended")) rules.append(item);
     }
-    const mode = launch.querySelector("#env-attempt-mode");
     const top = document.createElement("div");
     top.className = "pair-setup-head";
     launch.prepend(top);
     top.append(title);
-    if (mode) {
-      mode.setAttribute("aria-label", "Attempt type");
-      const line = mode.closest("p");
-      top.append(mode);
-      line.remove();
-    }
     top.after(rules);
     const form = launch.querySelector('form[data-quick="task"]');
     if (!form) return;

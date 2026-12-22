@@ -86,7 +86,7 @@ async function check(browser, width) {
   assert.match(await page.locator("#env-work").innerText(),/reward 0.2/);
   await capture("result");
   await button("View full task and start options ↓").click();
-  assert(await page.locator("#env-attempt-mode").isVisible());
+  assert(await page.locator("#env-attempt-policy").count());
   assert(await page.getByText("Read TEAM.md").isVisible());
   await fits();
   data.sessions[0].task_version_id = "previous-version";
