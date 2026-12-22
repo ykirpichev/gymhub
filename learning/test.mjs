@@ -18,7 +18,7 @@ test("route paraphrases to the reviewed destination without guessing on unrelate
     ["How to get a voice agent with low latency", "papers/fish-realtime"],
     ["How to optimize LLM serving throughput", "papers/loopserve"],
     ["2612.21771", "papers/rsi-drift"],
-    ["Does this benchmark have train test contamination?", "gym/ml-fundamentals/evaluation_lesson"],
+    ["Does this benchmark have train test contamination?", "gym/ml-fundamentals/leakage_lesson"],
     ["Why is FlashAttention faster?", "gym/flash-attention/memory_traffic"],
     ["quantum chromodynamics", undefined], ["forecast backtesting", undefined],
     ["Neolithic architecture", undefined], ["", undefined]

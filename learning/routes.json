@@ -21,5 +21,5 @@
   "gym/computer-architecture/bypass": ["cpu forwarding", "forward a pipeline result"],
   "gym/distributed-gpu/dist_collectives": ["all reduce", "synchronize gradients across gpus"],
   "gym/digital-design/handshake": ["ready valid backpressure", "stall a hardware pipeline"],
-  "gym/ml-fundamentals/evaluation_lesson": ["avoid data leakage", "train test contamination"]
+  "gym/ml-fundamentals/leakage_lesson": ["avoid data leakage", "train test contamination"]
 }

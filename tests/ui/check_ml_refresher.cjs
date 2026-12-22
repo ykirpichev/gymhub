@@ -34,9 +34,10 @@ async function check(browser, width, ide = false) {
     });
   };
   const {problems} = await (await page.request.get(base + "/api/gyms/" + gym)).json();
-  const lessons = new Map(problems.filter(p => p.kind === "lesson").map(p=>[p.track,p.slug]));
-  assert.equal(lessons.size, coding ? 9 : 14);
-  assert.equal(problems.length - lessons.size, coding ? 84 : 92);
+  // A track opens with a lesson. ML Coding has one per track, so every card links to it.
+  const lessons = new Map(problems.filter(p => p.kind === "lesson").reverse().map(p=>[p.track,p.slug]));
+  assert.equal(lessons.size, coding ? 9 : 12);
+  if (coding) assert.equal(problems.length - lessons.size, 84);
 
   if (coding) {
     await go("softmax_cross_entropy");
@@ -73,22 +74,21 @@ async function check(browser, width, ide = false) {
       assert.equal(await page.evaluate(() => state.editor.getValue()), "# preserve this draft");
     }
   } else {
-    await go("gd_step_fill");
-    const field = page.locator(".q-blank").first();
-    await field.fill("my answer");
+    await go("sigmoid_calc");
+    const field = page.locator("#q-answer");
+    await field.fill("0.123");
     await field.press("Alt+Shift+r");
-    await heading.filter({hasText:"Sign and size"}).waitFor();
+    await heading.filter({hasText:"Score, probability, loss"}).waitFor();
     assert(!requests.some(u=>u.includes("refresher-ml-coding.js")));
-    assert(!await drawer.locator("details pre").isVisible());
-    await drawer.getByText("Review the method", {exact:true}).click();
-    assert(await drawer.locator("details pre").isVisible());
+    assert.match(await drawer.locator(".syntax code").innerText(), /logaddexp/);
+    assert.doesNotMatch(await drawer.locator("article").innerText(), /0\.88/);
     await shot("review");
     await input.fill("calibration error");
     await input.press("Enter");
-    await heading.filter({hasText:"Expected calibration error"}).waitFor();
+    await heading.filter({hasText:"Calibration error"}).waitFor();
     await page.keyboard.press("Escape");
     await drawer.waitFor({state:"hidden"});
-    assert.equal(await field.inputValue(), "my answer");
+    assert.equal(await field.inputValue(), "0.123");
     await go("debug_overfitting");
     await button.click();
     await heading.waitFor();
@@ -100,7 +100,8 @@ async function check(browser, width, ide = false) {
   await drawer.waitFor({state:"hidden"});
 
   if (width > 900 && !ide) {
-    for (const {slug, track, kind} of problems) {
+    // check_catalog_refresher.cjs matches the ML Fundamentals cards to its catalog.
+    for (const {slug, track, kind} of coding ? problems : []) {
       await go(slug);
       await button.click();
       await heading.waitFor();

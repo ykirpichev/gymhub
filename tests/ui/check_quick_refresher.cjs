@@ -15,9 +15,8 @@ const pilot = {
     inverse_bwt:["Burrows"], log_pattern_match:["Pattern matching","NFA"],
   },
   "ml-fundamentals": {
-    specificity_calc:["Read a confusion matrix","Sensitivity"], precision_recall_calc:["Read a confusion matrix","Precision"],
-    imbalance_metrics:["Class balance","Precision"], roc_multiclass:["Scores and thresholds","ROC"],
-    kfold_practice:["What is being estimated","Cross-validation"], confusion_fill:["Read a confusion matrix","Precision"],
+    precision_recall_calc:["Read a confusion matrix"], imbalance_metrics:["Read a confusion matrix"],
+    kfold_practice:["K-fold and its error bar"], cost_threshold:["Choose a threshold"], shapley_exact:["Shapley values"],
   },
   "pytorch-numpy": {
     broadcast_shape_answer:["Broadcast shapes"], broadcast_bug:["Keep it 2D"], einsum_match:["Read einsum labels"],
@@ -61,7 +60,7 @@ async function check(browser, width, ide = false) {
   await page.evaluate(() => state.editor.setValue("# my draft"));
   await page.keyboard.press("Alt+Shift+r");
   await heading.filter({hasText:"Breadth-first"}).waitFor();
-  assert(!requests.some(url => url.includes("refresher-metrics.js")));
+  assert(!requests.some(url => url.includes("refresher-ml-fundamentals.js")));
   await shot("bfs");
   await drawer.locator("summary").click();
   assert.match(await drawer.locator("details code").textContent(), /queue/);
