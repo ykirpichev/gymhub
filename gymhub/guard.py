@@ -252,7 +252,7 @@ class Fuse:
     def staging_paused(self) -> bool:
         return self.resting and self.staging()
 
-    def due(self) -> bool:
+    def due(self, *, active: bool = False) -> bool:
         if today() != self.day:
             return True
         interval = FLUSH_SECONDS
@@ -263,7 +263,10 @@ class Fuse:
             if self.resting and max(self.pending["reads"], self.pending["writes"]) < 10:
                 # Idle polls should not trigger a transaction every minute per instance.
                 interval = STAGING_REST_SECONDS
-        elif not self.resting and all(self.pending[k] < n for k, n in IDLE_BATCH.items()):
+            if active and not self.resting:
+                # A quiet worker may have missed a pause on another instance.
+                return time.monotonic() - self.flushed_at >= FLUSH_SECONDS
+        if not self.resting and all(self.pending[k] < n for k, n in IDLE_BATCH.items()):
             # Keep checking once a minute near any limit, including small custom budgets.
             scale = 1 + self.totals.get("extra", 0)
             if all(not limit or self.totals.get(k, 0) + 2 * IDLE_BATCH[k] < limit * scale
@@ -271,13 +274,22 @@ class Fuse:
                 interval = IDLE_FLUSH_SECONDS
         return time.monotonic() - self.flushed_at >= interval
 
-    def flush(self, *, if_due: bool = False) -> None:
+    def recheck_staging_pause(self) -> bool:
+        """Return True to pause before an idle poll starts doing real work."""
+        if not self.staging():
+            return False
+        if self.due(active=True) or self._flushing.locked():
+            self.flush(if_due=True, active=True)
+        return self.resting
+
+    def flush(self, *, if_due: bool = False, active: bool = False) -> None:
         """Add this instance's counts to today's document and decide whether the board rests."""
-        if not self._flushing.acquire(blocking=False):
+        # Active staging requests must see the result of a concurrent check.
+        if not self._flushing.acquire(blocking=active):
             return  # another request is flushing
         try:
             # Several requests may have scheduled the same check before the first one finished.
-            if if_due and not self.due():
+            if if_due and not self.due(active=active):
                 return
             with self._lock:
                 day, pending = self.day, self.pending

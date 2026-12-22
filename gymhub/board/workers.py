@@ -56,6 +56,7 @@ IDLE_LEASE_CHECK_SECONDS = 900  # recovery scan for jobs with no activity signal
 ACTIVITY_CACHE_SECONDS = 300  # "is the board being used for jobs admin machines take?"
 SWEEP_EVERY_SECONDS = 300  # requeue expired leases, drop old run-mode jobs (per board instance)
 LAST_SEEN_EVERY_SECONDS = 300  # how often a heartbeat also updates workers/{id}.last_seen
+STAGING_LAST_SEEN_SECONDS = 3600
 OWN_WORKERS_SECONDS = 600  # how long an instance remembers which workers a user owns
 HEARTBEAT_MS = 120_000
 IDLE_HEARTBEAT_MS = 300_000  # leases still poll every 30 seconds to pick up activity
@@ -454,10 +455,14 @@ def _idle_worker(request, revision, body=None):
 
 @router.post("/v1/worker/heartbeat")
 def report_heartbeat(body: Heartbeat, request: Request):
+    from gymhub.board.app import fuse
+
     revision = _store().work_revision()
     repeat = _idle_worker(request, revision, body)
     if repeat:
         return heartbeat(body, repeat, repeat=True)
+    if fuse.recheck_staging_pause():
+        raise PollPaused
     worker = current_worker(request)
     _idle_beats.pop(worker.id, None)
     before = _cache.get(worker.id)
@@ -494,16 +499,28 @@ def heartbeat(body: Heartbeat, worker: Worker, *, repeat=False):
     # When switching to slower beats, refresh early enough to stay online until the next beat.
     refresh = min(health.HEARTBEAT_WRITE_SECONDS, health.RUNNER_ONLINE_SECONDS - heartbeat_ms / 1000 - 60)
     last = _heartbeats.get(worker.id)
-    if body.stopping or last is None or last[1] != fields or at - last[0] >= refresh:
+    staging = guard.Fuse.staging()
+    restarted = staging and last is not None and not last[2].get("heartbeat_at")
+    if body.stopping or restarted or last is None or last[1] != fields or at - last[0] >= refresh:
         previous = store.get("runners", worker.id) if last is None else last[2]
         online = health.add_online(previous, at)  # online time behind utilization on the Admin page
         written = {**fields, "heartbeat_at": 0 if body.stopping else at, "online_slots": online}
         store.set("runners", worker.id, written)
         _heartbeats[worker.id] = (at, fields, written)
     _capabilities[worker.id] = (time.time(), body.capabilities)
-    if time.time() - _last_seen.get(worker.id, 0) > LAST_SEEN_EVERY_SECONDS:
-        store.set("workers", worker.id, {"last_seen": now()}, merge=True)
-        _last_seen[worker.id] = time.time()
+    # The Compute page uses the newer of heartbeat_at and last_seen. Checkpoint
+    # the duplicate timestamp less often, but keep the stop time when heartbeat_at clears.
+    seen = _last_seen.get(worker.id, 0)
+    if staging:
+        # Authentication already fetched this document. Reuse its checkpoint
+        # after a cold start or a handoff between worker service instances.
+        cached = _cache.get(worker.id)
+        if cached:
+            seen = max(seen, cached[1].get("last_seen") or 0)
+    interval = STAGING_LAST_SEEN_SECONDS if staging else LAST_SEEN_EVERY_SECONDS
+    if (staging and body.stopping) or at - seen > interval:
+        store.set("workers", worker.id, {"last_seen": at}, merge=True)
+        _last_seen[worker.id] = at
     return {"worker": worker.id, "poll_ms": poll_ms, "heartbeat_ms": heartbeat_ms,
             "can_publish": worker.owner_is_admin}
 
@@ -611,6 +628,8 @@ def _lease_worker(request: Request) -> Worker | None:
 
 @router.post("/v1/worker/lease")
 def lease(body: LeaseRequest, worker: Worker | None = Depends(_lease_worker)):
+    from gymhub.board.app import fuse
+
     if worker is None:
         return {"job": None, "poll_ms": IDLE_POLL_MS}
     store = _store()
@@ -626,6 +645,9 @@ def lease(body: LeaseRequest, worker: Worker | None = Depends(_lease_worker)):
         # is not read, except every IDLE_LEASE_CHECK_SECONDS in case a job slipped past that.
         if time.time() - _idle_checked.get(worker.id, (0, False))[0] < IDLE_LEASE_CHECK_SECONDS:
             return {"job": None, "poll_ms": poll_ms}
+    if fuse.recheck_staging_pause():
+        raise PollPaused
+    if idle:
         _idle_checked[worker.id] = (time.time(), worker.owner_is_admin)
     if time.time() - _sweep["at"] > SWEEP_EVERY_SECONDS:
         _sweep["at"] = time.time()

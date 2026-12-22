@@ -379,10 +379,14 @@ async def guard_requests(request: Request, call_next):
     fuse.add("requests", 1)
     # Rejected traffic skips the end-of-request flush. Recheck on rollover and before
     # allowing another expensive staging request, including in a burst of rejected polls.
-    if (fuse.resting or fuse.staging()) and fuse.due():
+    path = request.url.path
+    # These handlers recheck the shared budget before taking work. Empty polls
+    # can share the quiet interval even when the dispatcher calls every five minutes.
+    if fuse.staging() and path not in ("/v1/worker/lease", "/v1/worker/heartbeat", "/api/env/hosted-worker/poll"):
+        await run_in_threadpool(fuse.recheck_staging_pause)
+    elif (fuse.resting or fuse.staging()) and fuse.due():
         await run_in_threadpool(fuse.flush, if_due=True)
     key, uid = await run_in_threadpool(_caller, request)
-    path = request.url.path
     writing = request.method in {"POST", "PUT", "PATCH", "DELETE"}
     if not limiter.allow(key, guard.requests_per_minute()):
         return JSONResponse({"detail": "Too many requests. Slow down and try again in a minute."}, status_code=429)
@@ -434,8 +438,10 @@ async def count_active_members(request: Request, call_next):
 
 def _flush_metrics_at_exit() -> None:
     metrics.activity.flush(store)  # Cloud Run stops an idle instance: keep the members it saw
-    if not fuse.staging() and fuse.pending["requests"]:
-        fuse.flush()  # persist a sparse final batch before scale-down
+    # A quiet staging instance may scale down before its next poll. A flush
+    # itself leaves one read and one write pending, which need no further flush.
+    if fuse.pending["requests"] or (fuse.staging() and max(fuse.pending["reads"], fuse.pending["writes"]) > 1):
+        fuse.flush(active=fuse.staging())
 
 
 app.router.on_shutdown.append(_flush_metrics_at_exit)
