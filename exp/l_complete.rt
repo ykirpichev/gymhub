@@ -1,0 +1,41 @@
+#[total]
+fn complete(data: &[u8]) -> bool
+    ensures { result ≡ specs.complete 0 data.now }
+{
+    let mut left = 0u8;
+    for &x in data {
+        if left == 0 {
+            left = x;
+        } else {
+            left -= 1;
+        }
+    }
+    left == 0
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", complete(&[1, 8, 0]), complete(&[1, 8, 2, 9]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌
+from native.Bool use eqb
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub complete : ℕ → List ℕ → Bool
+complete left [] = eqb left 0
+complete left (x ∷ rest) = cond (eqb left 0) (complete x rest) (complete (left - 1) rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use complete-given
+from Rattle.dock.specs as specs use complete as whole
+
+abbrev pub complete {𝓁} : complete-given {𝓁, _}
+complete = record {
+  loop-x = λ now. whole now.left now.x-iterator ≡ whole 0 now.data.now;
+}

@@ -1,0 +1,16 @@
+#[unconfined]
+fn main() {
+    println!("ok");
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr, refl
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+both : (a : ℕ) → a ≤ 3 → a < 4 × a ≤ 10
+both a small = (omega, omega)
+
+mixed : (a : ℕ) → a ≤ 3 → a < 4 × a ≤ 10 ⊎ a ≡ 77
+mixed a small =
+    let step : a ≤ 9 = omega in
+    inl (omega, omega)
