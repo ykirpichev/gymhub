@@ -198,10 +198,25 @@ async function check(browser, width) {
   if (width<600) await page.click("[data-open-paper]");
   await source(6);
   await page.locator("#step-problem .paper-read a").last().click();
-  await source(1);
+  await source(4);
   await page.click("[data-figure]");
   await source(6);
   await shot("fa");
+  assert(await page.locator(".pr-roll").evaluate(el=>el.offsetWidth>el.parentElement.clientWidth*2));
+  await page.selectOption(".pw-nav select","recall");
+  await page.getByRole("link",{name:/Table 2 · GPT/}).click();
+  await source(8);
+  const region = async (start,end)=>assert(await page.locator(".pr-sheet mark").evaluate((m,[a,b])=>{
+    const y=Number.parseFloat(m.style.top)*7.92;
+    return y>=a && y<=b;
+  },[start,end]));
+  await region(105,115);
+  await page.selectOption(".pw-nav select","backward");
+  await page.getByRole("link",{name:/Algorithm 4/}).click();
+  await source(21);
+  await region(332,341);
+  await page.selectOption(".pw-nav select","problem");
+  await source(6);
   if (width>=1000) {
     await page.click("[data-companion]");
     await page.waitForSelector(".pw-chat-grip");

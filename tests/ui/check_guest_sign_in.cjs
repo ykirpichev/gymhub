@@ -131,8 +131,9 @@ async function check(browser, width) {
       workspace:{version:"2205.14135v2",explanation:"Member explanation",ratings:{mass:{known:true,time:1}},threads:[{id:"old-thread",channels:{},role:0}]},
       notes:[{id:"old",text:"member note",area:"overview",mode:"master",label:"Overview"}]}));
   },[paper,notebook]);
-  await page.click('[aria-label="Explain Attention"]');
-  await page.click("[data-known]");
+  await page.click('[aria-label="Explain attention"]');
+  assert.equal(await page.locator("[data-known]").count(),0);
+  await page.click(".fa-close");
   await page.click("[data-companion]");
   await page.click("[data-close-study]");
   await page.click("#step-problem .paper-next");
@@ -159,7 +160,7 @@ async function check(browser, width) {
   assert.equal(threads.length,2);
   const workspace=JSON.parse(await read(notebook)).workspace;
   assert.equal(workspace.explanation,"Member explanation");
-  assert(workspace.ratings.attention.known && workspace.ratings.mass.known);
+  assert(workspace.ratings.mass.known);
   await page.click("[data-notebook]");
   assert.match(await page.innerText(".ps-dialog"),/Member explanation/);
   await page.click("[data-close-study]");

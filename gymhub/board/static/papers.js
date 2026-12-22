@@ -94,19 +94,20 @@ const paperPaths = (() => {
       const next = paper.steps[index+1];
       return `<details class="panel paper-step${done ? " done" : ""}" id="step-${step.id}" data-id="${step.id}" ${open?"open":""}>
         <summary><span class="paper-num">${done?"✓":index+1}</span>
-          <span class="paper-step-title"><b>${esc(step.title)}</b><small>${step.minutes} min${done?" · done":""}</small></span>${studioIcon("chevron")}</summary>
+          <span class="paper-step-title"><b>${esc(step.title)}</b></span>${studioIcon("chevron")}</summary>
         <div class="paper-step-body">
           <div class="paper-aid">${step.aid.split("\n\n").map(p=>"<p>"+esc(p)+"</p>").join("")}</div>
           <div class="paper-read">${reads}</div>
           ${flashReader.body(paper,step)}
-          <details class="fa-check"><summary>${step.check.recall?"Try a new example":"Check your understanding"} · optional</summary>
-            ${checkHtml(step,{...data,done:[]})}</details>
-          <div class="fa-next">${next ? `<button class="button primary paper-next" type="button" data-continue="${next.id}">Next · ${esc(next.title)} →</button>` :
-            `<a class="button primary paper-next" href="${flashJourney.link(guestMode())}">${flashJourney.label(guestMode())}</a>
-            <button type="button" data-finish ${done?"hidden":""}>Finish reading</button>
-            <span class="small" role="status" data-finished>${done?"✓ Section read":""}</span>`}
-          </div>
-          ${next?"":`<details class="fa-extra"><summary>Practice details and exercise previews</summary>${proveHtml(paper,new Set())}</details>`}
+          ${step.check ? `<details class="fa-check"><summary>${step.check.recall?"Try a different row":"What can the GPU discard?"} · optional</summary>
+            ${checkHtml(step,{...data,done:[]})}</details>` : ""}
+          ${next ? `<button class="button primary paper-next" type="button" data-continue="${next.id}">Next · ${esc(next.title)} →</button>` :
+            `<button type="button" class="button primary paper-next" data-finish ${done?"hidden":""}>Finish reading</button>
+            <div data-practice ${done?"":"hidden"}>
+              <p class="small" role="status" data-finished>${done?"✓ Reading finished":""}</p>
+              <a class="button" href="${flashJourney.link(guestMode())}">${flashJourney.label(guestMode())}</a>
+              <details class="fa-extra"><summary>Practice details and exercise previews</summary>${proveHtml(paper,new Set())}</details>
+            </div>`}
         </div></details>`;
     }
     const claims = (step.claims || []).length ? `<div class="paper-claims"><b>The authors claim</b> <span class="muted small">${esc(paper.claimsNote || "(their measurements, on A100 GPUs; not re-run by GymHub)")}</span>
@@ -675,17 +676,19 @@ const paperPaths = (() => {
       save(id,{done:[]});
       render(parts);
     });
-    for (const form of view.querySelectorAll(".paper-check")) bindCheck(paper, form, parts);
+    for (const section of view.querySelectorAll(".paper-step")) bindStep(paper, section, parts);
     const initial = view.querySelector("#prove");
     const {solved, hasMerge, week} = await exerciseStatus(paper);
     const slot = view.querySelector("#prove");
     if (slot && slot === initial && (solved.size || hasMerge || week)) slot.outerHTML = proveHtml(paper, solved, hasMerge, week);
   }
 
-  function bindCheck(paper, form, parts) {
-    const step = paper.steps.find(s => s.id === form.dataset.step);
+  function bindStep(paper, el, parts) {
+    const form = el.querySelector(".paper-check");
+    if (!form && !paper.flash) return;
+    const step = paper.steps.find(s => s.id === el.dataset.id);
     const c = step.check;
-    const feedback = form.querySelector(".paper-feedback");
+    const feedback = form?.querySelector(".paper-feedback");
     const finish = (text, good) => {
       feedback.hidden = false;
       feedback.className = "paper-feedback " + (good ? "good" : "bad");
@@ -704,11 +707,10 @@ const paperPaths = (() => {
       if (!data.done.includes(step.id)) data.done.push(step.id);
       if (data.skipped) data.skipped = data.skipped.filter(id => id !== step.id);
       save(paper.id, data);
-      const el = form.closest(".paper-step");
       el.classList.add("done");
       el.querySelector("[data-skip]")?.remove();
       el.querySelector(".paper-num").textContent = "✓";
-      el.querySelector(".paper-step-title small").textContent = step.minutes + " min · done";
+      if (!paper.flash) el.querySelector(".paper-step-title small").textContent = step.minutes + " min · done";
       view.querySelector(".paper-progress div").style.width = Math.round(100 * data.done.length / paper.steps.length) + "%";
       const status = view.querySelector(".paper-head > [role=status]");
       if (paper.flash) {
@@ -716,7 +718,9 @@ const paperPaths = (() => {
         const finish = el.querySelector("[data-finish]");
         if (finish) {
           finish.hidden=true;
-          el.querySelector("[data-finished]").textContent=data.done.length===paper.steps.length ? "✓ Reading complete" : "✓ Section read";
+          el.querySelector("[data-practice]").hidden=false;
+          el.querySelector("[data-finished]").textContent="✓ Reading finished";
+          el.querySelector("[data-practice] a").focus({preventScroll:true});
         }
         return;
       }
@@ -749,17 +753,14 @@ const paperPaths = (() => {
       form.append(nextBtn);
     };
     if (paper.flash) {
-      const el = form.closest(".paper-step");
       el.querySelector(".paper-next").addEventListener("click", event=>{
         markDone();
         const next = event.currentTarget.dataset.continue;
         if (next) view.querySelector(".pr-reader").dispatchEvent(new CustomEvent("paperjump",{detail:next}));
       });
-      el.querySelector("[data-finish]")?.addEventListener("click",markDone);
     }
-    const activeCheck = ()=>paper.flash && step.lab ? flashReader.check(view) : c;
+    if (!form) return;
     form.onsubmit = event => {
-      const c = activeCheck();
       event.preventDefault();
       if (c.kind === "choice") {
         const picked = form.querySelector("input:checked");
@@ -778,7 +779,6 @@ const paperPaths = (() => {
       }
     };
     form.querySelector(".paper-reveal").onclick = () => {
-      const c = activeCheck();
       recordFirst("revealed");
       const answer = c.kind === "choice" ? c.choices.find(([, ok]) => ok)[0] : String(c.answer);
       finish(`Answer: ${answer.replace(/\*\*/g, "")}. ${c.why}`, true);

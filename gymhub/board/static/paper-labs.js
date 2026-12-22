@@ -56,55 +56,20 @@ const paperLabs = (() => {
       if (step !== "skim" && step !== paper.guide.labStep) return "";
       return exampleHtml(paper.guide.experiment, step === "skim", paper.pdf);
     }
-    const flash = paper.id === "flash-attention";
-    if (step !== (flash ? "new" : "method") && step !== "skim") return "";
-    const page = flash ? 5 : 7;
-    return `<details class="ps-lab${flash ? " fa-extra" : ""}" ${flash || step === "skim" ? "" : "open"}>
-      <summary>${flash ? "Estimate traffic for one attention head" : '<span class="paper-tag">Interactive lab</span> When can a GPU slot be reused?'}</summary>
+    if (step !== "method" && step !== "skim") return "";
+    return `<details class="ps-lab" ${step==="skim"?"":"open"}>
+      <summary><span class="paper-tag">Interactive lab</span> When can a GPU slot be reused?</summary>
       <div class="ps-experiment">
-        <p>${flash ? "This estimate covers one head in the forward pass. Figure 2 measures a full batch across many heads, including the backward pass. Change the tile size to see how often the GPU reloads each query."
-          : "A, B and C arrive together. Each pass takes one wave. Follow the two GPU slots as tokens finish."}</p>
-        <div class="ps-params">${flash ?
-          choice("Tokens","n",[512,1024,2048,4096],1024) + choice("Keys per tile","tile",[16,32,64,128],64)
-          : ["A","B","C"].map((name,i) => choice("Passes · "+name,name,[1,2,3,4,5,6],[2,4,2][i])).join("")}
+        <p>A, B and C arrive together. Each pass takes one wave. Follow the two GPU slots as tokens finish.</p>
+        <div class="ps-params">${["A","B","C"].map((name,i) => choice("Passes · "+name,name,[1,2,3,4,5,6],[2,4,2][i])).join("")}
           <button type="button" data-reset>Reset</button>
         </div>
         <div class="ps-model"></div>
         <p class="ps-caption" role="status"></p>
-        <p class="small muted">${flash ?
-          "Illustrative traffic for one FP16 head of width 64. Counts matrix reads and writes with no cache reuse. Excludes row statistics, softmax temporaries and backward work."
-          : "Illustrative scheduling model. Every pass takes one wave. Exits and cache updates commit before reuse. Check costs, host delays and final layers are omitted."}
-          <a href="${paper.pdf}#page=${page}" data-source="${page}">Algorithm 1 · p. ${page}</a></p>
+        <p class="small muted">Illustrative scheduling model. Every pass takes one wave. Exits and cache updates commit before reuse. Check costs, host delays and final layers are omitted.
+          <a href="${paper.pdf}#page=7" data-source="7">Algorithm 1 · p. 7</a></p>
       </div>
     </details>`;
-  }
-
-  function traffic({n,tile}) {
-    const passes = n / tile;
-    const matrix = n * 64 * 2;
-    // Naive reads Q,K,V once and writes O. S and P each cross HBM twice.
-    const ordinary = [4 * matrix, 4 * n * n * 2];
-    // KV outer loop: read K,V once. For each tile read Q and write O.
-    // Read the preceding partial O except on the first tile.
-    const tiled = [(2 + 2 * passes) * matrix, (passes - 1) * matrix];
-    const sum = row => row[0] + row[1];
-    const scale = Math.max(sum(ordinary),sum(tiled));
-    const mib = bytes => +(bytes / 1048576).toFixed(3) + " MiB";
-    const row = (label,parts,detail) => `<div class="ps-volume">
-      <div><b>${label}</b><strong>${mib(sum(parts))}</strong></div>
-      <div class="ps-track" aria-hidden="true">${parts.map(n => `<i style="width:${100*n/scale}%"></i>`).join("")}</div>
-      <small>${mib(parts[0])} + ${mib(parts[1])} ${detail}</small></div>`;
-    const change = (sum(tiled) / sum(ordinary) - 1) * 100;
-    return {
-      diagram:`<div class="ps-tiles" style="--tiles:${Math.min(32, passes)}" aria-hidden="true">
-        ${Array.from({length:passes},()=>"<i></i>").join("")}</div>
-        <p><b>${passes} tiles</b> × ${tile} keys · ${passes} passes over Q</p>
-        ${row("Standard attention",ordinary,"for scores and probabilities")}
-        ${row("Tiled attention",tiled,"to reload partial outputs")}`,
-      caption:`${Math.abs(change).toFixed(1)}% ${change > 0 ? "more" : "less"} traffic in this model. ${change > 0 ?
-        "Small tiles can make repeated reads and writes cost more than the matrices they replace." :
-        "Larger tiles reduce repeat visits, but need more on-chip space."}`
-    };
   }
 
   function schedule(depths, refill) {
@@ -199,7 +164,7 @@ const paperLabs = (() => {
         return;
       }
       const inputs = Object.fromEntries(params.map(el => [el.dataset.param,Number(el.value)]));
-      const result = inputs.tile ? traffic(inputs) : timing(inputs);
+      const result = timing(inputs);
       model.innerHTML = result.diagram;
       caption.textContent = result.caption;
       if (result.inspect) {

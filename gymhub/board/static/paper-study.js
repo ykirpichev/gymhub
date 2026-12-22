@@ -137,10 +137,10 @@ const paperStudy = (() => {
     return row ? [
       [step?.read[0][1] || 6,flashReader.cues[step?.id || "problem"]],
       [5,"The first block has average 4 and weight 2. The last value is 10 with weight "+row.k+". "+row.calculation],
-      [5,"1. Choose the larger block maximum M.\n2. Rewrite exp(s − M) as exp(s − m) × exp(m − M).\n3. Multiply each block’s mass and weighted sum by exp(m − M).\n4. Divide the combined weighted sum by the combined mass.\n\nFor this row, "+row.calculation],
+      [5,"1. Choose the larger block maximum, m_new.\n2. Rewrite exp(s − m_new) as exp(s − m) × exp(m − m_new).\n3. Multiply each block’s mass and weighted sum by exp(m − m_new).\n4. Divide the combined weighted sum by the combined mass.\n\nFor this row, "+row.calculation],
       [4,"A query scores each key. Softmax turns the scores into weights that sum to one. The output is a weighted sum of values. HBM is large GPU memory. SRAM is smaller, faster memory where the kernel works on each tile."],
       [6,paper.guide.limit + " Compare end-to-end training at the same batch size and precision before extrapolating from Figure 2."],
-      [5,"# Merge two scalar block summaries\nfrom math import exp\n\ndef merge(a, b):\n    M = max(a[0], b[0])\n    w = [mass * exp(m - M) for m, mass, out in (a, b)]\n    return (w[0]*a[2] + w[1]*b[2]) / sum(w)\n\nprint(merge((0, 2, 4), ("+row.m+", 1, 10)))  # "+row.output]
+      [5,"# Merge two scalar block summaries\nfrom math import exp\n\ndef merge(a, b):\n    m_new = max(a[0], b[0])\n    w = [mass * exp(m - m_new) for m, mass, out in (a, b)]\n    return (w[0]*a[2] + w[1]*b[2]) / sum(w)\n\nprint(merge((0, 2, 4), ("+row.m+", 1, 10)))  # "+row.output]
     ] : [
       [4,paper.guide.idea],
       [4,"Give A two passes and B four. With two slots, A finishes after wave 2. Waiting for B wastes two slot-steps. If C needs two passes, it can take A’s slot in waves 3–4 once A’s exit and cache updates are committed."],
@@ -248,10 +248,10 @@ const paperStudy = (() => {
     }
     bookmark.onclick = () => { doc.saved = !doc.saved; persist(); };
     const wide = matchMedia("(min-width: 1000px)");
-    function open(title,discussion=false) {
+    function open(title,discussion=false,standalone=false) {
       bar.hidden = true;
       space.discuss = discussion;
-      const dock = discussion && wide.matches;
+      const dock = discussion && !standalone && wide.matches;
       root.classList.toggle("pw-chat",dock);
       if (modal.open && modal.matches(":modal")===dock) modal.close();
       modal.querySelector("h2").textContent = title;
@@ -280,10 +280,11 @@ const paperStudy = (() => {
     const lab = find(".ps-lab"), experiment = paper.guide.experiment;
     const gym = state.me?.plan_agent ? undefined : paper.course;
     const available = !guest() && studyPlans.canAsk(gym);
+    if (paper.flash && available) bar.insertAdjacentHTML("beforeend","<button>Ask</button>");
     let flash;
-    const threads = paperThreads.bind({host,paper,space,save:persist,open:()=>open("Reading companion",true),
+    const threads = paperThreads.bind({host,paper,space,save:persist,open:tools=>open(tools?"Saved discussions and tools":"Reading companion",true,tools),
       close,go,reveal,signal,material:t=>material(paper,t),available,gym});
-    function ask(pick,topic,resume=false,pin=false) {
+    function ask(pick,topic,resume=false,pin=false,tools=false) {
       if (current()?.recall && !pick?.review) {
         status.textContent = "Finish recall or open a reading step to ask for help.";
         status.scrollIntoView({block:"nearest"});
@@ -291,7 +292,7 @@ const paperStudy = (() => {
       }
       const step = pick ? paper.steps.find(s=>s.id===pick.area) : current();
       const params = flash ? [flash.weight()] : experiment && [...lab.querySelectorAll("select")].map(el=>Number(el.value));
-      threads.start(step,pick,params,topic,resume,pin);
+      threads.start(step,pick,params,topic,resume,pin,tools);
     }
     const workspace = paperWorkspace.bind(root,paper,viewer,space,persist,signal,ask,!parts[3] || parts[3]===space.reading?.step);
     if (paper.flash) flash=flashReader.bind(root,{space,persist,ask,viewer,available,jump:workspace.jump});
@@ -307,7 +308,7 @@ const paperStudy = (() => {
     const units = new Map();
     function index(container,area) {
       if (!container) return;
-      const passages = flash ? ".paper-aid > p,.pr-derive p:not([data-scale]),.pr-chart" :
+      const passages = flash ? ".paper-aid > p,.pr-derive p,.pr-chart,.fa-evidence p,.fa-merge > p:not([data-scale],[data-scores])" :
         ".paper-aid,.paper-claims li,.pr-derive p,.pr-chart,.pr-exercise p,.pr-summary > p";
       container.querySelectorAll(passages).forEach((el,i) => {
         const token = area + "-" + i;
@@ -328,13 +329,6 @@ const paperStudy = (() => {
       units.set(token,el);
     });
     // The lab introduction is stable. Chart values change with the controls.
-    if (flash) {
-      for (const el of root.querySelectorAll(".fa-merge > p:not([data-note])")) {
-        const name="flash-example-"+units.size;
-        el.dataset.psUnit=name;
-        units.set(name,el);
-      }
-    }
     const intro = lab?.querySelector(".ps-experiment > p");
     if (intro) {
       intro.dataset.psUnit = "lab-intro";
@@ -438,6 +432,12 @@ const paperStudy = (() => {
       host.innerHTML = `<p class="muted">Select a passage in this guide or its PDF to highlight it or attach a note. Saved in this browser.</p>
         <button data-new-note>+ New note</button>`;
       host.querySelector("button").onclick = () => edit({id:newId(),mode,area:current()?.id || "overview",label:current()?.title || "Overview"});
+      if (paper.flash) {
+        const discussions=document.createElement("button");
+        discussions.textContent="Saved discussions and tools";
+        discussions.onclick=()=>ask(null,null,true,false,true);
+        host.append(discussions);
+      }
       if (paper.flash && space.explanation) {
         const draft=document.createElement("article");
         draft.innerHTML="<b>Saved explanation</b><p></p>";
@@ -479,7 +479,7 @@ const paperStudy = (() => {
       window.getSelection()?.removeAllRanges();
       if (action===0) commit(note);
       if (action===1) edit(note);
-      if (action>=2) ask(note,[0,2,4,5][action-2]);
+      if (action>=2) ask(note,flash?0:[0,2,4,5][action-2]);
       draft = null;
     };
     function savedPassage(id) {

@@ -73,6 +73,7 @@ async function check(browser, base, width) {
   for (const [gym, slug, lang] of [["flash-attention","shard_merge","python"], ["flash-kernels","shard_merge_triton","triton"]]) {
     await page.goto(reader + "/quick");
     await page.selectOption(".pw-nav select","recall");
+    if (await page.isVisible("[data-finish]")) await page.click("[data-finish]");
     await page.click("#step-recall .fa-extra > summary");
     await page.locator('#prove a[href$="/shard_merge_triton"]').waitFor();
     await page.locator('#prove a[href$="/' + slug + '"]').click();

@@ -1,84 +1,148 @@
 "use strict";
 
-// One path for every entry point. Keep the published step IDs so a reader can
-// return from an old bookmark, a note, or the CPU exercise.
+// Keep published section IDs for bookmarks, notes and links from exercises.
 const flashReader = (() => {
   const steps = [
     {
       id:"problem", title:"Why is attention expensive?", minutes:2,
-      read:[["Figure 2 · left panel",6],["Introduction",1]],
-      aid:"Attention lets each token decide how much information to take from every token in a sequence. It computes a score for each pair, then turns those scores into weights. Each token gets a weighted average of the values.\n\nWith 1,024 tokens, one attention head computes 1,048,576 scores. Standard attention writes the scores and weights to the GPU’s main memory (HBM) and reads them back.\n\nFlashAttention uses each small block of scores immediately. It gets the same answer without storing either full table. In Figure 2, this cuts attention time from 41.7 to 7.3 milliseconds.",
-      claims:[["Figure 2 compares standard and FlashAttention on GPT-2 medium on an A100. Runtime falls from 41.7 ms to 7.3 ms.",6]],
-      check:{kind:"choice",prompt:"What doubles when a sequence grows from 512 to 1,024 tokens?",
-        choices:[["The length of each row of scores.",true],["The total number of scores.",false],["The number of attention heads.",false]],
-        hint:"Count the rows and the columns separately. Both grow with the sequence length.",
-        why:"Each row doubles in length. There are also twice as many rows, so the total number of scores quadruples."}
+      read:[["Figure 2 · left panel",6],["Standard attention",4]],
+      aid:"Imagine a passage with 1,024 tokens. To work out what each token means in context, attention compares it with every token in the passage, including itself.\n\nThat’s 1,024 × 1,024 = 1,048,576 comparisons per attention head. Each comparison produces a score. Higher scores give the corresponding tokens more influence on the answer.\n\nThe standard implementation saves a whole table of scores in GPU memory, then reads it back. FlashAttention uses a small block of scores and throws it away.\n\nHow can it throw the scores away and still get the same answer?",
+      claims:[["Figure 2 compares standard and FlashAttention on GPT-2 medium on an A100. Runtime falls from 41.7 ms to 7.3 ms.",6]]
     },
     {
       id:"new",title:"Why does moving data take so much time?",minutes:3,
       read:[["Figure 1 · GPU memory",2],["Tiling",4]],
-      aid:"A GPU can do arithmetic faster than it can fetch large tables from its main memory (HBM). Its small on-chip memory (SRAM) is much faster.\n\nFlashAttention loads a block of inputs, called a tile, into SRAM. It computes scores, uses them to update the output and discards them. Only the inputs, running output and a few numbers per row need to move between the two memories.",
+      aid:"The GPU can do arithmetic faster than it can fetch a large table from main memory (HBM). A small block, called a tile, fits in much faster on-chip memory (SRAM).\n\nFollow three tokens. Each square is one comparison. For the first token, the three scores are all zero, so each value contributes a third. Watch which tables travel to main memory and back.",
       claims:[["The A100 in Figure 1 has about 19 TB/s of on-chip bandwidth and 1.5 TB/s of HBM bandwidth.",2]],
-      check:{kind:"choice",prompt:"Which data can a tile discard as soon as it updates the output?",
-        choices:[["The scores and weights for that tile.",true],["The running output.",false],["The inputs needed to calculate the next tile.",false]],
-        hint:"The next tile needs the earlier result, even after the individual scores are gone.",
-        why:"The running output and two row statistics carry the information needed to continue."}
+      check:{kind:"choice",prompt:"After a tile has updated the output, what can the GPU discard?",
+        choices:[["The running output.",false],["The individual scores and probabilities for that tile.",true],["The inputs for the next tile.",false]],
+        hint:"The next tile still needs the earlier result. Which numbers have already done their job?",
+        why:"The GPU keeps the running output, largest score and weight sum for each row. That’s enough to process the next tile."}
     },
     {
       id:"equation",title:"How can we combine blocks without storing every score?",minutes:5,lab:true,
       read:[["Softmax decomposition",5],["Algorithm 1 · lines 9–13",5]],
-      aid:"Take one row with three values. If their scores are equal, the output is just their average.",
+      aid:"Follow just the first row. Each token contributes a value. We’ll use a single number for each value so we can do the arithmetic by hand.\n\nStart with equal scores. The three values should count equally, so their average is (2 + 6 + 10) ÷ 3 = 6. But the GPU sees them in two blocks.",
       claims:[["Algorithm 1 rescales each block to a shared maximum before combining the sums.",5]],
-      check:{kind:"number",prompt:"Using these weights, what is the merged output?",tolerance:0.01}
+      check:{kind:"number",recall:true,prompt:"Try a different row. Block A has maximum 3, rescaled weight sum 2 and output 5. Block B has maximum 5, rescaled weight sum 1 and output 1. What is the merged output, to two decimals?",
+        answer:1.85,tolerance:0.005,hint:"Use 5 as the shared maximum. Multiply A’s weight sum by exp(3 − 5) before taking the weighted average.",
+        why:"A’s adjusted weight is 2 × exp(−2) ≈ 0.271. B’s is 1. The output is (0.271 × 5 + 1) ÷ 1.271 ≈ 1.85."}
     },
     {
       id:"backward",title:"How can training work after the scores are gone?",minutes:2,
-      read:[["Recomputation",5],["Algorithm 4",21]],
-      aid:"Training needs the weights again to calculate gradients. FlashAttention saves the output, the largest score m and the sum of rescaled weights ℓ for each row. It can then recompute any score from the original inputs and recover its probability.",
-      claims:[["The backward pass reloads inputs and reconstructs probabilities a block at a time.",5]],
-      check:{kind:"choice",prompt:"What does FlashAttention save for each row in addition to the original inputs?",
-        choices:[["The output, maximum score and rescaled weight sum.",true],["Every probability in the row.",false],["Only the final output.",false]],
-        hint:"A score alone does not tell you its share of the row. What was the denominator?",
-        why:"The maximum and weight sum let us reconstruct probabilities. Training also uses the saved output."}
+      read:[["Recomputation",5],["Algorithm 4 · lines 10–13",21]],
+      aid:"During training, the model first produces an answer. It then works backward to calculate gradients, which tell it how changing each parameter would affect the error.\n\nThat backward pass needs the attention probabilities again. FlashAttention discarded them, but it kept the original inputs and three things per row — the output, the largest score and the rescaled weight sum.",
+      claims:[["The backward pass reloads inputs and reconstructs probabilities a block at a time.",21]]
     },
     {
       id:"recall",title:"What did the authors actually demonstrate?",minutes:3,
-      read:[["Figure 2 · attention timing",6],["Table 2 · full training",8],["Theorem 1",5]],
-      aid:"On one A100, the attention operation ran about 5.7× faster for the GPT-2 configuration in Figure 2. The full model also spends time in other layers. Table 2 reports up to 3× faster GPT-2 training against a different baseline.\n\nDense attention still computes a score for every pair of tokens. Doubling the sequence length still means four times the work for those scores. FlashAttention reduces memory traffic while preserving the result up to rounding.",
-      claims:[["Figure 2 measures the attention operation on one A100.",6],["Table 2 compares GPT-2 training times.",8]],
-      check:{kind:"number",recall:true,prompt:"Try a new row. Block A has maximum 3, weight sum 2 and output 5. Block B has maximum 5, weight sum 1 and output 1. What is the merged output, to two decimals?",
-        answer:1.85,tolerance:0.005,hint:"Use 5 as the shared maximum. Multiply A’s weight sum by exp(3 − 5) before taking the weighted average.",
-        why:"A’s adjusted weight is 2 × exp(−2) ≈ 0.271. B’s is 1. The output is (0.271 × 5 + 1) ÷ 1.271 ≈ 1.85."}
+      read:[["Figure 2 · attention timing",6],["Table 2 · GPT-2 training",8],["Theorem 1",5]],
+      aid:"FlashAttention computes the same dense attention result, up to rounding. The authors proved that it needs only linear extra memory. It still compares every pair of tokens, so doubling the sequence length still quadruples the number of scores.",
+      claims:[["Figure 2 measures the attention operation on one A100.",6],["Table 2 compares GPT-2 training times on eight A100s.",8]]
     }
   ];
 
   const fmt = n=>String(Number(n.toFixed(4)));
   const result = n=>(Number(fmt(n))===n?" = ":" ≈ ")+fmt(n);
   function example(weight) {
-    const k=Number.isInteger(weight) && weight>=1 && weight<=8 ? weight : 1;
+    const k=Number.isInteger(weight) && weight>=1 && weight<=8 ? weight : 4;
     const m=Math.log(k), sum=2/k+1, output=(8+10*k)/(2+k);
-    return {k,m,sum,output,score:k===1?"0":"ln "+k,
+    const score=k===1?"0":"ln "+k, unit=1/k;
+    return {k,m,output,score,
       calculation:"(2 × 4 + "+k+" × 10) ÷ "+(2+k)+result(output),
-      probability:"(1 ÷ "+k+") ÷ (1 + 2 ÷ "+k+")"+result(1/(k+2))};
+      probability:"(1 ÷ "+k+") ÷ (1 + 2 ÷ "+k+")"+result(1/(k+2)),
+      sumText:"ℓ = "+(Number(fmt(unit))===unit ? fmt(unit)+" + "+fmt(unit) : "1/"+k+" + 1/"+k)+" + 1"+result(sum)};
+  }
+
+  function comparison() {
+    return `<figure class="fa-demo" aria-label="Compare GPU memory use">
+      <div class="fa-demo-head"><strong data-phase></strong><small data-count></small></div>
+      <div class="fa-memory-columns"></div>
+      <figcaption aria-live="polite"></figcaption>
+      <div class="fa-controls"><button data-prev>← Back</button><button data-advance></button></div>
+    </figure>`;
+  }
+
+  // Each cell is one token pair. Show a snapshot of the intermediate tables
+  // at each stage, independent of the timing benchmark in Figure 2.
+  function bindComparison(box) {
+    const find=s=>box.querySelector(s);
+    const phases=[
+      ["Compute scores","Standard attention saves all nine scores. FlashAttention starts with just the first two columns.","Use first tile →"],
+      ["Use the first scores","Standard attention reads the scores back to calculate each token’s share. FlashAttention keeps a running average, maximum and weight sum for each row, then discards the six scores.","Load last tile →"],
+      ["Finish the row","Standard attention writes the shares to main memory. FlashAttention combines the last column with each row’s running result.","Compare outputs →"],
+      ["Same output","Standard attention reads the shares back to finish. FlashAttention never wrote either full table to main memory. Both produce the same three outputs.","Replay ↻"]
+    ];
+    const matrices=[
+      [["scores","9 scores"],["first","No table"]],
+      [["shares","Read 9 scores"],["none","3 row summaries"]],
+      [["none","9 shares"],["last","3 row summaries"]],
+      [["none","3 outputs"],["none","3 outputs"]]
+    ];
+    function grid(kind) {
+      return `<div class="fa-matrix" aria-hidden="true">${Array.from({length:9},(_,i)=>{
+        const filled=kind==="first"?i%3<2:kind==="last"?i%3===2:kind!=="none";
+        const value=filled && i<3 ? (kind==="shares"?"⅓":"0") : "";
+        return `<i class="${filled?kind:""}">${value}</i>`;
+      }).join("")}</div>`;
+    }
+    function lane([chip,memory],i,step) {
+      const label={first:"6 scores",last:"3 scores",scores:"9 scores",shares:"9 shares",
+        none:step===3?"Done":step===1?"Scores discarded":"Shares saved"};
+      const transfer=i ? ["Keep on chip","↓ Save","↑ Reload","↓ Save"] : ["↓ Write","↑ Read","↓ Write","↑ Read, then ↓ save"];
+      const saved=i===0 && step<3 ? (step<2?"scores":"shares") : "none";
+      const summary=i===1 && step>0 && step<3;
+      const output=step===3;
+      return `<div class="fa-memory-column"><b>${i?"FlashAttention":"Standard"}</b>
+        <small>On chip</small>${grid(chip)}<span>${label[chip]}</span>
+        <div class="fa-transfer">${transfer[step]}</div>
+        <small>Main memory</small>
+        ${summary || output ? `<div class="fa-strips ${output?"output":""}" aria-hidden="true"><i></i><i></i><i></i></div>`:grid(saved)}
+        <span>${memory}</span></div>`;
+    }
+    let step=0;
+    function render(advance=false) {
+      const [title,note,action]=phases[step];
+      find("[data-phase]").textContent=title;
+      find("[data-count]").textContent=(step+1)+" / "+phases.length;
+      find(".fa-memory-columns").innerHTML=matrices[step].map((pair,i)=>lane(pair,i,step)).join("");
+      find("figcaption").textContent=note;
+      find("[data-prev]").disabled=step===0;
+      find("[data-advance]").textContent=action;
+      // Keep the two grids in view when a reader reaches the controls by tab.
+      if (advance && box.offsetHeight+64<=box.closest(".pr-guide").clientHeight)
+        box.scrollIntoView({block:"nearest"});
+    }
+    find("[data-prev]").onclick=()=>{step--;render(true);};
+    find("[data-advance]").onclick=()=>{step=(step+1)%phases.length;render(true);};
+    render();
   }
 
   function lab() {
-    return `<div class="paper-lab fa-merge" data-lab>
+    return `<div class="fa-merge">
       <div class="fa-pair"><div><small>First block · two values</small><strong>(2 + 6) ÷ 2 = 4</strong></div>
-        <div><small>Second block · one value</small><strong>10</strong></div></div>
-      <p>Averaging the two outputs gives (4 + 10) ÷ 2 = <b>7</b>. That counts the value 10 twice as much as either 2 or 6. Count all three equally and the answer is (2 + 6 + 10) ÷ 3 = <b>6</b>.</p>
-      <p>Attention can give 10 more weight. Change its weight below. The first two values each keep a weight of 1.</p>
+        <div><small>Last block · one value</small><strong>10</strong></div></div>
+      <p>Averaging 4 and 10 gives <b>7</b>. That gives 10 half the influence, even though it’s only one of three values.</p>
+      <p>Keep the first block’s total weight as well as its average. It counts twice, so (2 × 4 + 10) ÷ 3 gives <b>6</b>. We never needed to look up 2 and 6 again.</p>
+      <h3>What if one token matters more?</h3>
+      <p>Attention uses softmax to turn scores into shares. First, raise e to the power of each score to get its weight, written exp(score). Then divide each weight by the sum of all the weights.</p>
       <label>Weight of 10 <select data-weight>${Array.from({length:8},(_,i)=>`<option>${i+1}</option>`).join("")}</select></label>
-      <div class="fa-weight-key"><span>Value</span><span>Share of total weight</span></div>
-      <div class="fa-weights"></div>
+      <p data-scores></p>
+      <p>To keep the numbers small, divide every weight by the largest weight. The proportions stay the same.</p>
+      <table class="fa-table" aria-label="How weights become shares">
+        <thead><tr><th scope="col">Value</th><th scope="col">2</th><th scope="col">6</th><th scope="col">10</th><th scope="col">Sum</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p>The paper calls this rescaled sum ℓ. Dividing the first rescaled weight by ℓ gives the first token’s original share.</p>
+      <p data-scale></p>
+      <p>Combine the first block’s average of 4 with the final value of 10. Both scales give the same output.</p>
       <output data-merge aria-live="polite"></output>
-      <p data-note></p>
       <details class="pr-derive"><summary>How does this match Algorithm 1?</summary>
-        <p>The paper writes attention as O = softmax(QKᵀ)V. Each query in Q is compared with every key in K to give one row of scores. The corresponding values in V are the numbers we averaged above.</p>
-        <p>Softmax starts by giving each score s a weight exp(s), then divides by the sum. A score of 0 gives weight 1 before division. To keep the numbers small, subtract the largest score from every score before taking the exponential. This scales all weights by the same factor, so the average stays the same.</p>
-        <p>Each block stores its maximum m, total rescaled weight ℓ and output O. To combine blocks, choose the larger maximum M. Convert each block’s weight to that scale, then average the outputs.</p>
-        <div class="fa-equation">wᵢ = ℓᵢ × exp(mᵢ − M)<br>O = (w₁ × O₁ + w₂ × O₂) ÷ (w₁ + w₂)</div>
-        <p data-scale></p>
+        <p>In O = softmax(QKᵀ)V, a query from Q is compared with each key in K. This gives one row of scores. The numbers 2, 6 and 10 stand in for the values in V.</p>
+        <p>Each block keeps its largest score m, rescaled weight sum ℓ and output O. Line 11 chooses the larger of the two blocks’ maxima.</p>
+        <p>Subtracting the maximum from every score before taking exp divides all weights by the largest weight. This avoids computing huge exponentials.</p>
+        <div class="fa-equation" data-derive></div>
+        <p>Line 12 combines the block outputs using these adjusted weights. The GPU can now discard the individual scores.</p>
         <a data-source="5" data-decomposition href="https://arxiv.org/pdf/2205.14135v2#page=5">See the derivation on p. 5</a>
       </details></div>`;
   }
@@ -86,67 +150,55 @@ const flashReader = (() => {
   function body(paper,step) {
     switch (step.id) {
       case "problem": return paperReader.figure(paper);
-      case "new": return `<div class="fa-flow">
-        <div><b>Standard</b><span>Compute scores → save → reload → compute weights → save → reload → update output</span></div>
-        <div><b>FlashAttention</b><span>Compute one tile → update output → discard tile</span></div>
-        </div>${paperLabs.html(paper,step.id)}`;
+      case "new": return comparison();
       case "equation": return lab();
-      case "backward": return `<div class="fa-calc"><b>Reconstruct the first probability</b><p data-rebuild></p>
+      case "backward": return `<div class="fa-calc"><b>Recover the first token’s share</b>
+        <p data-rebuild></p><div class="fa-equation" data-recover></div>
         <a href="#step-equation" data-adjust>Change the weights</a></div>
-        <p>Recomputing these numbers costs extra arithmetic. It saves a much larger read from GPU memory.</p>`;
-      case "recall": return `<p>The trick of updating softmax one block at a time was already known. The authors showed how to use it to avoid saving the full tables in GPU memory, even during training.</p>`;
+        <p>Once the GPU uses this probability for the gradient, it can discard it again. In Figure 2, this extra arithmetic took less time than fetching the full table from main memory.</p>`;
+      case "recall": return `<div class="fa-evidence">
+        <p><b>Attention alone.</b> In Figure 2, attention on one A100 took 7.3 ms instead of 41.7 ms for GPT-2 medium. That’s about 5.7× faster, even though it did more arithmetic.</p>
+        <p><b>Training the whole model.</b> Table 2 compares GPT-2 medium on eight A100s. Training took 6.9 days with FlashAttention, 11.5 with Megatron-LM and 21 with Hugging Face. The speedup depends on the baseline and how much time other layers take.</p>
+        <p>Updating softmax one block at a time was already known. The paper shows how to use it to avoid saving full tables in GPU memory, even during training.</p></div>`;
     }
   }
 
   function update(root,weight) {
-    const x=example(weight), find=s=>root.querySelector(s);
-    find("[data-weight]").value=x.k;
-    find(".fa-weights").innerHTML=[2,6,10].map((v,i)=>{
-      const w=i===2?x.k:1;
-      return `<div><span>${v}</span><i aria-hidden="true" style="width:${100*w/(2+x.k)}%"></i><b>${w}/${2+x.k}</b></div>`;
-    }).join("");
-    find("[data-merge]").textContent=x.calculation;
-    find("[data-note]").textContent=x.k===2 ? "Both blocks now have weight 2. Averaging their outputs works in this case." :
-      "We only needed the first block’s average and total weight to finish the row. We never had to look up 2 and 6 again.";
-    find("[data-scale]").textContent=(x.k===1 ? "All scores are zero, so M = 0. The two blocks still weigh 2 and 1." :
-      "The scores are 0, 0 and "+x.score+". We use "+x.score+" because exp("+x.score+") = "+x.k+". With M = "+x.score+", the blocks weigh 2 ÷ "+x.k+" and 1.")+
-      " Their sum is ℓ"+result(x.sum)+". The output is still "+fmt(x.output)+".";
-    find("[data-rebuild]").textContent="Our weights were 1, 1 and "+x.k+". "+
-      (x.k===1 ? "The scores were all zero, so the saved sum is ℓ = 3. Each probability is 1/3." :
-        "Rescaling divides all three weights by "+x.k+". The saved sum is ℓ"+result(x.sum)+". Divide the first rescaled weight by this sum to recover its probability, 1/"+(2+x.k)+".");
-    const form=find("#step-equation .paper-check");
-    form.querySelector(".paper-check-q").textContent="Block A has output 4 and weight 2. Block B has output 10 and weight "+x.k+". What is the combined output? Round to two decimals if needed.";
-    form.querySelector(".paper-number").value="";
-    form.querySelector(".paper-feedback").hidden=true;
+    const x=example(weight), find=s=>root.querySelector(s), {k,score}=x;
+    find("[data-weight]").value=k;
+    find("[data-scores]").textContent=k===1 ? "All scores are 0. Each gets weight 1, so each value contributes one third." :
+      "The first two scores are 0. Each gets weight 1. The last score is ln "+k+" (about "+fmt(x.m)+"). Its weight is exp(ln "+k+") = "+k+".";
+    const fraction=(n,d)=>Number(fmt(n/d))===n/d ? fmt(n/d) : n+"/"+d;
+    const rows=[["Weight",1,1,k,k+2],["÷ "+k,fraction(1,k),fraction(1,k),1,fraction(k+2,k)],
+      ["Share","1/"+(k+2),"1/"+(k+2),k+"/"+(k+2),1]];
+    find(".fa-table tbody").innerHTML=rows.map(([title,...values])=>`<tr><th scope="row">${title}</th>${values.map(v=>`<td>${v}</td>`).join("")}</tr>`).join("");
+    find("[data-scale]").textContent="First share = "+fraction(1,k)+" ÷ ("+fraction(k+2,k)+") = 1/"+(k+2);
+    const a=fraction(2,k);
+    find("[data-merge]").textContent=x.calculation+(k===1?"":"\n("+a+" × 4 + 1 × 10) ÷ ("+a+" + 1)"+result(x.output));
+    find("[data-derive]").textContent="First block weight = 2 × exp(0 − "+score+") = "+a+
+      "\nLast block weight = 1 × exp("+score+" − "+score+") = 1\n"+
+      "O = ("+a+" × 4 + 1 × 10) ÷ ("+a+" + 1)"+result(x.output);
+    find("[data-rebuild]").textContent="The GPU compares the first query and key again to get the first score, 0. It subtracts the saved maximum ("+score+"), takes the exponential and divides by the saved sum, "+fraction(k+2,k)+".";
+    find("[data-recover]").textContent="Rescaled weight = exp(0 − "+score+") = "+fraction(1,k)+
+      "\nShare = ("+fraction(1,k)+") ÷ ("+fraction(k+2,k)+") = 1/"+(k+2);
     return x;
   }
-  function check(root) {
-    const x=example(+root.querySelector("[data-weight]").value);
-    const guess=Number(root.querySelector("#step-equation .paper-number").value.replace(",", "."));
-    const tip=guess===7 ? "A plain average only works when both blocks carry the same weight. " :
-      guess===6 ? "Six counts all three values equally. " : "";
-    return {answer:Number(x.output.toFixed(2)),tolerance:0.005,why:x.calculation+".",
-      hint:tip+"Use the block weights 2 and "+x.k+". Multiply each output by its weight, then divide by "+(2+x.k)+"."};
-  }
-  // Local help is scoped to the selection. Use a section-specific reading cue
-  // when there is no matching definition, never a generated answer.
+
   const terms = {
-    attention:["Attention",4,"Each token asks which other tokens matter to it. The scores determine how strongly their values contribute to the result."],
-    token:["Token",4,"A unit of input, often a word or part of a word. Each token contributes one row of scores."],
+    attention:["Attention",4,"Each token gets a weighted average of the values from the tokens it can see. A higher score gives a value more influence."],
+    token:["Token",4,"A unit of input, often a word or part of a word. Each row of the score table belongs to one token."],
     head:["Attention head",4,"One set of attention calculations. Different heads can learn different relationships among the same tokens."],
-    HBM:["GPU main memory",2,"High-bandwidth memory holds the large input and output arrays. Each trip to it costs time, even when the arithmetic itself is quick."],
-    SRAM:["On-chip memory",2,"Small, fast storage on the GPU. Holding one tile here lets the GPU use and discard scores immediately."],
-    tile:["Tile",5,"A block small enough to process on chip. After processing it, keep the output, maximum and weight sum for each row."],
-    softmax:["Softmax",5,"Exponentiate each score and divide by the sum. The resulting weights add up to one."],
-    score:["Score",4,"A query and a key produce a similarity score. Higher scores give the corresponding values more weight."],
-    weight:["Weight",5,"A value’s share of the output depends on its weight relative to the total."],
-    mass:["ℓ · weight sum",5,"Add the weights after subtracting the row maximum from each score. This tells you how much the block should count when you combine it with another."],
-    m:["m · maximum",5,"The largest score in the block so far. Subtracting it before exponentiating keeps the numbers small."],
-    M:["M · shared maximum",5,"The larger of the two block maxima. Both blocks need this same scale before their weights can be added."],
-    O:["O · output",5,"The weighted average of the values seen so far. Real attention uses vectors. Here each value is a single number."],
-    exp:["Exponential",5,"exp(s) means e raised to the power s. A score of 0 gives weight 1, and a score of ln 4 gives weight 4."],
-    gradient:["Gradient",5,"A gradient tells training how a change to a model parameter would change the loss. Computing it requires the attention probabilities again."],
-    GFLOPs:["GFLOPs",6,"Billions of arithmetic operations. Figure 2 counts operations, not operations per second."]
+    score:["Score",4,"A query represents what a token is looking for. A key represents what another token offers. Multiplying matching components and adding gives a score. For [1, 2] and [3, 1], it’s 1 × 3 + 2 × 1 = 5."],
+    HBM:["GPU main memory",2,"High-bandwidth memory holds large arrays. Saving scores here means writing them out and fetching them again before use."],
+    SRAM:["On-chip memory",2,"Small, fast storage on the GPU. A tile fits here even when the full table cannot."],
+    tile:["Tile",4,"A block small enough to process on chip. In this example, the first tile covers two columns of scores."],
+    softmax:["Softmax",5,x=>"Turn each score into a positive weight with exp, then divide by the total. For weights 1, 1 and "+x.k+", the last token’s share is "+x.k+"/"+(2+x.k)+"."],
+    weight:["Weight",5,x=>"How strongly a value counts before dividing by the total. A weight of "+x.k+" gives 10 a share of "+x.k+"/"+(x.k+2)+"."],
+    mass:["ℓ · rescaled weight sum",5,x=>"Divide the weights 1, 1 and "+x.k+" by "+x.k+" and add them. "+x.sumText+"."],
+    m:["m · maximum score",5,x=>"The largest score seen so far. Subtracting "+x.score+" before exponentiating divides every weight by "+x.k+" and keeps their proportions intact."],
+    O:["O · output",5,x=>"The weighted average of the values seen so far. For this row, "+x.calculation+"."],
+    exp:["Exponential",5,x=>"exp(s) means e raised to the power s. exp(0) = 1 and exp("+x.score+") = "+x.k+"."],
+    gradient:["Gradient",21,"A gradient tells the model how a small change to a parameter would change its error. The backward pass computes these gradients."]
   };
   const cues={
     problem:"Compare the memory and runtime rows of Figure 2. Time falls even though the number of arithmetic operations rises.",
@@ -163,6 +215,7 @@ const flashReader = (() => {
   }
   function bind(root,{space,persist,jump,ask,viewer,available}) {
     const find=s=>root.querySelector(s);
+    bindComparison(find(".fa-demo"));
     let x=update(root,space.flashWeight);
     find("[data-weight]").onchange=e=>{
       x=update(root,+e.target.value);
@@ -171,7 +224,13 @@ const flashReader = (() => {
       persist();
     };
     root.addEventListener("paperreset",()=>{delete space.flashWeight;persist();});
-    find("[data-adjust]").onclick=e=>{ e.preventDefault(); jump("equation"); };
+    find("[data-adjust]").onclick=e=>{
+      e.preventDefault();
+      jump("equation");
+      const control=find("[data-weight]");
+      control.focus({preventScroll:true});
+      control.scrollIntoView({block:"center"});
+    };
     const panel=document.createElement("aside");
     panel.className="fa-help";
     panel.tabIndex=-1;
@@ -192,33 +251,23 @@ const flashReader = (() => {
       const section=sourceSection || id;
       const step=steps.find(s=>s.id===section);
       const unknownPage=note?.page && !sourceSection && !term;
-      const [label,page,meaning]=terms[term] || (unknownPage ?
+      const [label,page,definition]=terms[term] || (unknownPage ?
         ["Selected passage",note.page,"No local definition for this passage. Select a single term or ask about this excerpt in Discuss."] :
         [step.title,step.read[0][1],cues[section]]);
-      const math=["weight","mass","m","M","O","exp","softmax","score"].includes(term) || (!term && !unknownPage && ["equation","backward"].includes(section));
-      const calc=section==="backward" ? "First probability = "+x.probability :
-        "Weights 1, 1 and "+x.k+". The rescaled sum ℓ is "+fmt(x.sum)+". Output = "+x.calculation+".";
+      const meaning=typeof definition==="function"?definition(x):definition;
       panel.innerHTML=`<button class="fa-close" aria-label="Close explanation">×</button>
         <b>${esc(label)}</b><p>${esc(meaning)}</p>
-        ${math?`<details><summary>Show calculation</summary><p>${esc(calc)}</p></details>`:""}
-        <div class="fa-actions"><button data-original ${unknownPage?"hidden":""}>${page===5?"Algorithm 1 · ":page===6?"Figure 2 · ":"See "}p. ${page}</button>
-        <button data-followup>${available?"Ask a follow-up":"Discuss"}</button>
-        ${term?`<button data-known>${space.ratings?.[term]?.known?"✓ I know this":"I know this"}</button>`:""}</div>`;
+        ${unknownPage?"":`<button data-original>See p. ${page}</button>`}
+        ${!term && available?'<button data-followup>Ask about this passage</button>':""}`;
       const close=()=>{hide();trigger?.focus({preventScroll:true});};
       panel.querySelector(".fa-close").onclick=close;
       panel.onkeydown=e=>{if(e.key==="Escape") close();};
-      panel.querySelector("[data-original]").onclick=()=>{hide();viewer.show(page);};
-      panel.querySelector("[data-followup]").onclick=()=>{
-        const pick=note || {area:id,label,mode:"understand",quote:el.textContent};
+      panel.querySelector("[data-original]")?.addEventListener("click",()=>{hide();viewer.show(page);});
+      panel.querySelector("[data-followup]")?.addEventListener("click",()=>{
         hide();
-        ask({...pick,source:unknownPage?undefined:page,local:unknownPage?undefined:meaning,topic:0,prompt:"Explain "+(term?label:"this passage")+" in this part of the paper. Use the selected text and the cited evidence."},0);
-      };
-      if (term) panel.querySelector("[data-known]").onclick=()=>{
-        const ratings=space.ratings??={};
-        ratings[term]={known:!ratings[term]?.known,time:Date.now()};
-        persist();
-        close();
-      };
+        ask({...note,source:unknownPage?undefined:page,local:unknownPage?undefined:meaning,topic:0,
+          prompt:"Explain this passage in the context of the paper."},0);
+      });
       if (note?.page) {
         const rect=window.getSelection().getRangeAt(0).getBoundingClientRect();
         find(".pr-pdf").append(panel);
@@ -235,19 +284,16 @@ const flashReader = (() => {
     }
     find(".pr-pdf").addEventListener("close",()=>{if(panel.classList.contains("fa-floating")) hide();});
     // Only split plain text we own. Keep its characters and offsets intact.
-    const annotated=new WeakMap();
-    for (const el of root.querySelectorAll(".paper-aid > p,.fa-merge > p,.pr-derive p:not([data-scale])")) {
-      const matches=[...el.textContent.matchAll(/\b(?:[Aa]ttention|tokens?|head|HBM|SRAM|tile|[Ss]oftmax|scores?|weights?|gradients?|exp|m|M|O)\b|ℓ/g)];
-      const section=el.closest(".paper-step");
-      const seen=annotated.get(section) || new Set();
-      annotated.set(section,seen);
+    const seen=new Set();
+    for (const el of root.querySelectorAll(".paper-aid > p,.fa-merge > p:not([data-scale],[data-scores]),.pr-derive p")) {
+      const matches=[...el.textContent.matchAll(/\b(?:[Aa]ttention|tokens?|head|HBM|SRAM|tile|[Ss]oftmax|scores?|weights?|gradients?|exp|m|O)\b|ℓ/g)];
       const node=el.firstChild;
       if (!node || node.nodeType!==Node.TEXT_NODE || el.childNodes.length>1) continue;
-      // Limit vocabulary links, but keep each math symbol explainable.
+      // Annotate only the first occurrence in the guide.
       const selected=[];
       for (const match of matches) {
         const key=identify(match[0]);
-        if (!key || seen.has(key) || (selected.length>=2 && match[0].length>1)) continue;
+        if (!key || seen.has(key) || space.ratings?.[key]?.known) continue;
         seen.add(key);
         selected.push(match);
       }
@@ -266,5 +312,5 @@ const flashReader = (() => {
     for (const el of root.querySelectorAll(".paper-step")) el.addEventListener("toggle",()=>{if(!el.open) hide();});
     return {explain,weight:()=>x.k};
   }
-  return {steps,example,body,check,lab,bind,cues};
+  return {steps,example,body,lab,bind,cues};
 })();

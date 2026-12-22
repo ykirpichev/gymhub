@@ -14,6 +14,7 @@ const paperThreads = (() => {
   const actions = ["Explain simply","Numerical example","Derive step by step","Prerequisites","Challenge the claim","Show code"];
   function bind({host,paper,space,save,open,close,go,reveal,signal,material,available,gym}) {
     const threads = space.threads ??= [];
+    let tools=false;
     const find = s=>host.querySelector(s);
     const lookup = id=>threads.find(t=>t.id===id);
     const active = ()=>lookup(space.active);
@@ -31,13 +32,15 @@ const paperThreads = (() => {
     function show(t) {
       space.active = t.id;
       space.discuss = true;
-      open();
+      open(tools);
       render(t);
       save();
     }
-    function start(step,pick,params,topic,resume,pin) {
+    function start(step,pick,params,topic,resume,pin,fromNotebook=false) {
+      tools=fromNotebook;
       const last = active();
-      if (resume && last) return show(last);
+      if (resume && last && (tools || !paper.flash ||
+          (last.step===step?.id && JSON.stringify(last.params)===JSON.stringify(params)))) return show(last);
       const match = threads.find(t=>!t.parent && t.step===step?.id &&
         t.pick?.prompt===pick?.prompt && t.pick?.quote===pick?.quote && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
         JSON.stringify(t.params)===JSON.stringify(params));
@@ -57,13 +60,14 @@ const paperThreads = (() => {
     }
     function draw(t) {
       const {answers,context,pages,title} = material(t);
-      const c = channel(t,t.role);
+      const simple=paper.flash && !tools;
+      const role=simple?0:t.role;
+      const c = channel(t,role);
       const parent = lookup(t.parent);
       const branchName = item=>(item.pinned ? "★ " : "")+(item.parent?"↳ ":"")+key(item).slice(0,68);
       const options = (index,skip)=>roles.map(([name],i)=>i===skip?"":
         `<option value="${i}" ${index===i?"selected":""}>${name}${t.channels[i]?.turns.length?" ("+t.channels[i].turns.length+")":""}</option>`).join("");
-      const compare = t.compare!=null;
-      const advanced=host.querySelector(".fa-advanced")?.open;
+      const compare = !simple && t.compare!=null;
       host.innerHTML = `<div class="pt-row">
         <select data-threads aria-label="Saved discussions">${[...threads].reverse().sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)).map(item=>
         `<option value="${esc(item.id)}" ${item===t?"selected":""}>${esc(branchName(item))}</option>`).join("")}</select>
@@ -89,20 +93,12 @@ const paperThreads = (() => {
         <small>${compare?"Two requests, sent in order. Each":"One request. It"} shares this passage context, the question, the assistant’s role and up to four of its own prior exchanges with your chosen model. Normal AI limits apply.</small>
         <button class="primary">${compare?"Send to both":"Send question"}</button><span role="status"></span></form>`:
         '<p class="muted small">These examples work offline. Custom AI questions require an account with tutor access for this paper.</p>'}`;
-      if (paper.flash) {
-        const more=document.createElement("details");
-        more.className="fa-advanced";
-        more.innerHTML="<summary>Discussion tools</summary>";
-        more.append(...host.querySelectorAll(":scope > .pt-row, :scope > .ps-actions"));
-        host.append(more);
-        more.open=advanced || compare || !!parent || t.role!==0;
-      }
       if (t.pick?.section) renderSelectionAnswer(find(".pw-reference"),t.pick.quote,true);
       for (const link of host.querySelectorAll(".pw-reference [data-source]")) {
         link.onclick = e=>{e.preventDefault(); go(+link.dataset.source);};
       }
       const input = find("textarea"), log = find(".ps-log");
-      const selected = compare ? [t.role,t.compare] : [t.role];
+      const selected = compare ? [role,t.compare] : [role];
       const question = i=>t.seed?"Explain the reasoning in this reply and check it against the source.":
         compare?"How should I interpret this passage?":t.role===5?"Quiz me on this passage.":
         t.role===4?"How does this contribution relate to earlier approaches?":actions[i]+" for "+(t.pick?"the selected passage.":"this section.");
@@ -157,6 +153,11 @@ const paperThreads = (() => {
       if(t.pick?.raw) find("[data-locate]").onclick=()=>reveal(t.pick);
       const fork = seed=>create(paper.steps.find(s=>s.id===t.step),t.pick,t.params,null,t,seed);
       find("[data-fork]").onclick=()=>fork(c.turns.at(-1)?.answer.slice(0,2000) || t.seed);
+      if (simple) {
+        // Keep multi-assistant tools and saved thread management in the notebook.
+        for (const el of host.querySelectorAll(":scope > .pt-row")) el.remove();
+        if (available) find(".ps-actions").remove();
+      }
       function row(role,turn,group=log) {
         const article = document.createElement("article");
         article.innerHTML = `<b>${esc(turn.question)}</b><p class="paper-tag">${roles[role][0]} · AI response</p><div></div>`;
@@ -165,6 +166,7 @@ const paperThreads = (() => {
         if (turn.answer) {
           renderSelectionAnswer(reply,turn.answer,true);
           for (const n of pages) cite(article,n);
+          if (simple) return reply;
           const branch = document.createElement("button");
           branch.textContent = "Explore this reply";
           branch.onclick = ()=>{
@@ -190,7 +192,8 @@ const paperThreads = (() => {
           row(role,turn,groups.get(turn.pair));
         });
       if (!available) return;
-      input.value = c.draft ?? (c.turns.length?"":question(c.topic));
+      input.value = c.draft ?? (simple || c.turns.length?"":question(c.topic));
+      if (simple) input.placeholder="What would you like to understand?";
       input.oninput = ()=>{ c.draft=input.value; save(); };
       const send = find("form button"), status = find("form [role=status]");
       send.disabled = busy.has(t);

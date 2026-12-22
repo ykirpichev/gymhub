@@ -15,11 +15,17 @@ const paperReader = (() => {
     limit: "These timings cover the attention operation. Whole-model speedup depends on the other layers, the hardware and the sequence length. Dense attention still does quadratic work.",
     takeaway: "When an operation is limited by memory bandwidth, check how many bytes it moves before optimizing its FLOP count.",
     regions: {
-      1: [98,310,515,503], 2: [68,67,545,322], 4: [68,538,545,703],
-      5: [68,492,545,565], 6: [67,67,546,211], 7: [68,551,546,675],
-      8: [68,304,546,451], 9: [329,344,548,472], 21: [68,108,548,583]
+      1: [98,300,515,503], 2: [68,67,545,290], 4: [68,112,545,215],
+      5: [68,485,545,565], 6: [110,78,285,139],
+      8: [68,110,546,224], 21: [68,338,548,396]
     },
-    reads: {equation: [[68,67,546,154],[68,492,545,565]], backward: [[68,177,546,254]], recall:[null,null,[68,619,546,652]]}
+    reads: {
+      problem:[null,[68,327,546,414]],
+      new:[null,[68,540,546,700]],
+      equation:[[68,67,546,154],null],
+      backward:[[68,177,546,265]],
+      recall:[null,null,[68,621,546,652]]
+    }
   };
   const loop = {
     version: "2612.20507v1", page: 11, figureStep: "results",
@@ -330,11 +336,15 @@ const paperReader = (() => {
     // Reuse the page's verified passage for companion links. Passing null
     // bypasses this default when the notebook restores an exact selection.
     const passage = n => g.regions?.[n] || [...targets.values()].find(([p,box])=>p===n && box)?.[1];
+    function show(n,box=passage(n),noteId) {
+      if (paper.flash) setStop(stops.findIndex(s=>JSON.stringify(targets.get(s.link))===JSON.stringify([n,box])));
+      return pdf.show(n,box,noteId);
+    }
     return {
       connect:(...args)=>pdf.connect(sectionTarget,...args),
       capture:pdf.capture,
       align:(n,box=passage(n))=>pdf.align(n,box),
-      show:(n,box=passage(n),noteId)=>pdf.show(n,box,noteId)
+      show
     };
   }
   return {prepare, modes, comparison, figure, summary, outcome, derivation, viewer:paperScroll.viewer, bind};

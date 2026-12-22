@@ -57,15 +57,29 @@ async function check(browser,width) {
   const jump = id=>p.selectOption(".pw-nav select",id);
   await open("flash-attention");
   const problem = p.locator("#step-problem");
-  await problem.locator('[aria-label="Explain Attention"]').click();
+  await problem.locator('[aria-label="Explain attention"]').click();
   assert.match(await p.innerText(".fa-help"),/Each token/);
-  await p.click("[data-known]");
+  await p.click(".fa-close");
+  await p.click('[aria-label="Explain score"]');
+  assert.match(await p.innerText(".fa-help"),/1 × 3/);
+  assert.doesNotMatch(await p.innerText(".fa-help"),/ℓ|Discuss|I know this/);
+  await p.click(".fa-close");
+  await p.goto(origin+"/#/papers");
+  await p.waitForSelector("#view:not(:has(.fa-reader))");
+  // Ratings saved before the simplified reader still transfer to other guides.
+  await p.evaluate(()=>{
+    const key="gymhub:paper-study:v1:"+JSON.stringify(["reader","flash-attention"]);
+    const doc=JSON.parse(localStorage.getItem(key));
+    doc.workspace.ratings={attention:{known:true,time:Date.now()}};
+    localStorage.setItem(key,JSON.stringify(doc));
+  });
+  await open("flash-attention");
+  assert.equal(await p.locator('[aria-label="Explain attention"]').count(),0);
   await jump("equation");
   await p.selectOption("[data-weight]","4");
   await p.click(".pr-derive summary");
   await p.click('#step-equation [aria-label="Explain ℓ"]');
-  await p.click(".fa-help summary");
-  assert.match(await p.innerText(".fa-help"),/1, 1 and 4.*1.5.*8/);
+  assert.match(await p.innerText(".fa-help"),/0.25 . 0.25 . 1 = 1.5/);
   await p.click(".fa-close");
   await fits();
   await open("loopserve");

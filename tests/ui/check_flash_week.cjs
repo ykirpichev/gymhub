@@ -22,13 +22,15 @@ async function check(browser, width) {
 
   await page.goto(base + "/guest#/papers/flash-attention/quick");
   for (const step of ["problem","new","equation","backward","recall"]) {
-    await page.click("#step-" + step + " .fa-check summary");
-    await page.click("#step-" + step + " .paper-reveal");
-    if (step !== "recall") await page.click("#step-" + step + " .paper-next");
+    if (step==="new" || step==="equation") {
+      await page.click("#step-" + step + " .fa-check summary");
+      await page.click("#step-" + step + " .paper-reveal");
+    }
+    await page.click("#step-" + step + " .paper-next");
   }
   assert.equal(await page.getAttribute("[data-paper-signin]", "href"), "/?signin=1#/papers/flash-attention/quick/recall");
   const merge = "#/gym/flash-attention/shard_merge";
-  const next = page.locator("#step-recall .paper-next");
+  const next = page.locator("[data-practice] > a");
   assert.equal(await next.getAttribute("href"), "/?signin=1" + merge);
   await next.click();
   await login();

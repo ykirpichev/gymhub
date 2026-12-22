@@ -4,11 +4,13 @@ All 45 bundled papers start with the source and a short explanation. In most gui
 
 ## FlashAttention
 
-Open `#/papers/flash-attention` to read five questions in order. Old Skim, Quick, Understand and Master links lead to the same guide. Each **Next** button records reading progress. All checks are optional. The last question separates the attention timing in Figure 2 from the whole-model result in Table 2. Readers can finish there or try the CPU exercise.
+Open `#/papers/flash-attention` to read five questions in order. Old Skim, Quick, Understand and Master links lead to the same guide. Each **Next** button records reading progress. The two checks are optional. The last question separates the attention timing in Figure 2 from the whole-model result in Table 2. **Finish reading** reveals the CPU exercise and other practice links.
 
-The example starts with the values 2, 6 and 10. Change the weight of 10 to update the calculation, hints, answer and backward pass. Expand the derivation for the connection to Algorithm 1. A separate estimate in the second question covers memory traffic for a single head.
+Use the arrows under the three-token diagram to compare the two implementations. The next section follows the first row with values 2, 6 and 10. Changing the weight of 10 updates the table, both ways of computing the output, the symbol definitions and the backward pass. Expand the derivation to follow Algorithm 1. The optional challenge uses a separate row.
 
-Select a dotted term or highlight text and choose **Explain** for local help. **Discuss** opens a conversation. Saved discussions retain the weights used when they started. **Discussion tools** contains additional examples, assistant roles and comparison controls. Only sending a question contacts the tutor.
+Select a dotted term or highlight text and choose **Explain** for local help. **Discuss** opens a conversation. The notebook holds saved discussions, assistant roles and comparison controls. Conversations retain the weights used when they started. Only sending a question contacts the tutor.
+
+The PDF automatically fits the cited region until you choose a manual zoom. FlashAttention keeps the original page margins so the position remains stable when jumping between the main text and the appendix.
 
 ## Source viewer
 
