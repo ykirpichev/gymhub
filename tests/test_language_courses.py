@@ -29,7 +29,7 @@ def test_activities(course):
     tracks = {
         "python": 18,
         "rust": 38,
-        "cpp": 26,
+        "cpp": 27,
         "rattle": 27,
     }
     assert len(course.manifest["tracks"]) == tracks[course.id]
@@ -43,10 +43,10 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "cpp": 115,
+        "cpp": 120,
         "rust": 79,
         "python": 106,
-        "rattle": 114,
+        "rattle": 115,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
@@ -69,9 +69,9 @@ def test_activities(course):
               "rattle": ["why_proofs", "battery_gauge", "first_program", "syntax_units", "dock_contract", "space_left", "native_proof",
                          "undo_log", "thermometer", "dock_borrow", "dequeue", "loop_invariant", "peak_proof", "clamp_proof", "fair_split_proof",
                          "pyramid_proof", "admit_batch", "dock_shift", "withdrawal_contract", "settle_hold", "magic_sevenths", "count_up_to", "guarded_read", "store_and_return", "journal_export",
-                         "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
+                         "tcp_service", "channel_job", "worker_report", "async_dispatch", "proved_dispatch", "parallel_search"],
               "cpp": ["cpp_routes", "cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "repair_averages", "cpp_strings", "tidy_settings", "cpp_pointers", "merge_late", "cpp_classes", "scoreboard",
-                      "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_lifetimes", "owned_slab", "bounded_stack", "ring_buffer", "connection_pool", "cpp_inheritance", "undo_history", "message_template", "text_format", "traced_call", "move_only_task", "runs_by", "cpp_graphs", "failing_links", "cpp_dijkstra", "critical_tasks", "backup_plan", "roll_out", "kv_store", "kv_session", "load_once", "fetch_all", "closest_customers", "speed_up_report", "changed_pixels", "blur_image", "decode_fields", "hide_members", "typed_amounts", "release_order", "borrow_callable", "resp_parser", "expiring_database", "poll_server", "wait_for_work", "price_levels", "order_book", "order_types"]}[course.id]
+                      "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_lifetimes", "owned_slab", "bounded_stack", "ring_buffer", "connection_pool", "cpp_inheritance", "undo_history", "message_template", "text_format", "traced_call", "move_only_task", "runs_by", "cpp_graphs", "failing_links", "cpp_dijkstra", "critical_tasks", "backup_plan", "roll_out", "kv_store", "kv_session", "load_once", "fetch_all", "closest_customers", "speed_up_report", "changed_pixels", "blur_image", "decode_fields", "hide_members", "typed_amounts", "release_order", "borrow_callable", "resp_parser", "expiring_database", "poll_server", "wait_for_work", "tensor_views", "broadcast_ops", "autograd", "einsum", "price_levels", "order_book", "order_types"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
     # Same shape as the Rust course: no quizzes, and a short lesson right before every lab. Only the Python
@@ -277,6 +277,31 @@ def test_cpp_server_project(course, tmp_path):
     subprocess.run([tmp_path / "both"], check=True)
 
 
+@pytest.mark.skipif(not shutil.which("g++") or not shutil.which("cmake"), reason="needs g++ and cmake")
+@pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
+def test_cpp_tensor_project(course, tmp_path):
+    # The labs' solutions and the files of the lesson build without warnings, the gradients are right, and the network learns.
+    for lab, name in {"tensor_views": "tensor.hpp", "broadcast_ops": "ops.hpp", "fast_matmul": "matmul.hpp",
+                      "autograd": "autograd.hpp", "einsum": "einsum.hpp"}.items():
+        (tmp_path / name).write_text(course.references(lab)["cpp"].read_text())
+    statement = course.statement("tensor_assembly")
+    for name, text in re.findall(r"`([\w.]+)`:\n\n```\w+\n(.*?)```", statement, re.S):
+        (tmp_path / name).write_text(text)
+    out = ""
+    for commands in re.findall(r"```sh\n(.*?)```", statement, re.S):
+        run = subprocess.run(["sh", "-ec", commands], cwd=tmp_path, capture_output=True, text=True)
+        out += run.stdout + run.stderr
+        assert run.returncode == 0, out
+    assert "100% tests passed" in out and "warning" not in out, out
+    # The last digits depend on the math library.
+    assert float(re.search(r"([\d.]+) percent of new points are right", out)[1]) > 95, out
+    # einsum.hpp also compiles as a file next to the others.
+    (tmp_path / "sums.cpp").write_text('#include "einsum.hpp"\n#include "matmul.hpp"\nint main() { const Tensor a({2, 3}, 2), b({3, 4}, 5); '
+        'return einsum("ij,jk->ik", {a, b}).values() == matmul(a, b).values() ? 0 : 1; }')
+    subprocess.run(["g++", "-std=c++20", "sums.cpp", "-o", "sums"], cwd=tmp_path, check=True)
+    subprocess.run([tmp_path / "sums"], check=True)
+
+
 @pytest.mark.skipif(not shutil.which("g++"), reason="needs g++")
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
 def test_cpp_lesson_programs(course, tmp_path):
@@ -297,7 +322,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             run = subprocess.run([binary], capture_output=True, text=True, check=True)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 133, checked
+    assert len(checked) == 137, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")

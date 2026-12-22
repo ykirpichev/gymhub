@@ -443,7 +443,7 @@ async function check(browser, base, width) {
   for (const id of ["a","c","e"]) await page.locator('input[name=q-choice][value="'+id+'"]').check();
   await checkAnswer.click();
   await feedback.getByText(/Correct/).waitFor();
-  assert.equal(await page.locator("#plan-done").innerText(), "Mark complete");
+  assert.equal(await page.locator("#plan-done").innerText(), "Undo completion"); // A correct answer completes the step.
   await page.locator(".study-actions a").click();
   await page.getByLabel("Blank b1").fill("512");
   await page.getByLabel("Blank b2").fill("0.5");

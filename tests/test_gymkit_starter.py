@@ -34,7 +34,9 @@ def test_unchanged_starter_is_not_started(tmp_path, monkeypatch, capsys):
     for text in (starter, "# GYM_STARTER\n" + starter):  # a file saved before the marker was dropped
         mine.write_text(text)
         assert not run_functional(gym, problem, "python", record=False, path=mine)
-        assert "not started" in capsys.readouterr().out
+        out = capsys.readouterr().out
+        assert "not started" in out
+        assert "still the starter code" in out and "Edit " not in out  # the board's file means nothing to a learner
 
     mine.write_text("def solve(nums):\n    return sum(nums)\n")
     assert run_functional(gym, problem, "python", record=False, path=mine)
