@@ -157,11 +157,12 @@ const paperStudy = (() => {
     if (selection?.page) pages.add(selection.page);
     if (selection?.diagramPage) pages.add(selection.diagramPage);
     if (!step) pages.add(g.page);
-    if (worked) pages.add(g.experiment.page);
+    const includeExample = worked && (!selection || selection.topic===1 || selection.unit==="lab-intro");
+    if (includeExample) pages.add(g.experiment.page);
     const context = [paper.full + " · arXiv " + g.version,
-      selection?.quote && "Selected text" + (selection.page ? " on p. " + selection.page : "") + ": " + selection.quote,
+      selection?.quote && (selection.raw ? "Selected text" : "Guide excerpt") + (selection.raw && selection.page ? " on p. " + selection.page : "") + ": " + selection.quote,
       thread.seed && "Prior AI reply for discussion only, not source evidence: "+thread.seed,
-      worked && "GymHub illustration only, related to p. "+g.experiment.page+": "+g.experiment.concept+"\n"+worked.example,
+      includeExample && "GymHub illustration only, related to p. "+g.experiment.page+": "+g.experiment.concept+"\n"+worked.example,
       step ? "GymHub guide, "+step.title+": "+step.aid : "GymHub overview: "+g.idea,
       ...sources, !step && "Reported result, p. "+g.page+": "+g.result,
       !step && "GymHub interpretation: "+g.limit].filter(Boolean).join("\n\n").slice(0,16000);
@@ -169,7 +170,7 @@ const paperStudy = (() => {
     if (step && g.short[step.id]) answers[0] = [step.read?.[0]?.[1] || g.page, g.short[step.id][1]];
 
     if (selection?.diagramPage===g.page) answers[0]=[g.page,g.result+" "+g.limit];
-    if (selection?.local && answers[selection.topic]) answers[selection.topic]=[null,selection.local];
+    if (selection?.local && answers[selection.topic]) answers[selection.topic]=[selection.page,selection.local];
     const title = paper.title+" · "+(selection?.label || step?.title || "Overview");
     return {answers,pages,context,title};
   }

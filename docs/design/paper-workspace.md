@@ -1,6 +1,6 @@
 # Exploring a paper
 
-All 45 bundled papers start with a short problem and an interactive example. Try `#/papers/superart/understand` to rotate a hinge or `#/papers/streamjit/understand` to explore duplicate alerts. Predictions follow the introduction in Skim and appear alongside the evidence in the longer guides. Imports without reviewed teaching notes keep the original reading flow. Select a diagram node to read its explanation, jump to the related section, inspect the source page or start a discussion.
+All 45 bundled papers start with the source and a short explanation. Open the question below the passage to explore an interactive example. Try `#/papers/superart/understand` to rotate a hinge or `#/papers/streamjit/understand` to explore duplicate alerts. Predictions are optional. You can read the evidence immediately. Imports without reviewed teaching notes keep the original reading flow. Select a diagram node to read its explanation, jump to the related section, inspect the source page or start a discussion.
 
 On desktop the guide opens alongside the original PDF. The PDF scrolls continuously. Select a diagram node or open a section to follow its source. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper and puts the source away during recall.
 
@@ -14,7 +14,7 @@ The PDF loads directly from arXiv using the pinned PDF.js build. `paper-scroll.j
 
 ## Reading support
 
-Select a dotted term to see its intuition, technical definition or math. **I’m lost** prioritizes a term marked for review, then an unfamiliar term. Ratings are shared across papers in the current browser and account. **Ask about this passage** opens a prepared example. Readers with tutor access can edit and send the accompanying question.
+Select a dotted term to see its intuition, technical definition or math. **I’m lost** prioritizes a term marked for review, then an unfamiliar term. Ratings are shared across papers in the current browser and account. **Terms and questions** offers definitions, calculations and a way to check the evidence on the cited page. Selecting text and choosing **Ask** keeps the selected passage in focus. Readers with tutor access can edit and send the accompanying question.
 
 In Understand and Master, choose **Explain it back** from the section menu or finish the recall step. The checklist is a self-assessment. Each point links back to the guide. **Prepare tutor feedback** places the draft in a discussion for review before sending. The examples, ratings and self-assessment work without a model.
 

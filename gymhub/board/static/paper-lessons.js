@@ -6,13 +6,12 @@ const paperLessons = (() => {
   const lessons = {
     "flash-attention": {
       version:"2205.14135v2",
-      question:"Can you average a list that won’t fit on your desk?",
-      scene:"You have room for two values at a time. The first two, 2 and 6, average to 4. A third value, 10, arrives. Would you average 4 and 10?",
-      snag:"That gives 7. But 4 represents two values, so the answer with equal weights is (2 × 4 + 10) ÷ 3 = 6. Attention does a weighted average like this for every token. Saving every score and weight means moving two huge tables between the GPU’s working area and main memory.",
+      question:"Which attention matrices cross the memory bus?",
+      scene:"One query attends to three keys. Standard attention writes three scores to HBM, reads them to compute softmax, then writes and reads the three probabilities.",
+      snag:"Those twelve transfers are for a single row. Doubling the sequence length doubles both the row count and the number of entries in each row.",
       insight:"Keep the average and how much weight it represents. The GPU can finish a small block, called a tile, in fast memory and discard its scores. A running maximum keeps the weights on the same scale.",
       bridge:"What if the last value counts four times as much? The first tile still represents two votes. Now (2 × 4 + 4 × 10) ÷ 6 = 8. Try the four-vote setting below.",
       terms:{problem:["attention","tile","HBM"],equation:["softmax","mass","attention"],backward:["softmax","HBM"],new:["tile","HBM"]},
-      analogy:"A teacher merging class averages needs the number of pupils in each class. For attention those counts are weights, which can be fractional and must share a scale.",
       remove:"Drop the mass and the two tiles get one vote each. You get 7 even for equal scores, although averaging all three values gives 6.",
       goal:"Trace one row", method:"equation",
       rubric:[
@@ -30,7 +29,6 @@ const paperLessons = (() => {
       insight:"Let each video position read the question as well as the rest of the recorded clip. It can now represent the person you asked for while keeping its original time and location.",
       bridge:"Split the handoff into two time units. Each gets a raw score, called a logit, for starting and ending the event. Start scores are [2, 5] and end scores are [4, 0]. The strongest start comes after the strongest end. Find the best legal pair instead.",
       terms:{problem:["attention","causal","patch"],method:["logit","patch","attention"],results:["IoU","patch"],new:["causal","attention","patch"]},
-      analogy:"Imagine annotating a film before and after learning which actor to track. The second pass can change the annotations at every timestamp. The model updates representations instead of writing captions.",
       remove:"Remove the ordering rule. With the original scores, the best start is 2 and the best end is 1. That 9-point interval runs backwards.",
       goal:"Find the handoff", method:"method",
       before:"To draw a box around the giver during the handoff, should the model look at nearby moments too? They might clarify an obscured hand, or distract it. Video IoU measures how well the predicted boxes overlap the target through time.",
@@ -43,13 +41,12 @@ const paperLessons = (() => {
     },
     loopserve:{
       version:"2612.20507v1",
-      question:"Why leave a seat empty when someone is waiting?",
+      question:"When can LoopServe reuse a token’s GPU slot?",
       scene:"Two GPU slots are busy. Token A needs two passes through the model, B needs four. C is waiting for two passes. When can C start?",
       snag:"Wait for both tokens and C starts in round 5. A’s slot sits empty for two rounds. Reuse it too soon and a future token could read the wrong saved information.",
       insight:"After each pass, record who finished and where their information lives. Once A is safely finished, C can use its slot in round 3 while B keeps going.",
       bridge:"A finishes after pass 2. The server records the exit before handing the slot to C. If a later token asks for A’s pass 4 under the alias policy, it finds the saved pass 2 entry. C gets its own entries.",
       terms:{problem:["token","wave","KV cache"],method:["KV cache","alias","attention"],results:["capacity","wave"],new:["alias","KV cache"]},
-      analogy:"A cashier calls the next customer as soon as a sale is recorded. The GPU can also reuse a free slot, but the next token may need the previous token’s record.",
       remove:"Without step-level refill, C waits for B and the example takes six waves. Without committing A’s exit, later tokens could read incorrect state.",
       goal:"Follow the free slot", method:"method",
       before:"Suppose most tokens finish late. Each chance to stop early costs six extra layers on Inkling. Will the few passes saved cover those checks? Compare how many requests each system can handle at the same delay limit.",
@@ -189,25 +186,22 @@ const paperLessons = (() => {
   function opening(paper) {
     const lesson = get(paper);
     if (!lesson) return "";
-    return `<section class="pl-story">
-      <h2>${lesson.question}</h2><p>${lesson.scene}</p>
-      <p><b>Where it breaks.</b> ${lesson.snag}</p>
-      <figure class="pl-scene"><figcaption class="paper-tag">Try it · illustrative example</figcaption>
+    return `<details class="pl-story">
+      <summary>${esc(lesson.question)}</summary><p>${esc(lesson.scene)}</p>
+      <p>${esc(lesson.snag)}</p>
+      <figure class="pl-scene"><figcaption class="paper-tag">Illustrative example</figcaption>
         ${lesson.picture ? paperIllustrations.opening(paper.guide.experiment) : scene(paper.id)}<output aria-live="polite"></output></figure>
-      <p><b>The insight.</b> ${lesson.insight}</p>
-      ${paper.id==="flash-attention" ? `<details class="pl-guess"><summary>Predict the result · Can extra arithmetic save time?</summary>
-        <p>Yes, when moving data takes longer than rebuilding the weights. Check the three rows of Figure 2 below. Which cost went up?</p></details>` : ""}
-    </section>`;
+      <p>${esc(lesson.insight)}</p>
+    </details>`;
   }
 
   const actions = [
-    ["I’m lost",3,"Find the first prerequisite I may be missing. Ask one short diagnostic question, then teach the missing idea and reconnect it to this passage."],
-    ["Use an analogy",0,"Give an everyday analogy and say exactly where it stops working."],
-    ["Tiny example",1,"Walk through this idea using the guide’s tiny example with numbers."],
-    ["What am I missing?",3,"List the prerequisites in order, explaining the first unfamiliar term in one sentence."],
-    ["Why this design?",0,"Why would the authors choose this design? Separate the authors’ rationale from your inference."],
-    ["Read the figure",4,"Walk through the reported comparison one label, unit and number at a time. What can I conclude?"],
-    ["Remove a component",4,"Choose a key component, remove it and trace what might break. Distinguish predictions from measured results."]
+    ["Explain this section",0,"Explain this section in two or three sentences using the paper’s own terms. What connects the problem to the authors’ choice?"],
+    ["Check the evidence",0,"Which claim does the cited passage support? Use the supplied evidence and page numbers. Say what the passage leaves unresolved."],
+    ["Work through the numbers",1,"Walk through the selected example one calculation at a time. Keep it separate from the authors’ measurements."],
+    ["Define the terms",3,"Define only the unfamiliar terms needed to read this passage, using the authors’ notation."],
+    ["Read the figure",4,"Which two values should I compare in this figure? Explain the units and the main limit of this comparison."],
+    ["Remove a component",4,"What would change if we removed a key component? Distinguish a prediction from a measured result."]
   ];
   function help(paper,area) {
     const lesson = get(paper);
@@ -215,11 +209,11 @@ const paperLessons = (() => {
     const terms = lesson.terms[area];
     if (!terms) return "";
     return `<aside class="pl-help" data-area="${area}">
+      <div class="pl-definition" hidden></div>
+      <details><summary>Terms and questions</summary>
       <div class="pl-options"><button data-lost>I’m lost</button>
         ${terms.map(term=>`<button data-term="${term}" aria-expanded="false">${term}</button>`).join("")}
       </div>
-      <div class="pl-definition" hidden></div>
-      <details><summary>Ask about this passage</summary>
         <div class="pl-options">${actions.map(([label],i)=>`<button data-coach="${i}">${label}</button>`).join("")}</div>
       </details>
     </aside>`;
@@ -230,9 +224,8 @@ const paperLessons = (() => {
     if (!lesson || step.recall) return "";
     const id = step.id;
     if (id==="problem") return opening(paper)+help(paper,id);
-    if (id==="results" && step.prediction) return `<p class="pl-before">${lesson.before}</p>`;
-    if (id===lesson.method) return `<div class="pl-story"><h3>${lesson.goal}</h3><p>${lesson.bridge}</p></div>`+help(paper,id);
-    return "";
+    if (id===lesson.method) return `<details class="pl-story"><summary>Worked example</summary><p>${esc(lesson.bridge)}</p></details>`+help(paper,id);
+    return help(paper,id);
   }
   function finish(paper) {
     const lesson = get(paper);
@@ -322,13 +315,13 @@ const paperLessons = (() => {
         origin=null;
         show(terms.find(t=>familiar[t]?.known===false) || terms.find(t=>!familiar[t]?.known) || terms[0],0,true);
       };
-      // Annotate only our own story prose. Preserve the text itself so existing
-      // highlights can be restored regardless of the selected glossary level.
-      const story = box.previousElementSibling;
-      if (story?.matches(".pl-story")) {
+      // Keep selection offsets intact. Leave equations, source quotes and links alone.
+      const story = box.parentElement.querySelector(":scope > .pl-story");
+      const aid = box.parentElement.querySelector(":scope > .paper-aid");
+      for (const prose of [aid,story].filter(Boolean)) {
         for (const term of terms) {
           const pattern = new RegExp("\\b"+term+"s?\\b","i");
-          const words = [...story.querySelectorAll(":scope > p")].flatMap(p=>[...p.childNodes]);
+          const words = [prose,...prose.querySelectorAll(":scope > p")].flatMap(p=>[...p.childNodes]);
           const node = words.find(n=>n.nodeType===Node.TEXT_NODE && pattern.test(n.data));
           if (!node) continue;
           const match = node.data.match(pattern);
@@ -357,15 +350,19 @@ const paperLessons = (() => {
         const [label,topic,prompt] = actions[+action.dataset.coach];
         const term = panel.hidden ? "" : box.querySelector('[data-term][aria-expanded="true"]').dataset.term;
         const index = +action.dataset.coach;
-        const figure = index===5;
+        const figure = index===4;
         const basics = terms.map(t=>t+" — "+glossary[t][0]).join("\n");
         const example = lesson.picture && index===2 ? paperLabs.workedExample(paper.guide.experiment,
           [...scene.querySelectorAll("select")].map(el=>Number(el.value))).example : lesson.bridge;
-        const local = [basics,lesson.analogy,example,basics,lesson.snag+" "+lesson.insight,
+        const claim = step.claims?.find(c=>c[2]) || step.claims?.[0];
+        const evidence = claim ? [claim[0],claim[2] && "“"+claim[2]+"”"].filter(Boolean).join("\n") :
+          (step.read || []).map(([name,page])=>name+" · p. "+page).join("\n");
+        const local = [term ? glossary[term][0] : paper.guide.short[area]?.[1],evidence,example,basics,
           paper.guide.result+" "+paper.guide.limit,lesson.remove][index];
         const quote = figure ? paper.guide.title+" · "+paper.guide.result :
-          [term && term+" — "+glossary[term][0],area==="problem" && lesson.insight,step.aid].filter(Boolean).join("\n");
-        ask({area:figure?paper.guide.figureStep:area,mode:paper.mode,label,quote,prompt,figure,local,topic},topic);
+          [term && term+" — "+glossary[term][0],step.aid].filter(Boolean).join("\n");
+        const page = index===1 ? claim?.[1] || step.read?.[0]?.[1] : undefined;
+        ask({area:figure?paper.guide.figureStep:area,mode:paper.mode,label,quote,prompt,figure,local,topic,page},topic);
       });
     }
     const review = root.querySelector(".pl-review");

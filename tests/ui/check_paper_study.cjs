@@ -73,6 +73,7 @@ async function check(browser,width) {
   await modal.getByText("Save note").click();
   await select();
   await p.locator(".ps-select").getByText("Ask",{exact:true}).click();
+  assert.equal(await modal.locator(".ps-example pre").count(),0);
   await modal.getByText("Show code").click();
   assert.match(await modal.locator(".ps-example").innerText(),/def merge/);
   assert.equal(chats.length,0);
@@ -142,7 +143,7 @@ async function check(browser,width) {
   await close();
   assert.equal(await p.evaluate(()=>CSS.highlights.get("paper-notes").size),0);
   await p.goto(origin+"/#/papers/loopserve/master");
-  await p.waitForSelector("#step-problem[open] .pl-scene");
+  await p.waitForSelector("#step-problem[open] .paper-aid");
   await p.click("#step-method > summary");
   assert.match(await p.innerText(".ps-caption"),/2 fewer waves/);
   await p.locator("[data-param=A]").selectOption("4");
@@ -167,7 +168,7 @@ async function check(browser,width) {
   await p.waitForSelector("#step-method[open]");
   user = "another";
   await p.reload();
-  // This member has not seen the first member's prediction or revealed evidence.
+  // This member has not seen the first member's prediction and can read the evidence immediately.
   await p.waitForSelector("#step-results [data-pick]",{state:"attached"});
   await p.locator("[data-notebook]").filter({hasText:"(0)"}).waitFor();
   await p.goto(origin+"/#/papers/streamjit/skim");

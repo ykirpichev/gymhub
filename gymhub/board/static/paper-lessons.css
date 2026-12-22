@@ -44,11 +44,12 @@
 .pl-review { scroll-margin-top:65px; }
 .pr-reader .pr-summary > [hidden], .pl-review [hidden], .pl-help [hidden] { display:none; }
 
-.pr-reader article.pr-summary > .paper-predict:not(.answered) ~ * { display:none; }
+.pl-story > summary, .pl-help summary, .pl-guess summary { cursor:pointer; font-size:14px; line-height:1.5; font-weight:550; color:var(--text); }
+.pl-story > summary::marker, .pl-help summary::marker, .pl-guess summary::marker { color:var(--muted); }
 .pl-guess { padding:10px 0; font-size:14px; }
-.pl-guess summary { cursor:pointer; font-weight:650; color:var(--good); }
 
-.pl-story .pl-inline { border:0; background:none; color:var(--good); padding:0; cursor:help; font:inherit; text-decoration:underline dotted; text-underline-offset:3px; }
+
+.pr-guide .pl-inline { border:0; background:none; color:var(--good); padding:0; cursor:help; font:inherit; text-decoration:underline dotted; text-underline-offset:3px; }
 
 /* Paired examples in the introduction and the method. */
 .pi-picture { font-size:13px; font-variant-numeric:tabular-nums; margin:14px 0 8px; }

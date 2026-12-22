@@ -42,13 +42,16 @@ async function check(browser,width) {
   const open = async id=>{
     await p.goto(origin+"/#/papers/"+id+"/understand");
     await p.locator(".pr-modes [aria-current][href$='/"+id+"/understand']").waitFor();
-    await p.waitForSelector("#step-problem[open] .pl-scene");
+    await p.waitForSelector("#step-problem[open] .paper-aid");
+    assert.equal(await p.locator(".pl-scene:visible, [data-lost]:visible").count(),0);
     assert.equal(await p.locator("[data-pick]:visible").count(),0);
     if (preview) {
       if (width>=600) await p.waitForSelector(".pr-sheet canvas");
       await p.screenshot({path:path.join(preview,id+width+".png")});
     }
     await fits();
+    await p.click("#step-problem .pl-story > summary");
+    await p.waitForSelector(".pl-scene");
   };
   const jump = id=>p.selectOption(".pw-nav select",id);
   await open("flash-attention");
@@ -59,9 +62,10 @@ async function check(browser,width) {
   const problem = p.locator("#step-problem");
   await problem.locator(".pl-inline").first().click();
   await problem.locator("[data-return]").click();
+  await problem.locator(".pl-help summary").click();
   await problem.locator("[data-lost]").click();
   await problem.locator("[data-level='2']").click();
-  assert.match(await problem.innerText(".pl-definition"),/Σ exp/);
+  assert.match(await problem.locator(".pl-definition").innerText(),/Σ exp/);
   await problem.locator("[data-rate=yes]").click();
   await jump("equation");
   await p.click("[data-score=four]");
@@ -77,13 +81,16 @@ async function check(browser,width) {
   await p.selectOption("[data-param=A]","4");
   assert.match(await p.innerText(".ps-model"),/saves 0 waves/);
   await jump("results");
+  await p.waitForSelector("#step-results .pr-chart");
+  await p.click("#step-results .pl-guess summary");
   await p.click("[data-pick='-1']");
   await p.waitForSelector("#step-results .pr-chart");
   await fits();
   await open("biseek");
-  assert.match(await problem.innerText("[data-term=attention]"),/✓/);
+  assert.match(await problem.locator("[data-term=attention]").textContent(),/✓/);
+  await problem.locator(".pl-help summary").click();
   await problem.locator("[data-lost]").click();
-  assert.match(await problem.innerText(".pl-definition"),/Start here · causal/);
+  assert.match(await problem.locator(".pl-definition").innerText(),/Start here · causal/);
   await p.selectOption("[data-person]","receiver");
   assert.equal(await p.locator(".pl-target[data-actor='1']").count(),2);
   await p.selectOption("[data-mask]","past");
@@ -100,8 +107,9 @@ async function check(browser,width) {
   await method.locator(".pl-help summary").click();
   await method.locator("[data-coach='1']").click();
   const question = p.locator(".ps-dialog textarea");
-  assert.match(await question.inputValue(),/everyday analogy/);
-  assert.match(await p.innerText(".ps-example"),/annotating a film/);
+  assert.match(await question.inputValue(),/cited passage/);
+  assert.match(await p.innerText(".ps-example"),/View p\. [0-9]+/);
+  assert.doesNotMatch(await p.innerText(".pt-context pre"),/GymHub illustration only/);
   await p.click("[data-close-study]");
   const answer = p.locator(".pl-review textarea");
   await jump("@review");
@@ -130,7 +138,7 @@ async function check(browser,width) {
   await p.reload();
   await answer.waitFor();
   assert.equal(await answer.inputValue(),"");
-  assert.doesNotMatch(await problem.innerText("[data-term=attention]"),/✓/);
+  assert.doesNotMatch(await problem.locator("[data-term=attention]").textContent(),/✓/);
   assert.deepEqual(errors,[]);
   await p.close();
 }

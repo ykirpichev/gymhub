@@ -300,7 +300,13 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     </section>`;
   }
 
+  function optionalPrediction(lesson,prediction,pick) {
+    return `<details class="pl-guess"><summary>${pick===undefined?"Predict the result":"Review prediction"}</summary>
+      ${lesson.before ? `<p>${esc(lesson.before)}</p>` : ""}${predictionHtml(prediction,pick)}</details>`;
+  }
+
   function stepHtml(paper, step, index, data, open) {
+    const lesson = paperLessons.get(paper);
     const done = data.done.includes(step.id);
     const pick = data.predictions?.[step.id] ?? (done ? -1 : undefined);
     const reads = (step.read || []).map(([label, n]) => `<a href="${pageOf(paper, n)}" target="_blank" rel="noopener noreferrer">${esc(label)} · p. ${n} ↗</a>`).join("");
@@ -310,12 +316,11 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       <summary><span class="paper-num">${done ? "✓" : index + 1}</span><span class="paper-step-title"><b>${esc(step.title)}</b>
         <small>${step.minutes} min${done ? " · done" : data.skipped?.includes(step.id) ? " · skipped" : ""}</small></span>${studioIcon("chevron")}</summary>
       <div class="paper-step-body">
-        ${paperLessons.intro(paper,step)}
-        ${step.prediction ? predictionHtml(step.prediction, pick) : ""}
-        <div class="paper-evidence" ${step.prediction && pick === undefined ? "hidden" : ""}>
+        ${step.prediction ? lesson ? optionalPrediction(lesson,step.prediction,pick) : predictionHtml(step.prediction,pick) : ""}
+        <div class="paper-evidence" ${!lesson && step.prediction && pick === undefined ? "hidden" : ""}>
         ${reads ? `<div class="paper-read"><b>${studioIcon("book")} In the paper</b>${reads}</div>` : ""}
         ${step.aid ? `<div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>` : ""}
-        ${["results","new","backward"].includes(step.id) ? paperLessons.help(paper,step.id) : ""}
+        ${paperLessons.intro(paper,step)}
         ${step.expanded ? `<details class="pr-expand"><summary>Read the full explanation</summary><div class="paper-aid">${text(step.expanded)}</div></details>` : ""}
         ${paperReader.derivation(paper,step)}
         ${paper.guide?.figureStep === step.id ? paperReader.figure(paper) : ""}
@@ -765,7 +770,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const skim = paper.mode === "skim";
     const guide = paper.guide;
     const skimPrompt = skim && lesson && result && data.predictions?.[result.id]==null && !data.done.includes(result.id);
-    const prediction = skimPrompt ? `<div class="pl-before">${lesson.before}</div>${predictionHtml(result.prediction)}` : "";
+    const prediction = skimPrompt ? optionalPrediction(lesson,result.prediction) : "";
     // Keep an unreviewed or automatic draft's notice in sight. A reviewed one goes with the source details.
     const banner = library.banner(paper);
     const notice = !guide || paper.status || paper.drafted?.automatic;
@@ -784,7 +789,6 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         ${skim ? `<p class="small muted">${hint}</p>` : `
         ${guide ? "" : progress}
         <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : guide ? hint : guestMode() ? "Open the PDF next to this page. Your progress stays in this browser." : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>`}
-        ${!skim && id === "flash-attention" ? flashPilot.link() : ""}
       </header>
       ${openingPick !== undefined && result && !(guide && openingPick === -1) ? predictionHtml(result.prediction, openingPick) : ""}
       ${guide ? paperReader.summary(paper,prediction) : ""}
@@ -792,6 +796,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       ${skim ? "" : `${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
       ${lesson ? paperLessons.finish(paper) + paperWorkspace.html(paper) : ""}
       ${guide ? paperReader.outcome(paper) : ""}
+      ${id === "flash-attention" ? flashPilot.link() : ""}
       ${proveHtml(paper, new Set())}
       ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}`}
       ${guide ? "</div>" : ""}

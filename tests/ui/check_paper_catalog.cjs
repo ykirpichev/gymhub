@@ -49,7 +49,9 @@ async function check(browser,width) {
     if (steps.some(s=>s.prediction)) {
       if (note) {
         await page.locator(".pl-story").waitFor();
-        assert.equal(await page.locator(".pr-chart:visible").count(),0);
+        assert.equal(await page.locator(".pr-chart:visible").count(),1,id);
+        assert.equal(await page.locator(".pl-scene:visible, [data-pick]:visible").count(),0,id);
+        await page.click(".pl-guess summary");
       } else assert.equal(await page.locator(".pr-chart,.pr-pdf,.paper-step").count(),0);
       await page.click("[data-pick='-1']");
     }
@@ -108,16 +110,20 @@ async function check(browser,width) {
     if (note) {
       const first = page.locator("#step-problem .pl-story");
       await first.waitFor();
-      const top = await first.evaluate(el=>el.getBoundingClientRect().top);
+      const top = await page.locator("#step-problem .paper-evidence > .paper-aid").evaluate(el=>el.getBoundingClientRect().top);
+      assert.equal(await first.locator(".pl-scene").isVisible(),false,id);
+      assert(await first.evaluate(el=>el.getBoundingClientRect().top)>top,id);
       assert(top<600,id+" explanation starts at "+top);
       assert.equal(await page.locator(".pl-review [data-revisit]").count(),4,id);
       assert.equal(await page.locator(".pl-help").count(),4,id);
       const intro = page.locator("#step-problem .pl-help");
+      await intro.locator("summary").click();
       await intro.locator("[data-lost]").click();
       await intro.locator("[data-level='2']").click();
       assert((await intro.locator(".pl-definition p").first().textContent()).length>15,id);
       await intro.locator("[data-return]").click();
       if (id!=="biseek") {
+        await first.locator("summary").click();
         assert(await first.locator(".pl-inline").count()>0,id+" inline glossary");
         if (width===1280) {
           // Exercise every allowed setting, including zeroes, ties and extremes.

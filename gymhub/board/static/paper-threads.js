@@ -4,7 +4,7 @@
 // The only network action here is an explicit submit through the existing tutor.
 const paperThreads = (() => {
   const roles = [
-    ["Tutor","Explain the idea intuitively. Use a small example if helpful.",0],
+    ["Tutor","Answer the question directly in the paper’s terminology. Start with the selected passage. Give the shortest explanation that resolves the question. Cite only supplied pages and state when the evidence is missing. Avoid analogies, new labels and quizzes unless requested.",0],
     ["Mathematician","Derive the key steps, defining symbols and assumptions.",2],
     ["Reviewer","Challenge the evidence. Identify confounds and suggest a control.",4],
     ["Engineer","Explain implementation tradeoffs with a small illustrative code example.",5],
@@ -127,7 +127,9 @@ const paperThreads = (() => {
         examples();
         save();
       };
-      examples();
+      // A selected sentence is the question's context. Show prepared examples
+      // only when the reader chooses a topic or has no access to live answers.
+      if (!t.pick?.raw || !available) examples();
       function refresh() { render(t); save(); }
       find("[data-threads]").onchange=e=>show(lookup(e.target.value));
       find("[data-role]").onchange=e=>{ t.role=+e.target.value; if(t.role===t.compare) delete t.compare; refresh(); };
