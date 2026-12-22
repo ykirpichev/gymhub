@@ -21,7 +21,9 @@ async function check(browser, base, width) {
   await page.waitForURL(base + "/gyms/rattle");
   const first = page.locator('a[href="/gyms/rattle/why_proofs"]').first();
   await first.waitFor({state:"attached"});
-  await page.getByText(/Each of the 121 coding exercises follows/).first().waitFor();
+  const details = page.locator(".course-details");
+  await details.locator(":scope > summary").click();
+  await details.getByText(/Each of the 121 coding exercises follows/).first().waitFor();
   assert.match(await page.locator("body").innerText(), /121\s+lessons/);
   await fits();
   await first.click();

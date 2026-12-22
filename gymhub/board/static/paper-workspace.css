@@ -131,9 +131,6 @@ body:has(#view > .pr-reader) > .app-footer { display:none; }
 }
 .pr-tools [data-pdf-back],.pr-tools [data-pdf-forward] { font-size:17px; }
 
-/* Keep feedback available without covering either scroll surface. */
-body:has(#view > .pr-reader) > .feedback-launch { position:static; margin:0 12px 4px; }
-body:has(#view > .pr-reader) .content-comment-launch { font-size:12px; padding:2px 8px; box-shadow:none; }
 .pr-reader .paper-head details { font-size:13px; margin-top:4px; color:var(--muted); }
 .pr-reader .paper-head details summary { cursor:pointer; }
 .pr-reader .pr-guide .pr-summary .pw-map { padding-inline:0; }

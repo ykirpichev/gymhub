@@ -174,12 +174,6 @@ const publicLibrary = (() => {
           write("last", key);
           write("resume", JSON.stringify({key, course:data.gyms.find(g => g.id === id).title, title:data.problem.title}));
           await renderProblem(id, slug);
-          const statement = view.querySelector(".q-statement, #tab-statement");
-          if (statement && !statement.querySelector("h1")) {
-            const heading = document.createElement("h1");
-            heading.textContent = data.problem.title;
-            statement.prepend(heading);
-          }
           await mountCourseNav(flashCourse.canonical(id), slug);
         }
       }

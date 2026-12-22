@@ -36,8 +36,6 @@ async function renderIde(gymId, slug) {
   state.cleanup = () => {
     ide.disposed = true;
     document.body.classList.remove("ide-mode");
-    const feedback = document.querySelector(".ide-status .feedback-launch");
-    if (feedback) document.body.append(feedback);
     document.removeEventListener("pointerdown", closeCourses);
     window.removeEventListener("keydown", onKey, true);
     state.editor?.setModel(null);
@@ -147,6 +145,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
         <span id="st-runner"></span>
         <span id="st-job"></span>
         <div class="spacer"></div>
+        <button data-open-feedback>Feedback</button>
         <span id="st-pos"></span>
         <span id="st-lang"></span>
         <span id="st-solved"></span>
@@ -159,9 +158,6 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     </div>`;
 
   const $ = (id) => document.getElementById(id);
-  // Comment and Report float over other pages; here they would cover the side panel.
-  const feedback = document.querySelector(".feedback-launch");
-  if (feedback) $("st-pos").before(feedback);
   function closeCourses(event) {
     if (!event.target.closest("#ide-course")) $("ide-course")?.removeAttribute("open");
   }

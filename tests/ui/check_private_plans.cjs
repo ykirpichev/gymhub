@@ -735,6 +735,7 @@ async function check(browser, base, width) {
   await page.route("**/api/gyms/ml-coding/problems/standardize_features/editorial", route =>
     route.fulfill({json:{editorial:"Subtract the mean before dividing."}}));
   await page.goto(base + "/#/gym/ml-coding/standardize_features");
+  await page.getByRole("button", {name:"Help", exact:true}).click();
   await page.locator('[data-tab="editorial"]').click();
   await page.locator(".ed-open").waitFor();
   assert.equal(await chat.count(), 0);
@@ -747,6 +748,7 @@ async function check(browser, base, width) {
   assert.equal(questions.at(-1).gym, "ml-coding");
   assert.deepEqual(questions.at(-1).history, []);
   await page.locator('[data-tab="statement"]').click();
+  await page.getByRole("button", {name:"Help", exact:true}).click();
   await page.locator('[data-tab="editorial"]').click();
   await chat.getByText("Why subtract?").waitFor();
   await page.locator(".markdown.editorial").evaluate(element => window.getSelection().selectAllChildren(element));

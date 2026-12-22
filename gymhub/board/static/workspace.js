@@ -179,7 +179,9 @@ function mountEditorLayout(editor, monaco, anchor, {problem, output, extras = []
   controls.className = "editor-layout";
   controls.setAttribute("role", "group");
   controls.setAttribute("aria-label", "Editor layout");
-  anchor.before(controls);
+  const inMenu = anchor.matches("#more-menu");
+  if (inMenu) anchor.querySelector("hr").after(controls);
+  else anchor.before(controls);
   const visible = pane => !pane.node.classList.contains("hidden");
   const wide = matchMedia("(min-width: 901px)");
   const panes = [problem, output, ...extras];
@@ -191,7 +193,7 @@ function mountEditorLayout(editor, monaco, anchor, {problem, output, extras = []
     btn.dataset.layout = name;
     btn.setAttribute("aria-label", label);
     btn.title = label;
-    btn.innerHTML = icon(path);
+    btn.innerHTML = icon(path) + (inMenu ? label : "");
     btn.onclick = () => { action(); editor.focus(); };
     controls.append(btn);
     return btn;
@@ -226,7 +228,7 @@ function mountEditorLayout(editor, monaco, anchor, {problem, output, extras = []
     if (!entering) previous = null;
     root.classList.toggle("editor-focus", entering);
     const label = entering ? "Exit focus" : "Focus editor";
-    focus.innerHTML = entering ? icon(shrink) + "Exit focus" : icon(expand);
+    focus.innerHTML = icon(entering ? shrink : expand) + (inMenu || entering ? label : "");
     focus.setAttribute("aria-label", label);
     focus.title = label + " (" + shortcut + ")";
   }

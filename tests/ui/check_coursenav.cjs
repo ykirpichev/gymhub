@@ -26,7 +26,7 @@ async function main() {
   await page.goto(`${base}/${href(second)}`, { waitUntil: "load" });
   await at(second, "opening the page");
   const opening = page.locator(".chapter-opening");
-  if (gym === "ml-fundamentals" && !await opening.isVisible()) problems.push("deep link has no chapter context");
+  if (await opening.count()) problems.push("deep link repeats the chapter introduction");
   const links = await page.evaluate(() => ({
     prev: document.querySelector(".cn-top .cn-prev")?.getAttribute("href"),
     next: document.querySelector(".cn-top .cn-next")?.getAttribute("href"),
@@ -65,7 +65,7 @@ async function main() {
   if (drawerOpen) problems.push("Contents stayed open after picking an exercise");
 
   if (gym === "ml-fundamentals") {
-    if (!await opening.isVisible()) problems.push("course opening is missing");
+    if (!await page.locator(".toc-track[open] .track-summary").count()) problems.push("chapter context missing in Contents");
     const last = toc.items.at(-1).split("/").pop();
     await page.goto(`${base}/${href(last)}`);
     await at(last, "closing the course");
