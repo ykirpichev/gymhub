@@ -459,7 +459,7 @@ function ladderHtml(ladder, medals, key) {
     ? reached === ladder.length
       ? `<p class="small"><b>Top of the ladder.</b> Now the medals: ${medals?.thresholds ? `gold at ${speed(medals.thresholds.gold)}.` : ""}</p>`
       : `<p class="small">Your best: <b>${best ? speed(best) : "not benched yet"}</b>. Next target: <b>${speed(ladder[reached].target)}</b>. Bench to climb.</p>`
-    : `<p class="small">The starter already works; it is just slow. Submit it, Bench it, and the first idea opens. <button class="small-button ghost" data-ladder-peek>Show me the first idea</button></p>`;
+    : `<p class="small">Each step has an idea and a speed target. Bench a solution that passes its tests, and the next step opens. <button class="small-button ghost" data-ladder-peek>Show me the first step</button></p>`;
   return `<section class="ladder" aria-label="Ladder"><div class="ladder-head"><b>Ladder</b> <span class="muted small">${reached} of ${ladder.length} rungs</span></div>
     ${intro}${runChart(mine?.runs, ladder.map((rung) => rung.target), ladder[reached]?.target)}<div class="rungs">${rungs}</div></section>`;
 }
