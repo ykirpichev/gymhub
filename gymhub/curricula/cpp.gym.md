@@ -22968,15 +22968,65 @@ The loop `for (std::size_t k = i; k-- > 0;)` counts down without a mistake at 0.
 `roll_out` itself can still throw if there is no memory for the report. In a real tool, you would write each line to a log file as it happens.
 
 # 17 · Project · A key-value store
-Build a small database in three steps: parse commands, decode a log that may be damaged, and keep the data in a file that survives crashes.
+Build a small database step by step: parse commands, decode a log that may be damaged, and keep the data in a file that survives crashes.
 
 ## Turn a command line into a typed value
 id: cpp_scanner
-minutes: 8
-summary: Scan text with one position that only moves forward, and return either a typed command or an error.
+minutes: 11
+summary: See the plan of the project, then scan text with one position that only moves forward.
 concepts: scanners, std::variant, string_view, error values, parsing
 
-This project is a store you could put behind a socket: `set`, `get` and `erase` on string keys, kept in a file. This chapter builds its three parts. First, the text the user types becomes a typed command.
+**Goal:** turn a line of text into a typed command, or into an error with a reason. You need `std::string_view` and `std::from_chars` from chapter 13 and `std::variant` from chapter 12.
+
+### The project
+
+In this chapter you build a small database. It keeps text values under text keys, and the data is still there after a crash. Redis and etcd are large programs of this kind.
+
+<figure>
+<svg viewBox="0 0 600 120" width="600" role="img" aria-label="A command line goes to the parser, which gives a typed command to the store. The store keeps a map in memory and appends to a log file. After a restart, the log is replayed into the map." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M10 20h120v44H10zM180 20h110v44H180zM340 20h110v44H340zM490 20h100v44H490z"/>
+<path d="M130 42h46m-8-5l8 5-8 5M290 42h46m-8-5l8 5-8 5M450 42h36m-8-5l8 5-8 5"/>
+<path stroke-dasharray="5 4" d="M540 64v30H395V68"/><path d="M390 76l5-8 5 8"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="70" y="47">set k "a b"</text><text x="235" y="47">1. parser</text><text x="395" y="47">map</text><text x="540" y="47">log file</text>
+<text x="467" y="113">2. replay after a restart</text><text x="467" y="13">3. append</text>
+</g>
+</svg>
+<figcaption>Each lab builds one part: the parser, the replay of the log, and the store that connects the map with the file.</figcaption>
+</figure>
+
+### Why not split at the spaces?
+
+The first idea for `set note "two words"` is to split the line at its spaces. That gives four words, although the command has three: the space inside the quotes belongs to the value. What a character means depends on **where** it stands.
+
+A **scanner** solves this. It holds the text and one position. Everything before the position has been understood:
+
+| Function | If the expected thing comes next | Otherwise |
+|---|---|---|
+| `take('=')` | Moves behind it, returns `true` | Leaves the position alone, returns `false` |
+| `name()` | Moves behind the letters, returns them | Leaves the position alone, returns `nullopt` |
+| `number()` | Moves behind the digits, returns the value | Leaves the position alone, returns `nullopt` |
+| `done()` | Returns `true` at the end of the text | Returns `false` |
+
+With these functions, the code of the parser reads like the rule for the line: a name, then `=`, then a number, then the end.
+
+### Three habits
+
+| Habit | Otherwise |
+|---|---|
+| Compare the position with the size before **every** read | The parser reads past the end of the text |
+| Decide for each function what it leaves unread | Two functions both skip a character, or none does |
+| Check at the end that nothing is left | `5x` counts as 5 |
+
+### The result
+
+A line is one of several commands, or it is wrong. That is a `std::variant`. Typing errors are normal, so an error is one of the alternatives and not an exception (chapter 16).
+
+### The complete program
+
+It reads `name = number` and `name ?`:
 
 ```cpp
 #include <cctype>
@@ -22985,13 +23035,14 @@ This project is a store you could put behind a socket: `set`, `get` and `erase` 
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <variant>
 
 class Scanner {
 public:
     explicit Scanner(std::string_view text) : text_(text) {}
 
-    bool take(char c) {                              // consume c if it is next
+    bool take(char c) {
         skip_spaces();
         if (at_ == text_.size() || text_[at_] != c) return false;
         ++at_;
@@ -23012,10 +23063,14 @@ public:
         at_ = static_cast<std::size_t>(end - text_.data());
         return value;
     }
-    bool done() { skip_spaces(); return at_ == text_.size(); }
+    bool done() {
+        skip_spaces();
+        return at_ == text_.size();
+    }
 
 private:
     void skip_spaces() { while (at_ < text_.size() && text_[at_] == ' ') ++at_; }
+
     std::string_view text_;
     std::size_t at_ = 0;                             // everything before it has been understood
 };
@@ -23025,13 +23080,18 @@ struct Print { std::string name; };
 struct Bad { std::string reason; };
 using Statement = std::variant<Assign, Print, Bad>;
 
-Statement parse(std::string_view line) {             // name = number   or   name ?
+Statement parse(std::string_view line) {
     Scanner in(line);
-    auto name = in.name();
+    std::optional<std::string_view> name = in.name();
     if (!name) return Bad{"expected a name"};
-    if (in.take('?')) return in.done() ? Statement(Print{std::string(*name)}) : Bad{"text after ?"};
+
+    if (in.take('?')) {
+        if (!in.done()) return Bad{"text after ?"};
+        return Print{std::string(*name)};
+    }
+
     if (!in.take('=')) return Bad{"expected = or ?"};
-    auto value = in.number();
+    std::optional<int> value = in.number();
     if (!value) return Bad{"expected a number"};
     if (!in.done()) return Bad{"text after the number"};
     return Assign{std::string(*name), *value};
@@ -23039,20 +23099,20 @@ Statement parse(std::string_view line) {             // name = number   or   nam
 
 int main() {
     std::cout << std::get<Assign>(parse("  retries = 5")).value << ", "
-              << std::get<Print>(parse("retries ?")).name << ", "
+              << std::get<Print>(parse("retries?")).name << ", "
               << std::get<Bad>(parse("retries = 5x")).reason << '\n';
 }
 ```
 
-The program prints `5, retries, text after the number`.
+This program prints `5, retries, text after the number`.
 
-A **scanner** holds the text and one position. Each function reads one kind of thing: it either consumes it and moves the position, or leaves the position alone and says no. The grammar in `parse` then reads from top to bottom, one line per rule.
+### Practice
 
-**Splitting on spaces first doesn't work** once values may be quoted: in `set note "two words"` the space inside the quotes is data. What a character means depends on where you are, and the position in the code (inside or outside the quoted loop) is that state.
+1. Remove the line `if (!in.done()) return Bad{"text after the number"};`. What happens with `retries = 5x`? (It becomes a valid `Assign`, so `std::get<Bad>` throws.) Undo it.
+2. What does `parse("retries = 99999999999")` return? (`expected a number`: `from_chars` reports that it doesn't fit in an `int`.)
+3. Add a statement `name += number` with its own struct. Which character do you have to take before `=`?
 
-**The result is a variant.** Code that runs commands calls `std::visit` and gets a compile error when someone adds a statement and forgets a case. An error is an ordinary alternative, since typing errors are expected.
-
-Three habits avoid most parser bugs: compare the position with the size before every read; decide what each function leaves unread; and check at the end that nothing is left over, or `5x` passes as 5.
+**Further reading:** [`std::from_chars`](https://en.cppreference.com/w/cpp/utility/from_chars), [`std::visit`](https://en.cppreference.com/w/cpp/utility/variant/visit)
 
 ## Parse the store's commands
 id: kv_parse
@@ -23271,20 +23331,73 @@ A word is built in a `std::string`, not cut out as a `string_view`, because esca
 
 ## Records in a binary log
 id: cpp_binary_log
-minutes: 9
-summary: Write integers in a fixed byte order, frame records with lengths, and detect damage with a checksum.
+minutes: 11
+summary: Write integers in a fixed byte order, put a length in front of each record, and detect damage with a checksum.
 concepts: binary formats, little endian, framing, checksums, torn writes
 
-The store's file is a **log**: every change is appended as a record, and reading the log from the start rebuilds the data. Appending never touches old bytes, so a crash can only damage the end.
+**Goal:** write records to a file so that a reader finds the end of each one and notices damage. You need `std::string_view` from chapter 13.
+
+The store could write one line per change: `color=blue`. That works until a value contains a line break, and then one record becomes two. And if the power fails while a line is written, the file ends with `color=bl`. This looks like a valid record with a wrong value.
+
+### A log
+
+The file of the store is a **log**: each change is added at the end, and nothing before it is touched. Reading the log from the start gives the data again. A crash can only damage the end.
+
+Each record gets a header:
+
+| Bytes | Content | Protects against |
+|---|---|---|
+| 4 | Checksum of everything after it in this record | Bytes that are wrong or missing |
+| 4 | Length of the text | Values that contain a separator. The value can contain any byte |
+| … | The text | |
+
+### Numbers as bytes
+
+A 32-bit number has four bytes. Which one comes first depends on the processor. **Little endian** means: the least significant byte first.
+
+| Number | Bytes in the file (hexadecimal) |
+|---|---|
+| 10 | `0A 00 00 00` |
+| 258 (= 1 · 256 + 2) | `02 01 00 00` |
+
+With `memcpy`, the file would contain the order of this machine. Shifts define the order themselves, so every machine reads the same number:
 
 ```cpp
+out += static_cast<char>(x >> shift);                                  // write: shift = 0, 8, 16, 24
+x |= std::uint32_t{static_cast<unsigned char>(in[i])} << (8 * i);      // read: i = 0, 1, 2, 3
+```
+
+The conversion to `unsigned char` is necessary. A `char` can be negative, and then its sign would set all the higher bits.
+
+### Checksums
+
+A **checksum** is a small number that is computed from all bytes. The writer stores it, and the reader computes it again. If a byte has changed, the two almost certainly differ.
+
+This program uses FNV-1a, because it fits in one line. Real storage systems often use CRC-32C, for which processors have an instruction. Both find accidents, not attacks: whoever changes the file on purpose can also write a new checksum.
+
+### Never trust a length
+
+A damaged length can be any number up to 4 billion:
+
+| Write | Problem |
+|---|---|
+| `std::string text(length, '\0');` before any check | Asks for up to 4 GB of memory |
+| `if (length + 8 > size)` with 32-bit numbers | The sum can wrap around and become small |
+| `if (length > size - 8)`, after `size >= 8` has been checked | None |
+
+So check in this order: is the header there, is the text there, is the checksum right. Only then use the text.
+
+### The complete program
+
+```cpp
+#include <cassert>
 #include <cstdint>
 #include <iostream>
 #include <optional>
 #include <string>
 #include <string_view>
 
-void put_u32(std::string& out, std::uint32_t x) {    // least significant byte first, on every machine
+void put_u32(std::string& out, std::uint32_t x) {
     for (int shift = 0; shift < 32; shift += 8) out += static_cast<char>(x >> shift);
 }
 std::uint32_t get_u32(std::string_view in) {
@@ -23298,42 +23411,51 @@ std::uint32_t checksum(std::string_view bytes) {     // FNV-1a
     return h;
 }
 
-std::string frame(std::string_view text) {           // [checksum][length][text]
+std::string frame(std::string_view text) {           // checksum, length, text
     std::string body;
     put_u32(body, static_cast<std::uint32_t>(text.size()));
     body += text;
     std::string out;
-    put_u32(out, checksum(body));                    // covers the length too
+    put_u32(out, checksum(body));                    // the checksum covers the length, too
     return out + body;
 }
 
+// The text of the first record, or nothing if it is damaged.
 std::optional<std::string_view> unframe(std::string_view in) {
-    if (in.size() < 8) return std::nullopt;          // the header is cut off
+    if (in.size() < 8) return std::nullopt;                                  // no complete header
     const std::uint32_t length = get_u32(in.substr(4));
-    if (length > in.size() - 8) return std::nullopt; // the text is cut off, or the length is garbage
+    if (length > in.size() - 8) return std::nullopt;                         // no complete text
     if (checksum(in.substr(4, 4 + std::size_t{length})) != get_u32(in)) return std::nullopt;
     return in.substr(8, length);
 }
 
 int main() {
-    std::string record = frame("color=blue");
-    std::string torn = record.substr(0, record.size() - 3);
-    std::string flipped = record;
-    flipped[10] ^= 1;                                // one bit
-    std::cout << *unframe(record) << ' ' << record.size() << ' '
-              << unframe(torn).has_value() << unframe(flipped).has_value() << '\n';
+    const std::string record = frame("color=blue");
+    assert(record.size() == 18);
+    assert(unframe(record) == "color=blue");
+    assert(unframe(record + frame("size=3")) == "color=blue");               // stops at its end
+
+    assert(!unframe(record.substr(0, record.size() - 3)));                   // cut off
+    std::string changed = record;
+    changed[10] ^= 1;                                                        // one bit
+    assert(!unframe(changed));
+
+    std::string huge = record;
+    huge[7] = '\xFF';                                                        // the length is now about 4 billion
+    assert(!unframe(huge));
+    std::cout << record.size() - 8 << " bytes of text, 8 bytes of header\n";
 }
 ```
 
-The program prints `color=blue 18 00`.
+This program prints `10 bytes of text, 8 bytes of header`.
 
-**Why lengths?** Values may contain any byte, so no separator is safe. With the length first, the reader knows how much to take and can jump to the next record.
+### Practice
 
-**Byte order.** Writing the `std::uint32_t` with `memcpy` stores it in the machine's order, and a struct also brings padding. Shifts define the order in the file, whatever machine reads it. Convert each byte through `unsigned char`: a plain `char` may be negative, and the sign bits would spill into the rest.
+1. Remove the check of the checksum. Which assert fails? (`!unframe(changed)`: the length is right, so only the checksum can notice it.) Undo it.
+2. Remove the conversion to `unsigned char` in `get_u32` and write `std::uint32_t(in[i])` instead. Which assert fails? (The first one with `unframe`: the checksum contains bytes above 127.) Undo it.
+3. Write `int count_records(std::string_view log)`. It calls `unframe` again and again, each time behind the last record, and stops at the first damage. Test it with `frame("a") + frame("") + frame("b")`. (3. For the empty text, the record is only its header.)
 
-**Torn writes.** When the power fails in the middle of an append, the file ends with part of a record, or with the right length and unwritten bytes in it. The length check finds the first kind, the checksum the second. FNV-1a is short and good at catching accidents; storage systems use CRC-32C, which has hardware support. Neither stops someone who changes the file on purpose.
-
-**Never trust a length you read.** `std::string text(length, '\0')` with a damaged length asks for up to 4 GB before anything has been checked. Compare with the bytes that are really there, and write it so that it can't overflow: `length > in.size() - 8` after checking `in.size() >= 8`, not `length + 8 > in.size()`, which wraps when both sides are 32 bits wide.
+**Further reading:** [Endianness](https://en.cppreference.com/w/cpp/types/endian), [FNV hash](https://en.wikipedia.org/wiki/Fowler%E2%80%93Noll%E2%80%93Vo_hash_function)
 
 ## Rebuild the data from a damaged log
 id: kv_replay
@@ -23564,9 +23686,50 @@ Why stop at the first bad record instead of searching for the next good one? Lat
 
 ## Keep a file correct through a crash
 id: cpp_durable_files
-minutes: 8
-summary: Append and flush, cut off a damaged tail, and replace a whole file with a temporary file and rename.
-concepts: append mode, flush, fsync, resize_file, atomic rename
+minutes: 10
+summary: Append and flush, cut off a damaged end, and replace a whole file in one step.
+concepts: append mode, flush, resize_file, atomic rename, compaction
+
+**Goal:** change a file so that a crash at any moment leaves usable data. You need streams and `fs::rename` from chapter 15.
+
+A store writes its whole map to `data.txt` after each change. One day the program is killed while it writes. The file now contains the first third of the new data, and the old data is gone. Opening the file for writing had already deleted it.
+
+### Where are the bytes?
+
+What you write passes through two buffers before it is on the disk:
+
+| Step | The bytes are now | They survive |
+|---|---|---|
+| `log << record` | In the buffer of the stream, inside your program | Nothing |
+| `log << std::flush` | With the operating system | A crash of the program |
+| `fsync` (the lesson after the next lab) | On the disk | A power failure |
+
+So a store must flush before it tells its user that the change is saved.
+
+### Three operations that are safe
+
+| Task | How | Why it is safe |
+|---|---|---|
+| Add a change | Open with `std::ios::app`, write one record, flush | Old bytes are never touched. Only the last record can be damaged |
+| Repair after a crash | `fs::resize_file(path, valid)` cuts off the damaged end | Everything before it was checked by its checksums |
+| Replace the content | Write `path` + `.tmp`, close it, check it, then `fs::rename` | On Linux and macOS, `path` is always the old file or the new one |
+
+**Cut before you append.** Reading stops at the first damaged record. If new records came after it, nobody would ever read them.
+
+### Compaction
+
+A log grows with each change, even if the same key is set again and again. From time to time, the store writes a new log that contains only the current data. This is called **compaction**, and it is the third operation of the table.
+
+Two details are easy to miss:
+
+| Detail | Otherwise |
+|---|---|
+| Put the temporary file into the **same folder** | It may be on another disk, and then the rename fails |
+| After the rename, close the log and open it again | An open stream still belongs to the old file, which has no name any more. All further changes are lost |
+
+If the program crashes before the rename, a `.tmp` file is left. It was never part of the store. The next compaction overwrites it.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -23586,41 +23749,47 @@ std::string read_all(const fs::path& path) {
 
 void replace_file(const fs::path& path, const std::string& content) {
     fs::path tmp = path;
-    tmp += ".tmp";                                   // same folder, so the rename stays on one file system
+    tmp += ".tmp";                                            // the same folder
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
     out << content;
-    out.close();                                     // flushes, and sets the state if that fails
+    out.close();                                              // writes the rest of the buffer
     if (!out) throw std::runtime_error("cannot write " + tmp.string());
-    fs::rename(tmp, path);                           // readers see the old file or the new one
+    fs::rename(tmp, path);
 }
 
 int main() {
     const fs::path path = fs::temp_directory_path() / "cpp-course-durable.log";
-    std::ofstream(path, std::ios::binary) << "one;two;thr";   // a crash cut the last record
+    std::ofstream(path, std::ios::binary) << "one;two;thr";   // a crash has cut the last record
 
-    fs::resize_file(path, 8);                        // keep the good part
+    fs::resize_file(path, 8);                                 // keep the good part
     std::ofstream log(path, std::ios::binary | std::ios::app);
-    log << "three;" << std::flush;                   // in the file now, not only in our buffer
+    log << "three;";
+    assert(read_all(path) == "one;two;");                     // still in our buffer
+    log << std::flush;
     assert(read_all(path) == "one;two;three;");
-    log.close();
 
     replace_file(path, "three;");
-    std::cout << read_all(path) << ' ' << fs::file_size(path) << '\n';
+    log << "lost;" << std::flush;                             // goes to the old file, without an error
+    assert(read_all(path) == "three;");
+
+    log.close();
+    log.open(path, std::ios::binary | std::ios::app);         // now it is the new file
+    log << "four;" << std::flush;
+    std::cout << read_all(path) << '\n';
+    log.close();
     fs::remove(path);
 }
 ```
 
-The program prints `three; 6`.
+This program prints `three;four;`. The asserts show Linux and macOS. On Windows, a file can't be replaced while it is open.
 
-**Append and flush.** `std::ios::app` writes at the end of the file every time. An `ofstream` collects small writes in a buffer inside your process, so a crash of the program loses them. `std::flush` hands them to the operating system, after which they survive a crash of the program.
+### Practice
 
-**Power loss is a different failure.** The operating system also keeps written data in memory for a while. To force it to the disk you call `fsync(fd)` (POSIX) or `FlushFileBuffers` (Windows). The standard library has no portable way to do it. An `fsync` takes from about 0.1 ms on a fast SSD to 10 ms on a hard disk, so databases share one among many commits.
+1. Remove the line with `fs::resize_file`. What does the file contain after the first flush? (`one;two;thrthree;`: the damaged record has swallowed the new one.) Undo it.
+2. Open the log without `std::ios::app`. What is left of `one;two;`? (Nothing. Opening a file for writing deletes its content.) Undo it.
+3. Where can the program be killed inside `replace_file` without losing data? Go through it line by line. (Everywhere. Until the rename, `path` hasn't changed.)
 
-**Cut before you append.** Records written after a damaged tail would be unreachable, because replay stops at the damage. So a store first cuts the file with `resize_file`.
-
-**Compaction.** A log grows with every change, even if the same key is set over and over. From time to time the store writes a fresh log with only the live data. Doing that in place is dangerous: a crash halfway leaves neither the old data nor the new. Write a temporary file next to the original and `rename` it. On POSIX systems a rename replaces the target in one step. A leftover `.tmp` file from a crash was never part of the store and is simply overwritten.
-
-After the rename, a stream that was already open still refers to the **old** file, which now has no name. Reopen the log, or everything you append is lost.
+**Further reading:** [`std::filesystem::rename`](https://en.cppreference.com/w/cpp/filesystem/rename), [`std::basic_ofstream`](https://en.cppreference.com/w/cpp/io/basic_ofstream)
 
 ## A store that survives crashes
 id: kv_store
@@ -24036,6 +24205,485 @@ The order in the constructor matters: replay, cut the damaged tail, then open fo
 The two classic compaction bugs are writing over the file in place, which loses all data if the process dies halfway, and appending to the old stream after the rename, which writes to a file that no longer has a name.
 
 What a real store adds: `fsync` of the file before the rename and of its folder after it; group commit, so that many writers share one `fsync`; an index of file positions instead of values in memory (Bitcask); and sorted files with merges, so that keys needn't fit in memory (LevelDB, RocksDB). All of them start from this log.
+
+## Survive a power failure
+id: cpp_power_failure
+minutes: 10
+summary: Write with system calls, force the data to the disk with fsync, and learn what that costs.
+concepts: file descriptors, write, fsync, durability, RAII
+
+**Goal:** know when data is really on the disk, and wrap system calls in a class. You need `std::system_error` from chapter 16 and move-only classes from chapter 11.
+
+Your store flushes after each change, so it survives when the program crashes. But the operating system keeps written data in memory, often for some seconds, because disks are slow. If the power fails in this time, changes are missing that the user was told were saved. For a list of settings that is annoying. For payments it is not acceptable.
+
+### System calls
+
+The C++ library has no portable function that forces data to the disk. On Linux and macOS, you use the calls of the system. They work with a **file descriptor**, a small `int` that stands for the open file:
+
+| Call | What it does | On failure |
+|---|---|---|
+| `open(path, flags, mode)` | Opens a file and returns the descriptor | `-1` and `errno` |
+| `write(fd, data, size)` | Writes **up to** `size` bytes and returns how many it was | `-1` and `errno` |
+| `fsync(fd)` | Waits until the disk has everything of this file | `-1` and `errno` |
+| `close(fd)` | Closes the file. It does **not** wait for the disk | `-1` and `errno` |
+
+Two of them have a catch:
+
+- `write` can write less than you asked for. Repeat it with the rest. If it fails with `EINTR`, a signal interrupted it, so call it again.
+- If `fsync` fails, don't just call it again. The system may already have thrown the data away, and the second call can succeed without having written it. Treat the file as damaged.
+
+On macOS, `fsync` doesn't empty the cache inside the disk. There, use `fcntl(fd, F_FULLFSYNC)`. On Windows, the function is called `FlushFileBuffers`.
+
+### What must be synced?
+
+| You did this | Call `fsync` for |
+|---|---|
+| Appended a record | The file |
+| Wrote a temporary file and want to rename it | The file **before** the rename, then its folder **after** the rename |
+| Created a new file | The file and its folder |
+
+The name of a file is stored in its folder. Without the second `fsync`, the old name can come back after a power failure.
+
+### What does it cost?
+
+| Operation | Rough time |
+|---|---|
+| `write` of a small record | 1 µs |
+| `fsync`, fast SSD for servers | 0.05 to 0.5 ms |
+| `fsync`, simple SSD | 1 to 5 ms |
+| `fsync`, hard disk | 10 ms |
+
+With one `fsync` per change, a hard disk saves about 100 changes per second. Databases therefore collect the changes of many users, write them together and call `fsync` once for all. This is called **group commit**. Many also let you choose: Redis, for example, syncs once per second by default if its log is turned on, and can lose about one second.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <cerrno>
+#include <fcntl.h>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <unistd.h>
+#include <utility>
+
+[[noreturn]] void fail(const char* what) {
+    throw std::system_error(errno, std::generic_category(), what);
+}
+
+class LogFile {                                               // owns one file descriptor
+public:
+    explicit LogFile(const std::filesystem::path& path)
+        : fd_(::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644)) {
+        if (fd_ < 0) fail("open");
+    }
+    ~LogFile() { if (fd_ >= 0) ::close(fd_); }
+    LogFile(LogFile&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
+    LogFile& operator=(LogFile&& other) noexcept {
+        std::swap(fd_, other.fd_);
+        return *this;
+    }
+
+    void append(std::string_view data) {
+        while (!data.empty()) {
+            const ssize_t written = ::write(fd_, data.data(), data.size());
+            if (written < 0) {
+                if (errno == EINTR) continue;                 // interrupted: try again
+                fail("write");
+            }
+            data.remove_prefix(static_cast<std::size_t>(written));
+        }
+    }
+    void sync() {
+        if (::fsync(fd_) != 0) fail("fsync");
+    }
+
+private:
+    int fd_;
+};
+
+int main() {
+    const auto path = std::filesystem::temp_directory_path() / "cpp-course-sync.log";
+    std::filesystem::remove(path);
+
+    LogFile log(path);
+    log.append("set a 1\n");
+    log.append("set b 2\n");
+    log.sync();                                               // one fsync for both changes
+    assert(std::filesystem::file_size(path) == 16);
+
+    LogFile moved = std::move(log);                           // the descriptor has one owner
+    moved.append("set c 3\n");
+    moved.sync();
+    std::cout << std::filesystem::file_size(path) << " bytes on the disk\n";
+    std::filesystem::remove(path);
+}
+```
+
+This program prints `24 bytes on the disk`.
+
+### Practice
+
+1. Call `log.append("x");` after the move. What happens? (`write` fails for the descriptor -1, and the program ends with `write: Bad file descriptor`.) Undo it.
+2. Measure 200 rounds of `append` and `sync` with `steady_clock` (chapter 15). Then call `sync` only once at the end. How large is the difference on your disk? (A folder such as `/tmp` can be in memory. Use a file in your home folder.)
+3. Write a function `sync_folder(const std::filesystem::path& folder)`. Open the folder with `O_RDONLY | O_DIRECTORY`, and call `fsync` for this descriptor.
+
+**Further reading:** [`fsync(2)`](https://man7.org/linux/man-pages/man2/fsync.2.html), [`write(2)`](https://man7.org/linux/man-pages/man2/write.2.html), [Redis persistence](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)
+
+## Review: the store
+id: cpp_store_review
+minutes: 6
+summary: What each part of the store promises, how to test it, and what a real database adds.
+concepts: review, parsing, binary formats, crash recovery, testing
+
+**Goal:** explain why the store keeps its data through a crash, and know its limits.
+
+### What each part promises
+
+| Part | Promise | Relies on |
+|---|---|---|
+| Parser | A typed command, or the first error with its reason | Nothing |
+| Record | Damage is noticed, and any byte is allowed in a value | Checksum and lengths |
+| Replay | All good records up to the first bad one, and where it starts | The record |
+| Store | A change is in the file when `set` returns | Append and flush |
+| Compaction | The old log or the new one, never a half | A temporary file and `rename` |
+
+Each part can be tested alone, because each one talks to the next through simple values. That is the reason for `std::string_view` as the input of `replay`: a test needs no file.
+
+### How to test for crashes
+
+A crash is hard to cause at the right moment. It is easier to create the file that it would leave:
+
+| Test | How |
+|---|---|
+| Cut the log | Try **every** length from 0 to the full size. The data must always be a state that existed before |
+| Change a byte | Flip one bit at every position. No wrong value may appear |
+| Crash without a destructor | Copy the file while the store is open, and open the copy |
+| Crash during compaction | Put a `.tmp` file with half of the data next to the log |
+
+### What a real database adds
+
+| Limit of this store | Usual solution |
+|---|---|
+| All data must fit in memory | Keep only the positions in memory, or sorted files on the disk (LSM tree, B-tree) |
+| One user at a time | Locks, or one thread that does all changes (chapter 18) |
+| Reading the whole log at the start | Snapshots |
+| Several changes are not one unit | Transactions |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. A store cuts off the damaged end before it appends.
+2. `length + 8 > size` is a dangerous check.
+3. `flush` is enough for a crash of the program, but not for a power failure.
+
+The next lab adds the last row of the table, transactions, in memory. It doesn't say which techniques it needs.
+
+**Further reading:** [Files are hard](https://danluu.com/file-consistency/), [SQLite: atomic commit](https://www.sqlite.org/atomiccommit.html)
+
+## Answer a session with transactions
+id: kv_session
+difficulty: hard
+minutes: 45
+summary: Run a script of commands on a store in memory, with changes that can be taken back.
+concepts: mixed practice
+
+A user connects to the store and tries out changes. They want to look at the result, and then keep the changes or take them back. Write:
+
+```cpp
+std::string run_session(std::string_view script);
+```
+
+The script has one command per line. The store is empty at the beginning. The function returns the output of all commands, and each output is one line that ends with `\n`.
+
+| Command | What it does | Output |
+|---|---|---|
+| `set KEY VALUE` | Stores the value under the key | None |
+| `get KEY` | Looks up the key | The value, or `(none)` |
+| `erase KEY` | Removes the key, if it is there | None |
+| `count VALUE` | Counts the keys that have exactly this value | The number |
+| `begin` | Starts a transaction | None |
+| `rollback` | Takes back all changes since the last open `begin`, and ends this transaction | None, or `no transaction` |
+| `commit` | Ends the last open transaction and keeps its changes | None, or `no transaction` |
+
+**Transactions can be nested.** `rollback` and `commit` always belong to the last `begin` that is still open. After a `commit` inside another transaction, the changes belong to the outer one, and its `rollback` takes them back, too. Transactions that are still open at the end of the script don't matter.
+
+**Format.** Words are separated by one or more spaces, and spaces at both ends are ignored. A line without words is ignored. If the command is unknown or the number of words is wrong, the output is `bad command`, and nothing changes. The last line may have no `\n`.
+
+For example, this script:
+
+```text
+set a 10
+begin
+set a 20
+set b 20
+count 20
+begin
+erase a
+commit
+get a
+rollback
+get a
+count 20
+rollback
+```
+
+gives:
+
+```text
+2
+(none)
+10
+0
+no transaction
+```
+
+One script has 20 000 keys and then 60 000 short transactions, so no command may go through all keys.
+
+### Hints
+- What do you have to remember before a change, so that you can reverse it?
+- How do you know which of these notes belong to the last `begin`? What does a `commit` inside another transaction change about them?
+- `count` needs a second container. Let one single function change both, also when you take something back.
+
+### Starter
+```cpp
+#include <string>
+#include <string_view>
+
+std::string run_session(std::string_view script) {
+    return "";
+}
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+class Session {
+public:
+    std::optional<std::string> get(const std::string& key) const {
+        auto it = data_.find(key);
+        if (it == data_.end()) return std::nullopt;
+        return it->second;
+    }
+    int count(const std::string& value) const {
+        auto it = keys_with_.find(value);
+        return it == keys_with_.end() ? 0 : it->second;
+    }
+
+    // Sets the key, or removes it if there is no value.
+    void change(const std::string& key, std::optional<std::string> value) {
+        if (!begins_.empty()) undo_.emplace_back(key, get(key));
+        write(key, std::move(value));
+    }
+
+    void begin() { begins_.push_back(undo_.size()); }
+    bool rollback() {
+        if (begins_.empty()) return false;
+        while (undo_.size() > begins_.back()) {
+            auto [key, old] = std::move(undo_.back());
+            undo_.pop_back();
+            write(key, std::move(old));
+        }
+        begins_.pop_back();
+        return true;
+    }
+    bool commit() {
+        if (begins_.empty()) return false;
+        begins_.pop_back();                                   // the notes now belong to the outer one
+        if (begins_.empty()) undo_.clear();
+        return true;
+    }
+
+private:
+    // The only function that changes data_ and keys_with_.
+    void write(const std::string& key, std::optional<std::string> value) {
+        if (auto it = data_.find(key); it != data_.end()) {
+            auto old = keys_with_.find(it->second);
+            if (--old->second == 0) keys_with_.erase(old);
+            data_.erase(it);
+        }
+        if (value) {
+            ++keys_with_[*value];
+            data_.emplace(key, std::move(*value));
+        }
+    }
+
+    std::unordered_map<std::string, std::string> data_;
+    std::unordered_map<std::string, int> keys_with_;                              // value -> number of keys
+    std::vector<std::pair<std::string, std::optional<std::string>>> undo_;        // key, value before
+    std::vector<std::size_t> begins_;                                             // size of undo_ at each begin
+};
+
+std::vector<std::string> split(std::string_view line) {
+    std::vector<std::string> words;
+    while (true) {
+        const std::size_t start = line.find_first_not_of(' ');
+        if (start == std::string_view::npos) return words;
+        line.remove_prefix(start);
+        const std::size_t size = line.substr(0, line.find(' ')).size();
+        words.emplace_back(line.substr(0, size));
+        line.remove_prefix(size);
+    }
+}
+
+std::string run_session(std::string_view script) {
+    Session session;
+    std::string out;
+    while (!script.empty()) {
+        const std::string_view line = script.substr(0, script.find('\n'));
+        script.remove_prefix(line.size() == script.size() ? line.size() : line.size() + 1);
+
+        const std::vector<std::string> words = split(line);
+        if (words.empty()) continue;
+        const std::string& name = words[0];
+        const std::size_t arguments = words.size() - 1;
+
+        if (name == "set" && arguments == 2) session.change(words[1], words[2]);
+        else if (name == "erase" && arguments == 1) session.change(words[1], std::nullopt);
+        else if (name == "get" && arguments == 1) out += session.get(words[1]).value_or("(none)") + '\n';
+        else if (name == "count" && arguments == 1) out += std::to_string(session.count(words[1])) + '\n';
+        else if (name == "begin" && arguments == 0) session.begin();
+        else if (name == "rollback" && arguments == 0) out += session.rollback() ? "" : "no transaction\n";
+        else if (name == "commit" && arguments == 0) out += session.commit() ? "" : "no transaction\n";
+        else out += "bad command\n";
+    }
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(script):
+    data, counts, undo, begins, out = {}, {}, [], [], []
+
+    def write(key, value):
+        old = data.pop(key, None)
+        if old is not None:
+            counts[old] -= 1
+        if value is not None:
+            data[key] = value
+            counts[value] = counts.get(value, 0) + 1
+
+    for line in script.split("\n"):
+        words = [w for w in line.split(" ") if w]
+        if not words:
+            continue
+        match words:
+            case ["set", key, value]:
+                undo.append((key, data.get(key)))
+                write(key, value)
+            case ["erase", key]:
+                undo.append((key, data.get(key)))
+                write(key, None)
+            case ["get", key]:
+                out.append(data.get(key, "(none)"))
+            case ["count", value]:
+                out.append(str(counts.get(value, 0)))
+            case ["begin"]:
+                begins.append(len(undo))
+            case ["rollback"] | ["commit"] if not begins:
+                out.append("no transaction")
+            case ["rollback"]:
+                start = begins.pop()
+                while len(undo) > start:
+                    write(*undo.pop())
+            case ["commit"]:
+                begins.pop()
+            case _:
+                out.append("bad command")
+    return "".join(line + "\n" for line in out)
+
+
+FIXED = [
+    "set a 10\nbegin\nset a 20\nset b 20\ncount 20\nbegin\nerase a\ncommit\nget a\nrollback\nget a\ncount 20\nrollback\n",
+    "",
+    "\n   \n\n",
+    "get a\nset a 1\nget a\nerase a\nget a\nerase a\ncount 1\ncount 0\n",
+    "rollback\ncommit\nbegin\ncommit\ncommit\nbegin\nrollback\nrollback\n",
+    "set a 1\nbegin\nset a 2\nset a 3\nset a 4\nrollback\nget a\ncount 1\ncount 2\ncount 3\ncount 4\n",
+    "begin\nset a 1\nbegin\nset a 2\nbegin\nset a 3\nrollback\nget a\ncommit\nget a\nrollback\nget a\ncount 2\n",
+    "begin\nset a 1\ncommit\nbegin\nset b 1\nrollback\nget a\nget b\ncount 1\n",
+    "set a 1\nbegin\nerase a\nset a 1\nerase a\nget a\nrollback\nget a\ncount 1\n",
+    "set a\nset a b c\nset\nget\nget a b\nerase\nerase a b\ncount\ncount a b\nbegin now\nrollback 1\ncommit all\nSet a 1\nput a 1\nget a\ncommit\n",
+    "  set   a    x \nget a  \n   begin\nset a y\n  rollback  \nget   a",
+    "set a (none)\nget a\ncount (none)\nset b (none)\ncount (none)\n",
+    "set a 1\nset a 1\nset a 1\ncount 1\nset b 1\ncount 1\nbegin\nset a 1\ncount 1\nrollback\ncount 1\n",
+    "begin\nset a 1\nset b 2\nbegin\nset c 3\ncommit\nbegin\nset a 9\nrollback\nget a\nget c\nrollback\nget a\nget b\nget c\ncommit\n",
+    "set begin commit\nget begin\ncount commit\nbegin\nerase begin\nrollback\nget begin\n",
+]
+
+
+def generated(seed, n=120):
+    rng = random.Random(seed)
+    lines = []
+    for _ in range(n):
+        key, value = rng.choice("abcde"), str(rng.randint(1, 4))
+        lines.append(rng.choice([f"set {key} {value}"] * 4 + [f"erase {key}", f"get {key}", f"get {key}", f"count {value}", f"count {value}",
+                                 "begin", "begin", "rollback", "commit"]))
+    return "\n".join(lines) + "\n"
+
+
+def large():
+    rng = random.Random(17)
+    lines = [f"set key{i} v{i % 100}" for i in range(20_000)]
+    for i in range(60_000):
+        k = rng.randrange(20_000)
+        lines += ["begin", f"set key{k} v{rng.randrange(100)}", rng.choice(["rollback", "commit"])]
+        if i % 3 == 0:
+            lines += [f"count v{rng.randrange(100)}", f"get key{k}"]
+    return "\n".join(lines) + "\n"
+
+
+def cases():
+    return ([{"script": s} for s in FIXED]
+            + [{"script": generated(s), "_name": f"random {s}"} for s in range(10)]
+            + [{"script": large(), "_name": "60 000 transactions on 20 000 keys"}])
+
+
+def big(seed=0):
+    return {"script": large()}
+
+
+def build():
+    return Problem(slug="kv_session", title="Answer a session with transactions", difficulty="hard", summary="mixed practice",
+                   params=["script"], reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+#include <string>
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto script = gym::as<std::string>(args[0]);
+        return gym::timed([&] { return run_session(script); });
+    });
+}
+```
+
+### Editorial
+A copy of all data at each `begin` is the first idea. It is correct, but with 20 000 keys and 60 000 transactions it copies more than a billion entries. The solution notes only what changes: before each change, the key and its old value. An empty `optional` means that the key wasn't there.
+
+`begins_` contains how long this list was at each `begin`. A `rollback` goes back to this length, from the end to the beginning. The order matters, because the same key can change several times. A `commit` only forgets the mark. The notes stay, and so they automatically belong to the outer transaction. They can be thrown away only when no transaction is open. A `commit` that always clears the list breaks the `rollback` of the outer one.
+
+`count` uses a second map from each value to its number of keys. Two containers that must agree are a risk, so exactly one function, `write`, changes them. `change` and `rollback` both use it. With separate code for taking something back, it is easy to forget the counts there.
+
+Real databases use the same idea. The difference is that they also write the notes to the disk, so that they can take back an unfinished transaction after a crash.
 
 # 18 · Concurrency
 Threads, mutexes, condition variables, atomics and lock-free hand-off.
