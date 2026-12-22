@@ -77,6 +77,7 @@
 "tests/test_cpp_course_mutants.py::test_rejects[rank_by]": 21.7,
 "tests/test_cpp_course_mutants.py::test_rejects[repair_averages]": 35.0,
 "tests/test_cpp_course_mutants.py::test_rejects[ring_buffer]": 23.7,
+"tests/test_cpp_course_mutants.py::test_rejects[room_bookings]": 76.2,
 "tests/test_cpp_course_mutants.py::test_rejects[rotate_left]": 17.3,
 "tests/test_cpp_course_mutants.py::test_rejects[scoreboard]": 35.0,
 "tests/test_cpp_course_mutants.py::test_rejects[semver_compare]": 36.7,

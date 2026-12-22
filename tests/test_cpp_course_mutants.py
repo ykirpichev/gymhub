@@ -201,6 +201,15 @@ MUTANTS = {
         "blames the target for everything": ("order.push_back({next, job})", "order.push_back({next, target})"),
         "the target can be added again": ("seen{target}", "seen"),
     },
+    "room_bookings": {
+        "checks only the ends of the new booking": ("if (after != bookings_.begin() && std::prev(after)->second.end > start) return false;", "if (who(start) || who(end - 1)) return false;"),
+        "bookings can't touch": ("bookings_.lower_bound(end)", "bookings_.upper_bound(end)"),
+        "the last minute counts": ("last.end <= minute", "last.end < minute"),
+        "misses the first minute": ("bookings_.upper_bound(minute)", "bookings_.lower_bound(minute)"),
+        "a cancelled id stays taken": ("        start_of_.erase(found);\n", ""),
+        "takes an id twice": (" || start_of_.contains(id)", ""),
+        "slow: searches all bookings": ("        auto after = bookings_.upper_bound(minute); ", "        for (const auto& [start, b] : bookings_) if (start <= minute && minute < b.end) return b.id;\n        auto after = bookings_.upper_bound(minute); "),
+    },
     "make_alarm": {
         "captures a dead local": ("return [cut = baseline + 2](auto x)", "int cut = baseline + 2;\n    return [&cut](auto x)"),
         "takes whole numbers only": ("(auto x)", "(int x)"),

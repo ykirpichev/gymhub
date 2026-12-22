@@ -5761,86 +5761,109 @@ A changed score can't push anyone off the board, because the number of players s
 
 ## Choosing a container
 id: cpp_containers
-minutes: 11
-summary: vector, array, deque, map, set, unordered_map, priority_queue, pair and tuple; their costs and the operator[] trap.
-concepts: vector, unordered_map, map, set, deque, priority_queue, pair, structured bindings
+minutes: 9
+summary: What the standard containers are good at, what their operations cost, and how to test membership with a set.
+concepts: vector, deque, set, unordered_set, big-O, amortized cost
+
+**Goal:** choose a container by the operation you repeat most. You need `std::vector` and iterators as a pair of positions, `begin()` and `end()`.
+
+A service gets 500 000 request ids and has to skip the ones it has already seen. With a vector, each check walks through all earlier ids: on average 250 000 comparisons, for each of 500 000 requests. That takes minutes. With a different container, each check takes a few steps, and the whole job takes milliseconds.
+
+A **container** is a type that stores many values of one type. All of them know their `size()`, and you can walk through all but the adapters with `for`. They differ in how they arrange the values in memory, and that decides what is fast.
+
+### What a cost means
+
+The **cost** tells you how the work grows with the number of elements `n`.
+
+| Cost | Work for 1 000 000 elements | Example |
+|---|---|---|
+| O(1), constant | A few steps, whatever `n` is | `v[i]` |
+| O(log n), logarithmic | About 20 steps | A lookup in a sorted structure |
+| O(n), linear | Up to 1 000 000 steps | Searching an unsorted vector |
+
+An O(n) operation is fine once. Inside a loop over `n` elements, it becomes O(n²).
+
+`push_back` is **amortized** O(1): now and then a full vector moves to a bigger block, which takes O(n), but that is so rare that the average per call stays constant.
+
+### The containers
+
+| Container | Arrangement | Fast | Slow |
+|---|---|---|---|
+| `vector` | One block | `v[i]`, add or remove at the end | Insert or remove elsewhere: O(n) |
+| `array` | One block, fixed size | `a[i]` | Can't grow |
+| `deque` | Several blocks | `d[i]`, add or remove at both ends | Insert or remove in the middle: O(n) |
+| `unordered_set`, `unordered_map` | Hash table | Find, insert, erase by key: O(1) on average | No useful order |
+| `set`, `map` | Sorted tree | Find, insert, erase by key: O(log n), sorted order | More memory per element |
+| `priority_queue` | Heap | Read the top O(1), add or remove it O(log n) | Anything but the top |
+| `list` | Linked nodes | Insert or erase at a known position: O(1) | Reach a position: O(n) |
+
+A set stores values. A map stores a value for each key. The rest of this chapter covers them one by one.
+
+**Start with `vector`.** Its elements lie next to each other in memory, which processors read very quickly. For a few dozen elements, a simple search in a vector is often the fastest choice. Change the container when you repeat an operation that is slow on a vector and the data can be large.
+
+### Sets answer "have I seen this?"
+
+Each value is in a set at most once.
+
+| Operation | Result |
+|---|---|
+| `s.insert(x)` | A pair: an iterator to the element, and `true` if it is new |
+| `s.contains(x)` | `true` if `x` is in the set (C++20) |
+| `s.erase(x)` | The number of removed elements, 0 or 1 |
+| `s.reserve(n)` | Prepares room for `n` elements (only `unordered_set`) |
+
+`insert` checks and adds in one step. So `if (s.insert(x).second)` means "if `x` is new", and you don't need `contains` before it.
+
+A `std::set` walks its values in sorted order. The order of a `std::unordered_set` is unspecified and can change from one library to the next. Never let your output depend on it.
+
+### The complete program
 
 ```cpp
-#include <array>
 #include <cassert>
 #include <deque>
-#include <functional>
 #include <iostream>
-#include <map>
-#include <queue>
 #include <set>
 #include <string>
-#include <tuple>
-#include <unordered_map>
-#include <utility>
+#include <unordered_set>
 #include <vector>
 
+// The first host that occurs a second time, or "" if there is none.
+std::string first_repeated(const std::vector<std::string>& hosts) {
+    std::unordered_set<std::string> seen;
+    for (const std::string& host : hosts) {
+        if (!seen.insert(host).second) return host;
+    }
+    return "";
+}
+
 int main() {
-    std::vector<int> v{3, 1, 2};
-    v.push_back(4);                          // amortized O(1) at the back
-    v.reserve(1000);                         // one allocation up front, size unchanged
-    v.insert(v.begin(), 0);                  // O(n): shifts every element
-    v.pop_back();
-    assert(v.size() == 4 && v[0] == 0 && v.back() == 2);
+    assert(first_repeated({"db", "web", "web", "db"}) == "web");
+    assert(first_repeated({"db", "web"}) == "");
 
-    std::array<int, 3> fixed{};              // size fixed at compile time, no heap, zero-filled
-    assert(fixed[2] == 0);
+    std::set<int> ports{443, 80, 443, 22};
+    assert(ports.size() == 3);           // 443 is stored once
+    assert(ports.contains(80));
+    assert(ports.erase(8080) == 0);      // it wasn't there
 
-    std::unordered_map<std::string, int> hits;
-    ++hits["/api"];                          // operator[] inserts 0 first if the key is missing
-    ++hits["/api"];
-    assert(hits["/api"] == 2);
-    if (auto it = hits.find("/x"); it != hits.end()) assert(false);   // find doesn't insert
-    assert(!hits.contains("/x") && hits.size() == 1);                // C++20
+    std::deque<int> last_samples{7, 8, 9};
+    last_samples.push_back(10);          // the newest goes in at the back
+    last_samples.pop_front();            // the oldest leaves at the front
+    assert(last_samples.front() == 8);
 
-    std::map<int, std::string> by_time{{30, "c"}, {10, "a"}, {20, "b"}};   // sorted by key
-    for (const auto& [t, name] : by_time) std::cout << t << name << ' ';  // 10a 20b 30c
-    auto first_after_15 = by_time.lower_bound(15);   // first key >= 15
-    assert(first_after_15->first == 20);
-    by_time.erase(by_time.begin());
-
-    std::set<int> ids{5, 1, 5, 3};          // unique and sorted: {1, 3, 5}
-    auto [pos, inserted] = ids.insert(3);   // insert returns (iterator, was it new?)
-    assert(!inserted && *pos == 3 && ids.size() == 3);
-
-    std::deque<int> window{1, 2};
-    window.push_front(0);
-    window.pop_back();                       // O(1) at both ends
-    assert(window.front() == 0 && window.size() == 2);
-
-    std::priority_queue<int> top;                                      // max-heap
-    std::priority_queue<int, std::vector<int>, std::greater<int>> low; // min-heap
-    for (int x : {4, 9, 1}) { top.push(x); low.push(x); }
-    assert(top.top() == 9 && low.top() == 1);
-
-    std::pair<std::string, int> host{"db", 5432};
-    std::tuple<int, double, char> t{1, 2.5, 'x'};
-    auto [h, port] = host;
-    assert(h == "db" && port == 5432 && std::get<1>(t) == 2.5);
+    for (int port : ports) std::cout << port << ' ';
     std::cout << '\n';
 }
 ```
 
-The program prints `10a 20b 30c`.
+This program prints `22 80 443`.
 
-| Container | Lookup | Insert / erase | Notes |
-|---|---|---|---|
-| `vector` | index O(1) | back O(1) amortized, middle O(n) | contiguous, cache-friendly, the default choice |
-| `array` | index O(1) | none | fixed size, no allocation |
-| `deque` | index O(1) | both ends O(1) | references stay valid on push at the ends |
-| `list` | none | O(1) anywhere with an iterator | nodes never move; slow to walk |
-| `map` / `set` | O(log n) | O(log n) | ordered (a balanced tree), `lower_bound` for ranges |
-| `unordered_map` / `set` | O(1) average | O(1) average | hash table; iteration order unspecified |
-| `priority_queue` | top O(1) | O(log n) | binary heap on a vector |
+### Practice
 
-Start with `vector`: contiguous memory makes even a linear scan over thousands of elements faster than a tree lookup. Switch when an operation you repeat is slow on it: lookups by key (`unordered_map`), sorted iteration or range queries (`map`), the smallest or largest element (`priority_queue`).
+1. Change `ports` to a `std::unordered_set<int>`. The program still compiles, but the order of the output is no longer promised.
+2. Write `first_repeated` with a `std::vector` instead of a set. How many comparisons does it need for 1000 different hosts? (499 500: each host is compared with all earlier ones.)
+3. Which container fits a list of undo steps that is limited to 100? New steps go in at one end, and old ones leave at the other.
 
-Test for a key with `find` or `contains`. `operator[]` on a non-const map inserts a default value when the key is missing, and on a `const` map it doesn't compile. Iterating an `unordered_map` gives a different order on different library versions, so never let output depend on it: sort first.
+**Further reading:** [Containers library](https://en.cppreference.com/w/cpp/container), [Use vector by default](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rsl-vector)
 
 ## Drop repeated request ids
 id: dedupe_ids
@@ -5939,53 +5962,104 @@ int main() {
 ### Editorial
 `insert` returns a pair of an iterator and a `bool` that says whether the element was new, so one hash lookup both tests and records. `reserve` avoids rehashing as the set grows. O(n) expected time; sorting would lose the original order.
 
-## Count with a hash map, then sort
+## Count and look up with a map
 id: cpp_maps
-minutes: 7
-summary: Count keys with unordered_map, then copy the counts into a vector and sort them by several keys.
-concepts: unordered_map, map, counting, sort, structured bindings
+minutes: 9
+summary: Store a value for each key, look it up without inserting by accident, and rank the results.
+concepts: unordered_map, operator[], find, structured bindings, sort, lambda
+
+**Goal:** count things by name and rank the counts. You need sets and `std::pair`.
+
+A log has one line for each request, and you want to know which host gets the most. You need a counter for each host, but you don't know the hosts in advance. A **map** stores one value for each key: here, a number for each name.
+
+`std::unordered_map<std::string, int>` maps strings to numbers. Finding a key takes O(1) on average, however many there are.
+
+### Read and write
+
+| Expression | If the key is there | If the key is missing |
+|---|---|---|
+| `m[key]` | Its value, which you can change | **Inserts** the key with 0 (or an empty value) |
+| `m.at(key)` | Its value | Throws `std::out_of_range` |
+| `m.contains(key)` | `true` | `false` |
+| `m.find(key)` | An iterator to the entry | `m.end()` |
+| `m.erase(key)` | Removes the entry, returns 1 | Returns 0 |
+
+Inserting 0 is just right for counting: `++m[key]` works for the first occurrence, too. It is wrong for a question. `if (m["queue"] > 0)` adds an entry `queue` to the map. Use `contains` or `find` to ask.
+
+With `find`, you look up the key once and then use the entry:
+
+```cpp
+auto it = hits.find("db");
+if (it != hits.end()) std::cout << it->second;
+```
+
+An entry is a pair: `it->first` is the key and `it->second` is the value. In a loop, name both parts: `for (const auto& [host, count] : hits)`.
+
+### Rank the entries
+
+A map can't be sorted by value. Copy the entries into a vector of pairs and sort that:
+
+```cpp
+std::vector<std::pair<std::string, int>> rows(hits.begin(), hits.end());
+```
+
+`std::sort` needs to know which of two rows comes first. Pass it a function as the third argument. A **lambda** is a function without a name, written where you need it:
+
+```cpp
+[](const auto& a, const auto& b) { return a.second > b.second; }
+```
+
+| Part | Meaning |
+|---|---|
+| `[]` | Starts the lambda. Chapter 8 shows what can go inside. |
+| `(const auto& a, const auto& b)` | Two parameters. The compiler works out their type. |
+| `{ return ...; }` | `true` if `a` comes before `b` |
+
+Rows with equal counts come out in an unspecified order. Always add a second rule, such as the name, so that the result is the same every time. The rules for an order from chapter 6 apply here as well: for two equal rows, return `false`.
+
+### The complete program
 
 ```cpp
 #include <algorithm>
 #include <cassert>
 #include <iostream>
-#include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 int main() {
-    std::vector<std::string> hosts{"db", "web", "db", "cache", "web", "db"};
+    std::vector<std::string> requests{"db", "web", "db", "cache", "web", "db", "api"};
+
     std::unordered_map<std::string, int> hits;
-    for (const auto& h : hosts) ++hits[h];          // operator[] inserts 0 the first time
-    assert(hits.at("db") == 3 && hits.size() == 3);
-    assert(!hits.contains("queue"));                // hits["queue"] would insert it
+    for (const std::string& host : requests) ++hits[host];
+    assert(hits.at("db") == 3);
+    assert(hits.size() == 4);
+
+    assert(!hits.contains("queue"));
+    assert(hits.size() == 4);            // asking didn't add anything
 
     std::vector<std::pair<std::string, int>> rows(hits.begin(), hits.end());
     std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
         if (a.second != b.second) return a.second > b.second;   // more hits first
-        return a.first < b.first;                                 // then by name
+        return a.first < b.first;                               // then by name
     });
-    assert(rows[0].first == "db" && rows[2].first == "cache");
+    assert(rows.back().first == "cache");
 
-    std::map<std::string, int> by_name(hits.begin(), hits.end()); // sorted by key
-    std::string out;
-    for (const auto& [host, n] : by_name) {
-        if (!out.empty()) out += ' ';
-        out += host + '=' + std::to_string(n);
-    }
-    std::cout << out << '\n';
+    for (const auto& [host, count] : rows) std::cout << host << '=' << count << ' ';
+    std::cout << '\n';
 }
 ```
 
-The program prints `cache=1 db=3 web=2`.
+This program prints `db=3 web=2 api=1 cache=1`.
 
-`std::unordered_map` is a hash table: insert, find and `++m[key]` take O(1) on average. Its iteration order is unspecified and changes between library versions, so never print or return it directly. `m[key]` inserts a value-initialized entry (0 for `int`) when the key is missing, which is what counting wants and what a lookup doesn't: use `contains`, `find` or `at` to read.
+### Practice
 
-To rank the counts, copy them into a `std::vector` of pairs and sort with a comparator. Compare the first key, and when it is equal, the next. The comparator must be a strict "less than": returning `true` for equal elements is undefined behavior in `std::sort`.
+1. Replace `!hits.contains("queue")` with `hits["queue"] == 0`. The check passes, but the next one fails: the map now has 5 entries. Undo it.
+2. Make `hits` a `const` map in a function `int count_of(const std::unordered_map<std::string, int>& hits, const std::string& host)`. `hits[host]` doesn't compile there, because it might insert. Return 0 for an unknown host with `find`.
+3. If you only need the best three rows, `std::partial_sort(rows.begin(), rows.begin() + 3, rows.end(), order)` sorts only those. Print them.
 
-`std::map` keeps keys sorted, a balanced tree with O(log n) operations. Use it when you need the order, or ranges of keys. `std::to_string` formats a number. `host + '=' + ...` works because `host` is already a `std::string`; `"a" + 'b'` alone would be pointer arithmetic.
+**Further reading:** [`std::unordered_map`](https://en.cppreference.com/w/cpp/container/unordered_map), [Lambda expressions](https://en.cppreference.com/w/cpp/language/lambda)
 
 ## Rank words by frequency
 id: word_freq
@@ -6092,53 +6166,202 @@ int main() {
 ### Editorial
 `operator[]` on an unordered map inserts a zero for a new key, so `++counts[word]` counts in one line. The comparator returns `true` when `a` goes before `b`: higher count first, then smaller word. `partial_sort` costs O(n log k) instead of O(n log n). Passing a plain `char` to `std::tolower` is undefined for negative values, hence the cast to `unsigned char`.
 
-## Heaps with priority_queue
-id: cpp_heaps
-minutes: 6
-summary: A max-heap, a min-heap with std::greater, and keeping the best k items of a stream.
-concepts: priority_queue, heaps, std::greater, top-k
+## Find the nearest key in a sorted map
+id: cpp_sorted_maps
+minutes: 8
+summary: Use std::map to find the entry before or after a key, and to walk a range of keys.
+concepts: std::map, lower_bound, upper_bound, std::prev, range queries
+
+**Goal:** answer questions about keys that aren't in the map. You need `find` and iterators.
+
+A price changes at certain times: 100 from 9:00, 103 from 9:40 and 101 from 10:15. What was the price at 10:00? There is no entry for 10:00. You need the last entry at or before it. A hash table can't help, because it only knows whether a key is there. `std::map` keeps its keys sorted, so it can also find the neighbours of a key, in O(log n).
+
+### Two searches
+
+<figure>
+<svg viewBox="0 0 560 150" width="560" role="img" aria-label="Keys 540, 580 and 615 on a line. lower_bound(580) points to 580. upper_bound(580) points to 615. Both searches for 600 point to 615, and the entry before that is 580." style="max-width:100%;height:auto">
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="90" y="80">540</text><text x="230" y="80">580</text><text x="370" y="80">615</text><text x="500" y="80">end()</text>
+</g>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="50" y="58" width="80" height="34"/><rect x="190" y="58" width="80" height="34"/><rect x="330" y="58" width="80" height="34"/><rect x="460" y="58" width="80" height="34" stroke-dasharray="4 4"/>
+<path d="M230 30V54M225 47l5 7 5-7M370 30V54M365 47l5 7 5-7"/>
+<path d="M370 118V96M365 103l5-7 5 7"/>
+</g>
+<g font-family="sans-serif" font-size="13" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="215" y="22">lower_bound(580)</text><text x="370" y="22">upper_bound(580)</text><text x="370" y="136">both searches for 600</text>
+</g>
+</svg>
+<figcaption>Times in minutes since midnight. Both functions return an iterator, or <code>end()</code> if no key is large enough.</figcaption>
+</figure>
+
+| Call | Finds the first entry with |
+|---|---|
+| `m.lower_bound(k)` | a key **at or after** `k` |
+| `m.upper_bound(k)` | a key **after** `k` |
+
+They differ only if `k` itself is in the map.
+
+### Four questions
+
+| Question | Answer | First check |
+|---|---|---|
+| First entry at or after `k`? | `it = m.lower_bound(k)` | `it != m.end()` |
+| First entry after `k`? | `it = m.upper_bound(k)` | `it != m.end()` |
+| Last entry at or before `k`? | `std::prev(m.upper_bound(k))` | `m.upper_bound(k) != m.begin()` |
+| Last entry before `k`? | `std::prev(m.lower_bound(k))` | `m.lower_bound(k) != m.begin()` |
+
+`std::prev(it)` returns the position before `it`. Nothing comes before `begin()`, so check for it first. `std::next(it)` is the position after `it`.
+
+To walk all entries with keys in `[from, to)`, start at `lower_bound(from)` and stop at `lower_bound(to)`.
+
+Call the member function `m.lower_bound(k)`. The general `std::lower_bound(m.begin(), m.end(), ...)` has to step through a map one entry at a time, which makes it O(n).
+
+### The complete program
 
 ```cpp
+#include <cassert>
+#include <iostream>
+#include <iterator>
+#include <map>
+
+// The price at a time, or -1 before the first price.
+int price_at(const std::map<int, int>& prices, int minute) {
+    auto after = prices.upper_bound(minute);
+    if (after == prices.begin()) return -1;
+    return std::prev(after)->second;
+}
+
+int main() {
+    std::map<int, int> prices{{615, 101}, {540, 100}, {580, 103}};
+
+    assert(price_at(prices, 600) == 103);
+    assert(price_at(prices, 580) == 103);    // exactly at the change
+    assert(price_at(prices, 700) == 101);    // after the last change
+    assert(price_at(prices, 539) == -1);
+
+    int changes = 0;
+    for (auto it = prices.lower_bound(540); it != prices.lower_bound(600); ++it) ++changes;
+    assert(changes == 2);
+
+    for (const auto& [minute, price] : prices) {
+        std::cout << minute / 60 << 'h' << minute % 60 << ' ' << price << '\n';
+    }
+}
+```
+
+This program prints:
+
+```text
+9h0 100
+9h40 103
+10h15 101
+```
+
+### Practice
+
+1. In `price_at`, use `lower_bound` instead of `upper_bound`. Which check fails, and why? (The one for 580: `lower_bound` finds the entry for 580 itself, and `prev` steps back too far.) Undo it.
+2. Remove the check for `begin()`. The program may still seem to work, because stepping before the first entry is undefined behavior. Undo it.
+3. Write `int minutes_until_change(const std::map<int, int>& prices, int minute)`. It returns -1 if no change follows.
+
+**Further reading:** [`std::map::lower_bound`](https://en.cppreference.com/w/cpp/container/map/lower_bound), [`std::prev`](https://en.cppreference.com/w/cpp/iterator/prev)
+
+## Keep the best k with a heap
+id: cpp_heaps
+minutes: 7
+summary: Always know the largest or smallest element, and keep the best k of a long stream.
+concepts: priority_queue, heap, std::greater, top-k
+
+**Goal:** keep the best few elements of a stream that is too long to store. You need `std::vector` and the cost table.
+
+Prices come in all day, and you want the three cheapest at any time. Sorting all prices after each new one is a waste: you never need the order of the others. You only have to know which price leaves the list when a better one arrives.
+
+A **heap** keeps one element ready, the top one. In C++, it is called `std::priority_queue`, from `<queue>`.
+
+| Operation | Effect | Cost |
+|---|---|---|
+| `q.push(x)` | Adds an element | O(log n) |
+| `q.top()` | Reads the top element | O(1) |
+| `q.pop()` | Removes the top element and returns nothing | O(log n) |
+| `q.size()`, `q.empty()` | As for a vector | O(1) |
+
+`top` and `pop` need at least one element. You can't walk through a `priority_queue` or search it.
+
+### Which element is on top?
+
+| Type | On top |
+|---|---|
+| `std::priority_queue<int>` | The largest |
+| `std::priority_queue<int, std::vector<int>, std::greater<int>>` | The smallest |
+
+The second argument says where the heap keeps its elements. You have to write it to reach the third one, the comparison. For pairs, the first part counts, then the second.
+
+### Keep the best k
+
+Put the **worst of the kept elements on top**, because that is the one to replace. Here are the three cheapest of 50, 20, 80, 10, 60, 30, with the largest on top:
+
+| New price | After `push` | More than 3? | Kept |
+|---|---|---|---|
+| 50, 20, 80 | 80, 50, 20 | No | 80, 50, 20 |
+| 10 | **80**, 50, 20, 10 | Remove 80 | 50, 20, 10 |
+| 60 | **60**, 50, 20, 10 | Remove 60 | 50, 20, 10 |
+| 30 | **50**, 30, 20, 10 | Remove 50 | 30, 20, 10 |
+
+This looks the wrong way round at first: to keep the **smallest**, you need the **largest** on top, and the other way round.
+
+For `n` elements, this takes O(n log k) time and room for only `k + 1` elements.
+
+### The complete program
+
+```cpp
+#include <algorithm>
 #include <cassert>
 #include <functional>
 #include <iostream>
 #include <queue>
 #include <vector>
 
+// The k smallest prices, cheapest first.
+std::vector<int> cheapest(const std::vector<int>& prices, std::size_t k) {
+    std::priority_queue<int> kept;       // the most expensive one is on top
+    for (int price : prices) {
+        kept.push(price);
+        if (kept.size() > k) kept.pop();
+    }
+    std::vector<int> out;
+    while (!kept.empty()) {
+        out.push_back(kept.top());
+        kept.pop();
+    }
+    std::reverse(out.begin(), out.end());
+    return out;
+}
+
 int main() {
-    std::priority_queue<int> most;                  // max-heap: top() is the largest
-    for (int x : {4, 9, 1, 7}) most.push(x);        // O(log n) each
-    assert(most.top() == 9);
-    most.pop();                                     // removes the 9, O(log n)
-    assert(most.top() == 7 && most.size() == 3);
+    std::priority_queue<int, std::vector<int>, std::greater<int>> deadlines;
+    for (int minute : {40, 15, 30}) deadlines.push(minute);
+    assert(deadlines.top() == 15);       // the next one
+    deadlines.pop();
+    assert(deadlines.top() == 30);
 
-    std::priority_queue<int, std::vector<int>, std::greater<int>> least;   // min-heap
-    for (int x : {4, 9, 1, 7}) least.push(x);
-    assert(least.top() == 1);
+    assert((cheapest({50, 20, 80, 10, 60, 30}, 3) == std::vector<int>{10, 20, 30}));
+    assert((cheapest({5, 4}, 3) == std::vector<int>{4, 5}));
+    assert(cheapest({5, 4}, 0).empty());
 
-    // keep the 3 cheapest quotes of a stream; top() is the one to drop next
-    std::priority_queue<int> cheapest;
-    for (int quote : {50, 20, 80, 10, 60, 30}) {
-        cheapest.push(quote);
-        if (cheapest.size() > 3) cheapest.pop();    // throw away the most expensive
-    }
-    std::vector<int> best;
-    while (!cheapest.empty()) {
-        best.push_back(cheapest.top());
-        cheapest.pop();
-    }
-    assert((best == std::vector<int>{30, 20, 10}));
-    std::cout << best.back() << ' ' << best.front() << '\n';
+    for (int price : cheapest({50, 20, 80, 10, 60, 30}, 3)) std::cout << price << ' ';
+    std::cout << '\n';
 }
 ```
 
-The program prints `10 30`.
+This program prints `10 20 30`. The elements leave the heap with the worst first, so `cheapest` reverses them at the end.
 
-A **heap** keeps only one element in order: the top. `std::priority_queue` stores it in a vector and gives `push`, `pop` in O(log n) and `top` in O(1). By default the largest element is on top. The third template argument changes the comparison: with `std::greater<int>` the smallest is on top.
+### Practice
 
-To keep the best `k` of a stream, hold them in a heap whose top is the **worst of the kept ones**. Each new item is pushed, and when the heap grows past `k` the top is popped. That is O(n log k) time and O(k) memory, where sorting everything needs O(n) memory. For the k cheapest, the worst kept item is the most expensive, so the heap is a max-heap. For the k largest, flip it.
+1. Remove the `std::reverse`. Which check fails first? (The one with six prices. The result is 30, 20, 10.) Undo it.
+2. Change `kept.size() > k` to `kept.size() >= k`. The function now keeps only `k - 1` prices, and `k = 0` still works. Undo it.
+3. Before `push`, test whether the price can be among the best `k` at all. How does that help with a long stream?
 
-Popping everything gives the kept items in heap order, worst first. Reverse that, or sort the result, when you need them best first.
+**Further reading:** [`std::priority_queue`](https://en.cppreference.com/w/cpp/container/priority_queue)
 
 ## Keep the k slowest requests
 id: top_k_latency
@@ -6237,52 +6460,134 @@ int main() {
 ### Editorial
 `std::priority_queue` is a max-heap by default; `std::greater<int>` turns it into a min-heap, which is what "keep the largest k" needs: the smallest kept value is the one to evict. O(n log k) time and O(k) memory, versus O(n log n) and O(n) for sorting everything.
 
-## Linked lists, splice and stable iterators
+## Combine a list with a map
 id: cpp_list
-minutes: 7
-summary: std::list keeps iterators valid; splice moves a node in O(1); a map of iterators finds a node by key.
-concepts: std::list, splice, iterator stability, unordered_map of iterators
+minutes: 9
+summary: Move elements of a linked list without copying, and find them through a map of iterators.
+concepts: std::list, splice, iterator stability, unordered_map of iterators, std::optional
+
+**Goal:** build a structure that has both a fast lookup and a fast change of order. You need maps and iterators.
+
+An editor shows the recently opened files, the latest first. Opening a file moves its name to the front. In a vector, that takes two slow steps: search for the name, then shift the names before it. With 50 000 entries and thousands of calls, you notice both. The trick is to use two containers, each for one of the steps.
+
+### A list is a chain of nodes
+
+`std::list` stores each element in its own **node**. A node knows the one before it and the one after it. To move an element, the list changes only these links. The element stays at its address.
+
+| Operation | Effect | Cost |
+|---|---|---|
+| `l.push_front(x)`, `l.push_back(x)` | Adds an element at one end | O(1) |
+| `l.front()`, `l.back()` | Reads the element at one end | O(1) |
+| `l.erase(it)` | Removes the element at `it` | O(1) |
+| `l.splice(pos, l, it)` | Moves the element at `it` in front of `pos` | O(1) |
+| Find an element, reach the i-th one | Walks through the nodes | O(n) |
+
+Since elements never move in memory, an iterator to one stays valid until you erase that element. This isn't true for a vector.
+
+A list alone is rarely a good choice: walking through it is slow, because its nodes are spread over memory.
+
+### Add a map that knows the positions
+
+<figure>
+<svg viewBox="0 0 560 170" width="560" role="img" aria-label="A map with the keys a.cc, b.cc and c.cc. Each entry points to a node of the list, whose order is c.cc, b.cc, a.cc." style="max-width:100%;height:auto">
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="180" y="42">a.cc</text><text x="320" y="42">b.cc</text><text x="460" y="42">c.cc</text>
+<text x="180" y="142">c.cc</text><text x="320" y="142">b.cc</text><text x="460" y="142">a.cc</text>
+</g>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="140" y="20" width="80" height="34"/><rect x="280" y="20" width="80" height="34"/><rect x="420" y="20" width="80" height="34"/>
+<rect x="140" y="120" width="80" height="34"/><rect x="280" y="120" width="80" height="34"/><rect x="420" y="120" width="80" height="34"/>
+<path d="M224 137H276M231 132l-7 5 7 5M269 132l7 5-7 5M364 137H416M371 132l-7 5 7 5M409 132l7 5-7 5"/>
+<g stroke-dasharray="5 4"><path d="M190 54L444 116M320 54V116M450 54L196 116"/></g>
+</g>
+<g font-family="sans-serif" font-size="13" fill="currentColor" stroke="none">
+<text x="20" y="42">Map</text><text x="20" y="142">List</text>
+</g>
+</svg>
+<figcaption>The list keeps the order, the latest first. The map finds the node for a name.</figcaption>
+</figure>
+
+| Step | Uses | Cost |
+|---|---|---|
+| Is the name there, and where? | The map from name to list iterator | O(1) on average |
+| Move it to the front | `splice` with that iterator | O(1) |
+
+There is one rule, an invariant like those in chapter 6: **each node has exactly one entry in the map, and each entry points to its node.** So add to both, and remove from both.
+
+### A result that may be missing
+
+The next lab returns `std::optional<int>`: either an `int` or nothing.
+
+| Expression | Meaning |
+|---|---|
+| `return 5;` | Return a value |
+| `return std::nullopt;` | Return nothing |
+| `if (result)` | Is there a value? |
+| `*result` | The value. Only allowed if there is one. |
+
+This is clearer than a special number such as -1, which might be a real value. Chapter 13 covers it in detail.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <iostream>
 #include <list>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
-int main() {
-    std::list<std::string> recent;                  // front = most recently opened
-    std::unordered_map<std::string, std::list<std::string>::iterator> where;
-
-    auto open = [&](const std::string& file) {
-        auto found = where.find(file);
-        if (found != where.end()) {
-            recent.splice(recent.begin(), recent, found->second);   // relink the node, O(1)
+class RecentFiles {
+public:
+    void open(const std::string& name) {
+        auto found = where_.find(name);
+        if (found != where_.end()) {
+            names_.splice(names_.begin(), names_, found->second);
         } else {
-            recent.push_front(file);
-            where[file] = recent.begin();
+            names_.push_front(name);
+            where_[name] = names_.begin();
         }
-    };
+    }
 
-    for (const char* f : {"a.cc", "b.cc", "c.cc", "a.cc"}) open(f);
-    assert((recent == std::list<std::string>{"a.cc", "c.cc", "b.cc"}));
-    assert(*where["a.cc"] == "a.cc");               // the stored iterator survived the splice
+    // Removes the file that wasn't opened for the longest time and returns its name.
+    std::optional<std::string> forget_oldest() {
+        if (names_.empty()) return std::nullopt;
+        std::string oldest = names_.back();      // a copy, before the node goes away
+        where_.erase(oldest);
+        names_.pop_back();
+        return oldest;
+    }
 
-    std::string oldest = recent.back();             // drop the least recent one
-    where.erase(oldest);
-    recent.pop_back();
-    assert(recent.size() == 2 && where.size() == 2);
-    std::cout << oldest << ' ' << recent.front() << '\n';
+    const std::list<std::string>& names() const { return names_; }
+
+private:
+    std::list<std::string> names_;               // the latest first
+    std::unordered_map<std::string, std::list<std::string>::iterator> where_;   // one entry per node
+};
+
+int main() {
+    RecentFiles files;
+    assert(!files.forget_oldest());              // nothing there
+
+    for (const char* name : {"a.cc", "b.cc", "c.cc", "a.cc"}) files.open(name);
+    assert((files.names() == std::list<std::string>{"a.cc", "c.cc", "b.cc"}));
+
+    assert(files.forget_oldest() == "b.cc");
+    files.open("b.cc");                          // comes back as a new entry
+    for (const std::string& name : files.names()) std::cout << name << ' ';
+    std::cout << '\n';
 }
 ```
 
-The program prints `b.cc a.cc`.
+This program prints `b.cc a.cc c.cc`.
 
-`std::list` is a doubly linked list. Inserting or erasing at a known position is O(1), and, unlike a `std::vector`, it never moves the other elements, so iterators to them stay valid until that element is erased. Finding an element by value is still O(n).
+### Practice
 
-`splice(pos, other, it)` unlinks the node at `it` and links it before `pos`, in O(1), without copying the string or invalidating `it`. With `other` the same list, it moves an element to a new place.
+1. Remove the line `where_.erase(oldest);` and build with AddressSanitizer. Opening `b.cc` again uses an iterator to a node that is gone: `heap-use-after-free`. Undo it.
+2. Change `std::string oldest` to `const std::string& oldest`. Which line would then return a name that no longer exists? Undo it.
+3. Add `bool close(const std::string& name)`. It removes one file and returns whether it was there.
 
-Pairing the list with a hash map from key to list iterator gives O(1) lookup **and** O(1) reordering. That is the standard shape of an LRU cache. Keep the two in sync: every `push_front` gets a map entry, and every erase from the list also erases the map entry. Read `back()` before `pop_back()`; afterwards the element is gone.
+**Further reading:** [`std::list::splice`](https://en.cppreference.com/w/cpp/container/list/splice), [`std::optional`](https://en.cppreference.com/w/cpp/utility/optional)
 
 ## Build an LRU cache
 id: lru_cache
@@ -6447,63 +6752,125 @@ int main() {
 ### Editorial
 The list holds the recency order and the map finds a node in O(1). `std::list` iterators stay valid when other nodes are inserted, erased or spliced, which is what makes storing them in the map safe; a `std::vector` or `std::deque` would invalidate them. `splice` relinks a node in O(1) without copying it. Updating an existing key must also move it to the front, the step most first attempts forget.
 
-## Hash your own types
+## Use your own type as a key
 id: cpp_hashing
-minutes: 8
-summary: Use a struct as an unordered_map key with operator== and a hash, combine fields well, and see what a bad hash costs.
-concepts: std::hash, operator==, hash combining, unordered_map, collisions
+minutes: 9
+summary: Write == and a hash function for a struct, and see how a weak hash makes a map slow.
+concepts: hash function, operator==, collisions, hash combining, unordered_map
+
+**Goal:** use a struct with several fields as the key of a hash table. You need `operator==` and `unordered_map`.
+
+You count visits to the cells of a grid. The key is a row and a column together. `std::unordered_map<Cell, int>` doesn't compile, because the map doesn't know how to find a `Cell`. It needs two functions from you.
+
+### How a hash table finds a key
+
+A hash table is an array of **buckets**. A **hash function** turns the key into a number, and that number selects the bucket.
+
+| Step | Uses |
+|---|---|
+| 1. Select the bucket | The hash of the key |
+| 2. Compare the key with each entry in the bucket | `==` |
+
+With about one entry in each bucket, this takes constant time. Two different keys with the same hash are a **collision**. The table still works, but both keys end up in the same bucket. If thousands of keys do, each lookup walks through thousands of entries.
+
+| Property of the hash | Without it |
+|---|---|
+| Equal keys have equal hashes | Keys **aren't found**: the result is wrong |
+| Different keys mostly have different hashes | Lookups are **slow** |
+
+The first one means that the hash may use only fields that `==` compares.
+
+### Mix the fields
+
+For several fields, you have to make one number. The obvious ways collide a lot:
+
+| Hash | Problem |
+|---|---|
+| `row ^ col` | (2, 3) and (3, 2) are the same, and (n, n) is always 0 |
+| `row + col` | (1, 4), (2, 3) and (3, 2) are the same |
+| `row` | All cells of a row are the same |
+
+`^` is the exclusive or: it compares two numbers bit by bit and gives 1 where they differ. Don't expect help from `std::hash<int>`. In the common libraries, it returns the number itself.
+
+A hash that works well puts the fields **side by side** in a 64-bit number and then **mixes** the bits:
+
+```cpp
+std::uint64_t h = (std::uint64_t{static_cast<std::uint32_t>(c.row)} << 32)
+                | static_cast<std::uint32_t>(c.col);
+h *= 0x9E3779B97F4A7C15u;
+return h ^ (h >> 32);
+```
+
+| Line | Effect |
+|---|---|
+| `row << 32`, then <code>&#124;</code> with `col` | The row fills the upper 32 bits, the column the lower 32. No two cells are equal. |
+| `h *= ...` | Multiplies by a large odd number. Each bit now influences all higher bits. |
+| `h ^ (h >> 32)` | Brings the upper bits down, because the table mostly uses the lower ones |
+
+If the fields need more than 64 bits, mix the first 64, add the next field with `^`, and multiply again.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <cstdint>
-#include <functional>
 #include <iostream>
 #include <unordered_map>
 #include <unordered_set>
 
 struct Cell {
     int row, col;
-    bool operator==(const Cell&) const = default;    // equal when every field is equal
+    friend bool operator==(const Cell&, const Cell&) = default;
 };
 
 struct CellHash {
     std::size_t operator()(const Cell& c) const {
-        // pack both 32-bit fields into 64 bits, then mix: multiply spreads low bits up, the shift brings them back
-        std::uint64_t h = (std::uint64_t{static_cast<std::uint32_t>(c.row)} << 32) | static_cast<std::uint32_t>(c.col);
-        h *= 0x9E3779B97F4A7C15ull;                  // 2^64 / golden ratio, odd
+        std::uint64_t h = (std::uint64_t{static_cast<std::uint32_t>(c.row)} << 32)
+                        | static_cast<std::uint32_t>(c.col);
+        h *= 0x9E3779B97F4A7C15u;
         return h ^ (h >> 32);
     }
 };
 
-struct XorHash {                                     // the classic mistake
-    std::size_t operator()(const Cell& c) const { return std::hash<int>{}(c.row) ^ std::hash<int>{}(c.col); }
+struct WeakHash {
+    std::size_t operator()(const Cell& c) const {
+        return static_cast<std::size_t>(c.row ^ c.col);
+    }
 };
 
 int main() {
-    std::unordered_map<Cell, int, CellHash> visits;  // the hash type is the third template argument
-    ++visits[{2, 3}];
-    ++visits[{3, 2}];
-    ++visits[{2, 3}];
-    assert((visits[{2, 3}] == 2 && visits.size() == 2));
+    std::unordered_map<Cell, int, CellHash> visits;     // the hash is the third argument
+    ++visits[Cell{2, 3}];
+    ++visits[Cell{3, 2}];
+    ++visits[Cell{2, 3}];
+    assert(visits.size() == 2);
+    assert((visits.at(Cell{2, 3}) == 2));
 
-    std::unordered_set<std::size_t> good, bad;
-    for (int r = 0; r < 100; ++r) {
-        for (int c = 0; c < 100; ++c) {
-            good.insert(CellHash{}({r, c}));
-            bad.insert(XorHash{}({r, c}));
+    // How many different hashes do 10 000 cells get?
+    std::unordered_set<std::size_t> good, weak;
+    for (int row = 0; row < 100; ++row) {
+        for (int col = 0; col < 100; ++col) {
+            good.insert(CellHash{}(Cell{row, col}));
+            weak.insert(WeakHash{}(Cell{row, col}));
         }
     }
-    std::cout << good.size() << ' ' << bad.size() << '\n';   // different hashes for 10 000 cells
+    std::cout << good.size() << ' ' << weak.size() << '\n';
 }
 ```
 
-The program prints `10000 128`.
+This program prints `10000 128`. With the weak hash, finding a cell takes about 40 comparisons on average instead of one or two.
 
-`std::unordered_map` finds a key in two steps: the **hash** picks a bucket, and `==` compares the key with each entry in that bucket. The rule that ties them together: equal keys must have equal hashes. Leave a field out of `==` but not of the hash, and equal keys land in different buckets and are never found.
+`operator()` makes an object callable like a function. `CellHash{}` creates such an object, and `(Cell{row, col})` calls it.
 
-The reverse isn't required, but it decides the speed. Keys that share a hash share a bucket, and a lookup walks the bucket like a list. With `XorHash`, 10 000 cells share 128 hashes, so a lookup makes about 40 comparisons instead of one; on a million cells it makes hundreds. `a ^ b` and `a + b` are the usual culprits: they are symmetric, so `(2, 3)` and `(3, 2)` collide, and `a ^ a` is 0 for every `a`. In libstdc++ and libc++, `std::hash<int>` returns the number itself, so it does no mixing for you.
+### Practice
 
-Combine fields one at a time, mixing after each: `h = (h ^ next) * odd_constant; h ^= h >> 32;`. Or pack small fields into one 64-bit word first, as above. To use a type without naming the hash everywhere, specialize the standard template: `template <> struct std::hash<Cell> { std::size_t operator()(const Cell&) const; };`. None of this resists an attacker who picks the keys; servers that hash untrusted input use a keyed hash such as SipHash.
+1. Leave out `, CellHash` in the declaration of `visits`. The compiler writes a long report. Find the line that mentions `Cell` and `hash`.
+2. Use `WeakHash` for `visits`. All checks still pass: a weak hash costs time but doesn't change the result.
+3. Add a field `int layer` to `Cell`, but only to the struct, not to `CellHash`. Is the map still correct? (Yes. Cells that differ only in the layer collide.) What if `==` ignored a field that the hash uses?
+
+Programs that hash input from strangers need more: someone can choose keys that all collide. Use a hash with a secret key there, such as SipHash.
+
+**Further reading:** [`std::hash`](https://en.cppreference.com/w/cpp/utility/hash), [Unordered associative containers](https://en.cppreference.com/w/cpp/named_req/UnorderedAssociativeContainer)
 
 ## Total traffic per network flow
 id: flow_totals
@@ -6723,11 +7090,58 @@ The hash packs the fields into two words and mixes after each. Mixing matters be
 
 The map stores the position of each flow in `out`, so the output order doesn't depend on the unspecified order of `unordered_map`. The total is `long long`; two large packets already overflow `int` in the last fixed case. With C++20, `bool operator==(const Flow&) const = default;` inside the struct replaces the hand-written comparison.
 
-## What invalidates an iterator
+## Change a container while you walk it
 id: cpp_invalidation
-minutes: 7
-summary: Which container operations leave iterators, pointers and references dangling, and loops that stay correct while the container changes.
-concepts: iterator invalidation, erase, push_back, vector growth, heap-use-after-free
+minutes: 8
+summary: Which operations leave iterators, pointers and references dangling, and three loops that stay correct.
+concepts: iterator invalidation, erase, erase_if, vector growth, heap-use-after-free
+
+**Goal:** add and remove elements in a loop without using a stale iterator. You need object lifetime from chapter 5.
+
+A loop removes expired entries from a map. It works in every test. In production, it crashes once a week. The loop erased an entry and then asked the erased entry for the next one. The memory was free by then, but usually nobody had used it again yet.
+
+An iterator, pointer or reference is **invalidated** when its element moves or is destroyed. Using it afterwards is undefined behavior. AddressSanitizer reports `heap-use-after-free`.
+
+### What stays valid
+
+| Container | After adding an element | After erasing an element |
+|---|---|---|
+| `vector`, `string` | Nothing if it had to grow. Otherwise, what lies before the new element. | What lies before the erased element |
+| `deque` | References, if you add at either end. No iterators. | At either end, everything else. In the middle, nothing. |
+| `unordered_map`, `unordered_set` | References and pointers. Iterators only if the table didn't grow. | Everything else |
+| `map`, `set`, `list` | Everything | Everything else |
+
+A vector grows when `size()` exceeds `capacity()`: it moves all elements to a new block. `v.reserve(n)` makes room for `n` elements, so that no move happens up to that size.
+
+### Three loops that stay correct
+
+**Remove while walking.** `erase` returns the iterator to the next element. Advance only if you didn't erase:
+
+```cpp
+for (auto it = m.begin(); it != m.end();) {
+    if (expired(it->second)) it = m.erase(it);
+    else ++it;
+}
+```
+
+**Remove everything that matches.** `std::erase_if` from C++20 does the whole loop, for every container. In a vector, it is also much faster, because it moves each element at most once.
+
+```cpp
+std::erase_if(v, [](int x) { return x < 0; });
+```
+
+**Add while walking a vector.** Use an index, and read `size()` again in each round. An index stays correct when the elements move:
+
+```cpp
+for (std::size_t i = 0; i < todo.size(); ++i) {
+    int task = todo[i];                      // a copy
+    if (task > 0) todo.push_back(task - 1);
+}
+```
+
+A range-based `for` hides an iterator. So `for (int x : v) v.push_back(x);` has the bug, even though you see no iterator.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -6737,45 +7151,42 @@ concepts: iterator invalidation, erase, push_back, vector growth, heap-use-after
 #include <vector>
 
 int main() {
-    std::map<std::string, int> ttl{{"a", 0}, {"b", 3}, {"c", 0}, {"d", 1}};
-    for (auto it = ttl.begin(); it != ttl.end();) {
-        if (it->second == 0) it = ttl.erase(it);     // erase returns the next valid iterator
-        else ++it;                                   // `ttl.erase(it); ++it;` reads a freed node
+    std::map<std::string, int> seconds_left{{"ana", 0}, {"bo", 30}, {"cy", 0}, {"di", 5}};
+    for (auto it = seconds_left.begin(); it != seconds_left.end();) {
+        if (it->second == 0) it = seconds_left.erase(it);
+        else ++it;
     }
-    assert(ttl.size() == 2);
+    assert(seconds_left.size() == 2);
 
-    std::vector<int> v{1, 2, 3};
-    int& first = v.front();
-    assert(first == 1);                              // fine: nothing has moved yet
-    v.reserve(100);                                  // moved to a new block: `first` now dangles, don't use it
-    int& again = v.front();                          // take references after the change, not before
-    v.push_back(4);                                  // no reallocation: size 4 <= capacity 100
-    assert(&again == &v[0] && v.capacity() >= 100);
+    std::vector<int> samples{4, -1, 7, -3};
+    std::erase_if(samples, [](int x) { return x < 0; });
+    assert((samples == std::vector<int>{4, 7}));
 
-    // Growing while looping: index, and re-read size() every time.
+    samples.reserve(10);
+    int& first = samples[0];                 // taken after the vector has grown
+    samples.push_back(9);                    // fits: 3 elements, room for at least 10
+    first = 5;
+    assert(samples[0] == 5);
+
     std::vector<int> todo{3};
     for (std::size_t i = 0; i < todo.size(); ++i) {
-        int n = todo[i];                             // a copy: the next line may move the elements
-        if (n > 0) todo.push_back(n - 1);
+        int task = todo[i];
+        if (task > 0) todo.push_back(task - 1);
     }
-    std::cout << todo.size() << ' ' << ttl.begin()->first << '\n';
+    for (int task : todo) std::cout << task << ' ';
+    std::cout << '\n';
 }
 ```
 
-The program prints `4 b`.
+This program prints `3 2 1 0`.
 
-An iterator is **invalidated** when the memory it points into moves or is freed. Using it afterwards is undefined behavior: often a crash, sometimes just wrong data.
+### Practice
 
-| Container | Insert or `push_back` | Erase |
-|---|---|---|
-| `vector`, `string` | everything, if it reallocates; otherwise from the insertion point on | from the erased element on |
-| `deque` | all iterators; references survive at the two ends | everything, except at the two ends |
-| `list`, `map`, `set` | nothing | only the erased element |
-| `unordered_map`, `unordered_set` | all iterators on a rehash; references and pointers survive | only the erased element |
+1. Take the reference `first` before `samples.reserve(10)` and build with AddressSanitizer. Read the report: where was the block freed, and where is it used? Undo it.
+2. In the first loop, call `seconds_left.erase(it)` without storing the result, and always do `++it`. With GCC on Linux, AddressSanitizer may stay silent, because the step to the next entry runs inside the standard library, which was built without it. Build with `-D_GLIBCXX_DEBUG` as well: the library now checks its iterators and reports the error. Undo it.
+3. Write the first loop as one call of `std::erase_if`. For a map, the lambda gets the whole entry: `[](const auto& entry) { return entry.second == 0; }`.
 
-A range-based `for` keeps an iterator hidden inside, so `for (auto& x : v) v.push_back(...)` has the bug even though no iterator is visible. Three patterns stay correct: use the iterator `erase` returns; loop by index when the vector grows; or collect the changes first and apply them after the loop. When all you want is to remove matching elements, `std::erase_if(container, predicate)` (C++20) does it in one line for every container.
-
-`reserve` prevents reallocation up to the reserved size, but relying on it makes the loop correct only for inputs you planned for.
+**Further reading:** [Iterator invalidation](https://en.cppreference.com/w/cpp/container#Iterator_invalidation), [`std::erase_if`](https://en.cppreference.com/w/cpp/container/vector/erase2)
 
 ## Fix the bug: expand a build target
 id: fix_expand_jobs
@@ -6918,6 +7329,269 @@ int main() {
 Copying the name is the fix. `order[i].job` written out in the `push_back` would work too, since it is looked up again each time and the new `Item` is built before the vector grows. The outer loop is already right: it goes by index and re-reads `order.size()`, where a range-based `for` would keep iterators into the old block. The inner loop is safe because `it->second` belongs to `needs`, which never changes.
 
 `order.reserve(...)` would only hide the crash until a project outgrows the guess. The vector doubles as the breadth-first queue: everything before `i` is done, everything after it is waiting.
+
+## Chapter 7 review
+id: cpp_containers_review
+minutes: 5
+summary: How to get from the operations you need to the right container, or to two of them.
+concepts: review, containers, choosing a data structure
+
+**Goal:** choose containers from a description. The next lab doesn't tell you which ones to use.
+
+### Choose by operation
+
+| You need to | Use | Check |
+|---|---|---|
+| Keep things in order of arrival, reach the i-th one | `vector` | Do you search it inside a loop? |
+| Add at one end and remove at the other | `deque` | |
+| Know whether something is there | `unordered_set` | `insert` tells you if it is new |
+| Find a value by its key | `unordered_map` | Does a question insert a key by accident? |
+| Find the nearest key, or walk a range of keys | `map` | Did you check for `begin()` before `prev`? |
+| Get the smallest or largest again and again | `priority_queue` | Is the right end on top? |
+| Move elements without changing their address | `list`, with a map to find them | Are both updated together? |
+
+### From a description to a design
+
+1. **List the operations** and how often each one runs. Which of them happen inside a loop?
+2. **Write the cost next to each one.** With 100 000 elements, O(n) for each of 100 000 operations is 10 000 000 000 steps. That is too slow.
+3. **If no container is fast for all operations, use two.** One keeps the order, the other finds an element. Store in the second one what you need to reach the first: an index, a key or an iterator.
+4. **Write down what connects them**, as an invariant. Then check every function that adds or removes.
+
+### Four mistakes to look for
+
+| Symptom | Likely cause |
+|---|---|
+| A map has entries nobody added | `m[key]` in a condition |
+| Results differ between two machines | Output in the order of an `unordered_map` |
+| It crashes now and then | A stale iterator or reference after `erase` or `push_back` |
+| It is correct but slow for large inputs | A linear search inside a loop, or a weak hash |
+
+## Take bookings for a room
+id: room_bookings
+difficulty: medium
+minutes: 30
+summary: Write a class that accepts, cancels and finds bookings that never overlap, quickly enough for 100 000 of them.
+concepts: mixed practice
+
+A meeting room can be booked by the minute. Write `class Room`:
+
+- `bool book(long long id, int start, int end)` books the room from `start` up to, but not including, `end`. It returns `false` and changes nothing if the time overlaps a booking, if `id` already has a booking, or if `start >= end`.
+- `bool cancel(long long id)` removes the booking `id`. It returns `false` if there is none.
+- `std::optional<long long> who(int minute) const` returns the id of the booking at this minute, or `std::nullopt` if the room is free.
+
+One booking may start in the minute in which another one ends. The id of a cancelled booking can be used again.
+
+| Call | Returns | Reason |
+|---|---|---|
+| `book(1, 60, 90)` | `true` | |
+| `book(2, 90, 120)` | `true` | Starts when 1 ends |
+| `book(3, 80, 95)` | `false` | Overlaps 1 and 2 |
+| `book(1, 200, 210)` | `false` | 1 already has a booking |
+| `who(89)` | `1` | |
+| `who(120)` | nothing | 2 has ended |
+| `cancel(1)` | `true` | |
+| `book(3, 80, 90)` | `true` | The time is free now |
+
+The grader makes 200 000 calls with up to 100 000 bookings at the same time. Going through all bookings on each call is too slow.
+
+### Hints
+- Write down what each function has to find. `cancel` knows an id. `book` and `who` know a time.
+- The bookings never overlap. So how many of them can contain a given minute, and which one do you have to look at?
+- For `book`, only two bookings can be in the way: the last one that starts before `end`, or none. Think about why the earlier ones can't be.
+
+### Starter
+```cpp
+#include <optional>
+
+class Room {
+public:
+    bool book(long long id, int start, int end) { return false; }
+
+    bool cancel(long long id) { return false; }
+
+    std::optional<long long> who(int minute) const { return std::nullopt; }
+};
+```
+
+### Solution
+```cpp
+#include <iterator>
+#include <map>
+#include <optional>
+#include <unordered_map>
+
+class Room {
+public:
+    bool book(long long id, int start, int end) {
+        if (start >= end || start_of_.contains(id)) return false;
+        auto after = bookings_.lower_bound(end);        // the first one that starts at or after end
+        if (after != bookings_.begin() && std::prev(after)->second.end > start) return false;
+        bookings_.emplace_hint(after, start, Booking{end, id});
+        start_of_[id] = start;
+        return true;
+    }
+
+    bool cancel(long long id) {
+        auto found = start_of_.find(id);
+        if (found == start_of_.end()) return false;
+        bookings_.erase(found->second);
+        start_of_.erase(found);
+        return true;
+    }
+
+    std::optional<long long> who(int minute) const {
+        auto after = bookings_.upper_bound(minute);     // the first one that starts later
+        if (after == bookings_.begin()) return std::nullopt;
+        const Booking& last = std::prev(after)->second;
+        if (last.end <= minute) return std::nullopt;
+        return last.id;
+    }
+
+private:
+    struct Booking {
+        int end;
+        long long id;
+    };
+
+    std::map<int, Booking> bookings_;                   // by start; they never overlap
+    std::unordered_map<long long, int> start_of_;       // for each booking, its key in bookings_
+};
+```
+
+### Files
+```python file=problem.py
+import bisect
+import random
+
+from gymkit.spec import Problem
+
+LOW, HIGH = -2**31, 2**31 - 1
+
+
+def reference(calls):
+    starts, bookings, start_of, out = [], {}, {}, []
+    for name, *args in calls:
+        if name == "book":
+            who, start, end = args
+            i = bisect.bisect_left(starts, end)
+            ok = start < end and who not in start_of and (i == 0 or bookings[starts[i - 1]][0] <= start)
+            if ok:
+                starts.insert(i, start)
+                bookings[start] = (end, who)
+                start_of[who] = start
+            out.append(int(ok))
+        elif name == "cancel":
+            start = start_of.pop(args[0], None)
+            if start is not None:
+                starts.pop(bisect.bisect_left(starts, start))
+                del bookings[start]
+            out.append(int(start is not None))
+        else:
+            i = bisect.bisect_right(starts, args[0])
+            busy = i > 0 and bookings[starts[i - 1]][0] > args[0]
+            out.append(bookings[starts[i - 1]][1] if busy else None)
+    return out
+
+
+CASES = [
+    [["book", 1, 60, 90], ["book", 2, 90, 120], ["book", 3, 80, 95], ["book", 1, 200, 210], ["who", 89],
+     ["who", 120], ["cancel", 1], ["book", 3, 80, 90], ["who", 60], ["who", 85]],
+    [],
+    [["who", 0], ["cancel", 7]],
+    [["book", 1, 5, 5], ["book", 1, 6, 5], ["who", 5], ["book", 1, 5, 6], ["who", 5], ["who", 6], ["who", 4]],
+    [["book", 1, 10, 20], ["book", 2, 0, 100], ["book", 3, 12, 15], ["book", 4, 10, 20], ["book", 5, 0, 11],
+     ["book", 6, 19, 30], ["book", 7, 0, 10], ["book", 8, 20, 30], ["who", 10], ["who", 9], ["who", 20]],
+    [["book", 5, 10, 20], ["cancel", 5], ["cancel", 5], ["who", 15], ["book", 5, 0, 15], ["who", 14], ["who", 15]],
+    [["book", 0, 10, 20], ["who", 10], ["book", 0, 30, 40], ["cancel", 0], ["who", 10]],
+    [["book", 2, 10, 20], ["book", 2, 12, 14], ["book", 3, 12, 14], ["cancel", 3], ["who", 13], ["cancel", 2], ["who", 13]],
+    [["book", -1, LOW, 0], ["book", 9223372036854775807, 0, HIGH], ["who", LOW], ["who", -1], ["who", 0],
+     ["who", HIGH - 1], ["who", HIGH], ["book", 4, LOW, HIGH]],
+]
+
+
+def mixed(rng, calls, ids, times, longest):
+    out = []
+    for _ in range(calls):
+        kind = rng.random()
+        if kind < 0.5:
+            start = rng.randrange(times)
+            out.append(["book", rng.randrange(ids), start, start + rng.randrange(0, longest)])
+        elif kind < 0.7:
+            out.append(["cancel", rng.randrange(ids)])
+        else:
+            out.append(["who", rng.randrange(-2, times + longest)])
+    return out
+
+
+def cases():
+    rng = random.Random(7)
+    return [{"calls": calls} for calls in CASES] + [
+        {"calls": mixed(rng, 60, 12, 60, 15)} for _ in range(20)] + [
+        {**big(1), "_name": "200 000 calls, up to 100 000 bookings"}]
+
+
+def big(seed=0):
+    rng = random.Random(seed)
+    n = 100_000
+    slots = list(range(n))
+    rng.shuffle(slots)
+    calls = [["book", i, slot * 10, slot * 10 + 10 - slot % 3] for i, slot in enumerate(slots)]
+    for _ in range(25_000):
+        i = rng.randrange(n)
+        calls += [["who", rng.randrange(n * 10)], ["cancel", i],
+                  ["book", i, slots[i] * 10, slots[i] * 10 + 5], ["who", slots[i] * 10 + 5]]
+    return {"calls": calls}
+
+
+def build():
+    return Problem(slug='room_bookings', title='Take bookings for a room', difficulty='medium', summary='mixed practice',
+                   params=['calls'], reference=reference, functional_cases=cases, performance_case=big,
+                   time_limit_ms={"cpp": 400})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+struct Call {
+    char kind;
+    long long id;
+    int start, end;
+};
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        std::vector<Call> calls;
+        for (const gym::Json& item : gym::as<gym::Json>(args[0]).items) {
+            const auto& part = item.items;
+            char kind = gym::as<std::string>(part[0])[0];
+            if (kind == 'b') calls.push_back({kind, gym::as<long long>(part[1]), gym::as<int>(part[2]), gym::as<int>(part[3])});
+            else if (kind == 'c') calls.push_back({kind, gym::as<long long>(part[1]), 0, 0});
+            else calls.push_back({kind, 0, gym::as<int>(part[1]), 0});
+        }
+        return gym::timed([&] {
+            Room room;
+            const Room& view = room;
+            std::vector<std::optional<long long>> out;
+            for (const Call& c : calls) {
+                if (c.kind == 'b') out.push_back(room.book(c.id, c.start, c.end));
+                else if (c.kind == 'c') out.push_back(room.cancel(c.id));
+                else out.push_back(view.who(c.start));
+            }
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+`book` and `who` search by time, and `cancel` searches by id. No single container is fast for both, so there are two: a `std::map` from the start to the booking, and an `std::unordered_map` from the id to the start. Each booking is in both. That is why `cancel` erases from both, and `book` changes neither before all checks have passed.
+
+The bookings never overlap, so the order of their starts is also the order of their ends. This is what makes a single check enough. Of all bookings that start before `end`, the last one also ends last. If it ends at or before `start`, all the others do, too. Bookings that start at or after `end` can't overlap. This also covers a new booking that encloses an existing one, which is easy to miss if you only check whether `start` or `end` lies inside another booking.
+
+`who` works in the same way: only the last booking that starts at or before the minute can contain it. It needs `upper_bound`, because a booking that starts exactly at this minute counts. `book` needs `lower_bound`, because a booking that starts exactly at `end` doesn't.
+
+`book`, `who` and `cancel` take O(log n). A sorted vector finds the place just as quickly, but each insertion shifts the elements behind it. `emplace_hint` tells the map where the new entry belongs, which saves a second search. `bookings_[start] = ...` works as well.
 
 # 8 · Algorithms, iterators and lambdas
 Prefer a named algorithm to a raw loop, and know what it costs.
