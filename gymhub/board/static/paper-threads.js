@@ -4,7 +4,7 @@
 // The only network action here is an explicit submit through the existing tutor.
 const paperThreads = (() => {
   const roles = [
-    ["Tutor","Explain the idea intuitively. Use a small example if helpful.",0],
+    ["Tutor","Answer the question directly in the paper’s terminology. Start with the selected passage. Give the shortest explanation that resolves the question. Cite only supplied pages and state when the evidence is missing. Avoid analogies, new labels and quizzes unless requested.",0],
     ["Mathematician","Derive the key steps, defining symbols and assumptions.",2],
     ["Reviewer","Challenge the evidence. Identify confounds and suggest a control.",4],
     ["Engineer","Explain implementation tradeoffs with a small illustrative code example.",5],
@@ -24,6 +24,7 @@ const paperThreads = (() => {
       const t = {id:crypto.getRandomValues(new Uint32Array(3)).join("-"),step:step?.id,pick,params,pinned,
         parent:parent?.id,seed,role:parent?.role ?? 0,channels:{}};
       if (topic!=null) channel(t,t.role).topic = topic;
+      if (!parent && pick?.prompt) channel(t,t.role).draft=pick.prompt;
       threads.push(t);
       show(t);
     }
@@ -38,14 +39,14 @@ const paperThreads = (() => {
       const last = active();
       if (resume && last) return show(last);
       const match = threads.find(t=>!t.parent && t.step===step?.id &&
-        t.pick?.quote===pick?.quote && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
+        t.pick?.prompt===pick?.prompt && t.pick?.quote===pick?.quote && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
         JSON.stringify(t.params)===JSON.stringify(params));
       if (!match) return create(step,pick,params,topic,null,null,pin);
       if (pin) match.pinned=true;
       if (topic!=null) {
         const c = channel(match,match.role);
         c.topic = topic;
-        if (!c.draft) c.draft = actions[topic]+" for the selected passage.";
+        if (!c.draft) c.draft = pick?.prompt || actions[topic]+" for the selected passage.";
         c.scroll = 0;
       }
       show(match);
@@ -126,7 +127,9 @@ const paperThreads = (() => {
         examples();
         save();
       };
-      examples();
+      // A selected sentence is the question's context. Show prepared examples
+      // only when the reader chooses a topic or has no access to live answers.
+      if (!t.pick?.raw || !available) examples();
       function refresh() { render(t); save(); }
       find("[data-threads]").onchange=e=>show(lookup(e.target.value));
       find("[data-role]").onchange=e=>{ t.role=+e.target.value; if(t.role===t.compare) delete t.compare; refresh(); };

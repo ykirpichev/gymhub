@@ -87,11 +87,11 @@
           "All requested-time queries read the same backbone encoding and can be decoded in parallel."
         ]
       ],
-      "aid": "The input contains timestamped video units followed by the instruction. Unlike the causal baseline, BiSeek permits each valid position to attend to all valid positions, while still masking padding. It scores each unit's start and end boundary states and chooses an ordered pair:\n\n$$ (\\hat{i},\\hat{j})=\\arg\\max_{i\\le j}(\\ell_i^s+\\ell_j^e). $$\n\nToy example: with start logits [0, 4, 0] and end logits [3, 0, 2], independent maxima would put the end before the start. Ordered selection instead chooses units 2–3. For a box at a requested time, a query built from the instruction and time cross-attends to patches in the nearest unit and its neighbors. For masks, query and boundary states condition SAM 3, which also receives independently encoded frame features. The backbone encoding is reused across output times.",
+      "aid": "The input contains timestamped video units followed by the instruction. Unlike the causal baseline, BiSeek permits each valid position to attend to all valid positions, while still masking padding. It scores each unit's start and end boundary states and chooses an ordered pair:\n\n$$ (\\hat{i},\\hat{j})=\\arg\\max_{i\\le j}(\\ell_i^s+\\ell_j^e). $$\n\nToy example: with start logits [2, 5] and end logits [4, 0], independent maxima would put the end before the start. Unit 1 alone scores 2 + 4 = 6, both units score 2 + 0 = 2, and unit 2 alone scores 5 + 0 = 5. Unit 1 wins. For a box at a requested time, a query built from the instruction and time cross-attends to patches in the nearest unit and its neighbors. For masks, query and boundary states condition SAM 3, which also receives independently encoded frame features. The backbone encoding is reused across output times.",
       "check": {
         "kind": "choice",
-        "prompt": "In the toy example, why does the temporal decoder choose units 2–3 rather than the separate highest-scoring start and end?",
-        "why": "The independent maxima are start 2 and end 1. Among pairs satisfying start ≤ end, units 2–3 have the largest summed logits.",
+        "prompt": "With the original start scores [2, 5] and end scores [4, 0], why does the decoder choose unit 1 alone rather than the separate highest-scoring start and end?",
+        "why": "The independent maxima are start 2 and end 1. Among pairs satisfying start ≤ end, unit 1 alone has the highest score, 6.",
         "choices": [
           [
             "It always chooses the two units with the largest start logits.",

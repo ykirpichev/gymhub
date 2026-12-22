@@ -476,6 +476,10 @@ def test_paper_reader():
     _check_static_ui("check_paper_reader.cjs")
 
 
+def test_paper_lessons():
+    _check_static_ui("check_paper_lessons.cjs")
+
+
 def test_paper_study():
     _check_static_ui("check_paper_study.cjs")
 
