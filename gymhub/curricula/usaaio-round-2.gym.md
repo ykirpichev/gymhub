@@ -340,7 +340,7 @@ difficulty: medium
 minutes: 3
 concepts: precision, recall, ranking
 
-A model sorts cases by risk. The top 20 contain 18 real ones and the next 20 contain 10. In the following 60, every fifth case is real. The rest of the list has none. You flag cases from the top and need a precision of at least 60%. What is the highest recall you can reach, in percent?
+A model sorts cases by risk. The top 20 contain 18 real ones and the next 20 contain 10. Of the following 60, only the fifth, the tenth, the fifteenth and so on are real. The rest of the list has none. You flag cases from the top and need a precision of at least 60%. What is the highest recall you can reach, in percent?
 
 ### Answer
 - 075
@@ -743,7 +743,7 @@ concepts: equal opportunity, thresholds
 
 A bank wants the same recall in every group. For each group, find the **highest** threshold at which at least a share `target` of the group's positives has a score at or above the threshold.
 
-`scores`, `labels` and `groups` describe one person per position. Every group has a positive, and `target` lies between 0 and 1, excluding 0. Return `[group, threshold]` pairs, sorted by group.
+`scores`, `labels` and `groups` describe one person per position. Every group has a positive, and `target` lies between 0 and 1, excluding 0. Return `[group, threshold]` pairs, sorted by group. A share that equals `target` exactly is enough, and a rounding error in `target` times a count must not change the result.
 
 For scores `[0.9, 0.6, 0.3, 0.8, 0.5]`, labels `[1, 1, 1, 1, 0]`, groups `[0, 0, 0, 1, 1]` and target 0.5, group 0 must find 2 of its 3 positives. Return `[[0, 0.6], [1, 0.8]]`.
 
@@ -1477,6 +1477,8 @@ For `[[1,0],[0,1]]`, all row and column means and the total mean are 0.5. Return
 
 ### Starter
 ```python
+import numpy as np
+
 def solve(k):
     pass
 ```
@@ -2002,7 +2004,7 @@ def solve(x, y, queries, penalty):
 ## Dual margin
 id: deep_2
 difficulty: hard
-minutes: 4
+minutes: 3
 concepts: SVM, margin
 
 A linear SVM with hard margin separates points on a line. The closest points of the two classes are −3 and 5. Their scores are −1 and 1. Give 100 times the absolute weight.
@@ -3165,7 +3167,7 @@ def solve(logits, upstream):
 ## How wrong is a finite difference?
 id: deep_3
 difficulty: hard
-minutes: 4
+minutes: 3
 concepts: finite differences
 
 You check the derivative of $f(w)=w^3$ at $w=4$ with $\frac{f(w+h)-f(w-h)}{2h}$ and $h=2$. By how much does the result differ from the exact derivative?
@@ -3841,6 +3843,8 @@ For `scores=[[0,99],[0,0]]` and `values=[4,8]`, the first token sees only itself
 
 ### Starter
 ```python
+import torch
+
 def solve(scores, values):
     pass
 ```
@@ -5479,7 +5483,7 @@ difficulty: medium
 minutes: 8
 concepts: sampling, softmax
 
-`logits` holds one score per token. Nucleus sampling keeps the smallest number of most likely tokens whose total probability is at least `p`. The others get probability 0, and the kept ones are rescaled to sum to 1. Return the new probabilities in the original token order. If two tokens are equally likely, the one with the lower index comes first. `p` lies between 0 and 1. Use NumPy or PyTorch.
+`logits` holds one score per token. Nucleus sampling keeps the smallest number of most likely tokens whose total probability is at least `p`. The others get probability 0, and the kept ones are rescaled to sum to 1. Return the new probabilities in the original token order. If two tokens are equally likely, the one with the lower index comes first. `p` is above 0 and at most 1. Use NumPy or PyTorch.
 
 For probabilities 0.5, 0.3 and 0.2 and `p=0.6`, the first token is not enough, so two are kept. Return `[0.625, 0.375, 0]`.
 
@@ -5546,7 +5550,7 @@ difficulty: medium
 minutes: 3
 concepts: byte pair encoding
 
-A corpus holds the words `banana` and `bandana`, split into letters. You merge the most frequent adjacent pair everywhere. How many symbols does the corpus have afterwards?
+A corpus holds the words `banana` and `bandana`, split into letters. You merge the most frequent adjacent pair everywhere. How many symbols long are the two words together afterwards? Count repeated symbols every time.
 
 ### Answer
 - 009
@@ -5948,7 +5952,7 @@ def solve(x, W, A, B, scale):
 ## Compare two tokenizers
 id: fair_perplexity
 difficulty: hard
-minutes: 4
+minutes: 3
 concepts: perplexity, bits per character
 
 Model A cuts text into tokens of 5 characters on average and has a perplexity of 64 per token. Model B uses tokens of 3 characters and has a perplexity of 16. Which model needs fewer bits for a text of 120 characters, and how many fewer? Enter the difference.
@@ -6646,7 +6650,7 @@ difficulty: medium
 minutes: 3
 concepts: average precision, non-maximum suppression
 
-A test image has five objects. Sorted by score, the detections are a hit, two duplicates of that same object, a hit, another hit and a false alarm. The other two objects are never found. Better suppression removes both duplicates and nothing else. By how many percentage points does the average precision rise?
+A test image has five objects. Sorted by score, the detections are a hit, two duplicates of that same object, a hit, another hit and a false alarm. The other two objects are never found. Better suppression removes both duplicates and nothing else. Average precision here is the sum of the precisions at the hits, divided by the number of objects, without interpolation. By how many percentage points does it rise?
 
 ### Answer
 - 018

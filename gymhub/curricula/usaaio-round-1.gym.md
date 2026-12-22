@@ -6372,6 +6372,8 @@ For `x=[[1,2],[3,4]]` and `upstream=[[1],[2]]`, return `[[7],[10]]`.
 
 ### Starter
 ```python
+import numpy as np
+
 def solve(x, upstream):
     pass
 ```
