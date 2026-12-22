@@ -455,6 +455,17 @@ MUTANTS = {
         "accepts more than three numbers": ("numbers.size() != version.numbers.size()", "numbers.size() < version.numbers.size()", "i < numbers.size()", "i < version.numbers.size()"),
         "numbers have 32 bits": ("version.numbers[i] = *n;", "version.numbers[i] = static_cast<std::uint32_t>(*n);"),
     },
+    "borrow_callable": {
+        "a copy points to the first FunctionRef": ("!std::is_same_v<std::remove_cvref_t<F>, FunctionRef> &&", "true &&"),
+        "accepts everything": ("                 std::is_invocable_r_v<R, std::remove_reference_t<F>&, Args...>)", "                 true)"),
+        "accepts any result": ("std::is_invocable_r_v<R, std::remove_reference_t<F>&, Args...>", "std::is_invocable_v<std::remove_reference_t<F>&, Args...>"),
+        "accepts const objects that can't be called": ("std::is_invocable_r_v<R, std::remove_reference_t<F>&, Args...>", "std::is_invocable_r_v<R, std::remove_cvref_t<F>&, Args...>"),
+        "forgets const": ("using T = std::remove_reference_t<F>; ", "using T = std::remove_cvref_t<F>; "),
+        "is larger than two pointers": ("    Target target_{};\n", "    Target target_{};\n    void* extra_ = nullptr;\n"),
+        "compile: copies the arguments": ("return call_(target_, std::forward<Args>(args)...);", "return call_(target_, args...);"),
+        "compile: returns a result for void": ("            std::invoke(f, std::forward<Args>(args)...);      // throw the result away", "            return std::invoke(f, std::forward<Args>(args)...);"),
+        "compile: copies the callable": ("static_cast<const void*>(std::addressof(callable))", "static_cast<const void*>(new T(callable))"),
+    },
     "owned_slab": {
         "move assignment drops the old buffer": ("            slab_free(p_);\n            p_ =", "            p_ ="),
         "the source keeps its pointer": ("p_(std::exchange(other.p_, nullptr)), n_", "p_(other.p_), n_"),

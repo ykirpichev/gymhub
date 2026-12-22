@@ -43,7 +43,7 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "cpp": 98,
+        "cpp": 99,
         "rust": 76,
         "python": 97,
         "rattle": 114,
@@ -71,7 +71,7 @@ def test_activities(course):
                          "pyramid_proof", "admit_batch", "dock_shift", "withdrawal_contract", "settle_hold", "magic_sevenths", "count_up_to", "guarded_read", "store_and_return", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
               "cpp": ["cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "repair_averages", "cpp_strings", "tidy_settings", "cpp_pointers", "merge_late", "cpp_classes", "scoreboard",
-                      "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_graphs", "failing_links", "cpp_dijkstra", "critical_tasks", "cpp_lifetimes", "owned_slab", "bounded_stack", "ring_buffer", "connection_pool", "cpp_inheritance", "undo_history", "message_template", "runs_by", "backup_plan", "roll_out", "kv_store", "kv_session", "load_once", "fetch_all", "closest_customers", "release_order", "price_levels", "order_book"]}[course.id]
+                      "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_graphs", "failing_links", "cpp_dijkstra", "critical_tasks", "cpp_lifetimes", "owned_slab", "bounded_stack", "ring_buffer", "connection_pool", "cpp_inheritance", "undo_history", "message_template", "runs_by", "backup_plan", "roll_out", "kv_store", "kv_session", "load_once", "fetch_all", "closest_customers", "release_order", "borrow_callable", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
     # Same shape as the Rust course: no quizzes, and a short lesson right before every lab. Only the Python
@@ -226,7 +226,8 @@ def test_rust_library_project(course, tmp_path):
 
 
 # Programs for newer toolchains (see test_cpp_versions) and one with a bug to find in a debugger.
-EXPERIMENTS = ("cpp_debugger", "cpp_format", "cpp23_expected", "cpp23_tour", "cpp26_pack")
+EXPERIMENTS = ("cpp_debugger", "cpp_format", "cpp23_expected", "cpp23_tour", "cpp26_pack", "cpp26_reflection",
+               "cpp26_contracts", "cpp26_library")
 
 
 @pytest.mark.skipif(not shutil.which("g++"), reason="needs g++")
@@ -303,14 +304,23 @@ def test_compiled_labs_fit_the_grader(course):
 @pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
 @pytest.mark.parametrize("slug,standard", [("ring_buffer", 17), ("bounded_stack", 17), ("price_levels", 17), ("fix_fields", 17), ("order_book", 17),
-                                           ("cpp26_pack", 20), ("cpp_format", 20), ("cpp23_expected", 23), ("cpp23_tour", 23), ("cpp26_pack", 26)])
+                                           ("cpp26_pack", 20), ("cpp_format", 20), ("cpp23_expected", 23), ("cpp23_tour", 23), ("cpp26_pack", 26),
+                                           ("cpp26_reflection", 26), ("cpp26_contracts", 26), ("cpp26_library", 26)])
 def test_cpp_versions(course, tmp_path, slug, standard):
     # The board runs C++20. Check the older solutions in their original modes
     # and the complete local experiments on toolchains implementing each feature.
     compiler = ["c++", f"-std=c++{standard}", "-pedantic-errors", "-x", "c++", "-"]
+    option = {"cpp26_reflection": "-freflection", "cpp26_contracts": "-fcontracts"}.get(slug)
+    if option:
+        if subprocess.run([*compiler, option, "-fsyntax-only"], input="", capture_output=True, text=True).returncode:
+            pytest.skip(f"compiler has no {option}")
+        compiler.insert(1, option)
     needs = {("cpp_format", 20): ["__cpp_lib_format"], ("cpp23_expected", 23): ["__cpp_lib_expected"],
              ("cpp23_tour", 23): ["__cpp_lib_print", "__cpp_lib_ranges_to_container", "__cpp_lib_ranges_enumerate"],
-             ("cpp26_pack", 26): ["__cpp_pack_indexing"]}.get((slug, standard), [])
+             ("cpp26_pack", 26): ["__cpp_pack_indexing"],
+             ("cpp26_reflection", 26): ["__cpp_impl_reflection", "__cpp_expansion_statements"],
+             ("cpp26_contracts", 26): ["__cpp_contracts"],
+             ("cpp26_library", 26): ["__cpp_lib_inplace_vector", "__cpp_lib_function_ref", "__cpp_lib_saturation_arithmetic"]}.get((slug, standard), [])
     if needs:
         probe = subprocess.run([*compiler, "-dM", "-E"], input="#include <version>\n",
                                capture_output=True, text=True)
@@ -321,13 +331,13 @@ def test_cpp_versions(course, tmp_path, slug, standard):
         source = course.references(slug)["cpp"].read_text()
         subprocess.run([*compiler, "-fsyntax-only"], input=source, text=True, check=True)
         return
-    [source] = re.findall(r"```cpp\n(.*?)```", course.statement(slug), re.S)
+    [source] = [text for text in re.findall(r"```cpp\n(.*?)```", course.statement(slug), re.S) if "int main(" in text]
     binary = tmp_path / "example"
     subprocess.run([*compiler, "-o", str(binary)], input=source, text=True, check=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
     if slug == "cpp26_pack":
         assert result.stdout.strip() == ("pack indexing" if standard == 26 else "tuple fallback")
-    if slug in ("cpp_format", "cpp23_tour"):
+    if slug in ("cpp_format", "cpp23_tour", "cpp26_reflection", "cpp26_contracts", "cpp26_library"):
         [printed] = re.findall(r"prints `([^`]*)`", course.statement(slug))
         assert result.stdout.rstrip() == printed
 
