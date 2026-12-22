@@ -156,13 +156,27 @@ class Parser {
                     case 'u': {
                         unsigned code = std::stoul(s.substr(pos, 4), nullptr, 16);
                         pos += 4;
+                        // Characters above U+FFFF arrive as a surrogate pair: \ud83d\ude00 is one emoji.
+                        if (code >= 0xD800 && code < 0xDC00 && pos + 6 <= s.size() && s.compare(pos, 2, "\\u") == 0) {
+                            unsigned low = std::stoul(s.substr(pos + 2, 4), nullptr, 16);
+                            if (low >= 0xDC00 && low < 0xE000) {
+                                code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                                pos += 6;
+                            }
+                        }
+                        if (code >= 0xD800 && code < 0xE000) code = 0xFFFD;  // a surrogate without its partner
                         if (code < 0x80) {
                             value.text += static_cast<char>(code);
                         } else if (code < 0x800) {
                             value.text += static_cast<char>(0xC0 | (code >> 6));
                             value.text += static_cast<char>(0x80 | (code & 0x3F));
-                        } else {
+                        } else if (code < 0x10000) {
                             value.text += static_cast<char>(0xE0 | (code >> 12));
+                            value.text += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+                            value.text += static_cast<char>(0x80 | (code & 0x3F));
+                        } else {
+                            value.text += static_cast<char>(0xF0 | (code >> 18));
+                            value.text += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
                             value.text += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
                             value.text += static_cast<char>(0x80 | (code & 0x3F));
                         }
