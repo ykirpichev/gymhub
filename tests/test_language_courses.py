@@ -612,6 +612,22 @@ def test_python_labs_reject_wrong_solutions(course, tmp_path, slug, edits):
     assert run.returncode != 0 and "FAIL" in run.stdout + run.stderr, run.stdout[-500:]
 
 
+# Threads and servers don't work in a browser page. These lessons have a second program for the learner's computer.
+@pytest.mark.parametrize("course", ["python"], indirect=True, scope="module")
+@pytest.mark.parametrize("slug", ["py_http_client", "py_concurrency", "py_locks", "py_pools", "py_http_server"])
+def test_python_programs_for_the_computer(course, tmp_path, slug):
+    import sys
+    text = course.statement(slug)
+    [(name, source, printed)] = re.findall(r"```text\n# (\w+\.py)\n(.*?)```\n\nIt prints `([^`]*)`", text, re.S)
+    assert f"`python3 {name}`" in text
+    (tmp_path / name).write_text(source)
+    run = subprocess.run([sys.executable, name], capture_output=True, text=True, timeout=60, cwd=tmp_path)
+    assert run.returncode == 0 and not run.stderr, run.stderr[-500:]
+    assert run.stdout.strip() == printed
+    [in_browser] = re.findall(r"```python\n(.*?)```", text, re.S)
+    assert not re.search(r"^(?:import|from) (?:threading|http)|(?:Thread|Process)PoolExecutor", in_browser, re.M)
+
+
 # The last lesson of each project lists its files. A learner copies them and runs their tests.
 @pytest.mark.parametrize("course", ["python"], indirect=True, scope="module")
 @pytest.mark.parametrize("slug,oldest", [("py_expense_app", (3, 10)), ("py_log_app", (3, 11)), ("py_build_app", (3, 11))])

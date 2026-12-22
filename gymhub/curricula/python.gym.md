@@ -18091,7 +18091,7 @@ Professional project: download a web server's log, store it in SQLite, report sl
 
 ## Fetch data over HTTP
 id: py_http_client
-minutes: 14
+minutes: 16
 summary: Ask a web server for data, and be ready for slow answers, errors and answers that are far too large.
 concepts: HTTP, urllib, status codes, timeout, retry, JSON
 
@@ -18116,11 +18116,13 @@ $ loglens report --limit 2
 
 First you have to get the log. Browsers and servers talk to each other in **HTTP**. The client sends a **request**, the server sends a **response**:
 
-| Request | Example | Response | Example |
-|---|---|---|---|
-| method | `GET`: give me something; `POST`: take this | status | `200` |
-| address | `https://shop.example/logs/web.log` | headers | `Content-Type: text/plain` |
-| headers | `Authorization: Bearer ...` | body | the data, as bytes |
+| Part | In the request | In the response |
+|---|---|---|
+| first line | method and address: `GET /logs/web.log` | status: `200 OK` |
+| headers | `Authorization: Bearer ...` | `Content-Type: text/plain` |
+| body | empty for a `GET` | the data, as bytes |
+
+The method says what you want: `GET` means "give me something", and `POST` means "take this". What you send with a `POST` goes into the body.
 
 The first digit of the status tells you what kind of answer it is:
 
@@ -18132,9 +18134,43 @@ The first digit of the status tells you what kind of answer it is:
 | 429 | too many requests | wait, then try again |
 | 500 to 599 | the server has a problem | wait, then try again |
 
-`urllib.request` comes with Python. The program below starts a small server of its own, so you can run it without the internet:
+What arrives is only bytes, and you can read them. This program takes a response apart, as it comes from the network:
 
 ```python
+import json
+
+received = (b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: application/json\r\n"
+            b"Content-Length: 31\r\n"
+            b"\r\n"
+            b'{"city": "Oslo", "celsius": -3}')
+
+
+def read_response(data):
+    head, _, body = data.partition(b"\r\n\r\n")  # an empty line ends the headers
+    first, *lines = head.decode("ascii").split("\r\n")
+    status = int(first.split()[1])              # "HTTP/1.1 200 OK"
+    headers = {}
+    for line in lines:
+        name, _, value = line.partition(":")
+        headers[name.lower()] = value.strip()
+    return status, headers, body
+
+
+status, headers, body = read_response(received)
+assert headers["content-type"] == "application/json"
+assert len(body) == int(headers["content-length"])   # everything has arrived
+print(status, json.loads(body)["celsius"])
+```
+
+The program prints `200 -3`.
+
+A request looks much the same: a line such as `GET /oslo HTTP/1.1`, some headers, an empty line. In your programs a library does this work.
+
+**Now over a real connection.** `urllib.request` comes with Python. The next program starts a small server of its own, so it needs no internet. It can't run on this page, because a browser doesn't let a page start a server. Save it as `weather.py` and type `python3 weather.py` in the terminal (`py weather.py` on Windows), as in chapter 1:
+
+```text
+# weather.py
 import json
 import threading
 import urllib.error
@@ -18173,7 +18209,7 @@ server.shutdown()
 server.server_close()
 ```
 
-The program prints `-3 status 404`. Run it with Python on your computer, because a browser page can't start a server.
+It prints `-3 status 404`.
 
 `urlopen` raises an `HTTPError` for a status of 400 and more. If there is no answer at all, you get a `URLError` or a `TimeoutError`. All three are kinds of `OSError`.
 
@@ -19464,7 +19500,7 @@ Professional: Do many things at overlapping times: threads, processes and `async
 
 ## Waiting and computing
 id: py_concurrency
-minutes: 11
+minutes: 13
 summary: Why threads speed up waiting but not computing, and how to hand work to them through a queue.
 concepts: threads, GIL, blocking, queue.Queue, workers
 
@@ -19500,9 +19536,32 @@ three threads  ▓░░░░░░░░
 > [!NOTE]
 > Python 3.13 brought a second build without the GIL, called **free-threaded**, and since 3.14 it's officially supported. In it, threads that compute really run at the same time. You have to choose it when you install Python, and a package that isn't ready for it switches the GIL back on. `sys._is_gil_enabled()`, from 3.13 on, tells you what you have. Your code needs locks in both. The next lesson shows why.
 
-Starting a thread per job would be simple, but with 10 000 jobs that's 10 000 connections at once. Instead, start a fixed number of **workers** and give them a queue. Each worker takes a job, does it, and takes the next one.
+Starting a thread per job would be simple, but with 10 000 jobs that's 10 000 connections at once. Instead, start a fixed number of **workers** and give them a queue. Each worker takes a job, does it, and takes the next one. How much time that saves is easy to calculate:
 
 ```python
+import heapq
+
+
+def finished_after(durations, workers):
+    """Seconds until all downloads are done, if each worker takes the next one when it's free."""
+    free_at = [0] * workers                     # when each worker is free again
+    for seconds in durations:
+        start = heapq.heappop(free_at)          # the first one that is free
+        heapq.heappush(free_at, start + seconds)
+    return max(free_at)
+
+
+downloads = [1] * 20                            # 20 pages, one second each
+assert finished_after([10] + [1] * 10, 2) == 10   # the slow page keeps only one worker busy
+print([finished_after(downloads, workers) for workers in (1, 4, 20)])
+```
+
+The program prints `[20, 5, 1]`: seconds with 1, 4 and 20 workers. Try other numbers. With one page of 10 seconds, no number of workers gets you below 10.
+
+**With real threads** the workers wait at a queue. A browser page can't start threads, so run this one on your computer. Save it as `workers.py` and type `python3 workers.py` in the terminal (`py workers.py` on Windows):
+
+```text
+# workers.py
 import queue
 import threading
 import time
@@ -19538,7 +19597,7 @@ def main():
 main()
 ```
 
-The program prints `20 jobs`. Run it with Python on your computer, because a browser page can't start threads. It takes about 0.05 seconds. One job after the other would take 0.2.
+It prints `20 jobs`. It takes about 0.05 seconds. One job after the other would take 0.2.
 
 `queue.Queue` is made for this. `get` waits if the queue is empty, and each item goes to exactly one worker. The threads never touch a common variable directly, so nothing can get mixed up.
 
@@ -19548,7 +19607,7 @@ An exception in a worker ends that worker and nobody else notices. The program t
 
 ## Races and locks
 id: py_locks
-minutes: 8
+minutes: 10
 summary: What goes wrong when two threads change the same value, and how a lock prevents it.
 concepts: race condition, Lock, critical section, deadlock
 
@@ -19564,11 +19623,46 @@ writes 6                                  6     ← one addition is lost
 
 This is a **race condition**. The result depends on who is faster. The dangerous part is that it almost always goes well. It fails once in a million runs, on another machine, under load, and never while you're looking.
 
-A **lock** makes the three steps belong together. Only one thread can hold it. Whoever comes second waits at the `with` line until the first has left the block.
-
-The program below makes the race happen every time, by waiting between reading and writing. That way you can see the bug and its cure:
+You can play this through in slow motion. Here a generator stands for a thread: it stops at each `yield`, and you decide who is next. `play("ABAB")` lets A and B take turns:
 
 ```python
+from itertools import permutations
+
+shared = {"n": 5}
+
+
+def add_one():
+    value = shared["n"]                         # read
+    yield                                       # here the other thread can get its turn
+    shared["n"] = value + 1                     # write, based on what was read
+    yield
+
+
+def play(turns):
+    shared["n"] = 5
+    threads = {"A": add_one(), "B": add_one()}
+    for name in turns:
+        next(threads[name])                     # this thread does its next step
+    return shared["n"]
+
+
+assert play("AABB") == 7                        # one after the other: right
+assert play("ABAB") == 6                        # both read 5: one addition is lost
+orders = sorted(set(permutations("AABB")))
+right = ["".join(turns) for turns in orders if play(turns) == 7]
+print(len(orders), "orders, right:", right)
+```
+
+The program prints `6 orders, right: ['AABB', 'BBAA']`.
+
+Four of the six orders lose an addition. The two right ones are those in which nobody comes between reading and writing. In a real program, the time between the two is tiny, so the wrong orders are rare, and that makes them so hard to find.
+
+A **lock** allows only the right orders. Only one thread can hold it. Whoever comes second waits at the `with` line until the first has left the block.
+
+This program has real threads and makes the race happen every time, by waiting between reading and writing. Save it as `counter.py` and type `python3 counter.py` in the terminal (`py counter.py` on Windows):
+
+```text
+# counter.py
 import threading
 import time
 
@@ -19605,7 +19699,7 @@ assert unsafe.value < 10                        # updates were lost
 print(safe.value)
 ```
 
-The program prints `10`. This one needs Python on your computer too.
+It prints `10`.
 
 A lock works only if **everybody** uses it. One place that changes the value without the lock is enough to break it. So keep the lock next to the data it protects, in the same class, and change the data only in that class's methods.
 
@@ -19779,7 +19873,7 @@ def run_pool(jobs, workers):
 
 ## Thread and process pools
 id: py_pools
-minutes: 9
+minutes: 11
 summary: Let the standard library manage the workers, collect results and errors, and use several cores.
 concepts: ThreadPoolExecutor, ProcessPoolExecutor, futures, pickling
 
@@ -19799,6 +19893,50 @@ For more control, `pool.submit(fn, x)` starts one job and immediately returns a 
 For work that *computes*, exchange the class for `ProcessPoolExecutor`. A process is a separate Python with its own memory and its own GIL, so four processes really use four cores. The price is that nothing is shared. Arguments and results are packed into bytes, sent across and unpacked.
 
 ```python
+from concurrent.futures import Executor, Future, as_completed
+
+
+class OneAtATime(Executor):
+    """A pool without threads: it does each job at once. Useful for tests, too."""
+
+    def submit(self, fn, *args):
+        future = Future()
+        try:
+            future.set_result(fn(*args))
+        except Exception as e:
+            future.set_exception(e)             # kept, until somebody asks for the result
+        return future
+
+
+def lookup(n):
+    if n == 3:
+        raise KeyError(n)
+    return n * n
+
+
+def collect(pool):
+    ok, failed = {}, []
+    futures = {pool.submit(lookup, n): n for n in range(5)}   # future -> its input
+    for f in as_completed(futures):             # in the order in which they finish
+        n = futures[f]
+        try:
+            ok[n] = f.result()                  # raises what the job raised
+        except KeyError:
+            failed.append(n)
+    return sorted(ok.items()), failed
+
+
+print(*collect(OneAtATime()))
+```
+
+The program prints `[(0, 0), (1, 1), (2, 4), (4, 16)] [3]`.
+
+This pool has no threads, so it runs on this page, and it shows what a future is: a box that holds a result or an exception. `collect` doesn't care which pool it gets. With `ThreadPoolExecutor(max_workers=4)`, the same function does the lookups at the same time.
+
+The next program does that, and calculates with two processes as well. Save it as `pools.py` and type `python3 pools.py` in the terminal (`py pools.py` on Windows):
+
+```text
+# pools.py
 import hashlib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 
@@ -19830,7 +19968,7 @@ if __name__ == "__main__":
     print(sorted(ok.items()), failed)
 ```
 
-The program prints `[(0, 0), (1, 1), (2, 4), (4, 16)] [3]`. This one, too, needs Python on your computer.
+It prints `[(0, 0), (1, 1), (2, 4), (4, 16)] [3]`.
 
 `if __name__ == "__main__":` is true in the file you started and false in a file that's imported. New processes may import your file to find `digest`. Without this line, they would start pools of their own.
 
@@ -23172,7 +23310,7 @@ An exception from a `TaskGroup` comes in a parcel, an `ExceptionGroup`, since se
 
 ## Answer HTTP requests
 id: py_http_server
-minutes: 12
+minutes: 13
 summary: Write the server side of HTTP: turn a request into a status, headers and a body.
 concepts: HTTP server, routing, status codes, handlers, frameworks
 
@@ -23187,9 +23325,33 @@ flowchart LR
     C --> D["Status, headers<br/>and body go back"]
 ```
 
-The third step is yours. Write it as a pure function: method and path go in, status, headers and body come out. Then you can test it without a network. Around it, `http.server` does the rest:
+The third step is yours. Write it as a pure function: method and path go in, status, headers and body come out. Then you can test it without a network:
 
 ```python
+import json
+
+states = {"data": "built", "report": "running"}
+
+
+def respond(path):
+    """Returns (status, content type, body)."""
+    if path == "/status.json":
+        return 200, "application/json", json.dumps(states).encode()
+    return 404, "text/plain; charset=utf-8", b"not found"
+
+
+status, kind, body = respond("/status.json")
+assert (status, kind) == (200, "application/json")
+assert json.loads(body)["report"] == "running"
+print(status, len(body), respond("/nope")[0])
+```
+
+The program prints `200 38 404`. No server was needed for that.
+
+**Now with a real server.** The handler turns the result of `respond` into bytes on the network. The program also plays the visitor and asks for the page once. A browser page can't start a server, so run it on your computer. Save it as `progress.py` and type `python3 progress.py` in the terminal (`py progress.py` on Windows):
+
+```text
+# progress.py
 import json
 import threading
 import urllib.request
@@ -23228,7 +23390,7 @@ server.shutdown()
 server.server_close()
 ```
 
-The program prints `running`. Run it with Python on your computer, because a browser page can't start a server.
+It prints `running`. To see it in your own browser, use port 8000 instead of 0, and replace everything from `threading.Thread` on by `server.serve_forever()`. Start it again and open `http://127.0.0.1:8000/status.json`. Ctrl+C in the terminal stops the server.
 
 | Part | Meaning |
 |---|---|
