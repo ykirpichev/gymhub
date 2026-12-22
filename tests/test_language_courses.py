@@ -45,7 +45,7 @@ def test_activities(course):
     lab_counts = {
         "python": 57,
         "rust": 45,
-        "cpp": 78,
+        "cpp": 79,
         "rattle": 67,
     }
     assert len(labs) == lab_counts[course.id]
@@ -65,7 +65,7 @@ def test_activities(course):
               "rattle": ["first_program", "syntax_units", "dock_contract", "space_left", "native_proof",
                          "dock_borrow", "dequeue", "loop_invariant", "peak_proof", "clamp_proof", "admit_batch", "dock_shift", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
-              "cpp": ["cpp_program", "page_count", "longest_outage", "cpp_basics", "catch_bugs", "cpp_strings", "cpp_pointers", "cpp_classes",
+              "cpp": ["cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "cpp_strings", "cpp_pointers", "cpp_classes",
                       "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "kv_store", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
@@ -221,7 +221,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             run = subprocess.run([binary], capture_output=True, text=True, check=True)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 82, checked
+    assert len(checked) == 83, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
