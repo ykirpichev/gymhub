@@ -1,7 +1,7 @@
 use std::sync::{Leveled, Mutex};
 
 fn move_one(yard: &Mutex<u8, Leveled>, dock: &Mutex<u8, Leveled>)
-    total_if { specs.InOrder {𝓁} yard.now dock.now this-call.lock_limit }
+    total_if { (yard.now ≡ specs.first) × (dock.now ≡ specs.second) × specs.MayLock yard.now this-call.lock_limit }
     panics_only_if { ⊥ }
 {
     let mut from = yard.lock();
@@ -36,11 +36,13 @@ fn main() {
 mod specs {𝓁} where
 from Prim.Native.Nat use ℕ
 from std.Option use Option, some
-from std.Path use ◌≡◌
 pub from Rattle.std.specs use MayLock
 
-abbrev pub InOrder : Option ℕ → Option ℕ → ℕ → Type 0
-InOrder yard dock limit = (yard ≡ some 1) × (dock ≡ some 0) × MayLock yard limit
+abbrev pub first : Option ℕ
+first = some 1
+
+abbrev pub second : Option ℕ
+second = some 0
 
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
