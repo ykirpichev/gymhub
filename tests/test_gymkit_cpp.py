@@ -235,3 +235,29 @@ def test_bench_compares_with_the_course_solution(course, tmp_path, monkeypatch, 
     text = gymmd.export(course)
     assert "file=cpp/reference.cpp" not in text and text.count("### Solution") == len(
         [s for s in course.slugs() if course.meta(s)["kind"] == "code"])
+
+
+def test_strings_above_the_basic_plane(tmp_path):
+    # json.dumps writes an emoji as a surrogate pair of \u escapes; the harness must read it as one character.
+    (tmp_path / "main.cpp").write_text('''
+#include "gym_io.hpp"
+#include <cstdio>
+
+int main(int, char** argv) {
+    std::string line = argv[1];
+    gym::Json texts = gym::Parser(line).parse();
+    for (size_t i = 0; i < texts.size(); i++) {
+        for (unsigned char byte : texts[i].text) std::printf("%02x", byte);
+        std::printf("\\n");
+    }
+}
+''')
+    exe = tmp_path / "main"
+    subprocess.run(["g++", "-std=c++20", "-I", str(cpp.HERE), "-o", str(exe), str(tmp_path / "main.cpp")], check=True, capture_output=True)
+    texts = ["a\U0001F600b", "\U0001F980\U0001F680", "caf\u00e9 \u20ac", "\U0001F600"]
+    assert "\\ud83d\\ude00" in json.dumps(texts)
+    out = subprocess.run([str(exe), json.dumps(texts)], check=True, capture_output=True, text=True).stdout.split("\n")
+    assert out[:4] == [text.encode().hex() for text in texts]
+    # A surrogate without its partner becomes U+FFFD and the characters after it are kept.
+    lone = subprocess.run([str(exe), '["\\ud83d", "\\ude00x", "\\ud83dx", "\\ud83d\\u0041"]'], check=True, capture_output=True, text=True).stdout.split("\n")
+    assert lone[:4] == ["efbfbd", "efbfbd78", "efbfbd78", "efbfbd41"]

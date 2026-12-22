@@ -98,6 +98,12 @@ impl<'a> Parser<'a> {
             false
         }
     }
+    fn hex4(&mut self) -> u32 {
+        let end = (self.pos + 4).min(self.s.len());
+        let hex = std::str::from_utf8(&self.s[self.pos..end]).unwrap_or("");
+        self.pos = end;
+        u32::from_str_radix(hex, 16).unwrap_or(0xFFFD)
+    }
     fn value(&mut self) -> Json {
         self.skip();
         if self.pos >= self.s.len() {
@@ -175,9 +181,18 @@ impl<'a> Parser<'a> {
                         b'b' => bytes.push(8),
                         b'f' => bytes.push(12),
                         b'u' => {
-                            let hex = std::str::from_utf8(&self.s[self.pos..self.pos + 4]).unwrap_or("0");
-                            let code = u32::from_str_radix(hex, 16).unwrap_or(0xFFFD);
-                            self.pos += 4;
+                            let mut code = self.hex4();
+                            // Characters above U+FFFF arrive as a surrogate pair: \ud83d\ude00 is one emoji.
+                            if (0xD800..0xDC00).contains(&code) && self.s[self.pos..].starts_with(b"\\u") {
+                                let after = self.pos;
+                                self.pos += 2;
+                                let low = self.hex4();
+                                if (0xDC00..0xE000).contains(&low) {
+                                    code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                                } else {
+                                    self.pos = after;
+                                }
+                            }
                             let ch = char::from_u32(code).unwrap_or('\u{FFFD}');
                             let mut buffer = [0u8; 4];
                             bytes.extend_from_slice(ch.encode_utf8(&mut buffer).as_bytes());

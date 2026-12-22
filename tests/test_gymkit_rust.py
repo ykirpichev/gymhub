@@ -122,3 +122,32 @@ def test_package_and_routing_know_rust(gym):
     assert routing.requirements("rusty", None, "rust")["tools"] == ["rustc"]
     (problem_dir / "rust" / "harness.rs").unlink()
     assert any("rust/harness.rs" in error for error in packages.validate(package))
+
+
+def test_strings_above_the_basic_plane(tmp_path):
+    # json.dumps writes an emoji as a surrogate pair of \u escapes; the harness must read it as one character.
+    import subprocess
+    from pathlib import Path
+
+    import gymkit.rust
+    shutil.copy2(Path(gymkit.rust.__file__).parent / "gym_io.rs", tmp_path / "gym_io.rs")
+    (tmp_path / "main.rs").write_text(textwrap.dedent('''
+        #[allow(dead_code)]
+        mod gym_io;
+
+        fn main() {
+            let line = std::env::args().nth(1).unwrap();
+            let texts: Vec<String> = gym_io::from(&gym_io::parse(&line));
+            for text in texts {
+                println!("{}", text.chars().map(|c| format!("{:x}", c as u32)).collect::<Vec<_>>().join(" "));
+            }
+        }
+    '''))
+    subprocess.run(["rustc", "--edition", "2021", "-o", str(tmp_path / "main"), str(tmp_path / "main.rs")], check=True, capture_output=True)
+    texts = ["a\U0001F600b", "\U0001F980\U0001F680", "caf\u00e9 \u20ac", "\U0001F600"]
+    assert "\\ud83d\\ude00" in json.dumps(texts)
+    out = subprocess.run([str(tmp_path / "main"), json.dumps(texts)], check=True, capture_output=True, text=True).stdout.split("\n")
+    assert out[:4] == [" ".join(f"{ord(c):x}" for c in text) for text in texts]
+    # A surrogate without its partner becomes U+FFFD and the characters after it are kept.
+    lone = subprocess.run([str(tmp_path / "main"), '["\\ud83d", "\\ude00x", "\\ud83dx", "\\ud83d\\u0041"]'], check=True, capture_output=True, text=True).stdout.split("\n")
+    assert lone[:4] == ["fffd", "fffd 78", "fffd 78", "fffd 41"]
