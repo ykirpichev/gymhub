@@ -319,7 +319,7 @@
 }
 
 /* Guided prefix-cache mission */
-.pc-mission { max-width: 860px; margin: 20px auto; scroll-margin-top: 80px; }
+.pc-mission { max-width: var(--read-width); margin: 20px auto; scroll-margin-top: 80px; }
 .pc-top,.pc-mission footer { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
 .pc-mission .pc-top h1 { margin:0; font-size:clamp(22px,3vw,29px); }
 .pc-top a,.pc-mission footer a { font-weight:600; font-size:14px; color:var(--good); }

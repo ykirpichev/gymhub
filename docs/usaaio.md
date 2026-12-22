@@ -6,7 +6,7 @@ After [setup](../README.md#quickstart), run `.venv/bin/gymhub-board` from the re
 
 ## Find your starting point
 
-Choose **Find my starting point** on the [course page](http://localhost:8080/#/gym/usaaio-round-1) to try 14 optional, untimed questions. There are two per topic. These are separate from the 278 course activities, so you can still take the Advanced mock with fresh questions. Use **Skip** if you are unsure. You can edit your choices on the review screen before finishing.
+Choose **Find my starting point** on the [course page](http://localhost:8080/#/gym/usaaio-round-1) to try 14 optional, untimed questions. There are two per topic. These are separate from the course activities, so you can still take the Advanced mock with fresh questions. Use **Skip** if you are unsure. You can edit your choices on the review screen before finishing.
 
 Pick a 10-, 20- or 30-minute practice session from the results. The recommendations prioritize missed topics and update when you reopen your results after completing a suggested activity. You can always choose a different topic. Two questions give a starting point, so treat a perfect score as an invitation to try something harder.
 
@@ -14,26 +14,39 @@ The board checks your answers without recording a submission. Your latest checkm
 
 ## Choose a level
 
-Each track opens with a worked example. Use **Contents** to move between topics. Submit answers to record progress and use **Unsolved only** to find the next exercise. The board tracks 263 exercises and 15 lesson read marks separately. All three levels cover all seven topics. Choose **Surprise me** for a random unsolved exercise matching your filters.
+Each track opens with a worked example. Use **Contents** to move between topics. Submit answers to record progress and use **Unsolved only** to find the next exercise. The course has 191 exercises and 17 lessons, whose read marks are counted separately. All three levels cover all seven topics. In normal practice, `7` and `007` both count. Only the timed papers ask for three digits. Choose **Surprise me** for a random unsolved exercise matching your filters.
 
 | Level | What to try |
 | --- | --- |
-| Basics | Work through 15 illustrated lessons, 47 short questions, two coding drills and six Colab tasks. |
-| Advanced | Choose from 95 questions, 32 coding problems and 11 Colab tasks. The four mocks use separate subsets. |
-| Expert | Tackle 55 multi-step questions, five implementation challenges and ten Colab investigations. Try to break your solution with a counterexample. |
+| Basics | Work through 16 illustrated lessons, 17 warm-up questions, four coding drills and one Colab task. |
+| Advanced | Choose from 81 contest-speed questions and 32 coding problems, plus a lesson on low-rank approximation. The four mocks use separate subsets. |
+| Expert | Tackle 37 multi-step questions, 17 challenge labs and two Colab projects. Design, break or repair something, then try to break your own solution. |
 
 | Topic | Basics | Advanced | Expert |
 | --- | ---: | ---: | ---: |
-| Colab Markdown | 9 | 15 | 9 |
-| Math | 11 | 20 | 10 |
-| Basic coding | 11 | 17 | 10 |
-| Machine learning | 11 | 26 | 10 |
-| PyTorch | 9 | 18 | 10 |
-| Deep learning | 9 | 24 | 10 |
-| CNNs | 10 | 18 | 11 |
-| **Total** | **70** | **138** | **70** |
+| Colab Markdown | 4 | 4 | 2 |
+| Math | 6 | 19 | 8 |
+| Basic coding | 6 | 15 | 7 |
+| Machine learning | 7 | 25 | 8 |
+| PyTorch | 5 | 16 | 9 |
+| Deep learning | 4 | 19 | 9 |
+| CNNs | 6 | 16 | 13 |
+| **Total** | **38** | **114** | **56** |
 
-The final two Expert activities in each topic are a transfer exercise and a cross-topic finale. **Surprise me** saves the transfer exercise for later. **Readiness & daily drill** tracks up to 500 recent exercise outcomes in this browser, highlights a fresh challenge after a correction and offers a weekly check. Badges require two different successful exercises without recorded help. Daily streaks are optional. Weeks begin Monday at 00:00 UTC.
+### Boss labs
+
+Six topics end with a boss lab. Solving it earns the topic badge and counts the whole topic as done, so if you already know the material, choose **Try the boss** and skip ahead.
+
+| Topic | Boss lab |
+| --- | --- |
+| Math | [Find the smallest nudge that fools a classifier](http://localhost:8080/#/gym/usaaio-round-1/nudge_classifier) |
+| Basic coding | [Compute a softmax gradient without a loop](http://localhost:8080/#/gym/usaaio-round-1/no_loop_gradient) |
+| Machine learning | [Win a contest with nearest neighbors](http://localhost:8080/#/gym/usaaio-round-1/knn_contest) |
+| PyTorch | [Build your own autograd](http://localhost:8080/#/gym/usaaio-round-1/tiny_autograd) |
+| Deep learning | [Train a network with only NumPy](http://localhost:8080/#/gym/usaaio-round-1/moons_from_scratch) |
+| CNNs | [Recognize a shape where you never saw it](http://localhost:8080/#/gym/usaaio-round-1/shifted_shapes) |
+
+**Readiness & daily drill**, under **More practice tools**, tracks up to 500 recent exercise outcomes in this browser and offers a weekly check. Its badges require two different successful exercises without recorded help. Daily streaks are optional. Weeks begin Monday at 00:00 UTC.
 
 On the production board, learners with DeepSeek access can use **Ask about this lesson**, **Ask about this problem** or **Ask about selection**. Try asking for a small hint or an example with different numbers. The model can make mistakes. Check its reasoning against the worked examples.
 
@@ -69,13 +82,13 @@ The snapshot contains the number of active days in the past week, counts by topi
 
 ## Try a timed pass
 
-The original practice set follows the seven topics in the [2027 outline](https://www.usaaio.org/usa-na-aio/2027). Choose **Timed mock papers** and pick A, B, C or D. Paper A keeps the original set and any saved attempt. Each paper has its own clock and drafts. Switching papers leaves a running clock active. The timer starts after you read the instructions and continues on reload. Use one tab and the same browser profile. Your local attempt includes Python drafts. Use **Clear attempt and start over** after reviewing the report on a shared device. Check the unanswered count before locking each section. The break between sections is untimed.
+The original practice set follows the seven topics in the [2027 outline](https://www.usaaio.org/usa-na-aio/2027). Choose **Timed mock papers** and pick A, B, C or D. Paper A keeps the original set and any saved attempt. Papers B, C and D were renewed with harder questions, so an unfinished attempt on an older version starts over. Each paper has its own clock and drafts. Switching papers leaves a running clock active. The timer starts after you read the instructions and continues on reload. Use one tab and the same browser profile. Your local attempt includes Python drafts. Use **Clear attempt and start over** after reviewing the report on a shared device. Check the unanswered count before locking each section. The break between sections is untimed.
 
 Use **Flag for review** when you want to revisit a task. **Next flagged** and **Next unanswered** wrap around within the section. Open **Review section** to jump to any task. The pace estimate divides the remaining time by the number of unanswered tasks. For example, with 12 minutes left and four unanswered questions, you have about three minutes each. Leave extra time for flags. An exclamation mark means you need to fix the three-digit format.
 
 After both sections close, select **Grade frozen answers and submit code**. Use **Refresh or retry grading** to check pending CPU jobs. Coding is scored by tasks passed. The board uses its standard job limits and saves runs separately from your current code. If you prefer untimed practice, select **Advanced**. The board grades individual exercises and lets you retry them.
 
-1. **60 minutes.** Use the first section to attempt the 20 Choice and Answer questions. Record your answers before checking them. Use three digits for numeric entries, including leading zeros. Score the first pass out of 150 with 7.5 points per correct answer, 1.5 per blank and zero per error.
+1. **60 minutes.** Use the first section to attempt the 20 Choice and Answer questions. Record your answers before checking them. Use three digits for numeric entries, including leading zeros, as in the real contest. Score the first pass out of 150 with 7.5 points per correct answer, 1.5 per blank and zero per error.
 2. **75 minutes.** Start the coding section and try eight exercises on CPU. The table below covers Paper A. The time budgets are practice suggestions. Work in the board editor or paste each starter into a fresh Colab cell and return your function to GymHub for grading.
 
 | Minutes | Coding exercise |
