@@ -10,220 +10,6 @@ Trial.
 
 # 1 · Trial
 
-## Claims and what counts as a proof
-id: antt_claims
-minutes: 16
-summary: Read a claim as a shape and build a proof that fits it.
-concepts: AnTT, propositions, pairs, alternatives, implication, tactics
-
-So far the default tactic proved your goals. Tactics give up on harder ones, and then you need the language underneath. AnTT has one idea to learn: **a claim is a type, and a proof is a value of that type.** A proof is checked the way a program’s types are.
-
-The shape of the claim tells you what the proof looks like.
-
-| Claim | Read it as | A proof is | You use it by |
-|---|---|---|---|
-| `P × Q` | `P` and `Q` | A pair, `(p, q)` | `h.0` and `h.1` |
-| `P ⊎ Q` | `P` or `Q` | `inl p` or `inr q` | `elim h [ inl p ↦ .. \| inr q ↦ .. ]` |
-| `P → Q` | If `P` then `Q` | A function, `λ p. ..` | Calling it: `h p` |
-| `(n : ℕ) → P n` | `P` holds for every `n` | A function of `n` | Calling it: `h 7` |
-| `(n : ℕ) × P n` | Some `n` has `P` | The number and its proof, `(7, p)` | `h.0` and `h.1` |
-| `a ≡ b` | They are equal | `refl`, if both sides compute to the same value | Rewriting, or a tactic |
-| `⊥` | False | Nothing | `absurd h` proves anything |
-
-The table is the whole logic. In the next program the last part, below `//@ proofs/Lib.antt`, is a file of AnTT.
-
-```rattle
-#[total]
-fn split_even(total: u8) -> (u8, u8)
-    ensures all { result.0 + result.1 ≡ total }
-    ensures close { (result.0 ≡ result.1) ⊎ (result.0 ≡ result.1 + 1) }
-{
-    let small = total / 2;
-    (total - small, small)
-}
-
-#[unconfined]
-fn main() {
-    println!("{:?} {:?}", split_even(9), split_even(4));
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr, refl
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-
--- "And": give both halves.
-both : (a : ℕ) → a ≤ 3 → (a < 4) × (a ≤ 10)
-both a small = (omega, omega)
-
--- "Or": choose a side and prove it.
-either : (a : ℕ) → (a ≡ a) ⊎ (a ≡ 7)
-either a = inl refl
-
--- "If": take the proof apart and build a new one.
-swap : (a b : ℕ) → (a ≡ b) ⊎ (a < b) → (a < b) ⊎ (a ≡ b)
-swap a b known = elim known [ inl same ↦ inr same | inr less ↦ inl less ]
-
--- "For some": name the number.
-halfway : (a : ℕ) → a ≤ 8 → (b : ℕ) × (a + b ≡ 8)
-halfway a small = (8 - a, omega)
-```
-
-**Expected output**
-
-```text
-(5, 4) (2, 2)
-```
-
-**Step by step**
-
-1. `both a small` takes a number and a proof that it is at most 3. The result is a pair, and the tactic `omega` proves each half by arithmetic.
-2. `either` picks the left side with `inl`. The left claim `a ≡ a` has the same thing on both sides, so `refl` proves it.
-3. `swap` gets a proof of an “or” and doesn’t know which side holds. `elim` covers both, like a `match`.
-4. `halfway` proves that a number exists by giving it, `8 - a`, with a proof that it fits.
-
-None of these four lemmas is needed for `split_even`. They are there to read and to change. The checker rejects the file if any of them is wrong.
-
-**How to write AnTT.** Comments start with `--`. A function call has no parentheses or commas: `swap a b known`. Put spaces around every operator, since `a+b` is one name. Each name you use must be imported, even `ℕ` and `≡`.
-
-**Two tactics to begin with.** `omega` proves facts about adding, subtracting and comparing numbers, and about division by a constant. `grind` also combines equations, cases and lemmas that you list, as in `grind (swap a b h)`. A `?` in place of a proof stops the checker and prints what is wanted there.
-
-**Predict** · Which proof fits `(3 < 5) × ((2 ≡ 2) ⊎ (2 ≡ 3))`: `(omega, refl)` or `(omega, inl refl)`?
-
-<details><summary>Show the reasoning</summary>
-
-The second. The right half is an “or”, so its proof has to say which side it proves. A bare `refl` proves an equation and isn’t a proof of an “or”.
-
-</details>
-
-## Prove a fair split
-id: fair_split_proof
-difficulty: medium
-minutes: 16
-summary: Build the proof of an “and” that contains an “or”.
-concepts: pairs, inl, inr, elim, omega
-
-Split `total` crates between two trucks as evenly as possible, and return the smaller load. For 9 return 4.
-
-The body is done. The contract says two things: the result isn’t larger than the total, and the rest is the same load or one more. Here no default tactic covers `solve`. Replace the `?` with a proof.
-
-`known.args.total` is the total inside the proof. Decide first whether it is even or odd:
-
-```
-let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in ..
-```
-
-Then finish each case with a pair.
-
-### Hints
-- What is the outermost shape of the contract? Your proof starts with the same shape in both cases.
-- After the `let`, write `elim cases [ inl even ↦ ? | inr odd ↦ ? ]` and run it to see both goals.
-- The right half of the pair is an “or”. Choose `inl omega` for one case and `inr omega` for the other.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(total: u8) -> u8
-    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
-{
-    total / 2
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
-use Rattle.dock.crate.needs as needs
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known. ?;
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(total: u8) -> u8
-    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
-{
-    total / 2
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
-use Rattle.dock.crate.needs as needs
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known.
-    let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in
-    elim cases [
-      | inl even ↦ (omega, inl omega)
-      | inr odd ↦ (omega, inr omega)
-    ];
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(total):
-    return total // 2
-
-def cases():
-    return [dict(zip(['total'], values)) for values in [
-        (9,),
-        (8,),
-        (0,),
-        (1,),
-        (255,),
-        (254,),
-    ]]
-
-def build():
-    return Problem(slug="fair_split_proof", title='Prove a fair split', difficulty="medium",
-                   summary='Build the proof of an “and” that contains an “or”.',
-                   params=['total'], reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The proof follows the claim. Outside is a pair, and inside its second half you choose a side. You can’t choose before you know whether the total is even, so the case split comes first.
-
-`grind` can prove the whole goal in one step. Try it after you have your own proof. The proof by hand shows what such a tactic has to find, and you will need these shapes when it doesn’t find them.
-
-```rattle
-#[total]
-pub fn solve(total: u8) -> u8
-    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
-{
-    total / 2
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
-use Rattle.dock.crate.needs as needs
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known.
-    let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in
-    elim cases [
-      | inl even ↦ (omega, inl omega)
-      | inr odd ↦ (omega, inr omega)
-    ];
-}
-```
-
 ## Say what a canceled task leaves behind
 id: cancel_safety
 minutes: 14
@@ -366,6 +152,7 @@ pub fn solve(level: u8, amount: u8) -> u8
             core::task::Poll::Pending
         }
 
+        #[total]
         fn finish(pin self) {}
     }
 
@@ -410,6 +197,7 @@ pub fn solve(level: u8, amount: u8) -> u8
             core::task::Poll::Pending
         }
 
+        #[total]
         fn finish(pin self) {}
     }
 
@@ -484,6 +272,7 @@ pub fn solve(level: u8, amount: u8) -> u8
             core::task::Poll::Pending
         }
 
+        #[total]
         fn finish(pin self) {}
     }
 

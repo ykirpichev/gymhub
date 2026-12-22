@@ -1,0 +1,44 @@
+#[total]
+pub fn solve(level: u8, amount: u8) -> u8
+    requires { level + amount < 256 }
+    ensures { result ≡ level }
+{
+    #[derive(Drop)]
+    struct Valve {
+        open: bool,
+    }
+
+    impl core::future::Future for Valve {
+        type Output = ();
+
+        #[total]
+        fn poll(&pin mut self, _context: &mut core::task::Context) -> core::task::Poll<()> {
+            if self.open {
+                return core::task::Poll::Ready(());
+            }
+            self.open = true;
+            core::task::Poll::Pending
+        }
+
+        #[total]
+        fn finish(pin self) {}
+    }
+
+    #[total]
+    async fn refill(tank: &mut u8, amount: u8, valve: Valve)
+        requires { tank.old + amount < 256 }
+        ensures { tank.new ≡ tank.old + amount }
+        canceled { tank.new ≡ tank.old }
+    {
+        valve.await;
+        *tank += amount;
+    }
+
+    let mut tank = level;
+    {
+        let _job = refill(&mut tank, amount, Valve { open: false });
+    }
+    tank
+}
+#[unconfined]
+fn main() { println!("{}", solve(7, 5)); }
