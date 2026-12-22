@@ -898,11 +898,12 @@ async function renderHome() {
   const goals = Array.from({length: 7}, (_, i) => `<option value="${i + 1}">${i + 1} day${i ? "s" : ""} / week</option>`).join("");
   view.innerHTML = `<div class="studio goal-home">
     ${homeStart(focus)}
+    ${flashJourney.home(data.reviews?.flash_week)}
     ${guestTransfer.summary()}
     ${homeCourses(summary.recent)}
     ${firstVisit && hasAgents ? learningPreview(false) : ""}
     ${firstVisit && state.me.can_run ? computePreview(false) : ""}
-    ${!focus ? paperPaths.feature(false) : ""}
+    ${!focus ? paperPaths.feature(false, data.reviews?.flash_week) : ""}
     ${!focus ? ml100.entry(gyms) : ""}
     ${reviewSection(data.reviews)}
     ${focus ? studyPlans.tools() : ""}

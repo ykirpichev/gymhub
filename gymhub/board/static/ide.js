@@ -337,6 +337,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
       $("ide-preview").innerHTML = ladderHtml(problem.ladder, data.medals, `${gymId}/${ide.slug}`)
         + moment.before + md(problem.statement) + moment.after;
       mountTransformerProject($("ide-preview"), gymId, problem, ide.models.get(`${ide.slug}/python`), $("ide-output"));
+      if (flashJourney.matches(gymId, ide.slug)) flashJourney.exercise($("ide-preview"), data.flash_week);
       if (gymId === "flash-kernels") flashComparison($("ide-preview"), gymId, ide.slug, preferredLang(gymId, problem), data);
       if (ide.gym.levels) studyPlans.problemChat($("ide-preview"), problem, gymId);
       $("ide-preview").querySelector("[data-ladder-peek]")?.addEventListener("click", () => {
@@ -709,7 +710,10 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
           actions.push({label:"Start independent check", run:() => location.hash = exerciseCoach.path(gymId, tab.slug)});
         }
         actions.push({label: next.label + " →", run: go});
-        ide.passNotice = toast(next.title ? `Solved. Up next · ${next.title}` : "Problem solved.", actions);
+        const merge = flashJourney.matches(gymId, tab.slug);
+        if (merge && ide.preview === "problem") renderPreview();
+        ide.passNotice = toast(merge ? "Solved. " + flashJourney.message(ide.cache.get(tab.slug).flash_week)
+          : next.title ? `Solved. Up next · ${next.title}` : "Problem solved.", actions);
       }
     } catch (error) {
       if (ide.disposed || ide.latestAttempt !== attempt) return;

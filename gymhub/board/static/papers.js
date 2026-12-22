@@ -339,7 +339,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     </details>`;
   }
 
-  function proveHtml(paper, solved, hasMerge = false) {
+  function proveHtml(paper, solved, hasMerge = false, week = null) {
     if (!(paper.prove || []).length) return nextHtml(paper);
     const exercises = [...paper.prove];
     if (hasMerge) exercises.splice(1, 0, {
@@ -349,14 +349,16 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const guest = guestMode();
     return `<section class="panel paper-prove" id="prove">
       <div class="studio-head"><h2>${studioIcon("chip")} Prove it: build the key idea</h2></div>
-      <p>Start on CPU with two workers. What information is missing if each sends only a local average?
-        ${hasMerge ? "Then use the same rule on the GPU. Convert a nonempty shard’s summary to log-sum-exp with m + ln(ℓ)." : "Try the GPU kernel when a runner is available."}</p>
+      <p>Two workers send their local averages. Repair the Python starter so it handles unequal weights and empty workers.</p>
+      ${guest ? `<a class="button primary" href="${flashJourney.link(true)}">${flashJourney.label(true)}</a>
+        <p class="small">Choose <b>Keep my work</b> to bring your steps and notes into your account on this browser. You can also preview the exercise below.</p>` : ""}
+      <p class="small">${flashJourney.status(week)}</p>
       <div class="paper-prove-list">${exercises.map(item => {
         const ok = solved.has(item.slug);
         const href = guest ? `/gyms/${flashCourse.runtime(paper.course,item.slug)}/${item.slug}` : `#/gym/${paper.course}/${item.slug}`;
         return `<a href="${href}" class="${ok ? "solved" : ""}"><span><b>${ok ? "✓ " : ""}${esc(item.title)}</b><small>${esc(item.detail)}</small></span>${studioIcon("arrow")}</a>`;
       }).join("")}</div>
-      ${guest ? `<p class="muted small"><a data-paper-signin href="/?signin=1#/papers/${esc(paper.id)}">Sign in</a> to save grades and run the kernel on a GPU.</p>` : ""}
+      ${guest ? `<p class="muted small"><a data-paper-signin href="/?signin=1#/papers/${esc(paper.id)}/${paper.legacy ? "quick" : paper.mode}">Sign in and stay on this step</a></p>` : ""}
     </section>`;
   }
 
@@ -370,7 +372,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         if (Object.values(entry?.langs || {}).some(lang => lang?.first_solved)) solved.add(slug);
     const hasMerge = lists[1]?.problems?.some(p => p.slug === "shard_merge_triton")
       && typeof flashCourse !== "undefined" && flashCourse.runtime(paper.course, "shard_merge_triton") === "flash-kernels";
-    return {solved, hasMerge};
+    return {solved, hasMerge, week:lists[0]?.flash_week};
   }
 
   async function list() {
@@ -880,9 +882,9 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     });
     for (const form of view.querySelectorAll(".paper-check")) bindCheck(paper, form, parts);
     const initial = view.querySelector("#prove");
-    const {solved, hasMerge} = await exerciseStatus(paper);
+    const {solved, hasMerge, week} = await exerciseStatus(paper);
     const slot = view.querySelector("#prove");
-    if (slot && slot === initial && (solved.size || hasMerge)) slot.outerHTML = proveHtml(paper, solved, hasMerge);
+    if (slot && slot === initial && (solved.size || hasMerge || week)) slot.outerHTML = proveHtml(paper, solved, hasMerge, week);
   }
 
   function bindCheck(paper, form, parts) {
@@ -919,6 +921,12 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         `${data.done.length} of ${paper.steps.length} done.`;
       const related = view.querySelector("[data-related]");
       if (related && data.done.length === paper.steps.length) research.related(related, paper, guestMode());
+      form.querySelector(".paper-next")?.remove();
+      if (paper.id === "flash-attention" && paper.steps.every(s => data.done.includes(s.id))) {
+        const guest = guestMode();
+        form.insertAdjacentHTML("beforeend", `<a class="button primary paper-next" href="${flashJourney.link(guest)}">${flashJourney.label(guest)}</a>`);
+        return;
+      }
       const nextBtn = document.createElement("button");
       nextBtn.type = "button";
       nextBtn.className = "button paper-next";
@@ -939,7 +947,6 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
           review.scrollIntoView({block:"start"});
         } else view.querySelector("#prove")?.scrollIntoView({block: "start"});
       };
-      form.querySelector(".paper-next")?.remove();
       form.append(nextBtn);
     };
     form.onsubmit = event => {
@@ -969,7 +976,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   }
 
   // Home and landing: one card that leads to the first paper.
-  function feature(visitor = false) {
+  function feature(visitor = false, week = null) {
     const paper = quickPath(papers["flash-attention"]);
     const data = load(paper.id);
     const done = paper.steps.filter(s => data.done.includes(s.id)).length;
@@ -978,11 +985,12 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       <div class="paper-feature-copy">
         <div class="story-label">${studioIcon("book")} Read a paper fast</div>
         <h2 id="paper-feature-title">FlashAttention · ${quickMinutes}-minute reading path</h2>
-        <p>Follow one row through the paper. Predict when averaging fails, repair the merge on CPU, then test a kernel on a GPU. The reading time is an estimate.</p>
+        <p>Predict when averaging fails. Repair a Python merge on CPU, then try a new coding problem a week later. The GPU lab is optional.</p>
       </div>
       <div class="paper-feature-steps">
         <ol>${paper.steps.map(s => `<li class="${data.done.includes(s.id) ? "done" : ""}"><b>${esc(s.title)}</b><span>${s.minutes} min</span></li>`).join("")}
-          <li><b>Then build it on CPU and GPU</b></li></ol>
+          <li class="${week ? "done" : ""}"><span>12 min</span><b><a href="${flashJourney.link(visitor || guestMode())}">Merge on CPU</a></b></li>
+          <li class="${week?.passed_at ? "done" : ""}"><b>Seven-day coding check</b></li></ol>
         <a class="button primary" href="${href}">${done ? `Continue · ${done} of ${paper.steps.length} done` : "Start reading"} ${studioIcon("arrow")}</a>
       </div>
     </section>`;
