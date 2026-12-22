@@ -550,27 +550,22 @@ At the bottom of this upward-opening parabola, the slope is zero. Solve ${5}w-12
 
 </details>
 
-## A direction that survives a transform
-id: eigen_direction
+## Apply a matrix three times
+id: matrix_power
 difficulty: medium
 minutes: 3
-concepts: eigenvectors, linear algebra
-summary: Recognize an eigenvector from the action of a matrix.
+concepts: eigenvectors, matrix powers
 
-Let $A=\begin{pmatrix}4&1\\1&4\end{pmatrix}$ and $v=(2,-2)^\top$. What is the eigenvalue associated with $v$?
+Let $A=\begin{pmatrix}4&1\\1&4\end{pmatrix}$ and $v=(3,1)^\top$. What is the first entry of $A^3v$?
 
-### Choices
-- [ ] −3
-- [x] 3
-- [ ] 4
-- [ ] 5
-- [ ] 15
+### Answer
+- 277
 
 ### Hints
-- Multiply by each row. How many copies of the original vector do you get?
+- The eigenvectors of $A$ are $(1,1)$ and $(1,-1)$. How much of each does $v$ contain?
 
 ### Explanation
-The product is $(6,-6)^\top=3v$. The other diagonal direction $(1,1)^\top$ would give 5. The determinant 15 is the product of the two eigenvalues.
+$v=2\,(1,1)+1\,(1,-1)$. $A$ multiplies the first direction by 5 and the second by 3. After three applications the vector is ${2}\cdot125\,(1,1)+27\,(1,-1)=(277,223)$. The two entries started at a ratio of 3 to 1 and are now almost equal, because the direction with the larger eigenvalue takes over. Power iteration finds the leading eigenvector this way.
 
 ## A rare label
 id: posterior
@@ -1666,45 +1661,43 @@ solve([3, 2, 3, 1, 0, 2], [1, 0, 3, 1, 3, 2], 4) == [[0, 0, 0, 1], [0, 1, 0, 0],
 ### Editorial
 Build rows with `[[0]*k for _ in range(k)]`. For each pair `(i, j)`, increment `table[i][j]`. The sum of row `i` should equal `truth.count(i)` and the diagonal counts correct predictions. Initialization takes $O(k^2)$ time and storage. Counting takes $O(n)$ time.
 
-## Keep rows or flatten?
-id: boolean_axes
+## Filter rows, then columns
+id: mask_two_axes
 difficulty: medium
 minutes: 3
-concepts: NumPy, masking
+concepts: boolean masks, axes
 
-Let `X` have shape `(6, 4)`. Exactly three rows have positive sums, and exactly ten entries are positive. What is the shape of `X[X.sum(axis=1) > 0, :2]`?
+What is the result?
 
-### Choices
-- [ ] `(10,)`
-- [ ] `(6, 2)`
-- [ ] `(3, 4)`
-- [ ] `(2, 3)`
-- [x] `(3, 2)`
+```python
+x = np.arange(12).reshape(3, 4)
+x[x.sum(axis=1) > 10][:, x.max(axis=0) > 9].sum()
+```
+
+### Answer
+- 034
 
 ### Hints
-- Identify how many booleans the comparison produces.
+- `axis=1` gives one number per row, and `axis=0` gives one per column. Build both masks from the original array.
 
 ### Explanation
-The sum reduces each row to one value. Three of the six rows pass. The second index keeps columns 0 and 1, so the shape is `(3, 2)`.
+The row sums are 6, 22 and 38, so the last two rows stay. The column maxima are 8, 9, 10 and 11, so only the last two columns stay. What remains is 6, 7, 10 and 11, with sum 34. Writing both masks into one pair of brackets, `x[rows, cols]`, would pair them up and pick just 6 and 11.
 
-## Scale a held-out batch
-id: standardize
+## Scale data that does not fit in memory
+id: pool_statistics
 difficulty: medium
 minutes: 8
-concepts: NumPy, standardization, leakage
-summary: Standardize features with training statistics and guard constant columns.
+concepts: mean and variance, streaming data
 
-`train` and `test` are nonempty rectangular lists of numbers with the same feature count. Using NumPy, return the transformed **test** rows as a nested list. For each column subtract the training mean and divide by its training population standard deviation (`ddof=0`). Use a divisor of 1 for a constant training column.
+A data set is too large to load at once. For each chunk you stored the number of rows in `counts`, the column means in `means` and the population variances in `variances`. The last two have one row per chunk and one column per feature. Return `[mean, variance]` of the whole data set, each as a list with one number per feature. Use NumPy.
 
-For `train=[[1, 8], [3, 8]]` and `test=[[4, 5]]`, return `[[2.0, -3.0]]`.
+For `counts=[1, 3]`, `means=[[0], [4]]` and `variances=[[0], [0]]`, the data is 0, 4, 4, 4. Return `[[3], [3]]`.
 
 ### Starter
 ```python
 import numpy as np
 
-def solve(train, test):
-    X = np.asarray(train, dtype=float)
-    Z = np.asarray(test, dtype=float)
+def solve(counts, means, variances):
     pass
 ```
 
@@ -1712,46 +1705,57 @@ def solve(train, test):
 ```python
 import numpy as np
 
-def solve(train, test):
-    X = np.asarray(train, dtype=float)
-    Z = np.asarray(test, dtype=float)
-    std = X.std(axis=0)
-    return ((Z - X.mean(axis=0)) / np.where(np.ptp(X, axis=0) == 0, 1, std)).tolist()
+def solve(counts, means, variances):
+    n = np.array(counts, dtype=float)[:, None]
+    m, v = np.array(means, dtype=float), np.array(variances, dtype=float)
+    mean = (n * m).sum(axis=0) / n.sum()
+    var = (n * (v + (m - mean) ** 2)).sum(axis=0) / n.sum()
+    return [mean.tolist(), var.tolist()]
 ```
 
 ### Tests
 ```python
-solve([[1, 8], [3, 8]], [[4, 5]]) == [[2.0, -3.0]]
-solve([[3, 2, 1]], [[4, 5, 6], [0, 0, 0]]) == [[1, 3, 5], [-3, -2, -1]]
-solve([[-2], [2]], [[0], [4], [-1]]) == [[0], [2], [-0.5]]
-solve([[1, 2], [3, 6], [6, 6]], [[2, 2], [1, 1]]) == [[-0.6488856845230502, -1.4142135623730951], [-1.1355499479153377, -1.9445436482630059]]
-solve([[0.1], [0.1], [0.1]], [[1.1]]) == [[1.0]]
+solve([1, 3], [[0], [4]], [[0], [0]]) == [[3], [3]]
+solve([2, 2], [[1, 5], [1, 7]], [[4, 0], [2, 1]]) == [[1.0, 6.0], [3.0, 1.5]]
+solve([5], [[2, -1, 0]], [[1, 3, 0]]) == [[2.0, -1.0, 0.0], [1.0, 3.0, 0.0]]
+solve([10, 1, 4], [[0.5, 100], [-2, 90], [3, 95]], [[1, 25], [0, 0], [0.25, 4]]) == [[1.0, 98.0], [2.566666666666667, 27.066666666666666]]
+solve([1, 1, 1], [[1], [2], [6]], [[0], [0], [0]]) == [[3.0], [4.666666666666667]]
 ```
 
 ### Hints
-- Reduce along axis zero to get one mean per feature.
-- Detect constant columns by comparing each maximum with its minimum. Floating-point roundoff can make their computed standard deviations tiny.
+- Large chunks count more. The spread inside the chunks is only one part of the total variance.
 
 ### Editorial
-Use `mu = X.mean(axis=0)` and `scale = X.std(axis=0)`. Replace entries where `np.ptp(X, axis=0) == 0` with one. Broadcasting `(Z - mu) / scale` reuses those vectors on every test row. This takes linear time in the total entries. Fitting a second scaler on the test batch would map every single-row test to zero.
+The total mean weights every chunk by its number of rows. A row of chunk $c$ has the mean squared distance $v_c+(m_c-m)^2$ from the total mean $m$, the spread inside the chunk plus the squared gap between the two means. The weighted average of these is the total variance. Averaging the variances alone gives 0 in the example, where the chunks differ but have no spread of their own.
 
-## Center only the observed entries
-id: center_mask
+The same formula lets several machines compute the statistics for a scaler or for batch normalization together.
+
+```python
+import numpy as np
+
+def solve(counts, means, variances):
+    n = np.array(counts, dtype=float)[:, None]
+    m, v = np.array(means, dtype=float), np.array(variances, dtype=float)
+    mean = (n * m).sum(axis=0) / n.sum()
+    var = (n * (v + (m - mean) ** 2)).sum(axis=0) / n.sum()
+    return [mean.tolist(), var.tolist()]
+```
+
+## Shrink an image with holes
+id: masked_blocks
 difficulty: medium
 minutes: 6
-concepts: NumPy, masking
+concepts: reshaping, masked means
 
-Each row of `X` contains at least one number. A boolean table `seen` of the same shape marks which entries were observed. Subtract each row's **observed mean** from its observed entries. Return zero in every missing position, including rows with no observations. Return a nested list. Both tables are nonempty and rectangular.
+`image` is a two-dimensional list of numbers. `seen` has the same shape and holds 1 where a pixel was measured and 0 where it is missing. Cut the image into blocks of `size` by `size` pixels, which fit exactly. Return a smaller image with the mean of the measured pixels of each block, or 0 for a block without any. Use NumPy, without a loop.
 
-For `X=[[2, 99, 6]]` and `seen=[[True, False, True]]`, return `[[-2, 0, 2]]`.
+For `image=[[1, 3, 50, 50], [99, 5, 50, 50]]`, `seen=[[1, 1, 0, 0], [0, 1, 0, 0]]` and `size=2`, return `[[3, 0]]`.
 
 ### Starter
 ```python
 import numpy as np
 
-def solve(X, seen):
-    x = np.asarray(X, dtype=float)
-    mask = np.asarray(seen, dtype=bool)
+def solve(image, seen, size):
     pass
 ```
 
@@ -1759,28 +1763,43 @@ def solve(X, seen):
 ```python
 import numpy as np
 
-def solve(X, seen):
-    x = np.asarray(X, dtype=float)
-    mask = np.asarray(seen, dtype=bool)
-    counts = mask.sum(axis=1, keepdims=True)
-    means = (x * mask).sum(axis=1, keepdims=True) / np.maximum(counts, 1)
-    return np.where(mask, x - means, 0).tolist()
+def solve(image, seen, size):
+    x, m = np.array(image, dtype=float), np.array(seen, dtype=float)
+    h, w = x.shape
+    blocks = (h // size, size, w // size, size)
+    total = (x * m).reshape(blocks).sum(axis=(1, 3))
+    count = m.reshape(blocks).sum(axis=(1, 3))
+    return (total / np.maximum(count, 1)).tolist()
 ```
 
 ### Tests
 ```python
-solve([[2, 99, 6]], [[True, False, True]]) == [[-2, 0, 2]]
-solve([[9], [4]], [[False], [True]]) == [[0], [0]]
-solve([[1, 2], [3, 4]], [[True, True], [False, False]]) == [[-0.5, 0.5], [0, 0]]
-solve([[-2, 3, 8], [4, 1, 0]], [[True, True, True], [True, False, True]]) == [[-5, 0, 5], [2, 0, -2]]
+solve([[1, 3, 50, 50], [99, 5, 50, 50]], [[1, 1, 0, 0], [0, 1, 0, 0]], 2) == [[3, 0]]
+solve([[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16]], [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 0]], 2) == [[3.5, 5.5], [11.5, 12.666666666666666]]
+solve([[4, -2], [7, 0]], [[1, 0], [1, 1]], 1) == [[4.0, 0.0], [7.0, 0.0]]
+solve([[1, 2, 3], [4, 5, 6], [7, 8, 9]], [[0, 0, 1], [0, 1, 0], [1, 0, 0]], 3) == [[5.0]]
+solve([[1, 2], [3, 4], [5, 6], [7, 8]], [[1, 0], [0, 1], [1, 1], [0, 0]], 2) == [[2.5], [5.5]]
 ```
 
 ### Hints
-- Keep the row dimension when you count the observed entries.
-- Use a divisor of one for an empty row. Mask the result again after subtracting.
+- Give the array four axes, so that two of them run inside a block. In which order must they come?
 
 ### Editorial
-Multiply by the mask before the row sum. Keep `counts` and `means` shaped `(rows, 1)` to broadcast them across the columns. For an empty row the sum is zero. Dividing by one and applying `np.where(mask, x - means, 0)` keeps that row zero.
+Reshape from `(h, w)` to `(h/size, size, w/size, size)`. Axes 1 and 3 then run inside a block, and summing over them leaves one number per block. The order matters: a shape such as `(h/size, w/size, size, size)` has the right number of entries but mixes pixels from different blocks. Sum the measured values and the mask separately and divide, with at least 1 in the denominator.
+
+Two by two average pooling is this function with a full mask and `size=2`.
+
+```python
+import numpy as np
+
+def solve(image, seen, size):
+    x, m = np.array(image, dtype=float), np.array(seen, dtype=float)
+    h, w = x.shape
+    blocks = (h // size, size, w // size, size)
+    total = (x * m).reshape(blocks).sum(axis=(1, 3))
+    count = m.reshape(blocks).sum(axis=(1, 3))
+    return (total / np.maximum(count, 1)).tolist()
+```
 
 ## The list that remembers
 id: default_list
@@ -2922,23 +2941,23 @@ A centered dataset has covariance matrix $\begin{pmatrix}5&3\\3&5\end{pmatrix}$.
 ### Explanation
 The two eigenvalues are 8 and 2. Their sum is the total variance. Projecting onto the unit vector along $(1,1)$ retains ${8}/(8+2)=0.8$.
 
-## Average unequal validation folds
-id: pooled_folds
+## Is setting B really better?
+id: paired_folds
 difficulty: medium
 minutes: 3
-concepts: cross-validation, accuracy
+concepts: cross-validation, paired comparison
 placeholder: e.g. 007
 
-Three disjoint validation folds have 5, 15 and 30 cases. The model gets 4, 12 and 18 correct respectively. What is the accuracy as a whole percentage if every **case** has equal weight?
+Two settings are tested on the same five folds. Setting A scores 70, 81, 64, 75 and 60 percent, and setting B scores 74, 83, 70, 77 and 66. Take the five differences B − A. Divide their mean by its standard error, which is the sample standard deviation (dividing by $n-1$) over $\sqrt n$. What is the square of this number?
 
 ### Answer
-- 068
+- 020
 
 ### Hints
-- Find the total number correct before dividing.
+- Work only with the differences. The large spread between folds then disappears.
 
 ### Explanation
-The combined count is 34 correct out of 50, or 68%. An unweighted average of fold percentages would give the smallest fold as much influence as the largest.
+The differences are 4, 2, 6, 2 and 6, with mean 4. Their squared deviations add up to 16, so the sample variance is ${1}6/4=4$. The squared standard error is ${4}/5$, and ${4}^2/(4/5)=20$. The mean lead is about 4.5 standard errors. Compared fold by fold B wins every time, although A's best fold beats most of B's.
 
 ## Classify by nearest neighbors
 id: nearest_vote
@@ -4232,32 +4251,30 @@ summary: Select the probability axis for a sequence model.
 ### Explanation
 The last axis contains the competing classes. Softmax exponentiates and normalizes over that axis. Sigmoid treats classes independently, and dividing raw scores by their sum can produce negative values or a zero denominator.
 
-## Two backward calls
-id: accumulated_grad
+## Detach one copy
+id: half_detached
 difficulty: medium
 minutes: 3
+concepts: autograd, detach
 placeholder: e.g. 007
-concepts: autograd, gradients
-summary: Track what stays in a leaf tensor between computations.
 
-What integer does this print?
+What is `x.grad` after this code?
 
 ```python
-import torch
-x = torch.tensor(3., requires_grad=True)
-(x**2).backward()
-(4*x + 1).backward()
-print(int(x.grad.item()))
+x = torch.tensor(2., requires_grad=True)
+y = x ** 2
+loss = (y - y.detach() / 2) ** 2
+loss.backward()
 ```
 
 ### Answer
-- 010
+- 016
 
 ### Hints
-- Each expression builds a fresh graph connected to the same leaf tensor.
+- For the backward pass, treat the detached value as a plain number.
 
 ### Explanation
-The first derivative is 6. The second is 4. Gradients accumulate in `x.grad`, so the stored result is 10. Clearing the gradient between calls would leave only 4.
+The bracket is ${4}-2=2$. The detached half counts as the constant 2, so the derivative is ${2}\cdot2\cdot\frac{dy}{dx}=4\cdot2x=16$. Without `detach()` the loss would be $(y/2)^2$ with derivative 8. The value of the loss is the same in both cases, and only the gradient tells them apart. Methods that chase a fixed copy of their own output rely on this.
 
 ## Catch a silent broadcast
 id: batch_broadcast
@@ -4277,59 +4294,65 @@ A PyTorch model returns `p = torch.tensor([[1.], [4.]])`. The labels are `y = to
 ### Explanation
 Subtraction produces `[[0, -3], [3, 0]]`. Squaring and adding gives 18. Use `p.squeeze(1)` before subtracting to compare corresponding samples only.
 
-## Score the true class
-id: true_class_probability
+## Which temperature fits best?
+id: pick_temperature
 difficulty: medium
 minutes: 8
-concepts: PyTorch, softmax, indexing
-summary: Extract one stable probability per example.
+concepts: cross-entropy, calibration
 
-Use PyTorch to convert a nonempty list of rows of logits to probabilities. Return a flat list containing each row's probability for its given zero-based target. Each row has the same positive number of classes. Logits can have magnitude up to 10,000.
+A trained classifier is too sure of itself. Dividing its logits by a temperature can fix that. `logits` has one row per example, `targets` holds the true classes and `temperatures` some positive candidates. For each candidate, compute the mean cross-entropy after dividing all logits by it. Return `[temperature, loss]` for the smallest loss and take the earlier candidate on a tie. Use PyTorch. Logits can be as large as 10,000.
 
-For `logits=[[0, 0], [0, 1]]` and `targets=[1, 0]`, return approximately `[0.5, 0.26894142]`.
+For `logits=[[2, 0], [2, 0]]`, `targets=[0, 1]` and `temperatures=[1, 4]`, the model is right only half of the time, so the higher temperature wins. Return `[4, 0.7241]` up to rounding.
 
 ### Starter
 ```python
 import torch
+import torch.nn.functional as F
 
-def solve(logits, targets):
-    z = torch.tensor(logits, dtype=torch.float64)
-    y = torch.tensor(targets, dtype=torch.long)
+def solve(logits, targets, temperatures):
     pass
 ```
 
 ### Solution
 ```python
 import torch
+import torch.nn.functional as F
 
-def solve(logits, targets):
-    z = torch.tensor(logits, dtype=torch.float64)
-    y = torch.tensor(targets, dtype=torch.long)
-    return z.softmax(dim=1)[torch.arange(len(y)), y].tolist()
+def solve(logits, targets, temperatures):
+    z, y = torch.tensor(logits, dtype=torch.float64), torch.tensor(targets)
+    losses = [F.cross_entropy(z / t, y).item() for t in temperatures]
+    best = min(range(len(losses)), key=losses.__getitem__)
+    return [temperatures[best], losses[best]]
 ```
 
 ### Tests
 ```python
-solve([[0, 0], [0, 1]], [1, 0]) == [0.5, 0.26894142137]
-solve([[10000, 10000, 10000]], [2]) == [0.333333333333]
-solve([[-9999, -10000], [10000, 9999]], [0, 0]) == [0.73105857863, 0.73105857863]
-solve([[0], [-40]], [0, 0]) == [1, 1]
-solve([[1, 2, 3], [-2, 4, 0], [3, 9, 7]], [0, 2, 1]) == [0.09003057317038045, 0.017942534803329194, 0.8788782427321509]
+solve([[2, 0], [2, 0]], [0, 1], [1, 4]) == [4, 0.7240769841801067]
+solve([[3, 1, 0], [0, 2, 1], [1, 0, 4]], [0, 1, 2], [2, 1, 0.5]) == [0.5, 0.055441009921004425]
+solve([[0, 0, 0]], [2], [5, 1, 3]) == [5, 1.0986122886681098]
+solve([[10000, 0], [0, 10000], [10000, 0]], [0, 1, 1], [1, 100, 5000]) == [5000, 0.7935946777096393]
+solve([[5, 1, 0], [4, 0, 1], [0, 6, 1], [1, 0, 3]], [0, 2, 1, 2], [0.5, 1, 1.5, 2, 3]) == [2, 0.647832887906519]
+solve([[10000, 0], [0, 10000]], [1, 0], [2, 1]) == [2, 5000]
 ```
 
 ### Hints
-- Use the built-in softmax for numerical stability.
-- Pair a range of row indices with the target indices, or use `gather`.
+- `F.cross_entropy` takes logits, not probabilities. What would go wrong with a softmax and a logarithm for huge logits?
 
 ### Editorial
-One way to select a column per row is
+`F.cross_entropy(z / t, y)` applies a stable log-softmax and averages over the examples. If you take the softmax first, a probability can round to 0 for logits near 10,000, and its logarithm is infinite. `min` with a key returns the first of several equal losses, which settles ties.
+
+A temperature never changes which class has the highest score. The accuracy stays the same, and only the confidence changes. Choose the temperature on validation data, not on the test set.
 
 ```python
-p = z.softmax(dim=-1)
-return p.gather(1, y[:, None]).squeeze(1).tolist()
-```
+import torch
+import torch.nn.functional as F
 
-The gather produces a batch by one matrix. Squeezing just dimension 1 preserves the batch when it contains a single example. Computing all probabilities costs $O(BC)$ time and space for $B$ rows and $C$ classes.
+def solve(logits, targets, temperatures):
+    z, y = torch.tensor(logits, dtype=torch.float64), torch.tensor(targets)
+    losses = [F.cross_entropy(z / t, y).item() for t in temperatures]
+    best = min(range(len(losses)), key=losses.__getitem__)
+    return [temperatures[best], losses[best]]
+```
 
 ## Differentiate a batch loss
 id: batch_autograd
@@ -5348,27 +5371,31 @@ Only the first row contributes. Multiply its weights by 4 to get `[8, 4]`. You c
 
 </details>
 
-## Why predictions change
-id: eval_mode
+## One batch, then evaluation
+id: running_stats
 difficulty: medium
 minutes: 3
-concepts: dropout, batch normalization
-summary: Distinguish evaluation mode from gradient tracking.
+concepts: batch normalization, running statistics
 
-You validate a PyTorch classifier containing dropout and default batch normalization. The model is still in training mode. Which action both disables dropout and uses running statistics without updating them?
+What does this print?
 
-### Choices
-- [ ] Wrap the forward pass only in `torch.no_grad()`.
-- [ ] Call `optimizer.zero_grad()`.
-- [x] Call `model.eval()` before the forward pass.
-- [ ] Set the learning rate to zero.
-- [ ] Set `requires_grad=False` on every parameter.
+```python
+bn = torch.nn.BatchNorm1d(1, eps=1e-9, momentum=0.5, affine=False)
+bn(torch.tensor([[1.], [2.], [6.]]))
+bn.eval()
+print(round(bn(torch.tensor([[15.5]])).item()))
+```
+
+The running mean starts at 0 and the running variance at 1. Each update moves them halfway to the batch statistics. For the running variance, PyTorch uses the batch variance that divides by $n-1$.
+
+### Answer
+- 007
 
 ### Hints
-- Look for the operation that changes how modules behave in the forward pass.
+- Update both running values by hand. Evaluation uses only these.
 
 ### Explanation
-Evaluation mode changes the behavior of both modules. Disabling gradient tracking only changes whether autograd records operations. Restore `model.train()` when training resumes.
+The batch has mean 3 and variance $(4+1+9)/2=7$. The running mean becomes $\frac{0+3}2=1.5$, and the running variance $\frac{1+7}2=4$. In evaluation mode the output is $(15.5-1.5)/\sqrt4=7$. In training mode this call would fail, because one value has no spread to divide by.
 
 ## Add the paths
 id: shared_gradient
@@ -5390,24 +5417,23 @@ Let $r(z)=\max(0,z)$ and $p=3r(2x-1)+5r(1-x)+x$. The loss is $L=(p-8)^2/2$. Find
 ### Explanation
 The two activations are 3 and 0, so $p=11$. The derivative of the output is ${3}\cdot2+0+1=7$. Multiplying by the residual 3 gives 21.
 
-## Measure dropout noise
-id: dropout_variance
+## How noisy is this neuron?
+id: noisy_neuron
 difficulty: medium
 minutes: 3
 concepts: dropout, variance
 placeholder: e.g. 007
 
-An activation of 6 passes through inverted dropout with drop probability 0.25 during training. The surviving activation is divided by the probability of survival. What is the variance of the output?
+A neuron has the inputs 2, 1 and 3, the weights 1, −4 and 2, and the bias 5. During training each input is dropped independently with probability 0.2, and the others are divided by 0.8. What is the variance of the neuron's output before the activation?
 
 ### Answer
-- 012
+- 014
 
 ### Hints
-- The output is zero with probability 0.25 and 8 otherwise.
-- Find the expected squared distance from the mean.
+- Find the variance of one input times its weight. The signs and the bias need a moment of thought.
 
 ### Explanation
-The mean is 6. The variance is `0.25 × (0 − 6)² + 0.75 × (8 − 6)² = 12`. The rescaling preserves the mean while adding randomness.
+A term $a$ becomes $a/0.8$ with probability 0.8 and 0 otherwise. Its variance is $a^2\left(\frac1{0.8}-1\right)=\frac{a^2}4$. The terms are 2, −4 and 6, whose squares add up to 56, so the variance is 14. The bias shifts the output and adds no noise. The mean stays at ${2}-4+6+5=9$, but the noise has a standard deviation of 3.7.
 
 ## Backpropagate through a hidden layer
 id: manual_backprop
@@ -6672,43 +6698,41 @@ A standard convolution applies five filters to each RGB image in a batch of eigh
 ### Explanation
 Each filter reads all three color channels and produces one map, so five filters give five output channels. The batch size only says how many images are processed at once. The color channels are summed inside each filter, so 15 would be wrong too.
 
-## Fit the last window
-id: conv_size
+## How wide may the bottleneck be?
+id: bottleneck_width
 difficulty: medium
 minutes: 3
+concepts: convolution, parameter budget
 placeholder: e.g. 007
-concepts: CNN, stride, padding
-summary: Count output activations when a stride leaves a remainder.
 
-A single image has height 10 and width 12. A layer has four output channels, square kernels of size 3, padding 1 on all sides, stride 2 and dilation 1. How many scalar activations does the layer produce for that image?
+A 3 × 3 convolution maps 48 channels to 48. You replace it by three layers. A 1 × 1 convolution reduces the channels to $b$, a 3 × 3 convolution keeps $b$ channels, and a 1 × 1 convolution goes back to 48. Nothing has a bias. What is the largest $b$ for which the new block has at most a quarter of the weights?
 
 ### Answer
-- 120
+- 019
 
 ### Hints
-- Compute height and width separately. Discard any incomplete final window.
+- Write the weights of the block as a function of $b$. Two of the terms are linear and one is quadratic.
 
 ### Explanation
-The height is $\lfloor(10+2-3)/2\rfloor+1=5$ and the width is 6. Four channels give ${4}\cdot5\cdot6=120$ activations.
+The original has ${9}\cdot48^2=20{,}736$ weights, so the budget is 5,184. The block has ${4}8b+9b^2+48b=9b^2+96b$. For $b=19$ this is 5,073 and for $b=20$ it is 5,520, so 19 is the largest. Shrinking the channels to 40% cuts the weights to a quarter, since the expensive 3 × 3 layer shrinks with the square of $b$.
 
-## How many weights and biases?
-id: conv_weights
+## Which pixel is it looking at?
+id: look_at_pixel
 difficulty: medium
 minutes: 3
+concepts: receptive field, stride
 placeholder: e.g. 007
-concepts: CNN, parameters
-summary: Count filter weights across input and output channels.
 
-A standard convolution (`groups=1`) maps a 32 by 32 RGB image to eight channels with 3 by 3 filters and one bias per output channel. How many trainable scalars are in the layer?
+A one-dimensional signal passes through a convolution with kernel size 5 and stride 2, and then through one with kernel size 3 and stride 2. There is no padding, and positions count from 0. Which input position is at the center of the receptive field of output position 5?
 
 ### Answer
-- 224
+- 024
 
 ### Hints
-- Count the coefficients for one filter across all three color channels.
+- Go backward through one layer at a time. Where is the center of the window that starts at position ${2}i$?
 
 ### Explanation
-Each filter contains ${3}\cdot3\cdot3=27$ weights and one bias. Eight filters require ${8}\cdot28=224$ parameters. Changing image size leaves this count unchanged.
+In the second layer, output 5 reads positions 10 to 12, with center 11. In the first layer, output 11 reads positions 22 to 26, with center 24. In general the center is at ${4}i+4$. The factor 4 is the product of the strides. The offset comes from the missing padding, and ignoring it shifts every heat map or box by 4 pixels.
 
 ## Two layers of context
 id: receptive_field

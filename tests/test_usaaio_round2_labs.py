@@ -46,6 +46,14 @@ EDITS = [
     ("optimal_denoiser", [(" - logits.max()", "")], "FAIL"),
     ("optimal_denoiser", [("clean = w @ data / w.sum()", "clean = data[w.argmax()]")], "FAIL"),  # the nearest point
     ("tiny_diffusion", [("torch.cat([x, level], dim=1)", "torch.cat([x, 0 * level], dim=1)"), ("range(4000)", "range(800)")], "land on an island"),
+    # Contest-speed tasks: the usual mistake must hit a test.
+    ("paired_bootstrap", [("<= 0", "< 0")], "FAIL"),
+    ("hessian_vector", [("grad @ v, w", "grad.sum(), w")], "FAIL"),
+    ("hessian_vector", [(".mean()", ".sum()")], "FAIL"),
+    ("nucleus_filter", [("before < p", "before + q[order] <= p")], "FAIL"),
+    ("nucleus_filter", [("out[kept] = q[kept]", "out[:len(kept)] = q[kept]")], "FAIL"),
+    ("mixture_density", [("torch.logsumexp(-squared / (2 * var), 1)", "(-squared / (2 * var)).exp().sum(1).log()")], "FAIL"),
+    ("mixture_density", [(" - math.log(len(c))", "")], "FAIL"),
 ]
 
 

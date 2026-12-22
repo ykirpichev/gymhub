@@ -12,7 +12,7 @@ const {chromium} = require("playwright");
     await p.getByText("Sharing is off.").waitFor();
     assert.equal(await p.locator("#verify").count(),0);
     await p.evaluate(gym=>{
-      const slug = gym === "usaaio-round-2" ? "speed_2_1" : "f1_score";
+      const slug = gym === "usaaio-round-2" ? "copied_feature" : "f1_score";
       roundReview.record(gym,{slug,title:"private"},true,"mock/1/"+slug,"mock");
     },gym);
     let data;
@@ -34,7 +34,7 @@ const {chromium} = require("playwright");
     assert.equal(data.snapshot.days,1);
     assert.deepEqual(data.snapshot.mocks,[{questions:1,coding:0}]);
     assert.equal(data.snapshot.topics.filter(t=>t.solved===1).length,1);
-    assert(!/f1_score|speed_2_1|private/.test(JSON.stringify(data)));
+    assert(!/f1_score|copied_feature|private/.test(JSON.stringify(data)));
     const link = await p.inputValue("#link");
     await p.click("#revoke");
     await p.getByText("Sharing is off.").waitFor();
