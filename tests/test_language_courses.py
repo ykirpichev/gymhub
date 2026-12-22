@@ -43,7 +43,7 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "cpp": 97,
+        "cpp": 98,
         "rust": 76,
         "python": 97,
         "rattle": 114,
@@ -71,7 +71,7 @@ def test_activities(course):
                          "pyramid_proof", "admit_batch", "dock_shift", "withdrawal_contract", "settle_hold", "magic_sevenths", "count_up_to", "guarded_read", "store_and_return", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
               "cpp": ["cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "repair_averages", "cpp_strings", "tidy_settings", "cpp_pointers", "merge_late", "cpp_classes", "scoreboard",
-                      "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_graphs", "failing_links", "cpp_dijkstra", "critical_tasks", "cpp_lifetimes", "owned_slab", "bounded_stack", "ring_buffer", "connection_pool", "cpp_inheritance", "undo_history", "message_template", "runs_by", "backup_plan", "roll_out", "kv_store", "kv_session", "load_once", "fetch_all", "closest_customers", "price_levels", "order_book"]}[course.id]
+                      "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_graphs", "failing_links", "cpp_dijkstra", "critical_tasks", "cpp_lifetimes", "owned_slab", "bounded_stack", "ring_buffer", "connection_pool", "cpp_inheritance", "undo_history", "message_template", "runs_by", "backup_plan", "roll_out", "kv_store", "kv_session", "load_once", "fetch_all", "closest_customers", "release_order", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
     # Same shape as the Rust course: no quizzes, and a short lesson right before every lab. Only the Python
@@ -274,7 +274,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             run = subprocess.run([binary], capture_output=True, text=True, check=True)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 112, checked
+    assert len(checked) == 113, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
