@@ -7596,80 +7596,204 @@ The bookings never overlap, so the order of their starts is also the order of th
 # 8 · Algorithms, iterators and lambdas
 Prefer a named algorithm to a raw loop, and know what it costs.
 
-## Algorithms and lambdas
+## Use named algorithms
 id: cpp_algorithms
-minutes: 12
-summary: Iterator ranges, sort with comparators, erase-remove, binary search, accumulate, partial_sum, nth_element and lambda captures.
-concepts: algorithm, numeric, iterators, lambdas, comparators, binary search
+minutes: 9
+summary: Find, count, add up and sort with the standard library, and read the ranges and results it uses.
+concepts: algorithm, numeric, iterators, half-open ranges, accumulate, find, sort
+
+**Goal:** replace common loops with a call that says what it does. You need vectors and iterators.
+
+Here is a loop from a monitoring program:
+
+```cpp
+bool found = false;
+for (std::size_t i = 0; i < codes.size(); ++i) {
+    if (codes[i] == 500) { found = true; break; }
+}
+```
+
+A reader has to check the start, the end, the condition and the `break` before they know what it does. `std::find(codes.begin(), codes.end(), 500)` says it in one word, and it has been tested by everyone who uses the library.
+
+### An algorithm works on a range
+
+You pass two iterators: the first element and the position **after** the last one. This is the half-open range `[first, last)` that you know from pointers. So the same function works for a vector, an array, a string or only a part of them.
+
+<figure>
+<svg viewBox="0 0 560 130" width="560" role="img" aria-label="Five boxes with 200, 404, 500, 200, 503. begin() points to the first box. find for 500 points to the third box. end() points behind the last box." style="max-width:100%;height:auto">
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="75" y="40">200</text><text x="155" y="40">404</text><text x="235" y="40">500</text><text x="315" y="40">200</text><text x="395" y="40">503</text>
+<text x="75" y="105">begin()</text><text x="235" y="105">find(…, 500)</text><text x="475" y="105">end()</text>
+</g>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M35 18H435V52H35ZM115 18V52M195 18V52M275 18V52M355 18V52"/>
+<path d="M435 18H515V52H435" stroke-dasharray="4 4"/>
+<path d="M75 86V58M70 65l5-7 5 7M235 86V58M230 65l5-7 5 7M475 86V58M470 65l5-7 5 7"/>
+</g>
+</svg>
+<figcaption>A search returns a position. If nothing matches, it returns the end of the range.</figcaption>
+</figure>
+
+### The ones you need most
+
+In this table, `f, l` stands for `v.begin(), v.end()`.
+
+| Call | Result |
+|---|---|
+| `std::find(f, l, x)` | The position of the first `x`, or `l` |
+| `std::count(f, l, x)` | How many elements equal `x` |
+| `std::max_element(f, l)` | The position of the largest, or `l` if the range is empty |
+| `std::accumulate(f, l, 0LL)` | The sum, starting from the third argument |
+| `std::sort(f, l)` | Nothing. It sorts the range, smallest first. |
+| `std::reverse(f, l)` | Nothing. It reverses the range. |
+| `std::transform(f, l, out, fn)` | Writes `fn(x)` for each `x`, starting at `out` |
+
+`std::accumulate` is in `<numeric>`, the others are in `<algorithm>`. Sorting takes O(n log n), and the others take O(n).
+
+### Two rules
+
+| Rule | If you forget it |
+|---|---|
+| Compare a returned position with the end before you use it | `*v.end()` is undefined behavior |
+| The third argument of `accumulate` decides the type of the sum | `0` adds up in `int` and can overflow. `0LL` uses `long long`. |
+
+To get an index from a position, subtract `v.begin()`.
+
+C++20 adds versions that take the whole container, such as `std::ranges::sort(v)`. Chapter 14 covers them.
+
+### The complete program
 
 ```cpp
 #include <algorithm>
 #include <cassert>
 #include <iostream>
 #include <numeric>
-#include <string>
 #include <vector>
 
-struct Row { std::string name; int score; };
-
 int main() {
-    std::vector<int> v{5, 3, 9, 1, 3};
+    std::vector<int> codes{200, 404, 500, 200, 503};
+    auto it = std::find(codes.begin(), codes.end(), 500);
+    assert(it != codes.end());
+    assert(it - codes.begin() == 2);                 // its index
+    assert(std::find(codes.begin(), codes.end(), 301) == codes.end());
+    assert(std::count(codes.begin(), codes.end(), 200) == 2);
 
-    std::sort(v.begin(), v.end());                                  // {1, 3, 3, 5, 9}, O(n log n)
-    auto lo = std::lower_bound(v.begin(), v.end(), 3);              // first element >= 3
-    auto hi = std::upper_bound(v.begin(), v.end(), 3);              // first element > 3
-    assert(lo - v.begin() == 1 && hi - v.begin() == 3);             // two 3s
-    assert(std::binary_search(v.begin(), v.end(), 5));
+    std::vector<int> bytes{2'000'000'000, 1'500'000'000};
+    long long total = std::accumulate(bytes.begin(), bytes.end(), 0LL);
+    assert(total == 3'500'000'000);
 
-    long long sum = std::accumulate(v.begin(), v.end(), 0LL);       // 0LL: sum in long long
-    assert(sum == 21);
-    std::vector<long long> prefix(v.size());
-    std::partial_sum(v.begin(), v.end(), prefix.begin());           // running totals {1, 4, 7, 12, 21}
-    assert(prefix[3] - prefix[0] == 11);                            // sum of v[1..3] in O(1)
-
-    assert(std::count(v.begin(), v.end(), 3) == 2);
-    assert(*std::max_element(v.begin(), v.end()) == 9);
-    auto it = std::find_if(v.begin(), v.end(), [](int x) { return x > 4; });
-    assert(it != v.end() && *it == 5);
-
-    std::vector<int> squares(v.size());
-    std::transform(v.begin(), v.end(), squares.begin(), [](int x) { return x * x; });
-    assert(squares.back() == 81);
-
-    v.erase(std::remove_if(v.begin(), v.end(), [](int x) { return x % 2 == 1 && x > 4; }), v.end());
-    assert((v == std::vector<int>{1, 3, 3}));                       // remove_if + erase
-    std::erase(v, 3);                                               // C++20 shorthand
-    assert(v.size() == 1);
-
-    std::vector<Row> rows{{"a", 7}, {"b", 9}, {"c", 7}};
-    std::stable_sort(rows.begin(), rows.end(),
-                     [](const Row& x, const Row& y) { return x.score > y.score; });   // "x goes before y"
-    assert(rows[0].name == "b" && rows[1].name == "a" && rows[2].name == "c");       // ties keep input order
-
-    std::vector<int> w{8, 2, 7, 4, 6};
-    std::nth_element(w.begin(), w.begin() + 2, w.end());            // w[2] is the median, O(n) on average
-    assert(w[2] == 6);
-
-    int limit = 5;
-    auto above = [limit](int x) { return x > limit; };              // capture by value: a copy of limit
-    auto count_ref = [&limit]() { return limit; };                  // capture by reference
-    limit = 100;
-    assert(above(6) && count_ref() == 100);
-    std::cout << prefix.back() << '\n';
+    std::vector<int> ms{40, 10, 90, 20};
+    assert(*std::max_element(ms.begin(), ms.end()) == 90);
+    std::sort(ms.begin() + 1, ms.end());             // only a part
+    assert((ms == std::vector<int>{40, 10, 20, 90}));
+    std::sort(ms.begin(), ms.end());
+    std::reverse(ms.begin(), ms.end());              // largest first
+    for (int x : ms) std::cout << x << ' ';
+    std::cout << '\n';
 }
 ```
 
-The program prints `21`.
+This program prints `90 40 20 10`.
 
-Algorithms work on a half-open range `[first, last)` of iterators, so they apply to vectors, arrays, deques and plain pointers alike. The `std::ranges::` versions (`std::ranges::sort(v)`) take the container directly (chapter 14).
+### Practice
 
-**Binary search** needs a sorted range. `lower_bound` returns the first element not less than the value and `upper_bound` the first greater one; their difference counts equal elements. **Prefix sums** turn "sum of a range" into one subtraction after an O(n) pass.
+1. Change `0LL` to `0` and build with `-fsanitize=undefined`. The sum overflows, and the check fails. Undo it.
+2. Find the index of the slowest entry in `ms` with `std::max_element`, before the vector is sorted.
+3. Print the second occurrence of 200 in `codes`. Start the second `find` one position after the first result.
 
-A **comparator** returns "a goes before b" and must be a strict weak ordering: `comp(a, a)` is `false`. Using `<=` breaks `std::sort` and can crash it. `std::sort` may reorder equal elements; `std::stable_sort` keeps them in input order.
+**Further reading:** [Algorithms library](https://en.cppreference.com/w/cpp/algorithm), [`std::accumulate`](https://en.cppreference.com/w/cpp/algorithm/accumulate)
 
-**Lambdas.** `[x]` captures a copy when the lambda is created, `[&x]` refers to the variable, `[limit = base + 2]` initializes a new member. A lambda that runs later (a callback, a thread) must not capture locals by reference: they will be gone.
+## Pass a function with a lambda
+id: cpp_lambdas
+minutes: 9
+summary: Write a small function where you need it, and choose whether it copies or refers to the variables around it.
+concepts: lambda, capture by value, capture by reference, generic lambda, predicate
 
-Pitfalls: `std::accumulate(v.begin(), v.end(), 0)` sums in `int` because the initial value is an `int`. `std::remove_if` alone doesn't shrink the vector; it moves the kept elements forward and returns the new logical end.
+**Goal:** give an algorithm your own condition, and keep a function for later. You need the algorithms from the previous lesson.
+
+`std::find` looks for one value. But you want the first reading above a limit, and the limit is only known when the program runs. So you have to pass a condition instead of a value. A **lambda** is a function without a name that you write right where you need it:
+
+```cpp
+auto it = std::find_if(v.begin(), v.end(), [limit](int x) { return x > limit; });
+```
+
+| Part | Meaning |
+|---|---|
+| `[limit]` | The **capture**: variables from outside that the function may use |
+| `(int x)` | The parameters. The algorithm passes each element. |
+| `{ return x > limit; }` | The body |
+
+A function that answers yes or no is called a **predicate**. Many algorithms have a version for one, and most of their names end in `_if`:
+
+| Call | Result |
+|---|---|
+| `std::find_if(f, l, pred)` | The position of the first match, or `l` |
+| `std::count_if(f, l, pred)` | How many elements match |
+| `std::any_of`, `std::all_of`, `std::none_of` | `true` if any, all or none match |
+
+### Copy or refer?
+
+| Capture | The lambda gets | Use it when |
+|---|---|---|
+| `[limit]` | A copy, made when the lambda is created | It runs later, or it only reads a small value |
+| `[&limit]` | A reference to the variable | It runs right away and changes the variable or reads a large object |
+| `[cut = limit + 2]` | A new variable with this value | You need a computed value |
+| `[&]` | A reference to everything it uses | Short lambdas that run right away |
+
+The difference shows when the variable changes, or when it is gone. **A lambda that you return or store must not refer to local variables.** They end with the function, and the reference dangles, just as a returned pointer to a local variable does.
+
+### Keep a lambda
+
+Each lambda has its own type without a name, so you store it with `auto`. You call it like a function: `too_slow(7)`.
+
+With `auto` as the parameter type, one lambda works for several types: `[](auto x) { return x > 5; }` accepts an `int` as well as a `double`. This is a **generic lambda**.
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <vector>
+
+// Returns a function that adds a fixed tax to a price.
+auto make_pricer(int tax) {
+    return [tax](int price) { return price + tax; };   // a copy: tax ends with make_pricer
+}
+
+int main() {
+    std::vector<int> ms{12, 48, 7, 95, 51};
+
+    int limit = 50;
+    auto too_slow = [limit](int x) { return x > limit; };
+    assert(*std::find_if(ms.begin(), ms.end(), too_slow) == 95);
+    assert(std::count_if(ms.begin(), ms.end(), too_slow) == 2);
+
+    limit = 10;                                        // the copy in too_slow stays 50
+    assert(!too_slow(48));
+
+    int calls = 0;
+    auto counting = [&calls](int x) { ++calls; return x > 0; };
+    assert(std::all_of(ms.begin(), ms.end(), counting));
+    assert(calls == 5);                                // the lambda changed our variable
+
+    auto add_tax = make_pricer(19);
+    assert(add_tax(100) == 119);
+
+    auto twice = [](auto x) { return x + x; };         // works for int and double
+    std::cout << twice(21) << ' ' << twice(1.25) << '\n';
+}
+```
+
+This program prints `42 2.5`.
+
+### Practice
+
+1. Change `[limit]` to `[&limit]`. Which check fails, and why? (`too_slow(48)`: the lambda now sees the new limit, 10.) Undo it.
+2. Change `[tax]` to `[&tax]` and build with `-Wall -fsanitize=address`. What do the compiler or the sanitizer report? Undo it.
+3. Count the values between two limits `low` and `high` with one lambda that captures both.
+
+**Further reading:** [Lambda expressions](https://en.cppreference.com/w/cpp/language/lambda), [Avoid capturing by reference when the lambda is used non-locally](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rf-value-capture)
 
 ## Build a threshold callback
 id: make_alarm
@@ -7746,11 +7870,56 @@ auto make_alarm(int baseline) {
 }
 ```
 
-## Binary search with lower_bound
+## Search in sorted data
 id: cpp_binary_search
-minutes: 6
-summary: lower_bound, upper_bound and binary_search on sorted ranges, and counting in a range.
-concepts: lower_bound, upper_bound, binary search, sorted vectors
+minutes: 8
+summary: Find a position in a sorted vector in O(log n), and count the elements in a range of values.
+concepts: lower_bound, upper_bound, binary search, sorted vector
+
+**Goal:** answer many questions about the same sorted data. You need `lower_bound` from the lesson on sorted maps.
+
+You have a million timestamps and want to know how many events happened between 9:00 and 9:05, then between 9:05 and 9:10, and so on. `std::count_if` reads all million values for each question. If the values are sorted, you only have to find two positions.
+
+### Halve the range
+
+**Binary search** looks at the middle element. If the value you want can't be in the left half, it continues in the right half, and the other way round. Each step halves what is left, so 20 steps are enough for a million elements.
+
+<figure>
+<svg viewBox="0 0 560 150" width="560" role="img" aria-label="The sorted values 10, 20, 20, 20, 35, 50 with the indexes 0 to 5. lower_bound(20) points to index 1. upper_bound(20) points to index 4." style="max-width:100%;height:auto">
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="70" y="80">10</text><text x="150" y="80">20</text><text x="230" y="80">20</text><text x="310" y="80">20</text><text x="390" y="80">35</text><text x="470" y="80">50</text>
+<g font-size="12"><text x="70" y="112">0</text><text x="150" y="112">1</text><text x="230" y="112">2</text><text x="310" y="112">3</text><text x="390" y="112">4</text><text x="470" y="112">5</text></g>
+<text x="150" y="22">lower_bound(20)</text><text x="390" y="22">upper_bound(20)</text>
+</g>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M30 58H510V92H30ZM110 58V92M190 58V92M270 58V92M350 58V92M430 58V92"/>
+<path d="M150 30V54M145 47l5 7 5-7M390 30V54M385 47l5 7 5-7"/>
+</g>
+</svg>
+<figcaption>The first element that is at least 20, and the first that is more than 20.</figcaption>
+</figure>
+
+| Call | Result |
+|---|---|
+| `std::lower_bound(f, l, x)` | The first position with an element `>= x`, or `l` |
+| `std::upper_bound(f, l, x)` | The first position with an element `> x`, or `l` |
+| `std::binary_search(f, l, x)` | `true` if `x` is there, but not where |
+
+### Count with two positions
+
+| Question | Answer |
+|---|---|
+| How many are equal to `x`? | `upper_bound(x) - lower_bound(x)` |
+| How many are in `[a, b)`? | `lower_bound(b) - lower_bound(a)` |
+| How many are smaller than `x`? | `lower_bound(x) - begin` |
+
+### What it needs
+
+The range must be **sorted by the same order** that the search uses. If it isn't, you get a meaningless position and no error. For a vector that is sorted from largest to smallest, pass the order as the last argument: `std::greater<int>()`. `lower_bound` then finds the first element that is `<= x`.
+
+Sorting costs O(n log n) once. For a single question, a simple loop is cheaper. For many questions about the same data, sorting pays off. If values are added between the questions, use a `std::map` or `std::set`.
+
+### The complete program
 
 ```cpp
 #include <algorithm>
@@ -7759,35 +7928,40 @@ concepts: lower_bound, upper_bound, binary search, sorted vectors
 #include <iostream>
 #include <vector>
 
+// How many values are in [from, to)? The vector is sorted.
+long long count_between(const std::vector<int>& sorted, int from, int to) {
+    auto first = std::lower_bound(sorted.begin(), sorted.end(), from);
+    auto last = std::lower_bound(sorted.begin(), sorted.end(), to);
+    return last - first;
+}
+
 int main() {
-    std::vector<int> ts{10, 20, 20, 20, 35, 50};    // sorted timestamps
-    auto lo = std::lower_bound(ts.begin(), ts.end(), 20);   // first element >= 20
-    auto hi = std::upper_bound(ts.begin(), ts.end(), 20);   // first element > 20
-    assert(lo - ts.begin() == 1 && hi - ts.begin() == 4);
-    assert(hi - lo == 3);                           // how many equal 20
+    std::vector<int> times{10, 20, 20, 20, 35, 50};
+    assert(count_between(times, 15, 40) == 4);
+    assert(count_between(times, 20, 35) == 3);       // 35 is not included
+    assert(count_between(times, 60, 90) == 0);
 
-    // events in the half-open time range [15, 40)
-    auto from = std::lower_bound(ts.begin(), ts.end(), 15);
-    auto to = std::lower_bound(ts.begin(), ts.end(), 40);
-    assert(to - from == 4);
+    auto first = std::lower_bound(times.begin(), times.end(), 20);
+    auto after = std::upper_bound(times.begin(), times.end(), 20);
+    assert(first - times.begin() == 1);
+    assert(after - first == 3);                      // three times 20
+    assert(std::lower_bound(times.begin(), times.end(), 99) == times.end());
 
-    assert(std::binary_search(ts.begin(), ts.end(), 35));
-    assert(std::lower_bound(ts.begin(), ts.end(), 99) == ts.end());   // nothing >= 99
-
-    std::vector<int> desc{50, 35, 20, 10};          // sorted with greater<>
-    auto it = std::lower_bound(desc.begin(), desc.end(), 30, std::greater<int>());
-    assert(*it == 20);                              // first element <= 30
-    std::cout << (to - from) << ' ' << *it << '\n';
+    std::vector<int> falling{50, 35, 20, 10};
+    auto it = std::lower_bound(falling.begin(), falling.end(), 30, std::greater<int>());
+    std::cout << *it << '\n';                        // the first that is at most 30
 }
 ```
 
-The program prints `4 20`.
+This program prints `20`.
 
-On a sorted range, `std::lower_bound(first, last, x)` returns the first position whose element is not less than `x`, in O(log n) comparisons. `std::upper_bound` returns the first element greater than `x`. Both return `last` when there is no such element, so check before dereferencing. Subtracting `begin()` gives an index.
+### Practice
 
-The two together answer counting questions: `upper_bound(x) - lower_bound(x)` is the number of copies of `x`, and `lower_bound(b) - lower_bound(a)` is the number of elements in `[a, b)`. `std::binary_search` only says whether `x` is present.
+1. In `count_between`, use `upper_bound` for `last`. Which check fails? (The second one: 35 is now included.) Undo it.
+2. Leave out `std::greater<int>()`. The result is now `end()`, and `*it` is undefined behavior. Undo it.
+3. Write `bool contains(const std::vector<int>& sorted, int x)` with `lower_bound`. Which two checks does it need?
 
-The range must be sorted by the same comparison you pass. For a descending vector, pass `std::greater<int>()`; then "not less" means "not greater", so the result is the first element `<= x`. On an unsorted range the result is meaningless but no error is reported.
+**Further reading:** [`std::lower_bound`](https://en.cppreference.com/w/cpp/algorithm/lower_bound)
 
 ## Fill a latency histogram
 id: latency_buckets
@@ -7891,49 +8065,100 @@ int main() {
 ### Editorial
 A scan over the bounds per sample is O(n·m): 10¹¹ comparisons for the big case. Binary search makes it O(n log m), about 17 comparisons per sample. `lower_bound` matches the "`x <= bound`" rule exactly; `upper_bound` would put a sample equal to a bound into the next bucket. Real histogram libraries go further for a fixed bucket layout (linear or exponential bounds) and compute the index with arithmetic or a `log2`, with no search at all.
 
-## Prefix sums and difference arrays
+## Add up any range quickly
 id: cpp_prefix_sums
-minutes: 7
-summary: Precompute running totals once to answer any range in O(1), and add to whole ranges with a difference array.
-concepts: prefix sums, difference arrays, half-open ranges, long long
+minutes: 9
+summary: Compute running totals once, then get the sum of any range with one subtraction.
+concepts: prefix sums, difference arrays, half-open ranges, overflow
+
+**Goal:** answer many questions about sums of ranges. You need half-open ranges and `long long`.
+
+A report shows how many bytes a customer used between any two days. Adding up the days for each question takes O(n). With a million days and a million questions, that is up to 10¹² additions.
+
+### Keep the running total
+
+Store the total **before** each day. This array is called the **prefix sums**:
+
+| Index | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| `bytes` | 5 | 1 | 4 | 2 | |
+| `before` | 0 | 5 | 6 | 10 | 12 |
+
+`before[i]` is the sum of the first `i` values. The sum of days 1 and 2, the range `[1, 3)`, is everything before day 3 minus everything before day 1:
+
+```text
+before[3] - before[1] = 10 - 5 = 5
+```
+
+| Detail | Reason |
+|---|---|
+| `before` has one element more than the data | `before[n]` is the total of everything |
+| `before[0]` is 0 | A range that starts at 0 needs no special case |
+| The range is `[from, to)` | An empty range gives 0 without a check |
+| The type fits the **total** | A few values of 10⁹ already overflow `int` |
+
+After one pass in O(n), each answer takes O(1). This works for anything that you can add and subtract, for example the number of errors: add 1 for an error and 0 otherwise.
+
+### The reverse: change whole ranges
+
+Sometimes you have many changes and one question at the end: "add 5 to all days in `[2, 7)`", a million times, then print the days. Store only where the value **changes**:
+
+| Step | Code |
+|---|---|
+| Add `v` from `from` on | `change[from] += v;` |
+| Stop adding at `to` | `change[to] -= v;` |
+| At the end, compute the values | A running total over `change` |
+
+This is a **difference array**. It needs one element more than the data, because `to` can be `n`.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <iostream>
 #include <vector>
 
-int main() {
-    std::vector<int> status{200, 500, 200, 503, 503, 200};
-    // errors[i] = number of 5xx among the first i responses; errors[0] = 0
-    std::vector<int> errors(status.size() + 1, 0);
-    for (std::size_t i = 0; i < status.size(); ++i)
-        errors[i + 1] = errors[i] + (status[i] >= 500 ? 1 : 0);
-    auto errors_in = [&](std::size_t l, std::size_t r) { return errors[r] - errors[l]; };   // [l, r)
-    assert(errors_in(0, 6) == 3 && errors_in(2, 4) == 1 && errors_in(3, 3) == 0);
-
-    // a difference array adds v to a whole range [l, r) in O(1)
-    std::vector<long long> diff(8, 0);
-    auto add = [&](int l, int r, long long v) { diff[l] += v; diff[r] -= v; };
-    add(1, 4, 3'000'000'000LL);                     // too big for int
-    add(2, 7, 5);
-    std::vector<long long> load(7);
-    long long running = 0;
-    for (int i = 0; i < 7; ++i) {
-        running += diff[i];                         // one prefix pass recovers the values
-        load[i] = running;
+std::vector<long long> totals_before(const std::vector<int>& values) {
+    std::vector<long long> before(values.size() + 1, 0);
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        before[i + 1] = before[i] + values[i];
     }
-    assert(load[0] == 0 && load[2] == 3'000'000'005LL && load[6] == 5);
-    std::cout << errors_in(0, 6) << ' ' << load[3] << '\n';
+    return before;
+}
+
+int main() {
+    std::vector<long long> before = totals_before({5, 1, 4, 2});
+    assert(before[3] - before[1] == 5);
+    assert(before[4] - before[0] == 12);         // everything
+    assert(before[2] - before[2] == 0);          // empty
+
+    // Three days. Add 10 on days 0 and 1, then 5 on days 1 and 2.
+    std::vector<long long> change(3 + 1, 0);
+    change[0] += 10;
+    change[2] -= 10;
+    change[1] += 5;
+    change[3] -= 5;
+
+    long long now = 0;
+    for (std::size_t day = 0; day < 3; ++day) {
+        now += change[day];
+        std::cout << now << ' ';
+    }
+    std::cout << '\n';
 }
 ```
 
-The program prints `3 3000000005`.
+This program prints `10 15 5`.
 
-A **prefix sum** array has one more slot than the input: `p[0] = 0` and `p[i + 1] = p[i] + a[i]`. The total of the half-open range `[l, r)` is then `p[r] - p[l]`, in O(1), after one O(n) pass. The extra slot removes the special case for `l = 0`, and an empty range (`l == r`) gives 0 by itself.
+The library has `std::partial_sum`, but it adds in the type of the **input**. For a `std::vector<int>`, it can overflow even if the output is `long long`. The loop above is safe, because `before[i]` is a `long long`.
 
-Choose the type of `p` for the largest total, not the largest element: a million values of 10⁹ overflow `int` and even 32-bit unsigned. `std::partial_sum` accumulates in the **input's** element type, so over a `std::vector<int>` it overflows no matter what the output holds. Write the loop, or use `std::inclusive_scan(a.begin(), a.end(), out, std::plus<>(), 0LL)` (`<numeric>`).
+### Practice
 
-A **difference array** is the reverse: to add `v` to every element of `[l, r)`, add `v` at `l` and subtract it at `r`. After all the updates, one prefix pass gives each element's value.
+1. Make `before` a `std::vector<int>` and pass three values of 1,000,000,000. Build with `-fsanitize=undefined` and read the report. Undo it.
+2. Write a function that counts the codes from 500 up in a range `[from, to)` of a list of status codes, in O(1) per question.
+3. When would prefix sums be the wrong choice? (When values change between the questions: each change affects all later totals. Chapter 9 has a structure for that.)
+
+**Further reading:** [`std::partial_sum`](https://en.cppreference.com/w/cpp/algorithm/partial_sum), [`std::inclusive_scan`](https://en.cppreference.com/w/cpp/algorithm/inclusive_scan)
 
 ## Answer range-sum queries
 id: range_totals
@@ -8038,52 +8263,86 @@ int main() {
 ### Editorial
 Summing each range directly is O(n) per query, up to 10¹² additions for the big case. One pass of prefix sums makes every query O(1). Two details: the extra leading zero makes `l = 0` and empty ranges need no special case, and the type of the accumulator matters. `std::partial_sum` keeps its running total in the input's element type, so over a `vector<int>` three days of 10⁹ bytes overflow `int` before they are stored in the `long long` vector, even with `std::plus<long long>()`. `std::inclusive_scan` with an initial value `0LL` accumulates in `long long`; a plain loop says the same thing explicitly.
 
-## Erase many elements at once
+## Remove many elements at once
 id: cpp_erase
-minutes: 6
-summary: The erase-remove idiom and std::erase_if remove in one pass; erasing while iterating a map.
-concepts: remove_if, erase, std::erase_if, iterator invalidation
+minutes: 7
+summary: Why erasing in a loop is slow, and what remove_if really does.
+concepts: remove_if, erase, erase_if, quadratic time
+
+**Goal:** remove all matching elements from a large vector. You need `erase` and lambdas.
+
+A server keeps its sessions in a vector and removes the expired ones every minute. A loop with `v.erase(it)` is correct, but each call moves all later elements one place to the left. With a million sessions, half of them expired, that is about 250 billion moves. The server stands still for a minute or more.
+
+### One pass is enough
+
+`std::remove_if` walks through the vector once and moves each element that **stays** to the front:
+
+| Step | Elements |
+|---|---|
+| Before | 5, −1, 7, −3, 9 |
+| After `remove_if` for negative numbers | 5, 7, 9, *?*, *?* |
+| After `erase` from the returned position | 5, 7, 9 |
+
+The name is misleading: `remove_if` **removes nothing**. An algorithm only has iterators, and with those it can't change the size of the vector. It returns the position after the last element that stays. What follows is left over, and you have to cut it off:
+
+```cpp
+auto kept_end = std::remove_if(v.begin(), v.end(), is_negative);
+v.erase(kept_end, v.end());
+```
+
+You will often see both in one line. This is the **erase-remove idiom**.
+
+### Which one to use
+
+| You have | Write |
+|---|---|
+| C++20 | `std::erase_if(v, pred)`, or `std::erase(v, x)` for one value. Both return the number of removed elements. |
+| Older code, or only a part of a vector | `remove_if`, then `erase` |
+| A `map` or `set` | `std::erase_if`. `remove_if` doesn't work, because keys can't be moved. |
+| One element, and the order doesn't matter | Swap it with the last one, then `pop_back()`: O(1) |
+
+The first three keep the order of the elements that stay, and they take O(n) for a vector.
+
+### The complete program
 
 ```cpp
 #include <algorithm>
 #include <cassert>
 #include <iostream>
-#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 int main() {
-    std::vector<int> readings{5, -1, 7, -3, -3, 9};
-    // remove_if moves the kept elements forward and returns the new logical end
-    auto new_end = std::remove_if(readings.begin(), readings.end(), [](int r) { return r < 0; });
-    assert(new_end - readings.begin() == 3);
-    readings.erase(new_end, readings.end());        // then shrink: one pass in total
+    std::vector<int> readings{5, -1, 7, -3, 9};
+    auto kept_end = std::remove_if(readings.begin(), readings.end(), [](int x) { return x < 0; });
+    assert(kept_end - readings.begin() == 3);
+    assert(readings.size() == 5);                    // nothing is gone yet
+    readings.erase(kept_end, readings.end());
     assert((readings == std::vector<int>{5, 7, 9}));
 
-    std::vector<std::string> names{"tmp1", "keep", "tmp2"};
-    auto removed = std::erase_if(names, [](const std::string& n) { return n.starts_with("tmp"); });
-    assert(removed == 2 && names.size() == 1);
+    std::vector<std::string> files{"a.tmp", "b.txt", "c.tmp"};
+    auto removed = std::erase_if(files, [](const std::string& f) { return f.ends_with(".tmp"); });
+    assert(removed == 2);
+    assert(files.size() == 1);
 
-    std::map<int, std::string> jobs{{1, "done"}, {2, "run"}, {3, "done"}};
-    for (auto it = jobs.begin(); it != jobs.end();) {
-        if (it->second == "done") {
-            it = jobs.erase(it);                    // erase returns the next iterator
-        } else {
-            ++it;
-        }
-    }
-    assert(jobs.size() == 1 && jobs.begin()->first == 2);
-    std::cout << readings.size() << ' ' << names[0] << '\n';
+    std::vector<int> ids{10, 20, 30, 40};
+    std::swap(ids[1], ids.back());                   // the order changes
+    ids.pop_back();
+    for (int id : ids) std::cout << id << ' ';
+    std::cout << '\n';
 }
 ```
 
-The program prints `3 keep`.
+This program prints `10 40 30`.
 
-`v.erase(v.begin() + i)` shifts every later element one place left. Calling it for each unwanted element in a loop is O(n²): a million elements with half removed means about 250 billion moves.
+### Practice
 
-`std::remove_if` does it in one pass. It moves each kept element forward over the removed ones, keeps their order and returns the new end. It doesn't change the vector's size: the tail holds moved-from leftovers until `erase(new_end, end())` cuts them off. Forgetting the `erase` is a classic bug. C++20's `std::erase_if(container, pred)` does both steps and returns how many it removed.
+1. Leave out the line with `readings.erase`. The next check fails, because the vector still has 5 elements. Print them. Undo it.
+2. Write `readings.erase(kept_end)` without the second argument. It removes one element instead of all that are left over. Undo it.
+3. Remove all empty strings from a `std::vector<std::string>` with one call of `std::erase`.
 
-For node containers (`std::map`, `std::set`, `std::list`, `std::unordered_map`), erasing invalidates only the erased iterator. Continue from the iterator that `erase` returns, and don't `++` it in that case. `std::erase_if` works on these containers too.
+**Further reading:** [`std::remove`](https://en.cppreference.com/w/cpp/algorithm/remove), [`std::erase_if`](https://en.cppreference.com/w/cpp/container/vector/erase2)
 
 ## Erase expired sessions in place
 id: erase_expired
@@ -8174,11 +8433,53 @@ int main() {
 ### Editorial
 Erase-remove is one pass: `remove_if` compacts the survivors with moves and `erase` drops the tail. Calling `erase(it)` inside a loop shifts every later element each time, O(n²), and invalidates the iterator you are holding unless you use its return value.
 
-## Sort, then sweep
+## Sort, then walk through once
 id: cpp_sweep
-minutes: 7
-summary: Sort intervals or events once, then make one pass while carrying a little state.
-concepts: sorting pairs, sweep line, intervals, events
+minutes: 9
+summary: Solve questions about overlapping time ranges by sorting them and keeping a little state.
+concepts: sorting pairs, sweep, intervals, events
+
+**Goal:** answer questions about intervals without comparing each one with all others. You need `std::sort` and pairs.
+
+You have the start and end of each phone call and want to know how many lines were busy at the same time. Comparing each call with every other one takes O(n²). For 100 000 calls, that is 10 billion comparisons. If you go through the calls **in order of time**, one pass is enough, because you only have to remember what is going on right now.
+
+### Turn intervals into events
+
+Each call becomes two events: a line becomes busy, and later it becomes free. Here are the calls `[1, 4)`, `[3, 6)` and `[6, 9)`:
+
+| Time | Event | Busy lines |
+|---|---|---|
+| 1 | +1 | 1 |
+| 3 | +1 | **2** |
+| 4 | −1 | 1 |
+| 6 | −1 | 0 |
+| 6 | +1 | 1 |
+| 9 | −1 | 0 |
+
+At time 6, one call ends and another one starts. They don't overlap, so the end has to come first. If each event is a pair of time and change, `std::sort` does this by itself: it compares the first parts and, if they are equal, the second parts. And −1 is smaller than +1.
+
+### Or sort the intervals
+
+For other questions, sort the intervals by their start and remember the latest end so far. The next interval has a start that is at least as large as all earlier ones, so two cases are left:
+
+| Compare the next start with the latest end | Meaning |
+|---|---|
+| `start > latest_end` | There is a gap |
+| `start <= latest_end` | It overlaps or touches what came before |
+
+Then update: `latest_end = std::max(latest_end, end)`. The `max` is important, because a long interval can contain a short one.
+
+### The pattern
+
+| Question | Sort | Remember |
+|---|---|---|
+| How many at the same time? | Events by time | The current number and the highest one |
+| How long was nothing going on? | Intervals by start | The latest end |
+| Which ones belong together? | Intervals by start | The current group |
+
+Sorting takes O(n log n), and the pass takes O(n).
+
+### The complete program
 
 ```cpp
 #include <algorithm>
@@ -8187,40 +8488,55 @@ concepts: sorting pairs, sweep line, intervals, events
 #include <utility>
 #include <vector>
 
+using Interval = std::pair<int, int>;                // [first, second)
+
+int most_at_once(const std::vector<Interval>& calls) {
+    std::vector<std::pair<int, int>> events;         // time, change
+    for (const auto& [start, end] : calls) {
+        events.push_back({start, +1});
+        events.push_back({end, -1});
+    }
+    std::sort(events.begin(), events.end());
+    int busy = 0, most = 0;
+    for (const auto& [time, change] : events) {
+        busy += change;
+        most = std::max(most, busy);
+    }
+    return most;
+}
+
+// The time without any call between the first start and the last end.
+int quiet_time(std::vector<Interval> calls) {        // a copy, because we sort it
+    if (calls.empty()) return 0;
+    std::sort(calls.begin(), calls.end());
+    int quiet = 0, latest_end = calls[0].second;
+    for (const auto& [start, end] : calls) {
+        if (start > latest_end) quiet += start - latest_end;
+        latest_end = std::max(latest_end, end);
+    }
+    return quiet;
+}
+
 int main() {
-    // sessions as half-open [start, end) seconds
-    std::vector<std::pair<int, int>> sessions{{5, 9}, {1, 4}, {3, 6}, {10, 12}};
-
-    std::vector<std::pair<int, int>> events;        // (time, +1 start / -1 end)
-    for (auto [s, e] : sessions) {
-        events.push_back({s, +1});
-        events.push_back({e, -1});
-    }
-    std::sort(events.begin(), events.end());        // by time, then -1 before +1
-    int open = 0, peak = 0;
-    for (auto [t, delta] : events) {
-        open += delta;
-        peak = std::max(peak, open);
-    }
-    assert(peak == 2);
-
-    // idle time: sort by start, carry the furthest end seen so far
-    std::sort(sessions.begin(), sessions.end());
-    int covered_until = sessions[0].second, idle = 0;
-    for (auto [s, e] : sessions) {
-        if (s > covered_until) idle += s - covered_until;
-        covered_until = std::max(covered_until, e);
-    }
-    assert(idle == 1);
-    std::cout << peak << ' ' << covered_until << '\n';
+    assert(most_at_once({{3, 6}, {6, 9}, {1, 4}}) == 2);
+    assert(most_at_once({{1, 5}, {5, 9}}) == 1);     // one ends as the other starts
+    assert(quiet_time({{8, 9}, {1, 4}}) == 4);
+    assert(quiet_time({{1, 10}, {2, 3}, {12, 13}}) == 2);   // [2, 3) lies inside [1, 10)
+    std::cout << most_at_once({{0, 9}, {1, 2}, {1, 3}, {4, 5}}) << '\n';
 }
 ```
 
-The program prints `2 12`.
+This program prints `3`.
 
-Many interval questions become one pass after a sort. `std::pair` and `std::tuple` compare lexicographically: first by `.first`, then by `.second`. Sorting `(time, delta)` events therefore puts an end (`-1`) before a start (`+1`) at the same time, which is what half-open intervals need: a session ending at 9 and another starting at 9 never overlap. For closed intervals, you would want starts first.
+`using Interval = std::pair<int, int>;` gives a type a second, shorter name.
 
-The second loop sorts by start and carries one value, the furthest end so far. A start beyond it means a gap. A start at or before it means the session overlaps or touches what came before. The same "sort, then carry the current group" pattern merges overlapping intervals, groups log lines into sessions and finds free slots in a calendar, all in O(n log n).
+### Practice
+
+1. In `quiet_time`, replace the `std::max` with `latest_end = end;`. Which check fails? (The one with `[2, 3)` inside `[1, 10)`.) Undo it.
+2. Suppose the end belongs to the call, so `[1, 5]` and `[5, 9]` do overlap. How do you have to sort the events?
+3. Change `most_at_once` so that it also returns the time at which the highest number was reached first.
+
+**Further reading:** [`std::sort`](https://en.cppreference.com/w/cpp/algorithm/sort), [Comparing pairs](https://en.cppreference.com/w/cpp/utility/pair/operator_cmp)
 
 ## Merge maintenance windows
 id: merge_intervals
@@ -8329,18 +8645,57 @@ int main() {
 ### Editorial
 Taking the parameter by value gives the function its own copy to sort. Once sorted, an interval can only overlap the last merged one. `std::max` on the end handles a window nested inside another. O(n log n).
 
-## Comparators, stable_sort and projections
+## Sort by several rules
 id: cpp_comparators
-minutes: 6
-summary: Sort by several keys, keep equal elements in input order with stable_sort, and sort by a member with ranges.
-concepts: comparators, strict weak ordering, stable_sort, std::tuple, projections
+minutes: 8
+summary: Write a comparator for several fields, and keep the original order of equal elements.
+concepts: comparator, strict weak ordering, stable_sort, projections
+
+**Goal:** sort records in different ways for different purposes. You need lambdas and the rules for an order from chapter 6.
+
+A task list can be sorted by priority, by deadline or by name, depending on which column the user clicks. An `operator<` in the class allows only one order. So you pass the order to `std::sort` as a function, the **comparator**. It answers one question: must `a` come before `b`?
+
+### One field after the other
+
+```cpp
+[](const Task& a, const Task& b) {
+    if (a.priority != b.priority) return a.priority > b.priority;   // high first
+    return a.deadline < b.deadline;                                 // then early first
+}
+```
+
+Each field gets one line: if the values differ, this field decides. The last field needs no `if`. To reverse a field, use `>` instead of `<`.
+
+For two equal elements, a comparator must return `false`. So use `<` or `>`, but never `<=` or `>=`. If you break this rule, `std::sort` may read outside the vector.
+
+### What happens to equal elements?
+
+| Function | Elements that the comparator calls equal |
+|---|---|
+| `std::sort` | Any order |
+| `std::stable_sort` | Keep the order they had before |
+
+"Ties keep their original order" means `std::stable_sort`. Stability also lets you sort in two steps: first by name, then stable by priority. Within each priority, the names are still in order.
+
+### A shorter way for one field
+
+`std::ranges::sort` can sort by a member without a lambda. The third argument is a **projection**: what to compare of each element.
+
+```cpp
+std::ranges::sort(tasks, {}, &Task::name);                    // by name
+std::ranges::sort(tasks, std::greater{}, &Task::priority);    // by priority, high first
+```
+
+`{}` stands for the usual order, smallest first. `&Task::name` names the member.
+
+### The complete program
 
 ```cpp
 #include <algorithm>
 #include <cassert>
+#include <functional>
 #include <iostream>
 #include <string>
-#include <tuple>
 #include <vector>
 
 struct Task {
@@ -8349,34 +8704,38 @@ struct Task {
     int deadline;
 };
 
+std::string names(const std::vector<Task>& tasks) {
+    std::string out;
+    for (const Task& t : tasks) out += t.name + " ";
+    return out;
+}
+
 int main() {
-    std::vector<Task> tasks{{"deploy", 2, 30}, {"backup", 1, 10}, {"alert", 2, 10}, {"report", 1, 10}};
+    std::vector<Task> tasks{{"deploy", 2, 30}, {"backup", 1, 10}, {"alert", 2, 10}, {"archive", 1, 10}};
 
     std::stable_sort(tasks.begin(), tasks.end(), [](const Task& a, const Task& b) {
-        if (a.priority != b.priority) return a.priority > b.priority;   // higher priority first
-        return a.deadline < b.deadline;                                   // then earlier deadline
+        if (a.priority != b.priority) return a.priority > b.priority;
+        return a.deadline < b.deadline;
     });
-    std::string order;
-    for (const auto& t : tasks) order += t.name[0];
-    assert(order == "adbr");                        // backup and report tie: input order kept
+    assert(names(tasks) == "alert deploy backup archive ");   // backup was before archive
 
-    auto key = [](const Task& t) { return std::tuple(-t.priority, t.deadline, t.name); };
-    std::sort(tasks.begin(), tasks.end(), [&](const Task& a, const Task& b) { return key(a) < key(b); });
-    assert(tasks[0].name == "alert" && tasks[3].name == "report");
+    std::ranges::sort(tasks, {}, &Task::name);
+    assert(names(tasks) == "alert archive backup deploy ");
 
-    std::ranges::sort(tasks, {}, &Task::name);      // projection: compare by name
-    assert(tasks[1].name == "backup");
-    std::cout << order << '\n';
+    std::ranges::stable_sort(tasks, std::greater{}, &Task::priority);
+    std::cout << names(tasks) << '\n';                        // by priority, then by name
 }
 ```
 
-The program prints `adbr`.
+This program prints `alert deploy archive backup`.
 
-A comparator answers "must `a` come before `b`?". For several keys, compare the first key and return only when it differs, then fall through to the next. Reverse a key by swapping the comparison (`a.priority > b.priority`). The comparator must be a strict weak ordering: `<`, never `<=`. With `<=` an element comes before itself and `std::sort` may read out of bounds.
+### Practice
 
-`std::sort` doesn't keep equal elements in their input order. `std::stable_sort` does, which is the rule "ties keep their original order" written as one call. It is still O(n log n).
+1. Change the comparator so that a task with an earlier deadline comes first and the priority decides between equal deadlines.
+2. What is wrong with `return a.priority > b.priority || a.deadline < b.deadline;`? Find two tasks that would each have to come before the other.
+3. Replace `std::ranges::stable_sort` with `std::ranges::sort`. Here, the output may stay the same, but only by luck: nothing promises the order of the names any more.
 
-Comparing tuples is a compact multi-key comparator: tuples compare element by element, and negating a number reverses its key. `std::ranges::sort(v, comp, proj)` applies the projection, here a pointer to member, to both elements before comparing; `{}` means the default `std::ranges::less`.
+**Further reading:** [`std::stable_sort`](https://en.cppreference.com/w/cpp/algorithm/stable_sort), [Compare requirements](https://en.cppreference.com/w/cpp/named_req/Compare)
 
 ## Rank a leaderboard
 id: rank_by
@@ -8469,11 +8828,48 @@ int main() {
 ### Editorial
 `std::tie` builds tuples of references that compare lexicographically, so one expression states both keys; swapping `a` and `b` for the score makes it descending. Introsort, which `std::sort` uses, is not stable, and with many ties it reorders them: the 2000-row case catches that.
 
-## Select without sorting: nth_element
+## Find a median without sorting
 id: cpp_selection
-minutes: 6
-summary: nth_element finds the k-th smallest in O(n) on average; partial_sort sorts only the first k.
-concepts: nth_element, partial_sort, order statistics, percentiles
+minutes: 7
+summary: Get the element at one position of the sorted order in O(n), or only the first k in order.
+concepts: nth_element, partial_sort, median, percentiles
+
+**Goal:** find a median or a percentile in a large vector. You need `std::sort` and iterators.
+
+A dashboard shows the median response time of two million requests. The median is the value in the middle of the sorted data. Sorting puts all two million values in order, but you only need one of them.
+
+### Put one element in its place
+
+`std::nth_element(first, nth, last)` arranges the range so that the element at `nth` is the one that would be there after sorting. Everything before it is at most as large, and everything after it is at least as large. Neither side is sorted.
+
+| | Elements, with position 3 in bold |
+|---|---|
+| Before | 40, 10, 90, 20, 70, 30, 60 |
+| After `nth_element` for position 3, for example | 10, 20, 30, **40**, 60, 70, 90 |
+| Equally possible | 30, 10, 20, **40**, 90, 60, 70 |
+
+### Choose by what you need
+
+| You need | Use | Cost |
+|---|---|---|
+| One position, such as the median | `std::nth_element(f, f + k, l)` | O(n) on average |
+| The first `k` in order | `std::partial_sort(f, f + k, l)` | O(n log k) |
+| Everything in order, or many positions | `std::sort(f, l)` | O(n log n) |
+
+All three change the vector. Pass a copy if the caller still needs the original order. The position must exist, so check for an empty vector first.
+
+### From percent to position
+
+The **nearest-rank** percentile `p` of `n` values is the value with the rank `p · n / 100`, rounded up. Two details cause most errors:
+
+| Detail | Do this |
+|---|---|
+| Ranks start at 1, positions at 0 | Use the position `rank - 1` |
+| Rounding up with `double` can be off by one | Use whole numbers: `(p * n + 99) / 100` |
+
+For 7 values and `p = 50`, the rank is `(350 + 99) / 100 = 4`, so the position is 3.
+
+### The complete program
 
 ```cpp
 #include <algorithm>
@@ -8482,32 +8878,36 @@ concepts: nth_element, partial_sort, order statistics, percentiles
 #include <iostream>
 #include <vector>
 
+// The nearest-rank percentile. values must not be empty, and 1 <= p <= 100.
+int percentile(std::vector<int> values, long long p) {      // a copy
+    long long n = static_cast<long long>(values.size());
+    long long rank = (p * n + 99) / 100;
+    auto nth = values.begin() + (rank - 1);
+    std::nth_element(values.begin(), nth, values.end());
+    return *nth;
+}
+
 int main() {
     std::vector<int> ms{40, 10, 90, 20, 70, 30, 60};
-    auto mid = ms.begin() + 3;                      // index 3: the 4th smallest of 7
-    std::nth_element(ms.begin(), mid, ms.end());    // O(n) on average
-    assert(*mid == 40);
-    for (auto it = ms.begin(); it != mid; ++it) assert(*it <= 40);   // smaller ones before, unsorted
-    for (auto it = mid; it != ms.end(); ++it) assert(*it >= 40);
+    assert(percentile(ms, 50) == 40);
+    assert(percentile(ms, 100) == 90);
+    assert(percentile(ms, 1) == 10);
+    assert(percentile({5}, 99) == 5);
 
-    std::vector<int> v{40, 10, 90, 20, 70, 30, 60};
-    std::partial_sort(v.begin(), v.begin() + 3, v.end(), std::greater<int>());   // top 3, sorted
-    assert(v[0] == 90 && v[1] == 70 && v[2] == 60);
-
-    // the 2nd largest is the element at index size - 2 in ascending order
-    std::nth_element(v.begin(), v.end() - 2, v.end());
-    assert(*(v.end() - 2) == 70);
-    std::cout << *mid << ' ' << *(v.end() - 2) << '\n';
+    std::partial_sort(ms.begin(), ms.begin() + 3, ms.end(), std::greater<int>());
+    std::cout << ms[0] << ' ' << ms[1] << ' ' << ms[2] << '\n';   // the three slowest
 }
 ```
 
-The program prints `40 70`.
+This program prints `90 70 60`.
 
-`std::nth_element(first, nth, last)` rearranges the range so that `*nth` is the element that would be there after a full sort, everything before it is not greater and everything after it is not less. Neither side is sorted. It runs in O(n) on average, against O(n log n) for `std::sort`, and calling it again on the same vector for another position is still correct.
+### Practice
 
-Ranks are usually 1-based and indexes 0-based: the k-th smallest is at index `k - 1`. Compute ranks with integers: `ceil(p * n / 100)` is `(p * n + 99) / 100` for whole `p`, with no floating-point rounding.
+1. Remove the `- 1` in `percentile`. The first check fails. For `p = 100`, it is worse: the position is the end of the vector, where there is no element. Undo it.
+2. After `nth_element` for position `k`, how do you find the smallest element **after** it without sorting? (With `std::min_element` from `k + 1` to the end.)
+3. Compute the median of an even number of values as the average of the two in the middle.
 
-`std::partial_sort(first, middle, last)` puts the smallest `middle - first` elements, sorted, at the front in O(n log k). Use it when you need the top k in order. Use `nth_element` when you need one value, such as a median or a percentile.
+**Further reading:** [`std::nth_element`](https://en.cppreference.com/w/cpp/algorithm/nth_element), [`std::partial_sort`](https://en.cppreference.com/w/cpp/algorithm/partial_sort)
 
 ## Compute p50, p90 and p99
 id: p99
@@ -8599,6 +8999,203 @@ int main() {
 
 ### Editorial
 `nth_element` partitions around the requested position: everything before it is not larger, everything after not smaller. That is all a percentile needs, in O(n) average time. The integer rank formula avoids the floating-point error in `ceil(p / 100.0 * n)`.
+
+## Chapter 8 review
+id: cpp_algorithms_review
+minutes: 5
+summary: Which algorithm fits which question, and when it pays to prepare the data first.
+concepts: review, algorithms, preprocessing
+
+**Goal:** see which steps a task needs before you write code. The next lab combines several of them.
+
+### From the question to the tool
+
+| Question | Tool | Check |
+|---|---|---|
+| Is it there? How many? | `find_if`, `count_if` | Did you compare the result with the end? |
+| Where in sorted data? How many between two values? | `lower_bound`, `upper_bound` | Is it sorted by the same order? |
+| The sum of a range, many times | Prefix sums | Does the type fit the total? |
+| What overlaps? How many at once? | Sort, then one pass | What happens at equal times? |
+| In which order? | `sort` with a comparator | Does it return `false` for equal elements? Do ties matter? |
+| The median, a percentile | `nth_element` | Is the position in the range? |
+| Without the matching ones | `erase_if` | Is there an `erase` in a loop? |
+
+### Prepare once, answer often
+
+With `n` elements and `q` questions, compare the total work:
+
+| Approach | Work | For `n = q = 200,000` |
+|---|---|---|
+| Read all data for each question | `n · q` | 40,000,000,000 steps |
+| Sort once, then search | `n log n + q log n` | About 7,000,000 steps |
+
+Preparing pays off if the data stays the same between the questions. Ask yourself what you would like to have when a question arrives: sorted data, running totals, a map from key to position? Then build exactly that.
+
+### Before you hand it in
+
+1. Try an empty input and a single element.
+2. Try equal values, and questions exactly at a boundary.
+3. Think about the largest possible sum.
+4. Check every lambda that outlives its function: does it capture by value?
+
+## Report the balance between two dates
+id: account_report
+difficulty: medium
+minutes: 22
+summary: Answer 200 000 questions about 200 000 unsorted payments.
+concepts: mixed practice
+
+A bank exports the payments of an account as `(time, cents)` pairs, **in no particular order**. The time is in seconds. Money that leaves the account has a negative amount. Several payments can have the same time.
+
+Each question is a pair `(from, to)` and asks about the payments with `from <= time < to`. Return one pair for each question, in the order of the questions:
+
+- how many payments there are, and
+- the sum of their amounts in cents.
+
+If `to <= from`, there are none, and the answer is `(0, 0)`.
+
+With the payments `(50, 1000)`, `(10, 500)`, `(50, -300)` and `(90, 200)`:
+
+| Question | Payments | Answer |
+|---|---|---|
+| `(10, 50)` | 500 | `(1, 500)` |
+| `(50, 91)` | 1000, −300, 200 | `(3, 900)` |
+| `(11, 50)` | none | `(0, 0)` |
+| `(90, 10)` | none | `(0, 0)` |
+
+There can be 200 000 payments and 200 000 questions, with amounts of up to 10¹² cents. Reading all payments for each question is too slow.
+
+### Hints
+- The payments stay the same while you answer. What could you prepare once, so that each question takes only a few steps?
+- If the payments were in order of time, where would the ones for a question be?
+- You then know the first position and the position after the last. How do you get the sum between them without a loop?
+
+### Starter
+```cpp
+#include <utility>
+#include <vector>
+
+using Pair = std::pair<long long, long long>;
+
+std::vector<Pair> solve(const std::vector<Pair>& payments, const std::vector<Pair>& questions) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <utility>
+#include <vector>
+
+using Pair = std::pair<long long, long long>;
+
+std::vector<Pair> solve(const std::vector<Pair>& payments, const std::vector<Pair>& questions) {
+    std::vector<Pair> sorted = payments;
+    std::sort(sorted.begin(), sorted.end());
+
+    std::vector<long long> times;
+    std::vector<long long> before{0};                    // before[i]: sum of the first i amounts
+    for (const auto& [time, cents] : sorted) {
+        times.push_back(time);
+        before.push_back(before.back() + cents);
+    }
+
+    auto position = [&](long long time) {                // of the first payment at or after time
+        return std::lower_bound(times.begin(), times.end(), time) - times.begin();
+    };
+
+    std::vector<Pair> out;
+    for (const auto& [from, to] : questions) {
+        if (to <= from) {
+            out.push_back({0, 0});
+            continue;
+        }
+        auto first = position(from), last = position(to);
+        out.push_back({last - first, before[last] - before[first]});
+    }
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+import bisect
+import random
+
+from gymkit.spec import Problem
+
+BIG = 10**12
+
+
+def reference(payments, questions):
+    ordered = sorted(map(tuple, payments))
+    times, before = [t for t, _ in ordered], [0]
+    for _, cents in ordered:
+        before.append(before[-1] + cents)
+    out = []
+    for start, end in questions:
+        a, b = bisect.bisect_left(times, start), bisect.bisect_left(times, end)
+        out.append([b - a, before[b] - before[a]] if start < end else [0, 0])
+    return out
+
+
+CASES = [
+    [[[50, 1000], [10, 500], [50, -300], [90, 200]], [[10, 50], [50, 91], [11, 50], [90, 10], [50, 50], [0, 100]]],
+    [[], [[0, 10], [10, 0]]],
+    [[[5, 7]], []],
+    [[[5, 7]], [[5, 6], [4, 5], [6, 9], [5, 5], [-5, 100]]],
+    [[[3, 1], [3, 2], [3, 4], [2, 8], [4, 16]], [[3, 4], [2, 3], [2, 4], [4, 5], [3, 5]]],
+    [[[-10, BIG], [-20, BIG], [0, -BIG]], [[-20, 0], [-20, 1], [-15, 1], [-10, -10]]],
+    [[[i, 2_000_000_000] for i in range(9, -1, -1)], [[0, 10], [2, 8]]],
+]
+
+
+def generated(rng, n, q, span, cents):
+    return {"payments": [[rng.randrange(span), rng.randint(-cents, cents)] for _ in range(n)],
+            "questions": [[rng.randrange(-2, span + 2), rng.randrange(-2, span + 2)] for _ in range(q)]}
+
+
+def big(seed=0):
+    return generated(random.Random(seed), 200_000, 200_000, 10**9, BIG)
+
+
+def cases():
+    rng = random.Random(5)
+    return [{"payments": p, "questions": q} for p, q in CASES] + [
+        generated(rng, rng.randrange(1, 30), 30, 25, 100) for _ in range(15)] + [
+        {**big(1), "_name": "200 000 payments, 200 000 questions"}]
+
+
+def build():
+    return Problem(slug='account_report', title='Report the balance between two dates', difficulty='medium',
+                   summary='mixed practice', params=['payments', 'questions'], reference=reference,
+                   functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 400})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto payments = gym::as<std::vector<std::pair<long long, long long>>>(args[0]);
+        auto questions = gym::as<std::vector<std::pair<long long, long long>>>(args[1]);
+        return gym::timed([&] { return solve(payments, questions); });
+    });
+}
+```
+
+### Editorial
+The payments don't change, so preparing them once pays off. Sorting by time puts the payments of every question next to each other. Two binary searches find where they start and end, and prefix sums give the sum between these two positions with one subtraction. The total is O((n + q) log n).
+
+Both searches use `lower_bound`. For `from`, it finds the first payment at or after it, which belongs to the answer. For `to`, it finds the first one that no longer does. Payments with the same time need no special treatment, because their order doesn't change the sum.
+
+Without the check for `to <= from`, the last position could lie before the first, and both results would be wrong: a negative number of payments and a sum with the wrong sign.
+
+The lambda `position` captures `times` by reference. That is safe here, because it only runs inside `solve`. A map from time to amount would lose payments, since several can have the same time.
+
+A map from time to running total, with one entry for each time, also finds the sums. For data that never changes, two sorted vectors use less memory and are faster to search.
 
 # 9 · Data structures: graphs, union-find and Fenwick trees
 Represent graphs, group items while links arrive, and keep sums that change, each in O(log n) or better.

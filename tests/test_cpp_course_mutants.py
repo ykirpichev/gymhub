@@ -248,6 +248,15 @@ MUTANTS = {
         "off by one": ("ms.begin() + (rank - 1), ms.end()", "ms.begin() + std::min(rank, n - 1), ms.end()", "ms[rank - 1]", "ms[std::min(rank, n - 1)]"),
         "forgets to sort": ("        std::nth_element(ms.begin(), ms.begin() + (rank - 1), ms.end());\n", ""),
     },
+    "account_report": {
+        "forgets to sort": ("    std::sort(sorted.begin(), sorted.end());\n", ""),
+        "includes the end": ("last = position(to)", "last = position(to + 1)"),
+        "adds up in int": ("before.push_back(before.back() + cents)", "before.push_back(static_cast<int>(before.back() + cents))"),
+        "misses payments at the start": ("first = position(from)", "first = position(from + 1)"),
+        "accepts a reversed question": ("if (to <= from)", "if (to == from)"),
+        "one amount late": ("before[last] - before[first]", "before[last] - before[std::min<long long>(first + 1, last)]"),
+        "slow: reads all payments": ("        auto first = position(from), last = position(to);\n        out.push_back({last - first, before[last] - before[first]});", "        long long count = 0, sum = 0;\n        for (const auto& [time, cents] : payments) if (from <= time && time < to) ++count, sum += cents;\n        out.push_back({count, sum});"),
+    },
     "hop_counts": {
         "depth first": ("std::queue<int> q;", "std::vector<int> q;", "q.push(source)", "q.push_back(source)", "q.front()", "q.back()", "q.pop()", "q.pop_back()", "q.push(w)", "q.push_back(w)"),
         "calls go both ways": ("adj[a].push_back(b);", "{ adj[a].push_back(b); adj[b].push_back(a); }"),

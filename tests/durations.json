@@ -15,6 +15,7 @@
 "tests/test_computer_architecture.py::test_course_and_answer_keys": 0.7,
 "tests/test_course_stories.py::test_bundled_course_stories": 0.6,
 "tests/test_courses.py::test_ml_coding_passes_machine_validation": 15.6,
+"tests/test_cpp_course_mutants.py::test_rejects[account_report]": 78.3,
 "tests/test_cpp_course_mutants.py::test_rejects[alert_rules]": 31.9,
 "tests/test_cpp_course_mutants.py::test_rejects[alerts]": 21.1,
 "tests/test_cpp_course_mutants.py::test_rejects[append_levels]": 28.0,
