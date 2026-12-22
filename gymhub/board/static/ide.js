@@ -1071,7 +1071,7 @@ function registerCompletions(monaco) {
   const engine = import("./completions.js");
   for (const language of ["cpp", "rust", "python"]) {
     monaco.languages.registerCompletionItemProvider(language, {
-      triggerCharacters: language === "cpp" ? [".", ":", ">"] : ["."],
+      triggerCharacters: language === "cpp" ? [".", ":", ">"] : language === "rust" ? [".", "\\"] : ["."],
       async provideCompletionItems(model, position, context, token) {
         const {complete} = await engine;
         if (token.isCancellationRequested || model.isDisposed()) return;
@@ -1082,9 +1082,9 @@ function registerCompletions(monaco) {
         const mode = completionModes.get(model) || language;
         const {prefix, items} = complete(mode, before);
         const range = {startLineNumber:lineNumber, endLineNumber:lineNumber, startColumn:column-prefix.length, endColumn:column};
-        return {suggestions: items.map(({label, kind, detail, snippet}, index) => ({
+        return {suggestions: items.map(({label, kind, detail, snippet, filter}, index) => ({
           label, kind:monaco.languages.CompletionItemKind[kind], detail, range,
-          sortText:String(index).padStart(5, "0"), insertText:snippet || label,
+          sortText:String(index).padStart(5, "0"), insertText:snippet || label, filterText:filter || label,
           insertTextRules:snippet ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
         }))};
       },
