@@ -32,7 +32,7 @@ PRs use `tests/ci_selection.py` to select affected test modules and integration 
 CI shares about 20 runners across every PR and main. To keep everyone's loop fast:
 - Don't dispatch `slow tests` (or other long workflows) on your branch; run the affected slow tests locally instead.
 - Don't re-run CI or merge main into your branch just to refresh a green run (only for a real conflict); the full suite on main catches interactions between PRs.
-- Staging deploys on every push to main straight away; the full suite on main runs alongside and gates production (tag or `promote`).
+- Staging deploys on every push to main straight away; the full suite on main runs alongside and gates production (tag or `promote`). A push that changes only `gymhub/curricula/*.gym.md` skips the build: `deploy/gcp.sh sync-courses` uploads those courses to staging (Cloud Run job, `python -m gymhub.courses sync`) in about a minute, and machines validate them as after a deploy.
 
 CI uses CPU-only PyTorch and SQLite (no CUDA, no Firestore). Tests that need CUDA skip themselves. Tests must be safe to run in parallel (`-n auto`): use `tmp_path` and free ports, never fixed paths or ports. The pool's Postgres tests are a separate CI job.
 

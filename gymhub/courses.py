@@ -27,9 +27,11 @@ is owned by someone who is not a board admin.
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -349,6 +351,50 @@ def seed_bundles(store: Store, blobs, folder: Path, admins: set[str], log: Calla
     return outcomes
 
 
+RAW = "https://raw.githubusercontent.com/{repo}/{ref}/{path}"
+
+
+def sync(paths: list[str], store: Store | None = None, blobs=None, admins: set[str] | None = None,
+         ref: str = "", repo: str = "", log: Callable[[str], None] = print) -> dict[str, str]:
+    """Upload these Gym Markdown courses to the board's store now, without a deploy: the fast path for a merge
+    that only changes course text (deploy/gcp.sh sync-courses runs it as a Cloud Run job beside staging). With
+    `ref`, each path is read from the public repository at that commit; else from disk. Machines validate the
+    upload as after a deploy. Returns id -> outcome, as seed_bundles."""
+    import urllib.request
+
+    from gymhub.blobs import open_blobs
+    from gymhub.board.auth import admin_emails
+    from gymhub.store import open_store
+
+    with tempfile.TemporaryDirectory(prefix="course-sync-") as tmp:
+        out = Path(tmp)
+        entries = []
+        for path in paths:
+            if not re.fullmatch(r"gymhub/curricula/[a-z0-9][a-z0-9_-]*\.gym\.md", path):
+                raise ValueError(f"not a course of gymhub/curricula: {path}")
+            source = out / "src" / Path(path).name
+            source.parent.mkdir(exist_ok=True)
+            if ref:
+                if not re.fullmatch(r"[0-9a-f]{40}", ref) or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+                    raise ValueError("ref must be a full commit sha and repo owner/name")
+                with urllib.request.urlopen(RAW.format(repo=repo, ref=ref, path=path), timeout=30) as response:
+                    source.write_bytes(response.read())
+            else:
+                source.write_bytes(Path(path).read_bytes())
+            course = MarkdownCourse(source)
+            data = _pack(course)
+            (out / f"{course.id}.tar.gz").write_bytes(data)
+            entries.append({"id": course.id, "sha": packages.bundle_hash(data), "file": f"{course.id}.tar.gz",
+                            "source": "markdown"})
+        (out / MANIFEST).write_text(json.dumps({"commit": None, "courses": entries}))
+        store = store if store is not None else open_store()
+        outcomes = seed_bundles(store, blobs if blobs is not None else open_blobs(), out,
+                                admins if admins is not None else admin_emails(), log=log)
+        if "uploaded" in outcomes.values():
+            store.set("settings", "activity", {"at": time.time()})  # admins' machines poll fast to validate them
+        return outcomes
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
@@ -357,7 +403,15 @@ def main(argv: list[str] | None = None) -> int:
     pack = sub.add_parser("pack", help="pack every gym into DIR for a board image (deploy/gcp.sh)")
     pack.add_argument("out", type=Path)
     pack.add_argument("--gyms", type=Path, default=packages.GYMS)
+    sync_cmd = sub.add_parser("sync", help="upload these gymhub/curricula courses to GYMHUB_STORE now (no deploy)")
+    sync_cmd.add_argument("paths", nargs="+")
+    sync_cmd.add_argument("--ref", default="", help="read each path from the public repository at this commit")
+    sync_cmd.add_argument("--repo", default="ykirpichev/gymhub")
     args = parser.parse_args(argv)
+    if args.command == "sync":
+        outcomes = sync(args.paths, ref=args.ref, repo=args.repo)
+        print("courses: " + ", ".join(f"{gym} {outcome}" for gym, outcome in sorted(outcomes.items())))
+        return 1 if "failed" in outcomes.values() else 0
     commit = None
     lock = Path(__file__).resolve().parents[1] / "gyms.lock"
     if lock.is_file():
