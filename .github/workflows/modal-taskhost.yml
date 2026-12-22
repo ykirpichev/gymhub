@@ -1,8 +1,9 @@
 name: Modal task host
 # Deploys a board's task host to Modal (deploy/modal/taskhost.py): it verifies environment-task submissions
 # and runs browser workspaces in Modal sandboxes. A push to main deploys staging's (gymhub-taskhost-staging).
-# Production's (gymhub-taskhost-prod) is deployed only by hand: Run workflow, target production, from the
-# ref production runs (docs/design/stateful-tasks/prod-pilot.md). Needs MODAL_TOKEN_ID / MODAL_TOKEN_SECRET
+# Production's (gymhub-taskhost-prod) is deployed by each production release, at the commit it ships
+# (deploy.yml), or by hand: Run workflow, target production, from the ref production runs
+# (docs/design/stateful-tasks/prod-pilot.md). Needs MODAL_TOKEN_ID / MODAL_TOKEN_SECRET
 # and, per target, <TARGET>_TASKHOST_API (the worker API URL from that board's "Add a worker" command) and
 # <TARGET>_TASKHOST_CODE (its one-time code, used once): STAGING_* or PRODUCTION_*. Skips without them.
 on:
@@ -15,6 +16,15 @@ on:
     branches: [main]
     paths: ["gymhub/envtasks/**", "gymhub/runner/backends.py", "gymhub/runner/register.py", "deploy/modal/**", "gyms.lock",
             ".github/workflows/modal-taskhost.yml"]
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      ref:
+        description: "the commit to deploy"
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       target:
@@ -53,6 +63,8 @@ jobs:
           fi
       - uses: actions/checkout@v4
         if: steps.have.outputs.ok == '1'
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/setup-python@v5
         if: steps.have.outputs.ok == '1'
         with:
@@ -79,4 +91,4 @@ jobs:
           modal deploy deploy/modal/taskhost.py
           # Run it once now: it registers (first deploy) and tells the board its new wake link.
           python -c "import modal, os; modal.Function.from_name(os.environ['GYMHUB_MODAL_APP'], 'drain').spawn()"
-          echo "Deployed $GYMHUB_MODAL_APP from $GITHUB_REF_NAME (on demand only: woken by the board, no schedule)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployed $GYMHUB_MODAL_APP from $(git rev-parse --short HEAD) (on demand only: woken by the board, no schedule)." >> "$GITHUB_STEP_SUMMARY"

@@ -141,6 +141,8 @@ check_live() {
     got="$(curl -fsS --max-time 20 "$url/api/version" 2> /dev/null | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin).get("commit", ""))' 2> /dev/null || true)"
     if [[ "$got" == "$(deploy_commit)" ]]; then
       echo "$url/api/version reports commit $got"
+      # For the workflow's next job, which updates the task host to the same commit.
+      if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "commit=$got" >> "$GITHUB_OUTPUT"; fi
       return 0
     fi
     sleep "${RETRY_SECONDS:-10}"

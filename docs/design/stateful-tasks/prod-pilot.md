@@ -40,8 +40,8 @@ As usual: publish a release (or run **deploy** with target production). The boar
 GitHub > Actions > **Modal task host** > Run workflow: branch = the release tag production now runs,
 target = **production**. It creates the Modal app `gymhub-taskhost-prod`, registers it as the worker
 `modal` you added in step 2, and gives the board its wake link. Check it with **Modal task host status**
-(app `gymhub-taskhost-prod`): `registered: true`. Each later production release: run it again from the
-new tag, so the host's copy of the tasks matches the board's.
+(app `gymhub-taskhost-prod`): `registered: true`. Each later production release deploys the
+host again at its own commit (`deploy.yml`), so the host's copy of the tasks matches the board's.
 
 ## 6. Try it yourself, then invite
 
