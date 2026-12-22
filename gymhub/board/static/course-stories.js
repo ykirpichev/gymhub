@@ -130,7 +130,7 @@ const courseStories = {
       cpp_headers: "Split a program into files, build and test it with CMake, write a test that catches eight planted bugs, find a wrong average with a debugger, and repair a function that has four bugs.",
       cpp_strings: "Build, search, split and format text to print durations, read URL parameters, wrap lines and tidy a settings file.",
       cpp_pointers: "Use pointers, arrays and strides to rotate a buffer, move tiles in a grid, fix an out-of-bounds write from its report and merge samples in place.",
-      cpp_classes: "Write classes that keep an invariant and overload operators to build a rate limiter and order versions.",
+      cpp_classes: "Write classes that keep an invariant and overload operators to build a rate limiter, order versions and keep a scoreboard.",
       cpp_containers: "Use vector, unordered_map, priority_queue and list to dedupe ids, rank words, keep the top k and build an LRU cache. Hash your own types and fix a dangling reference.",
       cpp_algorithms: "Use standard algorithms, binary search, prefix sums and lambdas to filter, merge, rank and summarize.",
       cpp_graphs: "Use adjacency lists, BFS, union-find and Fenwick trees to count hops through a service mesh, track replica groups and sum counters that change.",

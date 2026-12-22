@@ -159,6 +159,14 @@ MUTANTS = {
         "numbers sort after words": ("less : std::strong_ordering::greater", "greater : std::strong_ordering::less"),
         "ignores extra identifiers": ("return a.pre.size() <=> b.pre.size();\n    }", "return std::strong_ordering::equal;\n    }"),
     },
+    "scoreboard": {
+        "keeps the latest score": ("score > entries_[i].score", "score != entries_[i].score"),
+        "an equal score counts as a change": ("score > entries_[i].score", "score >= entries_[i].score"),
+        "ignores the names of equal scores": ("return a.name < b.name;", "return false;"),
+        "never removes anyone": ("if (entries_.size() > capacity_) entries_.pop_back();", ""),
+        "reports a change when the new entry left": ("return i < capacity_;", "return true;"),
+        "adds a name twice": ("entries_[i].name != name", "(entries_[i].name != name || entries_[i].score < score)"),
+    },
     "dedupe_ids": {
         "sorts the ids": ("    return out;", "    std::sort(out.begin(), out.end());\n    return out;"),
         "slow: searches the output for each id": ("if (seen.insert(id).second)", "if (std::find(out.begin(), out.end(), id) == out.end())"),

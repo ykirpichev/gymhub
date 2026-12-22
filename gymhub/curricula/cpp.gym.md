@@ -4786,86 +4786,232 @@ Every value moves at most once. Inserting the late values one by one also works,
 # 6 · Classes and operators
 Your own types: constructors, invariants, const members, operators and comparisons.
 
-## Structs, classes and invariants
+## Structs and classes
 id: cpp_classes
-minutes: 11
-summary: Group data in a struct, protect an invariant with a class, constructors, const member functions and static members.
-concepts: struct, class, constructors, member initializer lists, explicit, const methods, private, static
+minutes: 9
+summary: Group data in a struct, and protect a rule about it with a class, private members and const functions.
+concepts: struct, class, member functions, private, invariants, const member functions
+
+**Goal:** design a type that can't get into a wrong state. You need functions and references.
+
+A shop stores a customer's balance in an `int`. Forty places in the program change it. One of them forgets to check, and a balance becomes negative. To find it, you have to read all forty. If the balance belongs to a **class**, only the functions of that class can change it, and there is one place to check.
+
+### Group data with a struct
+
+You have used `struct` to group values. Its **members** can have default values and functions.
+
+```cpp
+struct Point {
+    double x = 0;
+    double y = 0;
+};
+Point p{3, 4};   // in the order of the members
+Point origin;    // uses the defaults
+```
+
+### Protect a rule with a class
+
+A rule that must always be true for an object is an **invariant**, such as "the balance is never negative".
+
+| Part | Meaning |
+|---|---|
+| `class Account { ... };` | A new type. The `;` at the end is required. |
+| `public:` | Everyone can use what follows |
+| `private:` | Only functions of this class can use what follows |
+| `bool withdraw(int cents)` | A **member function**. Call it with `a.withdraw(300)`. |
+| `cents_` | A member. The final `_` is a common way to mark private members. |
+
+Inside a member function, `cents_` means the member of the object that the function was called on.
+
+`struct` and `class` differ in one point only: without a label, members of a `struct` are public and members of a `class` are private.
+
+| Use | When |
+|---|---|
+| `struct` | Any combination of values is fine, such as a point |
+| `class` with private members | The values depend on each other, or some values are wrong |
+
+Every public function may assume that the invariant holds when it starts, and must make sure that it holds when it returns.
+
+### Functions that only read
+
+Write `const` after the parameters of a function that doesn't change the object:
+
+```cpp
+int balance() const { return cents_; }
+```
+
+| The caller has | Can call `balance() const` | Can call `withdraw(...)` |
+|---|---|---|
+| `Account a` | Yes | Yes |
+| `const Account& a` | Yes | No, the compiler refuses |
+
+If you forget this `const`, a function that receives a `const Account&` can't even read the balance. Mark every function that only reads.
+
+### The complete program
 
 ```cpp
 #include <cassert>
-#include <cmath>
 #include <iostream>
-#include <stdexcept>
-#include <string>
-#include <utility>
-#include <vector>
 
-struct Point {                       // plain data: members are public
-    double x = 0;                    // default member initializers
-    double y = 0;
-};
-
-class Account {                      // members are private unless listed under public:
+class Account {
 public:
-    explicit Account(std::string owner, long long cents = 0)
-        : owner_(std::move(owner)), cents_(cents) {          // member initializer list
-        if (cents_ < 0) throw std::invalid_argument("negative opening balance");
-        ++open_;
+    bool deposit(int cents) {
+        if (cents <= 0 || cents > kLimit - cents_) return false;
+        cents_ += cents;
+        return true;
     }
-    ~Account() { --open_; }          // destructor: runs when the object dies
 
-    bool withdraw(long long cents) { // may change the object
+    bool withdraw(int cents) {
         if (cents <= 0 || cents > cents_) return false;
         cents_ -= cents;
         return true;
     }
-    void deposit(long long cents) { if (cents > 0) cents_ += cents; }
 
-    long long balance() const { return cents_; }             // const: promises not to modify
-    const std::string& owner() const { return owner_; }
-    static int open() { return open_; }                      // belongs to the class, not an object
+    int balance() const { return cents_; }
 
 private:
-    std::string owner_;
-    long long cents_;                // invariant: never negative
-    static inline int open_ = 0;     // one counter shared by all Accounts
+    static constexpr int kLimit = 100'000'000;   // one constant for the whole class
+    int cents_ = 0;                              // invariant: 0 <= cents_ <= kLimit
 };
 
-double length(const Point& p) { return std::sqrt(p.x * p.x + p.y * p.y); }
+bool can_pay(const Account& account, int cents) {
+    return account.balance() >= cents;           // may read, can't change
+}
 
 int main() {
-    Point p{3, 4};                   // aggregate initialization, in member order
-    Point origin;                    // uses the default member initializers
-    assert(length(p) == 5 && origin.x == 0);
+    Account a;
+    assert(a.deposit(1000));
+    assert(a.withdraw(300));
+    assert(a.balance() == 700);
 
-    {
-        Account a("ada", 1000);
-        assert(Account::open() == 1);
-        assert(a.withdraw(300) && !a.withdraw(5000) && a.balance() == 700);
-        a.deposit(-50);              // ignored: the class keeps its invariant
-        const Account& view = a;
-        assert(view.balance() == 700);   // only const member functions on a const reference
-        // view.deposit(1);          // error: deposit is not const
-    }                                // a is destroyed here
-    assert(Account::open() == 0);
+    assert(!a.withdraw(5000));                   // refused, nothing changes
+    assert(!a.deposit(-50));
+    assert(a.balance() == 700);
+    assert(can_pay(a, 700) && !can_pay(a, 701));
 
-    std::vector<Account> accounts;
-    accounts.emplace_back("bob", 50);    // constructs in place from the constructor arguments
-    // Account c = 50;               // error: the constructor is explicit
-    std::cout << accounts[0].owner() << ' ' << accounts[0].balance() << '\n';
+    std::cout << a.balance() << '\n';
 }
 ```
 
-The program prints `bob 50`.
+This program prints `700`. `static` in front of a member means that there is one for the whole class, not one for each object. The check `cents > kLimit - cents_` avoids the overflow that `cents_ + cents > kLimit` could cause.
 
-`struct` and `class` are the same thing except for the default access: use a `struct` for plain data whose members can take any values, and a `class` with private members when there is an **invariant** to protect, like "the balance is never negative". Every public member function must keep the invariant true.
+### Practice
 
-**Constructors** set up the invariant. Initialize members in the initializer list (`: owner_(...)`), in declaration order; assigning in the body first default-constructs them. Mark one-argument constructors `explicit` so an `int` doesn't silently turn into an `Account`. A constructor that can't establish the invariant throws (chapter 16).
+1. In `main`, write `a.cents_ = -5;`. The compiler refuses, because `cents_` is private. Undo it.
+2. Remove `const` from `balance`. The error appears in `can_pay`. Undo it.
+3. Write a class `Thermostat` that keeps a target between 5 and 30 degrees, with `bool set(int degrees)` and `int target() const`. What should the target be before anyone sets it?
 
-**`const` member functions** can be called on `const` objects and `const&` parameters; mark every member function that doesn't modify the object `const`. Name private members with a trailing `_` (or `m_`), and keep getters cheap.
+**Further reading:** [Classes](https://en.cppreference.com/w/cpp/language/classes), [Use class if the class has an invariant](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rc-struct)
 
-The **destructor** runs automatically when an object goes out of scope, is erased from a container, or is deleted. That is the basis of resource management in C++ (chapter 11). `static` members belong to the class: one copy shared by every object.
+## Constructors
+id: cpp_constructors
+minutes: 8
+summary: Start every object in a valid state with constructors and initializer lists, and stop unwanted conversions.
+concepts: constructors, member initializer lists, explicit, default member initializers, destructors
+
+**Goal:** make sure that an object is valid from its first moment. You need classes from the previous lesson.
+
+A rate limiter needs a capacity. If you create it first and call `set_capacity` afterwards, someone will forget the second step, and every request is refused. A **constructor** runs when the object is created, and it can demand the values the object needs.
+
+### Write a constructor
+
+A constructor has the name of the class and no return type.
+
+```cpp
+class Meter {
+public:
+    explicit Meter(int limit) : limit_(limit) {}
+private:
+    int limit_;
+    int used_ = 0;
+};
+Meter m(100);
+```
+
+| Part | Meaning | Common mistake |
+|---|---|---|
+| `Meter(int limit)` | You can only create a `Meter` with a limit | Writing `Meter m;`, which no longer compiles |
+| `: limit_(limit)` | The **initializer list** gives members their first value | Assigning in the body instead. A `const` or reference member can't be assigned at all. |
+| `int used_ = 0;` | Default for members that the list leaves out | Leaving out both, so that an `int` holds a random value |
+| `explicit` | An `int` isn't turned into a `Meter` by accident | Leaving it out for a constructor with one parameter |
+
+Members are initialized in the order in which the **class** declares them, whatever the order in the list. If one member's value depends on another, declare the other first. `-Wall` warns when the two orders differ.
+
+### Why `explicit`?
+
+Without it, a constructor with one parameter is also a conversion. A function `void install(const Meter& m)` would accept `install(5)` and create a temporary `Meter` with limit 5. That is rarely what the caller meant. With `explicit`, they have to write `install(Meter(5))`.
+
+### When the arguments are wrong
+
+A constructor can't return `false`. You have three choices:
+
+| Choice | Example | Use it when |
+|---|---|---|
+| Correct the value | A negative limit becomes 0 | There is an obvious replacement |
+| `assert` the rule | `assert(limit >= 0);` | A wrong value is a mistake in the program |
+| Throw an exception | Chapter 16 | The value comes from outside |
+
+### At the end of its life
+
+The **destructor**, `~Meter()`, runs when the object goes away. Members such as strings and vectors clean up after themselves, so most classes don't need one. Chapter 11 is about the classes that do.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <vector>
+
+// Counts usage up to a fixed limit.
+class Meter {
+public:
+    explicit Meter(const std::string& name, int limit = 100)
+        : name_(name), limit_(limit < 0 ? 0 : limit) {}
+
+    // Uses n units, or none if they don't all fit.
+    bool use(int n) {
+        if (n < 0 || n > left()) return false;
+        used_ += n;
+        return true;
+    }
+
+    int left() const { return limit_ - used_; }
+    const std::string& name() const { return name_; }
+
+private:
+    std::string name_;
+    int limit_;
+    int used_ = 0;      // invariant: 0 <= used_ <= limit_
+};
+
+int main() {
+    Meter mail("mail", 3);
+    assert(mail.left() == 3);
+    assert(mail.use(2));
+    assert(!mail.use(2));                 // only 1 is left
+    assert(mail.left() == 1);
+
+    Meter disk("disk");                   // default limit
+    assert(disk.left() == 100);
+    assert(Meter("broken", -5).left() == 0);
+
+    std::vector<Meter> meters;
+    meters.push_back(mail);               // a copy
+    meters.emplace_back("api", 10);       // creates the Meter inside the vector
+    std::cout << meters[1].name() << ' ' << meters[1].left() << '\n';
+}
+```
+
+This program prints `api 10`. `emplace_back` takes the arguments of the constructor.
+
+### Practice
+
+1. Write `Meter m;` in `main`. The compiler reports that no constructor matches. Undo it.
+2. Swap `name_(name)` and `limit_(...)` in the initializer list. With `-Wall`, the compiler warns that `limit_` "will be initialized after" `name_`. Undo it.
+3. Add `void reset()`, which sets the usage back to 0. Does the invariant still hold?
+
+**Further reading:** [Constructors and member initializer lists](https://en.cppreference.com/w/cpp/language/constructor)
 
 ## Build a token bucket rate limiter
 id: token_bucket
@@ -4996,79 +5142,208 @@ int main() {
 ### Editorial
 The class owns one invariant, `0 ≤ milli_ ≤ cap_`, and `allow` is the only way to change the state, so the invariant can't be broken from outside. Integer thousandths make the arithmetic exact: with `double`, 1/3 tokens per millisecond accumulate rounding error and a request at exactly the refill boundary can flip between allowed and denied. Capping `elapsed` at the time to refill keeps `elapsed * rate` under `cap_ + rate`, so nothing overflows even after a day of silence. Production limiters store the last update time and the token count, exactly these two fields, often in a shared cache keyed by client.
 
-## Operators and comparisons
+## Overload operators
 id: cpp_operators
-minutes: 10
-summary: Overload arithmetic and stream operators, default comparisons with <=>, and when to write them by hand.
-concepts: operator overloading, operator<=>, operator==, friend, operator<<, hidden friends
+minutes: 8
+summary: Give your own type +, == and <<, so that it reads like a built-in one.
+concepts: operator overloading, operator==, operator+=, operator<<, friend
+
+**Goal:** use `+`, `==` and `<<` with your own types. You need classes and constructors.
+
+You store money as a number of cents, and one day someone adds cents to euros. A type `Money` prevents that. But if you have to write `add(multiply(price, 3), shipping)` instead of `price * 3 + shipping`, people go back to plain numbers. C++ lets you define what the operators mean for your type.
+
+### An operator is a function
+
+`a + b` calls the function `operator+(a, b)`. You write it like any other function.
+
+| Operator | Write it as | Returns |
+|---|---|---|
+| `a += b` | Member function: it changes `a` | `Money&`, the object itself |
+| `a + b` | `friend` function that uses `+=` | A new `Money` |
+| `a == b` | `friend bool operator==(const Money&, const Money&) = default;` | `true` if all members are equal |
+| `out << a` | `friend` function with the stream as first parameter | The stream, so that you can write more |
+
+`*this` is the object that a member function was called on. `return *this;` lets you write `(a += b) += c`.
+
+A **friend** function is written inside the class and may use its private members, but it isn't a member: both operands are ordinary parameters.
+
+`= default` asks the compiler to write the function. For `==` it compares the members one after another, and `!=` follows from it.
+
+### Keep the usual meaning
+
+| Rule | Reason |
+|---|---|
+| `+` returns a new value and changes neither side | That is what `+` does for numbers |
+| `==` compares the values that matter, and `a == a` is always true | Searching and testing rely on it |
+| If the meaning isn't obvious, write a named function | `cart + customer` tells the reader nothing |
+
+### The complete program
 
 ```cpp
 #include <cassert>
-#include <compare>
+#include <iomanip>
 #include <iostream>
-#include <map>
 #include <sstream>
-#include <string>
-#include <tuple>
 
+// An amount of money, never negative.
 struct Money {
     long long cents = 0;
 
-    Money& operator+=(Money o) { cents += o.cents; return *this; }    // member: modifies *this
-    friend Money operator+(Money a, Money b) { return a += b; }       // built from +=
-    friend Money operator*(Money a, long long k) { return {a.cents * k}; }
-
-    friend auto operator<=>(const Money&, const Money&) = default;    // ==, !=, <, <=, >, >= from the members
-    friend std::ostream& operator<<(std::ostream& os, Money m) {
-        return os << m.cents / 100 << '.' << (m.cents % 100 < 10 ? "0" : "") << m.cents % 100;
+    Money& operator+=(const Money& other) {
+        cents += other.cents;
+        return *this;
     }
-};
 
-struct Ticker {
-    std::string exchange, symbol;
-    int lot;                                 // not part of the identity
-
-    friend bool operator==(const Ticker& a, const Ticker& b) {
-        return a.exchange == b.exchange && a.symbol == b.symbol;
+    friend Money operator+(Money a, const Money& b) {
+        a += b;                          // a is a copy
+        return a;
     }
-    friend std::strong_ordering operator<=>(const Ticker& a, const Ticker& b) {
-        return std::tie(a.exchange, a.symbol) <=> std::tie(b.exchange, b.symbol);   // compare field by field
+
+    friend Money operator*(const Money& a, int times) {
+        return Money{a.cents * times};
+    }
+
+    friend bool operator==(const Money&, const Money&) = default;
+
+    friend std::ostream& operator<<(std::ostream& out, const Money& m) {
+        return out << m.cents / 100 << '.' << std::setfill('0') << std::setw(2) << m.cents % 100;
     }
 };
 
 int main() {
     Money price{1999};
-    Money total = price * 3 + Money{3};
-    assert(total.cents == 6000);
-    assert(price < total && price != total && Money{5} == Money{5});
+    Money shipping{305};
+    Money total = price * 3 + shipping;
+    assert(total == Money{6302});
+    assert(total != price);
+    assert(price.cents == 1999);         // unchanged
 
-    std::ostringstream out;
-    out << Money{705};
-    assert(out.str() == "7.05");
+    std::ostringstream text;
+    text << Money{705};
+    assert(text.str() == "7.05");
 
-    Ticker a{"XNAS", "AAPL", 100}, b{"XNAS", "AAPL", 1};
-    assert(a == b);                          // lot is ignored
-    assert((Ticker{"XNAS", "MSFT", 1} > a));
-    std::map<Ticker, int> volume;            // map needs operator<
-    volume[a] += 5;
-    volume[b] += 7;
-    assert(volume.size() == 1 && volume[a] == 12);
-
-    auto cmp = 3 <=> 5;                      // the three-way comparison itself
-    assert(cmp < 0);
     std::cout << total << '\n';
 }
 ```
 
-The program prints `60.00`.
+This program prints `63.02`.
 
-An overloaded operator is an ordinary function with a special name. Overload one only when it means what the reader expects: `+` adds, `==` compares, `<<` prints. Implement `+=` as a member that returns `*this`, and `+` in terms of it.
+### Practice
 
-**Comparisons in C++20.** `operator<=>` (the "spaceship") returns an ordering: `a <=> b < 0` means `a < b`. Declare it `= default` and the compiler compares members in declaration order and generates `<`, `<=`, `>`, `>=`; a defaulted `<=>` also gives you a defaulted `==`. When equality ignores some members, like `lot` above, write `==` and `<=>` yourself over the same fields, so that `a == b` agrees with `!(a < b) && !(b < a)`. `std::tie` compares several fields lexicographically in one line.
+1. In `operator+`, change `Money a` to `Money& a`. `price * 3 + shipping` no longer compiles, because the result of `price * 3` is a temporary value. Undo it.
+2. Try `price + 5`. It doesn't compile, and that is the point: 5 of what?
+3. Add `operator-=` and `operator-`. What should happen when the result would be negative?
 
-`std::map`, `std::set`, `std::sort` and `std::lower_bound` use `<`; `std::unordered_map` needs `==` and a hash. Writing the operators as `friend` functions inside the class (hidden friends) keeps them out of unrelated overload searches and lets both operands convert the same way.
+**Further reading:** [Operator overloading](https://en.cppreference.com/w/cpp/language/operators)
 
-`operator<<` for `std::ostream` makes your type printable in logs and test failures; it takes and returns the stream so calls can chain.
+## Put objects in order
+id: cpp_ordering
+minutes: 8
+summary: Define an order for your type with <=>, field by field, and sort with it.
+concepts: operator<=>, strong_ordering, default comparison, std::sort
+
+**Goal:** sort objects by several fields, some of them in reverse. You need `operator==` from the previous lesson.
+
+A support team works on tickets in order of priority, oldest first within the same priority. `std::sort` can sort numbers and strings. For your own type, you have to tell it which of two objects comes first.
+
+### One operator for all comparisons
+
+C++20 has the operator `<=>`. It compares two values once and says which comes first.
+
+| `a <=> b` | Means |
+|---|---|
+| `< 0` | `a` comes before `b` |
+| `== 0` | They are equal |
+| `> 0` | `a` comes after `b` |
+
+If you define `<=>`, the compiler derives `<`, `<=`, `>` and `>=` from it. The result type is `std::strong_ordering` from `<compare>`.
+
+### Let the compiler write it
+
+```cpp
+friend auto operator<=>(const Date&, const Date&) = default;
+```
+
+This compares the members in the order of their declaration, and it gives you `==` as well. For a date, declare the year first, then the month, then the day.
+
+### Write it yourself
+
+Do this if the order isn't the declaration order, if a field counts in reverse, or if a field doesn't count at all. Compare field by field, and go on only while they are equal:
+
+```cpp
+if (auto c = b.priority <=> a.priority; c != 0) return c;   // reversed: high first
+return a.created <=> b.created;
+```
+
+`if (auto c = ...; c != 0)` creates `c` and tests it in one line. Exchanging `a` and `b` reverses the order of one field.
+
+When you write `<=>` yourself, also write `==` over the same fields. Otherwise two objects can be "not less, not greater, and not equal".
+
+### Rules for an order
+
+`std::sort` trusts your order. If it contradicts itself, the behavior is undefined.
+
+| Rule | Broken by |
+|---|---|
+| Never `a < a` | Writing `<=` where `<` is needed |
+| If `a < b`, then not `b < a` | Comparing with "one of the fields is smaller" |
+| If `a < b` and `b < c`, then `a < c` | Mixing rules that don't fit together |
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <compare>
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Date {
+    int year, month, day;
+    friend auto operator<=>(const Date&, const Date&) = default;
+};
+
+struct Ticket {
+    int priority;
+    Date created;
+    std::string note;                    // doesn't count for the order
+
+    // The most urgent first, then the oldest.
+    friend std::strong_ordering operator<=>(const Ticket& a, const Ticket& b) {
+        if (auto c = b.priority <=> a.priority; c != 0) return c;
+        return a.created <=> b.created;
+    }
+    friend bool operator==(const Ticket& a, const Ticket& b) {
+        return (a <=> b) == 0;
+    }
+};
+
+int main() {
+    assert((Date{2026, 9, 30} < Date{2026, 10, 1}));
+    assert((Date{2026, 1, 1} == Date{2026, 1, 1}));
+
+    std::vector<Ticket> tickets{
+        {1, {2026, 3, 1}, "typo"},
+        {5, {2026, 3, 9}, "outage"},
+        {5, {2026, 3, 2}, "data loss"},
+    };
+    std::sort(tickets.begin(), tickets.end());
+    assert(tickets[1].note == "outage");
+    assert(tickets[2].note == "typo");
+    std::cout << tickets[0].note << '\n';
+}
+```
+
+This program prints `data loss`. `tickets.begin()` and `tickets.end()` stand for the range `[first, last)` that you know from pointers. Chapter 8 covers `std::sort` in more detail.
+
+### Practice
+
+1. Declare the members of `Date` as `day, month, year` and write the dates in the first check in that order. The check fails: the 30th now counts as later than the 1st, whatever the month. Undo it.
+2. Sort the tickets so that the oldest comes first and the priority decides only between equal dates.
+3. Remove `operator==` from `Ticket` and compare two tickets with `==`. The compiler refuses: it writes `==` for you only when `<=>` is defaulted.
+
+**Further reading:** [Default comparisons](https://en.cppreference.com/w/cpp/language/default_comparisons)
 
 ## Order semantic versions
 id: semver_compare
@@ -5269,6 +5544,217 @@ int main() {
 
 ### Editorial
 Comparing version strings as text puts `1.10.0` before `1.9.0`, which is the bug this format exists to prevent. Parsing into numbers and identifier lists once makes the comparison a field-by-field walk, and a hand-written `operator<=>` keeps all the rules in one function. Deriving `==` from `<=>` keeps the two consistent: a defaulted `==` here would compare the identifier strings, where `"1.0.0+a"` and `"1.0.0+b"` are equal only because the build was dropped while parsing. Python's `sorted` is stable like `std::stable_sort`, so equal versions keep their input order in both.
+
+## Chapter 6 review
+id: cpp_classes_review
+minutes: 5
+summary: How to design a class on one page, from its rule to its functions.
+concepts: review, class design, invariants
+
+**Goal:** design a small class from a description. The next lab combines this chapter with vectors and strings.
+
+### Choose the tool
+
+| You need to | Use | Check |
+|---|---|---|
+| Group values without a rule | `struct` | |
+| Keep a rule about the values | `class` with private members | Can you say the rule in one sentence? |
+| Require values at the start | A constructor with an initializer list | `explicit` for one parameter? |
+| Read without changing | A `const` member function | |
+| Compare all members | `= default` | Is the declaration order the right order? |
+| Compare some members, or in reverse | Your own `<=>` and `==` | Do both use the same fields? |
+| Write an object to a stream | `friend std::ostream& operator<<` | Does it return the stream? |
+
+### From a description to a class
+
+1. **Write the calls first.** What does the code that uses the class look like? That gives you the public functions.
+2. **Write the invariant as a comment** next to the private members, for example "sorted, best first, at most `capacity_` entries".
+3. **Check every function against it.** It may break the invariant for a moment, but it must hold again at every `return`.
+4. **Keep the rule in one place.** If two functions need the same comparison, give it a name or an operator.
+
+An invariant also makes functions shorter. If the entries are always sorted, no function has to sort them.
+
+## Keep a scoreboard
+id: scoreboard
+difficulty: medium
+minutes: 22
+summary: Write a class that keeps the best score of each player, in order and with limited room.
+concepts: mixed practice
+
+A game shows its best players. Write `class Scoreboard`:
+
+- `explicit Scoreboard(std::size_t capacity)` creates an empty board for at most `capacity` players. The capacity can be 0.
+- `bool submit(const std::string& name, int score)` reports a result. It returns `true` if the board changed.
+- `std::vector<std::string> lines() const` returns one line for each player on the board, such as `"ana 30"`, best first.
+
+The rules:
+
+- Each player is on the board at most once, with their best score. A result that isn't higher than the one already on the board changes nothing.
+- A higher score comes first. Players with equal scores are in alphabetical order, as `<` compares strings.
+- When there are more players than the capacity allows, the last one leaves the board. A player who has left is forgotten and can come back with any score that is good enough.
+
+With capacity 2:
+
+| Call | Returns | `lines()` afterwards |
+|---|---|---|
+| `submit("bo", 20)` | `true` | `bo 20` |
+| `submit("cy", 20)` | `true` | `bo 20`, `cy 20` |
+| `submit("cy", 15)` | `false` | `bo 20`, `cy 20` |
+| `submit("ana", 20)` | `true` | `ana 20`, `bo 20` |
+| `submit("cy", 20)` | `false` | `ana 20`, `bo 20` |
+
+### Hints
+- What is always true about the entries between two calls? Write it down as a comment next to your private members.
+- Give an entry its own type with a comparison that says which of two entries is better.
+- Add the entry at the end or change its score, then exchange it with its neighbour while it is better. After that, remove the last entry if there are too many.
+
+### Starter
+```cpp
+#include <string>
+#include <vector>
+
+class Scoreboard {
+public:
+    explicit Scoreboard(std::size_t capacity) {}
+
+    bool submit(const std::string& name, int score) { return false; }
+
+    std::vector<std::string> lines() const { return {}; }
+};
+```
+
+### Solution
+```cpp
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Entry {
+    std::string name;
+    int score;
+
+    // Smaller means better, so the best entry comes first.
+    friend bool operator<(const Entry& a, const Entry& b) {
+        if (a.score != b.score) return a.score > b.score;
+        return a.name < b.name;
+    }
+};
+
+class Scoreboard {
+public:
+    explicit Scoreboard(std::size_t capacity) : capacity_(capacity) {}
+
+    bool submit(const std::string& name, int score) {
+        std::size_t i = 0;
+        while (i < entries_.size() && entries_[i].name != name) ++i;
+        if (i == entries_.size()) {
+            entries_.push_back({name, score});
+        } else if (score > entries_[i].score) {
+            entries_[i].score = score;
+        } else {
+            return false;
+        }
+        while (i > 0 && entries_[i] < entries_[i - 1]) {
+            std::swap(entries_[i], entries_[i - 1]);
+            --i;
+        }
+        if (entries_.size() > capacity_) entries_.pop_back();
+        return i < capacity_;               // false if the new entry was the one that left
+    }
+
+    std::vector<std::string> lines() const {
+        std::vector<std::string> out;
+        for (const Entry& e : entries_) out.push_back(e.name + " " + std::to_string(e.score));
+        return out;
+    }
+
+private:
+    std::size_t capacity_;
+    std::vector<Entry> entries_;            // best first, one per name, at most capacity_
+};
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+BIG = 2**31 - 1
+
+
+def reference(capacity, results):
+    board, out = {}, []
+    ranked = lambda: sorted(board.items(), key=lambda entry: (-entry[1], entry[0]))
+    for name, score in results:
+        before = dict(board)
+        if name not in board or score > board[name]:
+            board[name] = score
+            for loser, _ in ranked()[capacity:]:
+                del board[loser]
+        out.append([board != before, [f"{who} {points}" for who, points in ranked()]])
+    return out
+
+
+CASES = [
+    [2, [["bo", 20], ["cy", 20], ["cy", 15], ["ana", 20], ["cy", 20]]],
+    [0, [["ana", 1], ["bo", 2]]],
+    [1, [["ana", 5], ["ana", 5], ["ana", 6], ["bo", 6], ["bo", 7], ["ana", 6]]],
+    [3, [["a", 1], ["b", 2], ["c", 3], ["a", 4], ["b", 4], ["c", 4]]],
+    [3, [["a", 3], ["b", 2], ["c", 1], ["d", 0], ["d", 2], ["c", 2]]],
+    [3, [["x", -5], ["y", -BIG - 1], ["z", BIG], ["y", 0]]],
+    [5, []],
+    [4, [["Zoe", 9], ["adam", 9], ["Bo", 9]]],
+]
+
+
+def cases():
+    rng = random.Random(12)
+    out = [{"capacity": capacity, "results": results} for capacity, results in CASES]
+    for _ in range(20):
+        names = rng.sample(["ana", "bo", "cy", "di", "ed", "flo", "gus", "hal"], rng.randrange(2, 9))
+        results = [[rng.choice(names), rng.randrange(-3, 12)] for _ in range(40)]
+        out.append({"capacity": rng.randrange(1, 7), "results": results})
+    return out
+
+
+def build():
+    return Problem(slug='scoreboard', title='Keep a scoreboard', difficulty='medium', summary='mixed practice',
+                   params=['capacity', 'results'], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto capacity = gym::as<std::size_t>(args[0]);
+        auto results = gym::as<std::vector<std::pair<std::string, int>>>(args[1]);
+        return gym::timed([&] {
+            Scoreboard board(capacity);
+            const Scoreboard& view = board;
+            std::vector<std::pair<bool, std::vector<std::string>>> out;
+            for (const auto& [name, score] : results) {
+                bool changed = board.submit(name, score);
+                out.emplace_back(changed, view.lines());
+            }
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+The invariant does most of the work: the entries are sorted, each name occurs once, and there are at most `capacity_` of them. `lines` can therefore write the entries as they are, and the last one is always the one to remove.
+
+`submit` breaks the order for a moment. Only one entry can be in the wrong place, and it can only move towards the front: a new entry starts at the end, and a changed score is always higher. Exchanging it with its neighbour until it fits restores the order without sorting everything again.
+
+`Entry` has the comparison, so the rule "higher score first, then the name" is written once. The score is reversed there with `>`. Negating it, as in `-a.score < -b.score`, overflows for the smallest `int`.
+
+The return value needs care. A new entry can be the one that is removed right away, and then the board hasn't changed. That is the case exactly when it ended at index `capacity_`. The same test covers a capacity of 0.
+
+A changed score can't push anyone off the board, because the number of players stays the same.
 
 # 7 · Standard containers
 `vector` by default; hash maps, sets, heaps and lists when the access pattern asks for them.
