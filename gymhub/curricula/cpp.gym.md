@@ -1280,6 +1280,8 @@ The function with its body is the **definition**. A program needs exactly one de
 
 The compiler picks an overload from the types of the arguments. The return type plays no part in the choice. If two overloads fit equally well, the call doesn't compile.
 
+Before you write a small function, check whether the standard library has it. `std::min(a, b)` and `std::max(a, b)` from `<algorithm>` return the smaller and the larger of two values. Both must have the same type: `std::min(3, v.size())` doesn't compile, because `int` and `std::size_t` differ. Convert one of them first.
+
 ### The complete program
 
 `std::to_string` from `<string>` turns a number into text, and `+` joins strings.
@@ -1388,6 +1390,8 @@ The same `&` works for parameters and in a range-for:
 | Change the caller's variable | `T&` | `std::vector<int>& readings` |
 
 `const T&` avoids the copy, and the compiler rejects any attempt to change the value. A reader who sees `T&` knows that the function may change what they pass.
+
+The library function `std::swap(a, b)` from `<utility>` is an example of `T&`: it exchanges the values of two variables or of two elements, as in `std::swap(v[0], v[1])`.
 
 ### Return results
 
@@ -2879,6 +2883,7 @@ Positions count from 0, as in a vector.
 | `s.append(3, '.')` | `"disk..."`: adds 3 copies of a character |
 | `s.pop_back()` | `"dis"`: removes the last character. The string must not be empty. |
 | `s.clear()` | `""` |
+| `s.assign("tape")` | `"tape"`: replaces the whole text, like `s = "tape"`. `s.assign(first, last)` takes the characters between two positions. A vector has both forms of `assign`, with a list or with two positions. |
 
 A position beyond the end throws an error that stops the program. Chapter 16 shows how to handle such errors.
 
@@ -4397,6 +4402,7 @@ Moving the 1 × 3 tile at column 0 of the grid `{1, 2, 3, 4}` to column 1 gives 
 - Row `r` of the source starts at `src + r * src_stride`.
 - If `dst` is after `src` in memory, go through the rows from last to first, and through each row from right to left.
 - Count down with an unsigned index as `for (std::size_t r = rows; r-- > 0;)`.
+- To find out which tile comes first, write `std::less<const int*>{}(src, dst)` with `<functional>`. The operator `<` is only defined for pointers into the same array, and the tiles may lie in two different ones.
 
 ### Starter
 ```cpp
@@ -5463,11 +5469,11 @@ A support team works on tickets in order of priority, oldest first within the sa
 
 C++20 has the operator `<=>`. It compares two values once and says which comes first.
 
-| `a <=> b` | Means |
-|---|---|
-| `< 0` | `a` comes before `b` |
-| `== 0` | They are equal |
-| `> 0` | `a` comes after `b` |
+| `a <=> b` | Means | To return it yourself |
+|---|---|---|
+| `< 0` | `a` comes before `b` | `std::strong_ordering::less` |
+| `== 0` | They are equal | `std::strong_ordering::equal` |
+| `> 0` | `a` comes after `b` | `std::strong_ordering::greater` |
 
 If you define `<=>`, the compiler derives `<`, `<=`, `>` and `>=` from it. The result type is `std::strong_ordering` from `<compare>`.
 
@@ -6222,8 +6228,12 @@ A log has one line for each request, and you want to know which host gets the mo
 | `m.contains(key)` | `true` | `false` |
 | `m.find(key)` | An iterator to the entry | `m.end()` |
 | `m.erase(key)` | Removes the entry, returns 1 | Returns 0 |
+| `m.try_emplace(key, value)` | Changes nothing | Inserts the entry |
+| `m.insert_or_assign(key, value)` | Replaces the value | Inserts the entry |
 
 Inserting 0 is just right for counting: `++m[key]` works for the first occurrence, too. It is wrong for a question. `if (m["queue"] > 0)` adds an entry `queue` to the map. Use `contains` or `find` to ask.
+
+`try_emplace` and `insert_or_assign` return a pair, like `insert` of a set: an iterator to the entry, and `true` if the entry is new.
 
 With `find`, you look up the key once and then use the entry:
 
@@ -6255,6 +6265,8 @@ std::vector<std::pair<std::string, int>> rows(hits.begin(), hits.end());
 | `{ return ...; }` | `true` if `a` comes before `b` |
 
 Rows with equal counts come out in an unspecified order. Always add a second rule, such as the name, so that the result is the same every time. The rules for an order from chapter 6 apply here as well: for two equal rows, return `false`.
+
+If you need only the first `n` rows, cut off the rest with `rows.resize(n)`. If `n` is larger than the size, `resize` adds empty rows instead, so compare first.
 
 ### The complete program
 
@@ -6893,7 +6905,7 @@ public:
             items_.splice(items_.begin(), items_, it->second);
             return;
         }
-        items_.emplace_front(key, value);
+        items_.push_front({key, value});
         index_[key] = items_.begin();
         if (static_cast<int>(items_.size()) > capacity_) {
             index_.erase(items_.back().first);
@@ -7059,6 +7071,8 @@ return h ^ (h >> 32);
 | `row << 32`, then <code>&#124;</code> with `col` | The row fills the upper 32 bits, the column the lower 32. No two cells are equal. |
 | `h *= ...` | Multiplies by a large odd number. Each bit now influences all higher bits. |
 | `h ^ (h >> 32)` | Brings the upper bits down, because the table mostly uses the lower ones |
+
+The types with a number in their name come from `<cstdint>` and have exactly that many bits: `std::uint8_t`, `std::uint16_t`, `std::uint32_t` and `std::uint64_t`. All four are unsigned.
 
 If the fields need more than 64 bits, mix the first 64, add the next field with `^`, and multiply again.
 
@@ -7694,7 +7708,7 @@ public:
         if (start >= end || start_of_.contains(id)) return false;
         auto after = bookings_.lower_bound(end);        // the first one that starts at or after end
         if (after != bookings_.begin() && std::prev(after)->second.end > start) return false;
-        bookings_.emplace_hint(after, start, Booking{end, id});
+        bookings_.try_emplace(start, Booking{end, id});
         start_of_[id] = start;
         return true;
     }
@@ -7869,7 +7883,7 @@ The bookings never overlap, so the order of their starts is also the order of th
 
 `who` works in the same way: only the last booking that starts at or before the minute can contain it. It needs `upper_bound`, because a booking that starts exactly at this minute counts. `book` needs `lower_bound`, because a booking that starts exactly at `end` doesn't.
 
-`book`, `who` and `cancel` take O(log n). A sorted vector finds the place just as quickly, but each insertion shifts the elements behind it. `emplace_hint` tells the map where the new entry belongs, which saves a second search. `bookings_[start] = ...` works as well.
+`book`, `who` and `cancel` take O(log n). A sorted vector finds the place just as quickly, but each insertion shifts the elements behind it. `bookings_.emplace_hint(after, start, Booking{end, id})` would tell the map where the new entry belongs, which saves a second search. `bookings_[start] = ...` works as well.
 
 # 8 · Algorithms, iterators and lambdas
 boss: account_report
@@ -8975,6 +8989,8 @@ A task list can be sorted by priority, by deadline or by name, depending on whic
 ```
 
 Each field gets one line: if the values differ, this field decides. The last field needs no `if`. To reverse a field, use `>` instead of `<`.
+
+The library can do the same with a **tuple**, a pair with any number of parts. `std::tuple<std::string, int, int>` from `<tuple>` stores three values, and `std::get<0>(t)` reads the first one. Tuples are compared part by part, and `std::tie(x, y)` makes a tuple of references. So the body above can also be `return std::tie(b.priority, a.deadline) < std::tie(a.priority, b.deadline);`. Exchanging `a` and `b` reverses a field.
 
 For two equal elements, a comparator must return `false`. So use `<` or `>`, but never `<=` or `>=`. If you break this rule, `std::sort` may read outside the vector.
 
@@ -11689,6 +11705,7 @@ The grader counts live objects, copies and moves, and checks that small vectors 
 - Growing: allocate the new block, `std::uninitialized_move` into it, `std::destroy` the old elements, free the old block if it was on the heap.
 - Write two helpers, `void clear_and_free()` (destroy, free, go back to inline) and `void take(SmallVector& other)` (assumes `*this` is empty). The move constructor, move assignment and destructor are then one or two lines each.
 - `data_ = std::allocator<T>{}.allocate(n)` and `deallocate(data_, capacity_)` handle over-aligned types.
+- To copy elements, `std::construct_at` needs the source as `const T&`. `other.data_[i]` is a `T&` even if `other` is `const`, because only the pointer is constant. `std::as_const(x)` from `<utility>` gives you `x` as a constant.
 
 ### Starter
 ```cpp
@@ -16640,6 +16657,7 @@ No text contains `,` or `:` in any other meaning, except in the last part of a p
 - Start with the whole numbers, then `bool`. Run the tests after each type: the others only report that a `TextFormat` is missing.
 - `std::from_chars` tells you where it stopped. All characters must be used.
 - `template <HasTextFormat T> struct TextFormat<std::vector<T>>` limits the pattern to lists that you can really convert.
+- `parse` for `std::optional<T>` returns an optional inside an optional: "the text is right, and it says `none`" isn't the same as "the text is wrong". `std::optional<std::optional<T>>(std::in_place)` makes the first of the two: an outer one with an empty optional in it.
 
 ### Starter
 ```cpp
@@ -17902,6 +17920,17 @@ For the concept `std::forward_iterator`, which is enough for most algorithms:
 
 Write `static_assert(std::forward_iterator<Your::iterator>);` under the class. If something is missing, the compiler says what.
 
+If your iterator goes through the range of someone else, you can't write its types by hand. The library names them for any range type `R`:
+
+| Type | Meaning |
+|---|---|
+| `std::ranges::iterator_t<R>` | The type of `std::ranges::begin(range)` |
+| `std::ranges::sentinel_t<R>` | The type of `std::ranges::end(range)`, which can be a different one |
+| `std::ranges::range_reference_t<R>` | What `*it` returns, such as `const int&` |
+| `std::invoke_result_t<F, A>` | What a function of type `F` returns for an argument of type `A` |
+
+Your own `end()` doesn't need an iterator either. If the iterator knows itself when it has arrived, return `std::default_sentinel_t`, an empty type from `<iterator>`, and give the iterator a function `bool operator==(std::default_sentinel_t) const`.
+
 ### Categories
 
 Each level can do everything that the previous one can:
@@ -18333,7 +18362,7 @@ The starter doesn't compile with the tests yet: some of them pass objects that c
 ### Hints
 - `std::invoke` calls functions, lambdas and member functions in the same way.
 - After the `return`, no further line runs. But the destructors of the local objects do.
-- How does a destructor find out whether the function ends with an exception? One way is a second path: catch the exception, write `failed`, and `throw;`.
+- How does a destructor find out whether the function ends with an exception? One way is a second path: catch the exception, write `failed`, and `throw;`, which sends the same exception on. The other way is `std::uncaught_exceptions()` from `<exception>`: it returns how many exceptions are on their way at the moment. Compare the number before the call with the one in the destructor.
 
 ### Starter
 ```cpp
@@ -18737,7 +18766,7 @@ public:
 
 - A `Task` stores anything that can be called without arguments: lambdas, functions, and objects with `operator()`. The result of the call is ignored.
 - It can be **moved but not copied**. After a move, the source is empty.
-- Calling an empty `Task` throws `std::bad_function_call`.
+- Calling an empty `Task` reports an error with `throw std::bad_function_call();`. The type is in `<functional>`. Chapter 16 explains exceptions; here you only need this line.
 - A `Task` can be called several times. A lambda with `mutable` then keeps its changed variables.
 - The stored object is destroyed exactly once: when the `Task` is destroyed or gets a new content. It mustn't be copied on the way in.
 - Whatever can't be called without arguments isn't accepted: `std::is_constructible_v<Task, int>` is `false`.
@@ -22175,7 +22204,7 @@ All input streams have the same base class, `std::istream`. All output streams h
 | `std::ofstream out("report.txt")` | A file, for writing. Its old content is deleted | `<fstream>` |
 | `std::istringstream in(text)`, `std::ostringstream out` | A string | `<sstream>` |
 
-So write the actual work as a function with `std::istream&` or `std::ostream&`. The program gives it a file, and the test gives it a string. Only `main` knows about files.
+So write the actual work as a function with `std::istream&` or `std::ostream&`. The program gives it a file, and the test gives it a string. Only `main` knows about files. A file that uses only these two types includes `<istream>` and `<ostream>`.
 
 `std::ofstream out("app.log", std::ios::app)` adds to the end instead of deleting the old content.
 
@@ -23671,6 +23700,7 @@ keep 3, delete 3, ignore 1
 - The date is always at the same distance from the **end** of the name.
 - What identifies "the same database and the same month"? Something like this can be the key of a map.
 - How many months lie between two dates? Don't use the days for this.
+- `<chrono>` has a type for a month without a day: `std::chrono::year_month`. `date.year() / date.month()` makes one, and you can compare it and subtract two of them.
 
 ### Starter
 ```cpp
@@ -24242,7 +24272,7 @@ A program can throw any type, even an `int`. At a boundary, end with a `catch` f
 | `throw;` | The **same** exception goes on, with its own type |
 | `throw e;` | A copy goes on, with only the base class part |
 | `throw JobError("job 17: " + std::string(e.what()));` | A new exception with more context |
-| `std::exception_ptr p = std::current_exception();` | Keeps it for later, or for another thread. `std::rethrow_exception(p)` throws it again |
+| `std::exception_ptr p = std::current_exception();` | Keeps it for later, or for another thread. `std::rethrow_exception(p)` throws it again. Both are in `<exception>` |
 
 ### Functions that must not throw
 
@@ -24488,7 +24518,7 @@ The service holds up to 20 000 settings and gets 20 000 small batches, many of t
 
 ### Hints
 - Before each change, remember the key and its old value as `std::optional<std::string>`: empty means the key wasn't there.
-- On failure go through the log **backwards**: the same key may have changed twice.
+- On failure go through the log **backwards**, from `undo.rbegin()` to `undo.rend()`: the same key may have changed twice.
 - `catch (...) { roll back; throw; }` around the loop also covers `std::bad_alloc`.
 
 ### Starter
@@ -31663,7 +31693,7 @@ A log pipeline finds the most frequent word of each message. It runs on every re
 - Key: `std::pmr::string` with the lowercased word. Map: `std::pmr::unordered_map<std::pmr::string, Top> words(memory);`.
 - Build the key with the resource, `std::pmr::string key(word, memory);`, then lowercase it in place.
 - `try_emplace(std::move(key), Top{position, 0})` keeps the first position. Track the best entry after the scan, comparing the count first and then the position.
-- Building a new key per word uses the arena up faster than needed. Clearing and refilling one key object, and letting the map copy it only for new words, uses less.
+- Building a new key per word uses the arena up faster than needed. Refilling one key object with `key.assign(word)`, and letting the map copy it only for new words, uses less.
 
 ### Starter
 ```cpp
@@ -33452,6 +33482,7 @@ The tests check only the result, so a normal loop passes them. Write that first.
 - In lanes of `std::uint8_t`, `3 - 5` is 254. How do you get the distance with `max` and `min`?
 - `popcount(mask)` counts the lanes for which a comparison is true. What type should the total have?
 - When does the loop with full blocks end, and who counts the pixels after it?
+- For single pixels, `std::abs(before[i] - after[i])` from `<cstdlib>` is right: the difference of two `std::uint8_t` is an `int`.
 
 ### Starter
 ```cpp
@@ -35852,8 +35883,9 @@ No arguments give an empty string. `csv_row(7, std::string("web,1"), true, std::
 
 ### Hints
 - Write `std::string field(const T& x)` with an `if constexpr` chain: `std::is_same_v<T, bool>` first (bool is integral), then `std::is_integral_v<T>`, then a check for `std::optional`, else treat it as text via `std::string_view(x)`.
-- Detect `std::optional` with a small trait: `template <class T> struct is_optional : std::false_type {};` plus a specialization for `std::optional<U>`.
+- Detect `std::optional` with a small trait: `template <class T> struct is_optional : std::false_type {};` plus a specialization for `std::optional<U>` that inherits from `std::true_type`.
 - Join with a comma fold: `((out += (first ? "" : ",") + field(fields), first = false), ...);`
+- `s.find_first_of(",\"\n\r")` finds the first character that is one of these four, or returns `npos`.
 
 ### Starter
 ```cpp
@@ -36052,7 +36084,7 @@ You rarely write that yourself. For `a < b`, the compiler calls `<=>` and does t
 | Type | Meaning | Example |
 |---|---|---|
 | `std::strong_ordering` | Equal values can't be told apart | `int`, `std::string` |
-| `std::weak_ordering` | "Equal" values can still be different | Names, if `Ada` and `ADA` count as the same |
+| `std::weak_ordering` | "Equal" values can still be different. The value for them is `std::weak_ordering::equivalent` | Names, if `Ada` and `ADA` count as the same |
 | `std::partial_ordering` | Some pairs have no order | `double`, because of NaN |
 
 For `= default` with `auto`, the weakest member decides. A struct with an `int` and a `double` gets `std::partial_ordering`.
@@ -37582,6 +37614,8 @@ With `int apply(FunctionRef<int(int)> f)`, the calls `apply([&](int x) { return 
 - You need two pointers: one to the object, without its type, and one to a function that knows the type. Who can create this function for each type of callable?
 - A constructor template that accepts everything also accepts a `FunctionRef&`. Is it then still a copy?
 - A pointer to a function isn't a pointer to an object. `reinterpret_cast` can store it in a `void*` on the usual systems, or you use a `union`.
+- `<type_traits>` answers the questions about types. Let `T` be `std::remove_reference_t<F>`, the type of the callable. `std::is_invocable_r_v<R, T&, Args...>` says whether you can call it with `Args...` and convert the result to `R`. `std::is_function_v<T>` is true for a normal function, and `std::is_void_v<R>` if the result should be thrown away.
+- `std::addressof(x)` from `<memory>` gives the address of `x`, even if its class has its own `operator&`. For a `const` object, `const_cast<void*>(p)` removes the `const` from a `const void*`. That is fine here, because you turn the pointer back into its original type before you use it.
 
 ### Starter
 ```cpp
@@ -41545,6 +41579,8 @@ Memory has only one direction. So a tensor stores all its numbers in one `std::v
 </figure>
 
 The position of an element is the start, plus index times step for each axis. In the first table, row 1 and column 2 is at 1 · 3 + 2 · 1 = 5.
+
+The number of elements is the product of all sizes. `std::accumulate` can multiply instead of add if you pass an operation as the fourth argument: `std::accumulate(shape.begin(), shape.end(), std::size_t{1}, std::multiplies<>())`. `std::multiplies<>` from `<functional>` is a finished function object for `*`.
 
 ### A view is a different way to count
 
@@ -45962,6 +45998,7 @@ There are up to 50 000 operations. No operation should go through all orders: a 
 - Which of the four kinds can use your matching loop without a change? What must happen before or after it?
 - How do you find out whether 7 are available, without trading and without looking at each order?
 - What does your code do if a change makes an order trade, and it is filled completely?
+- `std::map::key_comp()` returns the comparison of a map. With it, one function template can answer "is this price better?" for both sides, although the bids are sorted the other way round.
 
 ### Starter
 ```cpp
