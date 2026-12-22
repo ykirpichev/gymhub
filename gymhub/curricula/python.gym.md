@@ -4808,7 +4808,852 @@ One shared list handles nesting. A transaction remembers where the list ended wh
 
 `except BaseException` also covers `KeyboardInterrupt` and `asyncio.CancelledError`, which don't inherit from `Exception`. SQLite's rollback journal uses the same idea: it saves the old pages before it changes them.
 
-# 6 · Types and pattern matching
+# 6 · Files, modules, tests and debugging
+Read and write files, organize code into modules, write tests that catch real bugs and fix code that isn't yours.
+
+## Read and write text files
+id: py_text_files
+minutes: 13
+summary: Open a file, go through its lines, write a new one, and know what encodings and line ends do.
+concepts: open, with, read, write, encoding, pathlib
+
+Everything your programs knew so far was gone when they ended. A program that keeps a shopping list, reads settings or looks for errors in a log needs **files**: data that stays on the disk.
+
+Working with a file has three steps: open it, read or write, and close it. Closing matters, because text you write may wait in memory until then. You know a block that closes things for you, even if something fails:
+
+```text
+with open("notes.txt", encoding="utf-8") as f:
+    for line in f:
+        print(line)
+```
+
+`f` is the open file, and a `for` loop gives you its lines one after another. Only one line at a time is in memory, so this works for a file of many gigabytes too.
+
+| You write | You get | Good for |
+|---|---|---|
+| `for line in f:` | one line after another | large files, logs |
+| `f.read()` | the whole content as one string | small files |
+| `f.read().splitlines()` | a list of lines, without line ends | small files, line by line |
+| `f.write(text)` | adds the text; you write the `\n` yourself | |
+
+The second argument of `open`, the **mode**, says what you want to do:
+
+| Mode | Meaning | If the file exists | If it doesn't |
+|---|---|---|---|
+| `"r"`, or nothing | read | reads it | `FileNotFoundError` |
+| `"w"` | write | **empties it first** | creates it |
+| `"a"` | append | writes at its end | creates it |
+| `"x"` | create | `FileExistsError` | creates it |
+
+> [!WARNING]
+> `open(path, "w")` empties the file at once, before you have written anything. A wrong path or a crash right after it costs you the old content.
+
+**Lines end with `\n`.** The character `\n` means "new line", and it's part of each line you read. That surprises everybody once:
+
+| File content | `line` is | You want |
+|---|---|---|
+| `tea` and a line end | `"tea\n"` | `line.rstrip("\n")`, which is `"tea"` |
+| an empty line | `"\n"` | `line.strip() == ""` tells you it's empty |
+| the last line, without a line end | `"milk"` | works the same, `rstrip` finds nothing to remove |
+
+`"tea\n" == "tea"` is `False`. If a comparison fails although both look the same, print them with `!r`.
+
+**What does `encoding="utf-8"` do?** A disk stores only numbers from 0 to 255, called **bytes**. An encoding says which bytes stand for which character. UTF-8 can store all characters and is used almost everywhere. If you leave it out, Python may ask the operating system, and on some Windows computers `é` then turns into `Ã©`. So always write it.
+
+**Paths.** `"notes.txt"` means a file in the folder where the program was **started**, which isn't always the folder of your `.py` file. A `Path` helps you to build paths and has short forms for small files. With `p = Path("data") / "notes.txt"`:
+
+| You write | You get |
+|---|---|
+| `p.name`, `p.suffix` | `"notes.txt"`, `".txt"` |
+| `p.parent` | the folder `data` |
+| `p.exists()` | is there such a file? |
+| `p.read_text(encoding="utf-8")` | opens, reads all, closes |
+| `p.write_text(text, encoding="utf-8")` | like mode `"w"`: replaces the content |
+
+This program works in a folder that is deleted afterwards, so it leaves nothing on your disk:
+
+```python
+import tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as folder:
+    path = Path(folder) / "shopping.txt"
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("tea\n")
+        f.write("\n")                           # an empty line
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("crème\n")                      # added at the end
+
+    items = []
+    with open(path, encoding="utf-8") as f:
+        for number, line in enumerate(f, 1):
+            item = line.rstrip("\n")
+            if item != "":
+                items.append((number, item))
+
+    assert path.read_text(encoding="utf-8") == "tea\n\ncrème\n"
+    try:
+        open(Path(folder) / "missing.txt", encoding="utf-8")
+    except FileNotFoundError:
+        items.append("no such file")
+print(items)
+```
+
+The program prints `[(1, 'tea'), (3, 'crème'), 'no such file']`.
+
+If `line` still had its line end, the comparison with `""` would be wrong for line 2, and the empty line would be in the result.
+
+Chapter 12 goes further: replacing a file so that nobody ever sees half of it, reading only the end, and files that aren't text.
+
+## Collect the errors from a log
+id: error_messages
+difficulty: easy
+minutes: 9
+concepts: files, lines, strings
+
+A server writes one line per event into a log file: a level, one space, and a message.
+
+```text
+INFO started
+ERROR disk full
+ERRORS counted: 1
+ERROR café not found
+```
+
+Write `solve(path)`. `path` is the path of such a file, encoded in UTF-8. Return a list with the messages of all lines whose level is exactly `ERROR`, in the order of the file. Messages have no line end.
+
+For the file above, return `["disk full", "café not found"]`. `ERRORS` is another word, so its line doesn't count.
+
+Lines can be empty, the last line may have no line end, and the file can be empty.
+
+### Hints
+- Which block opens the file and closes it in every case? What does the loop give you for each line, exactly? Print it with `!r`.
+- The level ends at the first space. The message may contain more spaces. Which string method cuts only once?
+- If your messages look right but the test fails, look at their last character.
+
+### Starter
+```python
+def solve(path):
+    pass
+```
+
+### Solution
+```python
+def solve(path):
+    messages = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            level, _, message = line.rstrip("\n").partition(" ")
+            if level == "ERROR":
+                messages.append(message)
+    return messages
+```
+
+### Files
+```python file=problem.py
+import tempfile
+from pathlib import Path
+
+from gymkit.spec import Problem
+
+
+def reference(text):
+    pairs = [line.partition(" ") for line in text.split("\n")]
+    return [message for level, _, message in pairs if level == "ERROR"]
+
+
+def call(module, args):
+    (text,) = args
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "server.log"
+        path.write_bytes(text.encode("utf-8"))
+        return module.solve(str(path))
+
+
+def cases():
+    rows = [
+        ("INFO started\nERROR disk full\nERRORS counted: 1\nERROR café not found\n", "statement"),
+        ("", "empty file"),
+        ("ERROR last line", "no line end"),
+        ("\nINFO a\n\nERROR b\n\n", "empty lines"),
+        ("INFO an ERROR happened\nWARN ERROR x\nerror y\n", "ERROR in other places"),
+        ("ERROR a  b c \nERROR a  b c \n", "spaces inside and at the end"),
+    ]
+    return [{"text": t, "_name": n} for t, n in rows]
+
+
+def build():
+    return Problem(slug="error_messages", title="Collect the errors from a log", difficulty="easy",
+                   summary="files, lines, strings", params=["text"], reference=reference,
+                   functional_cases=cases, call=call)
+```
+
+### Editorial
+`with` closes the file, and the loop holds only one line in memory. So this also works for a log that is larger than the memory.
+
+`line.rstrip("\n")` removes only the line end. `line.strip()` would also remove spaces that belong to the message. `line.startswith("ERROR")` looks simpler, but it accepts `ERRORS counted: 1` as well.
+
+```python
+def solve(path):
+    messages = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            level, _, message = line.rstrip("\n").partition(" ")
+            if level == "ERROR":
+                messages.append(message)
+    return messages
+```
+
+## Modules, packages and environments
+id: py_testing
+minutes: 13
+summary: Split a program into files, know where import looks, and give each project its own set of packages.
+concepts: modules, import, packages, venv, pip, __main__
+
+Your shop program has grown to 600 lines. You scroll a lot, and a second program needs the same function `parse_cents`. You could copy it, but then a bug has to be fixed twice.
+
+Put the function into a file of its own instead. Every `.py` file is a **module**, and other files can **import** what it defines:
+
+```text
+shop/
+  prices.py      def parse_cents(text): ...
+  report.py      from prices import parse_cents
+```
+
+You have used imports several times. These are the forms:
+
+| You write | You then use | Good for |
+|---|---|---|
+| `import math` | `math.sqrt(16)` | most cases: readers see where a name comes from |
+| `from math import sqrt` | `sqrt(16)` | a name you need often |
+| `import datetime as dt` | `dt.date(2026, 1, 31)` | long names |
+| `from math import *` | `sqrt(16)` | better never: nobody knows which names it brings |
+
+**What does an import do?** On the first import, Python **runs the file** from top to bottom and keeps everything it defined. A second import, anywhere in the program, gets the same finished module and doesn't run it again.
+
+That has a consequence. If a file prints something or deletes files at the top level, it does so when somebody only wants one of its functions. That's the reason for these lines at the end of many files:
+
+```text
+if __name__ == "__main__":
+    main()
+```
+
+| How the file is used | `__name__` is | `main()` runs |
+|---|---|---|
+| started: `python prices.py` | `"__main__"` | yes |
+| imported: `import prices` | `"prices"` | no |
+
+The next program shows this. It writes a small module into a temporary folder and imports it:
+
+```python
+import importlib
+import sys
+import tempfile
+from pathlib import Path
+
+SOURCE = '''
+loaded_as = __name__
+
+def parse_cents(text):
+    whole, _, cents = text.partition(".")
+    return int(whole) * 100 + int(cents or 0)
+
+if __name__ == "__main__":
+    print("started as a program")
+'''
+
+with tempfile.TemporaryDirectory() as folder:
+    (Path(folder) / "prices.py").write_text(SOURCE, encoding="utf-8")
+    sys.path.insert(0, folder)                  # the list of folders where import looks
+    prices = importlib.import_module("prices")  # the same as: import prices
+    again = importlib.import_module("prices")
+    sys.path.remove(folder)
+
+assert prices is again                          # loaded once, shared by everyone
+assert prices.parse_cents("12.34") == 1234
+print(prices.loaded_as, Path(prices.__file__).name)
+```
+
+The program prints `prices prices.py`.
+
+"started as a program" isn't printed, because the file was imported. (`int(cents or 0)` uses 0 if `cents` is empty: `or` gives its second value if the first counts as false.)
+
+**Where does `import` look?** In this order, and it takes the first match:
+
+| Place | Example |
+|---|---|
+| 1. the folder of the program you started | your `prices.py` |
+| 2. the standard library, which comes with Python | `math`, `json`, `random` |
+| 3. the installed packages | `pytest` |
+
+So a file of yours called `random.py` hides the standard `random`, and programs fail in strange ways. Don't name your files after standard modules.
+
+**Packages from other people** are on [pypi.org](https://pypi.org). `pip` installs them. Two projects may need different versions of the same package. So give each project its own **virtual environment**, a folder with its own Python and its own packages:
+
+| Step | macOS and Linux | Windows |
+|---|---|---|
+| create it, once per project | `python3 -m venv .venv` | `py -m venv .venv` |
+| use it, in each new terminal | `source .venv/bin/activate` | `.venv\Scripts\activate` |
+| install something into it | `python -m pip install pytest` | the same |
+| see what is installed | `python -m pip list` | the same |
+
+If Python says `ModuleNotFoundError` for something you installed, you almost always forgot the second step.
+
+> [!NOTE]
+> Anybody can publish on PyPI, also under a name that looks almost like a well-known one. Check the spelling before you install.
+
+A folder of modules is called a **package**: `shop/prices.py` is then imported as `shop.prices`. Larger projects describe themselves in a file called `pyproject.toml`, with their name, their version and the packages they need. Inside such a project, `pip install -e .` installs those packages and makes the project's own modules importable from everywhere in the environment.
+
+## Command-line programs
+id: py_cli
+minutes: 13
+summary: Read arguments, report problems on the right channel, return an exit code and start other programs.
+concepts: argparse, logging, exit codes, subprocess
+
+You have a program that resizes one picture, and its name and width are written in the code. For the next picture you have to edit the program. A colleague who wants to use it has to understand it first.
+
+Instead, the user should be able to say what they want when they start it:
+
+```text
+python resize.py a.png b.png --width 640
+```
+
+The words after the file name are the **arguments**. You could read them from the list `sys.argv`, but then you have to handle missing values, wrong types and typos yourself. The standard module `argparse` does it. You describe what you expect:
+
+```pycon
+>>> import argparse
+>>> p = argparse.ArgumentParser(prog="resize")
+>>> _ = p.add_argument("files", nargs="+")
+>>> _ = p.add_argument("--width", type=int, default=800)
+>>> args = p.parse_args(["a.png", "b.png", "--width", "640"])
+>>> args.files, args.width
+(['a.png', 'b.png'], 640)
+```
+
+| Description | Meaning | User writes |
+|---|---|---|
+| `"files"` | a value by position, required | `a.png` |
+| `nargs="+"` | one or more of them, as a list | `a.png b.png` |
+| `"--width"` | an option, can be left out | `--width 640` |
+| `type=int` | convert it, and refuse anything else | |
+| `default=800` | the value if the option is missing | |
+| `action="store_true"` | a switch: `True` if it's there | `--verbose` |
+
+You get a `--help` page and clear error messages for free.
+
+**Two ways to write.** A program has two output channels. In a terminal they look the same, but they can be separated:
+
+| Channel | For | You use |
+|---|---|---|
+| **stdout** | the result, which another program or a file may receive | `print` |
+| **stderr** | messages to people: progress, warnings, errors | `logging`, or `print(..., file=sys.stderr)` |
+
+If somebody saves your output with `python resize.py a.png > list.txt`, only stdout goes into the file. A warning in the middle of the results would break it.
+
+`logging` gives each message a **level**: `debug`, `info`, `warning`, `error`. You choose from which level on they are shown, without removing any of them from the code.
+
+**Did it work?** People read messages, but other programs look at the **exit code**, a number that each program returns when it ends. 0 means success, and everything else means failure.
+
+```python
+import argparse
+import logging
+
+log = logging.getLogger("resize")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="resize")
+    p.add_argument("files", nargs="+")
+    p.add_argument("--width", type=int, default=800)
+    p.add_argument("-v", "--verbose", action="store_true")
+    args = p.parse_args(argv)                   # None: take the real command line
+
+    level = logging.ERROR
+    if args.verbose:
+        level = logging.DEBUG
+    logging.basicConfig(level=level)            # show messages from this level on
+
+    exit_code = 0
+    for name in args.files:
+        if not name.endswith(".png"):
+            log.warning("skipping %s", name)
+            exit_code = 1
+            continue
+        log.debug("resizing %s to %d", name, args.width)
+        print(name, args.width, end="; ")
+    return exit_code
+
+
+assert main(["a.png"]) == 0
+code = main(["b.png", "notes.txt", "--width", "640"])
+print("exit code", code)
+```
+
+The program prints `a.png 800; b.png 640; exit code 1`.
+
+The warning about `notes.txt` isn't shown, because the level is `ERROR` unless the user adds `-v`.
+
+In a real script, the last three lines are replaced by these, with `import sys` at the top:
+
+```text
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+`sys.exit` ends the program with that exit code. And because `main` takes the arguments as a parameter, you can call it from a test like any other function.
+
+**Starting another program** works with `subprocess.run`:
+
+```text
+result = subprocess.run(["git", "status"], capture_output=True, text=True, timeout=10)
+result.returncode, result.stdout
+```
+
+| Argument | Meaning |
+|---|---|
+| `["git", "status"]` | the program and its arguments, as a **list** |
+| `capture_output=True, text=True` | give me its output as strings |
+| `timeout=10` | stop it after 10 seconds |
+| `check=True` | raise an exception if its exit code isn't 0 |
+
+> [!WARNING]
+> Don't build one long string and set `shell=True`. The shell gives special characters a meaning, so a file called `x; rm -rf ~` becomes a command that deletes your files. In a list, each item reaches the program as one argument, whatever it contains.
+
+## Tests that find bugs
+id: py_mutants
+minutes: 15
+summary: Choose inputs where bugs hide, check the whole result, and test the test by breaking the code.
+concepts: testing, pytest, boundaries, fakes, mutation testing
+
+The shop's `parse_cents` turns `"12.34"` into 1234. You tried it with a few prices, and it works. Next month somebody makes it shorter: `int(float(text) * 100)`. They try `12.34` and `7`, and both are right. A week later the accounts are wrong, because `19.99` gives 1998.
+
+A **test** is a piece of code that calls your code with a known input and compares the result. You keep it and run it after every change. In the labs you have seen it from the other side: the grader is a set of tests.
+
+A test isn't good because it passes. It's good if it would **fail when the code is wrong**. So the question for each test is: which bug would this catch? Bugs gather in a few places:
+
+| Place | Try |
+|---|---|
+| the limits | an empty input, one item, exactly at a limit, one more |
+| the rare path | the error case, a duplicate, the last incomplete group |
+| hidden assumptions | negative, zero, unsorted, capital letters |
+| side effects | is the caller's list still the same? Does a second call give the same result? |
+
+The check must be strict, too. `assert len(result) == 3` is happy with three wrong items. Compare the whole result.
+
+**How good are your tests?** Break the code on purpose, and see whether they notice. If they pass with a wrong version, they would miss a real bug of that kind too. Such a broken version is called a **mutant**.
+
+```python
+def parse_cents(text):
+    """'12.34' -> 1234. Raises ValueError for anything else."""
+    whole, dot, cents = text.partition(".")
+    if not (whole.isascii() and whole.isdecimal()):
+        raise ValueError(f"bad amount {text!r}")
+    if dot and not (len(cents) == 2 and cents.isascii() and cents.isdecimal()):
+        raise ValueError(f"bad amount {text!r}")
+    return int(whole) * 100 + int(cents or 0)
+
+
+def by_float(text):                             # the shorter version: a mutant
+    return int(float(text) * 100)
+
+
+def weak_check(parse):
+    assert parse("12.34") == 1234
+    assert parse("7") == 700
+
+
+def good_check(parse):
+    for text, want in [("12.34", 1234), ("0.05", 5), ("7", 700), ("19.99", 1999)]:
+        assert parse(text) == want, text
+    for text in ["", ".50", "1.5", "1.234", "-1.00", "abc"]:
+        try:
+            parse(text)
+        except ValueError:
+            continue                            # that's what we wanted
+        raise AssertionError(f"accepted {text!r}")
+
+
+weak_check(parse_cents)
+good_check(parse_cents)
+weak_check(by_float)                            # passes: the bug isn't noticed
+try:
+    good_check(by_float)
+except AssertionError as e:
+    print("caught:", e)
+```
+
+The program prints `caught: 19.99`.
+
+**Testing that something fails** has a trap. Look at the second loop. If `parse` raises nothing, the program reaches the `raise` line, and the test fails. Without that line, a function that accepts everything would pass.
+
+**Running tests with pytest.** Most Python projects use the package `pytest`. Put the tests into files called `test_*.py`, in functions whose names start with `test_`:
+
+```text
+import pytest
+from prices import parse_cents
+
+@pytest.mark.parametrize("text, want", [("12.34", 1234), ("0.05", 5), ("19.99", 1999)])
+def test_valid(text, want):
+    assert parse_cents(text) == want
+
+def test_rejects_missing_whole():
+    with pytest.raises(ValueError):
+        parse_cents(".50")
+```
+
+| You write | Meaning |
+|---|---|
+| `assert ...` | a normal `assert`; if it fails, pytest shows the values |
+| `@pytest.mark.parametrize(...)` | run this test once per row; each row passes or fails by itself |
+| `with pytest.raises(ValueError):` | the body must raise this, or the test fails |
+| `python -m pytest` | in the terminal: find and run all tests |
+| `python -m pytest -k valid` | only the tests with `valid` in their name |
+| `python -m pytest -x` | stop at the first failure |
+
+With the shorter version of `parse_cents`, the output contains `assert 1998 == 1999`. You see at once what went wrong.
+
+**Code that is hard to test.** A function that asks for the current time gives another result each time. One that calls a server needs the server. Hand such things in as **parameters**, as you did with `now` in the sliding window. Then a test can pass a fixed time, or a small function that returns what the test needs. That is called a **fake**.
+
+## Write tests that catch the bugs
+id: catch_bugs
+difficulty: medium
+minutes: 20
+concepts: testing, assertions, boundaries
+
+This time you write the tests, and the lab checks how good they are.
+
+The function under test is `chunk(items, size)`. It cuts a list into pieces, for example to send 1000 rows to a database in groups of 100. This is what it must do:
+
+- Return a list of lists with `size` items each, in the original order. Only the last one may be shorter.
+- No piece is empty. `chunk([], 3)` returns `[]`.
+- `size` must be at least 1. `chunk(items, 0)` raises a `ValueError`.
+- The list `items` stays as it was.
+
+Write `check(chunk)`, a function with `assert` statements that tests a given `chunk`. The lab calls it with a correct version, which must pass. Then it calls it with five broken ones. For each of them, your `check` must fail an `assert` or raise another exception.
+
+### Hints
+- Take the four rules one by one. How could somebody break each of them by accident, and which input shows it?
+- Lists whose length is a multiple of `size` are special, and so are `size = 1` and an empty list. Compare the whole result each time.
+- For the last rule, you need a name for the list, so that you can look at it after the call.
+- If the test for `size = 0` accepts everything, look at the trap in the lesson: what happens if nothing is raised?
+
+### Starter
+```python
+def check(chunk):
+    assert chunk([1, 2, 3], 2) is not None
+```
+
+### Solution
+```python
+def check(chunk):
+    assert chunk([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]]
+    assert chunk([1, 2, 3, 4], 2) == [[1, 2], [3, 4]]
+    assert chunk([], 3) == []
+    assert chunk([7, 8], 1) == [[7], [8]]
+    items = [1, 2, 3]
+    chunk(items, 2)
+    assert items == [1, 2, 3]
+    try:
+        chunk([1], 0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("size 0 must raise ValueError")
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def good(items, size):
+    if size < 1:
+        raise ValueError(size)
+    return [items[i:i + size] for i in range(0, len(items), size)]
+
+
+def trailing_empty(items, size):
+    if size < 1:
+        raise ValueError(size)
+    out = [items[i:i + size] for i in range(0, len(items), size)]
+    if len(items) % size == 0:
+        out.append([])
+    return out
+
+
+def drops_tail(items, size):
+    if size < 1:
+        raise ValueError(size)
+    return [items[i:i + size] for i in range(0, len(items) - size + 1, size)]
+
+
+def size_one_off(items, size):
+    if size < 1:
+        raise ValueError(size)
+    step = size if size > 1 else 2
+    return [items[i:i + step] for i in range(0, len(items), step)]
+
+
+def mutates(items, size):
+    if size < 1:
+        raise ValueError(size)
+    out = []
+    while items:
+        out.append(items[:size])
+        del items[:size]
+    return out
+
+
+def zero_loops(items, size):
+    if size == 0:
+        return [items[:]] if items else []
+    return good(items, size)
+
+
+IMPLS = {"correct": good, "trailing_empty": trailing_empty, "drops_tail": drops_tail,
+         "size_one": size_one_off, "mutates_input": mutates, "accepts_zero": zero_loops}
+
+
+def reference(names):
+    return [n == "correct" for n in names]
+
+
+def call(module, args):
+    (names,) = args
+    out = []
+    for n in names:
+        try:
+            module.check(IMPLS[n])
+            out.append(True)
+        except Exception:
+            out.append(False)
+    return out
+
+
+def cases():
+    return [{"names": ["correct"]}] + [{"names": ["correct", n]} for n in IMPLS if n != "correct"]
+
+
+def build():
+    return Problem(slug="catch_bugs", title="Write tests that catch the bugs", difficulty="medium",
+                   summary="testing, assertions, boundaries", params=["names"], reference=reference,
+                   functional_cases=cases, call=call)
+```
+
+### Editorial
+Each broken implementation passes a typical example such as `chunk([1, 2, 3], 2)`. Catching them takes one test per boundary: an even split (`trailing_empty`), a short last chunk (`drops_tail`), `size == 1`, a check of the input afterwards (`mutates_input`) and the invalid size. This is mutation testing by hand: tools like `mutmut` generate such variants automatically and report the ones your suite misses.
+
+## Read a traceback, find the cause
+id: py_debugging
+minutes: 15
+summary: Narrow a problem down step by step, and recognize five bugs that every Python programmer meets.
+concepts: tracebacks, breakpoint, debugging, shared state, late binding
+
+The weekly report stops with an error. Many people now change a line, run it again, change another, and after an hour the program is different but not better. Finding a bug is a **search**, and a search needs a method.
+
+**1. Read the message.** You know how to read a traceback from the bottom up:
+
+```text
+Traceback (most recent call last):
+  File "report.py", line 20, in <module>
+    print(summary(rows))
+  File "report.py", line 8, in summary
+    return total / len(rows)
+ZeroDivisionError: division by zero
+```
+
+It says what happened and where. But the place of the error isn't always the place of the **bug**. The division in line 8 is fine. The question is why `rows` is empty, and the answer is further up.
+
+**2. Make it happen again, with less.** Find the smallest input that still goes wrong. With three rows you can see everything, and with a million you can't.
+
+**3. Compare what you expect with what is.** Choose a place in the program and say what a value should be there. Then look:
+
+| You write | What it does |
+|---|---|
+| `print(f"{rows=}")` | prints the name and the value: `rows=[]` |
+| `breakpoint()` | stops the program there, and you can look around |
+
+After a `breakpoint()` you type short commands:
+
+| Command | Meaning |
+|---|---|
+| `p rows` | print a value |
+| `n` | run the next line |
+| `s` | step into the function that is called next |
+| `c` | continue until the next `breakpoint()` |
+| `q` | quit |
+
+**4. Halve.** If the value is still right in the middle of the program, the bug is in the second half. Then look in the middle of that half. Even 1000 lines need only about ten looks.
+
+**5. Write a test that fails because of the bug, and then fix it.** So you know that the fix works, and that the bug won't come back unnoticed.
+
+**Bugs without an error message.** Some programs just give a wrong result. Five causes come from how Python works, and you have met most of them in this course:
+
+```python
+def collect(rows, seen=[]):                     # 1. one list, shared by all calls
+    seen.extend(rows)
+    return seen
+
+
+first = collect(["a"])
+assert collect(["b"]) == ["a", "b"] and first == ["a", "b"]
+
+adders = [lambda x: x + n for n in (1, 2, 3)]   # 2. all look at the same n
+assert [f(0) for f in adders] == [3, 3, 3]
+
+grid = [[0] * 2] * 2                            # 3. the same row twice
+grid[0][0] = 7
+assert grid == [[7, 0], [7, 0]]
+
+numbers = [3, 1, 2]
+result = numbers.sort()                         # 4. sorts in place, returns None
+assert result is None and numbers == [1, 2, 3]
+
+evens_gone = [2, 4, 6, 8]
+for x in evens_gone:                            # 5. removing moves the rest forward
+    if x % 2 == 0:
+        evens_gone.remove(x)
+print(evens_gone)
+```
+
+The program prints `[4, 8]`.
+
+The last one is worth following by hand. The loop remembers only a position:
+
+| Position | List | `x` | List afterwards |
+|---|---|---|---|
+| 0 | `[2, 4, 6, 8]` | 2 | `[4, 6, 8]` |
+| 1 | `[4, 6, 8]` | 6 | `[4, 8]` |
+| 2 | `[4, 8]` | the loop ends | |
+
+After each removal the rest moves forward, and the next item is skipped. With a dict, Python notices it and raises `RuntimeError: dictionary changed size during iteration`.
+
+| Bug | Sign | Cure |
+|---|---|---|
+| `def f(x, acc=[])` | the second call gives a wrong result | `acc=None`, make the list inside |
+| a lambda in a loop | all behave like the last one | `lambda x, n=n: ...` |
+| `[[0] * 2] * 2` | one change shows up in every row | `[[0] * 2 for _ in range(2)]` |
+| `xs = xs.sort()` | `None` where a list should be | `xs.sort()`, or `sorted(xs)` |
+| changing a list while looping over it | items are skipped | build a new list, or loop over a copy |
+
+> [!TIP]
+> **Call the function twice.** A bug that appears only the second time has to do with something that survived the first call.
+
+## Fix the usage report
+id: fix_usage_report
+difficulty: medium
+minutes: 25
+concepts: debugging, mutable defaults, closures, iteration
+
+Much of a programmer's work is repairing code that someone else wrote. Here is a report on how long each user's requests took. It passed its only test, and then it went wrong with real data.
+
+It contains **five** bugs. The structure is fine, so change as little as you can. This is what `solve(events, min_events, limits)` should do:
+
+- `events` is a list of `[user, ms]`. Collect the times per user, and leave out users with fewer than `min_events` events.
+- Return `[user, median, over]` for each remaining user, sorted by user.
+- `median` is the middle time: sort the user's `n` times and take the one at index `n // 2`.
+- `over` has one number for each entry in `limits`: how many of the user's times are greater than that limit.
+- One call doesn't affect the next, and `events` stays as it was.
+
+`solve([["b", 5], ["a", 30], ["a", 10], ["a", 20]], 2, [15, 25])` gives `[["a", 20, [2, 1]]]`.
+
+### Hints
+- Start with the example, and read the traceback. After each repair, run it again. The next bug shows itself.
+- Then try what the example doesn't: call `solve` twice, use two different limits, and let two users be too rare.
+- Compare each function with the table of five bugs from the lesson. Four rows of it appear in this code.
+- The fifth bug isn't in the table. Read the description once more, sentence by sentence, and check each one.
+
+### Starter
+```python
+def group(events, groups={}):
+    for user, ms in events:
+        groups.setdefault(user, []).append(ms)
+    return groups
+
+
+def drop_rare(groups, min_events):
+    for user in groups:
+        if len(groups[user]) < min_events:
+            del groups[user]
+    return groups
+
+
+def make_checks(limits):
+    checks = []
+    for limit in limits:
+        checks.append(lambda ms: ms > limit)
+    return checks
+
+
+def solve(events, min_events, limits):
+    groups = drop_rare(group(events), min_events)
+    checks = make_checks(limits)
+    report = []
+    for user, durations in groups.items():
+        durations = durations.sort()
+        median = durations[len(durations) // 2]
+        report.append([user, median, [sum(check(ms) for ms in durations) for check in checks]])
+    return report
+```
+
+### Solution
+```python
+def group(events):
+    groups = {}
+    for user, ms in events:
+        groups.setdefault(user, []).append(ms)
+    return groups
+
+
+def drop_rare(groups, min_events):
+    return {user: ds for user, ds in groups.items() if len(ds) >= min_events}
+
+
+def make_checks(limits):
+    checks = []
+    for limit in limits:
+        checks.append(lambda ms, limit=limit: ms > limit)
+    return checks
+
+
+def solve(events, min_events, limits):
+    groups = drop_rare(group(events), min_events)
+    checks = make_checks(limits)
+    report = []
+    for user, durations in sorted(groups.items()):
+        durations.sort()
+        median = durations[len(durations) // 2]
+        report.append([user, median, [sum(check(ms) for ms in durations) for check in checks]])
+    return report
+```
+
+### Tests
+```python
+solve([["b", 5], ["a", 30], ["a", 10], ["a", 20]], 2, [15, 25]) == [["a", 20, [2, 1]]]
+solve([["b", 5], ["a", 30], ["a", 10], ["a", 20]], 1, []) == [["a", 20, []], ["b", 5, []]]
+solve([["a", 1]], 1, [0]) == [["a", 1, [1]]]
+solve([["a", 1]], 1, [0]) == [["a", 1, [1]]]
+solve([], 1, [5]) == []
+solve([["z", 4], ["y", 3], ["x", 2]], 1, [2, 3]) == [["x", 2, [0, 0]], ["y", 3, [1, 0]], ["z", 4, [1, 1]]]
+solve([["a", 9], ["b", 1], ["c", 1]], 2, [1]) == []
+solve([["a", 5], ["a", 5], ["a", 5], ["a", 1]], 4, [5, 4, 0]) == [["a", 5, [0, 3, 4]]]
+solve([["a", 4], ["a", 1], ["a", 3], ["a", 2]], 1, []) == [["a", 3, []]]
+solve([["a", 8], ["a", 6]], 1, [7]) == [["a", 8, [1]]]
+```
+
+### Editorial
+| Bug | Symptom |
+|---|---|
+| `groups={}` as a default | the second call still has the first call's events |
+| `del` while iterating | `RuntimeError`, or a skipped user, only when somebody is dropped |
+| `lambda ms: ms > limit` | every column shows the count for the last limit |
+| `durations = durations.sort()` | `TypeError`: `None` has no length |
+| no sort by user | rows in order of first appearance, which looked right in the test |
+
+Only one of these fails loudly on a simple input. The first is the worst: every single-call test passes. A linter finds two of them without running anything: `ruff check --select B` reports the mutable default (B006) and the loop variable in the lambda (B023).
+
+# 7 · Types and pattern matching
 Type hints, protocols, match, dataclass schemas and descriptors.
 
 ## Type hints
@@ -5542,7 +6387,7 @@ The descriptor is created once, when the class body runs. `self.value = value` i
 
 `type(value) is not int` rejects `True`, which `isinstance(value, int)` accepts. Raising `AttributeError` for an unset value keeps `hasattr` and `getattr(obj, name, default)` working. ORMs and form libraries use the same three methods for their column and field objects.
 
-# 7 · Iterators and generators
+# 8 · Iterators and generators
 Produce values on demand, read only what you need and merge streams with a heap.
 
 ## Generators: values on demand
@@ -6165,7 +7010,7 @@ def solve(streams, limit):
     return out
 ```
 
-# 8 · The standard library toolbox
+# 9 · The standard library toolbox
 `collections`, `bisect`, `itertools` and `decimal` replace most hand-written helpers.
 
 ## A tour of the toolbox
@@ -6853,7 +7698,7 @@ def solve(samples, p, k, min_count):
     return rows[:k]
 ```
 
-# 9 · Data structures and algorithms
+# 10 · Data structures and algorithms
 Choose a structure by the operation you repeat, and see how each algorithm follows from it.
 
 ## Pick the structure by its cheap operation
@@ -8157,7 +9002,7 @@ The last edit is one of three things: delete a character of `word`, insert a cha
 
 `min` over `(distance, name)` tuples handles the alphabetical tie. Two shortcuts help with many commands: skip a command whose length differs from the word's by more than `limit`, and stop as soon as every cell in a row exceeds it. `difflib.get_close_matches` in the standard library uses a different similarity measure and is good enough for most tools.
 
-# 10 · Text and data formats
+# 11 · Text and data formats
 Strings, regular expressions, CSV, JSON and dates. Parse strictly and decide what a bad record does.
 
 ## From text to data and back
@@ -8954,7 +9799,7 @@ def solve(lines):
     return rows
 ```
 
-# 11 · Files, bytes and binary formats
+# 12 · Files, bytes and binary formats
 Replace files safely, read only the end of a big one, split a byte stream and recover a damaged log.
 
 ## Files, paths and safe replacement
@@ -8963,7 +9808,7 @@ minutes: 9
 summary: Work with paths and folders, and replace a file so that nobody ever sees half of it.
 concepts: pathlib, with, tempfile, os.replace, atomicity
 
-A `Path` from `pathlib` represents a place in the file system. It knows its parts and can look, read and write there. `/` puts paths together, on every operating system:
+In chapter 6 you read and wrote text files. Now a closer look at paths, and at what can go wrong while you write. A `Path` knows its parts, and `/` puts paths together, on every operating system:
 
 ```pycon
 >>> from pathlib import PurePosixPath as Path
@@ -8974,7 +9819,7 @@ A `Path` from `pathlib` represents a place in the file system. It knows its part
 
 (`PurePosixPath` only makes this example print the same on Windows. In programs, use `from pathlib import Path`.)
 
-For small files, `path.read_text()` and `path.write_text(...)` do everything in one call. For larger ones, open the file in a `with` block and go through its lines: `for line in f:` reads one at a time. The mode is `"r"` to read, `"w"` to write, `"a"` to append, and a `b` as in `"rb"` for bytes instead of text.
+Besides the modes you know, a `b` as in `"rb"` or `"wb"` gives you the bytes of a file instead of text.
 
 **The danger of `"w"`.** Opening a file with `"w"` empties it immediately. The new content comes afterwards, piece by piece. If the program crashes in between, or the disk is full, the old content is gone and the new one is incomplete. And any program that reads the file at that moment sees half of it.
 
@@ -9828,7 +10673,7 @@ The two kinds of failure need different answers. A torn tail is expected after a
 
 Continuing after a damaged record is tempting and wrong. Later records may depend on the lost one, and with a damaged length you don't know where the next record starts. PostgreSQL, SQLite's WAL mode and Kafka all frame records with a length and a checksum.
 
-# 12 · SQL with sqlite3
+# 13 · SQL with sqlite3
 SQL from the first SELECT to joins and window functions, in the database that ships with Python.
 
 ## Tables, rows and SELECT
@@ -10366,7 +11211,7 @@ An inner join would drop services that never succeeded, the ones the page exists
 
 The starter runs one query per service. Each is fast on your laptop, but with a database across the network, 400 services at 2 ms each take most of a second. This pattern has a name, *N+1 queries*, and object-relational mappers produce it easily. An index on `(service, at)` helps this report on a large table.
 
-# 13 · Concurrency
+# 14 · Concurrency
 Do many things at overlapping times: threads, processes and `asyncio`, and when each one helps.
 
 ## Waiting and computing
@@ -11885,539 +12730,6 @@ Two events end a batch: the last free place and the timer. Both go through `_sen
 
 `max_size` and `max_wait_ms` trade latency for throughput. Inference servers for language models go a step further and add new requests to a batch while it is generating (*continuous batching*).
 
-# 14 · Modules, tests and debugging
-Organize code into modules, write tests that catch real bugs and fix code that isn't yours.
-
-## Modules, packages and environments
-id: py_testing
-minutes: 9
-summary: Split a program into files, know where import looks, and give each project its own set of packages.
-concepts: modules, import, packages, venv, pip, __main__
-
-When a file gets long, split it. Every `.py` file is a **module**, and `import` makes its names available elsewhere. If `prices.py` contains a function `parse_cents`, another file in the same folder can use it:
-
-```text
-shop/
-  prices.py      def parse_cents(text): ...
-  report.py      from prices import parse_cents
-```
-
-What does `import prices` do? Python **runs the file** from top to bottom, once, and keeps everything it defined as attributes of the module object. A second import finds the finished module and doesn't run it again.
-
-```pycon
->>> import math
->>> type(math), math.sqrt(16)
-(<class 'module'>, 4.0)
-```
-
-This has a consequence: a file that does something at the top level, such as printing or deleting files, does it when somebody merely wants to use one of its functions. That's the reason for the line you'll see at the end of many files:
-
-```text
-if __name__ == "__main__":
-    main()
-```
-
-`__name__` is `"__main__"` in the file you started, and the module's own name when it's imported. So `main()` runs only if this file is the program.
-
-The next program writes a small module into a folder and imports it, to show both effects:
-
-```python
-import importlib
-import sys
-import tempfile
-from pathlib import Path
-
-SOURCE = '''
-loaded_as = __name__
-
-def parse_cents(text):
-    whole, _, cents = text.partition(".")
-    return int(whole) * 100 + int(cents or 0)
-
-if __name__ == "__main__":
-    print("started as a program")
-'''
-
-with tempfile.TemporaryDirectory() as folder:
-    (Path(folder) / "prices.py").write_text(SOURCE)
-    sys.path.insert(0, folder)                  # the list of folders where import looks
-    prices = importlib.import_module("prices")  # the same as: import prices
-    again = importlib.import_module("prices")
-    sys.path.remove(folder)
-
-assert prices is again                          # loaded once, shared by everyone
-assert prices.parse_cents("12.34") == 1234
-print(prices.loaded_as, Path(prices.__file__).name)
-```
-
-The program prints `prices prices.py`.
-
-`import` looks in the folder of the program you started, then in the standard library, then among the installed packages. A file of yours called `random.py` therefore hides the standard module `random`, and other programs fail in strange ways. Don't name files after standard modules.
-
-**Packages from outside** come from [pypi.org](https://pypi.org) and are installed with `pip`. Two projects may need different versions of the same package, so give each project its own **virtual environment**, a folder with its own Python and its own packages:
-
-```sh
-python3 -m venv .venv            # create it, once per project
-source .venv/bin/activate        # use it in this terminal (Windows: .venv\Scripts\activate)
-python -m pip install pytest     # goes into .venv, not into the system
-```
-
-A folder of modules is called a package, and `shop/prices.py` is imported as `shop.prices`. Larger projects describe themselves in a file `pyproject.toml`, with name, version and the packages they need. After `pip install -e .`, their modules can be imported from everywhere in that environment.
-
-## Command-line programs
-id: py_cli
-minutes: 8
-summary: Read arguments, report problems on the right channel, return an exit code and start other programs.
-concepts: argparse, logging, exit codes, subprocess
-
-A tool that others use, or that runs at night without anybody watching, needs a proper interface. On the command line that means arguments with a `--help`, messages that don't mix with the results, and an **exit code** that tells the caller whether it worked: 0 for success, anything else for failure.
-
-`argparse` reads the arguments. You describe what you expect, and it converts types, prints the help and rejects nonsense:
-
-```pycon
->>> import argparse
->>> p = argparse.ArgumentParser(prog="resize")
->>> _ = p.add_argument("files", nargs="+")
->>> _ = p.add_argument("--width", type=int, default=800)
->>> args = p.parse_args(["a.png", "b.png", "--width", "640"])
->>> args.files, args.width
-(['a.png', 'b.png'], 640)
-```
-
-A name without dashes is required and has a fixed position. `nargs="+"` means one or more. Names with dashes are options.
-
-A program has two output channels. **stdout** is for results, which another program may read. **stderr** is for messages to people: progress, warnings, errors. `print` writes to stdout. The `logging` module writes to stderr, and each message has a level, so the user can choose how much they want to see.
-
-```python
-import argparse
-import logging
-import sys
-
-log = logging.getLogger("resize")
-
-
-def main(argv=None):
-    p = argparse.ArgumentParser(prog="resize")
-    p.add_argument("files", nargs="+")
-    p.add_argument("--width", type=int, default=800)
-    p.add_argument("-v", "--verbose", action="store_true")   # present or not: True or False
-    args = p.parse_args(argv)                   # None: take the real command line
-
-    level = logging.DEBUG if args.verbose else logging.ERROR
-    logging.basicConfig(level=level)
-    failed = 0
-    for name in args.files:
-        if not name.endswith(".png"):
-            log.warning("skipping %s", name)    # shown only at this level or below
-            failed += 1
-            continue
-        log.debug("resizing %s to %d", name, args.width)
-        print(name, args.width, end="; ")
-    return 1 if failed else 0
-
-
-assert main(["a.png"]) == 0
-code = main(["b.png", "notes.txt", "--width", "640"])
-print("exit code", code)
-```
-
-The program prints `a.png 800; b.png 640; exit code 1`.
-
-In a real script, the last lines are `if __name__ == "__main__": sys.exit(main())`. `sys.exit` ends the program with that code.
-
-`main` takes the arguments as a parameter instead of reading `sys.argv` itself. That's why the lines above can call it like any function, and so can your tests.
-
-To start **another program** from Python, use `subprocess.run`:
-
-```text
-result = subprocess.run(["git", "status"], capture_output=True, text=True, timeout=10)
-result.returncode, result.stdout
-```
-
-Pass the command as a **list**. Each item then reaches the program as one argument, whatever characters it contains. If you build one long string and set `shell=True`, a file called `x; rm -rf ~` becomes a command. With `check=True`, a failing exit code raises an exception, so you can't overlook it.
-
-## Tests that find bugs
-id: py_mutants
-minutes: 11
-summary: Choose inputs where bugs hide, check the whole result, and test the test by breaking the code.
-concepts: testing, pytest, boundaries, fakes, mutation testing
-
-A test calls your code with a known input and compares the result with what it should be. Its value isn't in passing. Its value is that it would **fail** if the code were wrong. So the question for every test is: which bug would this catch?
-
-Bugs aren't spread evenly. They gather in a few places:
-
-- **Boundaries.** Empty input, one item, exactly at a limit, one past it.
-- **The unusual path.** The error case, the last incomplete group, the duplicate.
-- **Assumptions.** Is the input sorted? Can it be negative? Is the caller's list left unchanged?
-
-And a weak check lets a bug through even with the right input. `assert len(result) == 3` is happy with three wrong items. Compare the complete result.
-
-Here's a way to find out how good your tests are: **break the code on purpose** and see whether they notice. If they still pass with a wrong version, a real bug of that kind would slip through as well. Tools that do this automatically call the broken versions mutants.
-
-```python
-def parse_cents(text):
-    """'12.34' -> 1234. Raises ValueError for anything else."""
-    whole, dot, cents = text.partition(".")
-    if not (whole.isascii() and whole.isdecimal()):
-        raise ValueError(f"bad amount {text!r}")
-    if dot and not (len(cents) == 2 and cents.isascii() and cents.isdecimal()):
-        raise ValueError(f"bad amount {text!r}")
-    return int(whole) * 100 + int(cents or 0)
-
-
-def by_float(text):                             # looks fine, and is wrong in two ways
-    return int(float(text) * 100)
-
-
-def weak_check(parse):
-    assert parse("12.34") == 1234
-    assert parse("7") == 700
-
-
-def good_check(parse):
-    for text, want in [("12.34", 1234), ("0.05", 5), ("7", 700), ("19.99", 1999)]:
-        assert parse(text) == want, text
-    for text in ["", ".50", "1.5", "1.234", "-1.00", "abc"]:
-        try:
-            parse(text)
-        except ValueError:
-            continue                            # that's what we wanted
-        raise AssertionError(f"accepted {text!r}")
-
-
-weak_check(parse_cents)
-good_check(parse_cents)
-weak_check(by_float)                            # the bug isn't noticed
-try:
-    good_check(by_float)
-except AssertionError as e:
-    print("caught:", e)
-```
-
-The program prints `caught: 19.99`.
-
-Testing for an exception has a trap. If you write only `try: parse(text)` and `except ValueError: pass`, a function that raises **nothing** passes too. You have to fail explicitly when the call succeeds, as the `raise` after the `try` does.
-
-In projects, tests are usually run by **pytest**. It finds files called `test_*.py`, calls every function in them whose name starts with `test_`, and shows the values when an `assert` fails. The same checks look like this:
-
-```text
-@pytest.mark.parametrize("text, want", [("12.34", 1234), ("0.05", 5)])
-def test_valid(text, want):
-    assert parse_cents(text) == want
-
-def test_rejects_missing_whole():
-    with pytest.raises(ValueError):
-        parse_cents(".50")
-```
-
-Code that asks for the current time or calls a server is hard to test. Pass such things **in** as parameters. Then a test can give a fixed time, or a small fake object that returns what the test needs.
-
-## Write tests that catch the bugs
-id: catch_bugs
-difficulty: medium
-minutes: 20
-concepts: testing, assertions, boundaries
-
-Write `check(chunk)`: a function of `assert` statements that tests an implementation of `chunk(items, size)`. The spec:
-
-- Split `items` into lists of length `size`, in order. Only the last list may be shorter. No empty lists: `chunk([], 3) == []`.
-- `size` must be a positive integer; `chunk(items, 0)` raises `ValueError`.
-- The input list must not be modified.
-
-The grader calls your `check` with a correct implementation, which must pass, and with five broken ones, each of which your `check` must reject by failing an assertion or raising.
-
-### Hints
-- One bug lives at each boundary: an empty input, a length that divides evenly, `size == 1`, `size == 0`.
-- Compare whole results, and look at the input list after the call.
-
-### Starter
-```python
-def check(chunk):
-    assert chunk([1, 2, 3], 2) is not None
-```
-
-### Solution
-```python
-def check(chunk):
-    assert chunk([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]]
-    assert chunk([1, 2, 3, 4], 2) == [[1, 2], [3, 4]]
-    assert chunk([], 3) == []
-    assert chunk([7, 8], 1) == [[7], [8]]
-    items = [1, 2, 3]
-    chunk(items, 2)
-    assert items == [1, 2, 3]
-    try:
-        chunk([1], 0)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("size 0 must raise ValueError")
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-
-def good(items, size):
-    if size < 1:
-        raise ValueError(size)
-    return [items[i:i + size] for i in range(0, len(items), size)]
-
-
-def trailing_empty(items, size):
-    if size < 1:
-        raise ValueError(size)
-    out = [items[i:i + size] for i in range(0, len(items), size)]
-    if len(items) % size == 0:
-        out.append([])
-    return out
-
-
-def drops_tail(items, size):
-    if size < 1:
-        raise ValueError(size)
-    return [items[i:i + size] for i in range(0, len(items) - size + 1, size)]
-
-
-def size_one_off(items, size):
-    if size < 1:
-        raise ValueError(size)
-    step = size if size > 1 else 2
-    return [items[i:i + step] for i in range(0, len(items), step)]
-
-
-def mutates(items, size):
-    if size < 1:
-        raise ValueError(size)
-    out = []
-    while items:
-        out.append(items[:size])
-        del items[:size]
-    return out
-
-
-def zero_loops(items, size):
-    if size == 0:
-        return [items[:]] if items else []
-    return good(items, size)
-
-
-IMPLS = {"correct": good, "trailing_empty": trailing_empty, "drops_tail": drops_tail,
-         "size_one": size_one_off, "mutates_input": mutates, "accepts_zero": zero_loops}
-
-
-def reference(names):
-    return [n == "correct" for n in names]
-
-
-def call(module, args):
-    (names,) = args
-    out = []
-    for n in names:
-        try:
-            module.check(IMPLS[n])
-            out.append(True)
-        except Exception:
-            out.append(False)
-    return out
-
-
-def cases():
-    return [{"names": ["correct"]}] + [{"names": ["correct", n]} for n in IMPLS if n != "correct"]
-
-
-def build():
-    return Problem(slug="catch_bugs", title="Write tests that catch the bugs", difficulty="medium",
-                   summary="testing, assertions, boundaries", params=["names"], reference=reference,
-                   functional_cases=cases, call=call)
-```
-
-### Editorial
-Each broken implementation passes a typical example such as `chunk([1, 2, 3], 2)`. Catching them takes one test per boundary: an even split (`trailing_empty`), a short last chunk (`drops_tail`), `size == 1`, a check of the input afterwards (`mutates_input`) and the invalid size. This is mutation testing by hand: tools like `mutmut` generate such variants automatically and report the ones your suite misses.
-
-## Read a traceback, find the cause
-id: py_debugging
-minutes: 13
-summary: Read errors from the bottom, narrow a problem down, and recognize five bugs that every Python programmer meets.
-concepts: tracebacks, breakpoint, debugging, shared state, late binding
-
-Debugging is searching, and searching works best with a method. Changing things until it works is not one.
-
-**1. Read the message.** A traceback lists the calls that led to the error, the newest at the bottom. Read it from the last line:
-
-```text
-Traceback (most recent call last):
-  File "report.py", line 20, in <module>
-    print(summary(rows))
-  File "report.py", line 8, in summary
-    return total / len(rows)
-ZeroDivisionError: division by zero
-```
-
-The last line says **what** happened. The lines above say **where**: in `summary`, at a division, and it was called from line 20. The place of the error isn't always the place of the bug. Here the division is right, and the question is why `rows` is empty.
-
-**2. Make it small.** Find the smallest input that still goes wrong. With three rows you can see everything, and with a million you can't.
-
-**3. Compare expectation and reality.** Say what a variable should be at some point, and look. Either with `print(f"{rows=}")`, which prints the name and the value, or by writing `breakpoint()` into the code. The program stops there and you can look around: `p rows` prints a value, `n` runs the next line, `s` steps into a call, `c` continues, `q` quits.
-
-**4. Halve.** If the value is right in the middle of the program, the bug is in the second half.
-
-Some bugs give no error at all, just a wrong result. A few come from how Python itself works, and knowing them saves hours. You've met most of the causes in this course:
-
-```python
-def collect(rows, seen=[]):                     # 1. one list, shared by all calls
-    seen.extend(rows)
-    return seen
-
-
-first = collect(["a"])
-assert collect(["b"]) == ["a", "b"] and first == ["a", "b"]
-
-adders = [lambda x: x + n for n in (1, 2, 3)]   # 2. all look at the same n
-assert [f(0) for f in adders] == [3, 3, 3]
-
-grid = [[0] * 2] * 2                            # 3. the same row twice
-grid[0][0] = 7
-assert grid == [[7, 0], [7, 0]]
-
-numbers = [3, 1, 2]
-result = numbers.sort()                         # 4. sorts in place, returns None
-assert result is None and numbers == [1, 2, 3]
-
-evens_gone = [2, 4, 6, 8]
-for x in evens_gone:                            # 5. removing moves the rest forward
-    if x % 2 == 0:
-        evens_gone.remove(x)
-print(evens_gone)
-```
-
-The program prints `[4, 8]`.
-
-The last one is worth following by hand. The loop looks at position 0 and removes the 2. Now 4 is at position 0, but the loop goes on to position 1, where the 6 is. Every second item is skipped. With a dict, Python notices and raises `RuntimeError: dictionary changed size during iteration`.
-
-| Bug | Sign | Cure |
-|---|---|---|
-| `def f(x, acc=[])` | the second call gives a wrong result | `acc=None`, create the list inside |
-| lambda in a loop | all behave like the last one | `lambda x, n=n: ...` |
-| `[[0] * 2] * 2` | one change shows up in every row | `[[0] * 2 for _ in range(2)]` |
-| `xs = xs.sort()` | `None` where a list should be | `xs.sort()`, or `sorted(xs)` |
-| changing while looping | items are skipped | loop over a copy, or build a new list |
-
-The first sign is the most useful one: **call the function twice.** A bug that appears only the second time has to do with something that survived the first call.
-
-When you've found the bug, write a test that fails because of it, *then* fix it. So you know that the fix works, and that the bug won't come back.
-
-## Fix the usage report
-id: fix_usage_report
-difficulty: medium
-minutes: 25
-concepts: debugging, mutable defaults, closures, iteration
-
-This report passed its one test and then went wrong in production. Fix it. There are **five** bugs; the structure is fine, so change as little as you can.
-
-What `solve(events, min_events, limits)` should do:
-
-- `events` is a list of `[user, ms]`. Group the durations by user, and drop users with fewer than `min_events` events.
-- For each remaining user return `[user, median, over]`, sorted by user.
-- `median` is the element at index `n // 2` of the user's `n` sorted durations.
-- `over` has one number per entry of `limits`: how many durations are greater than that limit.
-- Calls don't influence each other, and `events` isn't modified.
-
-`solve([["b", 5], ["a", 30], ["a", 10], ["a", 20]], 2, [15, 25])` gives `[["a", 20, [2, 1]]]`.
-
-### Hints
-- Call it twice with the same events. Is the second result the same?
-- Print what each function returns for a tiny input. One of them returns the same function several times.
-- What does `list.sort` return?
-
-### Starter
-```python
-def group(events, groups={}):
-    for user, ms in events:
-        groups.setdefault(user, []).append(ms)
-    return groups
-
-
-def drop_rare(groups, min_events):
-    for user in groups:
-        if len(groups[user]) < min_events:
-            del groups[user]
-    return groups
-
-
-def make_checks(limits):
-    checks = []
-    for limit in limits:
-        checks.append(lambda ms: ms > limit)
-    return checks
-
-
-def solve(events, min_events, limits):
-    groups = drop_rare(group(events), min_events)
-    checks = make_checks(limits)
-    report = []
-    for user, durations in groups.items():
-        durations = durations.sort()
-        median = durations[len(durations) // 2]
-        report.append([user, median, [sum(check(ms) for ms in durations) for check in checks]])
-    return report
-```
-
-### Solution
-```python
-def group(events):
-    groups = {}
-    for user, ms in events:
-        groups.setdefault(user, []).append(ms)
-    return groups
-
-
-def drop_rare(groups, min_events):
-    return {user: ds for user, ds in groups.items() if len(ds) >= min_events}
-
-
-def make_checks(limits):
-    checks = []
-    for limit in limits:
-        checks.append(lambda ms, limit=limit: ms > limit)
-    return checks
-
-
-def solve(events, min_events, limits):
-    groups = drop_rare(group(events), min_events)
-    checks = make_checks(limits)
-    report = []
-    for user, durations in sorted(groups.items()):
-        durations.sort()
-        median = durations[len(durations) // 2]
-        report.append([user, median, [sum(check(ms) for ms in durations) for check in checks]])
-    return report
-```
-
-### Tests
-```python
-solve([["b", 5], ["a", 30], ["a", 10], ["a", 20]], 2, [15, 25]) == [["a", 20, [2, 1]]]
-solve([["b", 5], ["a", 30], ["a", 10], ["a", 20]], 1, []) == [["a", 20, []], ["b", 5, []]]
-solve([["a", 1]], 1, [0]) == [["a", 1, [1]]]
-solve([["a", 1]], 1, [0]) == [["a", 1, [1]]]
-solve([], 1, [5]) == []
-solve([["z", 4], ["y", 3], ["x", 2]], 1, [2, 3]) == [["x", 2, [0, 0]], ["y", 3, [1, 0]], ["z", 4, [1, 1]]]
-solve([["a", 9], ["b", 1], ["c", 1]], 2, [1]) == []
-solve([["a", 5], ["a", 5], ["a", 5], ["a", 1]], 4, [5, 4, 0]) == [["a", 5, [0, 3, 4]]]
-```
-
-### Editorial
-| Bug | Symptom |
-|---|---|
-| `groups={}` as a default | the second call still has the first call's events |
-| `del` while iterating | `RuntimeError`, or a skipped user, only when somebody is dropped |
-| `lambda ms: ms > limit` | every column shows the count for the last limit |
-| `durations = durations.sort()` | `TypeError`: `None` has no length |
-| no sort by user | rows in order of first appearance, which looked right in the test |
-
-Only one of these fails loudly on a simple input. The first is the worst: every single-call test passes. A linter finds two of them without running anything: `ruff check --select B` reports the mutable default (B006) and the loop variable in the lambda (B023).
-
 # 15 · Performance and memory
 Profile first, remove quadratic work and store numbers compactly.
 
@@ -13364,7 +13676,7 @@ rounds        big ████████████            refill     big
               time ─────────────────▶               time ─────────────▶
 ```
 
-It's better to **refill**: whenever *any* task finishes, start the next one right away. You know the tool from chapter 13. `asyncio.wait(..., return_when=FIRST_COMPLETED)` returns as soon as something has finished.
+It's better to **refill**: whenever *any* task finishes, start the next one right away. You know the tool from chapter 14. `asyncio.wait(..., return_when=FIRST_COMPLETED)` returns as soon as something has finished.
 
 The loop has three parts, and it's always the same:
 

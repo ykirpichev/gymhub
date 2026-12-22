@@ -43,14 +43,14 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "python": 65,
+        "python": 66,
         "rust": 45,
         "cpp": 77,
         "rattle": 67,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
-    ladder = {"python": ["fence_length", "clock_parts", "count_slow", "log_line", "retry_waits", "duration_part", "parse_duration", "sum_lines", "low_stock", "cart_total", "box_office", "rate_limiter", "first_errors", "merge_logs"],
+    ladder = {"python": ["fence_length", "clock_parts", "count_slow", "log_line", "retry_waits", "duration_part", "parse_duration", "sum_lines", "low_stock", "cart_total", "box_office", "rate_limiter", "error_messages", "first_errors", "merge_logs"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "split_borrows",
                        "rust_text", "utf8_prefix", "rust_result", "retry_setting", "rust_iterators", "peak_window",
                        "rust_lifetimes", "rust_traits", "rule_objects",
@@ -404,7 +404,7 @@ def test_python_lesson_programs(course, tmp_path):
         assert run.stdout.strip() == printed[1], slug
 
     lessons = [slug for slug in course.slugs() if course.meta(slug)["kind"] == "lesson"]
-    assert len(lessons) == 86
+    assert len(lessons) == 87
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(check, lessons))
     # The short prompt sessions in a lesson show what Python really prints.
@@ -420,6 +420,8 @@ def test_python_lesson_programs(course, tmp_path):
 # One plausible wrong or slow solution per lab whose tests are easy to weaken by accident:
 # (lab, [(text in the reference solution, replacement)]).
 PYTHON_MUTANTS = [
+    ("error_messages", [(r'.rstrip("\n")', "")]),
+    ("fix_usage_report", [("len(durations) // 2", "len(durations) // 3")]),
     ("ttl_cache", [("(args, frozenset(kwargs.items()))", "args + tuple(sorted(kwargs.items()))")]),
     ("transaction", [("self.undo.pop()", "self.undo.pop(mark)")]),
     ("load_config", [("type(value) is not tp", "not isinstance(value, tp)")]),
