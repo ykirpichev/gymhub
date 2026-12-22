@@ -40,9 +40,9 @@ def test_course(course, tmp_path):
             assert set(course.starters(slug)) == set(course.references(slug)) == {"rattle"}
             assert rebuilt.starters(slug) == course.starters(slug)
             assert rebuilt.references(slug)["rattle"].read_text() == course.references(slug)["rattle"].read_text()
-    assert len(labs) == 98 and labs[-2:] == ["search_rows", "parallel_search"]
+    assert len(labs) == 100 and labs[-2:] == ["search_rows", "parallel_search"]
     contracts = [slug for slug in labs if rattle._header(course.starters(slug)["rattle"])["total"]]
-    assert len(contracts) == 50 and contracts[-2:] == ["store_and_return", "cancel_transfer"]
+    assert len(contracts) == 51 and contracts[-2:] == ["store_and_return", "cancel_transfer"]
     for track in tracks:
         assert course.meta(track["exercises"][0])["kind"] == "lesson"
         activities = track["exercises"]
@@ -333,7 +333,7 @@ def test_standalone_lesson_programs(course, tmp_path):
 
     sources = lesson_sources()
     lessons = [s for s in course.slugs() if course.meta(s)["kind"] == "lesson"]
-    assert len(lessons) == 98 and list(sources) == lessons
+    assert len(lessons) == 100 and list(sources) == lessons
     for slug in lessons:
         text = course.statement(slug)
         [program] = re.findall(r"```rattle\n(.*?)```", text, re.S)
@@ -513,3 +513,56 @@ def test_hosted_rattle_leases_use_the_proof_grader(course, action, monkeypatch):
     assert final["usage"]["kind"] == "cpu" and final["usage"]["memory_mb"] == 16384
     assert ("result" in final) == (action == "validate")
     assert ("user_progress" in final) == (action == "test")
+
+
+_FEE = """#[total]
+pub fn solve(days: u8, grace: u8) -> u8
+    ensures { ⊤ }
+{
+    if days < grace { 0 } else { days - grace }
+}
+"""
+
+
+def test_open_contract(course):
+    """A starter that promises only ⊤ lets the learner write the contract, and a caller per case tests it."""
+    written = _FEE.replace("ensures { ⊤ }", "requires { days ≤ 200 }\n    ensures { result ≡ days - grace }")
+    code = rattle._program(written, _FEE, [[9, 7], [3, 7]], lambda i: [2, 0][i])
+    assert "fn contract_case_1() -> u8\n    ensures { result ≡ 2 }\n{ solve(9, 7) }" in code
+    assert code.index("contract_case_1") < code.index("contract_case_2") < code.index("fn main()")
+    for changed in (written.replace("grace: u8", "free: u8"), written.replace("#[total]", "#[unconfined]")):
+        with pytest.raises(CompileError, match="signature"):
+            rattle._program(changed, _FEE, [[9, 7]], lambda i: 2)
+    # A contract that the starter states stays fixed, and no caller is added.
+    with pytest.raises(CompileError, match="signature"):
+        rattle._program(_FEE, written, [[9, 7]], lambda i: 2)
+    assert "contract_case" not in rattle._program(written, written, [[9, 7]], lambda i: 2)
+
+    stock = _FEE.replace("days: u8, grace: u8", "stock: &mut u8, n: u8")
+    code = rattle._program(stock, stock, [[5, 3]], lambda i: [3, 2])
+    assert "requires { stock.old ≡ 5 }\n    ensures { (result ≡ 3) × (stock.new ≡ 2) }\n{ solve(stock, 3) }" in code
+
+
+def test_open_contract_hint():
+    error = "error: `contract_case_{}` has goals that its tactic doesn't prove\n    goal {}, line 9"
+    weak = "Rattle theorem failed (1)\n" + error.format(2, "returns") + "\nerror: another"
+    hint = rattle._contract_hint(weak, [[9, 7], [3, 7]])
+    assert hint.startswith("The contract doesn’t settle case 2: solve(3, 7). From your `ensures`") and "another" not in hint
+    strict = rattle._contract_hint(error.format(1, "solve-requires"), [[9, 7]])
+    assert "`requires` refuses these inputs" in strict
+    body = "error: `solve` has goals\n" + error.format(1, "returns")
+    assert rattle._contract_hint(body, [[9, 7]]) == body
+
+
+def test_local_modules_and_lifetimes():
+    starter = "pub fn solve(a: u8, b: u8) -> u8 { a }"
+    wrap = "pub fn solve(a: u8, b: u8) -> u8 {{ {} }}".format
+    for body in ("mod m { pub fn f(x: u8) -> u8 { x } } use m::f; f(a)",
+                 "fn first<'a>(x: &'a [u8]) -> &'a [u8] { x } a",
+                 "'outer: loop { break 'outer; } a",
+                 r"if a == b'}' || a == b'\'' || a == b'\\' || a == b'\x7b' { b } else { a }"):
+        assert body in rattle._program(wrap(body), starter, [[1, 2]])
+    for body in ("mod m; a", "a } mod m { fn f() {}", "a } use std::fs; fn f() { 'x: loop {}", '"}"; a',
+                 "extern { fn f(); } a", "macro_rules! m { () => {} } a", "' a", "b'} a"):
+        with pytest.raises(CompileError, match="solution.rt"):
+            rattle._program(wrap(body), starter, [[1, 2]])

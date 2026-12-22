@@ -21,8 +21,11 @@ ROOT = Path("/opt/gym/rattle")
 _HEADER = re.compile(
     r"\s*(?:(?P<total>#\[total\])|#\[unconfined\]|#!\[dialect\(Rust\)\])?\s*"
     r"pub\s+fn\s+solve\s*\((?P<args>[^(){}]*)\)\s*->\s*(?P<result>u8|Vec<u8>)\s*"
-    r"(?(total)(?:requires\s*\{[^{}]+\}\s*)?ensures\s*\{[^{}]+\}\s*)\{"
+    r"(?(total)(?P<contract>(?:requires\s*\{[^{}]+\}\s*)?ensures\s*\{[^{}]+\}\s*))\{"
 )
+# A starter that promises only this leaves the contract to the learner. A caller
+# for each case then has to prove the expected answer from that contract alone.
+_OPEN = re.compile(r"ensures\s*\{\s*⊤\s*\}\s*")
 MAX_SLICE = 256
 # A solution can carry the crate's AnTT files after its Rattle source, each
 # below a line such as `//@ proofs/Invariants.antt`.
@@ -72,6 +75,14 @@ def _header(source: str) -> re.Match:
     return match
 
 
+def _open(fixed: re.Match) -> bool:
+    return bool(fixed["total"] and _OPEN.fullmatch(fixed["contract"]))
+
+
+def _tokens(text: str) -> list[str]:
+    return re.findall(r"\w+|\S", text)
+
+
 def _byte(n) -> bool:
     return type(n) is int and 0 <= n <= 255
 
@@ -98,7 +109,36 @@ def _interface(header: re.Match) -> tuple[list[str], str]:
     return kinds, header["result"]
 
 
-def _program(source: str, starter: str, inputs: list[list]) -> str:
+def _caller(i: int, mode: str, args: list[str], expected) -> str:
+    """A function that can prove the expected answer only if solve's contract gives it away."""
+    name, call = f"contract_case_{i + 1}", ", ".join(args)
+    if mode == "u8":
+        return f"#[total]\nfn {name}() -> u8\n    ensures {{ result ≡ {int(expected)} }}\n{{ solve({call}) }}"
+    if mode == "mutable":
+        result, new = map(int, expected)
+        call = ", ".join(["stock", *args[1:]])
+        return (f"#[total]\nfn {name}(stock: &mut u8) -> u8\n    requires {{ stock.old ≡ {args[0]} }}\n"
+                f"    ensures {{ (result ≡ {result}) × (stock.new ≡ {new}) }}\n{{ solve({call}) }}")
+    raise CompileError("A lab with an open contract has to return u8.")
+
+
+def _contract_hint(detail: str, inputs: list[list]) -> str:
+    """Say in words which case the learner's contract doesn't settle."""
+    failed = re.search(r"^error: .*", detail, re.M)  # an error in solve itself comes first
+    failed = failed and re.compile(r"error: `contract_case_(\d+)` has goals").match(detail, failed.start())
+    if not failed:
+        return detail
+    i = int(failed[1])
+    given = ", ".join(map(str, inputs[i - 1]))
+    error = detail[failed.start():].partition("\nerror: ")[0]  # the other cases would only repeat it
+    if "goal solve-requires" in error:
+        reason = "Your `requires` refuses these inputs, and callers may pass them."
+    else:
+        reason = "From your `ensures` alone, a caller can’t tell the right answer. Look for a value of `solve.result` below that it still allows."
+    return f"The contract doesn’t settle case {i}: solve({given}). {reason}\n\n{error}"
+
+
+def _program(source: str, starter: str, inputs: list[list], expected=None) -> str:
     source, files = _split(source)
     starter, given = _split(starter)
     # The contract is stated with the definitions in specs, so only proofs may change.
@@ -109,7 +149,9 @@ def _program(source: str, starter: str, inputs: list[list]) -> str:
     if lines[0] != lines[1]:
         raise CompileError(f"solution.rt: restore the starter’s {spec}. Edit the function and the proofs.")
     header, fixed = _header(source), _header(starter)
-    if re.findall(r"\w+|\S", header[0]) != re.findall(r"\w+|\S", fixed[0]):
+    end = "contract" if _open(fixed) else 0  # an open contract is the learner's to write
+    kept = [_tokens(h.string[h.start():h.start(end) if end else h.end()]) for h in (header, fixed)]
+    if kept[0] != kept[1]:
         raise CompileError("solution.rt: restore the starter’s signature and contract.")
     # Local helpers in practice labs stay inside solve. No extra top-level
     # item can redefine a name in a contract or replace the test driver.
@@ -117,9 +159,14 @@ def _program(source: str, starter: str, inputs: list[list]) -> str:
     body = re.sub(r"#\[derive\([\w, ]+\)\]", "", body)
     if fixed["total"]:  # a helper here can have a contract of its own, and each unsafe use is proved
         body = re.sub(r"#\[total\]|\bunsafe\b", "", body)
+    # Imports and modules with a body stay local to solve, and so do lifetimes and loop
+    # labels. `mod name;` would read another file. A quoted brace isn't a brace.
+    body = re.sub(r"(?:\bb)?'(?:\\'|\\[^'\n]+|[^'\\\n])'", " 0 ", body)
+    body = re.sub(r"'[A-Za-z_]\w*", " ", body)
+    body = re.sub(r"\bmod\s+\w+\s*(?=\{)", " ", body)
     depth = 1
-    for token in re.findall(r"\w+|\S", body):
-        if not depth or token in ('"', "'", "#", "mod", "extern", "use", "unsafe", "macro_rules"):
+    for token in _tokens(body):
+        if not depth or token in ('"', "'", "#", "mod", "extern", "unsafe", "macro_rules"):
             raise CompileError("solution.rt: submit only the body of the supplied function, using // comments.")
         depth += (token == "{") - (token == "}")
     if depth or "/*" in body:
@@ -128,6 +175,7 @@ def _program(source: str, starter: str, inputs: list[list]) -> str:
     lines = [source]
     if mode == "tcp":
         lines.append(_TCP_DRIVER)
+    callers = len(lines)  # above main, so that the compiler reports a contract that says too little first
     lines.extend(["#[unconfined]", "fn main() {"])
     for i, row in enumerate(inputs):
         if len(row) != len(kinds):
@@ -143,6 +191,8 @@ def _program(source: str, starter: str, inputs: list[list]) -> str:
                 lines.append(f"    let data{i}: &[u8] = {data};")
                 lines.append(f"    std::fs::write({path}, data{i}).unwrap();")
             args.append(path)
+        if _open(fixed) and expected:
+            lines.insert(callers + i, _caller(i, mode, args, expected(i)))
         if mode == "tcp":
             lines.append(f"    exchange({args[0]});")
             continue
@@ -192,7 +242,9 @@ def _invoke(command: list[str], work: Path, timeout: int) -> str:
     if done.returncode:
         phase = command[1] if len(command) > 1 else "execution"
         detail = re.sub(r"\blab/(?=proofs/|specs/)", "", (done.stdout + done.stderr).replace("lab/src/main.rt", "solution.rt"))
-        raise CompileError(f"Rattle {phase} failed ({done.returncode})\n{detail[-12000:]}")
+        # The compiler puts the first mistake first. A program that fails says why at the end.
+        detail = detail[:12000] if phase in ("theorem", "verdict") else detail[-12000:]
+        raise CompileError(f"Rattle {phase} failed ({done.returncode})\n{detail}")
     return done.stdout
 
 
@@ -247,15 +299,22 @@ def grade(problem, solution: Path, inputs: list[list]) -> list[dict]:
         raise CompileError("Needs the native Rattle grader on x86-64 Linux with AVX2.")
     starter = (problem.directory / "starter" / "solution.rt").read_text()
     source = solution.read_text()
-    program = _program(source, starter, inputs)
-    # Invalid custom inputs must never turn into unsatisfied caller obligations.
-    for i, row in enumerate(inputs):
+
+    def expected(i: int):
         try:
-            problem.reference(*row)
+            return problem.reference(*inputs[i])
         except ValueError as exc:
             raise CompileError(f"case {i + 1}: invalid input: {exc}") from exc
+
+    program = _program(source, starter, inputs, expected)
+    # Invalid custom inputs must never turn into unsatisfied caller obligations.
+    for i in range(len(inputs)):
+        expected(i)
     with tempfile.TemporaryDirectory(prefix="rattle-") as folder:
-        binary = _verify(program, Path(folder), source)
+        try:
+            binary = _verify(program, Path(folder), source)
+        except CompileError as exc:
+            raise CompileError(_contract_hint(str(exc), inputs)) from None
         print("Rattle · proof checked, running the verified executable", flush=True)
         rows = _invoke([str(binary)], Path(folder), 30).splitlines()
     if len(rows) != len(inputs):
