@@ -93,6 +93,20 @@ def test_without_thread_sanitizer_the_lab_still_runs(grade, monkeypatch):
     assert ok and len(starts) == 2 and "data races were not checked" in out
 
 
+def test_racy_starter_fails_without_thread_sanitizer(course, tmp_path, monkeypatch, capsys):
+    # A worker whose image or kernel has no ThreadSanitizer must still reject it, or the course can't be published.
+    monkeypatch.setattr(cpp, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(cpp, "THREAD_MARK", re.compile("never matches this"))
+    monkeypatch.setenv("GYMKIT_PROGRESS_FILE", str(tmp_path / "progress.json"))
+    monkeypatch.setenv("GYMKIT_GRADE_STARTER", "1")
+    gym = load_gym(course.root)
+    problem, starter = gym.load("fix_hit_counter"), tmp_path / "solution.cpp"
+    starter.write_text(course.starters("fix_hit_counter")["cpp"])
+    assert not runner.run_functional(gym, problem, "cpp", record=False, path=starter), capsys.readouterr().out
+    solution = course.references("fix_hit_counter")["cpp"]
+    assert runner.run_functional(gym, problem, "cpp", record=False, path=solution), capsys.readouterr().out
+
+
 def test_thread_sanitizer_start_is_retried(monkeypatch):
     outcomes = [True, True, False]
 

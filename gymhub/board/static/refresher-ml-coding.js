@@ -5,12 +5,6 @@ export const tensors = true;
 
 export const sections = [
   {title:"Classic ML models", lesson:"ml_coding_round_lesson", cards:{
-    loss_overflow:{
-      title: "Loss from logits",
-      rule: "Subtract a row maximum before exponentiating. The target log probability can be computed directly from its score and the log normalizer.",
-      trace: "Scores [900, 860] have a gap of 40 even when a probability rounds to zero.",
-      pitfall: "Adding an arbitrary epsilon changes the loss for very unlikely targets.",
-    },
     ml_coding_round_lesson:{
       title:"Trace one example first", aliases:"interview shapes tests baseline",
       rule:"Name the sample, feature and output axes. Pick an input small enough to check by hand before vectorizing.",
@@ -103,6 +97,14 @@ export const sections = [
       python:"z = np.array([-2., 3.])\nupstream = np.array([4., 5.])\ndz = upstream * (z > 0)  # [0, 5]",
       related:["unbroadcast_grad","softmax_cross_entropy"],
     },
+    conv2d_backward:{
+      title:"Convolution · backward pass", aliases:"conv2d transpose stride padding filter gradient",
+      rule:"Each output spreads its gradient over the window it read, weighted by the filter. The filter gradient adds up input window times output gradient over all positions.",
+      trace:"x = [1, 2, 3]   w = [1, 0]   y = [1, 2]\ng = [1, 10]\ndw = 1·[1, 2] + 10·[2, 3] = [21, 32]",
+      pitfall:"Overlapping windows write to the same input cell, so accumulate. Crop the padding from the input gradient at the end.",
+      python:"x, w = np.array([1., 2., 3.]), np.array([1., 0.])\ng = np.array([1., 10.])\ndx = np.zeros(3)\nfor i in range(2):\n    dx[i:i+2] += g[i] * w  # [1, 10, 0]",
+      related:["conv2d","unbroadcast_grad"],
+    },
     naive_bayes_text:{
       title:"Multinomial Naive Bayes", aliases:"text classification log likelihood additive smoothing",
       rule:"Start with the log class prior. Each occurrence adds its token’s log probability under that class. Add α to every vocabulary count for smoothing.",
@@ -125,6 +127,14 @@ export const sections = [
       python:"target = np.array([4., 1.])\npred = np.array([3., 3.])\nresidual = target - pred  # [1, -2]",
       related:["decision_tree_split"],
     },
+    gbdt_fit_predict:{
+      title:"Histogram-boosted trees", aliases:"LightGBM XGBoost hessian gain leaf bins",
+      rule:"For log loss, g = p − y and h = p(1 − p). A leaf predicts −G / (H + λ). A split gains G²/(H + λ) on both sides minus the same term for the parent.",
+      trace:"Histogram per bin   G = [3, −1, −4]\nPrefix sums         [3, 2, −2]\nRight side = total − left",
+      pitfall:"Fix the bin edges on training rows and reuse them for test rows. Recompute g and h before every tree.",
+      python:"bins = np.array([0, 2, 1, 2])\ng = np.array([3., -5., -1., 1.])\nG = np.bincount(bins, weights=g, minlength=3)\nleft = np.cumsum(G)[:-1]  # [3, 2]",
+      related:["gradient_boosting_step","decision_tree_split"],
+    },
   }},
   {title:"Data and evaluation", lesson:"ml_coding_data_lesson", cards:{
     confusion_counts:{
@@ -133,12 +143,6 @@ export const sections = [
       trace: "With actual labels on rows, row totals count true class frequencies.",
       pitfall: "Keep classes that never occur in the sample.",
       python: "C = np.zeros((3,3), dtype=int)\nnp.add.at(C, ([0,0,2], [1,1,0]), 1)",
-    },
-    leaked_scaler:{
-      title: "Fit and transform",
-      rule: "Fit preprocessing on training rows and reuse its statistics at validation and test time.",
-      trace: "Training mean 4 and scale 2 → held-out value 10 transforms to 3.",
-      pitfall: "Recomputing the scale on held-out data hides shifts in the input distribution.",
     },
     ml_coding_data_lesson:{
       title:"Separate fitting from evaluation", aliases:"leakage preprocessing metrics",
@@ -209,6 +213,22 @@ export const sections = [
       pitfall:"Averaging shard means equally gives a different result when shard weights differ.",
       python:"x = np.array([2., 8.])\nw = np.array([3., 1.])\nS, W = x @ w, w.sum()",
     },
+    near_duplicate_split:{
+      title:"Near-duplicates and leakage", aliases:"Jaccard shingles minhash union find contamination",
+      rule:"Compare documents as sets of word triples. Link pairs above a Jaccard threshold, take connected components and send each whole component to one side.",
+      trace:"A = {1, 2, 3}   B = {2, 3, 4}\n|A ∩ B| / |A ∪ B| = 2 / 4",
+      pitfall:"Comparing all pairs is quadratic. An inverted index from shingle to documents visits only pairs that share one.",
+      python:"a, b = {1, 2, 3}, {2, 3, 4}\nshared = len(a & b)\nsim = shared / (len(a) + len(b) - shared)  # 0.5",
+      related:["dataset_split","bm25_scores"],
+    },
+    fix_eval_report:{
+      title:"Auditing an evaluation report", aliases:"debug macro F1 recall ignore index batch average",
+      rule:"Accumulate counts and summed losses over every batch, then divide once. Decide explicitly which classes and which rows are counted.",
+      trace:"Batch 1: 9 of 10 right    Batch 2: 0 of 1\nMean of means 0.45    Pooled 9/11 ≈ 0.82",
+      pitfall:"A last batch of one row weighs as much as a full batch when you average batch means.",
+      python:"right, n = np.array([9, 0]), np.array([10, 1])\nmean_of_means = (right / n).mean()  # 0.45\npooled = right.sum() / n.sum()      # 0.818",
+      related:["multiclass_metrics","confusion_counts"],
+    },
   }},
   {title:"Language models", lesson:"ml_coding_lm_lesson", cards:{
     chunked_logsumexp:{
@@ -217,12 +237,6 @@ export const sections = [
       trace: "Two blocks with exponential sums 3 and 5 have combined log mass log(8).",
       pitfall: "A sum of logarithms represents a product.",
       python: "a = np.logaddexp.reduce([1., 3.])\nb = np.logaddexp.reduce([2., 4.])\ntotal = np.logaddexp(a, b)",
-    },
-    padding_leak:{
-      title: "Attention mask axes",
-      rule: "Trace query rows and key columns independently. Check which outputs are used downstream.",
-      trace: "Scores (B,H,Q,K) with a key mask (B,1,1,K) share the same exclusions across queries.",
-      pitfall: "A row with no valid keys needs explicit handling.",
     },
     ml_coding_lm_lesson:{
       title:"Tokens, positions and batch axes", aliases:"sequence lengths embeddings vocabulary",
@@ -252,6 +266,14 @@ export const sections = [
       trace:"Symbols    a b a b a\nMerge ab   ab · ab · a",
       pitfall:"Counting pairs and replacing pairs handle overlaps differently. Use the prescribed tie rule.",
       python:"from collections import Counter\nt = list('aaa')\npairs = Counter(zip(t, t[1:]))  # aa occurs twice",
+    },
+    streaming_detokenizer:{
+      title:"Streaming detokenization", aliases:"UTF-8 incremental decoder stop string holdback",
+      rule:"Decode bytes with a decoder that keeps an unfinished character. Hold back the longest suffix of the text that could begin a stop string.",
+      trace:"Stop \"END\"   text \"the E\"\nEmit \"the \"   hold \"E\"\nNext \"nd\" → emit \"End\"",
+      pitfall:"Decoding each token on its own breaks characters that span two tokens.",
+      python:"import codecs\ndec = codecs.getincrementaldecoder(\"utf-8\")(\"replace\")\ndec.decode(b\"\\xc3\")  # \"\"\ndec.decode(b\"\\xa9\")  # \"é\"",
+      related:["byte_pair_encoding","constrained_decode"],
     },
     causal_attention_mask:{
       title:"Causal and padding masks", aliases:"triangular boolean query key padding",
@@ -293,14 +315,16 @@ export const sections = [
       python:"lengths = np.array([3, 1])\nvalid = np.arange(3) < lengths[:, None]",
       related:["causal_attention_mask"],
     },
+    pack_sequences:{
+      title:"Packing sequences", aliases:"first fit segment ids block mask positions labels",
+      rule:"Place several documents in one row. A token may attend only to earlier tokens with the same segment id, and positions restart in each segment.",
+      trace:"Tokens     a b | c d e | pad\nSegments   1 1   2 2 2    0\nPositions  0 1   0 1 2    0",
+      pitfall:"The last token of a document must not be trained to predict the first token of the next one.",
+      python:"seg = np.array([1, 1, 2, 2, 0])\nsame = (seg[:, None] == seg) & (seg > 0)\nmask = same & np.tri(5, dtype=bool)",
+      related:["pad_batches","causal_attention_mask"],
+    },
   }},
   {title:"Generative AI", lesson:"ml_coding_genai_lesson", cards:{
-    adapter_budget:{
-      title: "Adapter size",
-      rule: "Count the two projection matrices in the low-rank path and multiply by the number of target layers.",
-      trace: "A 6×8 matrix with rank 2 uses 6×2 + 2×8 = 28 adapter entries.",
-      pitfall: "Keep frozen storage separate from trainable parameters.",
-    },
     ml_coding_genai_lesson:{
       title:"What changes at inference?", aliases:"generative AI adapters retrieval guidance",
       rule:"Trace the input to a generation decision. A learned update changes parameters, a retrieved passage adds context and guidance combines predictions.",
@@ -345,14 +369,16 @@ export const sections = [
       pitfall:"Verify the order of stacked batch halves. Swapping them reverses the direction.",
       python:"batch = np.array([[5.], [2.]])\ncond, uncond = np.split(batch, 2, axis=0)",
     },
+    constrained_decode:{
+      title:"Constrained decoding", aliases:"grammar JSON schema structured output automaton FSM",
+      rule:"Before choosing a token, set the logits of illegal ones to −∞. A token is legal if every one of its characters has a transition and the output can still be finished.",
+      trace:"Format: digits, then \"]\"\nState digits   legal \"1\", \"12\", \"3]\"\nIllegal        \"a\", \"1a\"",
+      pitfall:"A legal token can still lead to a dead end when the token budget runs out. Track the fewest tokens needed to finish from each state.",
+      python:"logits = np.array([2., 5., 1.])\nlegal = np.array([True, False, True])\nint(np.where(legal, logits, -np.inf).argmax())  # 0",
+      related:["top_k_top_p_sampling","tool_argument_validation"],
+    },
   }},
   {title:"Agent control loops", lesson:"ml_coding_agents_lesson", cards:{
-    retry_trace:{
-      title: "Ambiguous timeouts",
-      rule: "Separate what a client observes from what the service committed. Track the identity of an operation across retries.",
-      trace: "Write accepted → reply lost → client sees a timeout.",
-      pitfall: "A new request ID can turn a retry into a second side effect.",
-    },
     ml_coding_agents_lesson:{
       title:"Intent, action and observation", aliases:"agent tools loop",
       rule:"A proposed action, the decision to allow it and the result of executing it are separate events. Track each one.",
@@ -382,6 +408,14 @@ export const sections = [
       python:"result = {'ok': True, 'value': 0}\nready = result['ok']  # True",
       related:["bounded_agent_loop"],
     },
+    parallel_tool_calls:{
+      title:"Concurrent tool calls", aliases:"asyncio semaphore timeout cancellation gather",
+      rule:"Start every call whose dependencies succeeded, up to a limit. Time each run from its own start, and cancel what is still running when the caller is cancelled.",
+      trace:"Limit 2   A 30 ms, B 10 ms, C 10 ms\n0 ms   A and B start\n10 ms  B ends, C starts",
+      pitfall:"Waiting for a slot must not use up a call's timeout. One failure should not cancel unrelated calls.",
+      python:"import asyncio\nasync def limited(slots, fn, timeout):\n    async with slots:\n        return await asyncio.wait_for(fn(), timeout)",
+      related:["planner_executor","retry_with_idempotency"],
+    },
     retry_with_idempotency:{
       title:"Retry and idempotency", aliases:"backoff transient failure cache key",
       rule:"Reuse the same logical request key across attempts. A recorded success can answer a repeated request. Backoff limits the rate of transient retries.",
@@ -404,14 +438,16 @@ export const sections = [
       python:"import json\nargs = {'b': 2, 'a': 1}\nkey = ('lookup', json.dumps(args, sort_keys=True))",
       related:["planner_executor","retry_with_idempotency"],
     },
+    replay_agent_log:{
+      title:"Resuming from an event log", aliases:"durable execution crash recovery write-ahead journal",
+      rule:"Save each decision before acting on it. On restart, reuse saved responses and results, and act only on what the log leaves open.",
+      trace:"model, start, result   finished\nmodel                  never started: run it\nmodel, start           may have acted: check",
+      pitfall:"After \"start\" without a result, only an idempotent tool can safely run again.",
+      python:"log = [\"model\", \"start\", \"result\", \"model\", \"start\"]\nopen_call = log[-1] == \"start\"  # outcome unknown",
+      related:["retry_with_idempotency","bounded_agent_loop"],
+    },
   }},
   {title:"Autograd and optimizers", lesson:"autograd_lesson", cards:{
-    bias_gradient:{
-      title: "Broadcast gradients",
-      rule: "A parameter reused along multiple axes receives contributions from all those uses.",
-      trace: "(N,D) + (D,) → bias gradient reduces the N axis.",
-      pitfall: "Averaging twice scales a mean-loss gradient incorrectly.",
-    },
     autograd_lesson:{
       title:"The chain rule on a graph", aliases:"differentiation backward gradient",
       rule:"Each use of a value contributes to its derivative. Multiply slopes along a path and add contributions from different paths.",
@@ -440,6 +476,14 @@ export const sections = [
       python:"grad = [0.0]\nfor delta in [3., 3.]:\n    grad[0] += delta",
       related:["backward_order","gradcheck_read"],
     },
+    tensor_autograd:{
+      title:"Reverse mode on arrays", aliases:"tensor engine matmul broadcasting topological sort",
+      rule:"Each operation keeps its inputs and a function from output gradient to input gradients. Visit nodes in reverse topological order and add to each gradient.",
+      trace:"Z = X @ W    X (N,D)   W (D,H)\ndX = G @ Wᵀ (N,D)\ndW = Xᵀ @ G (D,H)",
+      pitfall:"A recursive traversal fails on a graph thousands of nodes deep. Reduce broadcast gradients back to the input shape.",
+      python:"X, W = np.ones((4, 3)), np.ones((3, 2))\nG = np.ones((4, 2))\ndX, dW = G @ W.T, X.T @ G  # (4, 3), (3, 2)",
+      related:["scalar_autograd","unbroadcast_grad"],
+    },
     adam_first_step:{
       title:"Adam’s first update", aliases:"bias correction moment epsilon",
       rule:"The moving averages start at zero. The first tracks gradients and the second tracks squared gradients. Write down the step number before applying bias correction.",
@@ -454,13 +498,6 @@ export const sections = [
       pitfall:"Adding λw to the gradient changes the moments. Decoupled weight decay leaves them untouched.",
       python:"beta, g = .9, 3.\nm = beta * 0 + (1-beta) * g\nm_hat = m / (1-beta**1)  # 3",
       related:["adam_first_step"],
-    },
-    optimizer_truths:{
-      title:"What an optimizer stores", aliases:"momentum RMSProp Adam SGD weight decay",
-      rule:"Compare optimizers by the information retained between steps and whether coordinates share a learning rate multiplier.",
-      trace:"Gradients   +2, −2\nSum          0     sum of squares 8",
-      pitfall:"A signed average can cancel even when individual steps are large.",
-      review:"Momentum smooths direction. RMSProp scales by a running second moment. Adam combines two moments and corrects their early bias.",
     },
     warmup_cosine:{
       title:"Linear warmup and cosine decay", aliases:"learning rate schedule",
@@ -492,12 +529,6 @@ export const sections = [
     },
   }},
   {title:"A transformer in NumPy", lesson:"transformer_np_lesson", cards:{
-    head_mixup:{
-      title: "Rearrange heads",
-      rule: "A reshape groups adjacent features. A transpose moves the resulting head axis past the token axis.",
-      trace: "(B,T,12) → (B,T,3,4) → (B,3,T,4)",
-      pitfall: "Changing axis sizes without moving data can mix tokens.",
-    },
     transformer_np_lesson:{
       title:"Follow one decoder block", aliases:"transformer pre norm shapes",
       rule:"Attention mixes positions. A feed-forward layer mixes features at each position. Each residual branch must return to the input width.",
@@ -520,13 +551,6 @@ export const sections = [
       python:"x = np.array([2., 1., 4., 3.])\na, b = x[::2].copy(), x[1::2].copy()",
       related:["sinusoidal_position_encoding"],
     },
-    rope_property:{
-      title:"Comparing rotations", aliases:"RoPE attention relative positions",
-      rule:"Think of two directions on a dial. Turning both by the same amount keeps the angle between them.",
-      trace:"Directions 15° and 60°\nAfter +20°    35° and 80°",
-      pitfall:"Distinguish a single rotated vector from a dot product of two rotated vectors.",
-      review:"For one frequency, R(m)ᵀR(n) = R(n − m). This describes the positional contribution with the underlying vectors held fixed.",
-    },
     gqa_attention:{
       title:"Grouped-query attention", aliases:"GQA heads shared keys values causal",
       rule:"Several query heads share one key/value head. Associate each contiguous query group with its KV index, then compute attention per query head.",
@@ -535,12 +559,13 @@ export const sections = [
       python:"groups = np.repeat(np.arange(2), 3)\n# [0, 0, 0, 1, 1, 1]",
       related:["kv_cache","scaled_dot_product_attention"],
     },
-    block_param_count:{
-      title:"Counting block parameters", aliases:"SwiGLU RMSNorm GQA decoder weights",
-      rule:"List trainable matrices and vectors once. Count input width × output width per dense projection and add any learned bias separately.",
-      trace:"Projection 6 → 4    24 weights\nBias if present      4 more",
-      pitfall:"Token count affects activation size. It does not multiply the number of shared weights.",
-      review:"Count Q, K, V and output projections at their actual widths. A gated MLP has two input projections and one output projection. Count each normalization vector too.",
+    attention_backward:{
+      title:"Attention · backward pass", aliases:"softmax jacobian vector product causal gradient",
+      rule:"Go backwards through merge, mix, softmax and scores. For one softmax row p with upstream g, the score gradient is p · (g − Σ p g).",
+      trace:"p = [0.5, 0.5]   g = [2, 0]\nΣ p g = 1\nScore gradient [0.5, −0.5]",
+      pitfall:"The score gradient of a row always sums to 0. The input receives gradients through Q, K and V, so add all three.",
+      python:"p, g = np.array([.5, .5]), np.array([2., 0.])\nds = p * (g - (p * g).sum())  # [0.5, -0.5]",
+      related:["gqa_attention","gpt_train_step"],
     },
     decoder_block_np:{
       title:"Pre-norm decoder block", aliases:"RMSNorm SwiGLU residual attention",
@@ -565,6 +590,22 @@ export const sections = [
       pitfall:"Equal dimensions can make an incorrect operation pass every shape check.",
       review:"Inspect probability sums along the key axis. Change one future token and compare earlier outputs. Check that splitting and rejoining heads restores the input.",
     },
+    port_checkpoint:{
+      title:"Converting a checkpoint", aliases:"Hugging Face Llama rotary permutation transpose tied weights",
+      rule:"A Linear layer stores out × in and computes x Wᵀ, so transpose for x @ W. Reorder head columns when the two rotary layouts pair different coordinates.",
+      trace:"Half-split pairs, d = 4    (0,2) (1,3)\nInterleaved pairs          (0,1) (2,3)\nTake columns 0, 2, 1, 3",
+      pitfall:"A square matrix loads without a transpose and no shape check notices. Compare logits with the original model.",
+      python:"d = 4\norder = np.arange(d).reshape(2, d // 2).T.ravel()\n# [0, 2, 1, 3]",
+      related:["rope_apply","decoder_block_np"],
+    },
+    fix_cached_decoder:{
+      title:"Checking a cached decoder", aliases:"KV cache debugging incremental chunk invariance",
+      rule:"Feed the same tokens in different chunk sizes. Every way of cutting the sequence must give the same logits.",
+      trace:"Cache holds 3 tokens, 2 arrive\nPositions   3, 4\nMask        2 × 5",
+      pitfall:"With one new token at a time, a wrong mask inside a chunk stays hidden. Test chunks of several tokens.",
+      python:"cached, new = 3, 2\npositions = np.arange(cached, cached + new)\nmask = np.arange(cached + new) <= positions[:, None]  # (2, 5)",
+      related:["kv_cache","rope_apply"],
+    },
   }},
   {title:"Retrieval and ranking", lesson:"retrieval_lesson", cards:{
     block_topk:{
@@ -573,12 +614,6 @@ export const sections = [
       trace: "Two blocks with 100 rows each can contribute at most 2k local candidates.",
       pitfall: "Translate local offsets to global IDs before breaking ties.",
       python: "ids = np.array([8, 5, 7])\nscores = np.array([.6, .9, .9])\norder = np.lexsort((ids, -scores))",
-    },
-    ranking_tie:{
-      title: "Deterministic ranking",
-      rule: "Define a secondary key that is stable across shards. Apply the same comparison at every merge.",
-      trace: "Scores .8, .8 with IDs 12, 3 → ascending ID breaks the tie in favor of 3.",
-      pitfall: "A stable sort retains input order, which can vary by shard.",
     },
     retrieval_lesson:{
       title:"Candidate generation and ranking", aliases:"recommendation retrieval recall rerank",
@@ -625,6 +660,14 @@ export const sections = [
       pitfall:"Code 1 in one subspace refers to a different centroid from code 1 in another.",
       python:"table = np.array([[4, 2], [3, 6]])\nparts = table[np.arange(2), [1, 0]]  # [2, 3]",
     },
+    hnsw_search:{
+      title:"HNSW search", aliases:"graph index beam ef candidates heap vector database",
+      rule:"Descend greedily through the upper layers. On the bottom layer keep a min-heap to expand and the ef best results. Stop when the nearest candidate is worse than the worst result.",
+      trace:"ef = 2   results 1.0, 2.0\nNext candidate 1.5   expand\nNext candidate 2.5   stop",
+      pitfall:"Mark items visited when they are pushed, or their distances are computed again. Filter deleted items from the results, not from the walk.",
+      python:"import heapq\nto_expand = [(1.5, 7), (2.5, 3)]\nresults = [(-2.0, 4), (-1.0, 9)]  # worst first\nheapq.heapify(to_expand); heapq.heapify(results)\nstop = to_expand[0][0] > -results[0][0]  # False",
+      related:["ivf_search","ann_recall"],
+    },
     in_batch_softmax:{
       title:"In-batch negatives", aliases:"two tower retrieval batch softmax loss",
       rule:"A batch of B aligned query–item pairs yields a B × B similarity matrix. Row i treats column i as the positive item.",
@@ -632,13 +675,6 @@ export const sections = [
       pitfall:"Repeated items can create false negatives. Check whether the requested loss runs in one direction or both.",
       python:"scores = np.array([[2., 1.], [.5, 3.]])\npositive = np.diag(scores)  # [2, 3]",
       related:["contrastive_loss","softmax_cross_entropy"],
-    },
-    ann_knobs:{
-      title:"Approximate search trade-offs", aliases:"ANN IVF PQ latency memory recall",
-      rule:"Separate the resources spent building an index from the work per query. Hold the test queries and k fixed when comparing settings.",
-      trace:"Measurements per setting\nRecall@k    p95 latency    bytes per item",
-      pitfall:"A faster search can change which candidates reach the final ranking stage.",
-      review:"Separate how many regions are searched, how many candidates are rescored and how precisely each vector is represented. Vary one setting at a time.",
     },
     ann_recall:{
       title:"Recall of an approximate index", aliases:"ANN recall at k overlap",
@@ -649,12 +685,6 @@ export const sections = [
     },
   }},
   {title:"ML coding projects", lesson:"ml_capstone_lesson", cards:{
-    last_update:{
-      title: "Log the correct model state",
-      rule: "Label the step that produced a prediction separately from the step that changed the weights.",
-      trace: "Predict with w₀ → update to w₁ → evaluate w₁ on fixed data.",
-      pitfall: "A cached forward result still describes the earlier model.",
-    },
     ml_capstone_lesson:{
       title:"Check a pipeline in pieces", aliases:"capstone testing validation",
       rule:"Give each stage one small known input, one output contract and a check that can fail independently.",
@@ -669,6 +699,14 @@ export const sections = [
       pitfall:"Final normalization and the order of residual updates affect values even when shapes match.",
       python:"table = np.arange(20).reshape(5, 4)\nx = table[[3, 1]]  # two rows of width 4\nscores = x @ table.T  # (2, 5)",
       related:["decoder_block_np","causal_lm_loss"],
+    },
+    gpt_train_step:{
+      title:"GPT training step", aliases:"manual backprop tied embedding residual",
+      rule:"Write one backward function per forward function and call them in reverse. A residual connection passes the gradient unchanged and adds the branch.",
+      trace:"y = x + f(x)\ndx = dy + backward_f(dy)",
+      pitfall:"A tied embedding is used at the input and the output, so its gradient has two parts. Repeated tokens must accumulate.",
+      python:"dwte = np.zeros((5, 2))\ntokens = np.array([3, 1, 3])\nnp.add.at(dwte, tokens, np.ones((3, 2)))\n# row 3 is [2, 2]",
+      related:["gpt_forward","attention_backward"],
     },
     mlp_training_loop:{
       title:"Checking an MLP training loop", aliases:"tanh gradient descent loss history",

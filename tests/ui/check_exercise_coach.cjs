@@ -59,7 +59,7 @@ async function check(browser, base, ide) {
   const path = "#/gym/algo/merge_intervals";
   await page.goto(base + "/" + path);
   const coach = page.locator(".exercise-coach");
-  const toggle = page.locator(ide ? "#ide-coach-toggle" : '[data-tab="tutor"]');
+  const toggle = page.locator(ide ? "#ide-side-coach" : '[data-tab="tutor"]');
   try {
     await page.locator(ide ? "#ide-editor .monaco-editor" : "#editor textarea").waitFor();
     const code = "def solve(a):\n    pass # my draft";
@@ -193,7 +193,9 @@ async function check(browser, base, ide) {
     await page.locator(ide ? "#ide-preview .hint" : "#tab-hints .hint").first().waitFor();
     if (!ide) await toggle.click();
     if (ide) {
+      await page.locator("#ide-side-problems").click();
       await page.locator('.exercise[data-slug="gpu_busy_time"]').click();
+      await toggle.click();
       await coach.getByText(/gpu_busy_time ·/).waitFor();
       assert.equal(await coach.locator(".coach-log").innerText(), "");
       await page.locator('.ide-tab[data-tab^="merge_intervals/"]').click();

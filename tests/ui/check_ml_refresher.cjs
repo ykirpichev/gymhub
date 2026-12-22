@@ -37,7 +37,7 @@ async function check(browser, width, ide = false) {
   // A track opens with a lesson. ML Coding has one per track, so every card links to it.
   const lessons = new Map(problems.filter(p => p.kind === "lesson").reverse().map(p=>[p.track,p.slug]));
   assert.equal(lessons.size, coding ? 9 : 12);
-  if (coding) assert.equal(problems.length - lessons.size, 84);
+  if (coding) assert.equal(problems.length - lessons.size, 86);
 
   if (coding) {
     await go("softmax_cross_entropy");
@@ -65,6 +65,7 @@ async function check(browser, width, ide = false) {
     await drawer.getByRole("button",{name:"This exercise"}).click();
     if (ide) {
       await page.keyboard.press("Escape");
+      await page.locator("#ide-side-problems").click();
       await page.locator('.ide-node.exercise[data-slug="pca"]').click();
       await page.locator('[data-quick-refresher="ml-coding/pca"]').waitFor();
       await button.click();

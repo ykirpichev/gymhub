@@ -72,6 +72,8 @@ async function check(browser, base) {
       assert.ok((await colors.locator(".py-string").allTextContents()).includes('"{}"'));
       await editor.scrollIntoViewIfNeeded();
       const suggestions = page.getByRole("listbox", {name:"Code suggestions"});
+      // plain-suggestions.js loads after the editor appears; keys typed before that get no list.
+      await example.locator('textarea[aria-autocomplete="list"]').waitFor();
       async function accept(before, prefix, expected, manual = false) {
         await editor.fill(before);
         if (manual) await editor.press("Control+Space");
