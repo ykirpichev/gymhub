@@ -40,10 +40,7 @@ to the fixtures before running 19 module cases and four whole-engine scenarios l
 Merge scores and worker cleanup are simulated. Paid inference, actual teardown and
 an independent sandbox verdict remain unverified.
 
-The [AI Engineering Gym](../agent-benchmarks.md#lead-two-agents-in-the-ai-engineering-gym)
-lets learners rehearse delegation, review and release decisions with two scripted
-agents. Its cache exercise uses a small deterministic simulation. Live workspace
-validation still needs the actual block pool, prefix cache and shared budget.
+Live workspace validation still needs the actual block pool, prefix cache and shared budget.
 
 Track the remaining modes, scenarios, debrief and replay in the
 [practice roadmap](https://github.com/ykirpichev/gymhub/issues/292).

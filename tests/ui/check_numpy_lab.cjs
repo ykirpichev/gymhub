@@ -180,22 +180,6 @@ async function check(browser, width) {
   await el(".np-today a").first().click();
   await input.waitFor();
   assert.equal(page.url(),daily);
-  if (width!==390) {
-    await el('[data-nav="gyms"]').click();
-    await el("#task-format").selectOption("Skill round");
-    assert.equal(await el(".task-card").count(),4);
-    for (const [slug,answers] of Object.entries({"torch-grad":[1,0,1], "ml-threshold":[0,1,0], "algo-bound":[1,0,1], "gpu-layout":[0,1,0]})) {
-      await el('a[href="#/tasks/drill/'+slug+'"]').click();
-      for (const answer of answers) {
-        await el('[data-choice="'+answer+'"]').click();
-        await el("#drill-turn .primary").click();
-      }
-      assert.match(await el(".drill-result h2").innerText(), /3 of 3/);
-      await shot(slug);
-      await el(".agent-drill header a").click();
-      await el("#task-format").waitFor();
-    }
-  }
   assert.deepEqual(errors,[]);
   await page.close();
 }

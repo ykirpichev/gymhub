@@ -90,7 +90,7 @@ async function check(browser, width) {
   await find("I want to practice code review");
   assert.equal(await page.locator('a[href="#/tasks/drill/stream"]').count(), 0);
   await find("GPU programming");
-  assert.equal(await choices.first().getAttribute("href"), "#/tasks/drill/gpu-layout");
+  assert.equal(await page.locator('a[href^="#/tasks/"]').count(), 0);
   await find("unknown_keyword");
   await page.locator(".goal-list").getByText(/No matches/).waitFor();
   await input.fill("I want to count edges");
@@ -291,15 +291,6 @@ async function check(browser, width) {
   assert.equal(await page.locator(".catalog-grid .gym-row").count(), 1);
   await fits();
   await page.locator("#clear-search").click();
-  await page.locator("#gym-search").fill("retry storm");
-  await page.locator('.task-card[href="/static/try.html"]').click();
-  await page.locator("#budget[aria-valuetext]").waitFor();
-  await page.locator("#budget").press("Home");
-  await page.locator("#budget").press("ArrowRight");
-  assert.equal(await page.locator("#budget").inputValue(), "5");
-  assert.equal(await page.locator("#tail").innerText(), "116 ms");
-  await page.locator("#reset-policy").click();
-  assert.equal(await page.locator("#budget").inputValue(), "30");
   // Every page starts at the logo and is as wide as Home (--page-width).
   if (width > 1000) {
     const place = () => page.evaluate(() => {

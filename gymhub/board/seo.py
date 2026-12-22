@@ -20,7 +20,7 @@ from fastapi.responses import PlainTextResponse, Response
 
 router = APIRouter()
 
-SITEMAP_PATHS = ("/", "/static/try.html", "/privacy", "/terms")
+SITEMAP_PATHS = ("/", "/privacy", "/terms")
 TITLE = "GymHub · Programming, Machine Learning and GPU Practice"
 DESCRIPTION = ("Practice Rust, Go and Rattle with hands-on coding labs. Build a study plan with AI agents, "
                "debug PyTorch code and benchmark CUDA and Triton kernels.")
