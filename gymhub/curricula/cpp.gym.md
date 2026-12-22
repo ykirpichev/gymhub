@@ -14087,7 +14087,7 @@ private:
 from gymkit.spec import Problem
 
 
-def reference(threads, pages, rounds):
+def reference(threads, pages, rounds, together):
     """[hits on the first page, hits on a page nobody saw, total, the dashboard only ever saw counts grow]"""
     return [threads * rounds if pages else 0, 0, threads * rounds * pages, True]
 
@@ -14096,35 +14096,63 @@ CASES = [[1, 3, 2], [1, 0, 1], [2, 200, 5], [8, 500, 5], [8, 1, 1000]]
 
 
 def cases():
-    return [dict(zip(["threads", "pages", "rounds"], c)) for c in CASES]
+    # `together`: the threads wait for each other before every hit and an insert takes 2 ms, so several find a
+    # new page missing at once. The counts then come out wrong even on a grader without ThreadSanitizer.
+    return [dict(zip(["threads", "pages", "rounds"], c), together=False) for c in CASES] + [
+        {"threads": 8, "pages": 50, "rounds": 1, "together": True, "_name": "8 threads open every new page at the same moment"}]
 
 
 def build():
     return Problem(slug="fix_hit_counter", title="Fix the race: count hits per page", difficulty="medium",
                    summary="debugging, data races, std::mutex, check-then-act, ThreadSanitizer",
-                   params=["threads", "pages", "rounds"], reference=reference, functional_cases=cases)
+                   params=["threads", "pages", "rounds", "together"], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: sanitize=thread
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
 #include <latch>
+#include <new>
 #include <thread>
 #include "gym_io.hpp"
 #include "solution.cpp"
 
+thread_local bool slow_new = false;                  // the map's insert allocates: hold it there for a moment
+
+void* operator new(std::size_t n) {
+    if (slow_new) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+
 int main() {
     return gym::serve([](const gym::Json& args) {
         auto threads = gym::as<int>(args[0]), pages = gym::as<int>(args[1]), rounds = gym::as<int>(args[2]);
+        const bool together = gym::as<bool>(args[3]);
         return gym::timed([&] {
             HitCounter counter;
             bool grows = true;
             std::latch start(threads + 1);
+            std::atomic<int> arrived{0};
             {
                 std::vector<std::jthread> workers;
                 for (int t = 0; t < threads; ++t) {
                     workers.emplace_back([&] {
                         start.arrive_and_wait();
                         for (int r = 0; r < rounds; ++r)
-                            for (int p = 0; p < pages; ++p) counter.hit("/page/" + std::to_string(p));
+                            for (int p = 0; p < pages; ++p) {
+                                const std::string path = "/page/" + std::to_string(p);
+                                if (together) {
+                                    const int all = (arrived.fetch_add(1) / threads + 1) * threads;
+                                    while (arrived.load() < all) std::this_thread::yield();
+                                }
+                                slow_new = together;
+                                counter.hit(path);
+                                slow_new = false;
+                            }
                     });
                 }
                 std::jthread dashboard([&] {
