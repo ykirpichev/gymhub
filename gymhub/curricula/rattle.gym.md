@@ -23828,7 +23828,7 @@ minutes: 14
 summary: Give a module its own file, and use it through its contracts alone.
 concepts: mod, pub, private fields, contracts as interfaces
 
-So far each program was one file. Real programs have many, written by different people. In Rust each file is a **module**, and the whole program is a **crate**. Its first file, the root, is `src/main.rt`.
+So far each program was one file. Real programs have many, written by different people. Chapter 8 showed a module inside a file. A **module** can also have a file of its own, and the whole program is a **crate**. Its first file, the root, is `src/main.rt`.
 
 | You write | It means |
 |---|---|
@@ -24104,7 +24104,15 @@ The contract of `take` has to describe both the result and what is left. A contr
 The two methods to change:
 
 ```rattle
-// Grants as much as is left, and returns how much that was.
+impl Quota {
+    #[total]
+    pub fn new(limit: u8) -> Quota
+        ensures { result ≡ limit }
+    {
+        Quota { left: limit }
+    }
+
+    // Grants as much as is left, and returns how much that was.
     #[total]
     pub fn take(&mut self, want: u8) -> u8
         ensures { (result ≡ min want self.old) × (self.new ≡ self.old - want) }
@@ -24131,7 +24139,7 @@ concepts: modules, specs across files, layers
 
 A warehouse puts a check digit on each label. The digits of the code are added up, and the check digit completes the sum to a multiple of ten: 4 + 7 is 11, so 47 gets a 9. A scanner that reads 47 with another check digit knows that something went wrong.
 
-The program has three layers. `digits` does arithmetic, `label` has the type, and the root uses both. All three contracts speak about the same two definitions in `specs/Lib.antt`.
+The program has three layers. `digits` does arithmetic, `label` has the type, and the root uses both. The contracts of `digits` and `label` cite two definitions in `specs/Lib.antt`, so both modules mean the same thing by a check digit.
 
 ```rattle
 mod digits;
@@ -24225,7 +24233,7 @@ check_digit code = (10 - digit_sum code % 10) % 10
 3. `Label` has no model here, so its contracts name the fields. `result ≡ record { code = code; check = .. }` gives the whole struct at once.
 4. `is_valid` promises a `bool`. `eqb` compares two numbers and gives a `bool`, while `≡` states a claim.
 
-**Read the layers from below.** Each module is proved without the ones above it. The body of `label` never sees the divisions in `digits`.
+**Read the layers from below.** Each module is proved without the ones above it. The proof of `label` never sees the divisions in `digits`.
 
 | Where | What it adds |
 |---|---|
@@ -24254,7 +24262,7 @@ A cooling system looks at the last three temperatures and grades the highest of 
 1. `src/window.rt`: a `Window` remembers three readings. Its model is the list of them, the newest first. `push` moves a new reading in and the oldest one out. `peak` returns the highest.
 2. `src/alarm.rt`: `grade` compares a peak with the limit.
 
-The starter’s `Window` remembers only the last reading. Choose the fields yourself, and adjust the model to them. The contracts should cite `specs.recent`, `specs.highest` and `specs.grade`, which you find at the end of the file. The loop invariant for the root is given, too.
+The starter’s `Window` remembers only the last reading. Choose the fields yourself, and adjust the model to them. The contracts should cite `specs.recent`, `specs.highest` and `specs.grade`, which are in `specs/Lib.antt`. That file and the two in `proofs/` are complete, so leave them as they are.
 
 For the readings `[3, 9, 2, 7, 1, 1, 7]` and the limit 7, the result is `[0, 2, 2, 2, 1, 1, 1]`. The 9 still counts two readings later.
 
@@ -24524,7 +24532,7 @@ The definitions already say everything about the window, so each contract cites 
 
 **Private fields leave you free.** You could keep an array of three bytes and a position that goes around. The model would then put the readings in order, and the root would never notice. That is a good second exercise.
 
-**The order in `push` matters.** If you store `x` first, the next line copies the new value and the old one is lost. The model would show `[x, x, ..]`, while `recent` keeps the old reading in second place. The checker reports it at `push`, not at some later alarm.
+**The order in `push` matters.** If you store `x` first, the next line copies the new value and the old one is lost. The model would show `[x, x, ..]`, while `recent` keeps the old reading in second place. The checker reports it at `push`, where the mistake is.
 
 **The invariant in the root** says that the grades so far, followed by the grades of the readings still to come, are all the grades. It mentions `now.window`, which is a plain list thanks to the model.
 
@@ -24715,7 +24723,7 @@ pub ruleset default_tactic = (auto, peel)
 
 **Step by step**
 
-1. `items` is private in `shelf`, so `search` has to call `look`. Its clause `paid` asks for a coin, and its `ensures` takes one away.
+1. `Shelf<'a>` borrows the prices, so it has a lifetime. In the model, `items.now` is the list that the reference points to. `items` is private in `shelf`, so `search` has to call `look`. Its clause `paid` asks for a coin, and its `ensures` takes one away.
 2. `reach coins` is the number of answers that so many looks can tell apart. Each look doubles it. With 3 coins that is 8.
 3. `first_at_least` requires `length .. < reach coins`. Seven items and three coins are fine, because 7 < 8.
 4. The invariant says that the open range is smaller than `reach` of the coins that are left. Each pass halves the range and spends one coin, so both sides shrink together.
@@ -24723,7 +24731,7 @@ pub ruleset default_tactic = (auto, peel)
 
 **In the invariant**, `now.shelf` is a `&mut` variable. Its `.old` is what it points to at that moment, and `now.args.shelf.old` is what it pointed to at the start.
 
-**What you have proved.** At most three looks for seven items, and at most 20 for a million, if you call it with 20 coins. You haven’t proved a number of seconds. Memory, caches and the processor decide that, so measure it as well. The bound tells you that the measurement won’t explode for an input you didn’t try.
+**What you have proved.** At most three looks for seven items, and at most 20 for a million, if you call it with 20 coins. You haven’t proved a number of seconds. Memory, caches and the processor decide that, so measure it as well. The bound tells you that no input can need more looks than you paid for.
 
 **Predict** · You call the search with seven items and only 2 coins. What happens? What if the search looked at the items one after the other, with 3 coins?
 
@@ -24742,7 +24750,7 @@ concepts: cost, budget, two pointers, loop invariant
 
 You get sorted prices and want to know whether two of them, at different places, add up to `target`. Return 1 if so and 0 if not. Each look at a price is a slow request, and the root pays for `2 * length` looks. A shelf of 100 prices gets 200.
 
-The starter tries every pair. For 100 prices that can take 9,900 looks, so its clause `paid` can’t be proved. Rewrite `has_pair` in `src/pairs.rt`, and give your loop an invariant and a measure in `proofs/Invariants.antt`.
+The starter tries every pair. For 100 prices that can take 9,900 looks, so the clause `paid` of `look` can’t be proved. Rewrite `has_pair` in `src/pairs.rt`, and give your loop an invariant and a measure in `proofs/Invariants.antt`.
 
 For `[1, 4, 6, 9]` the target 10 gives 1, since 1 + 9 is 10 and 4 + 6 is, too. The target 8 gives 0, because the 4 can’t be used twice. The sum of two bytes may need a `u16`.
 
@@ -24752,7 +24760,7 @@ The proof covers the number of looks. Whether the answer is right is tested, so 
 - Look at the smallest and the largest price. If the sum is too small, which of the two can’t be part of any pair?
 - Keep a range from `left` up to but not including `right`. Each pass looks at both ends and then drops one of them. Stop when fewer than two prices are left: `while right - left > 1`.
 - Each pass costs 2 coins and removes one price, so `2 * (now.right - now.left)` coins are enough for the rest. Compare that with `now.shelf.old.1`.
-- The first variable in the loop’s condition names it: `loop-right` and `loop-right-measure`. The invariant also needs that the shelf still holds the same items, `now.left ≤ now.right`, and `now.right ≤ length now.shelf.old.0`.
+- Replace the entries `loop-i` and `loop-j`, since your function no longer has those loops. The first variable in the loop’s condition names it: `loop-right` and `loop-right-measure`. The invariant also needs that the shelf still holds the same items, `now.left ≤ now.right`, and `now.right ≤ length now.shelf.old.0`.
 
 ### Starter
 ```rattle
@@ -25039,7 +25047,7 @@ minutes: 13
 summary: Write down which system calls each module may make, and let the checker enforce the list.
 concepts: effects, Allows.antt, system calls, least privilege
 
-A report tool uses a small library for its rules. An update of that library could also read your keys and send them away. Its signature wouldn’t show it, since ordinary Rust functions may do anything. How would you notice?
+A report tool uses a small library for its rules. An update of that library could also read your keys and send them away. In Rust, the signature of a function doesn’t show it. How would you notice?
 
 A program reaches files and networks only through **system calls**, requests to the operating system such as `openat` or `read`. In Rattle, `specs/Allows.antt` lists what each module may do. The checker then proves that no function in it does more, however deep the call is.
 
@@ -25049,6 +25057,8 @@ A program reaches files and networks only through **system calls**, requests to 
 | `allocations` | Also use the heap, so it can build a `Vec` |
 | `calls_named [ "openat", "read" ]` | Also make these system calls |
 | `unrestricted` | Do anything |
+
+You know from chapter 19 that a function without `#[unconfined]` does no I/O at all. But one such mark in a later version removes that protection. The list is in one file, and it holds for every function of the module, whatever its marks.
 
 ```rattle
 mod rules;
@@ -25099,11 +25109,11 @@ allowances = [
 **Step by step**
 
 1. `store` is the only module that opens files. To read one, Linux needs four calls: `openat`, `fstat`, `read` and `close`.
-2. `rules` gets a slice and returns a vector. Its line says `allocations`, so it can’t open, send or print anything.
+2. `rules` gets a slice and returns a vector. Its line says `allocations`, so it can’t open a file, use the network or call `println!`.
 3. The entry `""` is for the whole crate. For each function the longest path that fits counts, so `rules` and `store` have their own entries.
 4. `specs/Lib.antt` needs the line `pub mod Allows`. The first lines of both files have the form shown here.
 
-**What an error looks like.** Let `accepted` call `std::fs::read("keys")`. The checker stops with a goal that ends in `-effects`:
+**What an error looks like.** Mark `accepted` as `#[unconfined]` and let it call `std::fs::read("keys")`. The checker stops with a goal that ends in `-effects`:
 
 `DoesNoOther (..) (rules-accepted-allows ..)`
 
@@ -25341,7 +25351,7 @@ minutes: 14
 summary: Let every thread rely on a fact about shared data, whatever the order of their steps.
 concepts: Mutex, type invariant, into_inner, shared state
 
-Two crews load crates from one yard. The numbers are behind a `Mutex`, so only one crew changes them at a time. But which one comes first? With three crews and many steps, the number of orders explodes. A proof that goes through them one by one is hopeless.
+Two crews load crates from one yard. The numbers are behind a `Mutex`, so only one crew changes them at a time. But which one comes first? With many steps there are very many possible orders, and a proof can’t check them one by one.
 
 So don’t talk about the order. State a rule that holds **whenever the lock is free**. Every crew may rely on it when it takes the lock, and has to restore it before letting go. That is a type invariant, as in chapter 14, on the type inside the `Mutex`.
 
@@ -25394,7 +25404,7 @@ fn main() {
 
 **Why a method?** `load` borrows the whole yard once, and proves the rule when it ends. If a closure writes `guard.waiting -= crates;` and then `guard.loaded += crates;`, each line borrows the yard anew and has to leave the rule intact. The first line alone can’t.
 
-**What the contract leaves open.** Nothing says how many crates were loaded, or that a crew loads any at all. For 9 and 8 crates, the one that comes first wins. The result says only what is true in either order.
+**What the contract leaves open.** Nothing says how many crates were loaded, or that a crew loads any at all. For 9 and 8 crates, the crew that takes the lock first loads its crates, and the other loads none. The result says only what is true in either order.
 
 `two_crews` has no `#[total]`, because a thread may wait for a lock. So the contract holds **if** the function returns.
 
@@ -25415,7 +25425,15 @@ concepts: Mutex, type invariant, ghost trait members, keyed_by
 
 A loading bay starts with `stock` crates. Two crews ship at the same time, each as many as it wants or as are left. `solve` returns the number of shipped crates, and the root is given.
 
-In the lesson the total was always 10. Here it is known only when the program runs, so the rule needs a name for it. A trait can have a **ghost member**, a value that exists only in proofs. `K-Opening.total` is that value for the type `K`. The root sets it to `stock`, with `Brand` as the type and the last file as the place where the number is given. You don’t have to change either.
+In the lesson the total was always 10. Here it is known only when the program runs, so the rule needs a name for it. A trait can have a **ghost member**, a value that exists only in proofs. `K-Opening.total` is that value for the type `K`. The root needs a type with the total `stock`. `std::marker::Brand` is an empty type made for this. Its `impl` has to name some value, and the `0` there is never used: where `solve` calls `run::<Brand>`, the entry `Brand-Opening` in `proofs/Invariants.antt` gives the real one, `args.stock`. All of this is given.
+
+Three more lines in the starter are new:
+
+| Line | Why it is there |
+|---|---|
+| `of: PhantomData<K>` | Rust wants each type parameter to appear in a field. This field takes no space. |
+| `#[derive_where(Drop)]` | `#[derive(Drop)]` would ask that a `K` can be dropped. No `K` is stored, so this form doesn’t ask. |
+| `K: Opening + Send` | `Send` marks types that may go to another thread, as the bank does. |
 
 Work in `src/bank.rt`:
 
@@ -25427,7 +25445,7 @@ Work in `src/bank.rt`:
 For a stock of 9 and crews that want 4 and 30, the result is 9. For 9, 4 and 3 it is 7. The order of the crews makes no difference to this sum.
 
 ### Hints
-- The first field of the rule is the promise of `close`, with the fields in place of the results.
+- The new rule says what `close` promises, with `waiting` and `shipped` in place of `result.0` and `result.1`.
 - `ghost adds_up: { waiting + shipped ≡ K-Opening.total },`
 - In `ship`, compute the number of crates to move first. Then subtract and add that same number.
 - `crates.min(self.waiting)` is never more than what is waiting. With both rules, the checker can prove that the addition fits a byte.
@@ -25472,16 +25490,13 @@ impl Opening for Brand {
     ghost total = { 0 };
 }
 
+#[derive_where(Drop)]
 #[keyed_by(Opening)]
 pub struct Bank<K: Opening> {
     waiting: u8,
     shipped: u8,
     of: PhantomData<K>,
     ghost fits: { waiting + shipped < 256 },
-}
-
-impl<K: Opening> Drop for Bank<K> {
-    fn drop(&mut self) {}
 }
 
 impl<K: Opening> Bank<K> {
@@ -25554,6 +25569,7 @@ impl Opening for Brand {
     ghost total = { 0 };
 }
 
+#[derive_where(Drop)]
 #[keyed_by(Opening)]
 pub struct Bank<K: Opening> {
     waiting: u8,
@@ -25561,10 +25577,6 @@ pub struct Bank<K: Opening> {
     of: PhantomData<K>,
     ghost adds_up: { waiting + shipped ≡ K-Opening.total },
     ghost fits: { waiting + shipped < 256 },
-}
-
-impl<K: Opening> Drop for Bank<K> {
-    fn drop(&mut self) {}
 }
 
 impl<K: Opening> Bank<K> {
@@ -25638,6 +25650,7 @@ The rule is the promise of `close`, but it has to hold all the time and not only
 The type and the method:
 
 ```rattle
+#[derive_where(Drop)]
 #[keyed_by(Opening)]
 pub struct Bank<K: Opening> {
     waiting: u8,
@@ -25665,7 +25678,7 @@ concepts: Half, ghost state, Mutex, exact result
 
 Two threads each add 1 to a shared total. Afterwards it is 2. Everybody can see that, but the rule from the last lesson can’t say it. While the lock is free the total may be 0, 1 or 2, and all three are fine.
 
-What is missing is a memory of who did what. `std::algebra::Half` provides it. `Half::pair()` makes two halves of one counter. Both always show the same number, and the number changes only when **both halves are together**, in a call of `advance`.
+What is missing is a memory of who did what. `std::algebra::Half` provides it. `Half::pair()` makes two halves of one counter. Both always show the same number, and the number changes only when **both halves are together**, in a call such as `advance`, which adds 1 to both.
 
 Give one half to the thread and put the other behind the lock:
 
@@ -25674,7 +25687,9 @@ Give one half to the thread and put the other behind the lock:
 | Who can reach it | Only this thread | Whoever holds the lock |
 | What it tells | How often **I** have added | How often **that thread** has added |
 
-The thread’s half can’t change behind its back. So the thread knows its own number exactly, even when it doesn’t hold the lock. The rule on the shared data then says: the total is the sum of both counters.
+The thread’s half can’t change while the thread isn’t looking. So the thread knows its own number exactly, even when it doesn’t hold the lock. The rule on the shared data then says: the total is the sum of both counters.
+
+Each pair has a name, a number that `Half::pair()` chooses. In a contract, `h.name` is that name and `specs.count h` is the number that the half shows. `specs.IsNew n pair` says that both halves have the name `n` and show 0. As in the last exercise, a trait holds what is known only at run time, here the names of both pairs.
 
 The program is longer than others in this course. Read `src/tally.rt` first.
 
@@ -25810,10 +25825,10 @@ named = record {
 **Step by step**
 
 1. The rule `adds_up` ties the total to the two halves behind the lock. The rule `names` says to which pairs they belong, since `advance` works only on halves of the same pair.
-2. `add_first` needs the caller’s half. It advances both halves of the first pair and adds 1 to the total, so `adds_up` holds again. A thread that has no half can’t add anything.
-3. Each closure owns its half while it runs, and gives it back at the end. Its contract says that the count rose from 0 to 1. The other thread can’t affect that.
-4. `finish` brings the halves together once more. Two halves of one pair show the same number, so the total is the sum of what the threads know: 1 + 1.
-5. `named` gives the two pairs their names. The names are known only at run time, so `Brand` stands for them, and `proofs/Invariants.antt` says where they come from.
+2. `add_first` needs the caller’s half. It advances both halves of the first pair and adds 1 to the total, so `adds_up` holds again. A thread that has no half can’t add anything. `strict_add` panics if the sum doesn’t fit. A plain `+= 1` would need a proof that it always does.
+3. Each closure owns its half while it runs, and gives it back at the end. The contract of `add_first` says that the count rose by 1, so it is 1 now. The other thread can’t affect that.
+4. `finish` brings the halves together once more. The contract of `advance` also says that both showed the same number before the call, and `finish` calls it only for that fact. So the total, which no longer changes, is the sum of what the threads know: 1 + 1.
+5. `two_visits` creates the pairs and `named` takes them as parameters. That step is needed because `proofs/Invariants.antt` can give the members of `Brand` only from the parameters of the function that calls `visit::<Brand>`.
 
 **What does it cost?** A `Half` is a value for the proof. It has no counter that you could read at run time. What you pay is the longer text.
 
@@ -25852,7 +25867,7 @@ The root is given. Three pieces are missing elsewhere:
 
 1. `src/tally.rt`: `Tally` has the rule `names`. Add the rule that connects `total` with both counters.
 2. `src/tally.rt`: `add_second` adds to the total and forgets its halves. Compare it with `add_first`.
-3. `proofs/Invariants.antt`: each door has a loop. The invariants say that `own` still belongs to the same pair. Add how far it has counted. `now.for-counter` is the number of finished passes, and `count` is already imported.
+3. `proofs/Invariants.antt`: each door has a loop. The invariants say that `own` still belongs to the same pair. Add how far it has counted. `now.for-counter` is the number of finished passes, and `count` is already imported. Both functions are generic, so their records take one more argument. Keep those lines and the name `loop-own`.
 
 For `solve(9, 200)` the result is 209.
 
@@ -26187,13 +26202,13 @@ def build():
 ```
 
 ### Editorial
-Three facts meet in `finish`. Each door knows its own count, which the loop invariant gives. The rule knows the total as a sum of the counts behind the lock. And two halves of a pair show the same number.
+`finish` combines three facts. Each door knows its own count, which the loop invariant gives. The rule knows the total as a sum of the counts behind the lock. And two halves of a pair show the same number.
 
 **Read the proof from the end.** `solve` needs `first + second`. `finish` gives the sum of the counts of both returned halves. `work_first` and `work_second` give those counts. Each step uses one contract, and no step mentions the order of the threads.
 
 **The overflow.** `strict_add` panics if the total doesn’t fit into 32 bits. The contract holds if the function returns, so nothing has to be proved about that here. In a function that must not panic, you would need a bound for both counters.
 
-**What the approach scales to.** The tally could be a map, and the counters could be lists of what each thread has sent. The library has more such pieces next to `Half`, in `std::algebra`. The pattern is the same: one part with the thread, one behind the lock, and a rule that connects them.
+**Larger uses.** The tally could be a map, and the counters could be lists of what each thread has sent. With `std::algebra::Element` you can define such shared facts yourself, and `Half` is one use of it. The pattern is the same: one part with the thread, one behind the lock, and a rule that connects them.
 
 The type and the two invariants:
 

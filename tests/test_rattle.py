@@ -309,9 +309,12 @@ def test_labs_with_several_source_files(course, tmp_path, monkeypatch):
         (solution + "unsafe extern fn more() {}\n", "a module can have"),
         (solution + "#[path(more)] fn more() {}\n", "a module can have"),
         (solution + "#[unconfined] fn more() {}\n", "a module can have"),
-        (solution + "}\n", "the braces of each module"),
-        (solution + "fn more() {\n", "the braces of each module"),
-        (solution + 'fn more() { print("{") }\n', "strings"),
+        (solution + "}\n", "src/quota.rt: check the braces of this module"),
+        (solution + "fn more() {\n", "src/quota.rt: check the braces of this module"),
+        (solution.replace("impl Quota", "}\nimpl Quota"), "src/quota.rt: check the braces of this module"),
+        (solution + 'fn more() { print("{") }\n', "src/quota.rt: write comments"),
+        # A line ends where the compiler ends it, so that a comment can't swallow the next one.
+        (solution.replace("your module.\n", "your module.\u2028"), "restore the first file"),
     ]:
         assert changed != solution
         with pytest.raises(CompileError, match=re.escape(message)):
@@ -353,6 +356,8 @@ def test_limits_on_system_calls_are_fixed(course):
         assert changed != solution
         with pytest.raises(CompileError, match="restore the starter’s specs/Allows.antt"):
             rattle._program(changed, starter, [[[5, 7]]])
+    with pytest.raises(CompileError, match="mod and use lines"):
+        rattle._program(solution.replace("mod store;", "mod store;\nuse rules::accepted;"), starter, [[[5, 7]]])
     with pytest.raises(CompileError, match="restore the starter’s specs/Lib.antt"):
         rattle._program(solution.replace("pub mod Allows", ""), starter, [[[5, 7]]])
 

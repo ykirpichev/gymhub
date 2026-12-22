@@ -79,7 +79,7 @@ def _split(source: str) -> tuple[str, dict[str, str]]:
     return code, files
 
 
-def _plain(source: str) -> str:
+def _plain(source: str, name: str = "solution.rt") -> str:
     """The program with its comments blanked, refusing what Rattle and AnTT read differently.
 
     A clause is AnTT inside Rattle, and each has its own comments and quotes. The checks on a
@@ -88,7 +88,7 @@ def _plain(source: str) -> str:
     """
     source = re.sub(r"//[^\n]*", lambda m: " " * len(m[0]), source)
     if re.search(r"""--|\{-|-\}|/\*|[«»"]|'\\?[{}]'""", source):
-        raise CompileError("solution.rt: write comments with //, put a space between a minus sign and a brace or "
+        raise CompileError(f"{name}: write comments with //, put a space between a minus sign and a brace or "
                            "another minus sign, and leave out strings and quoted braces.")
     return source
 
@@ -171,35 +171,38 @@ def _contract_hint(detail: str, inputs: list[list]) -> str:
 
 
 def _lines(text: str) -> list[str]:
-    return [line.rstrip() for line in text.strip().splitlines()]
+    return [line.rstrip() for line in text.strip().split("\n")]  # where the compiler ends a line
 
 
-def _scan(body: str, depth: int, contract: bool, total: bool) -> None:
+def _scan(body: str, name: str, contract: bool, total: bool) -> None:
     """Refuse a body that ends early, or a module that reaches outside its file."""
+    module = name != "solution.rt"
+    depth = 0 if module else 1
     body = re.sub(r"#\[derive(?:_where)?\([\w, ]+\)\]", "", body)
     if contract:  # a helper here can have a contract of its own
         body = body.replace("#[total]", "")
-    elif not depth:  # a module of a practice lab may do IO
+    elif module:  # a module of a practice lab may do IO
         body = re.sub(r"#\[(?:total|unconfined)\]", "", body)
     if total:  # each unsafe use is proved
         body = re.sub(r"\bunsafe\b", "", body)
-    if not depth:  # a type's invariant can cite a bound's ghost members
-        body = re.sub(r"#\[keyed_by\([\w, ]+\)\]", "", body)
+    if module:  # a type's invariant can cite a bound's ghost members
+        body = re.sub(r"#\[(?:keyed_by\([\w, ]+\)|never_panics)\]", "", body)
     # Imports and modules with a body stay local, and so do lifetimes and loop labels.
     # `mod name;` would read another file. A quote that is left over is refused.
     body = re.sub(r"""(?:\bb)?'(?:\\(?:x[0-9a-fA-F]{2}|[nrt0'"\\])|[^'\\\n])'""", " 0 ", body)
     body = re.sub(r"'[A-Za-z_]\w*", " ", body)
     body = re.sub(r"\bmod\s+\w+\s*(?=\{)", " ", body)
-    module = not depth
     for token in _tokens(body):
-        if (not depth and not module) or depth < 0 or token in ('"', "'", "#", "mod", "extern", "unsafe", "macro_rules"):
-            raise CompileError("solution.rt: submit only the body of the supplied function, using // comments."
-                               if not module else "solution.rt: a module can have functions, types, traits and imports. "
-                               "Leave out other modules, macros, extern, unsafe and other attributes, and use // comments.")
+        if depth < 0:
+            break
+        if (not depth and not module) or token in ('"', "'", "#", "mod", "extern", "unsafe", "macro_rules"):
+            raise CompileError(f"{name}: a module can have functions, types, traits and imports. Leave out other modules, macros, "
+                               "extern, unsafe and other attributes, and use // comments." if module
+                               else "solution.rt: submit only the body of the supplied function, using // comments.")
         depth += (token == "{") - (token == "}")
     if depth:
-        raise CompileError("solution.rt: check the braces of solve and use // comments." if not module
-                           else "solution.rt: check the braces of each module.")
+        raise CompileError(f"{name}: check the braces of this module." if module
+                           else "solution.rt: check the braces of solve and use // comments.")
 
 
 def _program(source: str, starter: str, inputs: list[list], expected=None) -> str:
@@ -222,14 +225,16 @@ def _program(source: str, starter: str, inputs: list[list], expected=None) -> st
     end = "contract" if _open(fixed) else 0  # an open contract is the learner's to write
     kept = [_tokens(h.string[h.start():h.start(end) if end else h.end()]) for h in (header, fixed)]
     if kept[0] != kept[1]:
+        if header["crate"] != fixed["crate"] and _tokens(header["crate"] or "") != _tokens(fixed["crate"] or ""):
+            raise CompileError("solution.rt: keep the starter’s mod and use lines above solve. Write your own use lines inside solve.")
         raise CompileError("solution.rt: restore the starter’s signature and contract.")
     # Local helpers in practice labs stay inside solve. No extra top-level
     # item can redefine a name in a contract or replace the test driver.
-    _scan(source[header.end():], 1, _contract(fixed), bool(fixed["total"]))
+    _scan(source[header.end():], "solution.rt", _contract(fixed), bool(fixed["total"]))
     for name in files:
         if name.startswith("src/"):
-            files[name] = _plain(files[name])
-            _scan(files[name], 0, _contract(fixed), bool(fixed["total"]))
+            files[name] = _plain(files[name], name)
+            _scan(files[name], name, _contract(fixed), bool(fixed["total"]))
     kinds, mode = _interface(fixed)
     lines = [source]
     if mode == "tcp":

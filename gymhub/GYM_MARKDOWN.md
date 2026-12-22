@@ -360,7 +360,7 @@ A lab can have several source files. Declare each with `mod name;` above `solve`
 it below a line `//@ src/name.rt`. The learner may change the bodies and contracts in it. Begin a file with `// Given`,
 also the first one, to fix it. The contract of `solve` is always fixed. `//@ specs/Allows.antt` limits the system calls
 of each module, needs `pub mod Allows` in `specs/Lib.antt`, and is fixed too. A module can hold functions, types,
-traits and imports, with the attributes `total`, `derive`, `derive_where` and `keyed_by`, and `unconfined` in a lab without a contract.
+traits and imports, with the attributes `total`, `derive`, `derive_where`, `keyed_by` and `never_panics`, and `unconfined` in a lab without a contract.
  In `problem.py`, reject
 inputs outside the precondition with `ValueError`. For a mutable argument, return
 `[receipt, final_byte]` from the Python reference.
