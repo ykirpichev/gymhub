@@ -13,6 +13,10 @@ on:
     branches: [main]
     paths: *paths
   workflow_dispatch:
+    inputs:
+      slugs:
+        description: Lessons and labs to check, separated by spaces (default is all)
+        default: ""
 
 permissions:
   contents: read
@@ -54,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(inputs.slugs && '[1]' || '[1, 2, 3, 4, 5, 6]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
@@ -66,7 +70,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Check the lessons and labs
+        env:
+          SLUGS: ${{ inputs.slugs }}
         run: |
           pip install -q numpy rich pyyaml
           sudo mkdir -p /opt/gym && sudo ln -s /tmp/rattle /opt/gym/rattle
-          PYTHONPATH=. python deploy/rattle/check_course.py --shard ${{ matrix.shard }}/6
+          PYTHONPATH=. python deploy/rattle/check_course.py $SLUGS --shard ${{ matrix.shard }}/${{ inputs.slugs && 1 || 6 }}
