@@ -50,7 +50,7 @@ const courseStories = {
     journey: "Start with your first script, then control flow, collections, functions and classes. Add types and pattern matching, generators, the standard library, and data structures and algorithms. Parse text, recover a binary log and query SQLite. Then run work concurrently, test and debug it, and make it fast. Finish with a build tool that orders targets, skips what hasn't changed and runs the rest in parallel.",
     reflect: "Which of your solutions would still be correct and fast with a hundred times the input, and which test shows it?",
     chapters: {
-      py_first: "Use functions, integers and f-strings to bill API calls and format byte counts.",
+      py_first: "See what happens when a program runs, then use functions, conditions and a loop to bill API calls and format byte counts.",
       py_strings: "Use loops, slicing and string methods to track a pool and parse duration strings.",
       py_collections: "Use lists, dicts, sets and sort keys to index documents, rank results and merge outage windows.",
       py_functions: "Use closures, dispatch tables and decorators to build a transform pipeline, retry failed calls and cache results for a while.",
@@ -61,7 +61,7 @@ const courseStories = {
       py_structures: "Use deque, heapq, bisect, OrderedDict and dynamic programming for sliding maxima, an LRU cache, a running median, routes and spelling suggestions.",
       py_parsing: "Use json, datetime, csv and re to flatten configs, count events across time zones and parse quoted fields and log lines.",
       py_files: "Use temporary files, seek, bytearray and struct to replace a file safely, show its last lines, split a stream and recover a damaged log.",
-      py_sqlite: "Use parameters, transactions, upserts and joins to count visits and report the last good deploy.",
+      py_sql_basics: "Select and change rows, then use parameters, transactions, upserts and joins to count visits and report the last good deploy.",
       py_concurrency: "Use threads, coroutines and futures to run a worker pool, crawl, hedge requests, share one call between many callers and batch requests.",
       py_testing: "Use modules, assert-based tests and a debugger to catch five broken implementations and fix five bugs in one report.",
       py_profiling: "Use a profiler and compact arrays to speed up a slow report and store a time series in little memory.",
