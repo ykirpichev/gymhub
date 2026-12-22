@@ -26,10 +26,10 @@ const path = require('node:path');
         window.fail = e => { throw e; };
         window.calls = [];
         window.data = { task: { title: 'Example task', modes: ['practice'], statement: 'Practice safely.', env: {}, hints: [] },
-          week: { competition_id: 'week/example', title: '<img src=x onerror="window.leaked=1">' }, sessions: [], remote: { available: false } };
+          sessions: [], remote: { available: false } };
         window.entrants = { entrants: [
           { entrant_id: 'solo_ann', solo: true, members: [{ kind: 'human', id: 'ann' }] },
-          { entrant_id: 'team_ann', name: 'Our team', view: 'hybrid-team', members: [{ kind: 'human', id: 'ann' }] }
+          { entrant_id: 'team_ann', name: '<img src=x onerror="window.leaked=1">', view: 'hybrid-team', members: [{ kind: 'human', id: 'ann' }] }
         ] };
         window.api = async (url, options) => {
           if (!options) return url === '/api/env/entrants' ? entrants : data;
@@ -45,69 +45,48 @@ const path = require('node:path');
       await page.addScriptTag({ path: path.join(dir, 'hosted.js') });
       await page.addScriptTag({ path: path.join(dir, 'envtasks.js') });
       await page.evaluate(() => reset());
-      const picker = page.getByLabel('Attempt type');
-      assert.equal(await picker.inputValue(), 'challenge'); // Preserve the existing weekly default.
-      assert.equal(await page.locator('#env-work img').count(), 0);
-      await picker.focus();
-      await page.keyboard.press('p');
-      await page.keyboard.press('Enter');
-      await page.keyboard.press('Tab');
-      assert.equal(await picker.inputValue(), 'practice');
-      assert.match(await page.getByRole('status').innerText(), /does not enter the weekly leaderboard/);
+      assert.equal(await page.getByLabel('Attempt type').count(), 0);
       await page.getByLabel('Play as').selectOption('team_ann');
+      assert.match(await page.locator('#env-attempt-policy').innerText(), /Selected roster · <img/);
+      assert.equal(await page.locator('#env-work img').count(), 0);
       await page.locator('#env-start').focus();
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => calls.length === 1);
       assert.deepEqual(await page.evaluate(() => calls[0]), { url: '/api/env/sessions', body: { gym: 'systems', slug: 'pair', entrant_id: 'team_ann', where: 'local' } });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
-      await page.evaluate(() => reset());
-      await page.locator('#env-start').click();
-      assert.equal(await page.evaluate(() => calls[0].url), '/api/env/competitions/week%2Fexample/sessions');
-
-      // Errors preserve the user's choice; no automatic fallback to the other mode.
+      // A refused start shows why and can be tried again.
       await page.evaluate(() => { rejectStart = true; return reset(); });
-      await picker.selectOption('practice');
       await page.locator('#env-start').click();
       await page.getByText('Attempt limit reached', { exact: true }).waitFor();
-      assert.equal(await picker.inputValue(), 'practice');
       assert.equal(await page.locator('#env-start').isEnabled(), true);
       await page.evaluate(() => { rejectStart = false; });
 
-      // Quick-agent creation captures the choice before its network reply, for remote work too.
+      // A quick agent team starts the attempt once it exists, in the browser where it can.
       await page.evaluate(() => {
         data.task.team = { parts: [{ id: 'one', title: 'One', kind: 'exact', paths: [] }] };
         data.remote.available = true;
         localStorage.setItem('gymhub.quickAgents', JSON.stringify(['claude']));
         return reset();
       });
-      await picker.selectOption('practice');
       await page.getByRole('button', { name: 'Play with my agent', exact: true }).click();
       await page.waitForFunction(() => typeof finishQuick === 'function');
       await page.locator('form[data-quick] input[value="agents"]').check();
       assert(await page.locator('form[data-quick] button.primary').isDisabled());
       await page.locator('form[data-quick] input[value="me"]').check();
-      await picker.selectOption('challenge');
       await page.evaluate(() => finishQuick({ entrant: { entrant_id: 'quick_team' } }));
       await page.waitForFunction(() => calls.length === 2);
       assert.deepEqual(await page.evaluate(() => calls[1]), { url: '/api/env/sessions', body: { gym: 'systems', slug: 'pair', entrant_id: 'quick_team', where: 'remote' } });
 
-      // Only advertise practice when the task permits it, and drop the weekly route when it closes.
-      await page.evaluate(() => { data.task.team = null; data.task.modes = ['competition']; return reset(); });
-      assert.equal(await picker.count(), 0);
-      await page.locator('#env-start').click();
-      assert.equal(await page.evaluate(() => calls[0].url), '/api/env/competitions/week%2Fexample/sessions');
-      await page.evaluate(() => { data.week = null; data.task.modes = ['practice']; return reset(); });
-      assert.equal(await picker.count(), 0);
-      await page.locator('#env-start').click();
-      assert.equal(await page.evaluate(() => calls[0].url), '/api/env/sessions');
+      // A task that does not allow practice cannot be started.
+      await page.evaluate(() => { data.task.team = null; data.task.modes = ['assessment']; return reset(); });
+      assert.equal(await page.locator('#env-start').count(), 0);
+      await page.getByText('This task is not open for practice.').waitFor();
       const finish = await page.evaluate(() => envFinish({ session_id: 'practice', result: { status: 'passed', reward: 1, tier: 'trusted_worker' }, entrant: {} }, {}));
-      assert.match(finish, /Practice result/);
-      assert.doesNotMatch(finish, /start a new weekly challenge attempt/);
-      const failed = await page.evaluate(() => envFinish({ result: { message: "Not graded" } }, {}, { competition_id: 'open-week' }));
+      assert.match(finish, /Task passed/);
+      const failed = await page.evaluate(() => envFinish({ result: { message: "Not graded" } }, {}));
       assert.match(failed, /Not scored/);
-      assert.doesNotMatch(failed, /Practice completed/);
-      assert.match(failed, /start a new weekly challenge attempt/);
+      for (const html of [finish, failed]) assert.doesNotMatch(html, /leaderboard|challenge/i);
       assert.equal(await page.evaluate(() => window.leaked), undefined);
       // Clicking an agent suggestion is a local draft, scoped to that chat.
       await page.evaluate(() => {

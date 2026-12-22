@@ -4,7 +4,7 @@ Status: built 7 Dec 2026. Code: `gymhub/envtasks/__init__.py` (`mode`, `allowed`
 `gymhub/board/auth.py` (`redeem_pilot_invite`); tests `tests/test_envtasks_pilot.py`.
 
 M3 invites 10 to 20 engineers before anything is public. The board stays as it is for everyone else:
-only the people in the pilot see **Tasks** and the weekly challenge.
+only the people in the pilot see **Tasks**.
 
 ## Turning it on
 
@@ -55,8 +55,7 @@ Send this with the invite link (edit the dates):
 > 6. After each task, tell us in two minutes what you thought (questions below). That's what the pilot
 >    is for.
 >
-> You may use AI assistants when practicing. In the weekly challenge, say so: humans, agents and
-> human+agent teams are ranked in separate views. We never train models on your work.
+> You may use AI assistants when practicing. We never train models on your work.
 
 ### Feedback after each task
 
@@ -90,13 +89,6 @@ $0.0002. At `GYMHUB_DAILY_MODAL_USD` (default $3, so at most about $90 a month) 
 pause until 00:00 UTC; open ones and verifications go on. Admin > Tasks shows today's estimate, the last
 7 days and the estimate per task, next to starts, completions, infra failures and start waits. It is an
 estimate: Modal's own account spending limit is the real cap.
-
-## Before announcing a week's standings
-
-On the week's challenge page, an admin presses **Check the top 10 again**: the hidden tests run again on
-the top entrants' best attempts, with fresh random cases (threat T3). A result that scores lower keeps the
-lower reward and shows ↓ on the leaderboard; one that holds shows ✓. Do it after the week closes and
-before you share the standings.
 
 ## Before inviting anyone
 

@@ -64,6 +64,10 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 - **Team summaries:** notes and badges describe recorded activity without inferring ability, total contribution, rework or staffing needs.
 - **Compute:** machines are private by default, an admin's machines and pool bridge too: they run only their owner's jobs until shared. *Share the pool…* on the Compute page (or *Share…* next to a machine) shares with people by email or with everyone. Other people's jobs wait with a note saying why. Boards where members ran code on the admin's pool need the admin to share it once.
 
+### Removed
+
+- Simulations are gone: visual labs, skill rounds, agent drills, Last 100 Seats, the Arena, agent benchmarks and the weekly challenge. Old links open Learn. Repository tasks, team tasks and your own agents stay, and every new attempt is practice. Scores already recorded are kept.
+
 ## [0.1.0] - unreleased
 
 The first public release.

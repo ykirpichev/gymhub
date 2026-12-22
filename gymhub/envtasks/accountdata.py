@@ -164,11 +164,5 @@ def delete(store: Store, uid: str, gone, blobs=None) -> None:
         doc = store.get("standings", competition_id)
         if doc and any(row.get("owner_uid") == uid for row in (doc.get("entries") or {}).values()):
             store.transact("standings", competition_id, scrub)
-    try:
-        from gymhub.envtasks import competitions
-
-        competitions.clear_cache()
-    except Exception:  # noqa: BLE001
-        pass
     for profile_id in _profiles(store, uid):
         gone("profiles", profile_id)

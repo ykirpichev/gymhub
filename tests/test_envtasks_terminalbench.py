@@ -199,21 +199,6 @@ def test_import_records_source_and_validates(checkout, tmp_path):
         assert (dest / "task" / rel).read_bytes() == (checkout / "good-task" / rel).read_bytes()
 
 
-def test_manifest_needs_a_pinned_image_then_matches_the_a2_contract(checkout, tmp_path):
-    from gymhub.envtasks.benchmarks import contracts
-
-    dest = tb.import_task(checkout, "good-task", tmp_path / "gym")
-    with pytest.raises(tb.TerminalBenchError, match="pin"):
-        tb.manifest(dest)
-    image = f"ghcr.io/x/tb:env-{importer.env_digest(dest)}@sha256:{'b' * 64}"
-    importer.pin(dest, image)
-    manifest = tb.manifest(dest)
-    assert manifest["benchmark"]["instance_id"] == "good-task"
-    assert manifest["environment"]["network"] == "none" and manifest["environment"]["image"] == image
-    assert manifest["verifier"]["capability"] == "benchmark/snapshot@1"
-    assert contracts.task_id(manifest) == contracts.task_id(tb.manifest(dest))  # deterministic identity
-
-
 def test_cli(checkout, tmp_path, capsys):
     assert cli(["terminal-bench", "survey", str(checkout)]) == 0
     out = json.loads(capsys.readouterr().out)
