@@ -13,8 +13,7 @@ async function check(browser, base, width) {
   });
   let reports = 0;
   page.on("request", req => { if (req.url().endsWith("/api/env/admin/pilot")) reports++; });
-  await page.goto(base + "/static/try.html");
-  await page.locator("#verdict a").click();
+  await page.goto(base + "/#/gyms");
   const paths = page.locator(".practice-paths article");
   await paths.first().waitFor();
   assert.equal(await page.locator("#env-pilot").count(), 0);

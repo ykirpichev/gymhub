@@ -6,12 +6,11 @@ Choose **Generate plan** to start generation, which may incur inference charges.
 
 The local pilot requires dev authentication, a loopback address, OpenCode 2.5.1 at `.tools/opencode` and an operator-provisioned `.cache/gymhub/planner.json`. Its fields are `project` (Google Cloud project ID), `gcloud` (absolute CLI path) and `endpoint` (the staging DeepSeek model identifier). These files are local and ignored by Git. The operator needs approved access to the staging inference secret. The board reads version 1 of `gymhub-hosted-staging-inference` on demand. No key goes into the configuration, browser or OpenCode. The harness runs in a temporary directory with tools, MCP, plugins and title generation disabled. A single-use loopback provider limits each generation to one upstream request and 16,384 output tokens, including reasoning. This uses the staging inference account directly, outside Arena budgets and reservations.
 
-On [gymhub.dev](https://gymhub.dev/#/plans/new), sign in with the production owner account or a member account with plan generation enabled. Reload the page after access changes. The production planner requires app authentication, the public domain and the production Cloud Run service. Plans stay in the browser profile and site where you create them. Localhost plans remain separate.
+On [gymhub.dev](https://gymhub.dev/#/plans/new), every signed-in member can generate plans and ask questions about their courses. The production planner requires app authentication, the public domain and the production Cloud Run service. Plans stay in the browser profile and site where you create them. Localhost plans remain separate.
 
-Production planning and study chat share a paid inference account and a 15-second cooldown per user. An operator can grant each feature independently by updating fields in the Firestore document `study_chat_access/{uid}` for the registered account ID. Preserve the other fields when changing a grant.
+A member can generate 5 plans and send 100 study questions a day (UTC), with 15 seconds between plans and 3 seconds between questions. Members' requests count toward the [monthly AI cap](board.md#monthly-ai-cap) and stop when it is reached. A DeepSeek request counts at the most it can cost, because the endpoint reports no usage.
 
-- Set `can_generate_plans` to the boolean `true` to enable plans from public activities and original study cards. Remove the field to revoke generation.
-- Set `gyms` to a list such as `["usaaio-round-1"]` to enable chat for those courses. The member must still have access to each course and its tutor must be enabled. Remove a course from the list to revoke its chat access.
+An operator can turn a feature off for one account in the Firestore document `study_chat_access/{uid}`: set `can_generate_plans` or `study_chat` to the boolean `false`. Remove the field to turn it on again. A course whose owner turned its tutor off has no study chat.
 
 Repository assistance remains restricted to the owner.
 
@@ -51,10 +50,6 @@ For new material, return a JSON document that the learner can paste into Plans. 
 ```
 
 Plans support up to 30 days and 12 steps a day. A day may include a short `goal` and an optional `ask` and `check` pair for spoken practice. Agents with a URL encoder can also put the percent-encoded JSON after `#/plans/open/`. Plan links contain the plan itself, so keep personal details out of URLs. Opening a link previews the plan. Saving it creates a browser-local copy. An identical plan reopens with its existing progress.
-
-## Agent benchmarks
-
-[Read a paper with an agent or run a controlled comparison](agent-benchmarks.md) in **Learn → Agent benchmarks**. Run the same seed twice, first solo and again with your experimental suggestion. Compare the commands, observations and checks.
 
 ## Team chat
 

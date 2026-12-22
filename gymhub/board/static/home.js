@@ -466,24 +466,8 @@ function planIntro({plan, step, day, resume}) {
 function learningPreview(visitor) {
   const examples = [
     {
-      name: "AI Coach", icon: "chat", title: "center_rows.py",
-      detail: "Ask the coach to review your code and explain the last failing test.",
-      body: `<pre><span>def</span> <b>center_rows</b>(x):
-    means = x.mean(axis=<em>1</em>)
-    <span>return</span> x - means</pre>
-        <div class="preview-error">Shape mismatch: (3, 4) and (3,)</div>
-        <p><b>Coach</b> NumPy compares shapes from the right, so 4 and 3 clash. How could you keep the column dimension so the means have shape <code>(3, 1)</code>?</p>`,
-    },
-    {
-      name: "Context agents", icon: "nodes", title: "NumPy · Broadcasting",
-      detail: "Select a formula or passage in a lesson and ask about it without leaving the page.",
-      body: `<blockquote>Two dimensions are compatible when they’re equal or <mark>one of them is 1</mark>.</blockquote>
-        <strong>Why can I subtract a single column from a 3 × 4 array?</strong>
-        <p><b>Context agent</b> With a <code>(3, 1)</code> column, NumPy reuses each row’s value across all four columns. You only need to store three values.</p>`,
-    },
-    {
-      name: "Agentic study plans", icon: "calendar", title: "NumPy · 3-day plan",
-      detail: "Tell an agent what you know, your goal and your time budget. Get daily lessons and exercises.",
+      name: "Personal study plans", icon: "calendar", title: "NumPy · 3-day plan",
+      detail: "Tell an agent what you know, your goal and your time. It picks lessons and exercises for each day.",
       body: `<blockquote>“I know Python. Help me learn NumPy broadcasting in 15 minutes a day.”</blockquote>
         <ol>
           <li>Predict the shape of a sum</li>
@@ -491,9 +475,25 @@ function learningPreview(visitor) {
           <li>Debug a broadcasting error</li>
         </ol>`,
     },
+    {
+      name: "Help in context", icon: "nodes", title: "NumPy · Broadcasting",
+      detail: "Select a formula or a line of code and ask. The answer opens beside the page, and follow-ups remember the conversation.",
+      body: `<blockquote>Two dimensions are compatible when they’re equal or <mark>one of them is 1</mark>.</blockquote>
+        <strong>Why can I subtract a single column from a 3 × 4 array?</strong>
+        <p><b>Tutor</b> With a <code>(3, 1)</code> column, NumPy reuses each row’s value across all four columns. You only need to store three values.</p>`,
+    },
+    {
+      name: "AI Coach", icon: "chat", title: "center_rows.py",
+      detail: "The coach sees the exercise, your current code and your last failed run, so you never paste them into a chat.",
+      body: `<pre><span>def</span> <b>center_rows</b>(x):
+    means = x.mean(axis=<em>1</em>)
+    <span>return</span> x - means</pre>
+        <div class="preview-error">Shape mismatch: (3, 4) and (3,)</div>
+        <p><b>Coach</b> NumPy compares shapes from the right, so 4 and 3 clash. How could you keep the column dimension so the means have shape <code>(3, 1)</code>?</p>`,
+    },
   ];
   return `<section class="learning-preview" aria-labelledby="preview-heading">
-    <header><h2 id="preview-heading">How agents help you learn</h2>
+    <header><h2 id="preview-heading">Learn faster with agents that know your context</h2>
       <a href="${visitor ? "/guest" : ""}#/plans/numpy">Try the NumPy lab ${studioIcon("arrow")}</a></header>
     <div class="preview-layout">
       <div class="preview-choices" role="group" aria-label="Choose an example">
@@ -511,7 +511,7 @@ function learningPreview(visitor) {
           </article>`).join("")}
       </div>
     </div>
-    <small>AI features depend on your account and course.${visitor ? " Guest practice works without signing in." : ""}</small>
+    <small>${visitor ? "Sign in to use the AI features. Guest practice works without an account." : "AI features depend on your account and course."} You can also <a href="${visitor ? "/guest" : ""}#/plans/export">give our planning prompt to your own agent</a>.</small>
   </section>`;
 }
 
@@ -538,14 +538,15 @@ function goalIntro(visitor = false, joining = false, focus = null) {
         </div>
       </form>
       <div class="goal-links">${visitor
-        ? `<a href="/gyms">${studioIcon("layers")} Browse all courses</a>
-           <a class="guest-start" href="/guest">${studioIcon("book")} Practice as a guest</a>`
+        ? `<a href="/guest#/papers/flash-attention/quick">${studioIcon("book")} Read FlashAttention in ${paperPaths.quickMinutes} minutes</a>
+           <a href="/gyms">${studioIcon("layers")} Browse all courses</a>
+           <a class="guest-start" href="/guest">${studioIcon("code")} Fix a bug without an account</a>`
         : `<a href="#/papers">${studioIcon("book")} Predict a paper’s result</a>
            <a href="#/gyms" aria-label="Browse courses">${studioIcon("layers")} Courses</a>`}</div>`;
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
-       <h1>Solve hard problems <span>with AI agents.</span></h1>
-       <p>Turn your goal into a ${joining ? "personal study plan" : '<a href="#/plans">personal study plan</a>'}. Practice <span data-language="rust">Rust</span>, <span data-language="golang">Go</span> or <span data-language="rattle">Rattle</span>, debug PyTorch code with an AI coach and benchmark CUDA kernels on your own GPU.</p>
+       <h1>Understand a paper. <span>Then build its key idea.</span></h1>
+       <p>Read with a guide, then write the idea in code and run it. Learn faster with a ${joining ? "personal study plan" : '<a href="#/plans">personal study plan</a>'} made by an AI agent, and get help that already knows your code. Practice <span data-language="rust">Rust</span>, <span data-language="golang">Go</span> or <span data-language="rattle">Rattle</span>, debug PyTorch code and benchmark CUDA kernels on your own GPU.</p>
        ${prompt}</section>`
     : focus
       ? `${planIntro(focus)}
@@ -645,7 +646,7 @@ function goalMatches(goal, gyms, visitor, lab, discoveries = []) {
     else add(title, "Adaptive drill", href, id, library);
   }
   for (const item of practiceItems()) {
-    if (!["Interactive lab", "Skill round"].includes(item.format)) continue;
+    if (item.format !== "Interactive lab") continue;
     if (item.href === "#/plans/numpy" && (lab || drills.length)) continue;
     add(item.title, item.format + " · " + item.topic, base + item.href, item.topic, item.format, item.minutes);
   }
