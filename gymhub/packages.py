@@ -23,6 +23,8 @@ gym.json:
     tracks       [{"name", "summary" (optional, one sentence), "exercises": [slug, ...], "boss" (optional)}]:
                  order and grouping on the board. "boss" is one of the track's code exercises, its finale:
                  solving it earns the track's badge and marks the whole track done (gymhub/medals.py)
+    playground   a code exercise whose solution is a whole program: the board runs the programs in the
+                 gym's lessons with this exercise's grader (static/lesson-program.js)
     medals       {"silver": ratio, "gold": ratio}: medals on benchmarked exercises, by the baseline's
                  time over yours in the same run (gymhub/medals.py). problem.json may set its own.
     warmup       [slug, ...]: worked examples, listed but not counted as exercises
@@ -270,6 +272,8 @@ def public_catalog(package: Package) -> dict:
                      for t in package.manifest.get("tracks", [])]
     if "levels" in package.manifest:
         gym["levels"] = package.manifest["levels"]
+    if package.manifest.get("playground"):
+        gym["playground"] = package.manifest["playground"]
     if package.manifest.get("medals"):
         gym["medals"] = package.manifest["medals"]
     return {"gym": gym, "problems": problems}
@@ -395,6 +399,8 @@ def validate(package: Package) -> list[str]:
         boss = track.get("boss")
         if boss is not None and (boss not in track.get("exercises", []) or (boss in found and _kind(package, boss) != "code")):
             errors.append(f"{where}: track {track.get('name')!r}: boss is one of the track's own code exercises")
+    if "playground" in manifest and (manifest["playground"] not in found or _kind(package, manifest["playground"]) != "code"):
+        errors.append(f"{where}: playground is one of the gym's own code exercises")
     if "medals" in manifest:
         errors.extend(f"{where}: {error}" for error in medals.threshold_errors(manifest["medals"]))
     for slug in package.slugs():

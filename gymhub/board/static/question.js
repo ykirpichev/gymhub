@@ -327,6 +327,11 @@ async function renderQuestion(gymId, slug, data) {
   // The scratchpad loads on demand. Wire the page first, so "Mark as read" works while it loads.
   if (problem.kind === "lesson") {
     const statement = view.querySelector(".q-statement");
+    if (gym.playground && !state.guest && state.me?.can_run) {
+      import("./lesson-program.js")
+        .then(({mountPrograms}) => { if (statement.isConnected) mountPrograms(statement, gymId, gym.playground); })
+        .catch(error => console.warn("Lesson programs can't run", error));
+    }
     await studyPlans.lessonTools(statement, problem, gymId, Boolean(gym.levels));
     if (!statement.isConnected) return;
   }

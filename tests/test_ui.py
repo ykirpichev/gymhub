@@ -426,6 +426,12 @@ def test_rattle_signed_out(live_board):
     subprocess.run(["node", str(REPO / "tests/ui/check_rattle_guest.cjs"), base], cwd=REPO, check=True, timeout=60)
 
 
+@pytest.mark.parametrize("live_board", ["cpp"], indirect=True)
+def test_cpp_lesson_programs(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_lesson_programs.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
 @pytest.mark.parametrize("live_board", ["rattle"], indirect=True)
 def test_rattle_lesson_editor(live_board):
     base, _ = live_board
