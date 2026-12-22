@@ -85,6 +85,6 @@ from Rattle.dock.crate.given use pairs-has_pair-given
 
 abbrev pub pairs-has_pair {𝓁} : pairs-has_pair-given {𝓁, _}
 pairs-has_pair = record {
-  loop-i = λ now. now.shelf.now.0 ≡ now.args.shelf.old.0;
-  loop-j = λ now. now.shelf.now.0 ≡ now.args.shelf.old.0;
+  loop-i = λ now. now.shelf.old.0 ≡ now.args.shelf.old.0;
+  loop-j = λ now. now.shelf.old.0 ≡ now.args.shelf.old.0;
 }

@@ -90,8 +90,8 @@ from Rattle.dock.crate.given use pairs-has_pair-given
 
 abbrev pub pairs-has_pair {𝓁} : pairs-has_pair-given {𝓁, _}
 pairs-has_pair = record {
-  loop-left = λ now. (now.shelf.now.0 ≡ now.args.shelf.old.0)
-      × (now.right ≤ length now.shelf.now.0)
-      × (2 * (now.right - now.left) ≤ now.shelf.now.1);
+  loop-left = λ now. (now.shelf.old.0 ≡ now.args.shelf.old.0)
+      × (now.right ≤ length now.shelf.old.0)
+      × (2 * (now.right - now.left) ≤ now.shelf.old.1);
   loop-left-measure = λ now. now.right - now.left;
 }

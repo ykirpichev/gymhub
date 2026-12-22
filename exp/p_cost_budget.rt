@@ -91,10 +91,10 @@ from Rattle.dock.specs use reach
 
 abbrev pub search-first_at_least {𝓁} : search-first_at_least-given {𝓁, _}
 search-first_at_least = record {
-  loop-left = λ now. (now.shelf.now.0 ≡ now.args.shelf.old.0)
+  loop-left = λ now. (now.shelf.old.0 ≡ now.args.shelf.old.0)
       × (now.left ≤ now.right)
-      × (now.right ≤ length now.shelf.now.0)
-      × (now.right - now.left < reach now.shelf.now.1);
+      × (now.right ≤ length now.shelf.old.0)
+      × (now.right - now.left < reach now.shelf.old.1);
   loop-left-measure = λ now. now.right - now.left;
 }
 
