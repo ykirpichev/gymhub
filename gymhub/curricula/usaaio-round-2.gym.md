@@ -198,22 +198,22 @@ Which operation is safe before evaluating the final model?
 ### Explanation
 The training median was fixed before anyone looked at the test set. Scaling on all rows leaks test statistics, choosing a threshold or tuning on test results leaks labels, and splitting augmented copies puts near-duplicates of a test image in training.
 
-## Weighted evaluation
-id: speed_1_3
+## The site hiding in the average
+id: hidden_site
 difficulty: medium
 minutes: 3
-concepts: macro average
+concepts: macro and pooled accuracy
 
-Two equally important sites report 92 correct of 100 and 12 correct of 20. Give the macro accuracy as a whole percent.
+A model is right on 80% of 300 images from two sites together. On the 240 images from site A alone it is right on 90%. What is the mean of the two site accuracies, in percent?
 
 ### Answer
-- 076
+- 065
 
 ### Hints
-- Give sites equal weight.
+- How many of its correct answers came from site B?
 
 ### Explanation
-The sites score 92% and 60%, and their mean is 76%. Pooling all rows gives 104/120, about 87%, because the larger site drowns the smaller one. Which average is right depends on what you promised to measure.
+There are 240 correct answers in total, and site A supplies 216 of them. That leaves 24 of 60 for site B, only 40%. The mean of 90% and 40% is 65%. The pooled 80% looked fine because site A has four times as many images.
 
 ## Audit recall by group
 id: group_hits
@@ -257,39 +257,39 @@ solve([0,0,0,1,1,1,1],[1,1,0,1,1,1,0],[1,0,1,1,1,0,1]) == [0.5,0.666666666666666
 ### Editorial
 Recall divides hits by positives, so rows with label 0 never matter, even if they are flagged. Count positives and hits per group in one pass. The product `y * flag` is 1 only for a true positive. The third test has a flag on a negative in group 0, and a solution that divides by all flags fails there.
 
-## When is a flag worth it?
-id: threshold_cost
+## When to ask a person
+id: review_band
 difficulty: medium
 minutes: 3
-concepts: decision theory, calibration
+concepts: expected cost, decision thresholds
 
-A model outputs calibrated probabilities of fraud. Missing a fraud costs 9 times as much as a false alarm. Correct decisions cost nothing. Above which probability, in percent, should you flag?
+A model gives a calibrated probability $p$ that a payment is fraud. Letting a fraud pass costs 100. Blocking a good payment costs 20. A person can check the payment for 8 and is always right. For some values of $p$ the check is the cheapest choice. How wide is this range, in percentage points?
 
 ### Answer
-- 010
+- 052
 
 ### Hints
-- At the threshold both choices have the same expected cost.
+- Write the expected cost of all three choices as functions of $p$. The check has to beat both others.
 
 ### Explanation
-Flagging a case with probability $p$ costs ${1}-p$ on average. Letting it pass costs ${9}p$. They are equal at $p=1/10$, so flag above 10%. The default threshold of 50% is only right when both mistakes cost the same.
+Passing costs ${1}00p$ on average, which exceeds 8 once $p$ is above 8%. Blocking costs ${2}0(1-p)$, which exceeds 8 while $p$ is below 60%. So the check is best between 8% and 60%, a range of 52 points. Without a person, you would block from $p=1/6$ on. That single threshold lies inside the range where asking is better.
 
-## Precision target
-id: drill_1_9
+## How far down the list?
+id: dig_deeper
 difficulty: medium
 minutes: 3
-concepts: precision
+concepts: precision, recall, ranking
 
-A detector finds 32 real cases. How many false alarms can it raise at most and still have a precision of at least 80%?
+A model sorts cases by risk. The top 20 contain 18 real ones and the next 20 contain 10. In the following 60, every fifth case is real. The rest of the list has none. You flag cases from the top and need a precision of at least 60%. What is the highest recall you can reach, in percent?
 
 ### Answer
-- 008
+- 075
 
 ### Hints
-- If 32 hits are 80% of all flags, how many flags are there?
+- The precision after 40 cases is still above the limit. Let $k$ be the number of cases you add from the third block.
 
 ### Explanation
-At 80% precision the 32 hits are part of at most ${3}2/0.8=40$ flags. That leaves room for 8 false alarms.
+There are ${1}8+10+12=40$ real cases. After 40 flags you have 28 of them, a precision of 70%. With $k$ more flags you need ${2}8+k/5\ge0.6(40+k)$, so $k\le10$. That gives 30 real cases among 50 flags and a recall of ${3}0/40=75\%$. A block with only 20% precision can still be worth entering, because the good start pays for it.
 
 ## Count the pairs
 id: auc_count
@@ -308,22 +308,22 @@ A model scores three positives 0.9, 0.6 and 0.4, and four negatives 0.8, 0.5, 0.
 ### Explanation
 There are 3 × 4 = 12 pairs. The positive at 0.9 beats all four negatives, 0.6 beats three and 0.4 beats two. That is 9 of 12, or 75%. Counting pairs is much faster than drawing the curve.
 
-## Where do two models disagree?
-id: paired_test
+## Luck or a better model?
+id: fair_coin_models
 difficulty: medium
 minutes: 3
-concepts: model comparison
+concepts: paired comparison, McNemar test
 
-Two models classify the same 500 images. Model A is right on 430 and model B on 440. Both are right on 410. On how many images is exactly one of them right?
+Two models classify the same 1,000 images. Model A is right on 860, model B on 884, and both are right on 836. If the models were equally good, each image where exactly one is right would be a fair coin flip. How many standard deviations is B's number of wins above its expected value? Give the square of your result.
 
 ### Answer
-- 050
+- 008
 
 ### Hints
-- Split each model's successes into shared and own.
+- Images where both are right or both are wrong say nothing here. Count the others. For $n$ fair coin flips the variance is $n/4$.
 
 ### Explanation
-A alone is right on 430 − 410 = 20 images, B alone on 440 − 410 = 30. That makes 50. The images where both agree say nothing about which model is better, so the comparison rests on 30 against 20. That is weak evidence, even though the test set has 500 images.
+Only A is right on ${8}60-836=24$ images and only B on ${8}84-836=48$. That makes 72 coin flips with mean 36 and variance 18. B is 12 above the mean, and ${1}2^2/18=8$. So the lead is about 2.8 standard deviations, although the accuracies differ by only 2.4 points.
 
 ## Twenty lucky tries
 id: peeking
@@ -405,39 +405,39 @@ You want to estimate performance at a hospital the model has never seen. How sho
 ### Explanation
 The unit you hold out must be the unit that is new in practice. With shuffled visits, every fold contains patients and scanners from hospitals the model already knows, and the score is too good.
 
-## Fold bookkeeping
-id: drill_1_10
+## Keep a gap around the test days
+id: purged_split
 difficulty: medium
 minutes: 3
-concepts: cross-validation
+concepts: time series, leakage
 
-You run six-fold cross-validation three times on 240 rows, with a new shuffle each time. In how many of the 18 trained models was a particular row used for training?
+You have daily data for days 1 to 150. The row for day $t$ uses the measurements of days $t-13$ to $t$ and predicts the value of day $t+7$. The test rows are days 61 to 80. A training row must not touch any day that a test row touches. It may lie before or after the test block. How many training rows are left?
 
 ### Answer
-- 015
+- 070
 
 ### Hints
-- In each repetition exactly one fold holds the row out.
+- First find all days that the test rows touch, inputs and targets together. Also check for which $t$ a row exists at all.
 
 ### Explanation
-In each repetition the row sits in one validation fold and in the training data of the other five models. Three repetitions give 15. The number of rows does not matter.
+The test rows touch days ${6}1-13=48$ to ${8}0+7=87$. A training row before them needs $t+7\le47$, so $t\le40$. A row after them needs $t-13\ge88$, so $t\ge101$. Rows exist only from $t=14$ to $t=143$. This leaves 27 rows before and 43 after, 70 in total. A plain split would have kept 110 rows, 40 of them with days they share with the test.
 
-## How many test images?
-id: ci_width
+## How many images prove a lead?
+id: lead_size
 difficulty: medium
 minutes: 3
-concepts: standard error
+concepts: standard error, paired comparison
 
-A model is right about 90% of the time. How many independent test images do you need for a standard error of 1 percentage point in the measured accuracy?
+Two models are tested on the same independent images. Exactly one of them is right on 10% of the images, and model B's accuracy is 2 percentage points higher. How many images do you need for this lead to be two standard errors of the measured difference?
 
 ### Answer
-- 900
+- 996
 
 ### Hints
-- The variance of one correct-or-wrong outcome is $p(1-p)$.
+- Score each image 1 if only B is right, −1 if only A is right, and 0 otherwise. What are the mean and the variance of this score?
 
 ### Explanation
-The standard error is $\sqrt{p(1-p)/n}$. Setting it to 0.01 gives $n=0.09/0.0001=900$. With 900 images, a difference of half a point between two models is noise.
+The score has mean 0.02. Its square is 1 on 10% of the images, so its variance is ${0}.1-0.02^2=0.0996$. Two standard errors equal the lead when ${4}\cdot0.0996/n=0.02^2$, which gives $n=996$. Two separate test sets for models with 90% accuracy would need about 1,800 images each, because the difficulty of the images would no longer cancel.
 
 ## Better everywhere, worse overall
 id: simpson
@@ -689,22 +689,22 @@ def solve(scores, labels, groups, target):
     return out
 ```
 
-## Fairness under a budget
-id: deep_1
+## The price of equal recall
+id: fair_budget
 difficulty: hard
 minutes: 6
-concepts: equal opportunity
+concepts: fairness, constrained allocation
 
-Two groups have 30 and 50 real cases. A review finds 21 and 30 of them. How many more real cases must be found in the second group so that both groups have the same recall, while the first stays unchanged?
+Group A has 40 real cases, and one is found per 2 reviews. Group B has 60, and one is found per 4 reviews. These rates hold until all cases of a group are found. You have 160 reviews. How many fewer cases do you find if both groups must end with the same recall, compared with finding as many as possible?
 
 ### Answer
-- 005
+- 010
 
 ### Hints
-- Compute the first recall, then the count the second group needs.
+- Solve the two plans separately. In the fair plan, write the reviews in both groups in terms of the common recall $r$.
 
 ### Explanation
-The first group's recall is 21/30 = 70%. The second needs 70% of 50, which is 35 cases, or 5 more than now.
+Without the rule you finish group A first, with 80 reviews for 40 cases. The other 80 reviews find 20 cases in group B, 60 in total. With equal recall $r$ you need ${4}0r\cdot2+60r\cdot4=320r$ reviews, so $r=1/2$. That finds ${2}0+30=50$ cases, 10 fewer. The efficient plan reaches 100% recall in group A and 33% in group B.
 
 ## Base rate reversal
 id: drill_1_14
@@ -757,22 +757,22 @@ One bin holds 40 predictions of 0.9, and 32 of them are positive. Another holds 
 ### Explanation
 The positive rates are 32/40 = 0.8 and 24/60 = 0.4, so the gaps are 0.1 and 0.2. Weighted by size, ${0}.4\cdot0.1+0.6\cdot0.2=0.16$, or 16 points. The model is overconfident in both bins.
 
-## Missing labels
-id: drill_1_17
+## Can the missing labels change the winner?
+id: unlabeled_lead
 difficulty: hard
 minutes: 5
-concepts: missing data
+concepts: missing labels, worst-case bounds
 
-Of 120 records, only 90 have labels. The model is right on 63 of these. What is the highest accuracy it could have on all 120, in whole percent rounded down?
+Two models predict yes or no for 120 records. Only 90 records have labels. On these, model A is right 63 times and model B 48 times. On the other 30, the models give the same prediction 18 times. By how many correct records does A lead at least, whatever the missing labels are?
 
 ### Answer
-- 077
+- 003
 
 ### Hints
-- What is the best case for the 30 unlabeled records?
+- On which unlabeled records can the lead change at all?
 
 ### Explanation
-If all 30 unlabeled records were right, the model would have 93 of 120, or 77%. If all were wrong, 52%. Reporting 63/90 = 70% assumes that the labels are missing at random, and that is an assumption you should state.
+A leads by 15 on the labeled records. Where the two predictions agree, both models are right or both are wrong, so the lead stays the same. On the other 12 records exactly one model is right. In the worst case that is always B, and A still leads by ${1}5-12=3$. The bound that ignores the predictions, ${1}5-30$, would leave the winner open.
 
 ## Three moderators
 id: transfer_1_18
@@ -1387,39 +1387,39 @@ Expand $(\varphi_i-m)\cdot(\varphi_j-m)$. The terms are $k_{ij}$, two products w
 
 `keepdims=True` gives the means the shapes (1, n) and (n, 1), so one is subtracted along rows and the other along columns. Without it both have shape (n,), and the same mean is subtracted twice in one direction. For a symmetric matrix the result is then wrong but looks plausible. Check that every row of the result sums to 0.
 
-## Sigmoid odds
-id: drill_2_11
+## Where the rare class begins
+id: shifted_boundary
 difficulty: medium
 minutes: 3
-concepts: logistic regression, odds
+concepts: Bayes rule, Gaussian classes
 
-A logistic model outputs the logit $\ln 9$. Give the probability of the positive class in percent.
+Two classes have Gaussian features with the same variance 4. The mean is 0 for class 0 and 6 for class 1. Class 0 is $e^3$ times as common as class 1. From which $x$ on is class 1 the more likely one?
 
 ### Answer
-- 090
+- 005
 
 ### Hints
-- Exponentiating a logit gives odds.
+- Set the two products of prior and density equal and take logarithms. The $x^2$ terms cancel.
 
 ### Explanation
-The odds are 9 to 1, so the probability is 9/10 = 90%. You will meet the same step in softmax, temperature and reward models.
+Class 1 wins when $-\frac{(x-6)^2}{8}>-\frac{x^2}{8}+3$. This simplifies to $\frac{12x-36}{8}>3$, so $x>5$. With equal priors the boundary would be halfway, at 3. The rare class needs stronger evidence, and the boundary moves toward its mean by $\frac{4}{6}\ln e^3=2$.
 
-## The fastest safe step
-id: step_limit
+## How fast may this fit learn?
+id: data_step_limit
 difficulty: medium
 minutes: 3
-concepts: gradient descent, curvature
+concepts: gradient descent, Hessian eigenvalues
 
-You minimize $f(x,y)=4x^2+y^2$ with gradient descent. The iterates converge from every start exactly when the learning rate stays below some limit. Give 100 times that limit.
+You fit $\hat y=w_1x_1+w_2x_2$ with gradient descent on the mean squared error. The data has two examples with inputs (3,1) and (1,3). Below which learning rate does the fit converge from every start? Give 1,000 times this limit.
 
 ### Answer
-- 025
+- 125
 
 ### Hints
-- Write the update of $x$ alone. When does it shrink $|x|$?
+- The gradient of the mean squared error is $\frac2nX^T(Xw-y)$. Which matrix multiplies $w$, and what is its largest eigenvalue?
 
 ### Explanation
-The gradient is $(8x,2y)$, so $x$ becomes $(1-8\eta)x$ and $y$ becomes $(1-2\eta)y$. Both shrink only if $\eta<2/8=0.25$. The steepest direction sets the limit, and the flat direction then waits. That is why badly scaled features slow training down.
+With $n=2$ the Hessian is $X^TX$, with rows (10,6) and (6,10). Its eigenvalues are 16 and 4. Each step multiplies the error along an eigenvector by ${1}-\eta\lambda$, so $\eta<2/16=0.125$. At this limit the direction (1,1) flips its sign forever, while the direction (1,−1) still shrinks by half each step.
 
 ## Two positive tests
 id: two_tests
@@ -1438,22 +1438,22 @@ Before testing, the odds that a part is broken are 1 to 100. A positive test is 
 ### Explanation
 The odds become $\frac{1}{100}\cdot20\cdot20=4$ to 1, so the probability is 4/5 = 80%. After only one test it would be ${0}.2/1.2\approx17\%$. Odds turn repeated evidence into multiplication.
 
-## What rank one leaves behind
-id: rank_one_error
+## Squeeze a 2 × 2 matrix
+id: squeeze_matrix
 difficulty: medium
 minutes: 3
-concepts: SVD, low rank
+concepts: singular values, low-rank approximation
 
-A matrix has singular values 6, 3 and 2. You replace it with its best rank-one approximation. What is the sum of squared errors over all entries?
+The matrix $A$ has the rows (4, 0) and (3, 5). You replace it with the closest matrix of rank one. What is the sum of the four squared errors?
 
 ### Answer
-- 013
+- 010
 
 ### Hints
-- Which singular values are thrown away?
+- You need only the smaller singular value. The squares of both have a sum and a product that you can read off $A$.
 
 ### Explanation
-The best rank-one matrix keeps the singular value 6. The error matrix has singular values 3 and 2, and the sum of its squared entries is 9 + 4 = 13. The size of the matrix does not matter.
+The error is $\sigma_2^2$. The squared singular values add up to the sum of all squared entries, ${1}6+9+25=50$. Their product is $\det(A)^2=400$. The two numbers are 40 and 10, so the error is 10. Simply dropping the row (4, 0) also leaves rank one, but its error is 16.
 
 ## Build kernels from kernels
 id: kernel_closure
@@ -1510,22 +1510,22 @@ AdaBoost starts with ten equally weighted examples. The first weak learner miscl
 ### Explanation
 Before scaling, the wrong example weighs ${0}.1\cdot3=0.3$ and the nine correct ones weigh ${0}.9/3=0.3$ together. So the wrong one gets 50%. This always happens. After reweighting, the last weak learner is no better than a coin flip, and the next one must learn something new.
 
-## Waiting times
-id: mle_rate
+## Some machines never failed
+id: still_running
 difficulty: medium
 minutes: 3
-concepts: maximum likelihood
+concepts: maximum likelihood, censored data
 
-Waiting times follow the density $\lambda e^{-\lambda t}$ for $t\ge0$. You observe 2, 3 and 7. Give 100 times the maximum likelihood estimate of $\lambda$.
+The time until a machine fails follows the density $\lambda e^{-\lambda t}$. You watch five machines. Three fail, after 2, 3 and 7 days. The other two still run when you stop after 14 days. Give 1,000 times the maximum likelihood estimate of $\lambda$.
 
 ### Answer
-- 025
+- 075
 
 ### Hints
-- Write the log likelihood of all three times and differentiate.
+- A machine that still runs contributes the probability of surviving 14 days, not a density.
 
 ### Explanation
-The log likelihood is ${3}\ln\lambda-12\lambda$. Its derivative ${3}/\lambda-12$ is zero at $\lambda=0.25$, so the answer is 25. The estimate is one over the mean waiting time.
+The survival probability is $e^{-14\lambda}$. The likelihood is $\lambda^3e^{-(2+3+7)\lambda}\cdot e^{-28\lambda}=\lambda^3e^{-40\lambda}$. Its logarithm has the derivative ${3}/\lambda-40$, so $\lambda=3/40=0.075$. If you drop the two survivors you get ${0}.25$, more than three times as many failures per day.
 
 ## Replace a feature by its cube
 id: tree_invariance
@@ -2501,56 +2501,63 @@ Let $p=ab$ and $y=p\cdot\max(p,c)$. Find $\partial y/\partial a$ at $a=2$, $b=3$
 ### Explanation
 Here $p=6$ is larger than 5, so near this point $y=p^2=(ab)^2$. The derivative is ${2}ab\cdot b=36$. With $c=7$ the max would pass no gradient to $p$, and the result would be $cb=21$.
 
-## How many means?
-id: group_means
+## Zero in, not zero back
+id: centered_gradient
 difficulty: medium
 minutes: 3
-concepts: normalization layers
+concepts: backpropagation, centering
 
-A feature map has shape (8, 6, 10, 10) for batch, channels, height and width. Group normalization splits the channels into 3 groups. How many separate means does it compute?
+What is the absolute value of `x.grad[2]`?
 
-### Answer
-- 024
-
-### Hints
-- Which axes are averaged, and which are not?
-
-### Explanation
-It computes one mean per example and group, ${8}\cdot3=24$. Batch normalization would compute 6, one per channel. Only batch normalization mixes examples, so only its output depends on who else is in the batch.
-
-## Clip two layers together
-id: clip_global
-difficulty: medium
-minutes: 3
-concepts: gradient clipping
-
-The gradients of two layers have norms 6 and 8. You clip the norm of all gradients together to 5. What norm does the gradient of the second layer have afterwards?
+```python
+x = torch.tensor([1., 2., 3., 6.], requires_grad=True)
+w = torch.tensor([1., 2., 5., 4.])
+z = x - x.mean()
+(w * z**2).sum().backward()
+```
 
 ### Answer
 - 004
 
 ### Hints
-- Squared norms of separate parts add up.
+- Find the gradient with respect to `z` first. Then remember that every entry of `x` also moves the mean.
 
 ### Explanation
-The global norm is $\sqrt{36+64}=10$, so everything is multiplied by 0.5 and the second layer keeps 4. The direction of the whole update stays the same. Clipping each layer to 5 separately would change it.
+The mean is 3, so `z` is (−2, −1, 0, 3) and its gradient ${2}wz$ is (−4, −4, 0, 24). Going back through the centering subtracts the mean of this gradient, which is 4. The result is (−8, −8, −4, 20). The third entry sits exactly at the mean and has $z=0$, but moving it shifts the mean and changes all other terms.
 
-## Rolling down a constant slope
-id: momentum_limit
+## Clip first, then coast
+id: clip_then_coast
 difficulty: medium
 minutes: 3
-concepts: momentum
+concepts: gradient clipping, momentum
 
-SGD with momentum uses $v\leftarrow0.9v+g$ and $w\leftarrow w-0.1v$. The gradient is always 3. How far does $w$ move per step in the long run?
+SGD clips each gradient to norm 5, then updates $v\leftarrow0.5v+g$ and $w\leftarrow w-0.6v$, with $v=0$ at the start. The first gradient is (12, 16) and the second is (1.5, 2). How far is $w$ from its starting point after two steps?
 
 ### Answer
-- 003
+- 006
 
 ### Hints
-- At the limit, $v$ no longer changes.
+- Only one of the two gradients is clipped. Write down $v$ after each step.
 
 ### Explanation
-The limit satisfies $v=0.9v+3$, so $v=30$ and the step is 3. Plain SGD would move by 0.3. Momentum 0.9 multiplies the learning rate by 10 in directions where the gradient is steady.
+The first gradient has norm 20 and becomes (3, 4). The second has norm 2.5 and stays. So $v$ is (3, 4) and then $(1.5,2)+(1.5,2)=(3,4)$ again. In total $w$ moves by ${0}.6\cdot(6,8)$, a distance of 6. Clipping limits a single gradient, not the velocity, which could grow to norm 10 here.
+
+## The average that runs behind
+id: ema_lag
+difficulty: medium
+minutes: 3
+concepts: exponential moving average
+
+During training a weight grows by 6 per step. After each step you update a moving average with $m\leftarrow0.9m+0.1w$. How far does $m$ lag behind $w$ in the long run, measured after the update?
+
+### Answer
+- 054
+
+### Hints
+- Let $L$ be the lag after an update. What is the lag after the weight moves, and what after the next update?
+
+### Explanation
+The weight moves on, so the lag grows to $L+6$. The update removes a tenth of it and leaves ${0}.9(L+6)$. In the long run this equals $L$, so $L=54$. The average is the weight from 9 steps ago. That is harmless near a minimum and costly while the weights still move fast.
 
 ## Training runs, nothing learns
 id: silent_detach
@@ -2645,39 +2652,39 @@ A trained unit computes $z=2x+1$. Batch normalization in evaluation mode follows
 ### Explanation
 $y=6\cdot\frac{z-4}{3}+1=2z-7=4x-5$, which is 115 at $x=30$. In evaluation mode batch normalization is just another linear map. Deployment tools use this to merge it into the layer before.
 
-## Microbatch memory
-id: drill_3_10
+## How large a batch fits?
+id: biggest_batch
 difficulty: medium
 minutes: 3
-concepts: memory
+concepts: memory, Adam state
 
-How many KiB does a float32 activation of shape (8, 16, 32, 32) need?
+A model has 50 million float32 parameters and trains with Adam. Its activations need 25 MB per image. The GPU has 2,000 MB free, where 1 MB is one million bytes. What is the largest batch that fits, if nothing else needs memory?
 
 ### Answer
-- 512
+- 048
 
 ### Hints
-- One float32 number takes four bytes.
+- Besides the weights themselves, training stores three more numbers per parameter.
 
 ### Explanation
-There are 131,072 numbers, which take 524,288 bytes or 512 KiB. Training keeps such an activation for every layer until the backward pass. That is why a smaller batch helps when memory runs out.
+The weights take 200 MB. The gradients need the same, and so do each of Adam's two running averages, 800 MB together. The remaining 1,200 MB hold ${1}200/25=48$ images. For inference you would need only the weights, and no activations would have to wait for a backward pass.
 
-## Optimizer steps
-id: drill_3_13
+## The learning rate halfway
+id: schedule_step
 difficulty: medium
 minutes: 3
-concepts: gradient accumulation
+concepts: gradient accumulation, schedules
 
-You train on 160 examples in batches of 8 and call the optimizer after every fourth batch. How many times does it step in six epochs?
+You train on 1,000 examples for 10 epochs with batches of 32 and keep the smaller last batch. The optimizer steps after every fourth batch. The learning rate rises linearly from 0 to its peak during the first tenth of all optimizer steps and then falls linearly to 0 at the last one. What percentage of the peak is it after 5.5 epochs?
 
 ### Answer
-- 030
+- 050
 
 ### Hints
-- Count batches per epoch first.
+- Count batches per epoch, then optimizer steps per epoch. The schedule counts only the second kind.
 
 ### Explanation
-There are 20 batches and so 5 steps per epoch, or 30 in total. A schedule that counts batches would finish four times too early.
+An epoch has 32 batches, the last with 8 examples, so 8 optimizer steps. Training takes 80 steps, of which 8 are the warmup. After 5.5 epochs you are at step 44, and $\frac{80-44}{80-8}=50\%$. If you built the schedule for 320 batches but advanced it once per optimizer step, training would end at step 80 with the rate still at 83% of its peak.
 
 ## Write layer normalization
 id: norm_rows
@@ -3634,39 +3641,39 @@ A padded key must receive probability zero for every real query. Each row has at
 ### Explanation
 $e^{-\infty}=0$, so the padded key gets no weight and the rest sums to 1. A logit of zero gives weight $e^0=1$ before normalization, sometimes more than real keys. Multiplying the weights by zero after the softmax leaves rows that no longer sum to 1.
 
-## Sliding window
-id: drill_4_9
+## How far back can it look?
+id: dilated_window
 difficulty: medium
 minutes: 3
-concepts: local attention
+concepts: sliding window, receptive field
 
-In causal attention with a window, each token sees itself and up to two earlier tokens. How many query-key pairs are allowed for 10 tokens?
+A decoder has five attention layers. In layers 1, 3 and 5, each token sees itself and the three tokens before it. In layers 2 and 4, it sees itself and the tokens 4, 8 and 12 places back. How many input tokens, its own included, can influence the output at the last position of a long text?
 
 ### Answer
-- 027
+- 034
 
 ### Hints
-- The first two windows are short.
+- How far back can information jump in each layer? Then check that no position in between is skipped.
 
 ### Explanation
-The first token sees 1, the second 2 and the other eight see 3 each, 27 in total. The number grows linearly with the length. Information from further back can still arrive through deeper layers.
+The odd layers reach back 3 places each and the even ones 12, so ${3}\cdot3+2\cdot12=33$ in total. Every distance from 0 to 33 can be built, because steps of 0 to 9 fill the gaps between multiples of 4. With the token itself that makes 34. Five plain windows with the same number of keys would reach only 16 tokens.
 
-## A normalized message
-id: gcn_message
+## An echo from the leaves
+id: star_echo
 difficulty: medium
 minutes: 3
-concepts: GCN
+concepts: graph convolution, symmetric normalization
 
-A graph convolution weights the message between nodes $i$ and $j$ by ${1}/\sqrt{d_id_j}$, where the degrees include a self-loop. Node $i$ has 3 neighbors and node $j$ has 8. The feature of node $j$ is 30. What does it contribute to node $i$?
+A graph has a center joined to three leaves. A graph convolution without weights computes $h_i\leftarrow\sum_j\frac{h_j}{\sqrt{d_id_j}}$. The sum covers node $i$ and its neighbors, and the degrees $d$ count the self-loop. At first the center has value 16 and the leaves have 0. What is the center's value after two layers?
 
 ### Answer
-- 005
+- 007
 
 ### Hints
-- Add 1 to each number of neighbors.
+- The degrees are 4 and 2. Find the values of the center and of one leaf after the first layer.
 
 ### Explanation
-The degrees are 4 and 9, so the weight is ${1}/\sqrt{36}=1/6$ and the message is 5. A hub sends weaker messages than a node with few neighbors.
+After one layer the center has ${1}6/4=4$, and each leaf has ${1}6/\sqrt8$. In the second layer the center keeps ${4}/4=1$ and hears $\frac{16}{\sqrt8\sqrt8}=2$ from each leaf. The total is ${1}+3\cdot2=7$. Most of the center's value is now its own signal coming back from the leaves.
 
 ## Why old keys stay valid
 id: kv_cache
@@ -3689,56 +3696,56 @@ Why can a causal decoder reuse the keys and values of earlier tokens when it app
 ### Explanation
 The causal mask stops earlier positions from reading later ones in every layer. So their hidden states, keys and values stay exactly the same. In an encoder without a mask, one new token changes everything, and nothing can be reused.
 
-## The rank of attention scores
-id: low_rank_scores
+## Add four score matrices
+id: summed_heads
 difficulty: medium
 minutes: 3
-concepts: rank
+concepts: matrix rank, multi-head attention
 
-A sequence has 50 tokens, and a head has width 8. What is the highest rank that the 50 by 50 score matrix $QK^T$ can have before the softmax?
+A layer has model width 24 and four heads. Each head projects the 50 tokens to queries and keys of width 8. You add the four score matrices $Q_hK_h^T$ before any softmax. What is the highest rank this sum can have?
 
 ### Answer
-- 008
+- 024
 
 ### Hints
-- What are the shapes of $Q$ and $K$?
+- Ranks can add up, but all four heads read the same input. Factor the input out of the sum.
 
 ### Explanation
-$Q$ and $K$ have 8 columns, so their product has rank at most 8. The softmax can raise the rank. For example, it can turn low-rank scores into nearly the identity.
+Each score matrix has rank at most 8, so the sum has at most 32. But with input $X$ of shape 50 by 24, the sum is $X\big(\sum_hW_hU_h^T\big)X^T$, where $W_h$ and $U_h$ are the query and key projections. The matrix in the middle is 24 by 24, so the rank is at most 24. Four random heads reach this bound.
 
-## Across the board
-id: hops_needed
+## What a leaf can hear
+id: tree_leaf
 difficulty: medium
 minutes: 3
-concepts: message passing
+concepts: message passing, graph distance
 
-The 64 squares of a chessboard form a graph with an edge between squares that share a side. In each layer, a node hears only its direct neighbors. How many layers does a corner need to hear from the opposite corner?
+A complete binary tree has 31 nodes, with the root on top and 16 leaves at the bottom. In each layer of a graph network, a node hears its direct neighbors and itself. After four layers, how many nodes, itself included, can influence the state of one leaf?
 
 ### Answer
-- 014
+- 010
 
 ### Hints
-- Count moves along rows and columns.
+- Count the nodes at distance 0, 1, 2, 3 and 4. A path between two leaves goes up and down again.
 
 ### Explanation
-The shortest path has 7 steps along rows and 7 along columns, 14 in total. A transformer connects all pairs in one layer. That reach is what you pay the quadratic cost for.
+The leaf hears itself, its parent, then its grandparent and sibling. At distance 3 come the great-grandparent and the parent's sibling. At distance 4 come the root, the grandparent's sibling and two cousins. That is ${1}+1+2+2+4=10$ of 31 nodes. The root hears all 31 after the same four layers, so depth alone does not treat nodes equally.
 
-## How large do raw scores get?
-id: scaled_variance
+## How far apart are two scores?
+id: score_gap
 difficulty: medium
 minutes: 3
-concepts: scaled dot product
+concepts: variance, scaled attention
 
-Two vectors have 64 independent entries each, all with mean 0 and variance 1. What is the standard deviation of their dot product?
+A query has 64 entries whose squares add up to 800. Two keys have 64 independent entries each, with mean 0 and variance 1. Both scores are dot products divided by $\sqrt{64}$. What is the standard deviation of the difference between the two scores?
 
 ### Answer
-- 008
+- 005
 
 ### Hints
-- What is the variance of the product of two such entries?
+- The query is fixed. Find the variance of one unscaled score, then of the difference of two independent ones.
 
 ### Explanation
-Each product has variance 1, so the sum of 64 has variance 64 and standard deviation 8. Differences of that size push the softmax toward one-hot weights, where gradients vanish. Dividing by $\sqrt{64}$ brings the spread back to 1.
+A dot product with a fixed query has variance $\sum q_i^2=800$. Dividing by 8 divides the variance by 64 and gives 12.5. The difference of two independent scores has twice that, 25, so the standard deviation is 5. The scaling assumes query entries of variance 1. Here their mean square is 12.5, and gaps of 5 already make the softmax nearly one-hot.
 
 ## Softmax on the wrong axis
 id: wrong_axis
@@ -5064,56 +5071,56 @@ You fine-tune a causal language model on pairs of question and answer. Only the 
 ### Explanation
 The answer depends on the question, so the question stays in the input. Its tokens are given at test time, and training on them spends capacity on writing questions. Set their labels to −100, the value that PyTorch's cross-entropy ignores by default.
 
-## Loss in bits
-id: drill_5_10
+## Two models, each infinitely wrong
+id: averaged_models
 difficulty: medium
 minutes: 3
-concepts: cross-entropy, bits
+concepts: perplexity, model averaging
 
-A model gives the true tokens probabilities 1/2, 1/8 and 1/4. What is the mean negative log probability in bits?
+Four true tokens get the probabilities 3/4, 1/8, 1/8 and 0 from model A. Model B gives them 1/4, 3/8, 0 and 1/16. You average the two probabilities of each token. What is the perplexity on these four tokens?
 
 ### Answer
-- 002
+- 008
 
 ### Hints
-- $-\log_2$ of a power of two is a whole number.
+- Average first. All four results are powers of 2.
 
 ### Explanation
-The losses are 1, 3 and 2 bits, 2 on average. The model is as uncertain as if it chose among ${2}^2=4$ equally likely tokens. That number is the perplexity.
+The averages are 1/2, 1/4, 1/16 and 1/32. That is 1, 2, 4 and 5 bits, with mean 3, so the perplexity is ${2}^3=8$. Each model alone gives one true token probability 0 and has infinite perplexity. The average only fails where both models do.
 
-## Fool a translation metric
-id: clipped_precision
+## Score a stutter
+id: stutter_bleu
 difficulty: medium
 minutes: 3
-concepts: BLEU
+concepts: BLEU, clipped n-grams
 
-A system translates every sentence as `the the the the`. The reference is `the cat sat on the mat`. BLEU counts a word at most as often as it occurs in the reference. What is the clipped unigram precision, in percent?
+The reference is `the cat sat on the mat`. A system writes `the cat the cat sat the mat the on`. BLEU counts each word and each pair of neighboring words at most as often as it occurs in the reference. What is the geometric mean of the clipped precisions for single words and for pairs, in percent?
 
 ### Answer
 - 050
 
 ### Hints
-- How many of the four words may count?
+- The output has 9 words and 8 pairs. One pair occurs twice in it.
 
 ### Explanation
-`the` occurs twice in the reference, so two of four words count, 50%. Without clipping the output would score 100%. Two-word precision is 0, since `the the` never occurs, and BLEU multiplies the two.
+Of the words, `the` counts twice instead of four times and `cat` once instead of twice. With `sat`, `mat` and `on` that makes 6 of 9. Of the pairs, `the cat` counts once, and `cat sat` and `the mat` match too, 3 of 8. The geometric mean is $\sqrt{\frac69\cdot\frac38}=\frac12$, or 50%. Every word of the reference is there, and the pairs reveal that the order is wrong.
 
-## Which answer do people prefer?
-id: preference_odds
+## Two comparisons imply a third
+id: preference_chain
 difficulty: medium
 minutes: 3
-concepts: reward model
+concepts: reward models, odds
 
-A reward model says that people prefer answer A over B with probability $\sigma(r_A-r_B)$, where $\sigma$ is the sigmoid. The rewards differ by $\ln3$. How often does A win, in percent?
+A reward model says that people prefer answer X to answer Y with probability $\sigma(r_X-r_Y)$, where $\sigma$ is the sigmoid. It prefers A to B in 75% of cases and B to C in 75%. How often does it prefer A to C, in percent?
 
 ### Answer
-- 075
+- 090
 
 ### Hints
-- The sigmoid turns log odds into a probability.
+- Which quantity adds up along the chain, and which one multiplies?
 
 ### Explanation
-The odds are $e^{\ln3}=3$ to 1, so A wins 75% of the time. Adding 100 to every reward changes nothing, so only differences between rewards have a meaning.
+A probability of 75% means odds of 3 to 1 and a reward difference of $\ln3$. Differences add, so A and C differ by ${2}\ln3=\ln9$. The odds are 9 to 1, which is 90%. The model therefore cannot represent preferences that run in a circle, although groups of people can have them.
 
 ## Almost no loss after one epoch
 id: too_good
@@ -5136,56 +5143,56 @@ A small transformer reaches a next-token loss near zero after one epoch, on vali
 ### Explanation
 Without the mask, position $t$ can read token $t+1$ from the input and copy it. When generating, that token does not exist yet. Validation loss does not help, because it has the same leak. Test a mask by changing the last token and checking that earlier outputs stay the same.
 
-## Add two adapters
-id: merge_adapters
+## The first step of an adapter
+id: lora_first_step
 difficulty: medium
 minutes: 3
-concepts: LoRA, rank
+concepts: LoRA, backpropagation
 
-You add two LoRA updates to the same frozen matrix, one of rank 4 and one of rank 6. The matrix is 500 by 300. What is the highest rank the combined update can have?
+A LoRA adapter adds $BAx$ to a frozen layer. At the start $A=(1,2)$ is one row and $B=(0,0)^T$ is one column. For the input $x=(3,1)^T$, the gradient of the loss with respect to the layer's output is $(2,-1)^T$. You take one step of gradient descent with learning rate 0.1 on both matrices. By how much does this change the first output for the new input $(4,3)^T$? Give the absolute value.
 
 ### Answer
 - 010
 
 ### Hints
-- Stack the factors side by side.
+- Which of the two matrices has a zero gradient at the start?
 
 ### Explanation
-$A_1B_1+A_2B_2$ equals $[A_1\;A_2]$ times the stacked $B_1$ and $B_2$, so 10 columns are enough. Ranks add at most. The original matrix plus the update can still have full rank.
+The gradient of $A$ contains the factor $B=0$, so $A$ stays. The gradient of $B$ is the output gradient times $Ax=5$, which is $(10,-5)^T$. After the step $B=(-1,0.5)^T$. For the new input $Ax=10$, so the outputs change by −10 and 5, and the answer is 10. If both matrices started at zero, neither would ever move.
 
-## Predict what you can see
-id: mlm_labels
+## Accuracy you get for free
+id: copy_model
 difficulty: medium
 minutes: 3
-concepts: masked language model
+concepts: masked language modeling
 
-BERT training selects 15% of the tokens for the loss. Of these, 80% are replaced by a mask token, 10% by a random token, and 10% stay as they are. In a text of 2,000 tokens, how many do you expect to count in the loss although they are unchanged?
+BERT is scored on selected tokens. Of these, 80% are replaced by a mask symbol, 10% by a different random word, and 10% stay as they are. A model copies every word it can see and guesses only at mask symbols. It is right on 58% of all selected tokens. On what percentage of the mask symbols is it right?
 
 ### Answer
-- 030
+- 060
 
 ### Hints
-- Take 10% of the selected tokens.
+- What does copying earn on the unchanged tokens, and what on the random ones?
 
 ### Explanation
-300 tokens are selected and 30 of them stay unchanged. They teach the model to build a useful state for normal tokens too, because after training it will never see a mask.
+Copying is always right on the 10% unchanged tokens and always wrong on the 10% random ones. The other 48 points come from the mask symbols, which are 80% of the total, so the model is right on ${4}8/80=60\%$ of them. The random words exist to punish such copying.
 
-## Smooth a bigram
-id: add_one
+## Save some probability
+id: discount_bigram
 difficulty: medium
 minutes: 3
-concepts: bigram model, smoothing
+concepts: bigram model, absolute discounting
 
-In a corpus, `the` occurs 10 times and is followed by `cat` 8 times. The vocabulary has 20 words. What is the probability of `cat` after `the` with add-one smoothing, in percent?
+In a corpus, `the` occurs 10 times, followed by four different words. One of them is `cat`, with 3 occurrences. Absolute discounting subtracts 0.5 from the count of each word seen after `the`. It shares the freed probability among all words in proportion to their overall frequency, which is 5% for `cat`. What is the probability of `cat` after `the`, in percent?
 
 ### Answer
-- 030
+- 026
 
 ### Hints
-- Every possible next word gets one extra count.
+- `cat` receives two parts. One comes from its own discounted count, the other from the freed probability.
 
 ### Explanation
-$(8+1)/(10+20)=30\%$, down from 80%. At least 17 words never followed `the`, and each now gets 1/30. Add-one smoothing takes far too much from the data when the vocabulary is large.
+The discounted count gives ${2}.5/10=25\%$. Four words gave up 0.5 each, so ${2}/10=20\%$ is free, and `cat` receives 5% of that, one more point. The total is 26%. A word that never followed `the` still gets a fifth of its overall frequency, so rare but sensible pairs are not ruled out.
 
 ## Short or long?
 id: beam_length
@@ -5204,22 +5211,22 @@ A beam search finds a sentence of 4 tokens with log probability −6 and one of 
 ### Explanation
 The means are −1.5 and −1.25, so the longer sentence wins by 0.25 and the answer is 25. The totals prefer the shorter one, because every extra token lowers the sum. Search without normalization tends to stop too early.
 
-## The price of a language
-id: language_tax
+## How many examples fit?
+id: few_shot_budget
 difficulty: medium
 minutes: 3
-concepts: tokenization, fairness
+concepts: context length, tokenization
 
-A tokenizer needs 20 tokens for an average English sentence and 50 for the same sentence in Burmese. A model reads 4,000 tokens. By how many percent fewer sentences fit in Burmese?
+A prompt has room for 4,000 tokens. The instructions take 340. The question and space for its answer take 660 tokens in English, and each solved example takes 120. In Burmese, the tokenizer needs 2.5 times as many tokens for the question, the answer and the examples. The instructions stay in English. How many fewer solved examples fit?
 
 ### Answer
-- 060
+- 019
 
 ### Hints
-- Compute both numbers of sentences.
+- Subtract the fixed parts first, separately for each language. Only whole examples count.
 
 ### Explanation
-200 English sentences fit but only 80 Burmese ones, 60% fewer. Users of that language also pay 2.5 times as much and wait longer. The tokenizer is chosen before training, so no fine-tuning repairs it.
+In English ${3}{,}000$ tokens remain, enough for 25 examples. In Burmese the question and answer take 1,650, which leaves 2,010. At 300 tokens each, 6 examples fit. The difference is 19. The number falls by a factor of 4, more than the 2.5 of the tokenizer, because the question eats into the same space.
 
 ## Train a tokenizer
 id: bpe_train
@@ -5414,39 +5421,39 @@ def solve(x, W, A, B, scale):
     return (x @ W + scale * (x @ A) @ B).tolist()
 ```
 
-## Perplexity from probabilities
-id: deep_5
+## Compare two tokenizers
+id: fair_perplexity
 difficulty: hard
 minutes: 4
-concepts: perplexity
+concepts: perplexity, bits per character
 
-A model assigns probabilities 1/2, 1/4 and 1/8 to three observed tokens. Compute the reciprocal of their geometric mean.
+Model A cuts text into tokens of 5 characters on average and has a perplexity of 64 per token. Model B uses tokens of 3 characters and has a perplexity of 16. Which model needs fewer bits for a text of 120 characters, and how many fewer? Enter the difference.
 
 ### Answer
-- 004
+- 016
 
 ### Hints
-- Multiply the probabilities before taking the cube root.
+- Convert each perplexity to bits per token. Then count tokens.
 
 ### Explanation
-The product is 1/64 and its cube root is 1/4, so the perplexity is 4. The same number comes from averaging the losses 1, 2 and 3 bits and computing ${2}^2$.
+Model A needs $\log_264=6$ bits for each of 24 tokens, 144 bits. Model B needs 4 bits for each of 40 tokens, 160 bits. Model A is better by 16 bits, although its perplexity is four times as high. Perplexities per token can only be compared between models that share a tokenizer.
 
-## Smoothed label
-id: drill_5_14
+## How sure may the model get?
+id: smoothed_gap
 difficulty: hard
 minutes: 5
-concepts: label smoothing
+concepts: label smoothing, cross-entropy
 
-Label smoothing mixes 90% of the one-hot target with 10% of a uniform distribution over all five classes. What target does the correct class get, in percent?
+With label smoothing, the target is 90% of the one-hot vector plus 10% of a uniform distribution over all five classes. A model minimizes the cross-entropy to this target exactly. How many times as likely as any single wrong class does it make the correct one?
 
 ### Answer
-- 092
+- 046
 
 ### Hints
-- The uniform part covers the correct class too.
+- Which distribution minimizes the cross-entropy to a given target?
 
 ### Explanation
-${9}0\%+10\%/5=92\%$, and the other four get 2% each. The best possible logit gap is now $\ln46$ instead of infinity, so the logits stop growing.
+The minimum is reached when the model's distribution equals the target. The correct class has ${0}.9+0.02=0.92$ and each wrong class 0.02, a ratio of 46. The best logit gap is therefore $\ln46\approx3.8$. Without smoothing the ideal gap is infinite, and the logits keep growing as long as you train.
 
 ## Corpus perplexity
 id: drill_5_15
@@ -5465,22 +5472,22 @@ A sentence of 2 tokens has a mean loss of 1 bit, and a sentence of 6 tokens has 
 ### Explanation
 The total is ${2}\cdot1+6\cdot5=32$ bits over 8 tokens, a mean of 4 bits and a perplexity of 16. Averaging the sentence losses gives 3 bits and 8. Averaging the perplexities, 2 and 32, gives 17.
 
-## Adapter placement
-id: drill_5_16
+## Did tuning help the right answer?
+id: preference_margin
 difficulty: hard
 minutes: 5
-concepts: LoRA
+concepts: DPO, sigmoid gradients
 
-You add adapters of rank 2 to the query and value projections of three layers. Each projection is 24 by 16 and has no bias. How many numbers do you train?
+DPO trains on a preferred answer $w$ and a rejected answer $l$. The loss is $-\ln\sigma(m)$ with $m=\beta(\Delta_w-\Delta_l)$, where $\Delta$ is the log probability of an answer minus its log probability under the original model. Now $w$ has log probability −12, originally −10. For $l$ it is −15, originally −14. Let $\beta=\ln3$. Give 100 times $|dL/dm|$.
 
 ### Answer
-- 480
+- 075
 
 ### Hints
-- Count one adapter first.
+- Compute both changes with their signs. The derivative of $-\ln\sigma(m)$ is $\sigma(m)-1$.
 
 ### Explanation
-One adapter has ${2}\cdot(24+16)=80$ numbers, and there are six, so 480. The six frozen projections have 2,304.
+The changes are $\Delta_w=-2$ and $\Delta_l=-1$, so $m=-\ln3$ and $\sigma(m)=\frac{1}{1+3}=\frac14$. The derivative has absolute value $\frac34$, and the answer is 75. The preferred answer is still the more likely one, −12 against −15. The loss is large anyway, because tuning has lowered it more than the rejected one.
 
 ## Decoding temperature
 id: drill_5_17
@@ -5992,22 +5999,22 @@ Along one axis the overlap runs from the larger left edge to the smaller right e
 
 The union is the sum of both areas minus the overlap, which was counted twice. Two boxes without area have union 0, which needs its own case.
 
-## Grow a feature map
-id: transposed_size
+## Where checkerboards come from
+id: uneven_overlap
 difficulty: medium
 minutes: 3
 concepts: transposed convolution
 
-A transposed convolution with kernel 4, stride 2 and padding 1 is applied to a map of width 16. How wide is the output?
+A one-dimensional transposed convolution has kernel (1, 1, 1), stride 2 and no padding. The input is (1, 1, 1, 1). What is the sum of the squared outputs?
 
 ### Answer
-- 032
+- 018
 
 ### Hints
-- It reverses a convolution. Which width would shrink to 16?
+- Each input writes a copy of the kernel. Consecutive copies start two places apart. Add them up.
 
 ### Explanation
-The output is $(16-1)\cdot2-2\cdot1+4=32$. Check it backward: a convolution with the same settings turns 32 into $(32+2-4)/2+1=16$. Kernel 4 with stride 2 is popular because the kernel is a multiple of the stride, which avoids checkerboard patterns.
+Four copies of width 3 start at positions 0, 2, 4 and 6 and cover 9 places. Neighboring copies overlap in one place, so the output is (1, 1, 2, 1, 2, 1, 2, 1, 1). The sum of squares is ${6}\cdot1+3\cdot4=18$. The constant input became a striped output. In two dimensions this gives the checkerboard pattern of many generated images. The kernel (1, 2, 1) would give a flat inside.
 
 ## Can a removed box remove another?
 id: nms_order
@@ -6026,39 +6033,39 @@ Three boxes of width 6 and equal height start at $x=0$, 2 and 4, in the same row
 ### Explanation
 The first and second overlap with IoU 4/8 = 0.5, so the second is removed. The first and third have 2/10 = 0.2, so the third stays. Two survive. A removed box no longer removes others, although the third overlaps the second with IoU 0.5.
 
-## Flip the image and the box
-id: flip_box
+## One box through four steps
+id: chain_box
 difficulty: medium
 minutes: 3
-concepts: augmentation
+concepts: data augmentation, coordinates
 
-You mirror an image of width 100 left to right. A box spans $x$ from 20 to 35 in continuous coordinates. What is its new left edge?
+An image is 100 wide and 80 high. A box spans $x$ from 20 to 35 and $y$ from 10 to 50, measured from the top left corner. You rotate the image by 90° clockwise, mirror it left to right, cut 5 columns off the left side and double its size. What is the new right edge of the box?
 
 ### Answer
-- 065
+- 090
 
 ### Hints
-- Which old edge becomes the left one?
+- After a clockwise turn, the old bottom edge is on the left. Track only the two $x$ values.
 
 ### Explanation
-A coordinate $x$ moves to ${1}00-x$, so the edges move to 80 and 65. The new left edge is 65, and it comes from the old right edge. Forgetting to swap the edges gives a box with negative width.
+The turned image is 80 wide, and a point at height $y$ lands at $x'=80-y$. The box now spans 30 to 70. Mirroring sends $x'$ to ${8}0-x'$, which gives 10 to 50. After the cut it is 5 to 45, and after doubling 10 to 90. The right edge is at 90. The first two steps together just swap $x$ and $y$.
 
-## Detection precision
-id: drill_6_9
+## Focus on the hard example
+id: focal_ratio
 difficulty: medium
 minutes: 3
-concepts: detection precision
+concepts: focal loss, class imbalance
 
-A detector returns eight boxes. Five match different objects, two match objects that were already found, and one hits the background. Give the precision in thousandths.
+Focal loss multiplies the cross-entropy $-\log_2p$ of an example by $(1-p)^2$, where $p$ is the probability of its true class. One example has $p=\frac14$ and another has $p=\frac12$. Give 100 times the ratio of the larger focal loss to the smaller.
 
 ### Answer
-- 625
+- 450
 
 ### Hints
-- Each object can be matched once.
+- Compute the cross-entropy and the extra factor for both examples.
 
 ### Explanation
-Only 5 of 8 boxes count as correct, which is 0.625, or 625 thousandths. Duplicates are false positives. That is why detectors need suppression.
+The hard example has 2 bits and the factor $\frac9{16}$, which gives $\frac98$. The easier one has 1 bit and the factor $\frac14$. The ratio is 4.5, so the answer is 450. Plain cross-entropy would give a ratio of only 2. In detection this keeps thousands of easy background boxes from outweighing a few hard objects.
 
 ## Area under two steps
 id: average_precision_small
@@ -6098,22 +6105,22 @@ You resize an image and its segmentation labels, where 0 is road, 1 is car and 2
 ### Explanation
 Class numbers are names, not amounts. The average of 0 and 2 is 1, so cars appear where nobody drew one. Use nearest-neighbor interpolation for labels and bilinear for the image.
 
-## IoU from Dice
-id: drill_6_10
+## How far can a mask drift?
+id: drifting_mask
 difficulty: medium
 minutes: 3
-concepts: IoU, Dice
+concepts: IoU, geometry
 
-A segmentation has Dice 0.8. Give 300 times its IoU.
+The true mask is a square of 30 by 30 pixels. A prediction has the right shape but is shifted by $s$ pixels to the right and $s$ pixels down. What is the smallest whole $s$ for which the IoU falls below 50%?
 
 ### Answer
-- 200
+- 006
 
 ### Hints
-- Let the overlap be $I$ and the summed sizes $S$. Write both scores with $I/S$.
+- Call the overlap $I$. Which share of one square must $I$ have for an IoU of exactly one half?
 
 ### Explanation
-Dice is ${2}I/S=0.8$, so $I/S=0.4$. IoU is $I/(S-I)=0.4/0.6=2/3$, and 300 times that is 200. In general IoU = Dice / (2 − Dice), so both scores rank single masks in the same order.
+The IoU is $\frac{I}{1800-I}$, which is below $\frac12$ when $I<600$. The overlap is $(30-s)^2$. For $s=5$ it is 625 and for $s=6$ it is 576, so the answer is 6. Two thirds of the square must still overlap. A shift of a fifth of the side already costs half the score.
 
 ## Move the input by one pixel
 id: shift_equivariance
@@ -6136,56 +6143,56 @@ A stack of convolutions with circular padding and stride 1 maps an image to a fe
 ### Explanation
 With stride 2 the windows start at even positions only. After a shift by one pixel they cut the image differently, and the output is not a shifted copy. It is one for shifts by two pixels. Pointwise layers and biases treat every position equally.
 
-## A cheaper convolution
-id: separable_share
+## Which half comes first?
+id: stride_first
 difficulty: medium
 minutes: 3
-concepts: depthwise separable convolution
+concepts: separable convolution, cost
 
-A 3 by 3 convolution maps 32 channels to 64. You replace it by a 3 by 3 filter per input channel, followed by a 1 by 1 convolution. Ignore biases. How many percent of the original weights remain, rounded?
+A separable convolution maps 18 channels to 18 and halves both sides of the image. It consists of a 3 by 3 filter per channel, which does the halving, and a 1 by 1 convolution. You may run the 3 by 3 filter first or last. How many percent more multiplications does the more expensive order need? Ignore the image borders.
 
 ### Answer
-- 013
+- 200
 
 ### Hints
-- Count the two small layers separately.
+- Count multiplications per pixel of the small output. How many pixels does the 1 by 1 convolution visit in each order?
 
 ### Explanation
-The original has ${9}\cdot32\cdot64=18{,}432$ weights. The two layers have ${9}\cdot32=288$ and ${3}2\cdot64=2{,}048$, or 2,336 together. That is 12.7%, rounded 13%. In general the share is ${1}/64+1/9$, so wider layers save almost a factor of 9.
+The 3 by 3 filters always produce the small image and cost ${9}\cdot18=162$ per output pixel. The 1 by 1 convolution costs ${1}8^2=324$ per pixel it visits. If it runs last, the sum is 486. If it runs first, it visits four times as many pixels, and the sum is ${4}\cdot324+162=1458$. That is three times as much, or 200% more, with the same number of weights.
 
-## Dilated kernel
-id: drill_6_6
+## Pixels nobody looks at
+id: blind_pixels
 difficulty: medium
 minutes: 3
-concepts: dilation
+concepts: dilated convolution, receptive field
 
-How many pixels does a filter with 5 weights and dilation 3 span from end to end?
+Three one-dimensional convolutions follow each other, all with width 3 and stride 1. Their dilations are 3, 3 and 6. The receptive field of one output spans 25 input pixels. How many of these 25 have no influence on the output at all?
 
 ### Answer
-- 013
+- 016
 
 ### Hints
-- Count the gaps between neighboring weights.
+- Each layer contributes an offset. List the offsets the three layers can add up to.
 
 ### Explanation
-There are 4 steps of length 3 and one final pixel, ${4}\cdot3+1=13$. The number of weights stays 5, so the layer sees far without more parameters. It skips the pixels in between.
+The layers add offsets from $\{-3,0,3\}$, $\{-3,0,3\}$ and $\{-6,0,6\}$. Every sum is a multiple of 3 between −12 and 12, and all nine of these occur. The other ${2}5-9=16$ pixels are never read. Dilations such as 1, 3 and 8, whose offsets fill the gaps, avoid this.
 
-## Pooling gradient
-id: drill_6_13
+## Read between the cells
+id: between_cells
 difficulty: medium
 minutes: 3
-concepts: max pooling, backpropagation
+concepts: bilinear interpolation, RoI align
 
-Max pooling with width 2 and stride 1 reads the values 1, 6 and 3. The gradients of its two outputs are 4 and 7. What is the gradient of the middle input?
+A feature map has stride 16, so the cell in row $r$ and column $c$ sits at the image point $x=16c$, $y=16r$. Row 1 has the values 10 and 14 in columns 2 and 3. Row 2 has 30 and 50 there. What value does bilinear interpolation give at the image point $x=40$, $y=20$?
 
 ### Answer
-- 011
+- 019
 
 ### Hints
-- Which input wins each window?
+- Convert the point to fractional row and column. Then interpolate along the columns and after that along the rows.
 
 ### Explanation
-The 6 wins both windows, so it gets both gradients, ${4}+7=11$. The other two inputs get zero. A value that is used twice collects its gradients by addition, as always.
+The point lies at column ${4}0/16=2.5$ and row ${2}0/16=1.25$. Halfway between the columns, the rows have the values 12 and 40. A quarter of the way down, the result is ${0}.75\cdot12+0.25\cdot40=19$. Rounding to the nearest cell would read 14 or 10, depending on how you break the tie. For small objects that error of half a cell is large.
 
 ## Score a batch of masks
 id: mask_dice
@@ -6439,22 +6446,22 @@ You resize an image from 80 by 60 to 160 by 120 and then crop 18 pixels from the
 ### Explanation
 Resizing gives (62, 46) and cropping gives (44, 36), which sum to 80. In the other order, cropping first and scaling after, you would get 52. Labels must go through exactly the same steps as the image.
 
-## Sparse mask trap
-id: drill_6_16
+## Almost the same accuracy
+id: mean_iou_gap
 difficulty: hard
 minutes: 5
-concepts: class imbalance, segmentation
+concepts: mean IoU, class imbalance
 
-An image has 800 pixels, and 40 of them are foreground. Model A predicts only background. Model B finds 30 foreground pixels and has 20 false positives. How many more pixels does B classify correctly?
+An image has 440 pixels, and 44 of them are foreground. Model A calls everything background. Model B finds 40 foreground pixels and also marks 36 background pixels as foreground. Mean IoU averages the IoU of the two classes. By how many percentage points is it higher for B?
 
 ### Answer
-- 010
+- 025
 
 ### Hints
-- Count wrong pixels instead of right ones.
+- For each class, divide the correct pixels by all pixels that are in this class, predicted as it, or both.
 
 ### Explanation
-A has 40 wrong pixels and B has 10 + 20 = 30. The difference is 10 pixels, or 1.25 points of accuracy. The Dice score goes from 0 to 60/90 = 67%. Choose a metric that notices the object.
+Model A has IoU ${3}96/440=90\%$ for the background and 0 for the foreground, a mean of 45%. Model B makes ${4}+36=40$ errors. Its foreground IoU is ${4}0/(40+40)=50\%$ and its background IoU ${3}60/(360+40)=90\%$, a mean of 70%. The gap is 25 points. In pixel accuracy the two differ by less than one point, 90% against 90.9%.
 
 ## Boxes that do not touch
 id: giou
@@ -7151,22 +7158,22 @@ A GAN produces sharp but nearly identical images. Which measurement directly sho
 ### Explanation
 Every single sample looks fine, so you must look at the whole set. Assign samples to clusters of real data and count which clusters are reached. The generator collapsed because one convincing image is enough to fool the discriminator.
 
-## Four times more signal than noise
-id: snr_level
+## Large images hide noise
+id: small_image_noise
 difficulty: medium
 minutes: 3
-concepts: noise schedule
+concepts: diffusion schedules, signal-to-noise ratio
 
-In diffusion, $x_t=\sqrt{\bar\alpha}\,x_0+\sqrt{1-\bar\alpha}\,\epsilon$. Data and noise have variance 1. For which $\bar\alpha$, in percent, does the signal part have four times the variance of the noise part?
+In diffusion, $x_t=\sqrt{\bar\alpha}\,x_0+\sqrt{1-\bar\alpha}\,\epsilon$, with independent noise of variance 1 in each pixel and data of variance 1. An image consists of blocks of 4 by 4 equal pixels. You noise it with $\bar\alpha=0.2$ and then replace each block by its mean. Which $\bar\alpha$, in percent, gives the small image directly the same ratio of signal variance to noise variance?
 
 ### Answer
 - 080
 
 ### Hints
-- Compare the variances of the two terms.
+- What does the averaging do to the signal, and what to the variance of the noise?
 
 ### Explanation
-You need $\bar\alpha=4(1-\bar\alpha)$, so $\bar\alpha=80\%$. The ratio $\bar\alpha/(1-\bar\alpha)$ is the signal-to-noise ratio. A schedule is nothing more than a path from a large ratio to one near zero.
+At first the ratio is ${0}.2/0.8=\frac14$. The mean of a block keeps the signal and divides the noise variance by 16, so the ratio becomes 4. For the small image $\frac{\bar\alpha}{1-\bar\alpha}=4$, which gives $\bar\alpha=80\%$. The same noise level that nearly destroys a small image leaves a large one recognizable, so large images need schedules with more noise.
 
 ## Backpropagate through noise
 id: vae_path
@@ -7227,73 +7234,73 @@ A diffusion model is trained to predict noise with squared error. You create a n
 ### Explanation
 You drew the noise yourself, so the label is free. An independent second draw has nothing to do with the input, and the best prediction for it would be zero.
 
-## Two shifted bells
-id: kl_shift
+## How much noise should the encoder keep?
+id: useful_noise
 difficulty: medium
 minutes: 3
-concepts: KL divergence
+concepts: VAE, posterior variance
 
-Give the KL divergence between two Gaussians with variance 4 and means 1 and 9, in nats.
+In one latent dimension, an encoder outputs a Gaussian with variance $s$. The KL penalty contributes $\frac12(s-\ln s-1)$ to the loss, up to a term without $s$. The noise also hurts the reconstruction and adds ${1}2s$. Which standard deviation minimizes the total? Give 100 times its value.
+
+### Answer
+- 020
+
+### Hints
+- Set the derivative with respect to $s$ to zero. The question asks for $\sqrt s$.
+
+### Explanation
+The derivative is ${1}2+\frac12-\frac1{2s}$, which is zero at $s=\frac1{25}$. The standard deviation is ${0}.2$, so the answer is 20. If the decoder ignored this dimension, the term ${1}2s$ would be missing and the best variance would be 1. So a dimension with variance near 1 carries no information.
+
+## Guidance overshoots
+id: guided_too_far
+difficulty: medium
+minutes: 3
+concepts: classifier-free guidance, Gaussians
+
+Guidance with weight 2 aims at a density proportional to $\frac{p(x\mid c)^2}{p(x)}$. Suppose $p(x\mid c)$ is Gaussian with mean 6 and variance 1, and $p(x)$ is Gaussian with mean 0 and variance 2. What is the mean of the guided density?
 
 ### Answer
 - 008
 
 ### Hints
-- With equal variances only the squared distance of the means counts.
+- Collect the terms with $x^2$ and with $x$ in the exponent. Then complete the square.
 
 ### Explanation
-It is $(9-1)^2/(2\cdot4)=8$. The training loss of a diffusion model comes from this formula. Both reverse steps have the same fixed variance, so the KL divergence becomes a squared error between their means.
+The exponent is $-(x-6)^2+\frac{x^2}4=-\frac34x^2+12x-36$. Its maximum is where $\frac32x=12$, at $x=8$. The images of class $c$ have mean 6, so guidance moves beyond them, away from the average image. Strong guidance therefore gives clear but exaggerated images.
 
-## Conditional guidance
-id: drill_7_9
+## How many steps until it is noise?
+id: steps_to_noise
 difficulty: medium
 minutes: 3
-concepts: classifier-free guidance
+concepts: noise schedule, geometric decay
 
-A model predicts noise 2 without a prompt and 8 with it. Guidance uses the unconditional prediction plus 1.5 times the difference. What noise is used?
+Each noising step keeps 90% of the signal's variance and adds noise so that the total variance stays 1. At first there is only signal. After how many steps does the noise have at least 9 times the variance of the signal for the first time? Use $\ln10\approx2.303$ and $\ln0.9\approx-0.1054$.
 
 ### Answer
-- 011
+- 022
 
 ### Hints
-- Scale only the difference.
+- Which share of the total variance does the signal have at that moment?
 
 ### Explanation
-${2}+1.5\cdot(8-2)=11$, which is beyond both predictions. A scale of 1 is the plain conditional model. Larger scales follow the prompt more closely and lose variety.
+After $n$ steps the signal has variance ${0}.9^n$ and the noise ${1}-0.9^n$. The noise is 9 times as large when the signal is down to one tenth. That needs $n\ge2.303/0.1054\approx21.9$, so 22 steps. You never have to simulate them, because the product of the factors gives every noise level in one jump.
 
-## Schedule product
-id: drill_7_10
+## Two possible destinations
+id: average_velocity
 difficulty: medium
 minutes: 3
-concepts: noise schedule
+concepts: flow matching, Euler step
 
-Two noising steps keep 90% and then 80% of the signal's variance. How many percent of the original signal variance are left?
-
-### Answer
-- 072
-
-### Hints
-- The second step acts on what the first one left.
-
-### Explanation
-${0}.9\cdot0.8=72\%$. This product is $\bar\alpha_2$. It lets you jump to any step at once instead of adding noise step by step.
-
-## Follow a straight line
-id: flow_velocity
-difficulty: medium
-minutes: 3
-concepts: flow matching
-
-Flow matching moves a point from noise at $t=0$ to data at $t=1$ along a straight line with constant velocity. A path is at 4 when $t=0.25$ and ends at 10. What is its velocity?
+Flow matching moves a point along $x_t=(1-t)x_0+tx_1$ from noise $x_0$ to data $x_1$. The data has only the values 0 and 10. At $t=0.5$ a point is at $x=4$, and given this position, $x_1=10$ is three times as likely as $x_1=0$. The ideal model returns the mean velocity $x_1-x_0$. You take one step of length 0.25 with it. Give 100 times the new position.
 
 ### Answer
-- 008
+- 575
 
 ### Hints
-- How much time is left?
+- For a known $x_1$, how fast must the point move to arrive at $t=1$? Then average over the two destinations.
 
 ### Explanation
-It covers ${1}0-4=6$ in the remaining 0.75, so the velocity is 8, and it started at 2. During training you know both ends, and the target is simply data minus noise.
+To arrive in the remaining time ${0}.5$, the point needs velocity $(10-4)/0.5=12$ or $(0-4)/0.5=-8$. The mean is ${0}.75\cdot12-0.25\cdot8=7$. The step leads to ${4}+0.25\cdot7=5.75$, so the answer is 575. One long step to $t=1$ would end at 7.5, between the two data values. Several short steps let the point settle on one.
 
 ## Two runs from the same noise
 id: same_start
@@ -7566,22 +7573,22 @@ A diffusion step has $\beta_t=0.2$. The cumulative products are $\bar\alpha_{t-1
 ### Explanation
 ${0}.2\cdot0.5/0.6=1/6$, so the answer is 100. It is smaller than $\beta_t=1/5$, because knowing $x_0$ removes part of the uncertainty. At the first step $\bar\alpha_0=1$ and the variance is 0.
 
-## Average the samples
-id: drill_7_14
+## Blend two latents without shrinking
+id: latent_blend
 difficulty: hard
 minutes: 5
-concepts: variance of a mean
+concepts: latent interpolation, variance
 
-A latent coordinate has standard deviation 6. What is the variance of the mean of four independent samples?
+Two independent latent vectors $a$ and $b$ have 100 independent standard normal entries each. You blend them to $z=0.6a+cb$ with a positive $c$ chosen so that the entries of $z$ are again standard normal. What is the expected squared distance between $z$ and $a$?
 
 ### Answer
-- 009
+- 080
 
 ### Hints
-- Square the standard deviation first.
+- Find $c$ from the variance of one entry. Then write $z-a$ in terms of $a$ and $b$.
 
 ### Explanation
-The variance of one sample is 36, and the mean of four has 36/4 = 9. Training a VAE uses one sample per image, because the average over a batch reduces the noise in the same way.
+The variance is ${0}.36+c^2=1$, so $c=0.8$. The difference is $z-a=-0.4a+0.8b$, with variance ${0}.16+0.64=0.8$ per entry. Over 100 entries that is 80. The weights 0.6 and 0.4 would give entries of variance 0.52. The decoder has rarely seen such short vectors, and its images tend to look washed out.
 
 ## Optimal discriminator
 id: drill_7_15

@@ -1,7 +1,6 @@
 """Optional local test tools. Never install or download anything during pytest."""
 
 import hashlib
-from importlib.util import find_spec
 import os
 from pathlib import Path
 import socket
@@ -30,15 +29,9 @@ def configure(config):
     if modules.is_dir() and not os.environ.get("NODE_PATH"):
         env.setenv("NODE_PATH", str(modules))
 
-    checkout = CACHE / "pytest-swebench"
-    if (checkout / ".git").is_dir() and find_spec("swebench") and not os.environ.get("GYMHUB_SWEBENCH_CHECKOUT"):
-        env.setenv("GYMHUB_SWEBENCH_CHECKOUT", str(checkout))
-        env.setenv("HF_HUB_OFFLINE", "1")
-        env.setenv("HF_DATASETS_OFFLINE", "1")
-
     if os.environ.get("FIRESTORE_EMULATOR_HOST") or not (JAVA.is_file() and EMULATOR.is_file()):
         return
-    if not any(Path(arg).name == "tests" or "test_benchmark_" in arg for arg in config.args):
+    if not any(Path(arg).name == "tests" or "test_store_firestore" in arg for arg in config.args):
         return
     # Workers use Firestore in-process and exec fresh CLI interpreters.
     # gRPC's fork handlers can write diagnostics to the child's stderr on macOS.

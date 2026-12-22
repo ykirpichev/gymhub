@@ -326,7 +326,8 @@ def _compiled_cases(gym, problem, lang, path, cases, capture_dir=None):
         exe = _compiled_build(gym, problem, lang, path, "test")
         if exe is None:
             return None, None
-        return cpp.run(exe, inputs, timeout=60, capture_dir=capture_dir), None
+        leaks = gym.lang(lang).kind == "cpp" and cpp.checks_leaks(problem.directory)
+        return cpp.run(exe, inputs, timeout=60, capture_dir=capture_dir, leaks=leaks), None
     except cpp.CompileError as exc:
         print(f"{problem.slug}  [{lang}]  {exc}")
         return None, None
@@ -370,6 +371,11 @@ def _cpp_functional(gym: Gym, problem: Problem, lang: str, path: Path, progress:
                 print(f"  {text}")
             _print_stdout(outcome.get("stdout", ""))
             return failed()
+    if crash:  # every case gave the right answer, and then the program failed: a leak or a crash at exit
+        print(f"{tag}  FAIL  every answer is right, but the program failed at exit")
+        for line in str(crash).splitlines():
+            print(f"  {line}")
+        return failed()
     print(f"{tag}  pass  {len(cases)}/{len(cases)}")
     if record and progress.record_test(problem.slug, lang, passed=True):
         print(f"  Solved {problem.slug} in {lang} for the first time.")
@@ -529,6 +535,7 @@ def run_debug(
             return False, None
 
     passed = 0
+    at_exit = None  # a compiled program can answer every case and still fail as it ends
 
     def show(index: int, case: dict, got: Any, want: Any, stdout: str = "") -> None:
         nonlocal passed
@@ -576,6 +583,11 @@ def run_debug(
                     print(f"  ERROR  exception: {outcome['error']}")
                     continue
                 show(index, case, outcome["result"], want, outcome.get("stdout", ""))
+            if crash and len(results) >= len(cases):
+                at_exit = crash
+                print("\n  The program failed at exit")
+                for line in str(crash).splitlines():
+                    print(f"    {line}")
     else:
         try:
             module = load_module(path)
@@ -606,5 +618,5 @@ def run_debug(
             show(index, case, got, want, printed.getvalue()[-16000:])
     print()
     failed = len(cases) - passed
-    print(f"{tag}  {passed}/{len(cases)} passed{', all passed' if not failed else f', {failed} failed'}. Not recorded. Submit to record it.")
-    return failed == 0
+    print(f"{tag}  {passed}/{len(cases)} passed{', all passed' if not failed and not at_exit else', but the program failed at exit' if not failed else f', {failed} failed'}. Not recorded. Submit to record it.")
+    return failed == 0 and not at_exit
