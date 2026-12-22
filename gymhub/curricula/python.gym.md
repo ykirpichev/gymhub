@@ -53,6 +53,17 @@ If this is your first language, skip the table and read on.
 
 **Labs without a lesson.** Most labs come right after the lesson that prepares them. From chapter 3 on, you also find labs that begin with *Challenge*, *Repair*, *Refactor*, *Test* or *Review*. They mix what you've learned and don't say which tool to use, just like tasks at work. Come back to them after a week if they are hard at first.
 
+**How to make it stick.** Reading a lesson feels like learning, but you remember what you had to work out yourself. GymHub has a tool for each step:
+
+| When | Do this | Where |
+|---|---|---|
+| in a lesson, before you run a program | say what it will print, then compare | **Predict** in the scratchpad |
+| in a lab, when you're stuck | open one hint, then try again. The first ones only ask a question | **Hints**, next to the problem |
+| after you've solved a lab | solve it once more from the empty starter, without hints | **Start independent check** in Coach |
+| on the following days | solve what Home suggests. Reviews come back after 1, 7 and 30 days | **Home** |
+
+If your prediction was wrong, don't just read on. Change one line of the program and predict again, until you can explain the result.
+
 **Install Python** 3.11 or newer from [python.org](https://www.python.org/downloads/). Then open a terminal, the window in which you type commands:
 
 | System | Open the terminal | Start Python | Run a file |
@@ -7498,9 +7509,10 @@ A bot receives webhook payloads, already parsed from JSON, and turns each into a
 - Extra keys never matter. Events may be any JSON value, including lists and numbers.
 
 ### Hints
-- Put the specific case before the general one, for example `[]` before a list with items.
-- `[*_, {"id": str(last)}]` matches a list by its last item.
-- Handle `bool` first with a guard, or write `int(level)` with `if not isinstance(level, bool)`.
+- Write one pattern for each row of the table. Which rows overlap, so that their order matters?
+- For the last commit, you need a list pattern with a star. The star may stand at the beginning, too.
+- `by` can be missing, `None`, or a dict without a proper name. Three patterns, or a second, smaller `match` for that one value?
+- What does `case int(level)` do with `True`? Which case has to come before it?
 
 ### Starter
 ```python
@@ -7695,10 +7707,11 @@ load(Server, {"port": "x", "prot": 1})
 ```
 
 ### Hints
-- Write a recursive `convert(tp, value, path, errors)` that appends problems to `errors` and returns the converted value. Raise once, at the end.
-- Check in this order: union with `None`, `list[...]`, dataclass, then the plain types.
-- `type(value) is int` is false for `True`; `isinstance(value, int)` is true.
-- Only construct a dataclass when its part added no errors: a missing field would raise `TypeError`.
+- Which forms can a field type have? The lesson's `describe` handles each of them. Your function follows the same cases, but it has a value next to the type.
+- You should report every problem, not only the first. So what should happen at a wrong value instead of `raise`? Where do the messages go?
+- Each message needs its path. Which argument grows when you go into a field, and how does it grow in a list?
+- You can't build a dataclass if one of its required fields is missing. How do you find out whether this part had problems of its own?
+- `isinstance(True, int)` is `True`. Which question gives a different answer for `True` and `1`?
 
 ### Starter
 ```python
@@ -7996,9 +8009,10 @@ class Limits:
 - Every message contains the attribute's name.
 
 ### Hints
-- `__set_name__(self, owner, name)` tells the descriptor its attribute name.
-- Store the value in `obj.__dict__[self.name]`, after both checks.
-- In `__get__`, turn a missing key into an `AttributeError`; `hasattr` depends on it.
+- Who is `self` in `__set__`, and who is `obj`? Which of them is there once per attribute, and which once per object?
+- Take `Logged` from the lesson. Which two checks do you need before it stores the value, and in which order?
+- Try to read an attribute that was never set. Which exception do you get, and which one does the task ask for?
+- For messages with the attribute's name, the descriptor has to know it. Which method tells it?
 
 ### Starter
 ```python
@@ -8414,8 +8428,9 @@ Write a generator that partitions lines into consecutive batches of at most `wid
 `["X", "Y", "Z"]` with width 2 gives `[["X", "Y"], ["Z"]]`.
 
 ### Hints
-- A helper generator inside `solve` can read `solve`'s parameters.
-- After yielding a batch, bind the name to a **new** list. `batch.clear()` would empty the list the caller already holds.
+- Compare this with the paragraphs in the lesson. What says there that a group is complete, and what says it here?
+- What is left when the lines run out? When must you not yield it?
+- If all your batches end up empty or equal, look at how you begin a new one. Who still holds the old list?
 
 ### Starter
 ```python
@@ -8535,9 +8550,10 @@ concepts: generators, iterators, itertools, laziness
 `iter(["a INFO x\n", "b ERROR y\n", "c ERROR z\n", "d ERROR w\n"])` with `k = 2` gives `["b ERROR y", "c ERROR z"]` after reading three lines.
 
 ### Hints
-- `list(lines)` or a `for` loop that never breaks reads everything.
-- A generator expression filters lazily; `itertools.islice(it, k)` takes at most `k` items from it.
-- With `k = 0`, read nothing.
+- Which steps does a line go through: find, clean, count? Which of them could read further than necessary?
+- Sort the functions you want to use into the two columns of the lesson's table. Is one from the right column among them?
+- When do you know that you're done: after the `k`-th match, or when the next line arrives?
+- How many lines may you read for `k = 0`?
 
 ### Starter
 ```python
@@ -8782,9 +8798,10 @@ Read only what you need. The grader counts the entries you pull: at most one per
 Streams `[[1, "a"], [5, "b"]]` and `[[1, "c"], [2, "d"]]` with limit 3 give `[[1, "a"], [1, "c"], [2, "d"]]`.
 
 ### Hints
-- `next(stream, None)` reads one entry, or `None` at the end.
-- Seed a heap with `(ts, stream_index, entry)` for each stream's first entry. Only one entry per stream is ever in the heap, so `(ts, stream_index)` is unique and the heap never compares entries.
-- After popping from stream `i`, read stream `i`'s next entry only if you still need more output.
+- In the lesson, a heap entry remembered a position in its list. An iterator has no positions. What can you keep instead, to get the replacement later?
+- How do you notice that a stream has ended, without an exception?
+- Two entries can have the same time. What must come second in your tuple, so that ties are decided as the task says, and the messages are never compared?
+- Count your reads for `limit = 1`. After the last entry you hand out, do you still need a replacement?
 
 ### Starter
 ```python
@@ -9372,8 +9389,9 @@ Return the `k` most frequent words in `text` as `[word, count]` pairs. Words are
 `solve("the cat and the hat", 2)` gives `[["the", 2], ["and", 1]]`.
 
 ### Hints
-- `Counter(words)` counts in one pass.
-- `most_common` breaks ties by first appearance, not alphabetically. Sort the items yourself with the key `(-count, word)`.
+- Two steps: count, then rank. Which one does `Counter` do for you completely?
+- Look at the end of the lesson. In which order does `most_common` list words with equal counts?
+- One direction is down and the other one is up. How did you write such a key in chapter 3?
 
 ### Starter
 ```python
@@ -9487,8 +9505,10 @@ A Prometheus histogram stores **cumulative** counts: bucket `le=b` counts sample
 Inputs can have 200 000 samples and 100 bounds: find each sample's bucket with `bisect` rather than scanning the bounds.
 
 ### Hints
-- `bisect_left(bounds, x)` is the first bucket whose bound is `>= x`. That is the bucket `x` lands in.
-- Count per bucket, then `itertools.accumulate` makes the counts cumulative.
+- First count each sample in exactly one bucket. The cumulative numbers come afterwards.
+- A sample of 0.5 belongs to the bucket with the bound 0.5. Try both `bisect` functions on `[0.1, 0.5, 1.0]` with 0.5. Which one gives the right position?
+- How many counters do you need for three bounds, if a sample can be larger than all of them?
+- Which tool from the lesson turns single counts into running totals?
 
 ### Starter
 ```python
@@ -9609,8 +9629,10 @@ Analytics splits each user's events into sessions: a new session starts when the
 With `gap = 25`: `[["u", 0], ["u", 40], ["u", 10]]` gives `[["u", 0, 10, 2], ["u", 40, 40, 1]]`. Equal timestamps are separate events in the same session.
 
 ### Hints
-- Sort by `(user, ts)` once. Then `groupby(events, key=lambda e: e[0])` yields one group per user.
-- Inside a user's group, start a new session when `ts - previous > gap`.
+- In which order do the events have to be, so that everything that belongs together is next to each other?
+- Inside one user's events, the question is always about the distance to the event before. Which function in the lesson has the same form?
+- What do you have to know about the open session, to continue it or to close it?
+- "More than `gap`": what happens at exactly `gap`?
 
 ### Starter
 ```python
@@ -9733,9 +9755,11 @@ Round every share **down** to the cent, then give the leftover cents one at a ti
 Weights are non-negative with a positive sum.
 
 ### Hints
-- Work in integer cents: `cents = int(Decimal(total) * 100)`.
-- Each exact share is `cents * w / sum`. `divmod(cents * w, s)` gives the whole cents and the remainder without floats.
-- Sort indices by `(-remainder, index)` to hand out the leftover cents.
+- In which unit can you calculate without fractions? How do you get there from `"100.00"` without a float?
+- `divmod` gives you two numbers for each team. What is each of them good for?
+- How many cents are left over after rounding down? Can it be more than one per team?
+- Hand out the rest by position, not by value. Which key puts the largest remainder first, and the lower index first on a tie?
+- What does your output look like for 5 cents?
 
 ### Starter
 ```python
@@ -9845,8 +9869,10 @@ The nearest-rank p-th percentile of `n` samples is the sample at 1-based rank `�
 With samples 1, 2, …, 100 for one endpoint, the 7th percentile is 7 and the 95th is 95.
 
 ### Hints
-- Group samples by endpoint, then sort each group once.
-- `math.ceil(0.07 * 100)` is 8. Use integer arithmetic for the rank.
+- Three steps: collect the samples per endpoint, find one value for each, rank. Which endpoints drop out, and after which step?
+- Do the formula by hand for 100 samples and `p = 7`. Then let Python calculate it with `/` and `math.ceil`. What happens?
+- The lesson has a way to round up with whole numbers only. What are `a` and `b` here?
+- A rank counts from 1. And a position in a list?
 
 ### Starter
 ```python
@@ -11787,9 +11813,10 @@ A dashboard plots the peak latency over the last `k` samples. Return the maximum
 Inputs can have 500 000 values with `k = 50 000`, so recomputing `max` for every window is too slow.
 
 ### Hints
-- Keep a deque of **indices** whose values decrease from front to back. The front is the current maximum.
-- Before appending index `i`, pop from the back every index whose value is `<= values[i]`: it can never be a maximum again.
-- Pop the front when it falls out of the window (`front <= i - k`).
+- Take `[1, 3, 2]` as a window. Can the 1 ever become the maximum again? Which values may you forget as soon as a larger one arrives?
+- If you always forget those, how are the remaining values ordered? Where is the maximum then?
+- Values also have to leave because they get too old. How do you notice that, if you store positions instead of values?
+- You remove at both ends. Which container does that cheaply?
 
 ### Starter
 ```python
@@ -11961,8 +11988,10 @@ An audit tool answers many questions of the form "how many events happened in `[
 There can be 200 000 stamps and 200 000 queries.
 
 ### Hints
-- Sort once: O(n log n). Then each query is two binary searches.
-- `bisect_left(xs, hi) - bisect_left(xs, lo)` counts values with `lo <= x < hi`.
+- One question needs one pass over the list. What can you prepare once, so that no question needs a pass?
+- In a sorted list, all events of a range are next to each other. Which two positions do you need?
+- The range includes `lo` and excludes `hi`. Which of the two `bisect` functions fits for each end? Try `[5, 5, 9]` with the range from 5 to 9.
+- What does your subtraction give for a range with `hi < lo`?
 
 ### Starter
 ```python
@@ -12135,8 +12164,10 @@ Write `class LRUCache` for a service that caches user profiles:
 There can be 300 000 operations with a capacity of 50 000, so finding the oldest key by scanning is too slow. `functools.lru_cache` caches function calls and doesn't fit this API.
 
 ### Hints
-- `OrderedDict` keeps keys in order and has `move_to_end(key)` and `popitem(last=False)`, both O(1).
-- An update must also move the key to the end.
+- What counts as a use? Make a list of all methods and cases that change the order.
+- `RecentFiles` from the lesson does nearly the same. What does a cache have to store in addition?
+- In which case does `put` make the cache grow, and in which not? When do you have to check the capacity?
+- `get` returns `None` for a key that is absent. Does your code also work if the stored value is 0?
 
 ### Starter
 ```python
@@ -12370,9 +12401,10 @@ A load balancer tracks the median response time as samples arrive. After each va
 There can be 300 000 samples.
 
 ### Hints
-- Keep the smaller half in a max-heap (negated values) and the larger half in a min-heap.
-- After each insert, rebalance so the low heap has the same size as the high heap, or one more. Its top is the lower median.
-- Push to the low heap first, then move its top to the high heap; that keeps every low value `<=` every high value.
+- The lesson splits the values into a smaller and a larger half. Which of the halves has the lower median on top, and which one may hold one value more?
+- A new value could belong to either half. How do you find out where, without searching?
+- After the insertion, one half may be too large. Which single value has to move?
+- `heapq` only gives you the smallest. What do you store in the half where you need the largest?
 
 ### Starter
 ```python
@@ -12557,9 +12589,10 @@ A network has `n` routers numbered `0` to `n - 1`. `links` is a list of one-way 
 Graphs can have 100 000 routers and 400 000 links.
 
 ### Hints
-- Build `adj[u] = [(v, cost), ...]` once.
-- Dijkstra: pop the cheapest `(dist, node)` from a heap. Skip it if a cheaper distance for that node is already known.
-- You can stop as soon as you pop `dst`.
+- The lesson's graph was a dict of dicts. What would happen there to two links between the same pair? What can you store instead?
+- When is the cost of a router final: when you first see it, or when it comes out of the heap?
+- A router can be in the heap several times. How do you recognize an entry that is out of date?
+- When may you stop early? And what do you return if the heap becomes empty first?
 
 ### Starter
 ```python
@@ -12807,9 +12840,11 @@ A command-line tool answers `git comit` with "did you mean commit?". Write `solv
 Strings can be 1500 characters long.
 
 ### Hints
-- Let `row[j]` be the distance between the part of `word` read so far and the first `j` characters of the command. The first row is `0, 1, 2, …`.
-- A cell is the smallest of: the cell above + 1, the cell to the left + 1, and the diagonal cell + (0 if the characters match, else 1).
-- The first column isn't 0: turning `i` characters into nothing takes `i` deletions.
+- Look at the last characters of the two words. What are the cases, and which smaller question remains in each?
+- Answer the three questions from the lesson in full sentences: what does a cell mean, how does it follow from smaller ones, what are the first row and column?
+- How many changes turn `"abc"` into the empty text? That's one cell at the edge of the table.
+- Fill in the table for `"at"` and `"cat"` on paper, before you write the loop.
+- You need the best command, but only within `limit`. What do you do if there are no commands at all?
 
 ### Starter
 ```python
@@ -13378,8 +13413,10 @@ A deploy tool reads replica requests, one per line, as `service, replicas`. Retu
 `[" API , 2", "bad", "web,9"]` gives `[["api", 2]]`.
 
 ### Hints
-- Check the number of pieces before indexing.
-- Catch `ValueError` inside the loop so later lines are still processed.
+- Which of the three kinds of check comes first: structure, conversion or limits? Why can't you change the order?
+- What does `split` give for a line with no comma, and for one with two?
+- Which single line can raise an exception? Put only that one into `try`.
+- After a bad line, the next one should still be handled. Which word ends only the current pass?
 
 ### Starter
 ```python
@@ -13527,8 +13564,11 @@ Return `[path, value]` pairs sorted by path. Return `None` if `text` isn't valid
 `'{"db": {"port": 5432, "hosts": ["a", "b"]}, "debug": false}'` gives `[["db.hosts.0", '"a"'], ["db.hosts.1", '"b"'], ["db.port", "5432"], ["debug", "false"]]`.
 
 ### Hints
-- `json.JSONDecodeError` is the exception to catch.
-- A recursive helper `walk(value, path)` with `path + "." + key if path else key` handles the first level.
+- Which cases can a value be? Which of them have something inside, and which are the end of a path?
+- Write the function for one level, and let it call itself for what's inside. Which second argument tells it where it is?
+- An empty dict is a leaf here. In which case does your code handle it?
+- What does your path look like on the first level? Where does a leading dot come from, and how do you avoid it?
+- What does `json.loads` raise for broken text? The first lesson of this chapter shows it.
 
 ### Starter
 ```python
@@ -13653,8 +13693,10 @@ An incident report asks how many events fall in `[start, end)`. All three argume
 `"2026-03-08T01:30:00-08:00"` and `"2026-03-08T09:30:00+00:00"` are the same instant.
 
 ### Hints
-- `t.tzinfo is None` tells you the string had no offset.
-- Aware datetimes compare by instant, whatever their offsets.
+- Which three things can happen to an event: inside, outside, rejected?
+- How does the lesson tell an aware time from a naive one?
+- Do you have to convert anything before you compare two aware times? Try the two texts from the task.
+- `[start, end)`: which end belongs to the window?
 
 ### Starter
 ```python
@@ -13774,9 +13816,11 @@ Write `solve(line)` that splits one CSV record into fields following RFC 4180, o
 `'a,"b,c",""""'` gives `["a", "b,c", '"']`. `'"a"b'` gives `None`.
 
 ### Hints
-- Look at the first character of each field to decide which kind it is.
-- In a quoted field, find the next `"`. If another `"` follows it, that pair is an escaped quote and the field continues.
-- After every field, you are either at the end of the line or at a comma. Anything else is malformed.
+- Start with the scanner from the lesson. Which rules change, if a comma separates instead of a space?
+- At the start of a field, one character tells you which kind it is. Which three possibilities are there?
+- You are inside quotes and find a `"`. What does the character after it tell you?
+- After a field you are at a comma or at the end. What does a comma at the very end of the line mean?
+- Go through `a"b`, `"a`, `"a"b` and an empty line by hand.
 
 ### Starter
 ```python
@@ -13969,9 +14013,11 @@ Client address, `-`, user (`-` if none), timestamp in brackets, the request in d
 Skip any line that does not match. For each path (the target with its query string removed), report `[path, requests, server_errors, bytes]`, where server errors have status 500 or higher. Sort by requests descending, then path.
 
 ### Hints
-- Write one regular expression for the whole line and use `fullmatch`.
-- `"[^"]*"` stops at the escaped quote in `"GET /q?s=\"x\" HTTP/1.1"`. Allow `\\.` as an alternative inside the quotes.
-- `str.partition("?")` splits at the first `?` and always returns three parts.
+- Write down one line and mark its parts. Then write a pattern for each part alone, and test it.
+- The request is in quotes, but it may contain `\"`. The last pattern in the lesson handles just that.
+- Which function makes sure that the **whole** line fits, and not only its beginning?
+- The size can be a number or `-`. Is it easier to decide that in the pattern or afterwards?
+- Take the request apart after the match. How many parts must it have, and what do you cut off to get the path?
 
 ### Starter
 ```python
@@ -14303,9 +14349,11 @@ Write `safe_write(path, chunks)`, which replaces the content of `path`:
 The grader's `chunks` looks at the directory while you write.
 
 ### Hints
-- `tempfile.mkstemp(dir=os.path.dirname(path) or ".")` creates a file next to the target and returns `(fd, name)`. `os.fdopen(fd, "wb")` turns the descriptor into a file object.
-- Write bytes (`chunk.encode()`), and add up the lengths.
-- `os.replace` goes after the file is closed. In `except BaseException`, remove the temporary file and `raise`.
+- What would a reader see while you write directly into `path`? Where can you write instead?
+- Why must the temporary file be in the same folder? The lesson gives the reason. What is the folder of `"notes.txt"`?
+- At which moment does the new content become visible? What must be finished before that?
+- The next chunk can raise at any time. What has to be cleaned up then, and what happens to the exception?
+- The number of bytes isn't the number of characters. At which point do you have the bytes in your hands?
 
 ### Starter
 ```python
@@ -14502,9 +14550,11 @@ Write `tail(f, n)`, which returns the last `n` lines of a file as a list of stri
 For the content `"a\nb\nc\n"`, `tail(f, 2)` gives `["b", "c"]`.
 
 ### Hints
-- Find the size with `f.seek(0, 2)`. Then read blocks backwards from the end until they hold enough newlines.
-- A trailing newline ends the last line. To start in front of `n` lines you therefore need `n + 1` newlines, or `n` if the file doesn't end with one.
-- Keep the blocks in a list and join them once. Decode after joining, because a block can start in the middle of a character.
+- Where do you begin to read, if you want only the end? The lesson has a generator that goes through a file backwards.
+- When have you read enough? Count the line breaks for `"a\nb\nc\n"` and `n = 2`. How many do you need to be sure where the first line starts? And without the last `\n`?
+- A block can begin in the middle of a character. What has to happen before you decode?
+- If a huge last line makes it slow, look at how you put the blocks together.
+- What should happen for `n = 0`, and for an empty file?
 
 ### Starter
 ```python
@@ -14708,9 +14758,11 @@ A client reads a line-based protocol from a socket. Write a generator `records(c
 A record can be 8 MB long and arrive in 100 000 small chunks. One chunk can also hold 300 000 records.
 
 ### Hints
-- Append chunks to one `bytearray` and search it for the separator.
-- After appending, start the search one byte before the new data: the `\r` may already be there.
-- Handle all complete records with a moving position, then delete the handled part once per chunk.
+- Which part of `words` from the lesson can you keep, and what changes with a separator of two bytes?
+- The `\r` arrives at the end of one chunk, and the `\n` at the start of the next. Where must your search begin, to find them?
+- A record of 8 MB arrives in 100 000 pieces. How often do you look at its first byte?
+- One chunk holds 300 000 records. How often do you move the rest of the buffer?
+- What may be left at the end, and when do you yield it?
 
 ### Starter
 ```python
@@ -14929,10 +14981,12 @@ Write `replay(data)` for `data: bytes`. Return `(state, valid)`:
 Logs can hold 200 000 records.
 
 ### Hints
-- `struct.Struct(">II")` reads length and checksum; `">BH"` reads the start of the payload. Use `unpack_from` with an offset.
-- Check that the whole payload is there before you compute its checksum. A damaged length can be 4 billion.
-- `zlib.crc32(b"")` is 0, so eight zero bytes look like a valid empty record. That's why length 0 ends the log.
-- Advance `valid` only after a record has been applied.
+- Write the reading loop for complete, correct records first. Which two sizes tell you where the next record starts?
+- Which checks need which bytes? You can't check the sum of a payload that isn't there completely.
+- The payload can be damaged, but so can the length. What do you compare it with, before you believe it?
+- A file is filled up with zeros. What would your code make of a length of 0?
+- There are two kinds of bad records: damage, and nonsense with a correct checksum. Which one ends the replay quietly, and which one raises?
+- When exactly may `valid` move forward?
 
 ### Starter
 ```python
@@ -15663,9 +15717,10 @@ Write `record(db, batch)`, where `db` is an open `sqlite3.Connection` and `batch
 Batches can hold 200 000 visits, and paths contain quotes and other odd characters.
 
 ### Hints
-- `INSERT ... ON CONFLICT (path) DO UPDATE SET hits = hits + 1`.
-- With two arguments, SQLite's `max(a, b)` returns the larger one: `max(last, excluded.last)`.
-- `with db:` around one `executemany` gives you the commit and the rollback.
+- What are the two cases for a path? The lesson has one statement that handles both, without asking first.
+- In the update part, there are two values for each column: the one in the table, and the one you tried to insert. What are they called?
+- Which of the two timestamps should win? SQLite has a function that returns the larger of two values.
+- What makes a whole batch count or not count? And what makes the change visible for others?
 
 ### Starter
 ```python
@@ -15947,9 +16002,11 @@ Write `report(db)`, which returns a list of tuples `(service, version, failures)
 - Run **one** query, and fetch no more than one row per service. The grader counts both.
 
 ### Hints
-- First find the time of the last success per service: `SELECT service, MAX(at) ... WHERE ok GROUP BY service`.
-- `LEFT JOIN` that to `deploys`, so services without a success stay.
-- `COUNT(CASE WHEN d.at > g.at OR g.at IS NULL THEN 1 END)` counts the failures. `MAX(CASE WHEN d.at = g.at THEN d.version END)` picks the version.
+- Solve it with two queries first. What do you need to know about each service, before you can count its failures?
+- Give the first query a name with `WITH`, so that the second one can use it like a table.
+- What happens in your join to a service that never had a success? Which kind of join keeps it?
+- For such a service, the time of the last success is `NULL`. What is `at > NULL`? How do you count its rows anyway?
+- The version is in one particular row of the group. How can a condition inside `MAX` pick it out?
 
 ### Starter
 ```python
@@ -17942,9 +17999,10 @@ An uploader runs blocking jobs (HTTP calls, disk writes) on a fixed number of th
 Write it with `threading.Thread` and `queue.Queue`. The grader records how many jobs run at once and how many distinct threads ran them; a thread per job, or one job at a time, fails.
 
 ### Hints
-- Put `(index, job)` pairs in a `queue.Queue`, then one `None` per worker as a stop signal.
-- Each worker writes `results[index]`. Different indices of one list need no lock.
-- `except Exception as e: results[i] = e` keeps one failure from killing the worker.
+- The first lesson of this chapter shows how jobs travel from one thread to others. What has to travel here, besides the job itself, so that its result finds the right place?
+- How does a worker learn that there's nothing left to do? How many such messages do you need for three workers?
+- What happens to a thread if its job raises? What has to happen instead?
+- When may `run_pool` return? Which method waits for the end of a thread?
 
 ### Starter
 ```python
@@ -18251,8 +18309,10 @@ A crawler must not open more than `limit` connections. Write `async def gather_l
 The grader's jobs sleep for a few milliseconds and record how many run at the same time. Running them one by one is too slow to show the limit is used; an unbounded `gather` breaks it.
 
 ### Hints
-- `asyncio.Semaphore(limit)` with `async with` around each `await job()`.
-- `asyncio.gather` keeps input order even when jobs finish out of order.
+- `gather` starts everything at once and keeps the order. What is missing, compared with the task?
+- Which tool from the lesson is like a room with a fixed number of keys?
+- Wrap each job in a small coroutine of your own. What does it have to do before and after the job?
+- Is the job really started only when a key is free? Look at where you call `job()`.
 
 ### Starter
 ```python
@@ -18415,9 +18475,11 @@ Write `async def crawl(start, fetch, workers)` for a link checker:
 The grader's `fetch` sleeps a few milliseconds, counts concurrent calls and calls per URL.
 
 ### Hints
-- Start `workers` tasks that loop on `await queue.get()`. Add a URL to a `seen` set when you enqueue it, so duplicates never enter the queue.
-- Call `queue.task_done()` in a `finally`, so a failed fetch still counts. `await queue.join()` then returns once every enqueued URL is processed.
-- After `join`, cancel the workers and `await asyncio.gather(*tasks, return_exceptions=True)`.
+- What is an item in the queue here, and which new items does it lead to?
+- Two pages link to the same third one, at nearly the same time. When must you note that a page is taken: when it is queued, or when it is fetched?
+- An empty queue doesn't mean that you're finished. Which counter tells you that every page is done?
+- If your crawl hangs at the end, look at the path through your worker for a page that doesn't exist.
+- What are the workers doing when all pages are done? How do they end before `crawl` returns?
 
 ### Starter
 ```python
@@ -18715,8 +18777,9 @@ The grader notes which pages have been requested at each item, and what is still
 
 ### Hints
 - What starts a coroutine in the background and lets you wait for its result later? You need one variable for it.
-- `asyncio.create_task(fetch_page(token))` starts loading. `await task` gives you the pair, or raises what went wrong. When you have the pair, start the next task first, then yield the items.
-- A closed generator raises at its `yield`. Put the loop into `try`, and in `finally` cancel the task if there is one. `await asyncio.gather(task, return_exceptions=True)` waits for its end without raising.
+- Write down what happens for two pages, in order: wait, start, hand out. In which order does the reader never have to wait longer than necessary?
+- What does that variable hold when there is no further page? Which value of the token tells you?
+- If the reader leaves, your generator is paused at a `yield`. Which kind of block still runs then? What has to end there, and how do you know that it has?
 
 ### Starter
 ```python
@@ -18960,9 +19023,11 @@ To cut tail latency, a client sends the same read to every replica and uses the 
 The grader's replicas sleep for different times and record whether they finished or were cancelled by the time `first_ok` returns.
 
 ### Hints
-- `asyncio.wait(tasks, timeout=..., return_when=asyncio.FIRST_COMPLETED)` returns `(done, pending)`. Loop until a done task has no exception.
-- Track the remaining time with `loop.time()` so the total wait never exceeds the timeout.
-- `task.cancel()` only requests cancellation. `await asyncio.gather(*pending, return_exceptions=True)` waits for it.
+- The lesson's program waits for the first task that is *finished*. What do you have to ask such a task, before you call it a winner?
+- After a failure, you wait again. How much time is left in the second round? Calculate one moment in the beginning, and measure against it.
+- Which three situations end the loop?
+- `cancel()` is only a request. What did the lesson do to wait for its effect?
+- What if a replica answers with `0`?
 
 ### Starter
 ```python
@@ -19177,9 +19242,10 @@ When a popular cache entry expires, a thousand requests ask the database for the
 - Cancelling one waiter, even the first, must not affect the others.
 
 ### Hints
-- Keep a dict from key to the running `asyncio.Task`.
-- `await asyncio.shield(task)` lets a waiter be cancelled without cancelling the task.
-- Remove the key in a done callback on the task, not in the waiter, which may be gone by then.
+- What do you have to remember for each key, while its call is running?
+- The first caller starts the work, and all the others only wait. What do they wait for, so that everyone gets the same result or the same exception?
+- One of the callers is cancelled. What does Python pass on to the thing they're waiting for, and what did the lesson put in between?
+- Who removes the entry when the call has ended? Remember that every caller may be gone by then.
 
 ### Starter
 ```python
@@ -19414,9 +19480,11 @@ A GPU runs 32 prompts almost as fast as one, but clients send them one at a time
 - If `run_batch` raises, every `submit` in that batch raises the same exception. Later batches are not affected.
 
 ### Hints
-- `submit` appends `(item, future)` to a list and awaits the future.
-- Start a `loop.call_later` timer when the first item of a batch arrives. Cancel it when the batch leaves early, or it cuts the next batch short.
-- To send a batch, swap the list for a new one and start a task that calls `run_batch` and fills the futures.
+- Every caller waits for an answer of its own. What did the people at the doorbell wait for? What do you have to store together with it?
+- Two events can send a batch. Which ones? Write one method that both of them use.
+- What happens to the timer, if the batch is sent because it's full? Whom would it hit otherwise?
+- New items arrive while a batch is being calculated. Which list do they go to, and when do you create it?
+- If `run_batch` raises, who has to hear about it? A future can be filled with an exception, too. What if one of the callers has left?
 
 ### Starter
 ```python
@@ -20063,9 +20131,10 @@ This function is correct. On a day's traffic it runs for minutes. Make it fast w
 There can be 200 000 events and 20 000 blocked users, with `k = 10 000`. It must finish in a second or two. Fixing only the first slow line you see isn't enough.
 
 ### Hints
-- Count the work per event for each line. Four of them do more than a constant amount.
-- `user in blocked` scans a list.
-- When the window moves by one, the sum changes by one value in and at most one value out.
+- Go through the function line by line. How much work does each line do for one event: a fixed amount, or more with a longer list?
+- Four lines do too much. The table at the end of the lesson has a cure for each.
+- What changes in the total, when the window moves on by one event?
+- After each repair, compare the results with the old version, and measure again.
 
 ### Starter
 ```python
@@ -20273,9 +20342,10 @@ A monitoring agent keeps the last day of measurements in memory on a small devic
 The grader stores 300 000 points and measures the memory: at most **24 bytes per point**. Two lists of integers need about 80. It then asks 50 000 questions, so adding up the range each time is too slow.
 
 ### Hints
-- `array("q")` stores 8 bytes per integer. Two of them fit in the budget.
-- Store running totals instead of values: the sum of a range is then one subtraction.
-- `bisect_left` works on an array.
+- You have 24 bytes for each point. How many numbers of 8 bytes are that? Which container stores them without an object for each?
+- Adding up a range takes too long. What can you store instead of the values, so that a sum becomes a single subtraction?
+- How do you find the two ends of the range quickly? The timestamps never decrease.
+- Try `total` for a range that starts before the first point, and for an empty series.
 
 ### Starter
 ```python
@@ -20659,9 +20729,11 @@ concepts: graphs, topological sort, heapq
 Graphs can have 100 000 targets and 500 000 edges.
 
 ### Hints
-- Turn each dependency list into a set first. Duplicates otherwise inflate the counts.
-- Store the reverse edges, dependency → users, so that finishing a target touches only its users.
-- `heapq` on the names gives the smallest ready target at each step.
+- What must be true about a target, so that it can be built next? How can you know that without looking through its list again and again?
+- When a target is done, whose situation changes? Prepare a table that answers this directly.
+- Several targets are often ready at once, and you always need the smallest name. Which structure is made for that?
+- A name appears twice in a dependency list. What does that do to your count?
+- How do you recognize a cycle at the end? What do all targets in it, and behind it, have in common?
 
 ### Starter
 ```python
@@ -20905,9 +20977,11 @@ For a target without dependencies whose source is `"x"`, the key is `sha256(sha2
 There can be 100 000 targets, and a chain of dependencies can be 50 000 long.
 
 ### Hints
-- A target's key needs its dependencies' keys, so handle targets in dependency order.
-- Recursion fails on a long chain with `RecursionError`. Use the counting method from the lesson, or `graphlib.TopologicalSorter(graph).static_order()`.
-- `sorted({keys[d] for d in deps})` removes the duplicates and sorts.
+- What do you need to know before you can compute a target's key? In which order does that force you to work?
+- The names can be listed in any order, and a chain can be 50 000 long. What happens to a recursive function there?
+- You've already written something that puts targets in the right order. The standard library has it, too.
+- Do one target with two equal dependencies by hand. Which lines go into the digest?
+- A target counts as changed if its key differs. What about one that isn't in the cache?
 
 ### Starter
 ```python
@@ -21125,9 +21199,10 @@ Part three: run the build. Write `async def run_build(targets, build, workers)`:
 - Return `{"built": [...], "failed": [...], "skipped": [...]}`, each list sorted.
 
 ### Hints
-- Combine the two lessons: counts of unfinished dependencies, a heap of ready names, and a dict of running tasks.
-- Lower the counts of a target's users only when it succeeded. What never becomes ready is the skipped list.
-- `task.exception()` tells you how a finished task ended.
+- Take the counts and the ready names from the lab *Order the build*. What takes the place of "take the next one", if up to `workers` builds run at once?
+- When do you have to look for new work? Which function wakes you as soon as **any** task has finished?
+- How do you get from a finished task back to its target's name, and how do you learn whether it failed?
+- What do you do for the users of a failed target? Perhaps nothing at all: which targets are left over at the end?
 
 ### Starter
 ```python
