@@ -103,6 +103,7 @@
 "tests/test_cpp_course_mutants.py::test_rejects[vwap_window]": 56.0,
 "tests/test_cpp_course_mutants.py::test_rejects[word_freq]": 27.4,
 "tests/test_cpp_course_mutants.py::test_rejects[undo_history]": 50.0,
+"tests/test_cpp_course_mutants.py::test_rejects[message_template]": 75.0,
 "tests/test_cpp_course_mutants.py::test_rejects[wrap_text]": 27.1,
 "tests/test_diagnostics.py::test_diagnostic_browser[diagnostic]": 11.3,
 "tests/test_diagnostics.py::test_family_preview[diagnostic]": 3.3,

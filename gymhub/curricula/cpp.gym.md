@@ -16398,80 +16398,467 @@ Nested groups need no nested objects here. Only the outermost group forms a step
 The steps that can be undone are in a `std::deque`, because the limit removes the oldest one at the front. With a vector, all others would have to move up.
 
 # 13 · Vocabulary types and zero-copy text
-`optional`, `variant` and `string_view` say what a function returns without extra allocations.
+Read text without copying it, turn it into numbers safely, and say in the return type what can go wrong.
 
-## Describe results with types
+## Read text without copying it
 id: cpp17_views
 minutes: 10
-summary: string_view, optional, variant as a result-or-error, structured bindings and from_chars.
-concepts: C++17, string_view, optional, variant, from_chars, charconv
+summary: Use std::string_view to look at parts of a text without creating new strings.
+concepts: string_view, zero-copy, parsing, transparent comparison
+
+**Goal:** split text into parts without allocating memory for each part. You need `std::string` with `find` and `substr`, and references.
+
+A service reads settings such as `host=db1.example.com;port=5432`. With `std::string`, each call of `substr` creates a new string and copies the characters. For millions of lines, the program spends much of its time on copies that it throws away a moment later. The characters are already in memory. You only need to say where a part begins and how long it is.
+
+### A pointer and a length
+
+That is exactly what `std::string_view` from `<string_view>` stores. It doesn't own any characters:
+
+<figure>
+<svg viewBox="0 0 560 170" width="560" role="img" aria-label="The string host=db1;port=5432 in memory, with two views: key points to host with length 4, value points to db1 with length 3." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M20 60h520v36H20z"/>
+<path d="M20 52v-8h106v8M164 52v-8h76v8"/>
+</g>
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="280" y="84" textLength="510" lengthAdjust="spacing">host=db1;port=5432</text>
+<text x="73" y="32">key: size 4</text><text x="210" y="32">value: size 3</text>
+<text x="280" y="126">the characters belong to one std::string</text>
+<text x="280" y="152">each view is only a pointer and a length</text>
+</g>
+</svg>
+<figcaption>Two views into the same string. Nothing is copied.</figcaption>
+</figure>
+
+### What a view can do
+
+With `std::string_view v = "host=db1";`:
+
+| Write | Result | Cost |
+|---|---|---|
+| `v.size()`, `v[0]`, `v == "x"`, `for (char c : v)` | As with `std::string` | The same |
+| `v.find('=')` | `4`, or `std::string_view::npos` if there is none | The same |
+| `v.substr(5)` | A view of `db1` | Nothing is copied |
+| `v.remove_prefix(5)` | `v` itself now begins at `db1` | Nothing is copied |
+| `v.remove_suffix(1)` | `v` loses its last character | Nothing is copied |
+| `v.starts_with("host")` | `true` | |
+| `std::string(v)` | A new string with its own characters | A copy, and you can see it |
+
+You can't change the characters through a view. `remove_prefix` changes only the view, not the text. If you remove more characters than there are, the behavior is undefined, so check first.
+
+### Which parameter type?
+
+| The function | Parameter |
+|---|---|
+| only reads the text | `std::string_view text`, by value |
+| keeps the text | `std::string text`, then `std::move` it into the member |
+| changes the caller's text | `std::string& text` |
+| passes it on to a function that needs a `const std::string&` or a C string | `const std::string& text` |
+
+A `std::string_view` parameter accepts a string, a literal and a part of another text, all without a copy. The last row has a reason: a view has no `'\0'` at its end. `v.data()` of `host` is a pointer to `host=db1`, and a C function would read on past the end of the view.
+
+### Look up a view in a map
+
+`std::map<std::string, int>` wants a `std::string` for `find`, so you would have to copy the key. With the comparison `std::less<>`, the map compares its keys directly with a view:
+
+```cpp
+std::map<std::string, int, std::less<>> hits;
+auto it = hits.find(key);        // key is a std::string_view: no copy
+```
+
+### The complete program
 
 ```cpp
 #include <cassert>
-#include <charconv>
 #include <iostream>
-#include <optional>
+#include <map>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <variant>
-#include <vector>
 
-std::optional<int> to_int(std::string_view s) {
-    int value = 0;
-    auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), value);
-    if (ec != std::errc() || end != s.data() + s.size()) return std::nullopt;   // all consumed?
-    return value;
+// Returns the part before the first separator and removes both from rest.
+std::string_view next_part(std::string_view& rest, char separator) {
+    std::size_t end = rest.find(separator);
+    std::string_view part = rest.substr(0, end);                   // with npos: everything
+    rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
+    return part;
 }
 
-enum class ParseError { syntax, bad_tag };
-using Fields = std::vector<std::pair<int, std::string_view>>;   // views into the message
+// The value of a key in "key=value;key=value", or an empty view.
+std::string_view setting(std::string_view text, std::string_view wanted) {
+    while (!text.empty()) {
+        std::string_view value = next_part(text, ';');
+        std::string_view key = next_part(value, '=');              // value keeps what follows the =
+        if (key == wanted) return value;
+    }
+    return {};
+}
 
-std::variant<Fields, ParseError> parse(std::string_view msg) {  // "8=FIX|35=D|" style: tag=value|...
-    Fields out;
-    while (!msg.empty()) {
-        auto bar = msg.find('|');
-        if (bar == std::string_view::npos) return ParseError::syntax;
-        std::string_view field = msg.substr(0, bar);   // no copy, no allocation
-        msg.remove_prefix(bar + 1);
-        auto eq = field.find('=');
-        if (eq == std::string_view::npos) return ParseError::syntax;
-        auto tag = to_int(field.substr(0, eq));
-        if (!tag) return ParseError::bad_tag;
-        out.emplace_back(*tag, field.substr(eq + 1));
+int main() {
+    std::string line = "host=db1.example.com;port=5432";
+    std::string_view host = setting(line, "host");
+    assert(host == "db1.example.com");
+    assert(host.data() == line.data() + 5);                        // the same characters, not a copy
+    assert(setting(line, "port") == "5432");
+    assert(setting(line, "user").empty());
+
+    std::map<std::string, int, std::less<>> hits{{"db1.example.com", 7}};
+    auto it = hits.find(host);
+    assert(it != hits.end() && it->second == 7);
+
+    std::cout << host << ' ' << it->second << '\n';
+}
+```
+
+This program prints `db1.example.com 7`.
+
+`rest` is a reference to a view: `next_part` moves the beginning of the caller's view. The text itself never changes.
+
+### Practice
+
+1. Add an assert that shows where the view of `5432` begins in `line`. (At `line.data() + 26`.)
+2. Remove `std::less<>` from the map. Why does `hits.find(host)` no longer compile? (A view isn't converted to a `std::string` silently, because that would be a hidden copy.) Undo it.
+3. What does `setting("a=1=2", "a")` return? (`1=2`: only the first `=` separates.)
+
+**Further reading:** [`std::string_view`](https://en.cppreference.com/w/cpp/string/basic_string_view), [Use a view to refer to character sequences](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rstr-view)
+
+## When a view outlives its text
+id: cpp_view_lifetimes
+minutes: 8
+summary: Recognize views whose characters are gone, and decide when a function has to return a string.
+concepts: string_view, span, lifetimes, temporaries, ownership
+
+**Goal:** decide for each view whether its characters still exist. You need `std::string_view` and the lifetimes of objects from chapter 11.
+
+A function turns a name into capital letters and returns a `std::string_view`. The tests pass, because they use short names. In production, some of the long names in the log are garbage.
+
+### One question
+
+A view doesn't keep its characters alive. So ask of every view: **who owns the characters, and does the owner live longer than the view?**
+
+| Use | Safe? | Reason |
+|---|---|---|
+| Parameter | Yes | The caller's text lives until the function returns |
+| Return value that points into a parameter | Yes, if the caller's text lives on | The caller owns the characters |
+| Return value that points into a local string | **No** | The string is destroyed at the end of the function |
+| View of a literal such as `"GET"` | Yes | Literals exist as long as the program runs |
+| Member, or element of a container | Only if the owner certainly lives longer | The view remains when the call is long over |
+
+The rule that follows: a function that **selects** text can return a view. A function that **creates** text returns a `std::string`.
+
+### Four ways to lose the characters
+
+| Code | What happens |
+|---|---|
+| `std::string_view v = make_name();` | The function returns a string. It is destroyed at the semicolon |
+| `std::string_view v = a + b;` | The same: the sum is a temporary string |
+| `v = line; line += "more";` | The string may move its characters to a larger block |
+| `names.push_back(first_word(line));` in a loop with `std::getline` | The next line overwrites the characters |
+
+In the last case, a `std::vector<std::string>` solves the problem: it copies the characters.
+
+### Why tests often miss it
+
+A `std::string` keeps short texts inside the object itself instead of on the heap. With the standard library of GCC, that is up to 15 characters. If such a string dies, its characters often stay in place for a while, and the view seems to work. So test with texts of more than 15 characters and with AddressSanitizer. It then reports `heap-use-after-free`.
+
+This also matters for moves. When a long string is moved, its characters stay in the same place on the heap. When a short string is moved, they are copied into the new object. So a view of a string that has been moved is right for long texts and wrong for short ones.
+
+### The same for other elements
+
+`std::span<const int>` from `<span>` is for numbers what a view is for characters: a pointer and a length for the elements of a vector or an array. The same question applies: after `push_back`, a span of the vector may be invalid, just like an iterator.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// Selects: the result points into the caller's text.
+std::string_view first_word(std::string_view text) { return text.substr(0, text.find(' ')); }
+
+// Creates: the result must own its characters.
+std::string upper(std::string_view text) {
+    std::string out(text);
+    for (char& c : out) {
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
     }
     return out;
 }
 
+int sum(std::span<const int> values) {
+    int total = 0;
+    for (int v : values) total += v;
+    return total;
+}
+
 int main() {
-    assert(to_int("42") == 42 && to_int("-7") == -7);
-    assert(!to_int(" 42") && !to_int("+42") && !to_int("42x") && !to_int(""));
+    std::string line = "authentication-service started";
+    std::string_view word = first_word(line);
+    assert(word.data() == line.data());                 // still the characters of line
 
-    std::string msg = "8=FIX.4.4|35=D|55=AAPL|";
-    auto r = parse(msg);
-    if (auto* fields = std::get_if<Fields>(&r)) {
-        for (const auto& [tag, value] : *fields) std::cout << tag << ':' << value << ' ';   // structured binding
-    }
-    std::cout << '\n';
-    assert(std::get<ParseError>(parse("8=FIX|x=1|")) == ParseError::bad_tag);
-    assert(std::get<ParseError>(parse("8=FIX")) == ParseError::syntax);
+    std::string loud = upper(word);                     // the owner has a name and stays alive
+    std::vector<std::string> kept{std::string(word)};   // to keep it: copy the characters
+    line = "next line";                                 // from here on, don't use word any more
 
-    std::optional<std::string> nick;             // "a string or nothing"
-    assert(nick.value_or("anonymous") == "anonymous");
-    nick = "ada";
-    assert(nick.has_value() && *nick == "ada");
+    std::vector<int> latencies{12, 5, 7, 30};
+    assert(sum(latencies) == 54);
+    assert(sum(std::span(latencies).subspan(1, 2)) == 12);
+
+    std::cout << loud << ' ' << kept[0] << '\n';
 }
 ```
 
-The program prints `8:FIX.4.4 35:D 55:AAPL`.
+This program prints `AUTHENTICATION-SERVICE authentication-service`.
 
-`std::string_view` is a pointer and a length. `substr`, `find` and `remove_prefix` on a view allocate nothing; the caller keeps the characters alive. The fields returned above point into `msg`, so they are valid only while `msg` is. A view isn't null-terminated, so don't pass `.data()` to a C function that expects a C string. Take `std::string_view` by value for read-only text parameters: it accepts a `std::string`, a literal or a slice.
+### Practice
 
-`std::optional<T>` is "a T or nothing". It replaces sentinels like `-1` that collide with real values. `*opt` on an empty optional is undefined; `value()` throws; `value_or(x)` supplies a default.
+1. Let `upper` return a `std::string_view` and compile with `-Wall` and AddressSanitizer. What do you see? (The program stops with an error when it uses `loud`.) Undo it.
+2. Write `std::string_view word = first_word(line + "!");` and print `word`. Which string has died? (The temporary `line + "!"`, at the semicolon.)
+3. Look for a member of the type `std::string_view` or `const char*` in one of your programs. Who owns the characters?
 
-`std::variant<Fields, ParseError>` is "exactly one of these": here a result or the reason it failed. `std::get_if` returns a pointer or null, `std::get` throws on the wrong alternative.
+**Further reading:** [`std::span`](https://en.cppreference.com/w/cpp/container/span), [Lifetime of temporaries](https://en.cppreference.com/w/cpp/language/lifetime)
 
-`std::from_chars` (in `<charconv>`) parses numbers with no locale, no allocation and no exceptions, and reports where it stopped, so check that it consumed the whole field. It doesn't skip whitespace or accept `+`; for signed types it accepts a leading `-`. `std::stoi` by contrast skips leading whitespace, ignores trailing garbage and throws.
+## Fix the bug: header names that change
+id: fix_header_names
+difficulty: easy
+minutes: 10
+concepts: debugging, string_view, dangling, ownership
+
+HTTP header names don't depend on case, so a proxy lowercases them. `header_names(raw)` takes a block of header lines separated by `\n` and returns the lowercased name of each line that has a `:`, in order. Names contain ASCII characters only.
+
+`"Host: a.example\nContent-Type: text/html"` gives `{"host", "content-type"}`.
+
+The proxy sometimes logs garbage instead of names, mostly for the long ones. Fix it. You may change the function's return type; the grader accepts any vector of something that converts to `std::string`.
+
+### Hints
+- What owns the characters of `name` when the function returns?
+- The lowercased text exists nowhere in `raw`, so no view of `raw` can represent it.
+
+### Starter
+```cpp
+#include <cctype>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+std::vector<std::string_view> header_names(const std::string& raw) {
+    std::vector<std::string_view> names;
+    std::istringstream in(raw);
+    for (std::string line; std::getline(in, line);) {
+        std::size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        std::string name = line.substr(0, colon);
+        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        names.push_back(name);
+    }
+    return names;
+}
+```
+
+### Solution
+```cpp
+#include <cctype>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+std::vector<std::string> header_names(const std::string& raw) {
+    std::vector<std::string> names;
+    std::istringstream in(raw);
+    for (std::string line; std::getline(in, line);) {
+        std::size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        std::string name = line.substr(0, colon);
+        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        names.push_back(std::move(name));        // the vector owns the text
+    }
+    return names;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(raw):
+    return [line.split(":", 1)[0].lower() for line in raw.split("\n") if ":" in line]
+
+
+CASES = [
+    "Strict-Transport-Security: max-age=1\nHost: a.example\nContent-Type: text/html",
+    "Host: a",
+    "",
+    "no colon here\nX: 1\n: empty name\n",
+    "\n".join(f"X-Internal-Trace-Header-{i}: v:{i}" for i in range(300)),
+]
+
+
+def cases():
+    return [{"raw": c} for c in CASES]
+
+
+def build():
+    return Problem(slug="fix_header_names", title="Fix the bug: header names that change", difficulty="easy",
+                   summary="debugging, string_view, dangling, ownership", params=["raw"],
+                   reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto raw = gym::as<std::string>(args[0]);
+        return gym::timed([&] {
+            auto names = header_names(raw);
+            std::vector<std::string> out;
+            for (const auto& name : names) out.emplace_back(name);
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+`name` is a local string that is destroyed at the end of every loop turn, and the vector keeps a pointer to where its characters were. Short names live inside `name` itself, on the stack, so they may still look right or show the next line's name; long ones are read from freed heap memory.
+
+Views of `raw` would be fine if the names were returned as written, since the caller owns `raw`. Lowercasing makes new text, and new text needs an owner: return `std::string`s and move each one into the vector. If allocations mattered, you could return views in the original case and compare them case-insensitively, which moves the work to the comparison.
+
+## Say in the type what can happen
+id: cpp_results
+minutes: 10
+summary: Choose between optional, a result with an error, and a struct, and take results apart with structured bindings.
+concepts: optional, variant, error handling, structured bindings, nodiscard
+
+**Goal:** design a return type that the caller can't misunderstand. You need `std::optional` from chapter 11 and `std::variant` from chapter 12.
+
+`int find_port(…)` returns `-1` if there is no port. One caller forgets the check and connects to port -1. Another function returns `0` for "not set", although 0 is a valid value there. Nothing in the type warns the caller.
+
+### Which type?
+
+| What can happen | Return type | Example |
+|---|---|---|
+| There is always a result | `T` | The length of a text |
+| There may be no result, and the reason is obvious | `std::optional<T>` | A key isn't in the map |
+| It can fail, and the caller needs the reason | `std::variant<T, Error>` | A file has a mistake in line 7 |
+| Several values belong together | A `struct` with names | Quotient and remainder |
+
+C++23 has `std::expected<T, Error>` for the third row. It is made for this purpose, but older compilers don't have it. Chapter 16 compares these types with exceptions.
+
+### Get the value out
+
+With `std::optional<int> port`:
+
+| Write | If there is a value | If it is empty |
+|---|---|---|
+| `if (port)` | `true` | `false` |
+| `*port` | The value | **Undefined behavior** |
+| `port.value()` | The value | Throws `std::bad_optional_access` |
+| `port.value_or(80)` | The value | `80` |
+| `port == 0` | Compares the value | `false` |
+
+Look at the difference between the first and the last row: an optional that contains 0 is **not** empty. `if (port)` asks whether there is a value, not which one.
+
+A `variant` with an error is asked with `std::get_if`, as in chapter 12:
+
+```cpp
+if (const Error* error = std::get_if<Error>(&result)) { … }
+```
+
+### Take several values apart
+
+A **structured binding** gives names to the parts of a struct, a pair or an array:
+
+| Write | Meaning |
+|---|---|
+| `auto [name, port] = server;` | Copies the server, and names the parts of the copy |
+| `const auto& [name, port] = server;` | No copy, only for reading |
+| `auto& [name, port] = server;` | Changes the original |
+| `for (const auto& [key, value] : map)` | Each pair of a map |
+
+The names follow the order of the members. If two members have the same type, the compiler doesn't notice when you swap them.
+
+### Don't let the result get lost
+
+`[[nodiscard]]` in front of a function makes the compiler warn if a caller ignores the result. This is useful whenever the result says that something went wrong.
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+
+struct Server {
+    std::string name;
+    int port = 0;
+};
+
+struct Error {
+    std::string reason;
+};
+
+using Ports = std::map<std::string, int, std::less<>>;
+
+// Not found is a normal answer: optional.
+std::optional<int> find_port(const Ports& ports, std::string_view name) {
+    auto it = ports.find(name);
+    if (it == ports.end()) return std::nullopt;
+    return it->second;
+}
+
+// The caller wants to know why: variant.
+[[nodiscard]] std::variant<Server, Error> choose(const Ports& ports, std::string_view name) {
+    if (name.empty()) return Error{"no name"};
+    std::optional<int> port = find_port(ports, name);
+    if (!port) return Error{"unknown server " + std::string(name)};
+    return Server{std::string(name), *port};
+}
+
+int main() {
+    Ports ports{{"db", 5432}, {"web", 80}, {"test", 0}};
+
+    assert(find_port(ports, "web") == 80);
+    assert(find_port(ports, "test").has_value());          // 0 is a value
+    assert(find_port(ports, "mail").value_or(25) == 25);
+
+    int highest = 0;
+    for (const auto& [name, port] : ports) highest = std::max(highest, port);
+    assert(highest == 5432);
+
+    for (std::string_view wanted : {"db", "mail"}) {
+        std::variant<Server, Error> result = choose(ports, wanted);
+        if (const Error* error = std::get_if<Error>(&result)) {
+            std::cout << error->reason << '\n';
+        } else {
+            const auto& [name, port] = std::get<Server>(result);
+            std::cout << name << ':' << port << ", ";
+        }
+    }
+}
+```
+
+This program prints `db:5432, unknown server mail`.
+
+### Practice
+
+1. Call `choose(ports, "db");` without using the result. What does the compiler say? (A warning about `nodiscard`.)
+2. Replace `find_port(ports, "test").has_value()` with `find_port(ports, "test").value_or(0) != 0`. Why does the assert fail now? (`value_or` makes "0" and "nothing" look the same.) Undo it.
+3. Write `for (auto [name, port] : ports) port += 1;`. Do the ports in the map change? (No, each pair is copied. With `auto&` they do.)
+
+**Further reading:** [`std::optional`](https://en.cppreference.com/w/cpp/utility/optional), [Structured bindings](https://en.cppreference.com/w/cpp/language/structured_binding), [`nodiscard`](https://en.cppreference.com/w/cpp/language/attributes/nodiscard)
 
 ## Return the first online reading
 id: first_online
@@ -16559,59 +16946,113 @@ std::optional<int> solve(const std::vector<std::pair<int, int>>& xs) {
 
 ## Parse numbers with from_chars
 id: cpp_from_chars
-minutes: 6
-summary: std::from_chars parses a number from a character range with no allocation, no locale and explicit errors.
-concepts: from_chars, string_view, std::errc, parsing
+minutes: 9
+summary: Turn a part of a text into a number without a copy, and check that all of it was a number.
+concepts: from_chars, to_chars, string_view, std::errc, parsing
+
+**Goal:** read numbers from a view and reject everything that isn't completely a number. You need `std::string_view` and structured bindings.
+
+In chapter 4, `std::stoi` turned `17 apples` into 17. It also needs a `std::string`, so a view would have to be copied first. For input from a file or from the network you want neither.
+
+### One call, two answers
+
+`std::from_chars` from `<charconv>` reads the characters between two pointers. It writes the number to a variable and returns two things:
+
+```cpp
+int value = 0;
+auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+```
+
+`end` points to the first character that wasn't used. `error` is `std::errc{}` if a number was read:
+
+| Text | `error` | `end` points to | `value` |
+|---|---|---|---|
+| `42` | `std::errc{}` | The end | 42 |
+| `-7` | `std::errc{}` | The end | -7 |
+| `42ms` | `std::errc{}` | `m` | 42 |
+| `ms`, `+42`, `42` after a space, an empty text | `std::errc::invalid_argument` | The beginning | Unchanged |
+| `99999999999` | `std::errc::result_out_of_range` | The end | Unchanged |
+
+The third row is the trap: `42ms` is **not** an error for `from_chars`. If the whole text must be a number, check both: no error, **and** `end` is the end of the text.
+
+### Compared with the other ways
+
+| | `std::stoi` | `std::from_chars` |
+|---|---|---|
+| Input | `std::string` | Any range of characters |
+| Leading spaces, `+` | Accepts them | Rejects them |
+| Error | Throws an exception | Returns an error code |
+| Depends on the language settings of the program | Yes | No |
+
+For other types and bases:
+
+| You need | Write |
+|---|---|
+| `long long`, `unsigned`, `double` | The same call with a variable of this type |
+| Hexadecimal | `std::from_chars(first, last, value, 16)`, without `0x` in the text |
+| A number as text | `std::to_chars(first, last, value)` writes into your buffer |
+
+An unsigned type also rejects a minus sign. If a format forbids leading zeros, such as in `007`, check this yourself: `from_chars` accepts them.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <charconv>
 #include <iostream>
+#include <optional>
 #include <string_view>
 #include <system_error>
 
-// the whole of s must be an int
-bool parse_int(std::string_view s, int& out) {
-    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), out);
-    return ec == std::errc() && ptr == s.data() + s.size();
+// The whole text must be an int.
+std::optional<int> to_int(std::string_view text) {
+    int value = 0;
+    const char* last = text.data() + text.size();
+    auto [end, error] = std::from_chars(text.data(), last, value);
+    if (error != std::errc{} || end != last) return std::nullopt;
+    return value;
+}
+
+// "250ms" or "3s" in milliseconds: here the rest is the unit.
+std::optional<int> to_ms(std::string_view text) {
+    int value = 0;
+    const char* last = text.data() + text.size();
+    auto [end, error] = std::from_chars(text.data(), last, value);
+    if (error != std::errc{} || value < 0) return std::nullopt;
+    text.remove_prefix(static_cast<std::size_t>(end - text.data()));
+    if (text == "ms") return value;
+    if (text == "s" && value <= 1'000'000) return value * 1000;
+    return std::nullopt;
 }
 
 int main() {
-    int v = 0;
-    assert(parse_int("-42", v) && v == -42);
-    assert(!parse_int("", v));                      // no digits: invalid_argument
-    assert(!parse_int("+7", v));                    // no '+' and no leading spaces
-    assert(!parse_int("12ms", v));                  // stopped early: ptr points at 'm'
-    assert(!parse_int("99999999999", v));           // result_out_of_range
+    assert(to_int("42") == 42);
+    assert(to_int("-7") == -7);
+    for (std::string_view bad : {"", "ms", " 42", "+42", "42ms", "99999999999"}) assert(!to_int(bad));
 
-    std::string_view line = "cpu=93";
-    auto eq = line.find('=');
-    std::string_view value = line.substr(eq + 1);   // a view: no copy
-    int cpu = 0;
-    auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), cpu);
-    assert(ec == std::errc() && end == line.data() + line.size());
+    assert(to_ms("250ms") == 250);
+    assert(to_ms("3s") == 3000);
+    assert(!to_ms("3") && !to_ms("3 s") && !to_ms("-1s"));
 
-    long long total = 0;
-    std::string_view rest = "5 17 20";
-    while (!rest.empty()) {
-        long long x = 0;
-        auto [p, e] = std::from_chars(rest.data(), rest.data() + rest.size(), x);
-        if (e != std::errc()) break;
-        total += x;
-        rest.remove_prefix(p - rest.data());        // drop what was parsed
-        if (!rest.empty()) rest.remove_prefix(1);   // and the separator
-    }
-    std::cout << cpu << ' ' << total << '\n';
+    char buffer[16];
+    auto [end, error] = std::to_chars(buffer, buffer + sizeof buffer, 255, 16);
+    assert(error == std::errc{});
+    std::string_view hex(buffer, static_cast<std::size_t>(end - buffer));
+    std::cout << to_ms("3s").value() << ' ' << hex << '\n';
 }
 ```
 
-The program prints `93 42`.
+This program prints `3000 ff`.
 
-`std::from_chars(first, last, value)` (`<charconv>`) reads a number from the characters in `[first, last)`. It allocates nothing, ignores the locale, doesn't throw and accepts no leading whitespace and no `+`, only an optional `-` for signed types. It returns `{ptr, ec}`: `ptr` points just past the last character used, and `ec` is `std::errc()` on success, `std::errc::invalid_argument` when there are no digits or `std::errc::result_out_of_range` when the value doesn't fit. On failure `value` is left unchanged.
+`to_ms` uses the third row of the first table on purpose: `end` says where the unit begins. `to_chars` writes no `'\0'`, so the length of the result comes from `end` too.
 
-`from_chars` stops at the first character that isn't part of the number and still reports success. To require the whole field, also check `ptr == last`.
+### Practice
 
-It pairs with `std::string_view`. `substr` and `remove_prefix` move a view's start without copying, and `data()` gives the pointer to pass. A view isn't null-terminated, which is why the C functions (`atoi`, `strtol`) can't be used on it safely, and `from_chars` can.
+1. Remove `|| end != last` from `to_int`. Which of the bad texts gets through? (Only `42ms`.) Undo it.
+2. What does `to_int("007")` return? (7.)
+3. Why does `to_ms` check that `value` is at most a million before it multiplies? (`value * 1000` could overflow an `int`, and that is undefined behavior.)
+
+**Further reading:** [`std::from_chars`](https://en.cppreference.com/w/cpp/utility/from_chars), [`std::to_chars`](https://en.cppreference.com/w/cpp/utility/to_chars)
 
 ## Parse a list of integers without copies
 id: parse_ints
@@ -16724,195 +17165,119 @@ int main() {
 ### Editorial
 `find`, `substr` and `remove_prefix` on a `string_view` only move a pointer and a length. `from_chars` parses in place without locale or exceptions, and reports where it stopped: checking only `ec` would accept `"12abc"` as 12. Leading zeros are accepted, as `from_chars` does.
 
-## When a view outlives its string
-id: cpp_view_lifetimes
-minutes: 6
-summary: string_view and span don't own anything. Which expressions leave them dangling, and when to return a string instead.
-concepts: string_view, span, lifetimes, temporaries, ownership
+## Take a record apart by positions
+id: field_trace
+minutes: 8
+summary: Remember where the fields of a message begin, and report the position of a mistake.
+concepts: string_view, from_chars, parsing, positions, checksums
+
+**Goal:** parse a format with several fields and keep the positions that you need later. You need `std::string_view` and `from_chars`.
+
+A device sends `T=21;H=40;C=5;`. Each field has a name, `=`, a value and `;` at the end. The value of the last field is the sum of all characters before it, modulo 10. To check the sum, you must know where the last field begins. If you only cut off the beginning of the view again and again, this position is lost.
+
+### Views or positions?
+
+| Way | Good for | Watch for |
+|---|---|---|
+| Shorten the view with `remove_prefix` | Reading from the front to the back | The beginning of the message is lost |
+| Leave the view alone, and move a position: `text.find(';', begin)` | Checksums, lengths and error messages | `substr` takes a **length**, not an end: `text.substr(begin, end - begin)` |
+
+### One step
+
+For `T=21;H=40;C=5;` with `begin = 5`:
+
+| Step | Value |
+|---|---|
+| `end = text.find(';', begin)` | 9 |
+| `field = text.substr(begin, end - begin)` | `H=40` |
+| `eq = field.find('=')` | 1, counted **from the start of the field** |
+| `field.substr(0, eq)` | `H` |
+| `field.substr(eq + 1)` | `40` |
+| `begin = end + 1` | 10, the start of the next field |
+
+Positions in `field` and in `text` differ by `begin`. Mixing them up is the most common mistake in such code.
+
+### Check in an order that you choose
+
+A message can have several mistakes at once. Decide which one is reported, and write it down. A good order goes from the outside to the inside:
+
+1. The form: does each field end with `;`, and does it have a `=`?
+2. The single values: are they numbers?
+3. The message as a whole: does the checksum match?
+
+Every step may then rely on the ones before it.
+
+### Characters as numbers
+
+For a checksum, add up the bytes as `unsigned char`. A plain `char` can be negative: with GCC on a PC, the bytes of `é` are -61 and -87. The result would then depend on the machine.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <iostream>
-#include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
-// Safe: the result points into the argument, which the caller owns.
-std::string_view first_word(std::string_view text) { return text.substr(0, text.find(' ')); }
+struct Field {
+    std::size_t begin = 0;         // position in the message
+    std::string_view name;
+    std::string_view value;
+};
 
-// Also safe: the text is new, so the function returns an owner.
-std::string shout(std::string_view text) {
-    std::string out(text);
-    for (char& c : out) c = (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
-    return out;
+struct Mistake {
+    std::size_t position = 0;
+};
+
+std::variant<std::vector<Field>, Mistake> split(std::string_view text) {
+    std::vector<Field> fields;
+    std::size_t begin = 0;
+    while (begin < text.size()) {
+        std::size_t end = text.find(';', begin);
+        if (end == std::string_view::npos) return Mistake{text.size()};     // the last ; is missing
+        std::string_view field = text.substr(begin, end - begin);
+        std::size_t eq = field.find('=');
+        if (eq == std::string_view::npos) return Mistake{begin};
+        fields.push_back({begin, field.substr(0, eq), field.substr(eq + 1)});
+        begin = end + 1;
+    }
+    return fields;
+}
+
+int checksum(std::string_view text) {
+    int sum = 0;
+    for (unsigned char c : text) sum = (sum + c) % 10;
+    return sum;
 }
 
 int main() {
-    std::string line = "fetch logs now";
-    std::string_view verb = first_word(line);        // points into `line`, which is still alive
-    assert(verb.data() == line.data() && verb.size() == 5);
+    std::string_view text = "T=21;H=40;C=5;";
+    auto result = split(text);
+    const auto& fields = std::get<std::vector<Field>>(result);
+    assert(fields.size() == 3);
+    assert(fields[1].name == "H" && fields[1].value == "40");
+    assert(fields[1].begin == 5);
 
-    // std::string_view bad = shout(line);           // the string dies at the semicolon
-    // std::string_view bad = first_word(line + "!");   // so does this one: a view of a temporary
-    std::string loud = shout(verb);                  // keep the owner, then make views of it
+    const Field& last = fields.back();
+    assert(last.begin == 10);
+    int sum = checksum(text.substr(0, last.begin));         // everything before the last field
 
-    std::vector<std::string> kept{std::string(verb)};   // storing for later: copy the characters
-    line = "changed";                                // `verb` may now show other text or freed memory
-    std::cout << loud << ' ' << kept[0] << '\n';
+    assert(std::get<Mistake>(split("T=21;H40;")).position == 5);
+    assert(std::get<Mistake>(split("T=21;H=4")).position == 8);
+    std::cout << sum << ' ' << last.value << '\n';
 }
 ```
 
-The program prints `FETCH fetch`.
+This program prints `5 5`.
 
-A `std::string_view` is a pointer and a length; `std::span` is the same for any element type. Neither keeps the characters alive. Ask one question of every view: **who owns the characters, and does the owner live longer?**
+### Practice
 
-- **Parameters** are the safe use. The caller's string outlives the call.
-- **Return values** are safe only when they point into something the caller passed in or a string literal. Text the function *made* (lowercased, joined, formatted) has no owner once the function returns: return a `std::string`.
-- **Members, containers and lambdas** outlive the expression that filled them. Store `std::string`, unless the class documents that the source must outlive it.
+1. Change `T=21` to `T=12`. Does the checksum notice it? (No. The sum doesn't depend on the order.)
+2. Write `text.substr(begin, end)` instead of `text.substr(begin, end - begin)`. Which assert fails first? (The one with `fields[1].value == "40"`.) Undo it.
+3. What does `split` return for an empty message? (An empty list. Whether that is a mistake must be decided by the format.)
 
-Short strings make these bugs hard to see. A `std::string` of up to 15 characters (in libstdc++) keeps them inside the object, on the stack, so a dangling view often still shows the right text until the stack is reused. Longer strings are on the heap, where AddressSanitizer reports `heap-use-after-free`. Test with strings longer than 15 characters.
-
-## Fix the bug: header names that change
-id: fix_header_names
-difficulty: easy
-minutes: 10
-concepts: debugging, string_view, dangling, ownership
-
-HTTP header names don't depend on case, so a proxy lowercases them. `header_names(raw)` takes a block of header lines separated by `\n` and returns the lowercased name of each line that has a `:`, in order. Names contain ASCII characters only.
-
-`"Host: a.example\nContent-Type: text/html"` gives `{"host", "content-type"}`.
-
-The proxy sometimes logs garbage instead of names, mostly for the long ones. Fix it. You may change the function's return type; the grader accepts any vector of something that converts to `std::string`.
-
-### Hints
-- What owns the characters of `name` when the function returns?
-- The lowercased text exists nowhere in `raw`, so no view of `raw` can represent it.
-
-### Starter
-```cpp
-#include <cctype>
-#include <sstream>
-#include <string>
-#include <string_view>
-#include <vector>
-
-std::vector<std::string_view> header_names(const std::string& raw) {
-    std::vector<std::string_view> names;
-    std::istringstream in(raw);
-    for (std::string line; std::getline(in, line);) {
-        std::size_t colon = line.find(':');
-        if (colon == std::string::npos) continue;
-        std::string name = line.substr(0, colon);
-        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        names.push_back(name);
-    }
-    return names;
-}
-```
-
-### Solution
-```cpp
-#include <cctype>
-#include <sstream>
-#include <string>
-#include <utility>
-#include <vector>
-
-std::vector<std::string> header_names(const std::string& raw) {
-    std::vector<std::string> names;
-    std::istringstream in(raw);
-    for (std::string line; std::getline(in, line);) {
-        std::size_t colon = line.find(':');
-        if (colon == std::string::npos) continue;
-        std::string name = line.substr(0, colon);
-        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        names.push_back(std::move(name));        // the vector owns the text
-    }
-    return names;
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-
-def reference(raw):
-    return [line.split(":", 1)[0].lower() for line in raw.split("\n") if ":" in line]
-
-
-CASES = [
-    "Strict-Transport-Security: max-age=1\nHost: a.example\nContent-Type: text/html",
-    "Host: a",
-    "",
-    "no colon here\nX: 1\n: empty name\n",
-    "\n".join(f"X-Internal-Trace-Header-{i}: v:{i}" for i in range(300)),
-]
-
-
-def cases():
-    return [{"raw": c} for c in CASES]
-
-
-def build():
-    return Problem(slug="fix_header_names", title="Fix the bug: header names that change", difficulty="easy",
-                   summary="debugging, string_view, dangling, ownership", params=["raw"],
-                   reference=reference, functional_cases=cases)
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto raw = gym::as<std::string>(args[0]);
-        return gym::timed([&] {
-            auto names = header_names(raw);
-            std::vector<std::string> out;
-            for (const auto& name : names) out.emplace_back(name);
-            return out;
-        });
-    });
-}
-```
-
-### Editorial
-`name` is a local string that is destroyed at the end of every loop turn, and the vector keeps a pointer to where its characters were. Short names live inside `name` itself, on the stack, so they may still look right or show the next line's name; long ones are read from freed heap memory.
-
-Views of `raw` would be fine if the names were returned as written, since the caller owns `raw`. Lowercasing makes new text, and new text needs an owner: return `std::string`s and move each one into the vector. If allocations mattered, you could return views in the original case and compare them case-insensitively, which moves the work to the comparison.
-
-## Trace one FIX field
-id: field_trace
-minutes: 5
-summary: View boundaries for one tag=value field, and the full check on from_chars.
-concepts: string_view, from_chars, parsing
-
-Parse the first field of `35=D|49=DESK7|`. Offsets are byte positions from `base`, the start of the message:
-
-```cpp
-std::string_view msg = "35=D|49=DESK7|";
-const char* base = msg.data();             // save it: remove_prefix moves msg.data()
-
-auto bar = msg.find('|');                  // 4  (offset 3 is 'D')
-auto field = msg.substr(0, bar);           // "35=D", offsets 0..3
-auto eq = field.find('=');                 // 2
-auto tag = field.substr(0, eq);            // "35", offsets 0..1
-auto value = field.substr(eq + 1);         // "D", offset 3: value.data() == base + 3
-
-int n = 0;
-auto [ptr, ec] = std::from_chars(tag.data(), tag.data() + tag.size(), n);
-bool ok = ec == std::errc{} && ptr == tag.data() + tag.size();   // true, n == 35
-
-msg.remove_prefix(bar + 1);                // drops 5 bytes: msg == "49=DESK7|", msg.data() == base + 5
-```
-
-`value` still points at `base + 3` after the advance: it is a view into the message, not a copy, and nothing above allocates. Compare it with the saved `base`, because `msg.data()` has moved.
-
-**The failure cases.** Both halves of the success check matter:
-
-- Tag `"35x"` (from `35x=D|`): `from_chars` reads `35` and stops at `x`. `ec == std::errc{}` and `n == 35`, but `ptr == tag.data() + 2`, one short of the end. Only the pointer check rejects it.
-- Empty tag (from `=D|`): nothing to read, so `ptr` stays at the start, which is also the end. `ptr == end` is true; `ec == std::errc::invalid_argument` rejects it.
+**Further reading:** [`std::string_view::substr`](https://en.cppreference.com/w/cpp/string/basic_string_view/substr)
 
 ## Parse and verify a FIX message
 id: fix_fields
@@ -17229,6 +17594,364 @@ std::variant<Fields, ParseError> parse_fix(std::string_view msg) {
     return fields;
 }
 ```
+
+## Review: text and results
+id: cpp_text_review
+minutes: 6
+summary: The decisions of this chapter on one page, and a checklist for code that parses text.
+concepts: review, string_view, optional, variant, from_chars
+
+**Goal:** choose the right types for code that reads text before you write it.
+
+### Decide
+
+| Question | Answer |
+|---|---|
+| Does the function only read the text? | `std::string_view` as the parameter |
+| Does it return a part of its input? | `std::string_view`, and say in a comment what it points into |
+| Does it create new text? | `std::string` |
+| Does an object keep text after the call? | `std::string` as the member |
+| Can there be no result? | `std::optional<T>` |
+| Does the caller need the reason? | `std::variant<T, Error>` |
+| Must a text be a number as a whole? | `from_chars`, then check the error **and** the end |
+| Do you need positions later? | Keep the view unchanged and move an index |
+
+### Objects that point into themselves
+
+A class owns a `std::string` and also stores views of parts of it. This looks safe, because both live equally long. But then the object is copied or moved:
+
+| Operation | Where do the views point afterwards? |
+|---|---|
+| Copy | Into the string of the **original** object |
+| Move, long text | To the right characters, because the block on the heap was handed over |
+| Move, short text | Into the old object, because the characters were inside it |
+
+There is a simple remedy: store **positions** (begin and length) instead of views. They are right for each copy. Create the view only at the moment when you need it: `std::string_view(text_).substr(begin, length)`.
+
+### Checklist for a parser
+
+- [ ] What happens with an empty text? With only a separator? With a separator at the end?
+- [ ] Is there a check before each `remove_prefix` and each `v[0]`?
+- [ ] Is the result of each `find` compared with `npos` before it is used in a calculation?
+- [ ] Is `end` checked after each `from_chars`?
+- [ ] Are signs, leading zeros and numbers that are too large handled the way the format demands?
+- [ ] Does every view that is kept have an owner that lives longer?
+- [ ] Do the tests contain texts of more than 15 characters, and do they run with AddressSanitizer?
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. `std::string_view v = std::string("a") + "b";` compiles, but `v` must not be used.
+2. `std::optional<int>` with the value 0 is `true` in an `if`.
+3. `from_chars` reports no error for `12abc`.
+
+The next lab combines these ideas and doesn't say which ones it needs.
+
+**Further reading:** [`std::string_view` is a borrow type](https://quuxplusone.github.io/blog/2018/03/27/string-view-is-a-borrow-type/)
+
+## Message templates
+id: message_template
+difficulty: medium
+minutes: 40
+summary: Check a text with placeholders once, then fill it in many times.
+concepts: mixed practice
+
+A service sends messages such as `Hello {name}, your order {id} is on its way`. Mistakes in a template should be found when it is loaded, not when the first message is sent. Write `class Template` with two functions:
+
+- `static std::variant<Template, std::size_t> parse(std::string_view source)`: the finished template, or the position of the first mistake.
+- `std::optional<std::string> render(const Values& values) const`: the text with all placeholders filled in, or `std::nullopt` if a value is missing. Values that no placeholder uses are ignored.
+
+`Values` is defined before your code:
+
+```cpp
+using Values = std::map<std::string, std::string, std::less<>>;
+```
+
+**The format:**
+
+| In the template | In the result |
+|---|---|
+| `{name}` | The value. A name consists of one or more of the characters `a` to `z`, `0` to `9` and `_` |
+| `{name:8}` | The value, filled with spaces on the right to at least 8 bytes. A longer value isn't cut. The width is a number from 1 to 999 without a sign or leading zeros |
+| `{{` and `}}` | One `{` or one `}` |
+| Everything else | Unchanged |
+
+The template is read from left to right. There are two kinds of mistakes: a `{` that begins neither `{{` nor a correct placeholder, and a `}` that is part of neither a placeholder nor `}}`. The position of the mistake is the position of this brace, counted in bytes from 0.
+
+| Template | Values | Result |
+|---|---|---|
+| `Hi {name}!` | `name` = `Ana` | `Hi Ana!` |
+| `{id:4}.` | `id` = `7` | `7   .`, with three spaces |
+| `{{{id}}}` | `id` = `7` | `{7}` |
+| `Hi {name}!` | none | nothing |
+| `ab {Name}` | | Mistake at 3 |
+| `{a}}` | | Mistake at 3 |
+
+The text passed to `parse` may be gone when `render` is called. The grader also copies and moves finished templates, destroys the originals and continues with the copies. A template is checked once and rendered many times, so `render` shouldn't have to look for mistakes any more.
+
+### Hints
+- What does `render` need to know about each part of the template? Give a part its own `struct`.
+- `parse` returns a `Template`, so at least one move takes place. Which data in your object would then be wrong?
+- `{{` can be treated without a special case in `render`: a piece of plain text may end after the first brace and the next one begin after the second.
+
+### Starter
+```cpp
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+
+class Template {
+public:
+    static std::variant<Template, std::size_t> parse(std::string_view source) { return Template{}; }
+
+    std::optional<std::string> render(const Values& values) const { return std::nullopt; }
+};
+```
+
+### Solution
+```cpp
+#include <charconv>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <variant>
+#include <vector>
+
+class Template {
+public:
+    static std::variant<Template, std::size_t> parse(std::string_view source) {
+        Template result;
+        result.text_ = source;
+        std::size_t plain = 0;                                       // where the current plain text begins
+        std::size_t i = 0;
+        while (i < source.size()) {
+            const char c = source[i];
+            if (c != '{' && c != '}') {
+                ++i;
+            } else if (i + 1 < source.size() && source[i + 1] == c) {
+                result.parts_.push_back({plain, i + 1 - plain, 0, false});    // up to and including the first brace
+                i += 2;
+                plain = i;
+            } else {
+                const std::size_t close = source.find('}', i + 1);
+                if (c == '}' || close == std::string_view::npos) return i;
+                std::optional<Part> field = placeholder(source, i + 1, close);
+                if (!field) return i;
+                result.parts_.push_back({plain, i - plain, 0, false});
+                result.parts_.push_back(*field);
+                i = close + 1;
+                plain = i;
+            }
+        }
+        result.parts_.push_back({plain, source.size() - plain, 0, false});
+        return result;
+    }
+
+    std::optional<std::string> render(const Values& values) const {
+        std::string out;
+        for (const Part& part : parts_) {
+            const std::string_view piece = std::string_view(text_).substr(part.begin, part.size);
+            if (!part.is_field) {
+                out += piece;
+                continue;
+            }
+            auto it = values.find(piece);
+            if (it == values.end()) return std::nullopt;
+            out += it->second;
+            if (it->second.size() < part.width) out.append(part.width - it->second.size(), ' ');
+        }
+        return out;
+    }
+
+private:
+    struct Part {
+        std::size_t begin = 0;       // positions in text_, so that they are right in every copy
+        std::size_t size = 0;
+        std::size_t width = 0;
+        bool is_field = false;
+    };
+
+    // Reads "name" or "name:width" between the positions begin and end.
+    static std::optional<Part> placeholder(std::string_view source, std::size_t begin, std::size_t end) {
+        const std::string_view inside = source.substr(begin, end - begin);
+        const std::size_t colon = inside.find(':');
+        const std::string_view name = inside.substr(0, colon);
+        if (name.empty()) return std::nullopt;
+        for (char c : name) {
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return std::nullopt;
+        }
+        std::size_t width = 0;
+        if (colon != std::string_view::npos) {
+            const std::string_view digits = inside.substr(colon + 1);
+            if (digits.empty() || digits[0] < '1' || digits[0] > '9') return std::nullopt;
+            const char* last = digits.data() + digits.size();
+            auto [stop, error] = std::from_chars(digits.data(), last, width);
+            if (error != std::errc{} || stop != last || width > 999) return std::nullopt;
+        }
+        return Part{begin, name.size(), width, true};
+    }
+
+    std::string text_;
+    std::vector<Part> parts_;
+};
+```
+
+### Files
+```python file=problem.py
+import random
+import re
+
+from gymkit.spec import Problem
+
+TOKEN = re.compile(r"\{\{|\}\}|\{([a-z0-9_]+)(?::([1-9][0-9]{0,2}))?\}|[^{}]+")
+
+
+def reference(source, rows):
+    pos, tokens, data = 0, [], source.encode()
+    text = data.decode("latin-1")          # one character per byte
+    while pos < len(text):
+        m = TOKEN.match(text, pos)
+        if not m:
+            return [pos]
+        tokens.append(m)
+        pos = m.end()
+    out = []
+    for row in rows:
+        values = {k: v.encode().decode("latin-1") for k, v in row}
+        if any(m[1] and m[1] not in values for m in tokens):
+            out.append(None)
+            continue
+        line = "".join(values[m[1]].ljust(int(m[2] or 0)) if m[1] else m[0][0] if m[0] in ("{{", "}}") else m[0]
+                       for m in tokens)
+        out.append(line.encode("latin-1").decode())
+    return out
+
+
+ANA = [["id", "7"], ["name", "Ana"]]
+FIXED = [
+    ["Hi {name}!", [ANA, [], [["name", ""]], [["Name", "x"]]]],
+    ["{id:4}|", [ANA, [["id", "12345"]]]],
+    ["{{{id}}}", [ANA]],
+    ["ab {Name}", [ANA]],
+    ["{a}}", [ANA]],
+    ["", [[], ANA]],
+    ["{{}}", [[]]],
+    ["}{", [[]]],
+    ["{", [[]]],
+    ["tail {", [[]]],
+    ["tail }", [[]]],
+    ["{}", [ANA]],
+    ["{:3}", [ANA]],
+    ["{id:}", [ANA]],
+    ["{id:0}", [ANA]],
+    ["{id:08}", [ANA]],
+    ["{id:+8}", [ANA]],
+    ["{id:-8}", [ANA]],
+    ["{id: 8}", [ANA]],
+    ["{id:8x}", [ANA]],
+    ["{id:8:8}", [ANA]],
+    ["{id:1000}", [ANA]],
+    ["{id:99999999999999999999999}", [ANA]],
+    ["{id:999}|", [ANA]],
+    ["{id:1}{id:2}{id:3}|", [ANA]],
+    ["{id", [ANA]],
+    ["{id {name}", [ANA]],
+    ["{id}{{ {id}} {name}", [ANA]],
+    ["{{id}}", [[]]],
+    ["{{{{{id}", [ANA]],
+    ["Grüße, {name:6}|", [[["name", "Zoë"]], [["name", "{id}"], ["id", "9"]]]],
+    ["a{x_1}b{x_2}c", [[["x_1", "1"]], [["x_1", "1"], ["x_2", "2"]]]],
+    ["Hello {name}, your order {id} is on its way. Thank you for shopping with us.", [ANA, [["name", "Bo"]]]],
+]
+
+
+def generated(seed, pieces, rows, correct=True):
+    rng = random.Random(seed)
+    names = ["id", "name", "city", "total_1", "x", "a_rather_long_name_for_a_value"]
+    good = lambda: rng.choice([
+        "{{", "}}", "{" + rng.choice(names) + "}", "{" + rng.choice(names) + ":" + str(rng.randint(1, 30)) + "}",
+        "".join(rng.choice("abc :,é") for _ in range(rng.randint(1, 30)))])
+    parts = [good() for _ in range(pieces)]
+    if not correct:
+        for _ in range(2):
+            parts.insert(rng.randint(0, len(parts)), rng.choice(["{", "}", "{X}", "{id:01}", "{na me}"]))
+    given = [[[n, "".join(rng.choice("uvwxyz é") for _ in range(rng.randint(0, 20)))]
+              for n in names if rng.random() < 0.95] for _ in range(rows)]
+    return {"source": "".join(parts), "rows": given}
+
+
+def cases():
+    return ([{"source": source, "rows": rows} for source, rows in FIXED]
+            + [{**generated(s, 4 + s, 4), "_name": f"random {s}"} for s in range(12)]
+            + [{**generated(100 + s, 12, 1, False), "_name": f"random mistake {s}"} for s in range(12)])
+
+
+def build():
+    return Problem(slug="message_template", title="Message templates", difficulty="medium", summary="mixed practice",
+                   params=["source", "rows"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+using Values = std::map<std::string, std::string, std::less<>>;
+
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto source = std::make_unique<std::string>(gym::as<std::string>(args[0]));
+        std::vector<Values> rows;
+        for (const gym::Json& row : args[1].items) {
+            Values values;
+            for (const gym::Json& pair : row.items)
+                values[gym::as<std::string>(pair.items[0])] = gym::as<std::string>(pair.items[1]);
+            rows.push_back(std::move(values));
+        }
+        return gym::timed([&] {
+            auto parsed = std::make_unique<std::variant<Template, std::size_t>>(Template::parse(*source));
+            source->assign(source->size(), '#');
+            source.reset();
+            if (const std::size_t* position = std::get_if<std::size_t>(parsed.get()))
+                return gym::Raw{"[" + gym::dump(*position) + "]"};
+
+            // Move the template, copy it, and destroy the originals before anything is rendered.
+            auto moved = std::make_unique<Template>(std::move(std::get<Template>(*parsed)));
+            parsed.reset();
+            auto copy = std::make_unique<Template>(*moved);
+            std::string first = "[";
+            for (const Values& values : rows) first += (first.size() > 1 ? "," : "") + gym::dump(moved->render(values));
+            moved.reset();
+            std::string second = "[";
+            for (const Values& values : rows) second += (second.size() > 1 ? "," : "") + gym::dump(copy->render(values));
+            return gym::Raw{first == second ? second + "]" : gym::dump(std::string("a copy renders differently"))};
+        });
+    });
+}
+```
+
+### Editorial
+`parse` cuts the template into parts: plain text and placeholders. After that, `render` only goes through a list. It doesn't have to look for braces, and it can't meet a mistake.
+
+The difficult question is what a part refers to. Views of `source` are wrong, because the caller's text may be gone. So the object owns a copy of the text. Views of this copy look right, but they are wrong too: when a `Template` is copied, its views still point into the original. When it is moved, a short text is copied into the new object, and the views point into the old one. With positions, nothing has to be adjusted, and the compiler writes the correct copy and move operations. The alternative is a `std::string` for each part, which is also correct and costs a few more allocations.
+
+For `{{`, the plain text ends after the first brace, and the next part begins after the second. So `render` knows nothing about double braces. Some parts are empty, which does no harm.
+
+A brace is checked in a fixed order: first whether it is doubled, then whether it begins a placeholder. Therefore `{{{id}}}` is a `{`, a placeholder and a `}`. And in `{a}}`, the first `}` ends the placeholder, so the second one stands alone.
+
+For the width, `from_chars` must use all the characters. The check of the first digit rejects `0`, leading zeros and signs. A width that is too large for the type gives an error too.
+
+`values.find(piece)` works with a view because `Values` uses `std::less<>`. Without it, each placeholder would need a temporary string.
 
 # 14 · Templates, concepts, ranges and iterators
 Write one function or class for many types, compose lazy pipelines and make your own ranges.
