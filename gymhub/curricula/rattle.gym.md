@@ -7,7 +7,7 @@ gpu: false
 order: 2.35
 ---
 
-Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 113 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
+Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 114 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
 
 Chapters 1–2 show the problem that Rattle solves and your first verified functions. Chapter 3 is a quick Rust refresher with links into the [full Rust course](https://gymhub.dev/gyms/rust).
 
@@ -17606,6 +17606,8 @@ fn main() {
 2. Parse the two valid rows. The characters 1 and 2 produce a single byte with value 12. The final row contributes 0.
 3. Write the two bytes to `readings.bin` and read them back. The printout shows what was actually saved.
 
+**Prove it next.** In the exercise you read the same format one byte at a time. That version has a definition and a proof, so no file can surprise it.
+
 **Debugging drill.** Run the parser on `[49,10,255,10,50]`. If both good readings disappear, look for a UTF-8 conversion applied to the entire file.
 
 **Predict** · Replace the question mark with `256`. Which conversion rejects it?
@@ -17630,42 +17632,183 @@ All three characters are digits. Parsing as `u8` fails because 256 exceeds 255. 
 
 ## Parse a batch of readings
 id: journal_rows
-difficulty: medium
-minutes: 15
-summary: Retain valid readings in input order.
-concepts: split, ASCII, parse, Vec
+difficulty: hard
+minutes: 35
+summary: Prove a parser that skips damaged rows without losing the good ones.
+concepts: state machine, parsing, loop invariant, specification
 
-1. Split `data` on LF (10). Ignore empty rows.
-2. Keep rows consisting entirely of ASCII digits whose decimal value fits in 0 through 255. Allow leading zeros. Discard all other rows.
-3. Return the accepted bytes in order, including repeats. `007\n\n256\n0\n` becomes `[7,0]`.
+Return the readings of a journal in order. A row ends at a line feed (10) or at the end of the data. Skip empty rows. Keep a row if it consists of ASCII digits and its value fits in 0 through 255. Leading zeros are allowed. Skip every other row. `007\n\n256\n0\n` gives `[7, 0]`.
+
+The solution reads one byte at a time and remembers three things about the current row:
+
+| Variable | Meaning |
+|---|---|
+| `seen` | The row has at least one byte |
+| `good` | All its bytes so far are digits, and the value still fits |
+| `value` | The value so far, if the row is good |
+
+`specs/Lib.antt` defines the answer with the same three arguments: `rows seen good value rest` lists the readings that are still to come. The starter has two mistakes, and its invariant says too little.
+
+1. Repair the body. Try a file whose last row has no line feed, and a row such as `9x9`.
+2. Write the invariant.
 
 ### Hints
-- Check the bytes before parsing. A numeric parser may allow a plus sign.
-- Nested if let Ok(...) expressions let the loop continue after either kind of error.
+- What happens to `12` in `7\n12`? No line feed follows it.
+- Once a row is damaged, nothing in it can repair it. Only the next line feed starts afresh.
+- The invariant has the usual form for a loop that fills a vector: what is in `now.out`, followed by what `rows` still produces, is the whole answer.
+- In a damaged row, `value` keeps an old number, but `rows` passes 0 on. In the invariant, `cond now.good now.value 0` covers both cases.
 
 ### Starter
 ```rattle
-pub fn solve(data: &[u8]) -> Vec<u8> {
-    let mut values = Vec::new();
-    for row in data.split(|&b| b == 10) {
-        // Check the spelling and parse one row.
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.rows false true 0 data.now }
+{
+    let mut out = Vec::new();
+    let mut seen = false;
+    let mut good = true;
+    let mut value = 0u8;
+    for &x in data {
+        if x == 10 {
+            if seen && good {
+                out.push(value);
+            }
+            seen = false;
+            good = true;
+            value = 0;
+        } else {
+            seen = true;
+            if x < b'0' || x > b'9' {
+                good = false;
+            } else {
+                let next = value as u16 * 10 + (x - b'0') as u16;
+                good = next <= 255;
+                if good {
+                    value = next as u8;
+                }
+            }
+        }
     }
-    values
+    out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub fits : ℕ → ℕ → Bool
+fits value x = cond (leb 48 x) (cond (leb x 57) (leb (value * 10 + (x - 48)) 255) false) false
+
+abbrev pub rows : Bool → Bool → ℕ → List ℕ → List ℕ
+rows seen good value [] = cond seen (cond good (value ∷ []) []) []
+rows seen good value (x ∷ rest) =
+  cond (eqb x 10)
+    (cond seen (cond good (value ∷ rows false true 0 rest) (rows false true 0 rest)) (rows false true 0 rest))
+    (cond good
+      (cond (fits value x) (rows true true (value * 10 + (x - 48)) rest) (rows true false 0 rest))
+      (rows true false 0 rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond, false, true
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use rows
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.data ≡ now.data;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 ```
 
 ### Solution
 ```rattle
-pub fn solve(data: &[u8]) -> Vec<u8> {
-    let mut values = Vec::new();
-    for row in data.split(|&b| b == 10) {
-        if row.is_empty() || !row.iter().all(|b| b.is_ascii_digit()) { continue; }
-        if let Ok(text) = std::str::from_utf8(row) {
-            if let Ok(n) = text.parse::<u8>() { values.push(n); }
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.rows false true 0 data.now }
+{
+    let mut out = Vec::new();
+    let mut seen = false;
+    let mut good = true;
+    let mut value = 0u8;
+    for &x in data {
+        if x == 10 {
+            if seen && good {
+                out.push(value);
+            }
+            seen = false;
+            good = true;
+            value = 0;
+        } else {
+            seen = true;
+            if good {
+                if x < b'0' || x > b'9' {
+                    good = false;
+                } else {
+                    let next = value as u16 * 10 + (x - b'0') as u16;
+                    if next > 255 {
+                        good = false;
+                    } else {
+                        value = next as u8;
+                    }
+                }
+            }
         }
     }
-    values
+    if seen && good {
+        out.push(value);
+    }
+    out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub fits : ℕ → ℕ → Bool
+fits value x = cond (leb 48 x) (cond (leb x 57) (leb (value * 10 + (x - 48)) 255) false) false
+
+abbrev pub rows : Bool → Bool → ℕ → List ℕ → List ℕ
+rows seen good value [] = cond seen (cond good (value ∷ []) []) []
+rows seen good value (x ∷ rest) =
+  cond (eqb x 10)
+    (cond seen (cond good (value ∷ rows false true 0 rest) (rows false true 0 rest)) (rows false true 0 rest))
+    (cond good
+      (cond (fits value x) (rows true true (value * 10 + (x - 48)) rest) (rows true false 0 rest))
+      (rows true false 0 rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond, false, true
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use rows
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ rows now.seen now.good (cond now.good now.value 0) now.x-iterator
+      ≡ rows false true 0 now.data.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 ```
 
 ### Files
@@ -17690,28 +17833,99 @@ def cases():
         ([255, 10, 52],),
         ([48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 51],),
         ([55, 10, 98, 97, 100, 10, 51, 10],),
+        ([57, 120, 57, 10, 49],),
     ]]
 
 def build():
-    return Problem(slug="journal_rows", title="Parse a batch of readings", difficulty="medium",
-                   summary="Retain valid readings in input order.", params=['data'],
+    return Problem(slug="journal_rows", title="Parse a batch of readings", difficulty="hard",
+                   summary="Prove a parser that skips damaged rows without losing the good ones.", params=['data'],
                    reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-Each iteration borrows a slice of the original input. The parser checks range for us. Only a successful conversion appends a byte.
+The starter’s first mistake drops a last row that isn’t ended by a line feed. The second lets a later digit repair a damaged row, so `9x9` counts as 99. Tests often miss the second one.
+
+The specification is a small machine, and so is the program. That is normal for a parser. The definition still earns its place: it is short, it has no early exits and no vector, and it says in one line what happens to a damaged row. Read it as carefully as you would read a file format.
+
+The rows after a damaged one are safe because `rows` starts afresh at each line feed. The next exercise, which also counts rejected rows and writes a file, uses `split` and `parse` instead. Compare the two styles.
 
 ```rattle
-pub fn solve(data: &[u8]) -> Vec<u8> {
-    let mut values = Vec::new();
-    for row in data.split(|&b| b == 10) {
-        if row.is_empty() || !row.iter().all(|b| b.is_ascii_digit()) { continue; }
-        if let Ok(text) = std::str::from_utf8(row) {
-            if let Ok(n) = text.parse::<u8>() { values.push(n); }
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.rows false true 0 data.now }
+{
+    let mut out = Vec::new();
+    let mut seen = false;
+    let mut good = true;
+    let mut value = 0u8;
+    for &x in data {
+        if x == 10 {
+            if seen && good {
+                out.push(value);
+            }
+            seen = false;
+            good = true;
+            value = 0;
+        } else {
+            seen = true;
+            if good {
+                if x < b'0' || x > b'9' {
+                    good = false;
+                } else {
+                    let next = value as u16 * 10 + (x - b'0') as u16;
+                    if next > 255 {
+                        good = false;
+                    } else {
+                        value = next as u8;
+                    }
+                }
+            }
         }
     }
-    values
+    if seen && good {
+        out.push(value);
+    }
+    out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub fits : ℕ → ℕ → Bool
+fits value x = cond (leb 48 x) (cond (leb x 57) (leb (value * 10 + (x - 48)) 255) false) false
+
+abbrev pub rows : Bool → Bool → ℕ → List ℕ → List ℕ
+rows seen good value [] = cond seen (cond good (value ∷ []) []) []
+rows seen good value (x ∷ rest) =
+  cond (eqb x 10)
+    (cond seen (cond good (value ∷ rows false true 0 rest) (rows false true 0 rest)) (rows false true 0 rest))
+    (cond good
+      (cond (fits value x) (rows true true (value * 10 + (x - 48)) rest) (rows true false 0 rest))
+      (rows true false 0 rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond, false, true
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use rows
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ rows now.seen now.good (cond now.good now.value 0) now.x-iterator
+      ≡ rows false true 0 now.data.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 ```
 
 ## Write a binary report and verify its bytes
@@ -17760,7 +17974,7 @@ minutes: 22
 summary: Create a binary output file and return an import status.
 concepts: file I/O, binary data, errors
 
-1. Read `input`. Reuse the parser from the previous exercise inside this function. Rows are LF-separated decimal ASCII bytes in 0 through 255. Ignore empty rows. Count every nonempty invalid row once.
+1. Read `input`. Apply the row rules of the previous exercise inside this function. `split` and `parse` are enough here, because this exercise is tested and not proved. Rows are LF-separated decimal ASCII bytes in 0 through 255. Ignore empty rows. Count every nonempty invalid row once.
 2. Write the accepted values to `output` in order, even when the vector is empty. Return the rejected row count. If the read failed, write an empty file and return 255.
 3. The grader reads your output back. It displays `[status, file_bytes]`. For `7\nbad\n3\n` expect `[1,[7,3]]`. For `null` expect `[255,[]]`.
 
@@ -18103,45 +18317,169 @@ The header requests three bytes. The stream supplied only 9 and 5 before EOF. Re
 
 ## Decode a stream of sensor frames
 id: decode_frames
-difficulty: medium
-minutes: 16
-summary: Extract one peak per complete frame or reject the entire request.
-concepts: split_first, split_at, validation
+difficulty: hard
+minutes: 35
+summary: Prove a frame decoder that reads one byte at a time.
+concepts: framing, state machine, loop invariant, lemma
 
-1. Read a length byte and then exactly that many payload bytes. Repeat to the end of `data`.
-2. Append the maximum of each payload, using 0 for an empty frame.
-3. Return an empty vector for an empty request or any truncation. `[1,8,2,3]` is invalid even though its first frame is complete. `[1,8,0]` gives `[8,0]`.
+A request consists of frames. Each has one length byte and then exactly that many readings. Return the peak of every frame, and 0 for an empty frame. If the last frame is cut short, return an empty vector for the whole request. `[1, 8, 0]` gives `[8, 0]`, and `[1, 8, 2, 3]` gives `[]`.
+
+TCP may split a request anywhere, so this decoder needs no slices. It takes one byte at a time and keeps two numbers: how many readings of the current frame are `left`, and the `high`est so far.
+
+`specs/Lib.antt` splits the answer into two definitions. `complete left rest` asks whether the request ends exactly at the end of a frame. `peaks left high rest` lists the peaks still to come.
+
+1. The body has a mistake that shows with two frames, and it never checks for a cut. Repair it.
+2. The invariant covers the cut. Add the part about the peaks.
 
 ### Hints
-- Convert the length to usize before comparing with rest.len().
-- Check availability before splitting. Advance to the tail after each frame.
+- What is `high` when the second frame begins?
+- At the end, `left` tells you whether the last frame is complete.
+- What is in `now.out`, followed by the peaks still to come, is the list of all peaks.
+- Between two frames, `high` may still hold an old peak, while the definition says 0. The lemma `fresh` in `proofs/Lib.antt` shows that this makes no difference.
 
 ### Starter
 ```rattle
-pub fn solve(data: &[u8]) -> Vec<u8> {
-    let mut input = data;
-    let mut output = Vec::new();
-    while let Some((&size, rest)) = input.split_first() {
-        // Validate, split and append the peak.
-        input = rest;
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { result ≡ cond (specs.complete 0 data.now) (specs.peaks 0 0 data.now) [] }
+{
+    let mut left = 0u8;
+    let mut high = 0u8;
+    let mut out = Vec::new();
+    for &x in data {
+        if left == 0 {
+            left = x;
+        } else {
+            left -= 1;
+            if x > high {
+                high = x;
+            }
+        }
+        if left == 0 {
+            out.push(high);
+        }
     }
-    output
+    out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌, max
+from native.Bool use eqb
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub complete : ℕ → List ℕ → Bool
+complete left [] = eqb left 0
+complete left (x ∷ rest) = cond (eqb left 0) (complete x rest) (complete (left - 1) rest)
+
+abbrev pub peaks : ℕ → ℕ → List ℕ → List ℕ
+peaks left high [] = []
+peaks left high (x ∷ rest) =
+  cond (eqb left 0)
+    (cond (eqb x 0) (0 ∷ peaks 0 0 rest) (peaks x 0 rest))
+    (cond (eqb left 1) (max high x ∷ peaks 0 0 rest) (peaks (left - 1) (max high x) rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use complete, peaks
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. complete now.left now.x-iterator ≡ complete 0 now.data.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from Rattle.dock.specs use peaks
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Between two frames, the old peak no longer matters
+pub fresh : (high : ℕ) (xs : List ℕ) → peaks 0 high xs ≡ peaks 0 0 xs
+fresh high [] = refl
+fresh high (x ∷ rest) = grind
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, fresh)
 ```
 
 ### Solution
 ```rattle
-pub fn solve(data: &[u8]) -> Vec<u8> {
-    let mut input = data;
-    let mut output = Vec::new();
-    while let Some((&size, rest)) = input.split_first() {
-        if rest.len() < size as usize { return Vec::new(); }
-        let (frame, tail) = rest.split_at(size as usize);
-        output.push(frame.iter().copied().max().unwrap_or(0));
-        input = tail;
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { result ≡ cond (specs.complete 0 data.now) (specs.peaks 0 0 data.now) [] }
+{
+    let mut left = 0u8;
+    let mut high = 0u8;
+    let mut out = Vec::new();
+    for &x in data {
+        if left == 0 {
+            left = x;
+            high = 0;
+        } else {
+            left -= 1;
+            if x > high {
+                high = x;
+            }
+        }
+        if left == 0 {
+            out.push(high);
+        }
     }
-    output
+    if left > 0 {
+        return Vec::new();
+    }
+    out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌, max
+from native.Bool use eqb
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub complete : ℕ → List ℕ → Bool
+complete left [] = eqb left 0
+complete left (x ∷ rest) = cond (eqb left 0) (complete x rest) (complete (left - 1) rest)
+
+abbrev pub peaks : ℕ → ℕ → List ℕ → List ℕ
+peaks left high [] = []
+peaks left high (x ∷ rest) =
+  cond (eqb left 0)
+    (cond (eqb x 0) (0 ∷ peaks 0 0 rest) (peaks x 0 rest))
+    (cond (eqb left 1) (max high x ∷ peaks 0 0 rest) (peaks (left - 1) (max high x) rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use complete, peaks
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. (complete now.left now.x-iterator ≡ complete 0 now.data.now)
+      × (now.out ++ peaks now.left now.high now.x-iterator ≡ peaks 0 0 now.data.now);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from Rattle.dock.specs use peaks
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Between two frames, the old peak no longer matters
+pub fresh : (high : ℕ) (xs : List ℕ) → peaks 0 high xs ≡ peaks 0 0 xs
+fresh high [] = refl
+fresh high (x ∷ rest) = grind
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, fresh)
 ```
 
 ### Files
@@ -18175,26 +18513,92 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="decode_frames", title="Decode a stream of sensor frames", difficulty="medium",
-                   summary="Extract one peak per complete frame or reject the entire request.", params=['data'],
+    return Problem(slug="decode_frames", title="Decode a stream of sensor frames", difficulty="hard",
+                   summary="Prove a frame decoder that reads one byte at a time.", params=['data'],
                    reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-Each step consumes the header and its payload. The guard prevents an invalid slice boundary. Early return discards all earlier peaks if a later frame is incomplete.
+A frame ends in the pass that brings `left` to 0. For an empty frame that is the pass that reads its header. So a single test at the end of the loop body covers both.
+
+The peak has to start at 0 again with each header. Without that line, `[1, 9, 1, 3]` gives `[9, 9]`.
+
+Two small definitions are easier to read than one that mixes peaks and errors. The contract joins them with `cond`. It also says plainly that a cut discards every peak, including those of complete frames.
+
+Because the loop looks at one byte and its state, it could stop after any byte and go on when more data arrives. The invariant already describes that moment: `left` and `high` are all you need to keep between two reads.
 
 ```rattle
-pub fn solve(data: &[u8]) -> Vec<u8> {
-    let mut input = data;
-    let mut output = Vec::new();
-    while let Some((&size, rest)) = input.split_first() {
-        if rest.len() < size as usize { return Vec::new(); }
-        let (frame, tail) = rest.split_at(size as usize);
-        output.push(frame.iter().copied().max().unwrap_or(0));
-        input = tail;
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { result ≡ cond (specs.complete 0 data.now) (specs.peaks 0 0 data.now) [] }
+{
+    let mut left = 0u8;
+    let mut high = 0u8;
+    let mut out = Vec::new();
+    for &x in data {
+        if left == 0 {
+            left = x;
+            high = 0;
+        } else {
+            left -= 1;
+            if x > high {
+                high = x;
+            }
+        }
+        if left == 0 {
+            out.push(high);
+        }
     }
-    output
+    if left > 0 {
+        return Vec::new();
+    }
+    out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌, max
+from native.Bool use eqb
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub complete : ℕ → List ℕ → Bool
+complete left [] = eqb left 0
+complete left (x ∷ rest) = cond (eqb left 0) (complete x rest) (complete (left - 1) rest)
+
+abbrev pub peaks : ℕ → ℕ → List ℕ → List ℕ
+peaks left high [] = []
+peaks left high (x ∷ rest) =
+  cond (eqb left 0)
+    (cond (eqb x 0) (0 ∷ peaks 0 0 rest) (peaks x 0 rest))
+    (cond (eqb left 1) (max high x ∷ peaks 0 0 rest) (peaks (left - 1) (max high x) rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use complete, peaks
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. (complete now.left now.x-iterator ≡ complete 0 now.data.now)
+      × (now.out ++ peaks now.left now.high now.x-iterator ≡ peaks 0 0 now.data.now);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from Rattle.dock.specs use peaks
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Between two frames, the old peak no longer matters
+pub fresh : (high : ℕ) (xs : List ℕ) → peaks 0 high xs ≡ peaks 0 0 xs
+fresh high [] = refl
+fresh high (x ∷ rest) = grind
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, fresh)
 ```
 
 ## Validate every frame before replying
@@ -18468,49 +18872,112 @@ pub fn solve(a: u8, b: u8) -> u8 {
 
 ## Two borrowed halves, one reduction
 id: parallel_slices
-minutes: 10
-summary: Combine results without shared mutation.
-concepts: thread::join, split_at, associative reduction, borrowing
+minutes: 14
+summary: Split work between two threads and prove the combined answer.
+concepts: thread::join, split_at, borrowing, lemma, total_if
 
 When work must borrow from a caller, `std::thread::join` runs two closures and waits for both before returning a pair. The two outputs occupy argument order, independent of completion order.
 
+This program asks whether any sensor of a belt has stopped, that is, whether a speed is 0. Two threads search one half each. Here the answer isn’t only tested. It is proved for every list and for every order in which the threads can run.
+
 ```rattle
+#[total]
+fn stopped(part: &[u8]) -> bool
+    ensures { result ≡ specs.stopped part.now }
+{
+    for &speed in part {
+        if speed == 0 {
+            return true;
+        }
+    }
+    false
+}
+
+fn any_stopped(data: &[u8]) -> bool
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.stopped data.now }
+{
+    let (left, right) = data.split_at(data.len() / 2);
+    let (a, b) = std::thread::join(|| stopped(left), || stopped(right));
+    a || b
+}
+
 #[unconfined]
 fn main() {
-    let data: &[u8] = &[8, 4, 9, 2, 6];
-    let mid = data.len() / 2;
-    let (left, right) = data.split_at(mid);
-    let (a, b) = std::thread::join(
-        || left.iter().copied().min(),
-        || right.iter().copied().min(),
-    );
-    println!("{:?} {:?}", a, b);
+    println!("{} {}", any_stopped(&[8, 4, 9, 0, 6]), any_stopped(&[7]));
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub stopped : List ℕ → Bool
+stopped [] = false
+stopped (x ∷ rest) = cond (eqb x 0) true (stopped rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use stopped-given
+from Rattle.dock.specs use stopped as is-stopped
+
+abbrev pub stopped {𝓁} : stopped-given {𝓁, _}
+stopped = record {
+  loop-speed = λ now. is-stopped now.speed-iterator ≡ is-stopped now.part.now;
+}
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from native.List use take, drop
+from std.Bool use cond, true
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use stopped
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub stopped-split : (n : ℕ) (xs : List ℕ)
+    → cond (stopped (take n xs)) true (stopped (drop n xs)) ≡ stopped xs
+stopped-split zero xs = grind
+stopped-split (suc n) [] = grind
+stopped-split (suc n) (x ∷ rest) = grind (stopped-split n rest)
+
+pub ruleset default_tactic = (auto, stopped-split)
 ```
 
 **Expected output**
 
 ```text
-Some(4) Some(2)
+true false
 ```
 
 **Step by step**
 
-1. Divide the length 5 by 2 to get the split index 2. The left slice holds 8 and 4. The right holds 9, 2 and 6.
-2. Each closure borrows one slice and searches for its minimum. The results are optional because a slice might be empty.
-3. The join waits for both closures. Its pair places the left minimum first even if the right closure finished earlier.
+1. `split_at` cuts the slice into two borrowed halves. Its contract says that they are `take n data` and `drop n data`, the first `n` items and the rest. For a length of 1, the left half is empty.
+2. Each closure calls `stopped` on its half. `stopped` is an ordinary proved loop and knows nothing about threads.
+3. `join` waits for both and returns the pair in argument order. The answer is `a || b`.
+4. The checker knows the answers for the two halves. The lemma `stopped-split` says that together they are the answer for the whole list, wherever the cut is. Its proof goes along the list, like the ones in chapter 13.
 
-The split is safe because half the length cannot exceed the length. At length five, the halves have lengths two and three. At length one the first half is empty. Each minimum is an `Option<u8>`. A merge must account for missing answers or choose an identity that is valid for the domain.
+**Three clauses instead of `#[total]`.** A total function has to end whatever its caller holds. A function that waits for another thread can’t promise that. So `any_stopped` says it in detail:
+
+| Clause | Meaning |
+|---|---|
+| `total_if { 2 < this-call.lock_limit }` | It ends if its caller may still take locks. Waiting for a thread counts as taking a lock, so the limit has to be above 2 even without locks. The next chapter explains lock levels |
+| `panics_only_if { ⊥ }` | It never panics |
+| `ensures { ... }` | What it returns |
 
 A parallel reduction works when combining local summaries gives the same result as processing the original data. Maximum is associative and 0 is its identity for bytes. For averages, averaging two local means loses information when the halves have different sizes. Carry a sum and a count instead.
 
 **Estimate the work.** Both workers together visit n elements. With enough cores and equal halves the longest scan visits roughly n/2 elements. The split and merge still cost time. Splitting into one worker per reading would increase overhead and resource use.
 
-**Predict** · Use a one-element slice. Which minimum will be `None`?
+**Predict** · The second closure searches `left` by mistake. Which part of the proof fails?
 
 <details><summary>Show the reasoning</summary>
 
-Integer division gives a midpoint of 0. The empty left slice gives `None`. The right slice contains the only reading, so its minimum is `Some` of that value.
+The `ensures` of `any_stopped`. The checker then knows the answer for `take n data` twice and nothing about `drop n data`, so the lemma doesn’t apply. A test with a zero in the left half would still pass.
 
 </details>
 
@@ -18529,38 +18996,142 @@ The first closure supplies the first component of the returned pair. Both slices
 ## Reduce two slices concurrently
 id: parallel_peak
 difficulty: hard
-minutes: 15
-summary: Borrow halves, reduce them independently and merge the partial answers.
-concepts: thread::join, split_at, maximum
+minutes: 30
+summary: Search two halves in two threads and prove that the merged answer is the peak.
+concepts: thread::join, split_at, lemma, induction
 
-Split `data` at half its length, compute a maximum per half with `std::thread::join` and return the larger maximum. Use 0 for an empty half. On `[9, 1, 4, 7, 8]` the answers are 9 and 8. Empty input returns 0.
+Find the highest reading with two threads. Split `data` at half its length, search both halves with `std::thread::join`, and combine the two answers. An empty slice has peak 0. For `[9, 1, 4, 7, 8]` the halves give 9 and 8, and the answer is 9.
+
+The helper `highest` is finished and proved. The starter starts two threads, but the answer is wrong.
+
+1. Repair the call and the merge.
+2. The checker then knows the peak of `take n data` and the peak of `drop n data`. It can’t see on its own that the larger one is the peak of `data`. Add this lemma to `proofs/Lib.antt`, prove it by induction and name it in the tactic:
+
+`peak-split : (n : ℕ) (xs : List ℕ) → max (peak (take n xs)) (peak (drop n xs)) ≡ peak xs`
 
 ### Hints
-- The closures can borrow the slices because the call waits for both.
-- Use `iter().copied().max().unwrap_or(0)` inside each closure.
+- Which half does the second closure read? And what does the last line do with `b`?
+- The proof has the same three cases as `stopped-split` in the lesson: a cut at 0, an empty list, and a cut of `suc n` in `x ∷ rest`.
+- In the last case, pass the fact for the shorter list: `grind (peak-split n rest)`.
+- The new rule works only if it is in the list: `(auto, peak-split)`.
 
 ### Starter
 ```rattle
-pub fn solve(data: &[u8]) -> u8 {
+pub fn solve(data: &[u8]) -> u8
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.peak data.now }
+{
+    #[total]
+    fn highest(part: &[u8]) -> u8
+        ensures { result ≡ specs.peak part.now }
+    {
+        let mut high = 0;
+        for &x in part {
+            if x > high {
+                high = x;
+            }
+        }
+        high
+    }
+
     let (left, right) = data.split_at(data.len() / 2);
-    let (a, b) = std::thread::join(
-        || left.first().copied().unwrap_or(0),
-        || right.first().copied().unwrap_or(0),
-    );
-    a.max(b)
+    let (a, b) = std::thread::join(|| highest(left), || highest(left));
+    if a > b { b } else { a }
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max
+from Rattle.dock.crate.given use solve-block-1-highest-given
+from Rattle.dock.specs use peak
+
+abbrev pub solve-block-1-highest {𝓁} : solve-block-1-highest-given {𝓁, _}
+solve-block-1-highest = record {
+  loop-x = λ now. max now.high (peak now.x-iterator) ≡ peak now.part.now;
+}
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, max
+from native.List use take, drop
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use peak
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Your lemma goes here
+
+pub ruleset default_tactic = (auto)
 ```
 
 ### Solution
 ```rattle
-pub fn solve(data: &[u8]) -> u8 {
-    let (a, b) = data.split_at(data.len() / 2);
-    let (x, y) = std::thread::join(
-        || a.iter().copied().max().unwrap_or(0),
-        || b.iter().copied().max().unwrap_or(0),
-    );
-    x.max(y)
+pub fn solve(data: &[u8]) -> u8
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.peak data.now }
+{
+    #[total]
+    fn highest(part: &[u8]) -> u8
+        ensures { result ≡ specs.peak part.now }
+    {
+        let mut high = 0;
+        for &x in part {
+            if x > high {
+                high = x;
+            }
+        }
+        high
+    }
+
+    let (left, right) = data.split_at(data.len() / 2);
+    let (a, b) = std::thread::join(|| highest(left), || highest(right));
+    if a > b { a } else { b }
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max
+from Rattle.dock.crate.given use solve-block-1-highest-given
+from Rattle.dock.specs use peak
+
+abbrev pub solve-block-1-highest {𝓁} : solve-block-1-highest-given {𝓁, _}
+solve-block-1-highest = record {
+  loop-x = λ now. max now.high (peak now.x-iterator) ≡ peak now.part.now;
+}
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, max
+from native.List use take, drop
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use peak
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub peak-split : (n : ℕ) (xs : List ℕ) → max (peak (take n xs)) (peak (drop n xs)) ≡ peak xs
+peak-split zero xs = grind
+peak-split (suc n) [] = grind
+peak-split (suc n) (x ∷ rest) = grind (peak-split n rest)
+
+pub ruleset default_tactic = (auto, peak-split)
 ```
 
 ### Files
@@ -18583,22 +19154,75 @@ def cases():
 
 def build():
     return Problem(slug="parallel_peak", title="Reduce two slices concurrently", difficulty="hard",
-                   summary="Borrow halves, reduce them independently and merge the partial answers.", params=['data'],
+                   summary="Search two halves in two threads and prove that the merged answer is the peak.", params=['data'],
                    reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-The disjoint halves cover all inputs. Max of their maxima is the global maximum, including the case where one summary is the neutral value. Both readers borrow immutable data and communicate only through their results.
+The lemma is the reason why this problem can be split at all. It holds for every cut, so the middle is only a choice for speed. A cut at 0 would be just as right and no faster.
+
+Nothing in the contract mentions threads or time. A caller learns that the call returns the peak and that it ends, if the caller may still take a lock. The proof covers every order in which the threads can run, because each thread’s promise depends on its own half only.
+
+Try the same with an average, and look for the lemma. There is none: the averages of two halves of different sizes don’t determine the average of the whole.
 
 ```rattle
-pub fn solve(data: &[u8]) -> u8 {
-    let (a, b) = data.split_at(data.len() / 2);
-    let (x, y) = std::thread::join(
-        || a.iter().copied().max().unwrap_or(0),
-        || b.iter().copied().max().unwrap_or(0),
-    );
-    x.max(y)
+pub fn solve(data: &[u8]) -> u8
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.peak data.now }
+{
+    #[total]
+    fn highest(part: &[u8]) -> u8
+        ensures { result ≡ specs.peak part.now }
+    {
+        let mut high = 0;
+        for &x in part {
+            if x > high {
+                high = x;
+            }
+        }
+        high
+    }
+
+    let (left, right) = data.split_at(data.len() / 2);
+    let (a, b) = std::thread::join(|| highest(left), || highest(right));
+    if a > b { a } else { b }
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max
+from Rattle.dock.crate.given use solve-block-1-highest-given
+from Rattle.dock.specs use peak
+
+abbrev pub solve-block-1-highest {𝓁} : solve-block-1-highest-given {𝓁, _}
+solve-block-1-highest = record {
+  loop-x = λ now. max now.high (peak now.x-iterator) ≡ peak now.part.now;
+}
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, max
+from native.List use take, drop
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use peak
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub peak-split : (n : ℕ) (xs : List ℕ) → max (peak (take n xs)) (peak (drop n xs)) ≡ peak xs
+peak-split zero xs = grind
+peak-split (suc n) [] = grind
+peak-split (suc n) (x ∷ rest) = grind (peak-split n rest)
+
+pub ruleset default_tactic = (auto, peak-split)
 ```
 
 # 22 · Shared state, atomics and channels
@@ -19819,39 +20443,121 @@ A full queue can block a sender. Receiving frees space. Even after all senders c
 
 ## Summarize one scanner zone
 id: shard_counts
-difficulty: easy
-minutes: 10
-summary: Compute the two counters one worker will own.
-concepts: threshold, saturated counters, partition
+difficulty: medium
+minutes: 25
+summary: Write the contract for a worker’s two counters, limits included.
+concepts: specification, counting, saturation, loop invariant
 
-1. Count readings strictly below `limit` and readings at or above it.
-2. Return `[low,high]`. Cap each count independently at 255.
-3. Check `[2,9,8,1,7]` with limit 7. The answer is `[2,3]`. Move the limit to 8 and predict which counter changes.
+Before a function runs in several workers, it deserves a precise contract. This one counts the readings strictly below `limit`, and those at or above it. It returns `[low, high]`, and each count stops at 255. For `[2, 9, 8, 1, 7]` with limit 7 the answer is `[2, 3]`.
+
+The body is right, and its contract says `ensures { ⊤ }`.
+
+1. Complete `below` and `reached` in `specs/Lib.antt`. They count without a limit of 255.
+2. Write the contract. The result is a list of two numbers: `min 255 (...) ∷ min 255 (...) ∷ []`.
+3. Write the invariant. It has one fact for each counter.
+
+For each test case, a caller has to prove the answer from your contract alone. Two cases have 256 readings on one side, one for each counter.
 
 ### Hints
-- Include equality in the high group.
-- Use saturating_add for each increment. A slice may contain 256 elements.
+- `cond (leb limit x) a b` is `a` if `x` has reached the limit, and `b` otherwise.
+- In both definitions one case counts `x` and the other passes it by. Together they count every reading once.
+- `now.low + below now.limit now.v-iterator` would be the full count if nothing stopped at 255. After the stop it is too small.
+- So compare after the cut: `min 255 (now.low + ...) ≡ min 255 (below ...)`. This stays true at the limit, because both sides are then 255.
 
 ### Starter
 ```rattle
-pub fn solve(data: &[u8], limit: u8) -> Vec<u8> {
+#[total]
+pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
+    ensures { ⊤ }
+{
     let mut low = 0u8;
     let mut high = 0u8;
-    // Classify each reading once.
-    vec![low, high]
+    for &v in data {
+        if v < limit {
+            low = low.saturating_add(1);
+        } else {
+            high = high.saturating_add(1);
+        }
+    }
+    let mut out = Vec::new();
+    out.push(low);
+    out.push(high);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub below : ℕ → List ℕ → ℕ
+below limit [] = 0
+below limit (x ∷ rest) = 0
+
+abbrev pub reached : ℕ → List ℕ → ℕ
+reached limit [] = 0
+reached limit (x ∷ rest) = 0
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, min
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use below, reached
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-v = λ now. now.limit ≡ now.limit;
 }
 ```
 
 ### Solution
 ```rattle
-pub fn solve(data: &[u8], limit: u8) -> Vec<u8> {
+#[total]
+pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
+    ensures { result ≡ min 255 (specs.below limit data.now) ∷ min 255 (specs.reached limit data.now) ∷ [] }
+{
     let mut low = 0u8;
     let mut high = 0u8;
     for &v in data {
-        if v < limit { low = low.saturating_add(1); }
-        else { high = high.saturating_add(1); }
+        if v < limit {
+            low = low.saturating_add(1);
+        } else {
+            high = high.saturating_add(1);
+        }
     }
-    vec![low, high]
+    let mut out = Vec::new();
+    out.push(low);
+    out.push(high);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub below : ℕ → List ℕ → ℕ
+below limit [] = 0
+below limit (x ∷ rest) = cond (leb limit x) (below limit rest) (1 + below limit rest)
+
+abbrev pub reached : ℕ → List ℕ → ℕ
+reached limit [] = 0
+reached limit (x ∷ rest) = cond (leb limit x) (1 + reached limit rest) (reached limit rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, min
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use below, reached
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-v = λ now. (min 255 (now.low + below now.limit now.v-iterator) ≡ min 255 (below now.limit now.data.now))
+      × (min 255 (now.high + reached now.limit now.v-iterator) ≡ min 255 (reached now.limit now.data.now));
 }
 ```
 
@@ -19879,23 +20585,63 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="shard_counts", title="Summarize one scanner zone", difficulty="easy",
-                   summary="Compute the two counters one worker will own.", params=['data', 'limit'],
+    return Problem(slug="shard_counts", title="Summarize one scanner zone", difficulty="medium",
+                   summary="Write the contract for a worker’s two counters, limits included.", params=['data', 'limit'],
                    reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-Exactly one counter advances per sample. Counting locally avoids locking a shared counter on every reading.
+The definitions count without a limit, and the contract cuts once, at the end. That is easier to read than a definition that stops at 255 in every step, and it shows where information is lost: from 255 a caller can’t tell whether there were 255 readings or 256.
+
+The invariant has to survive that loss. After the 256th reading, `low` is one short of the true count. Below `min 255` both sides are still equal.
+
+In the next exercise the same two counters run in threads and send their results through a channel. If you copy this loop unchanged, you know that each worker counts correctly. The channel and the order of the report are only tested.
 
 ```rattle
-pub fn solve(data: &[u8], limit: u8) -> Vec<u8> {
+#[total]
+pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
+    ensures { result ≡ min 255 (specs.below limit data.now) ∷ min 255 (specs.reached limit data.now) ∷ [] }
+{
     let mut low = 0u8;
     let mut high = 0u8;
     for &v in data {
-        if v < limit { low = low.saturating_add(1); }
-        else { high = high.saturating_add(1); }
+        if v < limit {
+            low = low.saturating_add(1);
+        } else {
+            high = high.saturating_add(1);
+        }
     }
-    vec![low, high]
+    let mut out = Vec::new();
+    out.push(low);
+    out.push(high);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub below : ℕ → List ℕ → ℕ
+below limit [] = 0
+below limit (x ∷ rest) = cond (leb limit x) (below limit rest) (1 + below limit rest)
+
+abbrev pub reached : ℕ → List ℕ → ℕ
+reached limit [] = 0
+reached limit (x ∷ rest) = cond (leb limit x) (1 + reached limit rest) (reached limit rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, min
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use below, reached
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-v = λ now. (min 255 (now.low + below now.limit now.v-iterator) ≡ min 255 (below now.limit now.data.now))
+      × (min 255 (now.high + reached now.limit now.v-iterator) ≡ min 255 (reached now.limit now.data.now));
 }
 ```
 
@@ -20078,6 +20824,390 @@ pub fn solve(data: &[u8], limit: u8) -> Vec<u8> {
     report
 }
 ```
+
+## Give each thread its own contract
+id: zone_contracts
+minutes: 12
+summary: Pass a precondition into two threads and combine what they promise.
+concepts: thread::join, requires, contracts, partition
+
+The report with a channel is tested, not proved. Its order depends on tags, a sort and the right shutdown. If the caller can wait, `std::thread::join` gives you the same report with much less that can go wrong, and with a proof.
+
+This version counts the heavy crates, those of 100 kg and more, in each half of a list.
+
+```rattle
+#[total]
+fn heavy(zone: &[u8]) -> u8
+    requires { length zone.now ≤ 255 }
+    ensures { result ≡ specs.heavy zone.now }
+{
+    let mut count = 0u8;
+    for &x in zone {
+        if x >= 100 {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn by_zone(data: &[u8]) -> Vec<u8>
+    requires { length data.now ≤ 255 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.heavy (take (length data.now / 2) data.now) ∷ specs.heavy (drop (length data.now / 2) data.now) ∷ [] }
+{
+    let (left, right) = data.split_at(data.len() / 2);
+    let (a, b) = std::thread::join(|| heavy(left), || heavy(right));
+    let mut out = Vec::new();
+    out.push(a);
+    out.push(b);
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", by_zone(&[120, 7, 100, 250, 99]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub heavy : List ℕ → ℕ
+heavy [] = 0
+heavy (x ∷ rest) = cond (leb 100 x) (1 + heavy rest) (heavy rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use heavy-given
+from Rattle.dock.specs use heavy as weigh
+
+abbrev pub heavy {𝓁} : heavy-given {𝓁, _}
+heavy = record {
+  loop-x = λ now. (now.count + weigh now.x-iterator ≡ weigh now.zone.now)
+      × (now.count + length now.x-iterator ≤ 255);
+}
+```
+
+**Expected output**
+
+```text
+[1, 2]
+```
+
+**Step by step**
+
+1. `heavy` counts in a `u8`, so it `requires` at most 255 crates. Its invariant has two facts: one for the count, and one that keeps the count from overflowing.
+2. `by_zone` has the same condition for the whole list. Each thread calls `heavy` with a half, so the checker asks whether a half also has at most 255 crates. It proves that from the lengths of `take` and `drop`.
+3. `join` returns the counts in argument order. No tag and no sort are needed.
+4. The contract names both halves with `take` and `drop`. So it says which count belongs to which zone, and a report with the zones swapped would be refused.
+
+**What does a thread know?** Only what its closure captures and what the caller has proved about it. That is the same rule as for a call. If a fact is missing inside the thread, put it into the `requires` of the function that the thread runs.
+
+| | Channel | `join` |
+|---|---|---|
+| Number of workers | Any | Two for each call |
+| Order of results | As they arrive, so tag them | Argument order |
+| Results before the end | Yes | No |
+| Shutdown | Yours to get right | Built in |
+| Proved here | No, tested | Yes |
+
+**Predict** · You remove `requires` from `by_zone` only. Which goal stays open?
+
+<details><summary>Show the reasoning</summary>
+
+The precondition of `heavy` in each thread. A half of a very long list can have more than 255 crates, and nothing rules out such a list any more.
+
+</details>
+
+
+## Prove the two-zone report
+id: zone_report
+difficulty: hard
+minutes: 35
+summary: Count in two threads and prove all four numbers of the report.
+concepts: thread::join, partition, lemma, loop invariant
+
+Write the scanner report once more, this time with a proof. Split `data` at half its length. For each zone, count the readings strictly below `limit` and the readings at or above it. Return `[left_low, left_high, right_low, right_high]`. For `[2, 9, 8, 1, 7]` with limit 7 the answer is `[1, 1, 1, 2]`. There are at most 255 readings.
+
+Each thread counts only the low readings. The rest of a zone must be high, so the high count is a subtraction.
+
+1. The starter gets a number wrong. Compare the body with `report` in `specs/Lib.antt` and repair it.
+2. Write the invariant of the loop in `below`.
+3. A subtraction needs a reason why it can’t fall below 0. Prove in `proofs/Lib.antt` that a list never has more low readings than readings, and name the lemma in the tactic:
+
+`below-length : (limit : ℕ) (xs : List ℕ) → below limit xs ≤ length xs`
+
+### Hints
+- Which zone’s length belongs to `b`?
+- The invariant is like the one in the lesson: what is counted, and what keeps the count within a byte.
+- The lemma has two cases, `[]` and `x ∷ rest`. The second needs the fact for `rest`: `grind (below-length limit rest)`.
+- Your lemma works only if the tactic lists it: `(auto, below-length)`.
+
+### Starter
+```rattle
+pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
+    requires { length data.now ≤ 255 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.report limit (take (length data.now / 2) data.now) (drop (length data.now / 2) data.now) }
+{
+    #[total]
+    fn below(zone: &[u8], limit: u8) -> u8
+        requires { length zone.now ≤ 255 }
+        ensures { result ≡ specs.below limit zone.now }
+    {
+        let mut low = 0u8;
+        for &v in zone {
+            if v < limit {
+                low += 1;
+            }
+        }
+        low
+    }
+
+    let (left, right) = data.split_at(data.len() / 2);
+    let (a, b) = std::thread::join(|| below(left, limit), || below(right, limit));
+    let mut out = Vec::new();
+    out.push(a);
+    out.push(left.len() as u8 - a);
+    out.push(b);
+    out.push(left.len() as u8 - b);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use leb
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub below : ℕ → List ℕ → ℕ
+below limit [] = 0
+below limit (x ∷ rest) = cond (leb limit x) (below limit rest) (1 + below limit rest)
+
+abbrev pub report : ℕ → List ℕ → List ℕ → List ℕ
+report limit left right =
+  below limit left ∷ (length left - below limit left) ∷ below limit right ∷ (length right - below limit right) ∷ []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use solve-block-1-below-given
+from Rattle.dock.specs use below
+
+abbrev pub solve-block-1-below {𝓁} : solve-block-1-below-given {𝓁, _}
+solve-block-1-below = record {
+  loop-v = λ now. now.limit ≡ now.limit;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≤◌
+from native.List use length
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use below
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Your lemma goes here
+
+pub ruleset default_tactic = (auto)
+```
+
+### Solution
+```rattle
+pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
+    requires { length data.now ≤ 255 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.report limit (take (length data.now / 2) data.now) (drop (length data.now / 2) data.now) }
+{
+    #[total]
+    fn below(zone: &[u8], limit: u8) -> u8
+        requires { length zone.now ≤ 255 }
+        ensures { result ≡ specs.below limit zone.now }
+    {
+        let mut low = 0u8;
+        for &v in zone {
+            if v < limit {
+                low += 1;
+            }
+        }
+        low
+    }
+
+    let (left, right) = data.split_at(data.len() / 2);
+    let (a, b) = std::thread::join(|| below(left, limit), || below(right, limit));
+    let mut out = Vec::new();
+    out.push(a);
+    out.push(left.len() as u8 - a);
+    out.push(b);
+    out.push(right.len() as u8 - b);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use leb
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub below : ℕ → List ℕ → ℕ
+below limit [] = 0
+below limit (x ∷ rest) = cond (leb limit x) (below limit rest) (1 + below limit rest)
+
+abbrev pub report : ℕ → List ℕ → List ℕ → List ℕ
+report limit left right =
+  below limit left ∷ (length left - below limit left) ∷ below limit right ∷ (length right - below limit right) ∷ []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use solve-block-1-below-given
+from Rattle.dock.specs use below
+
+abbrev pub solve-block-1-below {𝓁} : solve-block-1-below-given {𝓁, _}
+solve-block-1-below = record {
+  loop-v = λ now. (now.low + below now.limit now.v-iterator ≡ below now.limit now.zone.now)
+      × (now.low + length now.v-iterator ≤ 255);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≤◌
+from native.List use length
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use below
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub below-length : (limit : ℕ) (xs : List ℕ) → below limit xs ≤ length xs
+below-length limit [] = grind
+below-length limit (x ∷ rest) = grind (below-length limit rest)
+
+pub ruleset default_tactic = (auto, below-length)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(data, limit):
+    if len(data) > 255:
+        raise ValueError("requires at most 255 readings")
+    half = len(data) // 2
+    out = []
+    for zone in (data[:half], data[half:]):
+        low = sum(x < limit for x in zone)
+        out += [low, len(zone) - low]
+    return out
+
+def cases():
+    return [dict(zip(['data', 'limit'], values)) for values in [
+        ([2, 9, 8, 1, 7], 7),
+        ([], 0),
+        ([7], 7),
+        ([1, 2, 3, 4], 3),
+        ([8, 9, 0, 0], 7),
+        ([0, 0, 0, 5, 5], 0),
+        ([3] * 255, 200),
+    ]]
+
+def build():
+    return Problem(slug="zone_report", title="Prove the two-zone report", difficulty="hard",
+                   summary="Count in two threads and prove all four numbers of the report.", params=['data', 'limit'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The starter subtracts the right zone’s count from the left zone’s length. With an even number of readings the two lengths are equal, so half of all test lists can’t show the mistake. With one reading below the limit, the left zone is empty and the subtraction falls below 0.
+
+`below-length` is the only fact about counting that the caller’s side needs. The loop has its own proof, and the threads add nothing to either.
+
+The contract of the channel version would have to talk about messages in flight. Here the threads share nothing, and each result is fixed by the half it reads. Whenever you can choose a design like that, the proof becomes an ordinary one.
+
+```rattle
+pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
+    requires { length data.now ≤ 255 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.report limit (take (length data.now / 2) data.now) (drop (length data.now / 2) data.now) }
+{
+    #[total]
+    fn below(zone: &[u8], limit: u8) -> u8
+        requires { length zone.now ≤ 255 }
+        ensures { result ≡ specs.below limit zone.now }
+    {
+        let mut low = 0u8;
+        for &v in zone {
+            if v < limit {
+                low += 1;
+            }
+        }
+        low
+    }
+
+    let (left, right) = data.split_at(data.len() / 2);
+    let (a, b) = std::thread::join(|| below(left, limit), || below(right, limit));
+    let mut out = Vec::new();
+    out.push(a);
+    out.push(left.len() as u8 - a);
+    out.push(b);
+    out.push(right.len() as u8 - b);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use leb
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub below : ℕ → List ℕ → ℕ
+below limit [] = 0
+below limit (x ∷ rest) = cond (leb limit x) (below limit rest) (1 + below limit rest)
+
+abbrev pub report : ℕ → List ℕ → List ℕ → List ℕ
+report limit left right =
+  below limit left ∷ (length left - below limit left) ∷ below limit right ∷ (length right - below limit right) ∷ []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use solve-block-1-below-given
+from Rattle.dock.specs use below
+
+abbrev pub solve-block-1-below {𝓁} : solve-block-1-below-given {𝓁, _}
+solve-block-1-below = record {
+  loop-v = λ now. (now.low + below now.limit now.v-iterator ≡ below now.limit now.zone.now)
+      × (now.low + length now.v-iterator ≤ 255);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≤◌
+from native.List use length
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use below
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub below-length : (limit : ℕ) (xs : List ℕ) → below limit xs ≤ length xs
+below-length limit [] = grind
+below-length limit (x ∷ rest) = grind (below-length limit rest)
+
+pub ruleset default_tactic = (auto, below-length)
+```
+
 
 # 24 · Futures, async control flow and cancellation
 Trace a suspended task, and prove what it leaves behind if nobody finishes it.
@@ -20762,7 +21892,7 @@ fn main() {
 
 **Test the boundary.** With zero budget, `[0,0,1,0]` still schedules two attempts. Checking `remaining == 0` at the top of the loop would lose both.
 
-The lab models time in logical ticks. You can reproduce every suspension without sleeping, waiting on an external service or relying on a particular CPU speed.
+The exercise proves this decision. The one after it models time in logical ticks. You can reproduce every suspension without sleeping, waiting on an external service or relying on a particular CPU speed.
 
 **Predict** · Insert a zero immediately before the 4. Which delays make it into the plan?
 
@@ -20782,41 +21912,117 @@ The first two delays spend the budget. The third costs zero and still fits. The 
 
 ## Plan retries before the deadline
 id: retry_plan
-difficulty: easy
-minutes: 10
-summary: Keep the longest affordable prefix of a retry queue.
-concepts: control flow, prefix, subtraction
+difficulty: medium
+minutes: 20
+summary: Prove that a retry plan stops at the first delay it can’t afford.
+concepts: prefix, early return, loop invariant, specification
 
-1. Process delays in order. Accept a delay if it fits in the remaining budget and deduct it.
-2. Stop on the first delay that would exceed the budget. Return all accepted delays in order.
-3. Test `[2,0,1,4]` with budget 3 for `[2,0,1]` and `[9,1]` with budget 3 for `[]`.
+Return the delays that can run before the deadline. Take them in order. A delay that fits in the remaining budget is accepted and deducted. The first one that doesn’t fit ends the plan, even if a later one would fit. `[2, 0, 1, 4]` with budget 3 gives `[2, 0, 1]`, and `[9, 1]` with budget 3 gives `[]`.
+
+`specs/Lib.antt` defines `plan budget delays`. The starter returns a plan that passes the first example and breaks this rule.
+
+1. Find delays for which the starter returns too much. Then repair the body.
+2. Write the invariant.
 
 ### Hints
-- Guard the subtraction first.
-- Only a delay strictly greater than the remaining budget forces a stop.
+- What does the starter do with `[9, 1]`?
+- Return `out` as soon as a delay is too large.
+- Which budget does `plan` have for the delays that are still to come?
+- What is in `now.out`, followed by the plan for the rest, is the plan for all delays.
 
 ### Starter
 ```rattle
-pub fn solve(data: &[u8], budget: u8) -> Vec<u8> {
+#[total]
+pub fn solve(delays: &[u8], budget: u8) -> Vec<u8>
+    ensures { result ≡ specs.plan budget delays.now }
+{
     let mut remaining = budget;
-    let mut result = Vec::new();
-    // Consume the affordable prefix.
-    result
+    let mut out = Vec::new();
+    for &delay in delays {
+        if delay <= remaining {
+            remaining -= delay;
+            out.push(delay);
+        }
+    }
+    out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub plan : ℕ → List ℕ → List ℕ
+plan budget [] = []
+plan budget (x ∷ rest) = cond (leb x budget) (x ∷ plan (budget - x) rest) []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use plan
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-delay = λ now. now.budget ≡ now.budget;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 ```
 
 ### Solution
 ```rattle
-pub fn solve(data: &[u8], budget: u8) -> Vec<u8> {
+#[total]
+pub fn solve(delays: &[u8], budget: u8) -> Vec<u8>
+    ensures { result ≡ specs.plan budget delays.now }
+{
     let mut remaining = budget;
-    let mut result = Vec::new();
-    for &delay in data {
-        if delay > remaining { break; }
-        remaining = remaining - delay;
-        result.push(delay);
+    let mut out = Vec::new();
+    for &delay in delays {
+        if delay > remaining {
+            return out;
+        }
+        remaining -= delay;
+        out.push(delay);
     }
-    result
+    out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub plan : ℕ → List ℕ → List ℕ
+plan budget [] = []
+plan budget (x ∷ rest) = cond (leb x budget) (x ∷ plan (budget - x) rest) []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use plan
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-delay = λ now. now.out ++ plan now.remaining now.delay-iterator ≡ plan now.budget now.delays.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 ```
 
 ### Files
@@ -20832,11 +22038,11 @@ def schedule(data, budget):
 
 from gymkit.spec import Problem
 
-def reference(data, budget):
-    return schedule(data, budget)
+def reference(delays, budget):
+    return schedule(delays, budget)
 
 def cases():
-    return [dict(zip(['data', 'budget'], values)) for values in [
+    return [dict(zip(['delays', 'budget'], values)) for values in [
         ([2, 0, 1, 4], 3),
         ([0, 0, 1, 0], 0),
         ([], 255),
@@ -20849,25 +22055,65 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="retry_plan", title="Plan retries before the deadline", difficulty="easy",
-                   summary="Keep the longest affordable prefix of a retry queue.", params=['data', 'budget'],
+    return Problem(slug="retry_plan", title="Plan retries before the deadline", difficulty="medium",
+                   summary="Prove that a retry plan stops at the first delay it can’t afford.", params=['delays', 'budget'],
                    reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-Checking the next delay against the remaining budget avoids ever building an overflowing sum. A successful comparison establishes that subtraction is safe.
+The starter skips a delay that is too long and goes on. A client that did this would overtake a blocked request. The definition rules it out: in the last case, `plan` returns `[]` and never looks at `rest`.
+
+At the early return, the invariant already gives the answer. The rest of the plan is empty, so `out` is the whole plan.
+
+Comparing before subtracting does two jobs. It decides, and it shows that `remaining - delay` can’t fall below 0. The checker needs that fact too.
+
+The plan is a pure function of its input. It needs no clock, no waker and no network. That makes it easy to prove. The next exercise adds the machinery that waits, and tests both together.
 
 ```rattle
-pub fn solve(data: &[u8], budget: u8) -> Vec<u8> {
+#[total]
+pub fn solve(delays: &[u8], budget: u8) -> Vec<u8>
+    ensures { result ≡ specs.plan budget delays.now }
+{
     let mut remaining = budget;
-    let mut result = Vec::new();
-    for &delay in data {
-        if delay > remaining { break; }
-        remaining = remaining - delay;
-        result.push(delay);
+    let mut out = Vec::new();
+    for &delay in delays {
+        if delay > remaining {
+            return out;
+        }
+        remaining -= delay;
+        out.push(delay);
     }
-    result
+    out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub plan : ℕ → List ℕ → List ℕ
+plan budget [] = []
+plan budget (x ∷ rest) = cond (leb x budget) (x ∷ plan (budget - x) rest) []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use plan
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-delay = λ now. now.out ++ plan now.remaining now.delay-iterator ≡ plan now.budget now.delays.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 ```
 
 ## Wake and resume a suspended job
@@ -22373,6 +23619,8 @@ fn main() {
 2. The third row contains two matches. The first one is enough for `any`, so the whole row is emitted exactly once.
 3. Copy the final AB and append its missing line feed. In the printout 65 is A, 66 is B and 10 ends each result.
 
+**Prove it next.** The exercise builds this search from two small functions with contracts, and proves the whole report.
+
 **Read the bytes.** Searching for `AB` in `A\nB\nABAB\nAB` cannot match across the first two lines. The report is `ABAB\nAB\n`. Check the bytes `[65,66,65,66,10,65,66,10]`.
 
 **Predict** · Change the query to `B`. How many lines does the report contain? How many times does `B` occur in those lines?
@@ -22385,41 +23633,269 @@ The report contains three lines, `B`, `ABAB` and `AB`. They contain four occurre
 
 ## Select matching lines
 id: search_rows
-difficulty: medium
-minutes: 15
-summary: Collect matching log lines without duplicate hits.
-concepts: windows, any, extend_from_slice
+difficulty: hard
+minutes: 50
+summary: Prove the search at the heart of the capstone, from a single match to the whole report.
+concepts: helper contracts, loop invariants, measure, specification
 
-1. Split `data` on LF. Match `query` literally within each line. An empty query matches nothing.
-2. Append each matching line once and terminate it with LF. Preserve order, repeated lines and all other bytes.
-3. Try `data = [65,65,10,65]` and `query = [65]`. Return `[65,65,10,65,10]`.
+Return every line of `data` that contains `query`, each followed by a line feed (10). Lines are separated by line feeds. Keep their order and repeated lines, and return each line once however often it matches. An empty query matches nothing. For `[65, 65, 10, 65]` and the query `[65]` the answer is `[65, 65, 10, 65, 10]`.
+
+Read `specs/Lib.antt` from the top. Each definition uses the one before it:
+
+| Definition | Meaning |
+|---|---|
+| `starts query line` | `line` begins with `query` |
+| `contains query line` | `query` occurs somewhere in `line` |
+| `kept query line` | the line with its line feed if it matches, and nothing otherwise |
+| `lines query line rest` | the report for `rest` when `line` holds the bytes read since the last line feed |
+| `matching query data` | the whole report |
+
+The helper `starts` is finished and proved. The helper `contains` looks only at the beginning of a line.
+
+1. Repair `contains`: look at every position. Write its invariant and its measure.
+2. Write the invariant of the main loop.
 
 ### Hints
-- Return early for a zero-length query.
-- Use any to stop after the first hit. Append line itself, then byte 10.
+- `rest = rest.split_at(1).1;` drops the first byte. Loop while `rest` is not empty, and return `true` at the first position where `starts` succeeds.
+- For `contains`, the answer for `now.rest.now` is the answer for the whole line. As long as you go on, there was no match before.
+- A measure sees a reference as the thing it points to. Write `length now.rest`, without `.now`.
+- The name of a loop field comes from the loop: `loop-rest` and `loop-rest-measure` for a `while` on `rest`, `loop-x` for a `for` over `x`.
+- In the main loop, `line` is an argument of `lines`: the answer so far, followed by `lines now.query.now now.line now.x-iterator`, is the whole report.
 
 ### Starter
 ```rattle
-pub fn solve(data: &[u8], query: &[u8]) -> Vec<u8> {
+#[total]
+pub fn solve(data: &[u8], query: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.matching query.now data.now }
+{
+    #[total]
+    fn starts(line: &[u8], query: &[u8]) -> bool
+        ensures { result ≡ specs.starts query.now line.now }
+    {
+        let mut rest = line;
+        for &q in query {
+            match rest.split_first() {
+                Some((&x, tail)) => {
+                    if x != q {
+                        return false;
+                    }
+                    rest = tail;
+                }
+                None => return false,
+            }
+        }
+        true
+    }
+
+    #[total]
+    fn contains(line: &[u8], query: &[u8]) -> bool
+        ensures { result ≡ specs.contains query.now line.now }
+    {
+        starts(line, query)
+    }
+
     let mut out = Vec::new();
-    // Guard the window size, then process each line.
+    if query.is_empty() {
+        return out;
+    }
+    let mut line = Vec::new();
+    for &x in data {
+        if x == 10 {
+            if contains(&line, query) {
+                out.extend_from_slice(&line);
+                out.push(10);
+            }
+            line = Vec::new();
+        } else {
+            line.push(x);
+        }
+    }
+    if contains(&line, query) {
+        out.extend_from_slice(&line);
+        out.push(10);
+    }
     out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌, ◌++◌
+
+abbrev pub starts : List ℕ → List ℕ → Bool
+starts [] line = true
+starts (q ∷ query) [] = false
+starts (q ∷ query) (x ∷ line) = cond (eqb x q) (starts query line) false
+
+abbrev pub contains : List ℕ → List ℕ → Bool
+contains query [] = false
+contains query (x ∷ line) = cond (starts query (x ∷ line)) true (contains query line)
+
+abbrev pub kept : List ℕ → List ℕ → List ℕ
+kept query line = cond (contains query line) (line ++ (10 ∷ [])) []
+
+abbrev pub lines : List ℕ → List ℕ → List ℕ → List ℕ
+lines query line [] = kept query line
+lines query line (x ∷ rest) =
+  cond (eqb x 10) (kept query line ++ lines query [] rest) (lines query (line ++ (x ∷ [])) rest)
+
+abbrev pub matching : List ℕ → List ℕ → List ℕ
+matching [] text = []
+matching (q ∷ query) text = lines (q ∷ query) [] text
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from native.List use length
+from std.List use [], ◌++◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-starts-given, solve-block-1-contains-given
+from Rattle.dock.specs use starts, contains, lines, matching
+
+abbrev pub solve-block-1-starts {𝓁} : solve-block-1-starts-given {𝓁, _}
+solve-block-1-starts = record {
+  loop-q = λ now. starts now.q-iterator now.rest.now ≡ starts now.query.now now.line.now;
+}
+
+-- When contains has its loop, remove the two dashes in front of each line
+-- abbrev pub solve-block-1-contains {𝓁} : solve-block-1-contains-given {𝓁, _}
+-- solve-block-1-contains = record {
+--   loop-rest = λ now. ?;
+--   loop-rest-measure = λ now. ?;
+-- }
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.data ≡ now.data;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 ```
 
 ### Solution
 ```rattle
-pub fn solve(data: &[u8], query: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    if query.is_empty() { return out; }
-    for line in data.split(|&b| b == 10) {
-        if line.windows(query.len()).any(|w| w == query) {
-            out.extend_from_slice(line);
-            out.push(10);
+#[total]
+pub fn solve(data: &[u8], query: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.matching query.now data.now }
+{
+    #[total]
+    fn starts(line: &[u8], query: &[u8]) -> bool
+        ensures { result ≡ specs.starts query.now line.now }
+    {
+        let mut rest = line;
+        for &q in query {
+            match rest.split_first() {
+                Some((&x, tail)) => {
+                    if x != q {
+                        return false;
+                    }
+                    rest = tail;
+                }
+                None => return false,
+            }
         }
+        true
+    }
+
+    #[total]
+    fn contains(line: &[u8], query: &[u8]) -> bool
+        ensures { result ≡ specs.contains query.now line.now }
+    {
+        let mut rest = line;
+        while rest.len() > 0 {
+            if starts(rest, query) {
+                return true;
+            }
+            rest = rest.split_at(1).1;
+        }
+        false
+    }
+
+    let mut out = Vec::new();
+    if query.is_empty() {
+        return out;
+    }
+    let mut line = Vec::new();
+    for &x in data {
+        if x == 10 {
+            if contains(&line, query) {
+                out.extend_from_slice(&line);
+                out.push(10);
+            }
+            line = Vec::new();
+        } else {
+            line.push(x);
+        }
+    }
+    if contains(&line, query) {
+        out.extend_from_slice(&line);
+        out.push(10);
     }
     out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌, ◌++◌
+
+abbrev pub starts : List ℕ → List ℕ → Bool
+starts [] line = true
+starts (q ∷ query) [] = false
+starts (q ∷ query) (x ∷ line) = cond (eqb x q) (starts query line) false
+
+abbrev pub contains : List ℕ → List ℕ → Bool
+contains query [] = false
+contains query (x ∷ line) = cond (starts query (x ∷ line)) true (contains query line)
+
+abbrev pub kept : List ℕ → List ℕ → List ℕ
+kept query line = cond (contains query line) (line ++ (10 ∷ [])) []
+
+abbrev pub lines : List ℕ → List ℕ → List ℕ → List ℕ
+lines query line [] = kept query line
+lines query line (x ∷ rest) =
+  cond (eqb x 10) (kept query line ++ lines query [] rest) (lines query (line ++ (x ∷ [])) rest)
+
+abbrev pub matching : List ℕ → List ℕ → List ℕ
+matching [] text = []
+matching (q ∷ query) text = lines (q ∷ query) [] text
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from native.List use length
+from std.List use [], ◌++◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-starts-given, solve-block-1-contains-given
+from Rattle.dock.specs use starts, contains, lines, matching
+
+abbrev pub solve-block-1-starts {𝓁} : solve-block-1-starts-given {𝓁, _}
+solve-block-1-starts = record {
+  loop-q = λ now. starts now.q-iterator now.rest.now ≡ starts now.query.now now.line.now;
+}
+
+abbrev pub solve-block-1-contains {𝓁} : solve-block-1-contains-given {𝓁, _}
+solve-block-1-contains = record {
+  loop-rest = λ now. contains now.query.now now.rest.now ≡ contains now.query.now now.line.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ lines now.query.now now.line now.x-iterator ≡ matching now.query.now now.data.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 ```
 
 ### Files
@@ -22445,26 +23921,138 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="search_rows", title="Select matching lines", difficulty="medium",
-                   summary="Collect matching log lines without duplicate hits.", params=['data', 'query'],
+    return Problem(slug="search_rows", title="Select matching lines", difficulty="hard",
+                   summary="Prove the search at the heart of the capstone, from a single match to the whole report.", params=['data', 'query'],
                    reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-The outer loop determines output order and the boolean match limits each line to one copy. Splitting before searching prevents a query containing LF from matching across lines.
+Three functions, three contracts. The main loop knows only what `contains` promises, and `contains` knows only what `starts` promises. You could replace either body with a faster one, such as a search that skips ahead, and the other two proofs would stand.
+
+The definitions are the slow and obvious way to search: try each position. That is a good specification for a clever program too.
+
+The query may contain a line feed. The definition answers what happens then: a line never holds one, so nothing matches. No test has to guess it.
+
+The last exercise puts this search into a tool with files and two threads. That program is tested, not proved, and it searches with `windows` and `any`. The part where a mistake is easiest to miss is the one you have just proved.
 
 ```rattle
-pub fn solve(data: &[u8], query: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    if query.is_empty() { return out; }
-    for line in data.split(|&b| b == 10) {
-        if line.windows(query.len()).any(|w| w == query) {
-            out.extend_from_slice(line);
-            out.push(10);
+#[total]
+pub fn solve(data: &[u8], query: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.matching query.now data.now }
+{
+    #[total]
+    fn starts(line: &[u8], query: &[u8]) -> bool
+        ensures { result ≡ specs.starts query.now line.now }
+    {
+        let mut rest = line;
+        for &q in query {
+            match rest.split_first() {
+                Some((&x, tail)) => {
+                    if x != q {
+                        return false;
+                    }
+                    rest = tail;
+                }
+                None => return false,
+            }
         }
+        true
+    }
+
+    #[total]
+    fn contains(line: &[u8], query: &[u8]) -> bool
+        ensures { result ≡ specs.contains query.now line.now }
+    {
+        let mut rest = line;
+        while rest.len() > 0 {
+            if starts(rest, query) {
+                return true;
+            }
+            rest = rest.split_at(1).1;
+        }
+        false
+    }
+
+    let mut out = Vec::new();
+    if query.is_empty() {
+        return out;
+    }
+    let mut line = Vec::new();
+    for &x in data {
+        if x == 10 {
+            if contains(&line, query) {
+                out.extend_from_slice(&line);
+                out.push(10);
+            }
+            line = Vec::new();
+        } else {
+            line.push(x);
+        }
+    }
+    if contains(&line, query) {
+        out.extend_from_slice(&line);
+        out.push(10);
     }
     out
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌, ◌++◌
+
+abbrev pub starts : List ℕ → List ℕ → Bool
+starts [] line = true
+starts (q ∷ query) [] = false
+starts (q ∷ query) (x ∷ line) = cond (eqb x q) (starts query line) false
+
+abbrev pub contains : List ℕ → List ℕ → Bool
+contains query [] = false
+contains query (x ∷ line) = cond (starts query (x ∷ line)) true (contains query line)
+
+abbrev pub kept : List ℕ → List ℕ → List ℕ
+kept query line = cond (contains query line) (line ++ (10 ∷ [])) []
+
+abbrev pub lines : List ℕ → List ℕ → List ℕ → List ℕ
+lines query line [] = kept query line
+lines query line (x ∷ rest) =
+  cond (eqb x 10) (kept query line ++ lines query [] rest) (lines query (line ++ (x ∷ [])) rest)
+
+abbrev pub matching : List ℕ → List ℕ → List ℕ
+matching [] text = []
+matching (q ∷ query) text = lines (q ∷ query) [] text
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from native.List use length
+from std.List use [], ◌++◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-starts-given, solve-block-1-contains-given
+from Rattle.dock.specs use starts, contains, lines, matching
+
+abbrev pub solve-block-1-starts {𝓁} : solve-block-1-starts-given {𝓁, _}
+solve-block-1-starts = record {
+  loop-q = λ now. starts now.q-iterator now.rest.now ≡ starts now.query.now now.line.now;
+}
+
+abbrev pub solve-block-1-contains {𝓁} : solve-block-1-contains-given {𝓁, _}
+solve-block-1-contains = record {
+  loop-rest = λ now. contains now.query.now now.rest.now ≡ contains now.query.now now.line.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ lines now.query.now now.line now.x-iterator ≡ matching now.query.now now.data.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 ```
 
 ## Connect disk, workers and output
@@ -22568,6 +24156,7 @@ concepts: file I/O, threads, slices, merge
 Review the partition and the two concurrent calls yourself. The grader checks the count and exact file bytes.
 
 ### Hints
+- You can reuse `starts` and `contains` from your proved search. Remove their `#[total]` and contracts, since this exercise is only tested. `windows` and `any` do the same job.
 - Use a local helper inside solve. Iterate with for &line in lines to get each &[u8].
 - Count LF bytes in the joined buffer before returning. The driver supplies the output path.
 
@@ -22576,7 +24165,7 @@ Review the partition and the two concurrent calls yourself. The grader checks th
 #[unconfined]
 pub fn solve(input: &str, output: &str) -> u8 {
     fn select(lines: &[&[u8]], query: &[u8]) -> Vec<u8> {
-        // Adapt your single-threaded filter.
+        // Keep each matching line once, with its line feed.
         Vec::new()
     }
     let data = std::fs::read(input).unwrap_or_default();
