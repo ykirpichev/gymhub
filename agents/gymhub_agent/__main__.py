@@ -1,8 +1,8 @@
 """Run the reference agent, or a swarm, on a GymHub team attempt.
 
     export GYMHUB_TOKEN=ga_...          # from the attempt's page (Connect / Connect all with one link)
-    python -m gymhub_agent --url https://gymhub.dev/api/env/mcp/ses_... --model claude:claude-opus-5-5
-    python -m gymhub_agent --url ... --swarm --model claude:claude-opus-5-5 --model-for lead=claude:claude-fable-5-2
+    python -m gymhub_agent --url https://gymhub.dev/api/env/mcp/ses_... --model claude:claude-opus-5-6
+    python -m gymhub_agent --url ... --swarm --model claude:claude-opus-5-6 --model-for lead=claude:claude-fable-5-2
     python -m gymhub_agent --url ... --model openai:gpt-5.5
     python -m gymhub_agent --url ... --model openai:qwen3-coder@http://localhost:11434/v1
 
@@ -23,7 +23,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m gymhub_agent", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", required=True, help="the attempt's MCP link")
     parser.add_argument("--token-env", default="GYMHUB_TOKEN", help="environment variable that holds the ga_ token")
-    parser.add_argument("--model", default="claude:claude-opus-5-5", help="claude:<model> | openai:<model>[@base_url]")
+    parser.add_argument("--model", default="claude:claude-opus-5-6", help="claude:<model> | openai:<model>[@base_url]")
     parser.add_argument("--seat", default="", help="with a swarm link: run only this seat")
     parser.add_argument("--swarm", action="store_true", help="a swarm link: run every seat, one agent each")
     parser.add_argument("--model-for", action="append", default=[], metavar="SEAT=SPEC",

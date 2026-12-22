@@ -29,7 +29,7 @@ import time
 
 from gymhub import llm
 
-MODEL = os.environ.get("GYMHUB_TUTOR_MODEL", "claude-sonnet-5-5")
+MODEL = os.environ.get("GYMHUB_TUTOR_MODEL", "claude-sonnet-5-6")
 # Dollars per million tokens. The served model (response.model) is priced, so a fallback is charged
 # at its own rate. A model missing here is charged at the highest rate, so the caps stay safe.
 PRICES = llm.ANTHROPIC_PRICES

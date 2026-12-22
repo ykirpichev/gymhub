@@ -47,7 +47,7 @@ REVEALABLE = {"answer", "choice", "order", "match", "fill"}  # "Show the answer"
 NOT_COUNTED = {"lesson"}
 BLANK = re.compile(r"\[\[([a-z0-9_]+)\]\]")
 MATH_SPAN = re.compile(r"\$\$[\s\S]+?\$\$|\$[^$\n]+\$")  # as the board renders it (app.js md())
-ESSAY_MODEL = os.environ.get("GYMHUB_ESSAY_MODEL", "claude-sonnet-5-5")
+ESSAY_MODEL = os.environ.get("GYMHUB_ESSAY_MODEL", "claude-sonnet-5-6")
 MAX_RESPONSE = 20_000
 
 

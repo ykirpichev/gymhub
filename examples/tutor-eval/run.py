@@ -1,7 +1,7 @@
 """Compare tutor models on quality, speed and cost, with the prompts the board sends.
 
     python examples/tutor-eval/run.py --gyms gyms --out tutor-eval-out \
-        --models claude,claude:claude-haiku-5-5,openai,openai:gpt-6.3-astra,qwen4 [--judges claude:claude-opus-5-5,openai:gpt-6.3-astra]
+        --models claude,claude:claude-haiku-5-5,openai,openai:gpt-6.3-astra,qwen4 [--judges claude:claude-opus-5-6,openai:gpt-6.3-astra]
 
 Each case (cases.json) is a real exercise with a learner's code and output, or a study-chat selection.
 Every model answers every case through gymhub/llm.py (streamed, so time to first token is measured).
@@ -238,8 +238,8 @@ def main(argv=None):
     ap.add_argument("--gyms", type=Path, default=Path("gyms"))
     ap.add_argument("--cases", type=Path, default=HERE / "cases.json")
     ap.add_argument("--only", default="", help="comma-separated case ids")
-    ap.add_argument("--models", default="claude,claude:claude-haiku-5-5,claude:claude-opus-5-5,openai,openai:gpt-6-luna,openai:gpt-6.3-astra")
-    ap.add_argument("--judges", default="claude:claude-opus-5-5,openai:gpt-6.3-astra")
+    ap.add_argument("--models", default="claude,claude:claude-haiku-5-5,claude:claude-opus-5-6,openai,openai:gpt-6-luna,openai:gpt-6.3-astra")
+    ap.add_argument("--judges", default="claude:claude-opus-5-6,openai:gpt-6.3-astra")
     ap.add_argument("--out", type=Path, default=Path("tutor-eval-out"))
     args = ap.parse_args(argv)
 
