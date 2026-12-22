@@ -1,0 +1,34 @@
+#[total]
+fn seat(guests: u8, chairs: u8, taken: u8) -> u8
+    requires { taken ≤ chairs }
+    ensures { result ≤ guests }
+{
+    let free = chairs - taken;
+    if guests < free { guests } else { free }
+}
+
+#[total]
+fn enough_room() -> u8
+    ensures { result ≡ 4 }
+{
+    seat(4, 10, 3)
+}
+
+#[total]
+fn some_wait() -> u8
+    ensures { result ≡ 7 }
+{
+    seat(9, 10, 3)
+}
+
+#[total]
+fn full_house() -> u8
+    ensures { result ≡ 0 }
+{
+    seat(2, 10, 10)
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {} {}", enough_room(), some_wait(), full_house());
+}
