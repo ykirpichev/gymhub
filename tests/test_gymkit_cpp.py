@@ -100,7 +100,8 @@ def test_racy_starter_fails_without_thread_sanitizer(course, tmp_path, monkeypat
     monkeypatch.setenv("GYMKIT_PROGRESS_FILE", str(tmp_path / "progress.json"))
     monkeypatch.setenv("GYMKIT_GRADE_STARTER", "1")
     gym = load_gym(course.root)
-    problem, starter = gym.load("fix_hit_counter"), course.starters("fix_hit_counter")["cpp"]
+    problem, starter = gym.load("fix_hit_counter"), tmp_path / "solution.cpp"
+    starter.write_text(course.starters("fix_hit_counter")["cpp"])
     assert not runner.run_functional(gym, problem, "cpp", record=False, path=starter), capsys.readouterr().out
     solution = course.references("fix_hit_counter")["cpp"]
     assert runner.run_functional(gym, problem, "cpp", record=False, path=solution), capsys.readouterr().out
