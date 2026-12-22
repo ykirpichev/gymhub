@@ -1,4 +1,4 @@
-ghost { from Rattle.dock.specs use total; }
+ghost { from Rattle.dock.specs use total };
 
 #[total]
 fn sum(items: &[u8]) -> u8

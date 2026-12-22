@@ -1,9 +1,0 @@
-#[total]
-pub fn solve(n: u8) -> u8
-    requires { n * (n + 1) < 512 }
-    ensures { 2 * result ≡ n * (n + 1) }
-{
-    (n as u16 * (n as u16 + 1) / 2) as u8
-}
-#[unconfined]
-fn main() { println!("{} {}", solve(9), solve(22)); }

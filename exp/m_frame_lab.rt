@@ -1,0 +1,21 @@
+#[total]
+pub fn solve(a: u8, b: u8, c: u8) -> u8
+    ensures { result ≡ max a c }
+{
+    #[total]
+    fn put(bins: &mut [u8; 3], place: usize, value: u8)
+        requires { place < 3 }
+        ensures {
+            (get_elem? bins.new place ≡ Some value)
+            × ((other : ℕ) → other ≢ place → get_elem? bins.new other ≡ get_elem? bins.old other)
+        }
+    {
+        bins[place] = value;
+    }
+
+    let mut bins = [a, b, 0];
+    put(&mut bins, 1, c);
+    if bins[0] < bins[1] { bins[1] } else { bins[0] }
+}
+#[unconfined]
+fn main() { println!("{} {}", solve(9, 1, 4), solve(1, 9, 4)); }

@@ -1,4 +1,4 @@
-ghost { from native.List use set; };
+ghost { from native.List use set };
 
 #[total]
 fn restock(bins: &mut [u8], place: usize, count: u8)

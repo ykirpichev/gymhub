@@ -1,0 +1,16 @@
+enum Offer {
+    Empty,
+    Held(Ticket),
+}
+struct Ticket { seat: u8 }
+
+fn settle(offer: Offer) -> u8 {
+    match offer {
+        Offer::Empty => 0,
+        Offer::Held(Ticket { seat }) => seat,
+    }
+}
+#[unconfined]
+fn main() {
+    println!("{} {}", settle(Offer::Empty), settle(Offer::Held(Ticket { seat: 12 })));
+}

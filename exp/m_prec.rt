@@ -1,0 +1,17 @@
+#[total]
+pub fn solve(total: u8, share: u8) -> u8
+    requires { 0 < share }
+    ensures { result ≡ (total + share - 1) / share }
+{
+    #[total]
+    fn split(items: u8, width: u8) -> u8
+        requires { 0 < width }
+        ensures { result ≡ items / width }
+    {
+        items / width
+    }
+    if total == 0 { return 0; }
+    split(total - 1, share) + 1
+}
+#[unconfined]
+fn main() { println!("{} {}", solve(9, 4), solve(0, 4)); }

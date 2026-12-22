@@ -1,0 +1,19 @@
+#[derive(Drop)]
+#[total]
+enum Tree {
+    Leaf,
+    Node(Box<Tree>, u8, Box<Tree>),
+}
+
+fn size(tree: &Tree) -> u8 {
+    match tree {
+        Tree::Leaf => 0,
+        Tree::Node(left, _, right) => size(left).saturating_add(size(right)).saturating_add(1),
+    }
+}
+
+#[unconfined]
+fn main() {
+    let one = Tree::Node(Box::new(Tree::Leaf), 4, Box::new(Tree::Leaf));
+    println!("{}", size(&one));
+}

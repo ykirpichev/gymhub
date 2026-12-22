@@ -1,4 +1,4 @@
-ghost { from std.List use Perm; }
+ghost { from std.List use reverse };
 
 #[total]
 fn in_order(a: u8, b: u8) -> (u8, u8)

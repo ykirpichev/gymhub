@@ -1,0 +1,25 @@
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
+
+#[total]
+async fn move_one(from: &mut u8, to: &mut u8)
+    requires { (0 < from.old) × (to.old < 255) }
+    ensures { (from.new + 1 ≡ from.old) × (to.new ≡ to.old + 1) }
+    canceled { (from.new ≡ from.old) × (to.new ≡ to.old) }
+{
+    std::future::ready(()).await;
+    *from -= 1;
+    *to += 1;
+}
+
+#[unconfined]
+fn main() {
+    let (mut a, mut b) = (3, 0);
+    {
+        let mut job = move_one(&mut a, &mut b);
+        let mut job = std::pin::pin!(job);
+        let mut context = Context::from_waker(Waker::noop());
+        let _ = job.as_mut().poll(&mut context);
+    }
+    println!("{} {}", a, b);
+}

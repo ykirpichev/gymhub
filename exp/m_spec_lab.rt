@@ -1,0 +1,24 @@
+#[total]
+pub fn solve(a: u8, b: u8) -> u8
+    ensures { result ≡ a - b }
+{
+    #[total]
+    fn take(stock: &mut u8, order: u8) -> bool
+        ensures {
+            ((order ≤ stock.old) × (result ≡ true) × (stock.new + order ≡ stock.old))
+            ⊎ ((stock.old < order) × (result ≡ false) × (stock.new ≡ stock.old))
+        }
+    {
+        if order <= *stock {
+            *stock -= order;
+            true
+        } else {
+            false
+        }
+    }
+
+    let mut stock = a;
+    if take(&mut stock, b) { stock } else { 0 }
+}
+#[unconfined]
+fn main() { println!("{} {}", solve(9, 1), solve(1, 9)); }

@@ -1,0 +1,50 @@
+#[total]
+pub fn solve(n: u8) -> u8
+    requires { specs.triangle n < 256 }
+    ensures { result ≡ specs.triangle n }
+{
+    let mut sum = 0;
+    let mut left = n;
+    while left > 0 {
+        sum += left;
+        left -= 1;
+    }
+    sum
+}
+#[unconfined]
+fn main() { println!("{} {}", solve(9), solve(22)); }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌
+from Prim.Native.Nat use zero, suc
+
+abbrev pub triangle : ℕ → ℕ
+triangle zero = 0
+triangle (suc n) = suc n + triangle n
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use triangle
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-left = λ now. now.sum + triangle now.left ≡ triangle now.args.n;
+  loop-left-measure = λ now. now.left;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, ◌-◌, ◌<◌, refl
+from Prim.Native.Nat use zero, suc
+from Rattle.dock.specs use triangle
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub peel : (n : ℕ) → 0 < n → triangle n ≡ n + triangle (n - 1)
+peel zero some = absurd omega
+peel (suc n) some = refl
+
+pub ruleset default_tactic = (auto, peel)
