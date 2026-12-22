@@ -18,6 +18,8 @@ Start with two workers counting correct predictions. Study how they share result
 - [Megatron-LM on GPU clusters](https://arxiv.org/abs/2104.04473): See tensor, pipeline and data parallelism combined in one job.
 - [PyTorch DeviceMesh](https://docs.pytorch.org/tutorials/recipes/distributed_device_mesh.html): Build named process groups for a grid of ranks.
 - [Ring Attention](https://arxiv.org/abs/2310.01889): Compare the capstone with blockwise attention across devices.
+- [DeepSpeed Ulysses](https://arxiv.org/abs/2309.14509): Compare a ring with an all-to-all between sequence and head splits.
+- [Training deep nets with sublinear memory cost](https://arxiv.org/abs/1604.06174): Read the original case for recomputing activations.
 - [FlashAttention](https://arxiv.org/abs/2205.14135): Study tiling and recomputation in attention.
 - [PyTorch cross-entropy](https://docs.pytorch.org/docs/stable/generated/torch.nn.CrossEntropyLoss.html): Check smoothing and ignored labels against the dense loss.
 - [PyTorch AdamW](https://docs.pytorch.org/docs/stable/generated/torch.optim.AdamW.html): Compare moment updates and weight decay with the dense optimizer.
@@ -64,13 +66,13 @@ Most topics follow the same three steps. **Study** a small example that you can 
 |---|---|---|
 | Introduction to model parallelism | Decide what workers must exchange, in plain Python | 2¼ h |
 | PyTorch and training | Write collectives, replicas and sharded layers in real processes | 4½ h |
-| Loss, optimizer and combined layouts | Shard a loss and AdamW, then combine grids and pipelines | 3¾ h |
-| Performance | Predict what limits a step and pick a plan that fits in memory | 2¼ h |
-| Attention | Split one long sequence across workers | 3 h |
+| Loss, optimizer and combined layouts | Shard a loss and AdamW, train in mixed precision, then combine grids and pipelines | 4½ h |
+| Performance | Search for the best buckets, placement and activations to keep | 3¾ h |
+| Attention | Split one long sequence with a ring or an all-to-all | 3¾ h |
 | Checkpoint and capstone | Choose a layout, then build, train and restart a transformer | 6½ h |
 | Production and hardware lab | Move to NCCL and PyTorch's own APIs | 1 h |
 
-The whole course takes about 23 hours. Few people need all of it at once, so pick a route.
+The whole course takes about 26 hours. Few people need all of it at once, so pick a route.
 
 - **Understand the ideas.** Take the first row, then read [Which layout solves your problem?](#/gym/distributed-gpu/dist_choose_study)
 - **Train models at work.** Take the first three rows, then [the checkpoint](#/gym/distributed-gpu/dist_choose_study) and [the production chapter](#/gym/distributed-gpu/dist_nccl_study).
@@ -1004,7 +1006,13 @@ minutes: 12
 summary: Compute a full affine layer from local rows of its weight matrix.
 concepts: torch.distributed, tensor parallelism, linear layer, all-reduce
 
-Each worker owns a one-dimensional input slice `x`, its matching rows of a matrix `weight` and an identical copy of the full output bias. Compute `x_global @ W_global + bias` on every worker. The input slice lengths may differ. Use exactly one synchronous `dist.all_reduce` with SUM on the output vector.
+Your process receives
+
+- `x[K]`, a slice of the input vector. K can differ between ranks.
+- `weight[K, M]`, the matching rows of the weight matrix W
+- `bias[M]`, a full copy of the output bias, equal on all ranks.
+
+Return the complete output `x_global @ W + bias` with M elements on every rank. Use exactly one synchronous `dist.all_reduce` with SUM on the output vector.
 
 For partial products `[2, 8]` and `[7, -1]` and bias `[5, -2]`, both ranks return `[14, 5]`. You never need to assemble W.
 
@@ -1550,7 +1558,11 @@ minutes: 25
 summary: Use all-gather and reduce-scatter for one fully sharded training step.
 concepts: torch.distributed, FSDP, all-gather, reduce-scatter
 
-Rank r owns one equal contiguous weight shard `shard` of length K. A bias-free linear model has P × K features. Each rank receives a different local batch `x, y` with the same number of examples.
+A linear model without bias has P × K features. Its weights are split into equal contiguous shards, one per rank. Your process receives
+
+- `shard[K]`, the weights this rank owns
+- `x[B, P·K]` and `y[B]`, a local batch that differs between ranks. B is the same everywhere.
+- `lr`, the learning rate.
 
 1. Reconstruct the weight vector in rank order using one `dist.all_gather` or `dist.all_gather_into_tensor`.
 2. Compute local predictions `x @ w` and the gradient of the **mean** squared error.
@@ -2400,6 +2412,213 @@ def check(solve, rank, p, trace):
 ### Editorial
 Reduce-scatter adds corresponding entries and delivers K values per rank. Divide by P **before squaring** to retain cancellation between replicas. The squared norm now splits into disjoint partial sums, so a single shared scalar is enough. Applying decay directly to the weight keeps it out of the moment estimates. Each worker retains 3K trainable-state entries between steps. It still needs the P·K gradient buffer during this exercise.
 
+## When must every rank skip a step?
+id: dist_accumulate_study
+minutes: 8
+summary: Accumulate uneven microbatches in mixed precision and agree on when to skip an update.
+concepts: gradient accumulation, mixed precision, loss scaling, state sharding
+
+A batch does not fit in memory, so you split it into **microbatches** and add up their gradients. You also compute in 16-bit floats to save time and memory. Each of these is simple on one GPU. With several ranks, both hide a trap.
+
+#### Divide once, by the global count
+
+Rank 0 has two microbatches with 1 and 3 tokens. Rank 1 has one microbatch with 4 tokens. If you average the three microbatch means, a token in the first microbatch counts four times as much as one in the last.
+
+Use sums instead. Each microbatch computes the gradient of its **summed** loss. Add these up locally, sum over ranks once and divide by the global count of 8. The ranks do not even need the same number of microbatches.
+
+In DDP, `with model.no_sync():` around all but the last microbatch gives you this single exchange. Sending gradients after every microbatch gives the same sum, but costs one exchange for each.
+
+#### Keep small gradients alive
+
+The smallest positive 16-bit float (`float16`) is about 0.00000006, and the largest is 65504. Small gradients round to zero. **Loss scaling** multiplies the loss by a factor such as 1024 before backward, which multiplies every gradient by 1024. Divide it out again in 32 bits before the update.
+
+If the factor is too large, a gradient overflows to infinity. The usual rule is to **skip** that update and halve the factor. After a number of good steps in a row, double it.
+
+`bfloat16` has the range of a 32-bit float and rarely needs a loss scale. Unusual values can still appear, so many training loops keep the check.
+
+#### Agree on the skip
+
+Suppose rank 0 finds an infinity in the entries it owns and rank 1 does not.
+
+| Layout | What each rank sees after the exchange |
+|---|---|
+| Replicated, all-reduce | The infinity reaches every rank. All of them skip. |
+| Sharded, reduce-scatter | Only the owner of that entry sees it. |
+
+In the second case rank 0 skips and halves its factor, while rank 1 updates its weights. Nothing crashes. From now on the shards belong to different steps, and the ranks scale their losses differently.
+
+The cure is one more number. Each rank reports 1 if it sees a value that is not finite and 0 otherwise. Sum these flags together with the token counts, and every rank makes the same decision.
+
+**Check yourself.** Why must a rank that finds no problem send its flag too?
+
+## Quiz · Which step really happens?
+id: dist_accumulate_quiz
+difficulty: medium
+minutes: 2
+summary: Compute an unscaled gradient and follow the loss scale through a skipped step.
+concepts: gradient accumulation, loss scaling
+
+The loss scale is 512. Two ranks accumulate the scaled gradient of the **summed** loss for one weight. Rank 0 gets 1024 from 1 token. Rank 1 gets 3072 from 3 tokens.
+
+### Blanks
+The unscaled mean gradient is [[2]].
+
+In the next step, one rank sees an infinity in its shard. After that step [[0]] ranks have changed their weights.
+
+The loss scale is then [[256]].
+
+### Hints
+- Undo two factors. One comes from the scale and one from the number of tokens.
+
+### Explanation
+The sum is 4096. Dividing by `512 × 4` gives 2. An overflow anywhere makes every rank skip, so no weights change. The scale halves to 256 on all ranks.
+
+## Accumulate, unscale and skip together
+id: dist_accumulate
+difficulty: hard
+minutes: 40
+summary: Take one mixed-precision step with uneven microbatches, sharded weights and a shared decision to skip.
+concepts: gradient accumulation, mixed precision, loss scaling, reduce-scatter
+
+Write one training step for sharded weights. Rank r owns block r of the weights, as in [sharded AdamW](#/gym/distributed-gpu/dist_adamw), but the update is plain SGD.
+
+#### Input
+
+| Argument | Meaning |
+|---|---|
+| `w[K]` | The float32 weights this rank owns |
+| `grads` | A list with one **float16** tensor of P·K entries per local microbatch. Each is the gradient of the **summed** loss, multiplied by `scale`. |
+| `counts` | The number of tokens in each local microbatch, a list of integers |
+| `scale` | The current loss scale, a float that is equal on all ranks |
+| `good` | The number of successful steps since the scale last changed |
+| `interval` | Double the scale after this many successful steps in a row |
+| `lr` | The learning rate |
+
+Ranks can have **different numbers of microbatches**. A rank can have none. At least one token exists globally.
+
+#### Step
+
+1. Add the local microbatches in float32. Two finite float16 numbers can have a sum that float16 cannot hold.
+2. Exchange gradients with one SUM `dist.reduce_scatter_tensor` of P·K elements.
+3. Agree on the token count and on overflow with one SUM `dist.all_reduce` of exactly **two** elements.
+4. If any entry of the summed gradient on **any** rank is infinite or NaN, skip the update. Keep `w`, halve the scale and set `good` to 0.
+5. Otherwise subtract `lr` times the mean gradient per token, without the loss scale. Add 1 to `good`. If it reaches `interval`, double the scale and set `good` to 0.
+
+Do not change the input tensors. No other communication is allowed.
+
+#### Output
+
+Return `(new_w, new_scale, new_good, skipped)`. `new_scale` is a float, `new_good` an integer and `skipped` a bool. The last three must be equal on all ranks.
+
+With `scale = 512`, `lr = 0.1` and one weight per rank, suppose the summed gradient is `[4096, 0]` over 4 tokens. Rank 0 subtracts `0.1 × 4096 / (512 × 4) = 0.2`. Rank 1 keeps its weight. Both count a successful step.
+
+**Submit** checks two and three processes. Your outputs feed the next step.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(w, grads, counts, scale, good, interval, lr):
+    p = dist.get_world_size()
+    total = torch.zeros(p * len(w))
+    # Accumulate, exchange, agree, then update or skip.
+    return w, scale, good, False
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(w, grads, counts, scale, good, interval, lr):
+    total = torch.zeros(dist.get_world_size() * len(w))
+    for grad in grads:
+        total += grad.float()
+    local = torch.empty_like(w)
+    dist.reduce_scatter_tensor(local, total)
+    bad = not torch.isfinite(local).all()
+    stats = torch.tensor([float(sum(counts)), float(bad)])
+    dist.all_reduce(stats)
+    count, flags = stats.tolist()
+    if flags:
+        return w, scale / 2, 0, True
+    w = w - lr * local / (scale * count)
+    good += 1
+    if good == interval:
+        return w, scale * 2, 0, False
+    return w, scale, good, False
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    for k, interval, lr in [(1, 2, 0.1), (4, 3, 0.02)]:
+        gen = torch.Generator().manual_seed(701 + k)
+        full = torch.randn(p*k, generator=gen)
+        w, scale, good = full.chunk(p)[rank].clone(), 512., 0
+        ref_scale, ref_good = scale, 0
+        for step in range(8):
+            # Uneven work: the first rank is idle in step 1, the last has the most microbatches.
+            sizes = [[1 + (r + i + step) % 4 for i in range(r + (step != 1))] for r in range(p)]
+            grads = [[(torch.randn(p*k, generator=gen) * n * ref_scale).half() for n in row] for row in sizes]
+            if step == 2:  # each value is finite, their float16 sum is not
+                grads[-1][0][:] = 40000.
+                grads[-1][1][:] = 40000.
+            if step == 4:  # one entry overflows, in the last owner's shard
+                grads[0][0][-1] = float("inf")
+            if step == 5:  # opposite infinities cancel to NaN, in the first owner's shard
+                grads[0][0][0], grads[-1][0][0] = float("inf"), -float("inf")
+            total = torch.stack([g.float() for row in grads for g in row]).sum(0)
+            skipped = step in (4, 5)
+            if skipped:
+                next_scale, next_good = ref_scale / 2, 0
+            else:
+                full = full - lr * total / (ref_scale * sum(map(sum, sizes)))
+                next_scale, next_good = ref_scale, ref_good + 1
+                if next_good == interval:
+                    next_scale, next_good = ref_scale * 2, 0
+            before = [w.clone()] + [g.clone() for g in grads[rank]]
+            mine = grads[rank]
+            trace.clear()
+            got = solve(w, mine, sizes[rank], scale, good, interval, lr)
+            expected = [("reduce_scatter_tensor", p*k), ("SUM", 2)]
+            assert trace == expected, f"Expected {expected}, got {trace}"
+            for old, now in zip(before, [w] + mine):
+                assert torch.equal(old.nan_to_num(), now.nan_to_num()), "Do not change the input tensors."
+            new_w, new_scale, new_good, new_skipped = got
+            assert bool(new_skipped) == skipped, f"Step {step}: skipped should be {skipped} on every rank"
+            assert new_scale == next_scale, f"Step {step}: expected loss scale {next_scale}, got {new_scale}"
+            assert new_good == next_good, f"Step {step}: expected {next_good} successful steps, got {new_good}"
+            torch.testing.assert_close(new_w, full.chunk(p)[rank], atol=2e-5, rtol=2e-5)
+            w, scale, good = new_w, new_scale, new_good
+            ref_scale, ref_good = next_scale, next_good
+```
+
+### Hints
+- Convert each microbatch with `.float()` before you add it. An idle rank still joins both collectives, with zeros.
+- After the reduce-scatter, only the owner can see a bad entry. Turn what each owner sees into a number that can be summed.
+- The scaled sum contains two factors that the update must not contain, the loss scale and the global token count.
+
+### Editorial
+Check for overflow **after** the exchange. Two ranks can hold opposite infinities or large finite values, so the sum is what matters. The reduce-scatter gives each entry to one owner, which means no other rank knows about a bad one. The second element of the statistics message counts the owners that found a problem.
+
+Every rank must send both messages in every step, including a rank with no microbatches and a rank that already knows it will skip. A rank that returns early leaves the others waiting.
+
+PyTorch offers `torch.amp.GradScaler` for a replicated model. Its own check covers the gradients of one process, which is enough there because the all-reduce has already spread any infinity. For sharded gradients use `ShardedGradScaler` from `torch.distributed.fsdp.sharded_grad_scaler`, which exchanges the flag as you did here.
+
 # Combine · Nest parallel layouts
 Run two kinds of parallelism in one job, then split a model by layers and keep every stage busy.
 
@@ -2950,7 +3169,7 @@ Blocking calls are safe here because the messages form a chain. Rank 0 never wai
 Each stage holds the inputs and outputs of all the microbatches at the end of the forward phase. A 1F1B schedule would start the first backward pass earlier and free that memory sooner, with the same gradients.
 
 # Performance · Make a distributed step faster
-Measure a link, choose a collective, map ranks to devices and decide whether a faster configuration fits in memory.
+Measure a link, choose a collective, map ranks to devices and trade forward time for memory.
 
 ## What costs more, a message or a byte?
 id: dist_link_study
@@ -2960,7 +3179,7 @@ concepts: latency, bandwidth, communication models, benchmarking
 
 You have a correct training step. Now the second GPU makes it slower. Before changing the code, separate the **fixed time per message** from the **time per byte**.
 
-The next six exercises are Python simulations. Their inputs describe hypothetical devices. You can run them in a browser and change the inputs. Treat the results as predictions under stated assumptions. Real measurements decide whether those assumptions fit your system.
+The coding exercises in this chapter are Python simulations. Their inputs describe hypothetical devices. You can run them in a browser and change the inputs. Treat the results as predictions under stated assumptions. Real measurements decide whether those assumptions fit your system.
 
 #### Fit a link
 
@@ -3016,16 +3235,36 @@ Each separate message takes 5 + 2 µs. The packed path takes 5 + 6 + 4 µs. Remo
 
 ## Calibrate a link and test message fusion
 id: dist_link
-difficulty: medium
+difficulty: easy
 minutes: 12
 summary: Recover link parameters, then decide whether packing several tensors saves time.
 concepts: latency, bandwidth, message fusion
 
-`samples` holds two `[size_kib, time_us]` pairs in either order. They come from the same linear model, with distinct positive sizes, a positive rate and nonnegative startup. All entries in `sizes` are positive KiB and the list is nonempty. The link handles one message at a time.
+Fit the link model from the lesson to two measurements. Then predict whether packing several messages into one saves time.
 
-Return `[startup_us, rate_kib_per_us, separate_us, packed_us, saving_us]`. Include the total `overhead` once on the packed path. Keep a negative saving when packing loses. Do not round intermediate values.
+#### Input
 
-For `[[8, 6], [40, 14]]` and four 16 KiB messages with overhead 5, return `[4, 4, 32, 25, 7]`.
+- `samples` holds two measurements `[size_kib, time_us]`, in either order. Both follow `time = startup + size / rate` exactly. The sizes differ, the rate is positive and the startup is not negative.
+- `sizes` lists the messages you want to send, in KiB. There is at least one, and all are positive. The link sends one message at a time.
+- `overhead` is the total time in µs to pack and unpack a combined message.
+
+#### Output
+
+Return `[startup, rate, separate, packed, saving]`.
+
+- `startup` is in µs and `rate` in KiB/µs.
+- `separate` is the time in µs to send all messages one after another.
+- `packed` is the time in µs to send them as one message, including `overhead`.
+- `saving` is `separate - packed`. It is negative if packing loses.
+
+Do not round.
+
+```python
+solve([[8, 6], [40, 14]], [16, 16, 16, 16], 5)
+# [4, 4, 32, 25, 7]
+```
+
+These are the measurements from the lesson. Four messages take 8 µs each. One packed message takes 4 + 16 + 5 µs.
 
 ### Starter
 ```python
@@ -3094,6 +3333,20 @@ Set startup to 4 µs and rate to 4 KiB/µs. The four-rank ring costs `24 + 0.375
 
 Doubling the startup shifts the crossover to 25.6 KiB. A real collective library can use other algorithms and multiple channels. Use this model to pick sizes to benchmark, then check the measurements.
 
+#### Cross between hosts as rarely as you can
+
+Now put the ranks on hosts. Take two hosts with four GPUs each. A local transfer costs 1 µs plus 1 µs per 16 KiB. Between hosts it costs 4 µs plus 1 µs per 4 KiB. Reduce a 64 KiB tensor.
+
+A **flat ring** over all eight ranks sends 8 KiB chunks for 14 rounds. In every round, some chunk crosses between the hosts and takes `4 + 8 / 4 = 6` µs. The local transfers finish early and wait. The total is `14 × 6 = 84` µs.
+
+A **two-level all-reduce** splits the work.
+
+1. Inside each host, a reduce-scatter leaves every GPU with the host's sum for one quarter of the tensor. That takes three local rounds of 16 KiB at 2 µs each, or 6 µs.
+2. Each GPU all-reduces its quarter with its partner on the other host. That takes two rounds. All four pairs share the link, so a round moves `4 × 8 = 32` KiB and takes 12 µs. The total is 24 µs.
+3. Inside each host, an all-gather rebuilds the full tensor in another 6 µs.
+
+The total is **36 µs**. The two-level plan starts a remote transfer twice instead of fourteen times. What would change if both links were equally fast?
+
 ## Quiz · Which traffic belongs on the critical path?
 id: dist_algorithm_quiz
 difficulty: medium
@@ -3118,51 +3371,95 @@ The ring takes 14 rounds of 3 µs. The tree takes three levels up and three down
 
 ## Choose an all-reduce for each tensor
 id: dist_algorithm
-difficulty: medium
-minutes: 15
-summary: Predict a crossover by evaluating ring and tree time for multiple payloads.
-concepts: collective selection, latency, bandwidth
+difficulty: hard
+minutes: 25
+summary: Predict the time of a flat ring, a tree and a two-level all-reduce on hosts joined by a slower link.
+concepts: collective selection, latency, bandwidth, hierarchical all-reduce
 
-Given a power-of-two rank count `p ≥ 1`, positive tensor sizes in KiB, nonnegative `startup` in µs and positive `rate` in KiB/µs, return one `[ring_us, tree_us, choice]` per size. Use choice 0 for ring, 1 for tree and 2 for a tie. Treat times within 1e-9 µs as tied.
+Your job has `hosts` hosts with `per_host` GPUs each. Both numbers are powers of two and at least 1. Write a planner that chooses an all-reduce for each tensor size.
 
-Use two ring phases of P − 1 rounds with S/P KiB per round. A full-message tree uses log₂(P) levels in each direction. Both take zero time on one rank. Allow fractional payloads in this analytic model.
+#### Input
+
+- `sizes` lists tensor sizes in KiB, all positive.
+- `local = [startup, rate]` describes a link between two GPUs of the same host.
+- `remote = [startup, rate]` describes the link between two hosts.
+
+A startup is in µs and is not negative. A rate is in KiB/µs and is positive. Sending S KiB takes `startup + S / rate`. All ranks finish a round before the next one starts, so a round takes as long as its **slowest** transfer.
+
+#### Plans
+
+With `P = hosts × per_host` ranks and a tensor of S KiB:
+
+| Plan | Rounds |
+|---|---|
+| 0, flat ring | 2 (P − 1) rounds of S / P per rank. Ranks are numbered host by host. If there are several hosts, every round contains a remote transfer. If a host has several GPUs, every round also contains a local one. |
+| 1, tree | One level per halving of the ranks, first within hosts and then between them. Each level sends the full S once in each direction. |
+| 2, two-level | A reduce-scatter in each host, `per_host - 1` local rounds of S / per_host. An all-reduce ring between hosts, 2 (hosts − 1) remote rounds. An all-gather in each host, the same rounds as the first phase. |
+
+In the middle phase of plan 2, each GPU of a host reduces its own shard with its partners on the other hosts. All these rings run at the same time and **share one remote link per host**. In each round a host therefore sends S / hosts KiB as a single transfer.
+
+#### Output
+
+Return one row `[ring_us, tree_us, two_level_us, choice]` per size. `choice` is the number of the fastest plan. Treat times within 1e-9 µs as equal and then choose the lowest number. A single rank takes 0 µs in every plan.
+
+```python
+solve(2, 4, [64], [1, 16], [4, 4])
+# [[84, 60, 36, 2]]
+```
+
+This is the example from the lesson.
 
 ### Starter
 ```python
-def solve(p, sizes, startup, rate):
-    # Return one row per payload in the original order.
+def solve(hosts, per_host, sizes, local, remote):
+    # Write one function for the time of a transfer, then count the rounds.
     return []
 ```
 
 ### Solution
 ```python
-def solve(p, sizes, startup, rate):
-    levels = p.bit_length() - 1
+def solve(hosts, per_host, sizes, local, remote):
+    ranks = hosts * per_host
+
+    def send(link, size):
+        return link[0] + size / link[1]
+
     rows = []
-    for s in sizes:
-        ring = 2 * (p-1) * (startup + s / p / rate)
-        tree = 2 * levels * (startup + s / rate)
-        choice = 2 if abs(ring-tree) <= 1e-9 else int(tree < ring)
-        rows.append([ring, tree, choice])
+    for size in sizes:
+        links = ([local] if per_host > 1 else []) + ([remote] if hosts > 1 else [])
+        ring = 2 * (ranks - 1) * max((send(link, size / ranks) for link in links), default=0)
+        tree = (2 * (per_host.bit_length() - 1) * send(local, size)
+                + 2 * (hosts.bit_length() - 1) * send(remote, size))
+        two_level = (2 * (per_host - 1) * send(local, size / per_host)
+                     + 2 * (hosts - 1) * send(remote, size / hosts))
+        times = [ring, tree, two_level]
+        choice = next(i for i, t in enumerate(times) if t <= min(times) + 1e-9)
+        rows.append(times + [choice])
     return rows
 ```
 
 ### Tests
 ```python
-solve(4, [8, 64], 4, 4) == [[27, 24, 1], [48, 80, 0]]  # crossover
-solve(8, [64], 2, 8) == [[42, 60, 0]]  # three levels
-solve(1, [1, 16], 7, 2) == [[0, 0, 2], [0, 0, 2]]  # no communication
-solve(2, [1], 3, 2) == [[6.5, 7, 0]]  # fractional payload
-solve(4, [8, 4], 5, 2) == [[36, 36, 2], [33, 28, 1]]  # exact tie
-solve(8, [8], 0, 4) == [[3.5, 12, 0]]  # bandwidth only
+solve(2, 4, [64], [1, 16], [4, 4]) == [[84, 60, 36, 2]]  # the lesson example
+solve(1, 4, [8, 64], [4, 4], [9, 1]) == [[27, 24, 27, 1], [48, 80, 48, 0]]  # one host matches the first table
+solve(1, 1, [1, 16], [7, 2], [7, 2]) == [[0, 0, 0, 0], [0, 0, 0, 0]]  # no communication
+solve(4, 1, [8, 4], [1, 1], [5, 2]) == [[36, 36, 36, 0], [33, 28, 33, 1]]  # one GPU per host
+solve(4, 8, [1, 256, 65536], [2, 200], [15, 25]) == [[930.0775, 72.19, 118.06875, 1], [949.84, 120.64000000000001, 135.6, 1], [6009.04, 12523.84, 4623.6, 2]]  # small to large tensors
+solve(2, 2, [16], [20, 1], [1, 64]) == [[144.0, 74.5, 58.25, 2]]  # the local link is the slow one
+solve(2, 8, [0.5, 24], [0, 8], [6, 3]) == [[180.3125, 12.708333333333334, 12.276041666666666, 2], [195.0, 46.0, 25.25, 2]]  # fractional payloads
 ```
 
 ### Hints
-- Count levels by halving P until it reaches one.
-- The ring sends only S/P in each round. Parentheses matter when multiplying by the round count.
+- Which of the two links decides how long a round of the flat ring takes? Compare them for the size you actually send.
+- A host with one GPU has no local rounds, and a job with one host has no remote rounds. Check that your formulas give zero there.
+- In the middle phase of plan 2, add up what all GPUs of one host send in a round.
 
 ### Editorial
-For fixed payload S, the ring sends `2(P-1)S/P` per rank, approaching twice the payload as P grows. Its startup cost keeps growing. In this tree model the critical path uses fewer rounds for P ≥ 4, but every round moves the whole tensor. Keep both times in the output so that you can explain each decision.
+Start with a function for one transfer and multiply by the number of rounds. The flat ring needs care. A chunk of S / P crosses both kinds of link in every round, and the round waits for the slower one.
+
+The two-level plan needs `2 (hosts - 1)` remote rounds instead of `2 (P - 1)`. That removes most of the slow startups. The data each host sends over the remote link also falls, from `2 S (P - 1) / P` to `2 S (hosts - 1) / hosts`. With two hosts of four GPUs, that is from 1.75 S to S.
+
+For small tensors the tree can still win, because it has the fewest rounds. The model leaves out things that matter on a real machine, such as several network cards per host and segmented trees. Use it to decide which sizes to benchmark.
 
 ## Which neighbors should share a node?
 id: dist_topology_study
@@ -3216,46 +3513,99 @@ The initial placement cuts both horizontal pairs. The swap puts them on the same
 
 ## Place ranks to minimize remote traffic
 id: dist_topology
-difficulty: medium
-minutes: 15
-summary: Score candidate placements against a weighted communication graph.
-concepts: interconnect topology, communication volume, placement
+difficulty: hard
+minutes: 30
+summary: Search for the assignment of ranks to hosts that sends the least data across the network.
+concepts: interconnect topology, communication volume, placement, branch and bound
 
-`layouts[i][r]` is the integer host ID of rank r in candidate i. All candidates are feasible and at least one exists. Each edge `[a, b, mib, repeats]` gives total MiB for the pair per exchange and how often it occurs. Count each listed edge independently, including repeated pairs. Local traffic is free in this model.
+In the lesson you compared three given placements. Now find the best one yourself.
 
-Return `[remote_mib_per_layout, best_index]` with the earliest zero-based index on a tie. For `[[0,0,1,1], [0,1,0,1]]` and the six-exchange scenario in the lesson, the answer is `[[64,144], 0]`.
+#### Input
+
+- `slots[h]` is the number of GPUs on host h. Hosts can differ in size. Every GPU gets one rank, so there are `sum(slots)` ranks, numbered from 0.
+- `edges` holds one `[a, b, mib, repeats]` per exchange. Ranks a and b exchange `mib` MiB in total, `repeats` times per step. A pair can appear more than once, in either order. All numbers are nonnegative integers.
+
+Traffic between two ranks on the same host is free. All other traffic shares one slow link.
+
+#### Output
+
+Return `[remote_mib, placement]`.
+
+- `placement[r]` is the host of rank r. Host h must receive exactly `slots[h]` ranks.
+- `remote_mib` is the smallest possible traffic across hosts.
+- If several placements reach it, return the **lexicographically smallest** one. For example, `[0, 0, 1, 1]` comes before `[0, 1, 0, 1]`.
+
+```python
+solve([2, 2], [[0, 1, 12, 6], [2, 3, 12, 6], [0, 2, 32, 1], [1, 3, 32, 1]])
+# [64, [0, 0, 1, 1]]
+```
+
+This is the first case from the lesson. The busy pairs (0, 1) and (2, 3) share a host, and only the two 32 MiB exchanges cross.
+
+There are at most 12 ranks. With three hosts that already means 531,441 ways to assign them. Stop following a partial placement as soon as it cannot win.
 
 ### Starter
 ```python
-def solve(layouts, edges):
-    # Compare host IDs at the two rank indices.
-    return [[], 0]
+def solve(slots, edges):
+    # Place rank 0, then rank 1, and so on. Track the traffic already cut.
+    return [0, []]
 ```
 
 ### Solution
 ```python
-def solve(layouts, edges):
-    costs = []
-    for hosts in layouts:
-        costs.append(sum(mib * count for a, b, mib, count in edges if hosts[a] != hosts[b]))
-    return [costs, costs.index(min(costs))]
+def solve(slots, edges):
+    n = sum(slots)
+    weight = [[0] * n for _ in range(n)]
+    for a, b, mib, repeats in edges:
+        if a != b:
+            weight[a][b] += mib * repeats
+            weight[b][a] += mib * repeats
+    free, place = list(slots), []
+    best = [float("inf"), []]
+
+    def search(cut):
+        rank = len(place)
+        if cut >= best[0]:
+            return
+        if rank == n:
+            best[:] = [cut, place[:]]
+            return
+        for host in range(len(slots)):
+            if free[host]:
+                extra = sum(weight[rank][other] for other in range(rank) if place[other] != host)
+                free[host] -= 1
+                place.append(host)
+                search(cut + extra)
+                place.pop()
+                free[host] += 1
+
+    search(0)
+    return best
 ```
 
 ### Tests
 ```python
-solve([[0,0,1,1], [0,1,0,1]], [[0,1,12,6], [2,3,12,6], [0,2,32,1], [1,3,32,1]]) == [[64,144], 0]  # frequent activations
-solve([[0,0,1,1], [0,1,0,1]], [[0,1,12,1], [2,3,12,1], [0,2,32,1], [1,3,32,1]]) == [[64,24], 1]  # frequency flips decision
-solve([[2,4], [4,2]], [[1,0,2,3], [0,1,1,4]]) == [[10,10], 0]  # repeated edges
-solve([[9,9,2], [1,2,3], [2,1,1]], [[1,2,9,2], [0,1,1,2]]) == [[18,20,2], 2]  # three candidates
-solve([[0,0]], []) == [[0], 0]  # no traffic
+solve([2, 2], [[0, 1, 12, 6], [2, 3, 12, 6], [0, 2, 32, 1], [1, 3, 32, 1]]) == [64, [0, 0, 1, 1]]  # frequent activations
+solve([2, 2], [[0, 1, 12, 1], [2, 3, 12, 1], [0, 2, 32, 1], [1, 3, 32, 1]]) == [24, [0, 1, 0, 1]]  # frequency flips the decision
+solve([1, 3], [[0, 1, 5, 1], [1, 2, 5, 1], [2, 3, 1, 1]]) == [1, [1, 1, 1, 0]]  # hosts of different sizes
+solve([1, 1], [[1, 0, 2, 3], [0, 1, 1, 4]]) == [10, [0, 1]]  # repeated edges
+solve([3], [[0, 2, 9, 9]]) == [0, [0, 0, 0]]  # one host
+solve([2, 2], []) == [0, [0, 0, 1, 1]]  # no traffic
+solve([2, 2, 2], [[0, 1, 10, 1], [1, 2, 9, 1], [2, 3, 2, 1], [0, 4, 9, 1], [4, 5, 1, 1], [3, 5, 1, 1]]) == [13, [0, 1, 1, 2, 0, 2]]  # the busiest pair must split
+solve([4, 4, 4], [[0, 5, 7, 2], [5, 10, 7, 2], [10, 3, 7, 2], [1, 4, 6, 2], [4, 8, 6, 2], [8, 11, 6, 2], [2, 6, 5, 2], [6, 7, 5, 2], [7, 9, 5, 2], [0, 1, 3, 1], [1, 2, 3, 1], [3, 4, 3, 1], [4, 6, 3, 1], [9, 10, 3, 1], [10, 11, 3, 1]]) == [18, [0, 1, 2, 0, 1, 0, 2, 2, 1, 2, 0, 1]]  # three shuffled replicas
 ```
 
 ### Hints
-- Rank numbers index a placement. Host numbers are the values in that placement.
-- Multiply by frequency only when a pair crosses hosts.
+- Add up all the traffic of each pair first. The order of the endpoints does not matter.
+- When you place rank r, only its edges to ranks that already have a host can add to the cut.
+- Traffic never decreases as you place more ranks. If a partial placement already costs as much as the best complete one, stop there. Trying hosts in increasing order finds the lexicographically smallest winner first.
 
 ### Editorial
-Each placement defines a cut of the communication graph. Sum the weights of edges crossing that cut. Evaluating L layouts against E edges costs O(L × E) time. In a profiled run, replace assumed payloads and frequencies with observations from one representative training step.
+This is a small graph partitioning problem. The search assigns ranks in order and tries hosts in order, so complete placements appear in lexicographic order. Accept a new one only when it is **strictly** cheaper. The first placement to reach the minimum is then the answer required on ties.
+
+Placing the heaviest pairs together first looks reasonable but can fail. In the seventh test, the busiest pair is (0, 1) with 10 MiB. Keeping it together cuts both 9 MiB exchanges, because each host has only two GPUs.
+
+The worst case is exponential in the number of ranks. Real clusters have thousands, so schedulers use structure instead. They fill a host with one tensor parallel group before they start the next. Your search is useful for checking such a rule on a small job.
 
 ## When should a bucket leave?
 id: dist_bucket_study
@@ -3319,50 +3669,96 @@ Bucket 1 occupies the lane from 3 to 8. Bucket 2 waits two milliseconds in the q
 
 ## Tune gradient buckets against a trace
 id: dist_bucket
-difficulty: medium
-minutes: 18
-summary: Simulate contiguous buckets with unequal transfer costs and select the fastest schedule.
-concepts: event simulation, gradient bucketing, scheduling
+difficulty: hard
+minutes: 30
+summary: Compare fixed bucket sizes, then find the best way to cut a gradient trace into buckets.
+concepts: event simulation, gradient bucketing, scheduling, dynamic programming
 
-`ready` gives nondecreasing ready times in ms. `transfer` gives the matching per-gradient transfer durations, excluding the fixed `startup` per bucket. The arrays are nonempty. Compute ends at the last ready time.
+A fixed number of gradients per bucket is easy to configure, but gradients do not arrive evenly. How much time could a better choice of cuts save?
 
-For each positive integer in `sizes`, group consecutive gradients by that count, allowing a shorter final bucket. Launch in order on one lane. Each bucket costs startup plus the sum of its transfer times. Return `[tails, best_size]` in candidate order. On ties choose the **smallest size**. All times are nonnegative integers.
+#### Input
+
+- `ready[i]` is the time in ms when gradient i is ready. The times never decrease. Compute ends at the last one.
+- `transfer[i]` is the time in ms to send gradient i, without the startup.
+- `startup` is the extra time in ms that every bucket costs.
+- `sizes` lists the fixed bucket sizes to compare. Each is a positive integer.
+
+All times are nonnegative integers. There is at least one gradient and at least one size.
+
+#### Schedule
+
+A bucket holds **consecutive** gradients. It starts once all of them are ready and the previous bucket has finished. It takes `startup` plus the sum of its transfer times. The **tail** is the time from the end of compute to the end of the last bucket.
+
+#### Output
+
+Return `[tails, best_size, best_tail]`.
+
+- `tails` has the tail for each size, in the order of `sizes`. The final bucket can be shorter.
+- `best_size` is the size with the smallest tail. On a tie, choose the smallest size.
+- `best_tail` is the smallest tail over **every** way to cut the gradients into consecutive buckets, which can have different lengths.
+
+```python
+solve([1, 2, 3, 10], [1, 1, 1, 1], 3, [1, 2, 4])
+# [[7, 5, 7], 2, 4]
+```
+
+The best fixed size is 2, with a tail of 5 ms. Cutting after the third gradient does better. The first bucket holds three gradients and runs from 3 to 9. The second holds the late one and runs from 10 to 14, so the tail is only 4 ms.
+
+The largest test has 40 gradients, which can be cut in more than 500 billion ways.
 
 ### Starter
 ```python
 def solve(ready, transfer, startup, sizes):
-    # Reset the lane clock for each candidate.
-    return [[], 0]
+    # Simulate each fixed size, then look for the best cuts.
+    return [[], 0, 0]
 ```
 
 ### Solution
 ```python
 def solve(ready, transfer, startup, sizes):
+    n = len(ready)
+    prefix = [0]
+    for t in transfer:
+        prefix.append(prefix[-1] + t)
+
+    def send(finish, start, stop):
+        return max(finish, ready[stop - 1]) + startup + prefix[stop] - prefix[start]
+
     tails = []
     for size in sizes:
-        end = 0
-        for i in range(0, len(ready), size):
-            stop = min(i + size, len(ready))
-            end = max(end, ready[stop-1]) + startup + sum(transfer[i:stop])
-        tails.append(end - ready[-1])
-    return [tails, min(zip(tails, sizes))[1]]
+        finish = 0
+        for start in range(0, n, size):
+            finish = send(finish, start, min(start + size, n))
+        tails.append(finish - ready[-1])
+    best = [0]
+    for stop in range(1, n + 1):
+        best.append(min(send(best[start], start, stop) for start in range(stop)))
+    return [tails, min(zip(tails, sizes))[1], best[n] - ready[-1]]
 ```
 
 ### Tests
 ```python
-solve([2,4,8,10], [1,1,1,1], 3, [1,2,4]) == [[8,5,7],2]  # middle wins
-solve([1,1,1], [1,2,3], 2, [2,3,1]) == [[10,8,12],3]  # all ready together
-solve([0,10,20], [1,2,3], 1, [2,1,4]) == [[4,4,7],1]  # late final gradient
-solve([0,0,1], [4,1,2], 0, [3,2,1]) == [[7,6,6],1]  # busy lane
-solve([4], [0], 2, [8,1]) == [[2,2],1]  # startup only
+solve([1, 2, 3, 10], [1, 1, 1, 1], 3, [1, 2, 4]) == [[7, 5, 7], 2, 4]  # the example
+solve([2, 4, 8, 10], [1, 1, 1, 1], 3, [1, 2, 4]) == [[8, 5, 7], 2, 5]  # the lesson trace
+solve([1, 1, 1], [1, 2, 3], 2, [2, 3, 1]) == [[10, 8, 12], 3, 8]  # all ready together
+solve([0, 10, 20], [1, 2, 3], 1, [2, 1, 4]) == [[4, 4, 7], 1, 4]  # late final gradient
+solve([0, 0, 1], [4, 1, 2], 0, [3, 2, 1]) == [[7, 6, 6], 1, 6]  # busy lane and a tie
+solve([4], [0], 2, [8, 1]) == [[2, 2], 1, 2]  # startup only
+solve([0, 1, 2, 12, 13, 30], [4, 1, 1, 3, 3, 2], 4, [1, 2, 3, 6]) == [[8, 9, 12, 18], 1, 6]  # uneven gaps
+solve([7, 8, 9, 10, 10, 12, 13, 14, 21, 21, 28, 30, 31, 32, 33, 33, 33, 33, 34, 41, 41, 42, 49, 56, 57, 59, 60, 61, 63, 64, 65, 67, 69, 70, 72, 73, 74, 76, 83, 84], [2, 1, 1, 1, 2, 2, 1, 1, 2, 5, 1, 1, 1, 1, 5, 1, 2, 1, 2, 1, 5, 1, 1, 5, 1, 1, 2, 2, 1, 1, 5, 1, 1, 1, 1, 1, 1, 5, 1, 5], 3, [1, 2, 4, 8, 16]) == [[119, 60, 35, 29, 37], 8, 22]  # 40 gradients
 ```
 
 ### Hints
-- The start time is the later of the final ready time in this group and the previous finish time.
-- Compare pairs of (tail, size) to break ties.
+- A bucket starts at the later of two times. Which two?
+- Suppose the last bucket holds gradients i to n − 1. Which single number do you need to know about everything before it?
+- Finishing the earlier gradients sooner can never make the last bucket finish later. Compute the earliest finish time for each prefix.
 
 ### Editorial
-The recurrence is `finish = max(finish, ready_last) + startup + payload_time`. Every candidate touches each gradient once. The most aggressive fusion can still lose when a single late gradient delays a large transfer. The idle periods before the last ready time are already part of backward, so subtract that time once.
+Both parts use `finish = max(finish, ready_last) + startup + payload_time`. For the free choice of cuts, let `best[j]` be the earliest time at which the first j gradients can all be sent. Try every start i of the last bucket and keep the smallest result. Only the earliest finish of the prefix matters, because the formula never gets better when `finish` grows.
+
+With prefix sums each candidate takes constant time, so n gradients need O(n²) steps. That replaces a search over `2 ** (n - 1)` sets of cuts.
+
+Greedy rules fail here. Sending whatever is ready can occupy the lane just before a large gradient arrives. Waiting to fill a bucket can leave the lane idle. In practice you would measure the ready times over several steps, because they vary, and prefer cuts that also work for a slow step.
 
 ## Does doubling the GPUs help?
 id: dist_scale_study
@@ -3388,6 +3784,20 @@ Four GPUs maximize throughput here. Eight spend more time per step despite proce
 #### Hold the local batch fixed
 
 This is weak scaling. With 120 examples per GPU, four GPUs now process 480 examples. Suppose a step takes 150 ms. Throughput is 3200 examples/s and efficiency is `3200 / (4 × 1000) = 80%`. Comparing just 120 and 150 ms would hide the extra work.
+
+#### Find the lost time
+
+An efficiency of 80% tells you that time is lost, but not where. Split a step into parts that add up.
+
+Take the two-GPU row above. The ideal step is `120 / 2 = 60` ms. Suppose the ranks compute for 60 and 66 ms and then exchange gradients for 9 ms.
+
+| Part | Calculation | Lost |
+|---|---|---|
+| Extra compute | mean 63 − ideal 60 | 3 ms |
+| Waiting for the slowest rank | 66 − mean 63 | 3 ms |
+| Exchange | | 9 ms |
+
+The parts add up to 15 ms, which is exactly `75 - 60`. A faster network could win back at most 9 of them. If one rank took 72 ms, which row would grow, and would a faster network help?
 
 #### Collect evidence
 
@@ -3418,46 +3828,88 @@ The local batch stays fixed, so this is weak scaling. The 25% longer step proces
 ## Pick a configuration under an efficiency target
 id: dist_scale
 difficulty: medium
-minutes: 15
-summary: Score synchronized runs with stragglers and changing global batches.
-concepts: parallel efficiency, throughput, stragglers
+minutes: 20
+summary: Score each run, explain where its lost time went and pick the fastest one that is efficient enough.
+concepts: parallel efficiency, throughput, stragglers, performance diagnosis
 
-Each run is `[global_examples, rank_times_ms]`. Each worker reports a positive elapsed time over the same step, starting together. The first run has one GPU and defines the baseline. All batches are positive. The minimum efficiency `floor_pct` is between 0 and 100 inclusive.
+You have one trace per configuration. Report how well each one scales and what holds it back.
 
-Return `[throughputs, efficiencies_pct, best_index]`. Compute global examples per second using the slowest rank. Compute `efficiency_pct = 100 × throughput / (baseline_throughput × gpu_count)`. Pick the fastest qualifying run, preferring fewer GPUs then the earliest index. Do not round before filtering.
+#### Input
+
+Each run is `[examples, compute_ms, exchange_ms]`.
+
+- `examples` is the number of examples in the **global** batch.
+- `compute_ms[r]` is the compute time of rank r. Its length is the number of GPUs P.
+- `exchange_ms` is the communication time that is not hidden behind compute.
+
+The ranks start together and wait for the slowest one before the exchange. A step therefore takes `max(compute_ms) + exchange_ms`. The first run is the baseline, with one GPU and no exchange. All batches and compute times are positive.
+
+#### Output
+
+Return `[rates, efficiencies, losses, best]`.
+
+- `rates[i]` is the global throughput in examples per second.
+- `efficiencies[i]` is `100 × rate / (P × baseline rate)`.
+- `losses[i]` is `[extra, waiting, exchange]` in ms. The **ideal** step would divide the baseline's time per example evenly over P GPUs. `extra` is the mean compute time minus the ideal step. It can be negative. `waiting` is the slowest compute time minus the mean. `exchange` is the exchange time.
+- `best` is the index of the fastest run whose efficiency is at least `floor_pct`. On a tie, prefer fewer GPUs and then the lower index.
+
+Do not round anything.
+
+```python
+solve([[120, [120], 0], [120, [60, 66], 9]], 70)
+# [[1000, 1600], [100, 80], [[0, 0, 0], [3, 3, 9]], 1]
+```
+
+The second run takes `66 + 9 = 75` ms instead of the ideal 60 ms. The three losses, 3 + 3 + 9, explain the missing 15 ms.
 
 ### Starter
 ```python
 def solve(runs, floor_pct):
-    # Use the slowest rank and the actual global batch in each run.
-    return [[], [], 0]
+    # Find the step time and the ideal step time of each run first.
+    return [[], [], [], 0]
 ```
 
 ### Solution
 ```python
 def solve(runs, floor_pct):
-    rates = [1000 * n / max(times) for n, times in runs]
-    eff = [100 * r / (rates[0] * len(times)) for r, (_, times) in zip(rates, runs)]
-    eligible = [i for i, e in enumerate(eff) if e >= floor_pct]
+    examples, (single,), _ = runs[0]
+    per_example = single / examples
+    rates, efficiencies, losses = [], [], []
+    for n, compute, exchange in runs:
+        p = len(compute)
+        ideal = per_example * n / p
+        mean, slowest = sum(compute) / p, max(compute)
+        step = slowest + exchange
+        rates.append(1000 * n / step)
+        efficiencies.append(100 * n * per_example / (step * p))
+        losses.append([mean - ideal, slowest - mean, exchange])
+    eligible = [i for i, e in enumerate(efficiencies) if e >= floor_pct]
     best = min(eligible, key=lambda i: (-rates[i], len(runs[i][1]), i))
-    return [rates, eff, best]
+    return [rates, efficiencies, losses, best]
 ```
 
 ### Tests
 ```python
-solve([[120,[120]], [120,[60,75]], [120,[60,60,60,60]]], 70) == [[1000,1600,2000],[100,80,50],1]  # strong scaling
-solve([[100,[100]], [400,[120,120,125,121]]], 80) == [[1000,3200],[100,80],1]  # weak scaling meets target
-solve([[50,[50]], [100,[40,200]]], 0) == [[1000,500],[100,25],0]  # straggler
-solve([[20,[20]], [60,[40,40,40]], [30,[20,20]], [60,[40,40]]], 50) == [[1000,1500,1500,1500],[100,50,75,75],2]  # ties
-solve([[8,[10]], [25,[20,20]]], 78.2) == [[800,1250],[100,78.125],0]  # fractional efficiency
+solve([[120, [120], 0], [120, [60, 66], 9]], 70) == [[1000, 1600], [100, 80], [[0, 0, 0], [3, 3, 9]], 1]  # the example
+solve([[120, [120], 0], [120, [60, 60], 15], [120, [30, 30, 30, 30], 30]], 70) == [[1000, 1600, 2000], [100, 80, 50], [[0, 0, 0], [0, 0, 15], [0, 0, 30]], 1]  # strong scaling below the target
+solve([[100, [100], 0], [400, [100, 100, 100, 108], 17]], 80) == [[1000, 3200], [100, 80], [[0, 0, 0], [2, 6, 17]], 1]  # weak scaling
+solve([[50, [50], 0], [100, [40, 200], 0]], 0) == [[1000, 500], [100, 25], [[0, 0, 0], [70, 80, 0]], 0]  # straggler
+solve([[64, [64], 0], [64, [28, 24], 4]], 50) == [[1000, 2000], [100, 100], [[0, 0, 0], [-6, 2, 4]], 1]  # smaller batches compute faster
+solve([[20, [20], 0], [60, [40, 40, 40], 0], [30, [20, 20], 0], [60, [40, 40], 0]], 50) == [[1000, 1500, 1500, 1500], [100, 50, 75, 75], [[0, 0, 0], [20, 0, 0], [5, 0, 0], [10, 0, 0]], 2]  # ties
+solve([[8, [16], 0], [24, [19, 23], 9]], 75.5) == [[500, 750], [100, 75], [[0, 0, 0], [-3, 2, 9]], 0]  # just below the target
 ```
 
 ### Hints
-- Use the number of reported times as the number of GPUs. The batch count is already global.
-- The one-GPU baseline always qualifies. Sort eligible runs by descending rate, ascending GPU count and index.
+- The baseline gives the time for one example on one GPU. How long would this run's batch take if P GPUs shared it perfectly?
+- Check your work with an identity. The three losses must add up to the step time minus the ideal step time.
+- The one-GPU baseline always qualifies, so there is always an answer.
 
 ### Editorial
-For global batch B, P workers and slowest time T milliseconds, throughput is `1000 × B / T`. Compare it with `P × baseline_rate`. An average rank time can conceal one worker that delays every step. The selection criterion here rewards throughput subject to a utilization target, without assuming that a larger batch trains to the same accuracy in fewer seconds.
+The three losses telescope. `(mean - ideal) + (max - mean) + exchange` equals the step minus the ideal step, so nothing is left unexplained.
+
+Each part points to a different fix. A large `extra` means that small local batches use the GPU badly, or that ranks repeat work. A large `waiting` means uneven work, slow data loading or one slow machine. A large `exchange` sends you back to the bucket, algorithm and placement exercises.
+
+An average hides the straggler. In the fourth test the mean compute time is 120 ms, but the step takes 200 ms. The efficiency target keeps you from paying for GPUs that mostly wait. It says nothing about accuracy, and a larger batch can need more steps to reach the same loss.
 
 ## Will the fastest plan fit?
 id: dist_memory_study
@@ -3525,11 +3977,37 @@ minutes: 18
 summary: Combine a per-rank memory budget with measured step times for three training layouts.
 concepts: capacity planning, sharding, performance engineering
 
-`state` is `[weights, gradients, optimizer]` in MiB for the whole model. Use `p` equal shards with no padding. `base` is per-rank activation and workspace memory. `buffers` is the combined extra per-rank memory for full layer weights, gradients and any prefetch in the fully sharded plan. Assume all listed allocations overlap at peak.
+You measured three ways to train the same model with the same global batch. Find the fastest one that fits in GPU memory.
 
-`times` gives step times for the same global batch in this order. Plan 0 replicates everything. Plan 1 shards only optimizer state. Plan 2 shards all three state components and adds `buffers`. Add `base` for every plan.
+#### Input
 
-Return `[peaks, chosen_index]`. Among plans at or below `budget` MiB per GPU, choose the lowest step time, then the lowest index. Use −1 if none fit. Allow fractional MiB without rounding. All memory amounts are nonnegative and `p ≥ 1`.
+- `state = [weights, gradients, optimizer]` gives the size of each part in MiB for the whole model.
+- `p` is the number of GPUs. A sharded part is split into `p` equal pieces.
+- `base` is the memory in MiB that every GPU needs for activations and workspace in any plan.
+- `buffers` is the extra memory in MiB per GPU that plan 2 needs for full layers during a step.
+- `times[i]` is the measured step time of plan i.
+- `budget` is the memory of one GPU in MiB.
+
+#### Plans
+
+| Plan | On each GPU, in addition to `base` |
+|---|---|
+| 0 | All weights, gradients and optimizer state |
+| 1 | All weights and gradients, and one shard of the optimizer state |
+| 2 | One shard of each part, and `buffers` |
+
+Assume that everything listed for a plan is in memory at the same time.
+
+#### Output
+
+Return `[peaks, chosen]`. `peaks` holds the peak memory per GPU of the three plans in MiB. `chosen` is the plan with the lowest step time among those with a peak of at most `budget`. On a tie choose the lower number. Use −1 if none fits. Do not round.
+
+```python
+solve([800, 800, 1600], 4, 600, 400, [10, 12, 15], 1900)
+# [[3800, 2600, 1800], 2]
+```
+
+This is the model from the lesson. Plan 0 is the fastest, but only plan 2 fits.
 
 ### Starter
 ```python
@@ -3565,6 +4043,177 @@ solve([2,2,8], 2, 0, 5, [1,3,2], 9) == [[12,8,11],1]  # buffers dominate
 
 ### Editorial
 Peak memory is a feasibility constraint. A replicated model may win on time when capacity is abundant. Full sharding saves persistent storage but needs temporary storage. If no layout fits, consider reducing activation memory, disabling prefetch or shrinking the largest materialized layer. Re-measure step time whenever such a change affects work or communication.
+
+## What if you throw activations away?
+id: dist_recompute_study
+minutes: 7
+summary: Trade forward time for memory by keeping only some activations and recomputing the rest.
+concepts: activation checkpointing, activation recomputation, peak memory, scheduling
+
+Sharding reduces the memory for weights and optimizer state. The activations that backward needs can still fill the GPU. Before you add GPUs, consider storing fewer of them.
+
+**Activation checkpointing** keeps the outputs of a few layers during the forward pass and discards the others. When backward reaches a group of discarded activations, it runs those layers forward again from the last kept output.
+
+#### Follow six layers
+
+Each layer's output takes 100 MiB and each forward pass through a layer takes 5 ms. Without checkpointing, backward starts with all 600 MiB stored.
+
+Now keep only the outputs of layers 3 and 6. That is 200 MiB for the whole pass. To run backward through layers 4 to 6, recompute the outputs of layers 4 and 5 from the output of layer 3. They take another 200 MiB until this group is done. Layers 1 to 3 then need the outputs of 1 and 2 in the same way.
+
+| Keep | Stored all the time | Largest group of recomputed outputs | Peak | Extra time |
+|---|---|---|---|---|
+| All six | 600 | 0 | 600 MiB | 0 ms |
+| 3 and 6 | 200 | 200 | 400 MiB | 20 ms |
+| 2, 4 and 6 | 300 | 100 | 400 MiB | 15 ms |
+| 6 | 100 | 500 | 600 MiB | 25 ms |
+
+Two results may surprise you. Keeping 2, 4 and 6 has the same peak as keeping 3 and 6, but costs less time. Keeping only the last output saves **nothing**, because backward needs all the others at once.
+
+For N equal layers, groups of about √N layers give a peak that grows with √N instead of N. Real layers are not equal, so the best cut depends on the size and time of each one.
+
+#### Try uneven layers
+
+Run this example. The third choice needs only 7 MiB. If you may use 11 MiB, which choice brings the extra time down to 4 ms?
+
+```python
+memory = [4, 1, 4, 1, 4, 1]  # MiB per layer output
+time = [2, 1, 2, 1, 2, 1]    # ms per layer
+for keep in [{0, 1, 2, 3, 4, 5}, {2, 5}, {1, 3, 5}]:
+    kept = group = largest = extra = 0
+    for i in range(6):
+        if i in keep:
+            kept, group = kept + memory[i], 0
+        else:
+            group, extra = group + memory[i], extra + time[i]
+            largest = max(largest, group)
+    print(sorted(keep), "peak", kept + largest, "extra", extra)
+```
+
+#### In PyTorch
+
+Wrap a group of layers in `torch.utils.checkpoint.checkpoint(function, x, use_reentrant=False)`. PyTorch restores the random state by default, so dropout repeats the same choices in the second forward pass. In a tensor parallel layer, the forward pass also contains collectives. Recomputing it runs them **again**, so every rank of the group must recompute the same layers in the same order.
+
+## Quiz · What does recomputing cost?
+id: dist_recompute_quiz
+difficulty: medium
+minutes: 2
+summary: Compute the peak memory and extra time of a checkpointed eight-layer model.
+concepts: activation checkpointing, peak memory
+
+Eight layers each produce a 50 MiB output and take 4 ms in the forward pass. You keep the outputs of layers 4 and 8 and recompute the others, one group at a time.
+
+### Blanks
+The kept outputs take [[100]] MiB for the whole pass.
+
+The peak, with one recomputed group, is [[250]] MiB.
+
+Recomputing adds [[24]] ms per step.
+
+### Hints
+- Each group has four layers. How many of its outputs were discarded?
+
+### Explanation
+Each group discards three outputs, or 150 MiB. Only one group is live at a time, so the peak is 100 + 150 MiB instead of 400. Both groups are recomputed once, which costs 6 × 4 ms.
+
+## Choose which activations to keep
+id: dist_recompute
+difficulty: hard
+minutes: 40
+summary: Find the smallest recomputation time that fits a memory budget for layers of different sizes.
+concepts: activation checkpointing, dynamic programming, peak memory, capacity planning
+
+A model has layers of different sizes. Decide which outputs to keep so that backward fits in memory and recomputes as little as possible.
+
+#### Input
+
+- `memory[i]` is the size of layer i's output in MiB, a positive integer.
+- `time[i]` is the forward time of layer i in ms, a nonnegative integer.
+- `budget` is the memory for activations in MiB, a nonnegative integer.
+
+#### Rules
+
+Choose a set of layers whose outputs you keep. The **last** layer's output is always kept, because the loss uses it. A **group** is a maximal run of consecutive layers whose outputs are not kept.
+
+- The peak is the sum of all kept outputs plus the sum of the outputs in the **largest** group. Use zero for the group if everything is kept.
+- The extra time is the sum of `time[i]` over all layers that are not kept.
+
+#### Output
+
+Return `[extra, peak]`. `extra` is the smallest extra time among all choices with a peak of at most `budget`. `peak` is the smallest peak that is possible with this extra time. Return `[-1, -1]` if no choice fits.
+
+```python
+solve([4, 1, 4, 1, 4, 1], [2, 1, 2, 1, 2, 1], 11)
+# [4, 11]
+```
+
+Keep the outputs of layers 0, 1, 3 and 5. They take 7 MiB. Layers 2 and 4 form two groups of 4 MiB each, so the peak is 11 MiB. Recomputing both takes 4 ms. With a budget of 10 this choice no longer fits, and the answer becomes `[6, 7]`.
+
+There are up to 28 layers and `budget` is at most 200. Trying every subset is too slow for the largest test.
+
+### Starter
+```python
+def solve(memory, time, budget):
+    # What must you remember about the layers you have already decided?
+    return [-1, -1]
+```
+
+### Solution
+```python
+def solve(memory, time, budget):
+    n = len(memory)
+    groups = {0}
+    for i in range(n - 1):
+        total = 0
+        for j in range(i, n - 1):
+            total += memory[j]
+            groups.add(total)
+    best = None
+    for limit in sorted(groups):
+        # state: (kept MiB, MiB in the open group) -> least extra time
+        states = {(0, 0): 0}
+        for i in range(n):
+            following = {}
+            for (kept, group), extra in states.items():
+                options = [((kept + memory[i], 0), extra)]
+                if i < n - 1 and group + memory[i] <= limit:
+                    options.append(((kept, group + memory[i]), extra + time[i]))
+                for state, cost in options:
+                    if state[0] + limit <= budget and cost < following.get(state, float("inf")):
+                        following[state] = cost
+            states = following
+        for (kept, _), extra in states.items():
+            if best is None or (extra, kept + limit) < best:
+                best = (extra, kept + limit)
+    return list(best) if best else [-1, -1]
+```
+
+### Tests
+```python
+solve([4, 1, 4, 1, 4, 1], [2, 1, 2, 1, 2, 1], 11) == [4, 11]  # the example
+solve([4, 1, 4, 1, 4, 1], [2, 1, 2, 1, 2, 1], 10) == [6, 7]  # a smaller budget
+solve([100, 100, 50], [5, 5, 5], 200) == [-1, -1]  # no choice fits
+solve([10, 10, 10, 10, 10, 10], [5, 5, 5, 5, 5, 5], 40) == [15, 40]  # six equal layers
+solve([3, 3, 3], [1, 1, 1], 9) == [0, 9]  # everything fits
+solve([3, 3, 3], [1, 1, 1], 5) == [-1, -1]  # nothing fits
+solve([7], [4], 7) == [0, 7]  # one layer
+solve([1, 9, 1, 9, 1, 9, 1], [9, 1, 9, 1, 9, 1, 9], 22) == [2, 22]  # large outputs that are cheap to recompute
+solve([5, 2, 6, 3, 4, 2], [0, 3, 0, 2, 1, 4], 15) == [1, 13]  # free layers
+solve([5, 2, 3, 2, 3, 3, 12, 8, 3, 2, 5, 8, 2, 2, 12, 8, 12, 3, 8, 2, 3, 3, 2, 8, 2, 8, 5, 3], [2, 5, 1, 8, 8, 2, 6, 1, 5, 1, 4, 9, 5, 9, 8, 7, 8, 3, 3, 9, 7, 3, 9, 9, 5, 3, 3, 8], 80) == [38, 80]  # 28 layers
+```
+
+### Hints
+- The peak has two parts, and the largest group is only known at the end. What becomes easier if you decide on a limit for the group size first?
+- For a fixed limit, walk through the layers once. Two numbers describe everything that matters about the past. One is the memory already kept. What is the other?
+- For the same state, only the smallest extra time can be useful. Try each possible group size as the limit.
+
+### Editorial
+Fix a limit on the size of a group. The budget for kept outputs is then `budget - limit`, and the problem becomes a walk over the layers. The state is the memory kept so far and the size of the open group. For each state, store the smallest extra time. Keeping a layer closes the group. Dropping it extends the group, which is allowed only up to the limit.
+
+Try every sum of consecutive layers as the limit. A limit larger than the largest group actually used overestimates the peak, but the exact size is also tried, so the minimum is right.
+
+There are at most n² limits. For each one, a layer has at most `budget` values of kept memory and n possible open groups, which gives O(n⁴ × budget) steps in the worst case. The budget removes most states long before that. Trying all subsets would take `2 ** (n - 1)`.
+
+Frameworks usually checkpoint every block, or every k-th block. Compare that rule with your optimum before you accept it for a model with uneven layers.
 
 # Attention · Distribute a sequence
 Compute one attention row by hand, then split its forward pass, backward pass and communication across workers.
@@ -4138,16 +4787,197 @@ After any prefix of tiles, mass is the sum of exponentials of all visible scores
 
 Each rank sends `(P - 1) * B * (D + E) * 2` bytes, or **1.75 MiB** here, and receives the same amount. Rank 0 uses only its triangular tile. Rank P − 1 also processes P − 1 full tiles. Equal network traffic can therefore coexist with uneven computation. As an extension, pair early and late sub-blocks on each rank and derive a mask from explicit global positions.
 
+## Can you split heads instead of moving keys?
+id: dist_ulysses_study
+minutes: 7
+summary: Exchange a sequence split for a head split, compute attention locally and compare the traffic with a ring.
+concepts: context parallelism, multi-head attention, all-to-all, communication volume
+
+Ring attention keeps the sequence split and moves keys and values past every query. There is another way. Attention mixes **positions** but never mixes **heads**. If one rank has all positions of a head, it can compute that head alone.
+
+This method is known as **Ulysses** sequence parallelism.
+
+#### Follow four tokens and two heads
+
+Two ranks each hold two tokens. A cell names a token and a head.
+
+| | Before | After the exchange |
+|---|---|---|
+| Rank 0 | t0h0, t0h1, t1h0, t1h1 | t0h0, t1h0, t2h0, t3h0 |
+| Rank 1 | t2h0, t2h1, t3h0, t3h1 | t0h1, t1h1, t2h1, t3h1 |
+
+Each rank keeps half of its data and sends the other half. This is an **all-to-all**. Rank 0 can now compute causal attention for head 0 over all four tokens, with an ordinary mask. A second all-to-all returns the outputs to the ranks that own the tokens.
+
+#### Get the order right
+
+`dist.all_to_all_single` cuts a flat buffer into P equal parts. Part d goes to rank d. In a tensor of shape `[tokens, heads, width]`, the heads for one destination are **not** contiguous, so move the head axis to the front before you flatten it.
+
+On the way back the tokens for one destination have to be contiguous. Which axis belongs in front now?
+
+A wrong order often keeps all shapes valid. Test it with values that encode their token and head, such as `10 × token + head`.
+
+#### Compare the traffic
+
+Count tensors of B tokens with H heads of width D, so `N = B × H × D` numbers. Each rank starts with one such tensor for q, k and v.
+
+| Method | Sent per rank | For P = 8 |
+|---|---|---|
+| Ring | keys and values, P − 1 times | 14 N |
+| All-to-all | q, k, v and the output, once each, of which (P − 1) / P leaves the rank | 3.5 N |
+
+The all-to-all sends less, but it has limits. You need at least P heads to split. Every rank sends to every other rank, which is hard on a slow network. And one rank must handle all the scores of a head, unless its attention kernel works in tiles.
+
+The ring talks only to neighbors, works with a single head and can overlap each transfer with compute. Some systems use both, with the all-to-all inside a host and a ring between hosts.
+
+## Quiz · What crosses in the exchange?
+id: dist_ulysses_quiz
+difficulty: medium
+minutes: 2
+summary: Count the shapes and traffic when a sequence split becomes a head split.
+concepts: all-to-all, multi-head attention, communication volume
+
+Four ranks hold 256 tokens each. A model has 8 heads. You exchange the sequence split for a head split.
+
+### Blanks
+After the exchange each rank has [[2]] heads.
+
+It has [[1024]] tokens for each of them.
+
+A rank keeps part of its own data. It sends [[75]] percent of each tensor to other ranks.
+
+### Hints
+- The number of token-head pairs per rank does not change.
+
+### Explanation
+Each rank had 256 × 8 = 2048 pairs of token and head. Afterwards it has 1024 × 2, the same number. One quarter of its data was already in the right place. The other three quarters go to the three other ranks.
+
+## Swap a sequence split for a head split
+id: dist_ulysses
+difficulty: hard
+minutes: 45
+summary: Compute multi-head causal attention on a split sequence with two all-to-all exchanges.
+concepts: context parallelism, multi-head attention, all-to-all, tensor layouts
+
+The sequence is split across ranks. Rank r holds tokens `r × B` to `(r + 1) × B - 1`. Compute exact causal attention without a ring.
+
+#### Input
+
+`q`, `k` and `v` are float32 tensors of shape `[B, H, D]` for B local tokens, H heads and width D. All ranks have the same shapes. H is a multiple of the number of ranks P, and every tensor already contains all H heads.
+
+#### Steps
+
+1. Exchange q, k and v **together** in one `dist.all_to_all_single` of 3·B·H·D elements. Afterwards rank r holds heads `r × H / P` to `(r + 1) × H / P - 1` for all P·B tokens.
+2. For each head, compute `softmax(q @ k.T / sqrt(D)) @ v`. Token i sees tokens 0 to i of the **whole** sequence.
+3. Return the results to the owners of the tokens with a second `dist.all_to_all_single` of B·H·D elements.
+
+Use no other communication and do not change the inputs.
+
+#### Output
+
+Return this rank's `out` with shape `[B, H, D]`, with heads in their original order.
+
+With B = 1, H = 2, D = 1 and two ranks, let every query be 0, so all visible tokens get equal weight. If rank 0 has values `[2, 10]` for its two heads and rank 1 has `[4, 30]`, rank 0 returns `[2, 10]` and rank 1 returns `[3, 20]`.
+
+**Submit** checks two and three processes.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(q, k, v):
+    p = dist.get_world_size()
+    B, H, D = q.shape
+    # Heads to the front, exchange, attend, tokens to the front, exchange.
+    return torch.zeros_like(q)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(q, k, v):
+    p = dist.get_world_size()
+    B, H, D = q.shape
+    # [3, B, H, D] -> [P, 3, H/P, B, D]: part d holds the heads of rank d.
+    packed = torch.stack((q, k, v)).view(3, B, p, H // p, D).permute(2, 0, 3, 1, 4).contiguous()
+    received = torch.empty_like(packed)
+    dist.all_to_all_single(received, packed)
+    # [P, 3, H/P, B, D] -> [3, H/P, P * B, D]: join the token blocks in rank order.
+    q, k, v = received.permute(1, 2, 0, 3, 4).reshape(3, H // p, p * B, D)
+    scores = q @ k.transpose(-1, -2) / D**0.5
+    future = torch.ones(p * B, p * B, dtype=torch.bool).triu(1)
+    out = scores.masked_fill(future, -torch.inf).softmax(-1) @ v
+    # [H/P, P * B, D] -> [P, H/P, B, D]: part d holds the tokens of rank d.
+    parts = out.view(H // p, p, B, D).transpose(0, 1).contiguous()
+    result = torch.empty_like(parts)
+    dist.all_to_all_single(result, parts)
+    return result.reshape(H, B, D).transpose(0, 1).contiguous()
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    cases = []
+    # Equal weights: every output is the mean of the visible values of its own head.
+    v = torch.arange(p, dtype=torch.float32)[:, None, None] + 100 * torch.arange(p)[None, :, None]
+    cases.append((torch.zeros_like(v), torch.zeros_like(v), v))
+    for b, h, d in [(3, p, 2), (2, 2*p, 5), (4, 3*p, 1)]:
+        gen = torch.Generator().manual_seed(811 + d)
+        cases.append(tuple(torch.randn(p*b, h, d, generator=gen) * s for s in (2, 2, 1)))
+    for q, k, v in cases:
+        n, h, d = q.shape
+        full = torch.nn.functional.scaled_dot_product_attention(
+            *(t.transpose(0, 1) for t in (q, k, v)), is_causal=True).transpose(0, 1)
+        mine = [t.chunk(p)[rank].clone() for t in (q, k, v)]
+        before = [t.clone() for t in mine]
+        trace.clear()
+        got = solve(*mine)
+        size = n // p * h * d
+        expected = [("all_to_all_single", 3 * size), ("all_to_all_single", size)]
+        assert trace == expected, f"Pack q, k and v, then return the output. Expected {expected}, got {trace}"
+        assert all(torch.equal(a, b) for a, b in zip(before, mine)), "Do not change q, k or v."
+        assert got.shape == mine[0].shape, f"Expected shape {tuple(mine[0].shape)}, got {tuple(got.shape)}"
+        torch.testing.assert_close(got, full.chunk(p)[rank], atol=2e-5, rtol=2e-5)
+```
+
+### Hints
+- Split the head axis into `[P, H / P]` and move the P axis to the front. Do the same with the token axis on the way back.
+- `permute` changes only the view. Call `.contiguous()` before you pass a buffer to a collective.
+- If the shapes are right and the values are wrong, set q to zero and use values that name their token and head. Then print what each rank receives.
+
+### Editorial
+Both exchanges follow the same pattern. Put the destination rank on the first axis, make the buffer contiguous, exchange, and read the first axis as the **source** rank. After the first exchange, the source blocks are blocks of tokens. After the second, they are blocks of heads.
+
+Calling `view` where you need `permute` is the typical bug. The number of elements is right and the program runs, but tokens and heads are mixed up.
+
+The mask is the ordinary causal mask, because each rank sees whole sequences. This also means you can use any fast single-GPU attention kernel, such as `scaled_dot_product_attention`, without changes. Ring attention needs its own running softmax.
+
+Each rank here computes `H / P` score matrices of `(P × B)²` entries. With a tiled kernel, those scores never exist in memory all at once.
+
 # Checkpoint · Choose a layout
 Mix ideas from every chapter before you start the capstone. Match problems to methods, then design a layout of your own.
 
 ## Which layout solves your problem?
 id: dist_choose_study
 minutes: 8
-summary: Compare five ways to split training by what they divide, what they send and when to use them.
+summary: Compare six ways to split training by what they divide, what they send and when to use them.
 concepts: parallelism strategies, communication patterns, memory, system design
 
-You have now built five ways to divide a training job. Each one splits something different, and that decides what must travel.
+You have now built six ways to divide a training job. Each one splits something different, and that decides what must travel.
 
 | Layout | What is split | What travels | Use it when |
 |---|---|---|---|
@@ -4156,8 +4986,9 @@ You have now built five ways to divide a training job. Each one splits something
 | [Tensor parallel](#/gym/distributed-gpu/dist_mlp) | The weights within a layer | Activations, several times per layer | Layers are large and links are fast |
 | [Pipeline](#/gym/distributed-gpu/dist_pipeline) | Layers | Activations at each stage boundary | Links between hosts are slow |
 | [Ring attention](#/gym/distributed-gpu/dist_ring_attention) | Positions in a sequence | Keys and values | One sequence does not fit |
+| [Head exchange](#/gym/distributed-gpu/dist_ulysses) | Positions, then heads | Queries, keys, values and outputs, once each | One sequence does not fit and there are enough heads |
 
-[Expert routing](#/gym/distributed-gpu/dist_moe) adds a sixth pattern. It splits a layer by expert and sends tokens with an all-to-all.
+[Expert routing](#/gym/distributed-gpu/dist_moe) adds one more pattern. It splits a layer by expert and sends tokens with an all-to-all.
 
 #### Decide in this order
 
@@ -4174,7 +5005,7 @@ One GPU cannot hold a replica. Four can, at `120 / 4 = 30` GB each, which leaves
 
 Now count the traffic between hosts. Each GPU sums the gradients of its own quarter of the model with one partner on the other host. That is 2.5 billion values, or 5 GB, once per step. The frequent activation sums stay inside a host.
 
-**Try a variation.** If activations need 25 GB per GPU, the plan no longer fits. You could use a smaller batch, recompute activations during backward, or spread one replica over all eight GPUs at 15 GB of state each. Which would you measure first?
+**Try a variation.** If activations need 25 GB per GPU, the plan no longer fits. You could use a smaller batch, [recompute activations](#/gym/distributed-gpu/dist_recompute) during backward, or spread one replica over all eight GPUs at 15 GB of state each. Which would you measure first?
 
 ## Quiz · Match the symptom to the exchange
 id: dist_choose_quiz

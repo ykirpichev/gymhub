@@ -29,10 +29,12 @@ def lab(tmp_path_factory):
 
 SIMULATIONS = {"rank_groups", "collective_mismatch", "weighted_gradient", "sharded_sgd",
                "row_parallel", "vocab_softmax", "expert_exchange", "dist_link", "dist_algorithm",
-               "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_pipeline_schedule"}
+               "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_pipeline_schedule",
+               "dist_recompute"}
 DISTRIBUTED = {"dist_gradient", "dist_linear", "dist_softmax", "dist_ring", "dist_ddp",
                "dist_fsdp", "dist_mlp", "dist_moe", "dist_overlap", "dist_cross_entropy",
-               "dist_adamw", "dist_mesh", "dist_pipeline", "dist_attention", "dist_attention_backward", "dist_ring_attention",
+               "dist_adamw", "dist_accumulate", "dist_mesh", "dist_pipeline", "dist_attention",
+               "dist_attention_backward", "dist_ring_attention", "dist_ulysses",
                "dist_transformer_forward", "dist_transformer_backward", "dist_transformer_train",
                "dist_transformer_text", "dist_transformer_resume", "dist_transformer_profile", "dist_transformer_recover"}
 
@@ -46,6 +48,9 @@ QUIZZES = {
     "dist_moe": "dist_moe_quiz",
     "dist_overlap": "dist_overlap_quiz",
     "dist_adamw": "dist_adam_quiz",
+    "dist_accumulate": "dist_accumulate_quiz",
+    "dist_recompute": "dist_recompute_quiz",
+    "dist_ulysses": "dist_ulysses_quiz",
     "dist_mesh": "dist_mesh_quiz",
     "dist_pipeline_schedule": "dist_pipeline_quiz",
     "dist_link": "dist_link_quiz",
@@ -80,10 +85,11 @@ def test_path_teaches_each_layout_before_its_exercises(lab):
         "rank_groups", "collective_mismatch", "weighted_gradient", "sharded_sgd",
         "row_parallel", "vocab_softmax", "expert_exchange", "dist_gradient", "dist_linear",
         "dist_softmax", "dist_ring", "dist_ddp", "dist_fsdp", "dist_mlp", "dist_moe",
-        "dist_overlap", "dist_cross_entropy", "dist_adamw", "dist_mesh", "dist_pipeline_schedule", "dist_pipeline",
+        "dist_overlap", "dist_cross_entropy", "dist_adamw", "dist_accumulate",
+        "dist_mesh", "dist_pipeline_schedule", "dist_pipeline",
         "dist_link", "dist_algorithm",
-        "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_attention",
-        "dist_attention_backward", "dist_ring_attention",
+        "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_recompute", "dist_attention",
+        "dist_attention_backward", "dist_ring_attention", "dist_ulysses",
         "dist_transformer_forward", "dist_transformer_backward", "dist_transformer_train",
         "dist_transformer_text", "dist_transformer_resume", "dist_transformer_profile", "dist_transformer_recover",
     ]
@@ -111,6 +117,9 @@ def test_quizzes_grade_answers_and_keep_explanations_for_feedback(lab):
         "dist_moe_quiz": [0, 5, 2],
         "dist_overlap_quiz": ["Both launch A with zeros"],
         "dist_adam_quiz": ["The new raw m is 0.054"],
+        "dist_accumulate_quiz": [2, 0, 256],
+        "dist_recompute_quiz": [100, 250, 24],
+        "dist_ulysses_quiz": [2, 1024, 75],
         "dist_mesh_quiz": [5, 1, 2, 5],
         "dist_pipeline_quiz": [64, 37.5, 18.75],
         "dist_link_quiz": [21, 15, 6],
@@ -491,6 +500,11 @@ def test_advanced_graders_reject_plausible_errors(lab, tmp_path, slug, original,
     ("dist_pipeline", 3, ".mean() / micro", ".mean()", "not close"),
     ("dist_pipeline", 3, "dist.send(inputs.grad, rank - 1)", "dist.send(torch.zeros_like(inputs), rank - 1)", "not close"),
     ("dist_pipeline", 2, "(total if last else None)", "total", "Only the last rank knows the loss"),
+    ("dist_accumulate", 2, "if flags:", "if bad:", "skipped should be True on every rank"),
+    ("dist_accumulate", 3, "total += grad.float()", "total = (total.half() + grad).float()", "not close"),
+    ("dist_accumulate", 2, "(scale * count)", "(scale * len(counts))", "not close|division by zero"),
+    ("dist_ulysses", 2, "view(3, B, p, H // p, D).permute(2, 0, 3, 1, 4)", "view(3, p, H // p, B, D).permute(1, 0, 2, 3, 4)", "not close"),
+    ("dist_ulysses", 3, "out.view(H // p, p, B, D).transpose(0, 1)", "out.view(p, H // p, B, D)", "not close"),
 ])
 def test_combined_layouts_reject_plausible_errors(lab, tmp_path, slug, size, original, mistake, message):
     source = lab.references(slug)["python"].read_text()
@@ -499,6 +513,43 @@ def test_combined_layouts_reject_plausible_errors(lab, tmp_path, slug, size, ori
     file.write_text(source.replace(original, mistake))
     with pytest.raises(AssertionError, match=message):
         load_gym(lab.root).load(slug).call(load_module(file), [size])
+
+
+def test_planning_solutions_match_exhaustive_search(lab):
+    from itertools import product
+    import random
+
+    gym = load_gym(lab.root)
+    place, cut, keep = (gym.load(f"dist_{name}").reference for name in ("topology", "bucket", "recompute"))
+    rng = random.Random(17)
+    for _ in range(60):
+        slots = rng.choice([[2, 2], [1, 3], [2, 1, 2], [3, 3]])
+        n = sum(slots)
+        edges = [[rng.randrange(n), rng.randrange(n), rng.randint(0, 6), rng.randint(0, 3)] for _ in range(8)]
+        layouts = [hosts for hosts in product(range(len(slots)), repeat=n)
+                   if [hosts.count(h) for h in range(len(slots))] == slots]
+        costs = [(sum(m * k for a, b, m, k in edges if hosts[a] != hosts[b]), list(hosts)) for hosts in layouts]
+        assert place(slots, edges) == list(min(costs))
+
+        n = rng.randint(1, 7)
+        ready = sorted(rng.randint(0, 20) for _ in range(n))
+        sizes, times = ([rng.randint(1, 6) for _ in range(n)] for _ in range(2))
+        startup, budget = rng.randint(0, 5), rng.randint(1, sum(sizes))
+        tails, choices = [], []
+        for ends in product([False, True], repeat=n - 1):
+            finish = start = kept = group = largest = extra = 0
+            for i, end in enumerate((*ends, True)):
+                if end:
+                    finish = max(finish, ready[i]) + startup + sum(sizes[start:i + 1])
+                    start, group, kept = i + 1, 0, kept + sizes[i]
+                else:
+                    group, extra = group + sizes[i], extra + times[i]
+                    largest = max(largest, group)
+            tails.append(finish - ready[-1])
+            if kept + largest <= budget:
+                choices.append([extra, kept + largest])
+        assert cut(ready, sizes, startup, [1])[2] == min(tails)
+        assert keep(sizes, times, budget) == min(choices, default=[-1, -1])
 
 
 def test_mesh_grader_accepts_device_mesh(lab, tmp_path):
