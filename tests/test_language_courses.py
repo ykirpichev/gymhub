@@ -44,7 +44,7 @@ def test_activities(course):
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
         "cpp": 120,
-        "rust": 79,
+        "rust": 82,
         "python": 101,
         "rattle": 121,
     }
