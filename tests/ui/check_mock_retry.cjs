@@ -10,7 +10,7 @@ const {chromium} = require("playwright");
     p.on("dialog",d=>d.accept());
     p.on("pageerror",e=>errors.push(e.message));
     const gym = process.argv[3];
-    const answer = gym.endsWith("2")?"d":"b";
+    const [answer, version] = gym.endsWith("2") ? ["d", 2] : ["c", 5];
     await p.goto(process.argv[2]+"/#/gym/"+gym+"/diagnostic/mock-b");
     await p.click("#begin");
     await p.click("#flag");
@@ -20,7 +20,7 @@ const {chromium} = require("playwright");
     await p.click("#finish");
     await p.click("#grade");
     await p.waitForSelector("#result-filter");
-    const frozen = ()=>p.evaluate(gym=>courseMock.saved(gym,"b",2),gym);
+    const frozen = ()=>p.evaluate(([gym,version])=>courseMock.saved(gym,"b",version),[gym,version]);
     const before = await frozen();
     assert.deepEqual(before.score.explanations,{});
     for (const [filter,n] of [["Blank",27],["Correct",0],["flagged",1],["Missed",1]]) {

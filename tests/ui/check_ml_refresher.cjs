@@ -64,6 +64,7 @@ async function check(browser, width, ide = false) {
     await drawer.getByRole("button",{name:"This exercise"}).click();
     if (ide) {
       await page.keyboard.press("Escape");
+      await page.locator("#ide-side-problems").click();
       await page.locator('.ide-node.exercise[data-slug="pca"]').click();
       await page.locator('[data-quick-refresher="ml-coding/pca"]').waitFor();
       await button.click();

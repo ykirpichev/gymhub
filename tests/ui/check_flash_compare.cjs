@@ -49,6 +49,7 @@ async function compare(browser, base, width) {
     await page.reload();
     await page.locator("#ide-preview .fa-fast").waitFor();
     assert.match(await row("fa2").innerText(), /2\.0000 ms/);
+    await page.locator("#ide-side-problems").click();
     await page.locator('.ide-node[data-slug="fa3"][data-lang="cuda"]').click();
     await panel.getByText(/0\/4 measured/).waitFor();
   }
