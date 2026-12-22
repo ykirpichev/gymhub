@@ -154,6 +154,8 @@ function levelChip(level) {
 function runnerBanner(runners) {
   runners = (runners || []).filter((runner) => !isTaskHost(runner));
   if (runners.some((runner) => runner.online) || state.me?.can_run === false) return "";
+  if (state.me?.cloud)
+    return `<div class="notice info">${cloudGrades()} For other languages, <a href="#/compute">add a worker</a>.</div>`;
   if (!state.me?.pools && !(runners || []).length)
     return `<div class="notice">Add a worker to run your code: your runs are graded on your own computer. You can read and answer questions meanwhile.
       <a href="#/compute">Compute</a></div>`;
@@ -512,7 +514,9 @@ function learningPreview(visitor) {
           </article>`).join("")}
       </div>
     </div>
-    <small>${visitor ? "Sign in to use the AI features. Guest practice works without an account." : "AI features depend on your account and course."} You can also <a href="${visitor ? "/guest" : ""}#/plans/export">give our planning prompt to your own agent</a>.</small>
+    <small>${visitor ? "Sign in to use the AI features. Guest practice works without an account." : state.me?.can_generate_plans && state.me.study_chat
+      ? 'All three are included with your account. <a href="#/plans/new">Create a plan</a>, or open any lesson and select some text.'
+      : "AI features depend on your account and course."} You can also <a href="${visitor ? "/guest" : ""}#/plans/export">give our planning prompt to your own agent</a>.</small>
   </section>`;
 }
 
@@ -542,7 +546,8 @@ function goalIntro(visitor = false, joining = false, focus = null) {
         ? `<a href="/guest#/papers/flash-attention/quick">${studioIcon("book")} Read FlashAttention in ${paperPaths.quickMinutes} minutes</a>
            <a href="/gyms">${studioIcon("layers")} Browse all courses</a>
            <a class="guest-start" href="/guest">${studioIcon("code")} Fix a bug without an account</a>`
-        : `<a href="#/papers">${studioIcon("book")} Predict a paper’s result</a>
+        : `<a class="goal-plan" href="#/plans/new">${studioIcon("calendar")} ${state.me?.plan_agent || state.me?.can_generate_plans ? "Have an AI agent plan it" : "Plan it day by day"}</a>
+           <a href="#/papers">${studioIcon("book")} Predict a paper’s result</a>
            <a href="#/gyms" aria-label="Browse courses">${studioIcon("layers")} Courses</a>`}</div>`;
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
@@ -553,9 +558,6 @@ function goalIntro(visitor = false, joining = false, focus = null) {
       ? `${planIntro(focus)}
          <details class="panel studio-fold other-goal"><summary><h2>Explore another goal</h2>${studioIcon("chevron")}</summary>${prompt}</details>`
       : `<section class="studio-feature studio-banner goal-banner">
-          <p>${state.me?.plan_agent || state.me?.can_generate_plans
-            ? "Describe your goal and schedule. Choose <b>Create plan</b> to have an AI agent map out daily lessons and exercises."
-            : "Choose <b>Create plan</b> to organize a topic into daily lessons and exercises."}</p>
           ${prompt}</section>`;
   return `<div class="goal-start">
     ${intro}
@@ -806,8 +808,7 @@ function bindGoal(gyms) {
     show();
     results.scrollIntoView({block: "nearest"});
   };
-  const plan = view.querySelector(".goal-plan");
-  if (plan) plan.onclick = event => {
+  for (const plan of view.querySelectorAll(".goal-plan")) plan.onclick = event => {
     if (!event.ctrlKey && !event.metaKey && !event.shiftKey) state.planGoal = input.value.trim() || (state.guest ? undefined : "");
   };
 }
@@ -852,13 +853,15 @@ function homeWeek(days) {
   describe();
 }
 
-function homeStart(focus, top = true) {
+function homeStart(focus, heading = true) {
+  // A chosen session or a due check comes first. The offer to choose one never pushes down the plan or the goal box.
+  const today = '<section class="panel daily" data-today></section>';
+  const top = dailyPractice.active() ? today : "";
   return `<header class="studio-head">
-      ${focus ? '<span class="studio-title">Home</span><a class="my-plans" href="#/plans">My plans</a>' : top ? '<h1>Home</h1>' : '<h2>Learn something specific</h2>'}
+      ${focus ? '<span class="studio-title">Home</span><a class="my-plans" href="#/plans">My plans</a>' : heading ? '<h1>Home</h1>' : '<h2>Learn something specific</h2>'}
       <a class="button plan-create goal-plan" href="#/plans/new">${studioIcon("plus")}Create plan</a>
     </header>
-    <section class="panel daily" data-today></section>
-    ${goalIntro(false, false, focus)}`;
+    ${top}${goalIntro(false, false, focus)}${top ? "" : today}`;
 }
 
 async function renderHome() {
@@ -1074,6 +1077,8 @@ function computeSummary(runners, pool, myWorkers, pools = true, mine = {}) {
       ? `<b>You cannot run code on this board yet.</b> Its admin has not turned on running code for members. You can still read the lessons and answer questions.`
       : local
       ? `<b>This machine grades your runs</b> (${esc(graders[0].name)}, ${esc(gpuLabel(graders[0]) || "no GPU")}).`
+      : !own.length && state.me?.cloud
+      ? `<b>You can run code now.</b> ${cloudGrades()} Add a worker below to use your own computer or other languages.`
       : !own.length
       ? `<b>Add a worker to run your code.</b> Your runs are graded on your own computer: add it below and run one Docker command on it.`
       : !up.length
@@ -1237,7 +1242,7 @@ function cloudGpuNote(cloud) {
   if (!cloud?.available) return "";
   const admin = cloud.allowance_usd == null;
   const left = admin ? 0 : Math.max(0, cloud.allowance_usd - cloud.spent_usd);
-  return `<div class="notice"><span><b>Cloud GPU (Modal ${esc(cloud.gpu)})</b>: when none of your workers is online, GPU runs are
+  return `<div class="notice info"><span><b>Cloud GPU (Modal ${esc(cloud.gpu)})</b>: when none of your workers is online, GPU runs are
     graded on a ${esc(cloud.gpu)} in the cloud, about 15 s each.
     ${cloud.python ? "Published Python exercises can also run on a cloud CPU. Both use the same daily allowance." : ""}
     Choose a cloud grader from the <b>Run on</b> menu.

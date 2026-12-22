@@ -6,6 +6,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Study plans take submissions. **Submit** on a Python coding step runs the course's tests, and a pass, a correct answer or solving the exercise in its course completes the step. Steps in other languages open the course editor. "Ask about this step" shows formulas and formatting. Members without a worker see *Cloud grading* where Python or GPU runs are graded for them.
 - The [FlashAttention reader](https://gymhub.dev/guest#/papers/flash-attention/quick) ends with *Rerun a claim yourself*. Test in your browser whether the output stays the same, how much memory each version needs and which one is faster on your computer. Swap in a faulty merge to see the test catch it, then share the recipe.
 - The [CUDA kernels lab](https://gymhub.dev/gyms/gpu/vector_add) has 44 exercises, eight of them new: two broken kernels to debug, a slow one to profile, 4-bit weights, rounding to FP8, attention with a KV cache and a whole Llama layer. Descriptions start with the task in plain words and an example. Seventeen hard exercises are split into steps with speed targets, and a wrong answer now comes with a likely cause.
 - Guests can go from the [FlashAttention reader](https://gymhub.dev/guest#/papers/flash-attention/quick) straight to its Python exercise and run the examples in the browser. After a guest passes every example of any exercise, the page offers the next open activity and a sign-in for the hidden tests.
