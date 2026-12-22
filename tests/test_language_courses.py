@@ -45,7 +45,7 @@ def test_activities(course):
     lab_counts = {
         "python": 97,
         "rust": 76,
-        "cpp": 79,
+        "cpp": 89,
         "rattle": 114,
     }
     assert len(labs) == lab_counts[course.id]
@@ -70,8 +70,8 @@ def test_activities(course):
                          "undo_log", "thermometer", "dock_borrow", "dequeue", "loop_invariant", "peak_proof", "clamp_proof", "fair_split_proof",
                          "pyramid_proof", "admit_batch", "dock_shift", "withdrawal_contract", "settle_hold", "magic_sevenths", "count_up_to", "guarded_read", "store_and_return", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
-              "cpp": ["cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "cpp_strings", "cpp_pointers", "cpp_classes",
-                      "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "kv_store", "price_levels", "order_book"]}[course.id]
+              "cpp": ["cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "repair_averages", "cpp_strings", "tidy_settings", "cpp_pointers", "merge_late", "cpp_classes", "scoreboard",
+                      "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_graphs", "failing_links", "cpp_dijkstra", "critical_tasks", "cpp_lifetimes", "owned_slab", "bounded_stack", "ring_buffer", "connection_pool", "cpp_inheritance", "undo_history", "kv_store", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
     # Same shape as the Rust course: no quizzes, and a short lesson right before every lab. Only the Python
@@ -231,6 +231,31 @@ EXPERIMENTS = ("cpp_debugger", "cpp_format", "cpp23_expected", "cpp23_tour", "cp
 
 @pytest.mark.skipif(not shutil.which("g++"), reason="needs g++")
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
+def test_cpp_build_chapter_project(course, tmp_path):
+    # The files and commands of the two build lessons give the results the lessons state.
+    commands = {}
+    for slug in ("cpp_headers", "cpp_cmake"):
+        statement = course.statement(slug)
+        for name, text in re.findall(r"`([\w.]+)`:\n\n```\w+\n(.*?)```", statement, re.S):
+            (tmp_path / name).write_text(text)
+        commands[slug] = re.findall(r"```sh\n(.*?)```", statement, re.S)
+
+    def sh(script):
+        run = subprocess.run(["sh", "-ec", script], cwd=tmp_path, capture_output=True, text=True)
+        assert run.returncode == 0, run.stdout + run.stderr
+        return run.stdout.rstrip()
+
+    [by_hand] = commands["cpp_headers"]
+    assert sh(by_hand) == "3"
+    if not shutil.which("cmake"):
+        pytest.skip("needs cmake")
+    debug, release = commands["cpp_cmake"]
+    assert "100% tests passed" in sh(debug)
+    assert sh(release).endswith("\n3")
+
+
+@pytest.mark.skipif(not shutil.which("g++"), reason="needs g++")
+@pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
 def test_cpp_lesson_programs(course, tmp_path):
     # Every complete lesson program compiles warning-free under the sanitizers and prints what the lesson says.
     checked = []
@@ -249,7 +274,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             run = subprocess.run([binary], capture_output=True, text=True, check=True)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 83, checked
+    assert len(checked) == 96, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
