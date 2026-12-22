@@ -30,7 +30,9 @@ async function check(browser, width) {
   await page.locator("#editor textarea").waitFor();
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
-  const headline = await page.locator(".welcome-intro h1").textContent();
+  assert.equal(await page.locator("#view > :first-child.learning-preview h1").textContent(), "Learn faster with agents that know your context");
+  assert.equal(await page.locator(".learning-preview + .compute-preview + .landing-hero").count(), 1);
+  const headline = await page.locator(".welcome-intro h2").textContent();
   assert.equal(headline, "Understand a paper. Then build its key idea.");
   assert.equal(await page.locator('.welcome-intro a[href="/gyms"]').count(), 1);
   assert.equal(await page.locator('.welcome-intro a[href="/guest#/papers/flash-attention/quick"]').count(), 1);

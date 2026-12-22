@@ -2553,23 +2553,15 @@ async function renderSignIn(message = "") {
   const invite = pendingInvite();
   if (config.mode === "local") return renderLocalSignIn(config, invite, message);
   const courseEntry = !invite && new URLSearchParams(location.search).has("signin") && location.hash.startsWith("#/gym/");
-  view.innerHTML = `
-    <section class="signin landing-hero ${invite || courseEntry ? "joining" : ""}">
-      ${goalIntro(true, invite || courseEntry)}
-      <div class="signin-card">
-        ${invite || courseEntry ? "" : '<span class="logo big" aria-hidden="true"></span>'}
-        <h2>${courseEntry ? "Sign in to continue the course" : "Sign in to GymHub"}</h2>
-        ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` :
-          courseEntry ? "" : '<p class="muted">Save your progress, build a study plan and connect your own CPU or GPU.</p>'}
-        <div id="google-button"></div>
-        <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
-        <p class="muted small">${config.open_signup ? "Free. Sign in with any Google account to start." : "Invite-only. If you don't have access, ask the board's admin for an invite link."}</p>
-        <p class="muted small">By signing in you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
-      </div>
-    </section>
-    ${landingSections(config, invite || courseEntry)}`;
-  bindGoal();
-  renderShowcase();
+  renderLanding(config, invite || courseEntry, message, `
+    ${invite || courseEntry ? "" : '<span class="logo big" aria-hidden="true"></span>'}
+    <h2>${courseEntry ? "Sign in to continue the course" : "Sign in to GymHub"}</h2>
+    ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` :
+      courseEntry ? "" : '<p class="muted">Save your progress, build a study plan and connect your own CPU or GPU.</p>'}
+    <div id="google-button"></div>
+    <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
+    <p class="muted small">${config.open_signup ? "Free. Sign in with any Google account to start." : "Invite-only. If you don't have access, ask the board's admin for an invite link."}</p>
+    <p class="muted small">By signing in you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>`);
   if (!config.google_client_id) {
     document.getElementById("signin-error").textContent = "Sign-in is not configured on this board.";
     return;
@@ -2621,19 +2613,11 @@ async function renderLocalSignIn(config, invite, message = "") {
            ${nameField(info.for)}
            <label>Password <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
            <button class="primary">Create account</button></form>`;
-  view.innerHTML = `
-    <section class="signin landing-hero ${joining ? "joining" : ""}">
-      ${goalIntro(true, joining)}
-      <div class="signin-card">
-        <h2>${joining ? info.reset ? "Reset your password" : "Create your account" : "Sign in to GymHub"}</h2>
-        ${form}
-        <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
-        <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>
-      </div>
-    </section>
-    ${landingSections(config, joining)}`;
-  bindGoal();
-  renderShowcase();
+  renderLanding(config, joining, message, `
+    <h2>${joining ? info.reset ? "Reset your password" : "Create your account" : "Sign in to GymHub"}</h2>
+    ${form}
+    <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
+    <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>`);
   document.getElementById("local-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.target));
@@ -2654,14 +2638,24 @@ async function renderLocalSignIn(config, invite, message = "") {
   });
 }
 
-// What a signed-out visitor sees below the sign-in card: what is here and how it works.
 function tryChallengeLink() {
   return `<a class="button primary guest-start" href="/guest">Practice as a guest →</a>`;
 }
 
-function landingSections(config, joining) {
+function renderLanding(config, joining, message, card) {
+  // Keep the form first for sign-in links, account errors and invitations.
+  const home = !joining && !message && !new URLSearchParams(location.search).has("signin")
+    && (!location.hash || location.hash === "#/");
+  const previews = joining ? "" : learningPreview(true, home ? "h1" : "h2") + computePreview(true);
   const source = config.source_url || "";
-  return `${joining ? "" : paperPaths.feature(true) + learningPreview(true) + computePreview(true)}
+  view.innerHTML = `
+  ${home ? previews : ""}
+  <section class="signin landing-hero ${joining ? "joining" : ""}">
+    ${goalIntro(true, joining, null, home ? "h2" : "h1")}
+    <div class="signin-card">${card}</div>
+  </section>
+  ${joining ? "" : paperPaths.feature(true)}
+  ${home ? "" : previews}
   <section class="landing">
     <details class="fold"><summary>Explore the course catalog</summary>
       <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading courses…</p></div>
@@ -2669,6 +2663,8 @@ function landingSections(config, joining) {
     <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">Research on active recall and spaced repetition</a>
     ${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">Source and docs</a>` : ""}
   </section>`;
+  bindGoal();
+  renderShowcase();
 }
 
 async function renderShowcase() {

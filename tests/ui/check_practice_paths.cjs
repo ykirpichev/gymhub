@@ -44,11 +44,12 @@ async function check(browser, width) {
   if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path: process.env.GYMHUB_UI_SCREENSHOTS + "/landing-" + width + ".png", fullPage:true});
   for (const section of ["learning-preview", "compute-preview", "signin-card"]) {
     await page.locator(`.landing-nav [data-section="${section}"]`).press("Enter");
-    await page.locator(`.${section} h2:focus`).waitFor();
+    await page.locator(`.${section} :is(h1, h2):focus`).waitFor();
     assert.equal(page.url(), origin + "/");
     await fits();
   }
-  await page.locator(".welcome-intro").waitFor();
+  await page.goto(origin + "/?signin=1");
+  await page.locator("#view > .landing-hero:first-child .signin-card").waitFor();
   await page.goto(origin);
   await page.locator(".landing summary").click();
   await page.locator(".landing-gym").waitFor();

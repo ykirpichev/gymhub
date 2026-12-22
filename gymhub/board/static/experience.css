@@ -89,12 +89,12 @@
 }
 .goal-start:has(.goal-results:not([hidden])) .welcome-intro { min-height: auto; }
 .welcome-intro::after { width: 40%; right: 0; height: 70%; }
-.welcome-intro h1 {
+.welcome-intro :is(h1, h2) {
   margin: 0; max-width: 68%; font-size: clamp(27px, 5.65cqi, 54px); letter-spacing: -.04em;
   line-height: 1.1; font-weight: 720; text-wrap: balance;
 }
-.welcome-intro h1 span { display: block; }
-.welcome-intro h1 span:last-child { color: #85f5bc; }
+.welcome-intro :is(h1, h2) span { display: block; }
+.welcome-intro :is(h1, h2) span:last-child { color: #85f5bc; }
 .welcome-intro p {
   font-size: clamp(15px, 2cqi, 18px); color: #d2ece1; line-height: 1.55;
   margin: 20px 0 0; width: min(63%, 550px);
@@ -248,7 +248,7 @@
   .goal-home .goal-field > svg { top: 12px; }
   .welcome-intro { padding: 24px 20px; }
   .welcome-intro::after { width: 28%; height: 23cqi; top: 12px; }
-  .welcome-intro h1 { max-width: none; font-size: clamp(20px, 7.15cqi, 40px); }
+  .welcome-intro :is(h1, h2) { max-width: none; font-size: clamp(20px, 7.15cqi, 40px); }
   .welcome-intro p { width: 100%; margin-top: 16px; }
   .goal-field { flex-direction: column; background: transparent; padding: 0; gap: 10px; }
   .goal-field:focus-within { box-shadow: none; }
@@ -318,6 +318,7 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 34%); gap: 20px; align-items: stretch;
   min-height: 0; margin: 10px auto 24px;
 }
+.compute-preview + .landing-hero { margin-top: 22px; }
 .landing-hero .signin-card { width: 100%; padding: var(--gutter); justify-content: center; }
 .landing-hero:has(.goal-results:not([hidden])) .signin-card { align-self: start; }
 .landing-hero .signin-card .logo { margin-bottom: 10px; }
@@ -340,7 +341,7 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
   display: flex; gap: 8px; align-items: center;
 }
 .learning-preview > header { justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; }
-.learning-preview h2 { font-size: clamp(22px, 2vw, 28px); letter-spacing: -.035em; line-height: 1.2; margin: 0; }
+.learning-preview :is(h1, h2) { font-size: clamp(22px, 2vw, 28px); letter-spacing: -.035em; line-height: 1.2; margin: 0; }
 .learning-preview > header a { color: var(--good); text-decoration: none; font-weight: 600; }
 .learning-preview > header a:hover { text-decoration: underline; }
 .learning-preview > header svg { width: 18px; }
@@ -435,7 +436,7 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
   .preview-choices button > svg:last-child, .preview-choices small { display: none; }
   .preview-summary { display: block; padding-top: 16px; color: #d2ece1; }
   .preview-window pre { font-size: clamp(11px, 3.3vw, 14px); }
-  .landing, .signin.landing-hero { margin-top: 10px; }
+  .landing { margin-top: 10px; }
   .landing-hero.joining .signin-card { order: -1; }
   .landing-hero.joining .welcome-intro { display: none; }
   .landing-hero .signin-form { gap: 12px; }

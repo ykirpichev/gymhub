@@ -466,7 +466,7 @@ function planIntro({plan, step, day, resume}) {
 }
 
 // Fixed examples so visitors can explore the tools without an account or model calls.
-function learningPreview(visitor) {
+function learningPreview(visitor, heading = "h2") {
   const examples = [
     {
       name: "Personal study plans", icon: "calendar", title: "NumPy · 3-day plan",
@@ -496,7 +496,7 @@ function learningPreview(visitor) {
     },
   ];
   return `<section class="learning-preview" aria-labelledby="preview-heading">
-    <header><h2 id="preview-heading">Learn faster with agents that know your context</h2>
+    <header><${heading} id="preview-heading">Learn faster with agents that know your context</${heading}>
       <a href="${visitor ? "/guest" : ""}#/plans/numpy">Try the NumPy lab ${studioIcon("arrow")}</a></header>
     <div class="preview-layout">
       <div class="preview-choices" role="group" aria-label="Choose an example">
@@ -533,7 +533,7 @@ function computePreview(visitor) {
 }
 
 // The public landing page and Home share the same local search.
-function goalIntro(visitor = false, joining = false, focus = null) {
+function goalIntro(visitor = false, joining = false, focus = null, heading = "h1") {
   const prompt = joining ? "" : `<form class="goal-form">
         <label for="learning-goal">What do you want to learn?</label>
         <div class="goal-field">
@@ -551,7 +551,7 @@ function goalIntro(visitor = false, joining = false, focus = null) {
            <a href="#/gyms" aria-label="Browse courses">${studioIcon("layers")} Courses</a>`}</div>`;
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
-       <h1>Understand a paper. <span>Then build its key idea.</span></h1>
+       <${heading}>Understand a paper. <span>Then build its key idea.</span></${heading}>
        <p>Read with a guide, then write the idea in code and run it. Learn faster with a ${joining ? "personal study plan" : '<a href="#/plans">personal study plan</a>'} made by an AI agent, and get help that already knows your code. Practice <span data-language="rust">Rust</span>, <span data-language="golang">Go</span> or <span data-language="rattle">Rattle</span>, debug PyTorch code and benchmark CUDA kernels on your own GPU.</p>
        ${prompt}</section>`
     : focus
@@ -712,7 +712,7 @@ function bindGoal(gyms) {
     for (const button of document.querySelectorAll(".landing-nav button")) {
       button.onclick = () => {
         const section = view.querySelector("." + button.dataset.section);
-        const title = section.querySelector("h2");
+        const title = section.querySelector("h1, h2");
         title.tabIndex = -1;
         title.focus({preventScroll: true});
         section.scrollIntoView();
