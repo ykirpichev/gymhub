@@ -80,12 +80,12 @@ def test_empty_legacy_guest_index_never_scans_or_serves_other_versions(board, mo
     guest = client(board)
     assert guest.get("/api/guest/courses").json() == {"courses": []}
     assert guest.get("/api/guest/courses/basics/intro").status_code == 404
-    assert counter.reads == 5  # marker + two gyms + version, then one shared index lookup
+    assert counter.reads == 6  # two marker reads around the scan, then one warm marker lookup
     guest_course(board.store, version=2, bundle={"sha": "b" * 64})
     assert guest.get("/api/guest/courses").json() == {"courses": []}
 
 
-def test_shared_guest_index_invalidates_across_instances_and_during_build(board, monkeypatch):
+def test_read_only_guest_index_invalidates_across_instances_and_during_build(board, monkeypatch):
     from gymhub import catalog
     from tests.test_poll_cost import _counting
 
@@ -98,24 +98,158 @@ def test_shared_guest_index_invalidates_across_instances_and_during_build(board,
     monkeypatch.setattr(board, "store", other)
     counter = _counting(board, monkeypatch)
     assert c.get(path).json() == expected
-    assert counter.reads == 1
+    cold = counter.reads
+    assert c.get(path).json() == expected
+    assert counter.reads == cold + 1  # this instance reuses its own snapshot
     assert c.get(path + "/basics/intro").status_code == 200
-    assert counter.reads <= 5
+    assert counter.reads <= cold + 5
     writer = catalog.Watched(other.inner)
     writer.set("gyms", "basics", {"hidden": True}, merge=True)
     assert c.get(path).json() == {"courses": []}
     assert c.get(path + "/basics/intro").status_code == 404
     writer.set("gyms", "basics", {"hidden": False}, merge=True)
-    claim = counter.claim
+    recent = counter.recent
 
     def race(*args):
-        monkeypatch.setattr(counter, "claim", claim)
+        rows = recent(*args)
+        monkeypatch.setattr(counter, "recent", recent)
         writer.set("gyms", "basics", {"visibility": "private"}, merge=True)
-        return claim(*args)
+        return rows
 
-    monkeypatch.setattr(counter, "claim", race)
+    monkeypatch.setattr(counter, "recent", race)
     assert c.get(path).json() == {"courses": []}
     writer.set("gyms", "basics", {"visibility": "public", "title": "Updated"}, merge=True)
     assert c.get(path).json()["courses"][0]["title"] == "Updated"
     writer.delete("gyms", "basics")
     assert c.get(path).json() == {"courses": []}
+
+
+def test_guest_views_share_one_scan_and_never_initialize_a_missing_marker(board, monkeypatch):
+    from tests.test_poll_cost import _counting
+
+    guest_course(board.store)
+    guest = client(board)
+    counter = _counting(board, monkeypatch)
+    before = board.fuse.pending["writes"]
+    assert guest.get("/gyms").status_code == 200
+    monkeypatch.setattr(counter, "recent", lambda *_: pytest.fail("already scanned published courses"))
+    assert guest.get("/api/guest/courses").json()["courses"]
+    assert board.fuse.pending["writes"] == before
+    monkeypatch.delattr(counter, "recent")
+    board.store.delete("board_cache", "guest")
+    before = board.fuse.pending["writes"]
+    assert guest.get("/api/guest/courses").json()["courses"]
+    assert board.store.get("board_cache", "guest") is None
+    assert board.fuse.pending["writes"] == before
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_guest_routes_use_no_writes_even_with_a_member_cookie(board, monkeypatch, paused):
+    from gymhub import guard
+    from tests.test_guard import _member
+
+    owner, member = _member(board)
+    guest_course(board.store)
+    quiz = {"gym": "basics", "slug": "pick", "kind": "choice", "version": 1}
+    board.store.set("problems", "basics__pick", {**quiz, "order": 10, "title": "Pick",
+                    "choices": [{"id": "a", "text": "One"}, {"id": "b", "text": "Two"}]})
+    board.store.set("answer_keys", "basics__pick", {**quiz, "key": {"correct": ["a"]}})
+    if paused:
+        monkeypatch.setenv("GYMHUB_DAILY_WRITES", "1")
+        board.fuse.flush()
+        assert board.fuse.guest_write_pause()
+    guest = client(board)
+    before = board.fuse.pending.copy()
+    if paused:
+        assert guest.get("/").url.path == "/guest"
+        assert 'href="/guest"' in guest.get("/?signin=1").text
+    check = "/api/guest/courses/basics/pick/check"
+    for visitor in (guest, member):
+        for path in ("/guest", "/guest/", "/gyms", "/gyms/basics", "/gyms/basics/intro", "/papers",
+                     "/static/app.js", "/static/guest.css", "/browser/compare.py", "/browser/examples.py",
+                     "/api/guest/courses", "/api/guest/courses/search", "/api/guest/courses/access?activity=basics/intro",
+                     "/api/guest/courses/basics/double", "/api/guest/papers", "/api/guest/paper-practice"):
+            response = visitor.get(path)
+            assert response.status_code == 200, path
+            if path in ("/guest", "/gyms/basics"):
+                assert ("Guest practice is open" in response.text) == paused
+        paper = visitor.get("/api/guest/papers").json()["papers"][0]["id"]
+        assert visitor.get("/papers/" + paper).status_code == 200
+        assert visitor.get("/api/guest/papers/" + paper).status_code == 200
+        assert visitor.post(check, headers=H, json={"response": "a"}).json()["ok"]
+        assert visitor.post(check, json={"response": "a"}).status_code == 403
+    assert not guest.cookies
+    assert board.fuse.pending["writes"] == before["writes"]
+    for kind in ("requests", "egress", "reads"):
+        assert board.fuse.pending[kind] > before[kind]
+    if paused:
+        assert member.get("/api/me").status_code == 503
+        assert member.get("/api/gyms/basics").status_code == 503
+        for path in ("/api/jobs", "/api/plans/generate", "/api/gyms/basics/problems/pick/answer",
+                     "/api/guest/courses/basics/pick/answer", "/guest"):
+            assert member.post(path, headers=H, json={}).status_code == 503
+        assert member.put(check, headers=H, json={}).status_code == 503
+        assert owner.get("/api/me").status_code == 200
+        board.fuse.flush()
+        assert not board.fuse.totals.get("extra")
+        assert guard.daily_limits()["writes"] == 1
+        assert board.fuse.guest_write_pause()
+        board.store.set("gyms", "basics", {"hidden": True}, merge=True)
+        assert guest.get("/gyms/basics/intro").status_code == 404
+        assert guest.post(check, headers=H, json={"response": "a"}).status_code == 404
+
+
+@pytest.mark.parametrize("kind", ["reads", "egress", "requests"])
+def test_write_pause_respects_other_limits_including_pending_traffic(board, monkeypatch, kind):
+    from gymhub import guard
+
+    limits = guard.daily_limits()
+    board.store.set(guard.USAGE, guard.today(), {"writes": 2 * limits["writes"] + 1, "extra": 1})
+    board.fuse.flush()
+    guest = client(board)
+    assert guest.get("/guest").status_code == 200
+    board.fuse.add(kind, 2 * limits[kind])
+    for path in ("/guest", "/api/guest/courses", "/gyms", "/static/guest.js"):
+        assert guest.get(path).status_code == 503
+
+
+@pytest.mark.request_limits
+def test_guest_quiz_keeps_memory_rate_limit_during_pause(board, monkeypatch):
+    monkeypatch.setenv("GYMHUB_DAILY_WRITES", "1")
+    monkeypatch.setenv("GYMHUB_ANON_WRITES_PER_MINUTE", "2")
+    monkeypatch.setattr(board.limiter, "clock", lambda: 120)
+    board.fuse.flush()
+    assert board.fuse.guest_write_pause()
+    guest = client(board)
+    url = "/api/guest/courses/basics/intro/check"
+    assert [guest.post(url, headers=H, json={"response": "a"}).status_code for _ in range(3)] == [404, 404, 429]
+
+
+@pytest.mark.parametrize("staging", [False, True])
+def test_cold_write_pause_defers_publication_and_recovers_at_midnight(board, monkeypatch, staging):
+    from gymhub import guard
+
+    if staging:
+        monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    raw = board.store.inner.inner
+    saved = {"writes": guard.daily_limits()["writes"] + 1}
+    raw.set(guard.USAGE, guard.today(), saved)
+    cold = guard.Fuse(lambda: board.store)
+    monkeypatch.setattr(board, "fuse", cold)
+    monkeypatch.setattr(board.store.inner, "fuse", cold)
+    monkeypatch.setattr(board, "_catalog_deferred", False)
+    calls = []
+    for name in ("_seed_courses_at_start", "publish_env_tasks", "_prune_runners_at_start"):
+        monkeypatch.setattr(board, name, lambda name=name: calls.append(name))
+    board._restore_daily_limits()
+    board._start_catalog()
+    guest = client(board)
+    assert guest.get("/guest").status_code == (503 if staging else 200)
+    assert not calls and board._catalog_deferred
+    assert cold.pending["writes"] == 0 and raw.get(guard.USAGE, guard.today()) == saved
+    monkeypatch.setattr(guard, "today", lambda: "29990101")
+    response = guest.get("/")
+    assert response.status_code == 200 and response.url.path == "/"
+    assert not board.fuse.resting and not board._catalog_deferred
+    assert guest.get("/guest").status_code == 200
+    assert len(calls) == 3

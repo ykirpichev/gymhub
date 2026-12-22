@@ -83,7 +83,7 @@ def reader(request: Request) -> Response:
     return Response(body, media_type="text/html", headers=headers)
 
 
-def pause_page(message: str, show_reader: bool) -> str:
+def pause_page(message: str, show_reader: bool, show_guest: bool = False) -> str:
     # URL fragments never reach the server. Preserve the bookmarked chapter on a cold visit.
     link = """
     <p><a href="/study/papers">Read the December 15 papers →</a></p>
@@ -95,8 +95,12 @@ def pause_page(message: str, show_reader: bool) -> str:
     const match = location.hash.match(/^#\\/gym\\/flash-attention\\/study(?:\\/(\\w+))?$/);
     if (match) location.replace("/study/flash-attention#" + (match[1] || "attention_basics"));
     </script>""" if show_reader else ""
+    title = "Account practice is paused" if show_guest else "Practice is paused"
+    if show_guest:
+        message = "You can keep practicing in this browser. Account progress and grading resume at 00:00 UTC."
+        link = '<p><a href="/guest">Practice as a guest →</a></p>' + link
     return f"""<!doctype html><html lang=en><meta charset=utf-8><title>GymHub</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <style>body{{font:17px/1.6 system-ui;max-width:34em;margin:12vh auto;padding:20px;color:#203441}}
     a{{display:inline-block;background:#145e47;color:white;border-radius:10px;padding:10px 18px;text-decoration:none}}</style>
-    <main><b>GymHub</b><h1>Practice is paused</h1><p>{message}</p>{link}</main></html>"""
+    <main><b>GymHub</b><h1>{title}</h1><p>{message}</p>{link}</main></html>"""

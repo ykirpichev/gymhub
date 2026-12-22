@@ -185,8 +185,11 @@ size. What the board does to stay inside it:
 The daily regression test in `tests/test_poll_cost.py` budgets fewer than 500 reads for one
 warm instance running the dispatcher with zero, one or two always-connected idle
 admin workers. Cold starts, additional instances and workers, guest visits, jobs and signed-in
-traffic add reads. The first guest request after a gym or version write builds a shared
-summary from validated public repository activities. Later requests read one document.
+traffic add reads. Each instance builds its guest catalog in memory. Practice and the
+public library share one scan of published repository courses. Both check a revision
+marker on every lookup and after building the catalog. Guest visits never write this
+cache or create the marker. A new instance reads the daily ledger without an empty
+write. The board still batches usage updates for actual traffic.
 Activity detail always rechecks live visibility and publication. A completed course seeding
 pass is reused for the same revision, manifest and admin set. Each board reuses live course
 hashes across revisions while the catalog marker is unchanged. Deploys check only matching
@@ -212,8 +215,13 @@ and sign up with many Google accounts. The board stays open, and the bill stays 
   in `GYMHUB_ANON_WRITES_PER_MINUTE` writes (30). Over it the answer is 429 before the database is touched.
 - **A daily fuse.** The board counts its Firestore reads and writes, the bytes it sends and the requests it
   answers, in one document a day shared by every instance (`board_usage/<day>`). Past a limit it *rests*
-  until 00:00 UTC: admins and their machines are served, everyone else gets a short "come back later"
-  (503). When the database hits its limit, the production pause page links to
+  until 00:00 UTC. Production admins and their machines retain access. When only the write
+  limit is exceeded, the public board opens guest practice at `/guest` from the homepage.
+  Public courses, papers, browser tools and ungraded quiz checks remain available.
+  Quiz checks use the in-memory anonymous rate limit even with a session cookie.
+  Private content, member submissions and paid tools stay behind their usual controls.
+  Guest requests still count toward read, request and bandwidth caps. Other pauses
+  return 503 for guest practice. During a database pause the production pause page links to
   FlashAttention Study at `/study/flash-attention`. Its public chapters and interactive diagrams ship
   as one compressed file. Reading needs no sign-in and saves no account progress. Request and
   bandwidth caps still apply. Production's defaults: 40,000 reads, 15,000 writes, 500 MB and 300,000 requests a day

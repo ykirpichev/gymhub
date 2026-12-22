@@ -28,6 +28,7 @@ import tempfile
 import time
 from collections import Counter
 from pathlib import Path
+from threading import Lock
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -114,12 +115,21 @@ def showcase():
     return reply
 
 
+def guest_html():
+    board = _board()
+    html = board.INDEX_HTML
+    if board.fuse.guest_write_pause():
+        notice = ('<p class="guest-pause" role="status">Guest practice is open. Progress stays in this browser. '
+                  'Account sync and grading resume at 00:00 UTC.</p>')
+        html = html.replace("</header>", "</header>" + notice, 1)
+    return html
+
+
 @router.get("/guest")
 @router.get("/guest/", include_in_schema=False)
 def guest_page():
     from fastapi.responses import HTMLResponse
-    html = _board().INDEX_HTML
-    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(guest_html(), headers={"Cache-Control": "no-cache"})
 
 
 _GUEST_INDEX = json.loads(Path(__file__).with_name("guest-index.json").read_text())
@@ -139,44 +149,61 @@ def _guest_version(store, gym: str, doc: dict | None) -> dict | None:
     return record
 
 
-def _guest_course(store, gym, doc):
-    record = _guest_version(store, gym, doc)
-    if not record:
-        return None
-    # The image also contains summaries for versions published before this field existed.
-    packed = _GUEST_INDEX.get(gym, {})
-    if "guest_steps" in record:
-        return json.loads(record["guest_steps"])
-    if packed.get("sha") == record["sha"]:
-        return packed["steps"]
-    return gymversions.guest_steps((p for _, p in store.where("problems", "gym", gym)), doc["version"])
+_guest_lock = Lock()
 
 
-def _guest_index(store):
-    # The store replaces this document atomically on gym/version changes. Fill it
-    # once on first demand. Never install a stale snapshot over a newer revision.
+def guest_view(store, name, build):
+    """Cache both guest views in memory, sharing a single scan of published versions.
+
+    Every gym/version write replaces the revision atomically. Check it again
+    after building, including on legacy boards with no marker. Never create
+    a marker or write the cache from a guest request.
+    """
+    def revision():
+        return (store.get("board_cache", "guest") or {}).get("rev")
+
+    cache = store.catalog_cache
     for _ in range(3):
-        marker = store.get("board_cache", "guest")
-        if marker is None:  # migration of existing boards
-            marker = store.transact("board_cache", "guest", lambda doc: doc or {"rev": "initial"})
-        if marker.get("index"):
-            return json.loads(marker["index"])
-        courses = []
-        # Bypass instance caches while building the shared snapshot.
-        for gym, doc in store.recent("gyms", "updated_at", catalog.MAX_GYMS):
-            steps = _guest_course(store, gym, doc)
-            if steps:
-                courses.append({"id": gym, "title": doc.get("title", gym),
-                                "steps": sorted(steps, key=lambda p: p.get("order", 0)),
-                                "version": doc["version"], "sha": doc["bundle"]["sha"]})
-        courses.sort(key=lambda c: c["title"])
-        encoded = json.dumps(courses, separators=(",", ":"))
-        if len(encoded) > 900_000:  # serve oversized catalogs without storing them
-            if (store.get("board_cache", "guest") or {}).get("rev") == marker["rev"]:
-                return courses
-        elif store.claim("board_cache", "guest", {"rev": marker["rev"]}, {"index": encoded}):
-            return courses
+        rev = revision()
+        snapshot = cache.get("guest")
+        if rev and snapshot and snapshot["rev"] == rev and name in snapshot:
+            return snapshot[name]
+        with _guest_lock:
+            snapshot = cache.get("guest")
+            if not rev or not snapshot or snapshot["rev"] != rev:
+                sources = {}
+                for gym, doc in store.recent("gyms", "updated_at", catalog.MAX_GYMS):
+                    if not packages.GYM_ID.fullmatch(gym):
+                        continue
+                    record = _guest_version(store, gym, doc)
+                    if record:
+                        sources[gym] = (doc, record.get("guest_steps"))
+                snapshot = {"rev": rev, "sources": sources}
+            if name not in snapshot:
+                snapshot = {**snapshot, name: build(store, snapshot["sources"])}
+            if revision() == rev:
+                if rev:
+                    cache["guest"] = snapshot
+                return snapshot[name]
     raise HTTPException(503, "Courses are being updated. Please retry.")
+
+
+def _guest_index(store, sources):
+    courses = []
+    for gym, (doc, summary) in sources.items():
+        # Older published versions may only have a matching summary in the image.
+        packed = _GUEST_INDEX.get(gym, {})
+        if summary is not None:
+            steps = json.loads(summary)
+        elif packed.get("sha") == doc["bundle"]["sha"]:
+            steps = packed["steps"]
+        else:
+            steps = gymversions.guest_steps((p for _, p in store.where("problems", "gym", gym)), doc["version"])
+        if steps:
+            courses.append({"id": gym, "title": doc.get("title", gym),
+                            "steps": sorted(steps, key=lambda p: p.get("order", 0)),
+                            "version": doc["version"], "sha": doc["bundle"]["sha"]})
+    return sorted(courses, key=lambda c: c["title"])
 
 
 def _practice_index(store):
@@ -184,7 +211,7 @@ def _practice_index(store):
     from gymhub.board import library
 
     courses = None
-    for course in _guest_index(store):
+    for course in guest_view(store, "practice", _guest_index):
         gym = course["id"]
         if not previews.limited(gym):
             yield course

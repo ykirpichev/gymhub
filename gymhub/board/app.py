@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -169,7 +170,8 @@ def _start_catalog():
     global _catalog_deferred
     if os.environ.get("GYMHUB_SURFACE") == "workers":
         return
-    _catalog_deferred = fuse.staging_paused()
+    # A cold start for a guest must not seed courses, publish tasks or prune runners.
+    _catalog_deferred = fuse.staging_paused() or (mode() == "app" and fuse.guest_write_pause())
     if _catalog_deferred:
         return
     _seed_courses_at_start()
@@ -284,10 +286,24 @@ def _count_write(key: str) -> bool:
     return store.transact("throttle", name, apply)["count"] <= WRITES_PER_MINUTE
 
 
+_GUEST_CHECK = re.compile(r"/api/guest/courses/[^/]+/[^/]+/check")
+_GUEST_READ = re.compile(
+    r"/(?:guest/?|gyms(?:/[^/]+){0,2}/?|papers(?:/[^/]+)?/?|static/.+|browser/(?:compare|examples)\.py"
+    r"|api/guest/(?:courses(?:/access|/search|/[^/]+/[^/]+)?|papers(?:/[^/]+)?|paper-practice))"
+)
+
+
+def _guest_check(request: Request) -> bool:
+    return request.method == "POST" and bool(_GUEST_CHECK.fullmatch(request.url.path))
+
+
 @app.middleware("http")
 async def throttle_writes(request: Request, call_next):
     """A flood guard on API writes, per signed-in user or caller address, shared by all instances."""
-    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path.startswith("/api/"):
+    # Public quiz checks never persist an answer. guard_requests applies the
+    # anonymous in-memory limit even if the browser sent a member cookie.
+    if (request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path.startswith("/api/")
+            and not _guest_check(request)):
         if not await run_in_threadpool(_count_write, _client_key(request)):
             return JSONResponse({"detail": "Too many requests. Slow down and try again in a minute."}, status_code=429)
     return await call_next(request)
@@ -362,11 +378,11 @@ def _paused_staging_response(request: Request) -> Response | None:
     return _resting_response(path)
 
 
-def _resting_response(path: str, show_study: bool = False) -> Response:
+def _resting_response(path: str, show_study: bool = False, show_guest: bool = False) -> Response:
     headers = {"Retry-After": "3600", "Cache-Control": "no-store"}
     if path.startswith(("/api/", "/v1/")):
         return JSONResponse({"detail": RESTING, "resting": True, "study": show_study}, status_code=503, headers=headers)
-    return HTMLResponse(study.pause_page(RESTING, show_study),
+    return HTMLResponse(study.pause_page(RESTING, show_study, show_guest),
                         status_code=503, headers=headers)
 
 
@@ -396,7 +412,7 @@ async def guard_requests(request: Request, call_next):
     hosted = (request.method == "POST" and path.startswith("/api/env/hosted/")
               and auth_header.startswith("Bearer hr_") and guard.anon_writes_per_minute() > 0)
     bucket = limiter.hosted_bucket(path, auth_header) if hosted else ""
-    if uid is None and writing and not path.startswith("/v1/") and not limiter.allow(
+    if (uid is None or _guest_check(request)) and writing and not path.startswith("/v1/") and not limiter.allow(
             bucket or "writes:" + key, WRITES_PER_MINUTE if bucket else guard.anon_writes_per_minute()):
         return JSONResponse({"detail": "Too many requests. Slow down and try again in a minute."}, status_code=429)
     if fuse.staging_paused():
@@ -407,8 +423,13 @@ async def guard_requests(request: Request, call_next):
     elif fuse.resting and not path.startswith(RESTING_PATHS):
         show_study = study.available(fuse)
         reader = show_study and request.method == "GET" and path in (study.PATH, study.PAPERS_PATH, study.CPU_PATH, study.MEMORY_PATH)
-        if not reader and not await run_in_threadpool(_is_admin_request, request, uid):
-            return _resting_response(path, show_study)
+        guests = mode() == "app" and fuse.guest_write_pause()
+        public = guests and (_guest_check(request) or
+                             (request.method in ("GET", "HEAD") and _GUEST_READ.fullmatch(path)))
+        if not reader and not public and not await run_in_threadpool(_is_admin_request, request, uid):
+            if guests and request.method == "GET" and path == "/" and "signin" not in request.query_params:
+                return RedirectResponse("/guest", headers={"Cache-Control": "no-store"})
+            return _resting_response(path, show_study, guests)
     elif _catalog_deferred and not fuse.resting:
         await run_in_threadpool(_resume_catalog)
     with guard.request_usage(request.scope):
@@ -1994,7 +2015,6 @@ _assets = {}
 def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
-    import re
     for name in set(re.findall(r'"/static/([a-zA-Z0-9_.-]+\.(?:js|css))"', html)):
         source = (STATIC / name).read_bytes()
         version = hashlib.sha256(source).hexdigest()[:12]

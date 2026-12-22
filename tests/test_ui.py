@@ -132,7 +132,7 @@ def _populate(store, tmp_path, request, env):
             store.set("user_progress", f"local-dev__{gym}", {
                 "uid": "local-dev", "gym": gym, "data": {"version": 1, "exercises": {slug: record}},
             })
-    if getattr(request, "param", None) == "guest":
+    if getattr(request, "param", None) in ("guest", "guest-paused"):
         from tests.test_guest import guest_course
         guest_course(store)
         store.set("problems", "basics__double", {"langs": ["python", "cpp"]}, merge=True)
@@ -142,6 +142,11 @@ def _populate(store, tmp_path, request, env):
                   "statement": "What is twice two?", "choices": [{"id": "a", "text": "Five"}, {"id": "b", "text": "Four"}]})
         store.set("answer_keys", "basics__pick", {**quiz, "key": {"correct": ["b"]}})
         env.update(GYMHUB_AUTH="local", GYMHUB_SESSION_KEY="t" * 48)
+        if request.param == "guest-paused":
+            from gymhub import guard
+
+            store.set(guard.USAGE, guard.today(), {"writes": 15_001})
+            env.update(GYMHUB_AUTH="app", GYMHUB_DAILY_WRITES="15000", GYMHUB_GOOGLE_CLIENT_ID="test-client")
     if getattr(request, "param", None) == "flash":
         for gym in ("triton", "gpu"):
             _seed(store, gym)
@@ -530,6 +535,12 @@ def test_profile_and_settings():
 def test_course_search(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_course_search.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["guest-paused"], indirect=True)
+def test_guest_during_write_pause(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_guest_pause.cjs"), base], cwd=REPO, check=True, timeout=90)
 
 
 @pytest.mark.parametrize("live_board", ["guest"], indirect=True)

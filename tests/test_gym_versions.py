@@ -399,7 +399,7 @@ def test_repo_publication_indexes_only_runnable_guest_steps_without_a_cold_scan(
     guest = client(board)
     path = "/api/guest/courses"
     [course] = guest.get(path).json()["courses"]
-    assert counter.reads == 4  # marker, two gym docs, one published version, no exercise query
+    assert counter.reads == 5  # two marker reads around two gym docs and one version, no exercise query
     assert [s["slug"] for s in course["steps"]] == ["sum_list"]
     assert all(k not in course["steps"][0] for k in ("examples", "starters", "editorial", "answer"))
     assert guest.get(path + "/hello/is_palindrome").status_code == 404

@@ -1,3 +1,7 @@
+.guest-pause {
+  margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--line);
+  text-align: center; font-size: 14px; line-height: 1.5; color: var(--text); background: var(--panel);
+}
 body.guest-mode .main-nav { display: flex; }
 .guest-mode #user { margin-left: auto; }
 .guest-mode #user a:first-child { display: inline-flex; align-items: center; gap: 7px; }
