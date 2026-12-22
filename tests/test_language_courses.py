@@ -30,7 +30,7 @@ def test_activities(course):
         "python": 18,
         "rust": 38,
         "cpp": 23,
-        "rattle": 26,
+        "rattle": 27,
     }
     assert len(course.manifest["tracks"]) == tracks[course.id]
     labs = {}
@@ -46,7 +46,7 @@ def test_activities(course):
         "python": 96,
         "rust": 76,
         "cpp": 77,
-        "rattle": 100,
+        "rattle": 103,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
