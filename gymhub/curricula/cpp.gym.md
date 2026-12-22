@@ -7,7 +7,7 @@ gpu: false
 order: 2.4
 ---
 
-Learn C++ from the first line of code to modern, advanced C++. Start with compiling a program, types, control flow, functions and strings. Then pointers and classes, the standard containers and algorithms, ownership and move semantics, inheritance and variants, templates and concepts, data structures and advanced algorithms (graphs, union-find, Fenwick trees, Dijkstra, topological sort, dynamic programming), exceptions, threads and modern concurrency (futures, thread pools, semaphores, coroutines), and what C++14, 17, 20, 23 and 26 changed. Along the way you build with CMake, write tests and use a debugger. Two chapters are projects: a key-value store that survives crashes, and a limit order book. If you already know a part of C++, the first page helps you find your starting point. Every lab comes right after a short lesson built around a program you can compile and run, and labs are graded on real inputs, including large ones that only efficient code passes.
+Learn C++ from the first line of code to modern, advanced C++. Start with compiling a program, types, control flow, functions and strings. Then pointers and classes, the standard containers and algorithms, ownership and move semantics, inheritance and variants, templates and concepts, data structures and advanced algorithms (graphs, union-find, Fenwick trees, Dijkstra, topological sort, dynamic programming), exceptions, threads and modern concurrency (futures, thread pools, semaphores, coroutines), and what C++14, 17, 20, 23 and 26 changed. Along the way you build with CMake, write tests and use a debugger. Four chapters are projects: a key-value store that survives crashes, a server that works with the tools of Redis, a tensor library that trains a small network, and a limit order book. If you already know a part of C++, the first page helps you find your starting point. Every lab comes right after a short lesson built around a program you can compile and run, and labs are graded on real inputs, including large ones that only efficient code passes.
 
 The board compiles labs as C++20 with g++. Lessons on C++23 and C++26 include local experiments for newer toolchains.
 
@@ -29,7 +29,7 @@ concepts: routes, self-check
 
 **Goal:** begin where the course has something new for you.
 
-The whole course takes about 75 hours of reading and labs. You need some experience in any programming language. If C++ is new to you, go to the next lesson now and take the chapters in order. If you already know a part, this page saves you time.
+The whole course takes about 80 hours of reading and labs. You need some experience in any programming language. If C++ is new to you, go to the next lesson now and take the chapters in order. If you already know a part, this page saves you time.
 
 ### Choose a route
 
@@ -39,7 +39,7 @@ The whole course takes about 75 hours of reading and labs. You need some experie
 | Know C | 2, 4 and 6 to 12, then 15 to 19 | 1, 3 and 5: only the tables and the last lab |
 | Know Java, C# or Python | 1 to 12, then 15 to 19. Take your time for 5 and 9: here C++ differs most | 13 and 14, if you know graphs and dynamic programming |
 | Know C++ from before C++11 | 8 to 12, 16, 18, 19 and 23 | 1 to 7: only the last lab of each |
-| Write modern C++ at work | 18 to 25 | 1 to 16: only the last lab of each |
+| Write modern C++ at work | 18 to 26 | 1 to 16: only the last lab of each |
 | Prepare for interviews | 7, 8, 13 and 14, then 5, 9, 10 and 18 | All others, until you have more time |
 
 Chapters 13 and 14 teach algorithms that exist in every language. If you have practiced them in the [Algo gym](#/gym/algo), their last labs are enough.
@@ -40345,7 +40345,3203 @@ A `std::deque` for each line looks simpler: new clients at the end, the oldest a
 
 Empty queues and empty lines are removed at once. Many programs use a new name for each task, and the maps would otherwise grow for ever.
 
-# 26 · Project · A limit order book
+# 26 · Project · A tensor library
+boss: einsum
+Write the core of a library like NumPy or PyTorch: views without copies, broadcasting, a fast matrix product and automatic gradients. Then train a small network with it.
+
+## Plan a tensor library
+id: tensor_plan
+minutes: 12
+summary: See the plan of the project, and store a table so that a transposed or cut version costs nothing.
+concepts: tensors, strides, views, shared ownership, project structure
+
+**Goal:** understand how libraries like NumPy and PyTorch transpose a gigabyte in no time. You need `std::shared_ptr` from chapter 9 and templates from chapter 12.
+
+### The project
+
+Neural networks calculate with **tensors**: blocks of numbers with any number of axes. In this chapter you write a small library for them. At the end, it trains a network that tells points inside a circle from points outside.
+
+| Tensor | Axes | Shape | Example |
+|---|---|---|---|
+| Number | 0 | `{}` | An error |
+| Vector | 1 | `{3}` | One point in space |
+| Matrix | 2 | `{500, 3}` | 500 points, one in each row |
+| Block | 3 | `{8, 500, 3}` | 8 groups of 500 points |
+
+The **shape** has the size of each axis. A shape without any axis belongs to a single number.
+
+Each lab builds one header file:
+
+| File | Task | Lab |
+|---|---|---|
+| `tensor.hpp` | Store numbers, and look at them in different ways | *A tensor and its views* |
+| `ops.hpp` | Add and multiply tensors of different shapes | *Combine tensors of different shapes* |
+| `matmul.hpp` | Multiply matrices fast | *Multiply matrices the way the cache likes* |
+| `autograd.hpp` | Find out how each input changes the result | *Gradients from a graph* |
+
+Save each solution under its file name in one folder. After the fourth lab, a lesson joins the files with CMake and trains the network.
+
+You need no knowledge of machine learning. The lessons explain the little mathematics that the project uses.
+
+### One row of numbers in memory
+
+Memory has only one direction. So a tensor stores all its numbers in one `std::vector<double>`, and calculates where an element is. For each axis it knows a **step**: how far to move in memory when the index of this axis grows by 1. Many libraries call it *stride*.
+
+<figure>
+<svg viewBox="0 0 560 150" width="560" role="img" aria-label="Six numbers 0 to 5 lie in one row in memory. As a table with 2 rows and 3 columns, the steps are 3 and 1. The transposed table has 3 rows and 2 columns, and the steps are 1 and 3." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M10 40h192v32H10zM42 40v32M74 40v32M106 40v32M138 40v32M170 40v32"/>
+<path d="M260 40h96v64h-96zM292 40v64M324 40v64M260 72h96"/>
+<path d="M440 40h64v96h-64zM472 40v96M440 72h64M440 104h64"/>
+</g>
+<g font-family="monospace" font-size="13" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="26" y="61">0</text><text x="58" y="61">1</text><text x="90" y="61">2</text><text x="122" y="61">3</text><text x="154" y="61">4</text><text x="186" y="61">5</text>
+<text x="276" y="61">0</text><text x="308" y="61">1</text><text x="340" y="61">2</text><text x="276" y="93">3</text><text x="308" y="93">4</text><text x="340" y="93">5</text>
+<text x="456" y="61">0</text><text x="488" y="61">3</text><text x="456" y="93">1</text><text x="488" y="93">4</text><text x="456" y="125">2</text><text x="488" y="125">5</text>
+<text x="106" y="26">memory</text><text x="308" y="26">steps 3, 1</text><text x="472" y="26">steps 1, 3</text>
+</g>
+</svg>
+<figcaption>Both tables use the same six numbers. Only the shape and the steps are different.</figcaption>
+</figure>
+
+The position of an element is the start, plus index times step for each axis. In the first table, row 1 and column 2 is at 1 · 3 + 2 · 1 = 5.
+
+### A view is a different way to count
+
+Many operations don't have to move a single number:
+
+| Operation | Shape | Steps | Start |
+|---|---|---|---|
+| Transpose: rows become columns | Two sizes change places | The same two steps change places | Stays |
+| Slice: only some rows or columns | One size gets smaller | Stay | Moves by first index · step |
+
+The result is a **view**: a new small object for the same numbers. It costs a few machine instructions, however large the tensor is. This program does both with a table:
+
+```cpp
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+struct Table {
+    const double* start;
+    std::size_t rows, columns, row_step, column_step;
+
+    double at(std::size_t row, std::size_t column) const { return start[row * row_step + column * column_step]; }
+
+    Table transposed() const { return {start, columns, rows, column_step, row_step}; }
+
+    Table rows_from(std::size_t first, std::size_t count) const {
+        return {start + first * row_step, count, columns, row_step, column_step};
+    }
+};
+
+int main() {
+    const std::vector<double> numbers{0, 1, 2, 3, 4, 5};
+    const Table table{numbers.data(), 2, 3, 3, 1};
+    const Table part = table.transposed().rows_from(1, 2);   // columns 1 and 2 of the table, now as rows
+    for (std::size_t row = 0; row < part.rows; ++row) {
+        for (std::size_t column = 0; column < part.columns; ++column) std::cout << part.at(row, column) << ' ';
+        std::cout << "| ";
+    }
+    std::cout << '\n';
+}
+```
+
+This program prints `1 4 | 2 5 |`. `rows_from` works for the transposed table without any special case, because it uses the steps.
+
+### Who owns the numbers?
+
+`Table` has only a pointer. If the vector is destroyed first, the pointer dangles. A library can't ask its users to think about that: they return views from functions and store them in containers.
+
+So all views of a tensor own the numbers together, with a `std::shared_ptr<std::vector<double>>`. The last one that goes frees the memory. This choice has a price that you should know:
+
+| Consequence | Meaning |
+|---|---|
+| A write through one view is visible in all others | Useful, and sometimes a surprise. `copy()` makes separate numbers |
+| A copy of a `Tensor` object is also a view | It costs almost nothing, but it is not a second set of numbers |
+| A small slice keeps the whole vector alive | Copy the slice if the rest is no longer needed |
+
+### When the order matters
+
+Fast loops like to walk through memory one number after the other. That works if the numbers of a view lie in the order of its indices, without gaps. Such a view is called **contiguous**.
+
+To test it, go through the axes from the last one to the first. The last one must have the step 1. Each other one must have a step equal to the product of all sizes behind it. An axis with the size 1 can have any step, because its index is always 0.
+
+**Reshape** gives the same numbers in the same order a new shape: from `{2, 6}` to `{3, 4}`. A contiguous view only needs new steps. For all others, no steps may exist that fit, so the numbers are copied.
+
+### Practice
+
+Change the program and run it again.
+
+1. Make a table that shows the rows in reverse order. The row step is now −3, so `std::size_t` no longer fits. What type would you use for the steps? NumPy allows such views, and the lab doesn't.
+2. Make a table with 4 rows and the row step 0. All rows show the same three numbers. The next lesson uses this trick.
+3. Which positions in memory does `table.transposed()` read, if you go through it row by row? They are 0, 3, 1, 4, 2, 5. So it isn't contiguous.
+
+**Further reading:** [NumPy: the N-dimensional array](https://numpy.org/doc/stable/reference/arrays.ndarray.html), [ezyang: PyTorch internals](https://blog.ezyang.com/2019/05/pytorch-internals/)
+
+## A tensor and its views
+id: tensor_views
+difficulty: hard
+minutes: 45
+summary: Write a tensor whose transposed, cut and reshaped versions share their numbers.
+concepts: strides, views, shared ownership, invariants, exceptions
+
+Write `tensor.hpp`, the base of the library. A `Tensor` shares its numbers with all its views and with its copies as an object.
+
+| Member | Result |
+|---|---|
+| `Tensor(shape, fill)` | A tensor where each number is `fill`. Without `fill`, it is 0 |
+| `Tensor(shape, values)` | A tensor with these numbers. The last index changes fastest |
+| `shape()`, `steps()` | The size of each axis, and its step in memory |
+| `size()` | The number of elements. For the shape `{}` it is 1 |
+| `data()` | The address of the element whose indices are all 0 |
+| `at(index)` | A reference to one element. The starter has it |
+| `view(shape, steps, skip)` | The same numbers, with this shape and these steps. The start moves by `skip` numbers. The caller makes sure that all elements exist |
+| `transpose(a, b)` | A view in which the axes `a` and `b` have changed places |
+| `slice(axis, begin, end)` | A view with only the indices from `begin` to before `end` of one axis. `begin == end` is allowed |
+| `contiguous()` | `true` if the elements lie in memory in the order of the indices, without gaps. This is also true if there are no elements |
+| `values()` | All elements in the order of the indices |
+| `copy()` | A tensor with the same elements and its own numbers. It is contiguous |
+| `reshape(shape)` | The same elements in the same order with another shape. It is a view if this tensor is contiguous, and a copy otherwise |
+
+#### Errors
+
+| Situation | Exception |
+|---|---|
+| The number of values doesn't fit the shape, or `reshape` gets another size | `std::invalid_argument` |
+| `at` has a wrong number of indices, or one that is too large | `std::out_of_range` |
+| `transpose` or `slice` gets an axis that doesn't exist, or `slice` gets a part that doesn't exist | `std::out_of_range` |
+
+#### Examples
+
+`t` has the shape `{2, 3}` and the numbers `0 1 2 3 4 5`.
+
+| Call | Shape | Elements |
+|---|---|---|
+| `t.transpose(0, 1)` | `{3, 2}` | `0 3 1 4 2 5` |
+| `t.slice(1, 1, 3)` | `{2, 2}` | `1 2 4 5` |
+| `t.reshape({3, 2})` | `{3, 2}` | `0 1 2 3 4 5` |
+| `t.transpose(0, 1).reshape({6})` | `{6}` | `0 3 1 4 2 5`, as a copy |
+
+A test makes 200 000 views of a tensor with 2 million numbers. So a view must not copy them.
+
+### Hints
+- All data members: the shared numbers, the offset of the first element, the shape and the steps. Each view is a copy of the object with some of them changed.
+- The steps of a new tensor: start with the last axis and the step 1, then multiply by the size of each axis that you pass.
+- `values` must work for any number of axes, so a fixed number of nested loops isn't enough. Use a function that calls itself for the next axis.
+- For `contiguous`, calculate the steps that a new tensor of this shape would have, and compare. Which axes don't matter?
+
+### Starter
+```cpp
+#pragma once
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+using Shape = std::vector<std::size_t>;
+
+inline std::size_t count_of(const Shape& shape) {
+    return std::accumulate(shape.begin(), shape.end(), std::size_t{1}, std::multiplies<>());
+}
+
+class Tensor {
+public:
+    explicit Tensor(Shape shape, double fill = 0)
+        : Tensor(shape, std::vector<double>(count_of(shape), fill)) {}
+
+    Tensor(Shape shape, std::vector<double> values)
+        : numbers_(std::make_shared<std::vector<double>>(std::move(values))), shape_(std::move(shape)) {
+        // Check the number of values, and calculate the steps.
+    }
+
+    const Shape& shape() const { return shape_; }
+    const std::vector<std::size_t>& steps() const { return steps_; }
+    std::size_t size() const { return count_of(shape_); }
+    double* data() const { return numbers_->data() + offset_; }
+
+    double& at(const std::vector<std::size_t>& index) const {
+        if (index.size() != shape_.size()) throw std::out_of_range("wrong number of indices");
+        std::size_t position = 0;
+        for (std::size_t axis = 0; axis < index.size(); ++axis) {
+            if (index[axis] >= shape_[axis]) throw std::out_of_range("index too large");
+            position += index[axis] * steps_.at(axis);
+        }
+        return data()[position];
+    }
+
+    Tensor view(Shape shape, std::vector<std::size_t> steps, std::size_t skip = 0) const {
+        return *this;
+    }
+
+    Tensor transpose(std::size_t a, std::size_t b) const {
+        return *this;
+    }
+
+    Tensor slice(std::size_t axis, std::size_t begin, std::size_t end) const {
+        return *this;
+    }
+
+    bool contiguous() const {
+        return true;
+    }
+
+    std::vector<double> values() const {
+        return *numbers_;
+    }
+
+    Tensor copy() const {
+        return *this;
+    }
+
+    Tensor reshape(Shape shape) const {
+        return *this;
+    }
+
+private:
+    std::shared_ptr<std::vector<double>> numbers_;
+    std::size_t offset_ = 0;   // where the first element is
+    Shape shape_;
+    std::vector<std::size_t> steps_;
+};
+```
+
+### Solution
+```cpp
+#pragma once
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+using Shape = std::vector<std::size_t>;
+
+inline std::size_t count_of(const Shape& shape) {
+    return std::accumulate(shape.begin(), shape.end(), std::size_t{1}, std::multiplies<>());
+}
+
+// A window onto numbers in shared memory. Copies and views of a tensor share its numbers.
+class Tensor {
+public:
+    explicit Tensor(Shape shape, double fill = 0)
+        : Tensor(shape, std::vector<double>(count_of(shape), fill)) {}
+
+    Tensor(Shape shape, std::vector<double> values)
+        : numbers_(std::make_shared<std::vector<double>>(std::move(values))), shape_(std::move(shape)), steps_(row_steps(shape_)) {
+        if (numbers_->size() != count_of(shape_)) throw std::invalid_argument("the number of values doesn't fit the shape");
+    }
+
+    const Shape& shape() const { return shape_; }
+    const std::vector<std::size_t>& steps() const { return steps_; }
+    std::size_t size() const { return count_of(shape_); }
+    double* data() const { return numbers_->data() + offset_; }   // the element with all indices 0
+
+    double& at(const std::vector<std::size_t>& index) const {
+        if (index.size() != shape_.size()) throw std::out_of_range("wrong number of indices");
+        std::size_t position = 0;
+        for (std::size_t axis = 0; axis < index.size(); ++axis) {
+            if (index[axis] >= shape_[axis]) throw std::out_of_range("index too large");
+            position += index[axis] * steps_[axis];
+        }
+        return data()[position];
+    }
+
+    // The same numbers with another shape and other steps. The caller guarantees that all positions exist.
+    Tensor view(Shape shape, std::vector<std::size_t> steps, std::size_t skip = 0) const {
+        Tensor result = *this;
+        result.shape_ = std::move(shape);
+        result.steps_ = std::move(steps);
+        result.offset_ += skip;
+        return result;
+    }
+
+    Tensor transpose(std::size_t a, std::size_t b) const {
+        if (a >= shape_.size() || b >= shape_.size()) throw std::out_of_range("no such axis");
+        Tensor result = *this;
+        std::swap(result.shape_[a], result.shape_[b]);
+        std::swap(result.steps_[a], result.steps_[b]);
+        return result;
+    }
+
+    Tensor slice(std::size_t axis, std::size_t begin, std::size_t end) const {
+        if (axis >= shape_.size() || begin > end || end > shape_[axis]) throw std::out_of_range("no such part");
+        Tensor result = *this;
+        result.shape_[axis] = end - begin;
+        if (begin < end) result.offset_ += begin * steps_[axis];
+        return result;
+    }
+
+    // True if the numbers lie in memory in the order of the indices, without gaps.
+    bool contiguous() const {
+        if (size() == 0) return true;
+        std::size_t expected = 1;
+        for (std::size_t axis = shape_.size(); axis-- > 0;) {
+            if (shape_[axis] != 1 && steps_[axis] != expected) return false;
+            expected *= shape_[axis];
+        }
+        return true;
+    }
+
+    std::vector<double> values() const {
+        std::vector<double> out;
+        out.reserve(size());
+        append(out, 0, data());
+        return out;
+    }
+
+    Tensor copy() const { return Tensor(shape_, values()); }
+
+    Tensor reshape(Shape shape) const {
+        if (count_of(shape) != size()) throw std::invalid_argument("the new shape has another size");
+        if (!contiguous()) return Tensor(std::move(shape), values());
+        auto steps = row_steps(shape);
+        return view(std::move(shape), std::move(steps));
+    }
+
+private:
+    std::shared_ptr<std::vector<double>> numbers_;
+    std::size_t offset_ = 0;
+    Shape shape_;
+    std::vector<std::size_t> steps_;   // one step along an axis moves so many numbers in memory
+
+    static std::vector<std::size_t> row_steps(const Shape& shape) {
+        std::vector<std::size_t> steps(shape.size());
+        std::size_t step = 1;
+        for (std::size_t axis = shape.size(); axis-- > 0;) {
+            steps[axis] = step;
+            step *= shape[axis];
+        }
+        return steps;
+    }
+
+    void append(std::vector<double>& out, std::size_t axis, const double* from) const {
+        if (axis == shape_.size()) {
+            out.push_back(*from);
+            return;
+        }
+        for (std::size_t i = 0; i < shape_[axis]; ++i) append(out, axis + 1, from + i * steps_[axis]);
+    }
+};
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+# Each line is one step. "new", "view" and the other steps that make a tensor give it the next number: t0, t1, ...
+SCRIPTS = {
+    "a new tensor": "new 2 3|show 0",
+    "three axes": "new 2 3 2|show 0|at 0 1 2 1|at 0 0 0 0",
+    "one axis, one number, no axis": "new 4|show 0|new 1 1|show 1|new|show 2|at 2",
+    "an axis of size 0": "new 2 0 3|show 0|slice 0 0 1 1|show 1|transpose 0 0 2|show 2|reshape 0 0|show 3",
+    "wrong indices": "new 2 3|at 0 2 0|at 0 0 3|at 0 1|at 0 1 1 1|at 0 1 2",
+    "a wrong number of values": "values 2 3 = 5|values 2 3 = 7|values = 0|values 0 = 0",
+    "transpose": "new 2 3|transpose 0 0 1|show 1|at 1 2 0|at 1 0 2|transpose 1 0 1|show 2",
+    "transpose three axes": "new 2 3 2|transpose 0 0 2|show 1|transpose 1 1 2|show 2|transpose 0 1 1|show 3",
+    "slice": "new 4 3|slice 0 0 1 3|show 1|slice 0 1 1 2|show 2|slice 1 1 0 2|show 3|slice 3 0 1 2|show 4",
+    "an empty slice": "new 4 3|slice 0 0 4 4|show 1|slice 0 1 2 2|show 2",
+    "a slice of a transposed tensor": "new 2 4|transpose 0 0 1|slice 1 0 1 3|show 2|at 2 1 1|at 2 2 0",
+    "views share their numbers": "new 2 3|transpose 0 0 1|slice 1 0 1 3|set 2 0 1 = 90|show 0|show 1|show 2|set 0 0 2 = 80|show 2",
+    "a copy has its own numbers": "new 2 3|transpose 0 0 1|copy 1|set 2 0 1 = 90|show 0|show 2|set 0 0 0 = 80|show 2",
+    "reshape shares when it can": "new 2 6|reshape 0 3 4|show 1|set 1 2 3 = 90|show 0|slice 0 0 1 2|reshape 2 2 3|show 3|set 3 0 0 = 70|show 0",
+    "reshape copies when it must": "new 2 3|transpose 0 0 1|reshape 1 6|show 2|set 2 1 = 90|show 0|slice 0 1 0 2|reshape 3 4|show 4|set 4 3 = 80|show 0",
+    "reshape keeps an axis of size 1": "new 3 2|slice 0 0 1 2|transpose 1 0 1|reshape 2 2|show 3|set 3 1 = 90|show 0",
+    "reshape to a wrong size": "new 2 3|reshape 0 7|reshape 0 2 2|reshape 0 6 1|show 1",
+    "wrong axes and wrong parts": "new 2 3|transpose 0 0 2|transpose 0 2 0|slice 0 2 0 1|slice 0 0 1 3|slice 0 1 2 1|show 0",
+    "contiguous": "new 2 3 4|contiguous 0|transpose 0 0 1|contiguous 1|slice 0 0 1 2|contiguous 2|slice 0 1 0 2|contiguous 3|slice 0 2 1 2|contiguous 4|new 1 5|transpose 5 0 1|contiguous 6",
+    "view with own steps": "new 6|view 0 0 : 2 3 : 3 1|show 1|view 0 1 : 2 : 3|show 2|view 0 2 : 4 : 0|show 3|view 0 0 : 3 : 2|view 4 1 : 2 : 2|show 5",
+    "the tensor outlives the one it came from": "new 2 3|transpose 0 0 1|forget 0|show 1",
+}
+
+
+class Fail(Exception):
+    pass
+
+
+class Tensor:
+    def __init__(self, numbers, offset, shape, steps):
+        self.numbers, self.offset, self.shape, self.steps = numbers, offset, shape, steps
+
+    def values(self):
+        places = [self.offset]
+        for size, step in zip(self.shape, self.steps):
+            places = [p + i * step for p in places for i in range(size)]
+        return [self.numbers[p] for p in places]
+
+    def place(self, index):
+        if len(index) != len(self.shape) or any(i >= n for i, n in zip(index, self.shape)):
+            raise Fail("out_of_range")
+        return self.offset + sum(i * s for i, s in zip(index, self.steps))
+
+    def contiguous(self):
+        expected = 1
+        for size, step in zip(self.shape[::-1], self.steps[::-1]):
+            if size != 1 and step != expected:
+                return self.size() == 0
+            expected *= size
+        return True
+
+    def size(self):
+        n = 1
+        for s in self.shape:
+            n *= s
+        return n
+
+
+def rows(numbers, shape):
+    steps, step = [], 1
+    for size in shape[::-1]:
+        steps.insert(0, step)
+        step *= size
+    if len(numbers) != step:
+        raise Fail("invalid_argument")
+    return Tensor(numbers, 0, shape, steps)
+
+
+def reference(script, large):
+    if large:
+        return ["2000 x 1000", "0"]
+    tensors, out = [], []
+
+    def run(line):
+        name, *rest = line.split()
+        text = " ".join(rest)
+        if name in ("new", "values"):
+            left, _, count = text.partition("=")
+            shape = [int(x) for x in left.split()]
+            size = 1
+            for s in shape:
+                size *= s
+            return rows(list(range(int(count) if count else size)), shape)
+        if name == "view":
+            head, shape, steps = [[int(x) for x in part.split()] for part in text.split(":")]
+            t = tensors[head[0]]
+            return Tensor(t.numbers, t.offset + head[1], shape, steps)
+        if name == "set":
+            left, _, value = text.partition("=")
+            t, *index = [int(x) for x in left.split()]
+            tensors[t].numbers[tensors[t].place(index)] = int(value)
+            return None
+        t, *a = [int(x) for x in rest]
+        x = tensors[t]
+        if name == "forget":
+            return None
+        if name == "at":
+            return str(x.numbers[x.place(a)])
+        if name == "contiguous":
+            return "yes" if x.contiguous() else "no"
+        if name == "show":
+            return " x ".join(map(str, x.shape)) + " | " + " ".join(map(str, x.values()))
+        if name == "copy":
+            return rows(x.values(), x.shape)
+        if name == "transpose":
+            if max(a) >= len(x.shape):
+                raise Fail("out_of_range")
+            shape, steps = x.shape[:], x.steps[:]
+            for both in (shape, steps):
+                both[a[0]], both[a[1]] = both[a[1]], both[a[0]]
+            return Tensor(x.numbers, x.offset, shape, steps)
+        if name == "slice":
+            axis, begin, end = a
+            if axis >= len(x.shape) or not begin <= end <= x.shape[axis]:
+                raise Fail("out_of_range")
+            shape = x.shape[:]
+            shape[axis] = end - begin
+            return Tensor(x.numbers, x.offset + (begin * x.steps[axis] if begin < end else 0), shape, x.steps)
+        new = rows([0] * x.size(), a)   # reshape: raises for a wrong size
+        if x.contiguous():
+            return Tensor(x.numbers, x.offset, new.shape, new.steps)
+        return rows(x.values(), a)
+
+    for line in script:
+        try:
+            result = run(line)
+        except Fail as error:
+            out.append(f"{line} -> std::{error}")
+            continue
+        if isinstance(result, Tensor):
+            tensors.append(result)
+        elif result is not None:
+            out.append(f"{line} -> {result}")
+    return out
+
+
+def cases():
+    return [{"script": s.split("|"), "large": False, "_name": name} for name, s in SCRIPTS.items()] + [
+        {"script": [], "large": True, "_name": "200 000 views of a tensor with 2 million numbers"}]
+
+
+def build():
+    return Problem(slug="tensor_views", title="A tensor and its views", difficulty="hard",
+                   summary="shared ownership, strides, views, invariants, exceptions",
+                   params=["script", "large"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"script": [], "large": True})
+```
+```cpp file=cpp/harness.cpp
+#include <optional>
+#include <sstream>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+using Numbers = std::vector<std::size_t>;
+
+Numbers read(std::istream& in) {
+    Numbers out;
+    for (std::size_t x; in >> x;) out.push_back(x);
+    in.clear();
+    std::string mark;
+    in >> mark;   // ":" or "=" or the end
+    return out;
+}
+
+std::string show(const Tensor& t) {
+    std::ostringstream out;
+    for (std::size_t i = 0; i < t.shape().size(); ++i) out << (i ? " x " : "") << t.shape()[i];
+    out << " |";
+    const std::vector<double> values = t.values();
+    if (values.empty()) out << ' ';
+    if (values.size() != t.size()) return "values() has " + std::to_string(values.size()) + " numbers, size() is " + std::to_string(t.size());
+    for (const double x : values) out << ' ' << x;
+    return out.str();
+}
+
+// Returns the text to show, or adds a tensor.
+std::string run(const std::string& line, std::vector<std::optional<Tensor>>& tensors) {
+    std::istringstream in(line);
+    std::string name;
+    in >> name;
+    Numbers a = read(in);
+    if (name == "new" || name == "values") {
+        std::size_t size = 1;
+        for (const std::size_t n : a) size *= n;
+        if (name == "values") size = read(in).at(0);
+        std::vector<double> values(size);
+        for (std::size_t i = 0; i < size; ++i) values[i] = static_cast<double>(i);
+        tensors.emplace_back(Tensor(Shape(a), std::move(values)));
+        return "";
+    }
+    if (a.at(0) >= tensors.size()) return "this tensor wasn't made";
+    const Tensor t = tensors[a[0]].value();
+    const std::size_t number = a[0];
+    a.erase(a.begin());
+    if (name == "at") {
+        std::ostringstream out;
+        out << t.at(a);
+        return out.str();
+    }
+    if (name == "set") t.at(a) = static_cast<double>(read(in).at(0));
+    else if (name == "show") return show(t);
+    else if (name == "contiguous") return t.contiguous() ? "yes" : "no";
+    else if (name == "forget") tensors[number].reset();
+    else if (name == "copy") tensors.emplace_back(t.copy());
+    else if (name == "transpose") tensors.emplace_back(t.transpose(a.at(0), a.at(1)));
+    else if (name == "slice") tensors.emplace_back(t.slice(a.at(0), a.at(1), a.at(2)));
+    else if (name == "reshape") tensors.emplace_back(t.reshape(Shape(a)));
+    else if (name == "view") {
+        Shape shape = read(in);
+        Numbers steps = read(in);
+        tensors.emplace_back(t.view(std::move(shape), std::move(steps), a.at(0)));
+    }
+    return "";
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto script = gym::as<std::vector<std::string>>(args[0]);
+        const bool large = gym::as<bool>(args[1]);
+        return gym::timed([&] {
+            std::vector<std::string> out;
+            if (large) {
+                Tensor t({1000, 2000});
+                for (int i = 0; i < 200'001; ++i) t = t.transpose(0, 1).slice(0, 0, t.shape()[1]);
+                out.push_back(std::to_string(t.shape()[0]) + " x " + std::to_string(t.shape()[1]));
+                out.push_back(std::to_string(static_cast<int>(t.at({1999, 999}))));
+                return out;
+            }
+            std::vector<std::optional<Tensor>> tensors;
+            for (const std::string& line : script) {
+                std::string got;
+                try {
+                    got = run(line, tensors);
+                } catch (const std::out_of_range&) {
+                    got = "std::out_of_range";
+                } catch (const std::invalid_argument&) {
+                    got = "std::invalid_argument";
+                }
+                if (!got.empty()) out.push_back(line + " -> " + got);
+            }
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+Every view starts as a copy of the object: `Tensor result = *this`. That copies the shared pointer, the shape and the steps, but not the numbers. Then one or two members change. The other members can't be forgotten, because they are already right.
+
+`slice` moves the start by `begin * steps_[axis]`, not by `begin`. That is why it works for a transposed tensor and for a slice of a slice. An empty slice doesn't move at all. Otherwise, the start of `slice(0, 4, 4)` could lie behind the end of the vector.
+
+`contiguous` compares with the steps of a new tensor, but ignores axes of size 1. Without this exception, one row that was transposed into a column would count as "out of order", and `reshape` would copy for no reason. The other direction would be worse: a view that is wrongly called contiguous gives wrong numbers.
+
+`copy` is short because the constructor does the work: `values()` has the elements in the order of the indices, and that is the order the constructor expects.
+
+`at` is a `const` function, but it returns a `double&`. A `Tensor` is like a pointer here: `const` protects the shape and the steps, not the numbers. `std::span` works the same way.
+
+The recursion in `values` goes as deep as the tensor has axes, so there is no danger for the stack.
+
+## Let small tensors grow
+id: tensor_broadcast
+minutes: 11
+summary: Add a row to each row of a table without copying it, with the rules that NumPy and PyTorch use.
+concepts: broadcasting, strides, function templates, inner loops
+
+**Goal:** combine tensors of different shapes, and know why the smaller one is never really enlarged. You need the steps from the last lesson.
+
+Often, two tensors have different shapes, but the meaning is clear:
+
+| Task | Shapes |
+|---|---|
+| Multiply each number by 2 | `{500, 3}` and `{}` |
+| Subtract the mean of each column | `{500, 3}` and `{3}` |
+| Divide each row by its sum | `{500, 3}` and `{500, 1}` |
+
+You could write a function for each case. **Broadcasting** is one rule for all of them.
+
+### The rule
+
+Write the two shapes one below the other, with the **last** axes in the same column. Fill missing axes at the front with 1. Then compare:
+
+| Sizes | Result |
+|---|---|
+| Equal | This size |
+| One of them is 1 | The other size. The tensor with the 1 is repeated |
+| Different, and none is 1 | An error |
+
+| First | Second | Result |
+|---|---|---|
+| `{500, 3}` | `{3}` | `{500, 3}` |
+| `{4, 1, 3}` | `{2, 1}` | `{4, 2, 3}` |
+| `{2, 3}` | `{2}` | Error: 3 and 2 |
+| `{2, 0}` | `{1}` | `{2, 0}`: 1 can also become 0 |
+
+The third line surprises many people. A vector is always treated as a row. To use it as a column, give it the shape `{2, 1}`.
+
+### Repeat without a copy
+
+To repeat a row 500 times, you don't need 500 rows. A view with the step 0 is enough: the index grows, and the position in memory stays the same. This program adds a row and a column to a table that way:
+
+```cpp
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+struct Table {
+    const double* start;
+    std::size_t row_step, column_step;
+};
+
+template <class F>
+std::vector<double> combine(std::size_t rows, std::size_t columns, Table a, Table b, F f) {
+    std::vector<double> result;
+    result.reserve(rows * columns);
+    for (std::size_t row = 0; row < rows; ++row) {
+        const double* x = a.start + row * a.row_step;
+        const double* y = b.start + row * b.row_step;
+        for (std::size_t column = 0; column < columns; ++column)
+            result.push_back(f(x[column * a.column_step], y[column * b.column_step]));
+    }
+    return result;
+}
+
+int main() {
+    const std::vector<double> table{0, 1, 2, 3, 4, 5}, row{10, 20, 30}, column{100, 200};
+    const auto add = [](double x, double y) { return x + y; };
+    for (const double x : combine(2, 3, {table.data(), 3, 1}, {row.data(), 0, 1}, add)) std::cout << x << ' ';
+    for (const double x : combine(2, 3, {table.data(), 3, 1}, {column.data(), 1, 0}, add)) std::cout << x << ' ';
+    std::cout << '\n';
+}
+```
+
+This program prints `10 21 32 13 24 35 100 101 102 203 204 205`. The loop knows nothing about broadcasting. It only follows the steps.
+
+`f` is a template parameter, not a `std::function`. So the compiler sees the addition inside the loop and can remove the call. With a million elements, that matters.
+
+### The way back: sums
+
+Broadcasting repeats a number in many places. The opposite adds many places into one number. For example, `{500, 3}` becomes `{3}`: the sum of each column. The same view does both jobs:
+
+| Operation | What the loop does with a view with step 0 |
+|---|---|
+| Broadcast | Reads the same number many times |
+| Sum | Writes to the same number many times: `sum += x` |
+
+So a function `sum_to(t, shape)` accepts exactly the shapes that broadcasting could enlarge to the shape of `t`. You will need it again for the gradients: whatever was repeated on the way forward is added on the way back.
+
+### Any number of axes
+
+The program has two nested loops, one for each axis. For any number of axes, use a function that calls itself for the next axis, as in `values`.
+
+A call for each single element would be slow. So stop one axis earlier, and write the innermost axis as a real loop. Then a million elements in rows of 1000 need only about a thousand calls.
+
+### Practice
+
+Change the program and run it again.
+
+1. Add the number 7 to the table. Both steps of the second table are 0.
+2. Add the row and the column to each other, without the table. The result has 2 rows and 3 columns, although neither of the inputs has 6 numbers.
+3. Pass `{row.data(), 1, 1}` for the row. The second row now begins at 20 and ends behind the vector. Build with `-fsanitize=address` to see the error.
+
+**Further reading:** [NumPy: broadcasting](https://numpy.org/doc/stable/user/basics.broadcasting.html)
+
+## Combine tensors of different shapes
+id: broadcast_ops
+difficulty: hard
+minutes: 40
+summary: Write broadcasting, a function for all operations on elements, and sums over any axes.
+concepts: broadcasting, strides, recursion, function templates
+
+Write `ops.hpp` with four functions:
+
+| Function | Result |
+|---|---|
+| `broadcast_shape(a, b)` | The shape in which tensors with the shapes `a` and `b` meet |
+| `broadcast_to(t, shape)` | A **view** of `t` with this shape. Repeated numbers aren't copied |
+| `zip(a, b, f)` | A new tensor with `f(x, y)` for each pair of elements, after broadcasting |
+| `sum_to(t, shape)` | A new tensor with this shape. Each element of `t` is added to the place where `broadcast_to` would have taken it from |
+
+#### The rules for shapes
+
+The axes are compared from the last one. Missing axes at the front count as 1. Two sizes fit if they are equal or if one of them is 1. Then the other one is the size of the result, even if it is 0.
+
+| Situation | Exception |
+|---|---|
+| Two shapes don't fit | `std::invalid_argument` |
+| `broadcast_to` would have to change `shape` itself. For example `{2, 3}` to `{3}`, or to `{2, 1}` | `std::invalid_argument` |
+| `sum_to(t, shape)` when `shape` can't be broadcast to the shape of `t` | `std::invalid_argument` |
+
+#### Examples
+
+| Call | Result |
+|---|---|
+| `broadcast_shape({4, 1, 3}, {2, 1})` | `{4, 2, 3}` |
+| `zip(a, b, std::plus<>())` with `1 2 3 / 4 5 6` and `10 20 30` | `11 22 33 / 14 25 36` |
+| `sum_to(a, {3})` | `5 7 9` |
+| `sum_to(a, {2, 1})` | `6 / 15` |
+| `sum_to(a, {})` | `21` |
+
+`Tensor`, `Shape` and `count_of` from the last lab are available. The inputs can be views with any steps.
+
+One test broadcasts a single number to a million times a million elements. Another one works with a million elements ten times.
+
+### Hints
+- `broadcast_to` first compares: is `broadcast_shape(t.shape(), shape)` equal to `shape`? Then `t.view` with new steps does the rest.
+- Which axes get the step 0? The ones that `t` doesn't have, and the ones that grow from 1.
+- After broadcasting, both tensors have the same shape. Write one function that visits all pairs of elements, and use it for `zip` and for `sum_to`.
+- For `sum_to`, broadcast the **result** to the shape of `t`. Then many elements of `t` meet the same place.
+
+### Starter
+```cpp
+#pragma once
+#include <cstddef>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+#if __has_include("tensor.hpp")   // on your computer. The grader brings its own Tensor
+#include "tensor.hpp"
+#endif
+
+inline Shape broadcast_shape(const Shape& a, const Shape& b) {
+    return a;
+}
+
+inline Tensor broadcast_to(const Tensor& t, const Shape& shape) {
+    return t;
+}
+
+template <class F>
+Tensor zip(const Tensor& a, const Tensor& b, F f) {
+    return a;
+}
+
+inline Tensor sum_to(const Tensor& t, const Shape& shape) {
+    return t;
+}
+```
+
+### Solution
+```cpp
+#pragma once
+#include <algorithm>
+#include <cstddef>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+#if __has_include("tensor.hpp")
+#include "tensor.hpp"
+#endif
+
+inline Shape broadcast_shape(const Shape& a, const Shape& b) {
+    Shape result(std::max(a.size(), b.size()));
+    for (std::size_t back = 1; back <= result.size(); ++back) {   // from the last axis
+        const std::size_t x = back <= a.size() ? a[a.size() - back] : 1;
+        const std::size_t y = back <= b.size() ? b[b.size() - back] : 1;
+        if (x != y && x != 1 && y != 1) throw std::invalid_argument("these shapes don't fit together");
+        result[result.size() - back] = x == 1 ? y : x;
+    }
+    return result;
+}
+
+inline Tensor broadcast_to(const Tensor& t, const Shape& shape) {
+    if (broadcast_shape(t.shape(), shape) != shape) throw std::invalid_argument("the tensor doesn't fit into this shape");
+    std::vector<std::size_t> steps(shape.size(), 0);   // step 0: the same number again and again
+    const std::size_t missing = shape.size() - t.shape().size();
+    for (std::size_t axis = 0; axis < t.shape().size(); ++axis)
+        if (t.shape()[axis] == shape[missing + axis]) steps[missing + axis] = t.steps()[axis];
+    return t.view(shape, std::move(steps));
+}
+
+namespace detail {
+// Calls f(x, y) for each pair of elements of two tensors with the same shape, in the order of the indices.
+template <class F>
+void visit(const Tensor& a, const Tensor& b, std::size_t axis, double* x, double* y, F& f) {
+    if (axis == a.shape().size()) {
+        f(*x, *y);
+        return;
+    }
+    const std::size_t n = a.shape()[axis], step_x = a.steps()[axis], step_y = b.steps()[axis];
+    if (axis + 1 == a.shape().size()) {   // the innermost loop, without a call for each element
+        for (std::size_t i = 0; i < n; ++i) f(x[i * step_x], y[i * step_y]);
+        return;
+    }
+    for (std::size_t i = 0; i < n; ++i) visit(a, b, axis + 1, x + i * step_x, y + i * step_y, f);
+}
+}  // namespace detail
+
+template <class F>
+Tensor zip(const Tensor& a, const Tensor& b, F f) {
+    const Shape shape = broadcast_shape(a.shape(), b.shape());
+    std::vector<double> values;
+    values.reserve(count_of(shape));
+    auto add = [&](double& x, double& y) { values.push_back(f(x, y)); };
+    if (count_of(shape) > 0) {
+        const Tensor left = broadcast_to(a, shape), right = broadcast_to(b, shape);
+        detail::visit(left, right, 0, left.data(), right.data(), add);
+    }
+    return Tensor(shape, std::move(values));
+}
+
+inline Tensor sum_to(const Tensor& t, const Shape& shape) {
+    Tensor result(shape);
+    const Tensor target = broadcast_to(result, t.shape());   // many places in t share one place in result
+    auto add = [](double& x, double& sum) { sum += x; };
+    if (t.size() > 0) detail::visit(t, target, 0, t.data(), target.data(), add);
+    return result;
+}
+```
+
+### Files
+```python file=problem.py
+from itertools import product
+
+from gymkit.spec import Problem
+
+PAIRS = [[[2, 3], [2, 3]], [[2, 3], [3]], [[3], [2, 3]], [[2, 3], [2, 1]], [[2, 1], [1, 3]], [[4, 1, 3], [2, 1]], [[2, 3], []], [[], []],
+         [[1, 1], [3]], [[1], [1, 1, 1]], [[2, 0], [1]], [[2, 0], [2, 1]], [[1], [0]]]
+WRONG = [[[2, 3], [2]], [[3], [4]], [[2, 3], [3, 2]], [[2, 0], [2, 3]], [[0], [2]]]
+
+
+def size(shape):
+    n = 1
+    for s in shape:
+        n *= s
+    return n
+
+
+def joined(a, b):
+    n = max(len(a), len(b))
+    a, b = [1] * (n - len(a)) + a, [1] * (n - len(b)) + b
+    if any(x != y and 1 not in (x, y) for x, y in zip(a, b)):
+        return None
+    return [y if x == 1 else x for x, y in zip(a, b)]
+
+
+def counting(shape, first, turned):
+    """index -> value. A turned tensor was made with its axes in reverse order, then transposed."""
+    made = shape[::-1] if turned else shape
+    values = {index: first + i for i, index in enumerate(product(*map(range, made)))}
+    return {index[::-1]: v for index, v in values.items()} if turned else values
+
+
+def look(values, shape, index):
+    index = index[len(index) - len(shape):]
+    return values[tuple(0 if n == 1 else i for i, n in zip(index, shape))]
+
+
+def text(shape, values):
+    return " x ".join(map(str, shape)) + " | " + " ".join(map(str, values))
+
+
+WRONG_SHAPES = "std::invalid_argument"
+
+
+def reference(kind, a, b, turned):
+    if kind == "speed":
+        return ["1000 x 1000 | sum 1000000000", "1000 | sum 3000000"]
+    if kind == "huge":
+        return ["1000000 x 1000000", "7", "8"]
+    shape = joined(a, b)
+    if kind == "shape":
+        return [WRONG_SHAPES if shape is None else " x ".join(map(str, shape))]
+    x, y = counting(a, 1, turned), counting(b, 10, False)
+    if kind == "zip":
+        if shape is None:
+            return [WRONG_SHAPES]
+        return [text(shape, [look(x, a, i) * 100 - look(y, b, i) for i in product(*map(range, shape))])]
+    if shape != b:   # a must fit into b
+        return [WRONG_SHAPES]
+    if kind == "broadcast":
+        return [text(b, [look(x, a, i) for i in product(*map(range, b))])]
+    total = {i: 0 for i in product(*map(range, a))}   # sum_to: from b to a
+    for index in product(*map(range, b)):
+        end = index[len(b) - len(a):]
+        total[tuple(0 if n == 1 else i for i, n in zip(end, a))] += y[index]
+    return [text(a, total.values())]
+
+
+def cases():
+    out = []
+
+    def add(kind, a, b, turned=False, name=""):
+        out.append({"kind": kind, "a": a, "b": b, "turned": turned,
+                    "_name": name or f"{kind}: {a} and {b}" + (", the first one is a transposed view" if turned else "")})
+
+    for a, b in PAIRS + WRONG:
+        add("shape", a, b)
+    for a, b in PAIRS + WRONG[:3]:
+        add("zip", a, b)
+    add("zip", [2, 3], [3], True)
+    add("zip", [3, 1, 2], [2, 1], True)
+    fits = [[[3], [2, 3]], [[2, 1], [2, 3]], [[], [2, 2]], [[2, 1, 2], [3, 2, 2, 2]], [[2, 3], [2, 3]], [[1], [0]]]
+    wrong = [[[2, 3], [3]], [[2, 3], [2, 1]], [[2], [2, 3]], [[1, 3], [3]]]
+    for a, b in fits + wrong:
+        add("broadcast", a, b)
+    add("broadcast", [2, 3], [2, 2, 3], True)
+    for a, b in fits + wrong[:3]:
+        add("sum_to", a, b)
+    add("huge", [], [], name="a view with 10^12 elements that needs no memory, and shares its number")
+    add("speed", [], [], name="a million elements, 10 times")
+    return out
+
+
+def build():
+    return Problem(slug="broadcast_ops", title="Combine tensors of different shapes", difficulty="hard",
+                   summary="broadcasting, strides, recursion, function templates, numerical shapes",
+                   params=["kind", "a", "b", "turned"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"kind": "speed", "a": [], "b": [], "turned": False})
+```
+```cpp file=cpp/harness.cpp
+#include <algorithm>
+#include <numeric>
+#include <sstream>
+#include "gym_io.hpp"
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+using Shape = std::vector<std::size_t>;
+
+inline std::size_t count_of(const Shape& shape) {
+    return std::accumulate(shape.begin(), shape.end(), std::size_t{1}, std::multiplies<>());
+}
+
+// A window onto numbers in shared memory. Copies and views of a tensor share its numbers.
+class Tensor {
+public:
+    explicit Tensor(Shape shape, double fill = 0)
+        : Tensor(shape, std::vector<double>(count_of(shape), fill)) {}
+
+    Tensor(Shape shape, std::vector<double> values)
+        : numbers_(std::make_shared<std::vector<double>>(std::move(values))), shape_(std::move(shape)), steps_(row_steps(shape_)) {
+        if (numbers_->size() != count_of(shape_)) throw std::invalid_argument("the number of values doesn't fit the shape");
+    }
+
+    const Shape& shape() const { return shape_; }
+    const std::vector<std::size_t>& steps() const { return steps_; }
+    std::size_t size() const { return count_of(shape_); }
+    double* data() const { return numbers_->data() + offset_; }   // the element with all indices 0
+
+    double& at(const std::vector<std::size_t>& index) const {
+        if (index.size() != shape_.size()) throw std::out_of_range("wrong number of indices");
+        std::size_t position = 0;
+        for (std::size_t axis = 0; axis < index.size(); ++axis) {
+            if (index[axis] >= shape_[axis]) throw std::out_of_range("index too large");
+            position += index[axis] * steps_[axis];
+        }
+        return data()[position];
+    }
+
+    // The same numbers with another shape and other steps. The caller guarantees that all positions exist.
+    Tensor view(Shape shape, std::vector<std::size_t> steps, std::size_t skip = 0) const {
+        Tensor result = *this;
+        result.shape_ = std::move(shape);
+        result.steps_ = std::move(steps);
+        result.offset_ += skip;
+        return result;
+    }
+
+    Tensor transpose(std::size_t a, std::size_t b) const {
+        if (a >= shape_.size() || b >= shape_.size()) throw std::out_of_range("no such axis");
+        Tensor result = *this;
+        std::swap(result.shape_[a], result.shape_[b]);
+        std::swap(result.steps_[a], result.steps_[b]);
+        return result;
+    }
+
+    Tensor slice(std::size_t axis, std::size_t begin, std::size_t end) const {
+        if (axis >= shape_.size() || begin > end || end > shape_[axis]) throw std::out_of_range("no such part");
+        Tensor result = *this;
+        result.shape_[axis] = end - begin;
+        if (begin < end) result.offset_ += begin * steps_[axis];
+        return result;
+    }
+
+    // True if the numbers lie in memory in the order of the indices, without gaps.
+    bool contiguous() const {
+        if (size() == 0) return true;
+        std::size_t expected = 1;
+        for (std::size_t axis = shape_.size(); axis-- > 0;) {
+            if (shape_[axis] != 1 && steps_[axis] != expected) return false;
+            expected *= shape_[axis];
+        }
+        return true;
+    }
+
+    std::vector<double> values() const {
+        std::vector<double> out;
+        out.reserve(size());
+        append(out, 0, data());
+        return out;
+    }
+
+    Tensor copy() const { return Tensor(shape_, values()); }
+
+    Tensor reshape(Shape shape) const {
+        if (count_of(shape) != size()) throw std::invalid_argument("the new shape has another size");
+        if (!contiguous()) return Tensor(std::move(shape), values());
+        auto steps = row_steps(shape);
+        return view(std::move(shape), std::move(steps));
+    }
+
+private:
+    std::shared_ptr<std::vector<double>> numbers_;
+    std::size_t offset_ = 0;
+    Shape shape_;
+    std::vector<std::size_t> steps_;   // one step along an axis moves so many numbers in memory
+
+    static std::vector<std::size_t> row_steps(const Shape& shape) {
+        std::vector<std::size_t> steps(shape.size());
+        std::size_t step = 1;
+        for (std::size_t axis = shape.size(); axis-- > 0;) {
+            steps[axis] = step;
+            step *= shape[axis];
+        }
+        return steps;
+    }
+
+    void append(std::vector<double>& out, std::size_t axis, const double* from) const {
+        if (axis == shape_.size()) {
+            out.push_back(*from);
+            return;
+        }
+        for (std::size_t i = 0; i < shape_[axis]; ++i) append(out, axis + 1, from + i * steps_[axis]);
+    }
+};
+#include "solution.cpp"
+
+using Lines = std::vector<std::string>;
+
+Tensor counting(Shape shape, double first, bool turned) {
+    if (turned) std::reverse(shape.begin(), shape.end());
+    std::vector<double> values(count_of(shape));
+    std::iota(values.begin(), values.end(), first);
+    Tensor t(shape, std::move(values));
+    if (turned)
+        for (std::size_t i = 0, j = shape.size(); i + 1 < j; ++i) t = t.transpose(i, --j);
+    return t;
+}
+
+std::string show(const Shape& shape) {
+    std::string out;
+    for (std::size_t i = 0; i < shape.size(); ++i) out += (i ? " x " : "") + std::to_string(shape[i]);
+    return out;
+}
+
+std::string show(const Tensor& t) {
+    std::ostringstream out;
+    out.precision(15);
+    out << show(t.shape()) << " |";
+    const auto values = t.values();
+    if (values.empty()) out << ' ';
+    for (const double x : values) out << ' ' << x;
+    return out.str();
+}
+
+Lines run(const std::string& kind, const Shape& a, const Shape& b, bool turned) {
+    if (kind == "shape") return {show(broadcast_shape(a, b))};
+    if (kind == "huge") {
+        Tensor number(Shape{}, 7);
+        const Tensor many = broadcast_to(number, {1'000'000, 1'000'000});
+        Lines out{show(many.shape()), std::to_string(static_cast<int>(many.at({999'999, 5})))};
+        number.at({}) = 8;
+        out.push_back(std::to_string(static_cast<int>(many.at({5, 999'999}))));
+        return out;
+    }
+    const auto sum = [](const Tensor& t) {
+        double s = 0;
+        for (const double x : t.values()) s += x;
+        return show(t.shape()) + " | sum " + std::to_string(static_cast<long long>(s));
+    };
+    if (kind == "speed") {
+        const Tensor x({1000, 1000}, 1), y({1000}, 2);
+        Tensor z = x, s = y;
+        for (int i = 0; i < 10; ++i) z = zip(x, y, [&](double p, double q) { return p * q * 500; });
+        for (int i = 0; i < 10; ++i) s = sum_to(zip(x, y, std::plus<>()), {1000});
+        return {sum(z), sum(s)};
+    }
+    const Tensor x = counting(a, 1, turned), y = counting(b, 10, false);
+    if (kind == "zip") return {show(zip(x, y, [](double p, double q) { return p * 100 - q; }))};
+    if (kind == "broadcast") return {show(broadcast_to(x, b))};
+    return {show(sum_to(y, a))};
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto kind = gym::as<std::string>(args[0]);
+        const auto a = gym::as<Shape>(args[1]), b = gym::as<Shape>(args[2]);
+        const bool turned = gym::as<bool>(args[3]);
+        return gym::timed([&] {
+            try {
+                return run(kind, a, b, turned);
+            } catch (const std::invalid_argument&) {
+                return Lines{"std::invalid_argument"};
+            }
+        });
+    });
+}
+```
+
+### Editorial
+`broadcast_to` contains the whole idea in one line: an axis keeps its step if its size stays, and gets the step 0 if it grows. The starting value 0 for all steps already covers the missing axes.
+
+The check `broadcast_shape(t.shape(), shape) != shape` handles two errors at once. If the shapes don't fit, `broadcast_shape` throws. If they fit but `t` is the larger one, the result is different from `shape`.
+
+`detail::visit` goes through two tensors with the same shape. `zip` uses it to read from both, and `sum_to` to read from one and add to the other. Without this common function, there would be two recursions with the same possible mistakes.
+
+The recursion ends in a loop, not in single elements. The line `f(*x, *y)` for a tensor without axes is still necessary: a single number has no innermost axis.
+
+Both functions skip `visit` if there are no elements. In that case, `data()` can be a null pointer, and even `x + step` would be undefined behavior.
+
+`visit` is a function template with `F&`, so it works with every function object, and the compiler can put the call directly into the loop.
+
+The order of the arguments matters: `f(x, y)` with `x` from `a`. Tests with addition don't find a swap. Tests with subtraction do.
+
+## Multiply matrices fast
+id: tensor_matmul
+minutes: 11
+summary: Do the same multiplications in another order, and get the result many times faster.
+concepts: matrix multiplication, caches, loop order, blocking, measuring
+
+**Goal:** make a matrix product fast by moving through memory in the right order. You need caches from chapter 21. Here you use them for the operation that takes most of the time in neural networks.
+
+### What the product is
+
+Each row of `a` meets each column of `b`. The numbers are multiplied in pairs and added:
+
+| `a` (2 × 3) | `b` (3 × 2) | Result (2 × 2) |
+|---|---|---|
+| `1 2 3` | `1 0` | `1·1 + 2·0 + 3·1 = 4`, `1·0 + 2·1 + 3·1 = 5` |
+| `4 5 6` | `0 1` | `4·1 + 5·0 + 6·1 = 10`, `4·0 + 5·1 + 6·1 = 11` |
+| | `1 1` | |
+
+In general: a `rows × inner` matrix times an `inner × columns` matrix gives a `rows × columns` matrix. The inner sizes must be equal. The work is `rows · inner · columns` multiplications. For 1024 × 1024 matrices that is about a thousand million.
+
+### Why the definition is slow
+
+The definition gives three loops: `i` for the rows, `j` for the columns, `k` for the sum. The innermost one is:
+
+```cpp
+for (std::size_t k = 0; k < inner; ++k) sum += a[i * inner + k] * b[k * columns + j];
+```
+
+Look at the steps. In `a` the loop moves by 1. In `b` it moves by `columns`. With 1024 columns, each step jumps 8 KB. The processor loads 64 bytes at each place, uses 8 of them, and has thrown the rest away when the next column needs it.
+
+The three loops can be written in any order: each one adds the same products to the same places. With `k` in the middle and `j` inside, all steps are 1 or 0:
+
+| Innermost loop | `a` | `b` | Result |
+|---|---|---|---|
+| `k`, the definition | 1 | `columns` | 0 |
+| `i` | `inner` | 0 | `columns` |
+| `j` | 0 | 1 | 1 |
+
+```cpp
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+std::vector<double> multiply(const std::vector<double>& a, const std::vector<double>& b,
+                             std::size_t rows, std::size_t inner, std::size_t columns) {
+    std::vector<double> result(rows * columns);
+    for (std::size_t i = 0; i < rows; ++i)
+        for (std::size_t k = 0; k < inner; ++k) {
+            const double factor = a[i * inner + k];
+            for (std::size_t j = 0; j < columns; ++j) result[i * columns + j] += factor * b[k * columns + j];
+        }
+    return result;
+}
+
+int main() {
+    for (const double x : multiply({1, 2, 3, 4, 5, 6}, {1, 0, 0, 1, 1, 1}, 2, 3, 2)) std::cout << x << ' ';
+    std::cout << '\n';
+}
+```
+
+This program prints `4 5 10 11`. The inner loop now says: add a multiple of row `k` of `b` to row `i` of the result. The numbers in the result grow bit by bit, so they must start at 0.
+
+### How much it matters
+
+Square matrices on one computer, GCC with `-O2`, in milliseconds:
+
+| Size | `k` inside, the definition | `i` inside | `j` inside | `j` inside, with blocks |
+|---|---|---|---|---|
+| 128 | 2.3 | 6.0 | 1.1 | 0.9 |
+| 512 | 330 | 740 | 75 | 63 |
+| 1024 | 8 800 | 12 600 | 600 | 490 |
+
+All versions do exactly the same multiplications. From 512 to 1024, the work grows 8 times. The definition takes 27 times as long, because its data no longer fit into the cache. The good order takes 8 times as long, as expected.
+
+### Blocks
+
+Even with the good order, each row of the result needs all of `b`. If `b` is larger than the cache, it is loaded again for each row.
+
+**Blocking** changes the order once more. Take only a block of rows of `b`, for example 64. Use it for **all** rows of `a`, then take the next block. While a block is in use, it stays in the cache:
+
+```cpp
+for (std::size_t first = 0; first < inner; first += 64)
+    for (std::size_t i = 0; i < rows; ++i)
+        for (std::size_t k = first; k < std::min(inner, first + 64); ++k)
+            // the inner loop as before
+```
+
+In the table, this saves about a fifth. The best size depends on the computer and on the width of `b`, so measure.
+
+Real libraries go further. They copy blocks into a compact form, calculate several numbers with one instruction, and use all processor cores. That is why programs use OpenBLAS, or MKL from Intel, for this operation.
+
+### Views
+
+The fast loops expect that rows lie one after the other. A transposed view doesn't fit. Copy it first: for 1024 × 1024 matrices that is one million steps, next to a thousand million multiplications.
+
+### Practice
+
+Change the program and run it again.
+
+1. Exchange the loops for `i` and `k`. The result is the same.
+2. Move `result` out of the function and call the program's `multiply` twice with the same one. Without setting it to 0 first, the second result is added to the first.
+3. Measure both orders on your computer with 1000 × 1000 matrices and `-O2`, then with `-O3 -march=native`. Print one element of the result, so the compiler can't remove the work.
+
+**Further reading:** [What every programmer should know about memory, section 6.2](https://people.freebsd.org/~lstewart/articles/cpumemory.pdf). The [GPU gym](#/gym/gpu) has the same operation as a CUDA kernel.
+
+## Multiply matrices the way the cache likes
+id: fast_matmul
+difficulty: medium
+minutes: 25
+summary: Multiply two matrices faster than the three loops of the definition.
+concepts: matrix multiplication, loop order, caches, contiguous memory
+
+Write `matmul.hpp` with one function:
+
+```cpp
+Tensor matmul(const Tensor& a, const Tensor& b);   // the matrix product of a and b
+```
+
+- `a` has the shape `{rows, inner}` and `b` has the shape `{inner, columns}`. The result has the shape `{rows, columns}`.
+- If one of them doesn't have two axes, or if the inner sizes are different, throw `std::invalid_argument`.
+- Each size can be 0. If only `inner` is 0, all elements of the result are 0.
+- The inputs can be views with any steps, for example transposed ones.
+- The inputs don't change.
+
+`Tensor` from the first lab of this chapter is available.
+
+#### Speed
+
+The last test multiplies 24 × 2048 by 2048 × 2048. It runs your function and the three loops of the definition, and compares the best times. Yours must need less than 80 percent of the time. With a good order of the loops it needs about half, so you have some room.
+
+### Hints
+- `at` checks each index and gets a `std::vector` for each call. That is too slow for the inner loop. Use `data()`.
+- `data()` with simple steps is only right for contiguous tensors. What can you do with the others?
+- Which loop has to be inside, so that all steps are 1 or 0?
+- Get the addresses of the two rows before the inner loop. Then the loop contains only `to[j] += factor * row[j]`.
+
+### Starter
+```cpp
+#pragma once
+#include <cstddef>
+#include <stdexcept>
+#if __has_include("tensor.hpp")   // on your computer. The grader brings its own Tensor
+#include "tensor.hpp"
+#endif
+
+inline Tensor matmul(const Tensor& a, const Tensor& b) {
+    return a;
+}
+```
+
+### Solution
+```cpp
+#pragma once
+#include <algorithm>
+#include <cstddef>
+#include <stdexcept>
+#include <vector>
+#if __has_include("tensor.hpp")
+#include "tensor.hpp"
+#endif
+
+inline Tensor matmul(const Tensor& a, const Tensor& b) {
+    if (a.shape().size() != 2 || b.shape().size() != 2 || a.shape()[1] != b.shape()[0])
+        throw std::invalid_argument("these matrices can't be multiplied");
+    const std::size_t rows = a.shape()[0], inner = a.shape()[1], columns = b.shape()[1];
+    // Views become ordinary matrices: rows one after the other, without gaps.
+    const Tensor left = a.contiguous() ? a : a.copy();
+    const Tensor right = b.contiguous() ? b : b.copy();
+    Tensor result({rows, columns});
+    if (rows == 0 || inner == 0 || columns == 0) return result;
+
+    constexpr std::size_t kBlock = 64;   // so many rows of `right` stay in the cache
+    for (std::size_t first = 0; first < inner; first += kBlock) {
+        const std::size_t last = std::min(inner, first + kBlock);
+        for (std::size_t i = 0; i < rows; ++i) {
+            const double* from = left.data() + i * inner;
+            double* to = result.data() + i * columns;
+            for (std::size_t k = first; k < last; ++k) {
+                const double factor = from[k];
+                const double* row = right.data() + k * columns;
+                for (std::size_t j = 0; j < columns; ++j) to[j] += factor * row[j];
+            }
+        }
+    }
+    return result;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(kind, a, b, turned):
+    if kind == "speed":
+        return ["the result is right", "faster than three simple loops"]
+    if len(a) != 2 or len(b) != 2 or a[1] != b[0]:
+        return ["std::invalid_argument"]
+    # Element (i, j) of a: a counting matrix, or a view of one that was made with its axes the other way round.
+    x = [[1 + (j * a[0] + i if "a" in turned else i * a[1] + j) for j in range(a[1])] for i in range(a[0])]
+    y = [[-3 + (j * b[0] + i if "b" in turned else i * b[1] + j) for j in range(b[1])] for i in range(b[0])]
+    values = [sum(p * row[j] for p, row in zip(line, y)) for line in x for j in range(b[1])]
+    return [f"{a[0]} x {b[1]} | " + " ".join(map(str, values))]
+
+
+def cases():
+    out = []
+
+    def add(a, b, turned="", name=""):
+        out.append({"kind": "speed" if name else "product", "a": a, "b": b, "turned": turned,
+                    "_name": name or f"{a} times {b}" + (f", transposed views: {' and '.join(turned)}" if turned else "")})
+
+    for a, b in [([1, 1], [1, 1]), ([2, 3], [3, 2]), ([3, 2], [2, 4]), ([1, 4], [4, 1]), ([4, 1], [1, 4]), ([5, 70], [70, 3]),
+                 ([3, 129], [129, 2]), ([2, 64], [64, 65]), ([67, 2], [2, 1]), ([2, 0], [0, 3]), ([0, 2], [2, 3]), ([2, 3], [3, 0])]:
+        add(a, b)
+    for turned in ("a", "b", "ab"):
+        add([2, 3], [3, 4], turned)
+        add([3, 66], [66, 5], turned)
+    for a, b in [([2, 3], [2, 3]), ([2, 3], [4, 2]), ([3], [3, 2]), ([2, 3], [3]), ([2, 2, 2], [2, 2]), ([], [])]:
+        add(a, b)
+    add([24, 2048], [2048, 2048], name="speed: 24 x 2048 times 2048 x 2048")
+    return out
+
+
+def build():
+    return Problem(slug="fast_matmul", title="Multiply matrices the way the cache likes", difficulty="medium",
+                   summary="matrix multiplication, loop order, caches, contiguous memory, views",
+                   params=["kind", "a", "b", "turned"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"kind": "speed", "a": [24, 2048], "b": [2048, 2048], "turned": ""})
+```
+```cpp file=cpp/harness.cpp
+#include <algorithm>
+#include <chrono>
+#include <sstream>
+#include "gym_io.hpp"
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+using Shape = std::vector<std::size_t>;
+
+inline std::size_t count_of(const Shape& shape) {
+    return std::accumulate(shape.begin(), shape.end(), std::size_t{1}, std::multiplies<>());
+}
+
+// A window onto numbers in shared memory. Copies and views of a tensor share its numbers.
+class Tensor {
+public:
+    explicit Tensor(Shape shape, double fill = 0)
+        : Tensor(shape, std::vector<double>(count_of(shape), fill)) {}
+
+    Tensor(Shape shape, std::vector<double> values)
+        : numbers_(std::make_shared<std::vector<double>>(std::move(values))), shape_(std::move(shape)), steps_(row_steps(shape_)) {
+        if (numbers_->size() != count_of(shape_)) throw std::invalid_argument("the number of values doesn't fit the shape");
+    }
+
+    const Shape& shape() const { return shape_; }
+    const std::vector<std::size_t>& steps() const { return steps_; }
+    std::size_t size() const { return count_of(shape_); }
+    double* data() const { return numbers_->data() + offset_; }   // the element with all indices 0
+
+    double& at(const std::vector<std::size_t>& index) const {
+        if (index.size() != shape_.size()) throw std::out_of_range("wrong number of indices");
+        std::size_t position = 0;
+        for (std::size_t axis = 0; axis < index.size(); ++axis) {
+            if (index[axis] >= shape_[axis]) throw std::out_of_range("index too large");
+            position += index[axis] * steps_[axis];
+        }
+        return data()[position];
+    }
+
+    // The same numbers with another shape and other steps. The caller guarantees that all positions exist.
+    Tensor view(Shape shape, std::vector<std::size_t> steps, std::size_t skip = 0) const {
+        Tensor result = *this;
+        result.shape_ = std::move(shape);
+        result.steps_ = std::move(steps);
+        result.offset_ += skip;
+        return result;
+    }
+
+    Tensor transpose(std::size_t a, std::size_t b) const {
+        if (a >= shape_.size() || b >= shape_.size()) throw std::out_of_range("no such axis");
+        Tensor result = *this;
+        std::swap(result.shape_[a], result.shape_[b]);
+        std::swap(result.steps_[a], result.steps_[b]);
+        return result;
+    }
+
+    Tensor slice(std::size_t axis, std::size_t begin, std::size_t end) const {
+        if (axis >= shape_.size() || begin > end || end > shape_[axis]) throw std::out_of_range("no such part");
+        Tensor result = *this;
+        result.shape_[axis] = end - begin;
+        if (begin < end) result.offset_ += begin * steps_[axis];
+        return result;
+    }
+
+    // True if the numbers lie in memory in the order of the indices, without gaps.
+    bool contiguous() const {
+        if (size() == 0) return true;
+        std::size_t expected = 1;
+        for (std::size_t axis = shape_.size(); axis-- > 0;) {
+            if (shape_[axis] != 1 && steps_[axis] != expected) return false;
+            expected *= shape_[axis];
+        }
+        return true;
+    }
+
+    std::vector<double> values() const {
+        std::vector<double> out;
+        out.reserve(size());
+        append(out, 0, data());
+        return out;
+    }
+
+    Tensor copy() const { return Tensor(shape_, values()); }
+
+    Tensor reshape(Shape shape) const {
+        if (count_of(shape) != size()) throw std::invalid_argument("the new shape has another size");
+        if (!contiguous()) return Tensor(std::move(shape), values());
+        auto steps = row_steps(shape);
+        return view(std::move(shape), std::move(steps));
+    }
+
+private:
+    std::shared_ptr<std::vector<double>> numbers_;
+    std::size_t offset_ = 0;
+    Shape shape_;
+    std::vector<std::size_t> steps_;   // one step along an axis moves so many numbers in memory
+
+    static std::vector<std::size_t> row_steps(const Shape& shape) {
+        std::vector<std::size_t> steps(shape.size());
+        std::size_t step = 1;
+        for (std::size_t axis = shape.size(); axis-- > 0;) {
+            steps[axis] = step;
+            step *= shape[axis];
+        }
+        return steps;
+    }
+
+    void append(std::vector<double>& out, std::size_t axis, const double* from) const {
+        if (axis == shape_.size()) {
+            out.push_back(*from);
+            return;
+        }
+        for (std::size_t i = 0; i < shape_[axis]; ++i) append(out, axis + 1, from + i * steps_[axis]);
+    }
+};
+#include "solution.cpp"
+
+using Lines = std::vector<std::string>;
+
+Tensor counting(const Shape& shape, double first, bool turned) {
+    std::vector<double> values(count_of(shape));
+    for (std::size_t i = 0; i < values.size(); ++i) values[i] = first + static_cast<double>(i);
+    if (turned) return Tensor({shape.at(1), shape.at(0)}, std::move(values)).transpose(0, 1);
+    return Tensor(shape, std::move(values));
+}
+
+Tensor simple_loops(const Tensor& a, const Tensor& b) {
+    const std::size_t rows = a.shape()[0], inner = a.shape()[1], columns = b.shape()[1];
+    Tensor result({rows, columns});
+    const double *x = a.data(), *y = b.data();
+    double* z = result.data();
+    for (std::size_t i = 0; i < rows; ++i)
+        for (std::size_t j = 0; j < columns; ++j) {
+            double sum = 0;
+            for (std::size_t k = 0; k < inner; ++k) sum += x[i * inner + k] * y[k * columns + j];
+            z[i * columns + j] = sum;
+        }
+    return result;
+}
+
+template <class F>
+double best_ms(int times, F f) {
+    double best = 1e300;
+    for (int i = 0; i < times; ++i) {
+        const auto begin = std::chrono::steady_clock::now();
+        f();
+        best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+    }
+    return best;
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto kind = gym::as<std::string>(args[0]);
+        const auto a = gym::as<Shape>(args[1]), b = gym::as<Shape>(args[2]);
+        const auto turned = gym::as<std::string>(args[3]);
+        const Tensor x = counting(a, 1, turned.find('a') != std::string::npos), y = counting(b, -3, turned.find('b') != std::string::npos);
+        if (kind == "speed") {
+            Tensor result(Shape{0}), simple(Shape{0});
+            const double limit = 0.8 * best_ms(3, [&] { simple = simple_loops(x, y); });
+            gym::Result timed = gym::timed([&] {
+                result = matmul(x, y);
+                return Lines{};
+            });
+            const auto same = [&] {
+                if (result.shape() != simple.shape()) return false;
+                const auto got = result.values(), want = simple.values();
+                for (std::size_t i = 0; i < got.size(); ++i)
+                    if (std::abs(got[i] - want[i]) > 1e-9 * std::abs(want[i])) return false;
+                return true;
+            };
+            const bool fast = best_ms(1, [&] { matmul(x, y); }) < limit || best_ms(4, [&] { matmul(x, y); }) < limit;
+            timed.json = gym::dump(Lines{same() ? "the result is right" : "the result is wrong",
+                                fast ? "faster than three simple loops" : "not faster than three simple loops"});
+            return timed;
+        }
+        return gym::timed([&] {
+            try {
+                const Tensor result = matmul(x, y);
+                std::ostringstream out;
+                out.precision(15);
+                for (std::size_t i = 0; i < result.shape().size(); ++i) out << (i ? " x " : "") << result.shape()[i];
+                out << " |";
+                const auto values = result.values();
+                if (values.empty()) out << ' ';
+                for (const double v : values) out << ' ' << v;
+                return Lines{out.str()};
+            } catch (const std::invalid_argument&) {
+                return Lines{"std::invalid_argument"};
+            }
+        });
+    });
+}
+```
+
+### Editorial
+The function has two parts. The first one turns every input into the simple case: two axes, equal inner sizes, rows one after the other. The second part is then short and fast, and needs no special cases.
+
+`a.contiguous() ? a : a.copy()` copies only if it is necessary. In the first case, `left` is a cheap view of the same numbers.
+
+The inner loop has no calculation of indices except `j`. All three addresses move by one element or not at all. So the processor loads complete cache lines and uses all of them. The compiler can also calculate several elements with one instruction.
+
+The outer loop takes 64 rows of `right` at a time. `std::min(inner, first + kBlock)` handles the last block, which can be shorter. A block of 64 rows with 2048 numbers has 1 MB, so it fits into the second or third level of the cache on most computers.
+
+Because the products are now added in several rounds, the result must start at 0, and each block must add to it. The constructor of `Tensor` provides the zeros.
+
+Another good solution transposes `b` into a copy and keeps the loops of the definition. Then both inner steps are 1. It is a bit slower here, because adding up one single sum allows fewer tricks: the order of additions with `double` changes the rounding, so the compiler must keep it.
+
+## Find out who is responsible
+id: tensor_gradients
+minutes: 13
+summary: Record each calculation in a graph, then walk back through it to learn how each input changes the result.
+concepts: gradients, chain rule, graphs, topological order, shared ownership
+
+**Goal:** calculate how a result reacts to each of its inputs, with one walk back through the calculation. You need graphs and topological order from chapters 13 and 14.
+
+### The question
+
+A network has weights, and its result has an error. To improve the network, you want to know for **each** weight: does the error grow or shrink if this weight gets a little larger, and how fast? This number is the **gradient** of the weight.
+
+| Gradient of `w` | A small change of `w` by `h` changes the error by about |
+|---|---|
+| 3 | `3 · h` |
+| −0.5 | `−0.5 · h`, so a larger `w` is better |
+| 0 | Nothing |
+
+You could try it: change one weight, calculate everything again, compare. With a million weights, you calculate everything a million times. The method in this lesson needs only about as much time as two or three calculations, for all weights together.
+
+### One rule for each operation
+
+Each operation only has to know how its own result reacts to its own inputs:
+
+| Operation | If `a` grows by `h`, the result grows by | If `b` grows by `h` |
+|---|---|---|
+| `a + b` | `h` | `h` |
+| `a * b` | `b · h` | `a · h` |
+| `tanh(a)` | `(1 − y²) · h`, where `y` is the result | |
+
+The **chain rule** connects them: if `y` reacts to `a` with the factor 3, and the error reacts to `y` with the factor 2, then the error reacts to `a` with the factor 6. The factors are multiplied along the way.
+
+If a value is used in several places, it changes the error in several ways. These effects are **added**.
+
+### Record, then walk back
+
+While the program calculates, it records each operation: the result, the inputs and the factors. This gives a graph. Then it starts at the error, whose gradient is 1, and passes the gradients back to the inputs:
+
+<figure>
+<svg viewBox="0 0 520 130" width="520" role="img" aria-label="x is 2 and w is 3. Their product p is 6. The sum of p and x is e, which is 8. Going back, e has the gradient 1, p has 1, w has 2, and x gets 1 from the sum and 3 from the product, together 4." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M10 14h110v36H10zM10 80h110v36H10zM205 14h110v36H205zM400 47h110v36H400z"/>
+<path d="M120 92l81-50m-9 1l9-1-5 8M120 32h81m-8-5l8 5-8 5M315 36l81 25m-9 2l9-2-6-7M120 102l276-32m-9-4l9 4-8 6"/>
+</g>
+<g font-family="monospace" font-size="13" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="65" y="37">w = 3 | 2</text><text x="65" y="103">x = 2 | 1+3</text><text x="260" y="37">p = 6 | 1</text><text x="455" y="70">e = 8 | 1</text>
+</g>
+</svg>
+<figcaption>e = w · x + x. Behind each value is its gradient. x is used twice, so it gets two parts.</figcaption>
+</figure>
+
+This program does it for single numbers. Each value has a place in a list, and an operation remembers the places of its inputs:
+
+```cpp
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+struct Entry {
+    double value;
+    std::size_t a = 0, b = 0;          // the places of the inputs
+    double factor_a = 0, factor_b = 0;   // how the result reacts to them
+};
+
+struct Tape {
+    std::vector<Entry> entries;
+
+    std::size_t add(Entry entry) {
+        entries.push_back(entry);
+        return entries.size() - 1;
+    }
+    std::size_t input(double value) { return add({value}); }
+    std::size_t plus(std::size_t a, std::size_t b) { return add({entries[a].value + entries[b].value, a, b, 1, 1}); }
+    std::size_t times(std::size_t a, std::size_t b) {
+        const double x = entries[a].value, y = entries[b].value;
+        return add({x * y, a, b, y, x});
+    }
+
+    std::vector<double> gradients(std::size_t result) const {
+        std::vector<double> slope(entries.size());
+        slope[result] = 1;
+        for (std::size_t i = result + 1; i-- > 0;) {   // from the result back to the first input
+            slope[entries[i].a] += slope[i] * entries[i].factor_a;
+            slope[entries[i].b] += slope[i] * entries[i].factor_b;
+        }
+        return slope;
+    }
+};
+
+int main() {
+    Tape tape;
+    const std::size_t w = tape.input(3), x = tape.input(2);
+    const std::size_t error = tape.plus(tape.times(w, x), x);
+    const std::vector<double> slope = tape.gradients(error);
+    std::cout << tape.entries[error].value << ' ' << slope[w] << ' ' << slope[x] << '\n';
+}
+```
+
+This program prints `8 2 4`. Check it by hand: with `w = 3.01` the error is 8.02, so it grows twice as fast as `w`.
+
+The order is essential. An entry may pass its gradient on only when it is complete, which means after all operations that use it. In the list this is easy: an operation always comes after its inputs, so walking from back to front is right.
+
+### A graph instead of a list
+
+A list grows until somebody clears it. Libraries like PyTorch use nodes with shared pointers instead: each result owns its inputs. If nobody needs a result any more, its part of the graph disappears by itself.
+
+Then three things need care:
+
+| Point | Why |
+|---|---|
+| Find an order yourself | Start at the result and sort the nodes topologically. Without the list of visited nodes, 60 steps like `x = x + x` would be 2<sup>60</sup> ways |
+| No recursion over the depth of the graph | A chain can have 100 000 nodes, and each nested call needs a part of the stack |
+| No cycles of shared pointers | A node that owns itself, for example through a lambda, is never freed |
+
+The second point also concerns the **destructor**. If the last node goes, its pointers free their nodes, which free their nodes, and so on. The calls are nested, although nobody wrote a recursion. The remedy is a destructor that moves the pointers into its own list and works through it in a loop.
+
+### With tensors
+
+For tensors, each value and each gradient is a tensor of the same shape. The rules stay nearly the same. `g` is the gradient of the result:
+
+| Operation | Part for `a` | Part for `b` |
+|---|---|---|
+| `a + b` | `g` | `g` |
+| `a * b`, element by element | `g * b` | `g * a` |
+| `matmul(a, b)` | `matmul(g, transposed b)` | `matmul(transposed a, g)` |
+| `tanh(a)`, element by element | `g * (1 − y²)` | |
+| `sum(a)` | `g`, repeated in the shape of `a` | |
+
+If `a` was enlarged by broadcasting, its part has the large shape. Each number of `a` was used many times, so its effects are added: that is `sum_to(part, shape of a)`.
+
+You don't have to remember the line for `matmul`. The shapes allow only this one: `a` is `{n, k}`, `b` is `{k, m}` and `g` is `{n, m}`, and the part for `a` must be `{n, k}` again.
+
+### Practice
+
+Change the program and run it again.
+
+1. Replace both `+=` in `gradients` by `=`. `x` now gets 3 instead of 4, because the second part overwrites the first. `w` even gets 0: the inputs `w` and `x` have no inputs of their own, so they write 0 to place 0, where `w` is. With `+=`, that did no harm.
+2. Calculate `x * x` with `x = 5`. The gradient is 10, and `times` needs no special case for equal inputs.
+3. Add the operation `minus`. Which factors does it need?
+
+**Further reading:** [Calculus on computational graphs](https://colah.github.io/posts/2015-08-Backprop/), [How PyTorch records the graph](https://docs.pytorch.org/docs/stable/notes/autograd.html)
+
+## Gradients from a graph
+id: autograd
+difficulty: hard
+minutes: 60
+summary: Record operations on tensors, and calculate the gradients of all inputs in one walk back.
+concepts: graphs, topological order, shared ownership, std::function, chain rule
+
+Write `autograd.hpp`. A `Var` is a tensor that remembers how it was calculated:
+
+| Function | Result |
+|---|---|
+| `Var(tensor)` | An input |
+| `a + b`, `a * b` | Element by element, with broadcasting |
+| `matmul(a, b)` | The matrix product |
+| `tanh(a)` | Element by element |
+| `sum(a)` | The sum of all elements. Its shape is `{}` |
+| `v.value()` | The tensor |
+| `r.backward()` | Calculates the gradient of `r` for `r` itself and for everything that `r` was calculated from |
+| `v.grad()` | The gradient of `v` from the last `backward` that reached it. Before that, zeros. It has the shape of `v` |
+
+#### Rules
+
+- A copy of a `Var` means the same variable. After `const Var y = x;`, both have the same gradient.
+- `backward` first forgets the old gradients of all nodes that it reaches. So calling it twice gives the same result as calling it once.
+- `backward` works if the result has exactly one element, with any number of axes. Otherwise it throws `std::logic_error`.
+- A result stays usable when others are gone: after `y = x * x`, somebody may calculate something from `y` and throw it away. `y.backward()` must still work.
+- When the last `Var` of a calculation is gone, all its memory is freed. The test looks for leaks.
+
+One test makes a chain of 100 000 additions. Another one uses each result twice, 60 times in a row.
+
+`Tensor`, `broadcast_to`, `zip`, `sum_to` and `matmul` from the last three labs are available. The rules for the gradients are in the table at the end of the last lesson.
+
+#### Example
+
+```cpp
+const Var x(Tensor({3}, {1, 2, 3})), w(Tensor(Shape{}, 2));
+const Var r = sum(x * w);
+r.backward();          // w.grad() is 6, and x.grad() is 2 2 2
+```
+
+### Hints
+- A `Node` has a value, a gradient, its inputs as shared pointers, and a function that passes the gradient on to the inputs. A `Var` has only a shared pointer to a node.
+- One function in `Node` that adds a part to the gradient can also call `sum_to`. Then no operation has to think about broadcasting.
+- The function that passes the gradient on can get its own node as an argument. If it captured a shared pointer to it, the node would own itself.
+- For the order, use a depth-first search with your own stack: a node and the number of inputs that you have already looked at. A node is finished after all its inputs. Then walk through the finished nodes from the last one to the first.
+- In the destructor of a node, move the inputs into a vector. Take one after the other. If `use_count()` is 1, nobody else needs this node, so its inputs go into the vector, too.
+
+### Starter
+```cpp
+#pragma once
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+#if __has_include("tensor.hpp")   // on your computer. The grader brings its own versions
+#include "matmul.hpp"
+#include "ops.hpp"
+#include "tensor.hpp"
+#endif
+
+class Var {
+public:
+    explicit Var(Tensor value) : node_(std::make_shared<Node>(std::move(value))) {}
+
+    const Tensor& value() const { return node_->value; }
+    const Tensor& grad() const { return node_->grad; }
+
+    void backward() const {
+    }
+
+    friend Var operator+(const Var& a, const Var& b) {
+        return Var(zip(a.value(), b.value(), std::plus<>()));   // the result doesn't know its inputs yet
+    }
+
+    friend Var operator*(const Var& a, const Var& b) {
+        return a;
+    }
+
+    friend Var matmul(const Var& a, const Var& b) {
+        return a;
+    }
+
+    friend Var tanh(const Var& a) {
+        return a;
+    }
+
+    friend Var sum(const Var& a) {
+        return a;
+    }
+
+private:
+    struct Node {
+        Tensor value, grad;
+
+        explicit Node(Tensor v) : value(std::move(v)), grad(value.shape()) {}
+    };
+
+    std::shared_ptr<Node> node_;
+};
+```
+
+### Solution
+```cpp
+#pragma once
+#include <cmath>
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+#if __has_include("tensor.hpp")
+#include "matmul.hpp"
+#include "ops.hpp"
+#include "tensor.hpp"
+#endif
+
+// A tensor that remembers how it was computed.
+class Var {
+public:
+    explicit Var(Tensor value) : node_(std::make_shared<Node>(std::move(value))) {}
+
+    const Tensor& value() const { return node_->value; }
+    const Tensor& grad() const { return node_->grad; }
+
+    void backward() const {
+        if (value().size() != 1) throw std::logic_error("backward needs a result with one number");
+        const std::vector<Node*> order = results_last(node_.get());
+        for (Node* node : order) node->grad = Tensor(node->value.shape());
+        node_->grad = Tensor(value().shape(), 1.0);
+        for (std::size_t i = order.size(); i-- > 0;)
+            if (order[i]->pass_back) order[i]->pass_back(*order[i]);
+    }
+
+    friend Var operator+(const Var& a, const Var& b) {
+        return Var(zip(a.value(), b.value(), std::plus<>()), {a.node_, b.node_}, [](Node& result) {
+            result.inputs[0]->add(result.grad);
+            result.inputs[1]->add(result.grad);
+        });
+    }
+
+    friend Var operator*(const Var& a, const Var& b) {
+        return Var(zip(a.value(), b.value(), std::multiplies<>()), {a.node_, b.node_}, [](Node& result) {
+            Node &x = *result.inputs[0], &y = *result.inputs[1];
+            x.add(zip(result.grad, y.value, std::multiplies<>()));
+            y.add(zip(result.grad, x.value, std::multiplies<>()));
+        });
+    }
+
+    friend Var matmul(const Var& a, const Var& b) {
+        return Var(matmul(a.value(), b.value()), {a.node_, b.node_}, [](Node& result) {
+            Node &x = *result.inputs[0], &y = *result.inputs[1];
+            x.add(matmul(result.grad, y.value.transpose(0, 1)));
+            y.add(matmul(x.value.transpose(0, 1), result.grad));
+        });
+    }
+
+    friend Var tanh(const Var& a) {
+        return Var(zip(a.value(), Tensor({}), [](double x, double) { return std::tanh(x); }), {a.node_}, [](Node& result) {
+            result.inputs[0]->add(zip(result.grad, result.value, [](double g, double y) { return g * (1 - y * y); }));
+        });
+    }
+
+    friend Var sum(const Var& a) {
+        return Var(sum_to(a.value(), {}), {a.node_}, [](Node& result) {
+            result.inputs[0]->add(broadcast_to(result.grad, result.inputs[0]->value.shape()));
+        });
+    }
+
+private:
+    struct Node {
+        Tensor value, grad;
+        std::vector<std::shared_ptr<Node>> inputs;
+        std::function<void(Node&)> pass_back;   // adds to the gradients of the inputs
+
+        explicit Node(Tensor v) : value(std::move(v)), grad(value.shape()) {}
+        Node(const Node&) = delete;
+        Node& operator=(const Node&) = delete;
+
+        // Without this, a long chain of nodes would be destroyed by one nested call for each node.
+        ~Node() {
+            std::vector<std::shared_ptr<Node>> rest = std::move(inputs);
+            while (!rest.empty()) {
+                const std::shared_ptr<Node> node = std::move(rest.back());
+                rest.pop_back();
+                if (node.use_count() > 1) continue;   // somebody else still needs it
+                for (auto& input : node->inputs) rest.push_back(std::move(input));
+                node->inputs.clear();
+            }
+        }
+
+        void add(const Tensor& part) { grad = zip(grad, sum_to(part, value.shape()), std::plus<>()); }
+    };
+
+    std::shared_ptr<Node> node_;
+
+    Var(Tensor value, std::vector<std::shared_ptr<Node>> inputs, std::function<void(Node&)> pass_back) : Var(std::move(value)) {
+        node_->inputs = std::move(inputs);
+        node_->pass_back = std::move(pass_back);
+    }
+
+    // All nodes behind `last`, each one after its inputs.
+    static std::vector<Node*> results_last(Node* last) {
+        struct Visit {
+            Node* node;
+            std::size_t next = 0;   // the next input to look at
+        };
+        std::vector<Node*> order;
+        std::unordered_set<Node*> seen{last};
+        std::vector<Visit> open{{last}};
+        while (!open.empty()) {
+            Visit& visit = open.back();
+            if (visit.next == visit.node->inputs.size()) {
+                order.push_back(visit.node);
+                open.pop_back();
+                continue;
+            }
+            Node* input = visit.node->inputs[visit.next++].get();
+            if (seen.insert(input).second) open.push_back({input});
+        }
+        return order;
+    }
+};
+```
+
+### Files
+```python file=problem.py
+import math
+from itertools import product
+
+from gymkit.spec import Problem
+
+# A small stack machine: a name pushes a variable, "+" and "*" combine two values, "@" multiplies matrices,
+# "dup" pushes the last value again, "swap" changes the order of two values, "f*20" repeats steps.
+CASES = {
+    "one sum": ("x sum", {"x": [3]}),
+    "x + y": ("x y + sum", {"x": [2], "y": [2]}),
+    "x * y": ("x y * sum", {"x": [3], "y": [3]}),
+    "x * x uses x twice": ("x x * sum", {"x": [3]}),
+    "x + x": ("x x + sum", {"x": [2, 2]}),
+    "tanh": ("x tanh sum", {"x": [4]}),
+    "tanh of tanh": ("x tanh tanh sum", {"x": [4]}),
+    "a number and no sum": ("x y * x +", {"x": [], "y": []}),
+    "a result with the shape 1 x 1": ("x y @", {"x": [1, 3], "y": [3, 1]}),
+    "matrix product": ("x y @ sum", {"x": [2, 3], "y": [3, 4]}),
+    "matrix product with weights": ("x y @ z * sum", {"x": [2, 3], "y": [3, 2], "z": [2, 2]}),
+    "a matrix times itself": ("x x @ y * sum", {"x": [3, 3], "y": [3, 3]}),
+    "broadcast a row": ("x y + z * sum", {"x": [2, 3], "y": [3], "z": [2, 3]}),
+    "broadcast a column": ("x y * z * sum", {"x": [2, 3], "y": [2, 1], "z": [2, 3]}),
+    "broadcast both sides": ("x y * z * sum", {"x": [2, 1], "y": [1, 3], "z": [2, 3]}),
+    "broadcast one number": ("x y * tanh sum", {"x": [], "y": [2, 2]}),
+    "sum in the middle": ("x sum y * sum", {"x": [3], "y": [2]}),
+    "a result used twice": ("x y * dup tanh * sum", {"x": [3], "y": [3]}),
+    "a result used early and late": ("x tanh dup tanh tanh dup * + sum", {"x": [3]}),
+    "a small network": ("x y @ z + tanh w @ sum", {"x": [4, 2], "y": [2, 3], "z": [3], "w": [3, 1]}),
+    "a variable that isn't used": ("x sum", {"x": [2], "y": [2]}),
+    "60 steps, each one uses the last result twice": ("x " + "dup + " * 60, {"x": []}),
+}
+
+
+def places(shape):
+    return list(product(*map(range, shape)))
+
+
+class Array:
+    def __init__(self, shape, values):
+        self.shape, self.values = list(shape), dict(zip(places(shape), values))
+
+    def get(self, index):
+        return self.values[tuple(0 if n == 1 else i for i, n in zip(index[len(index) - len(self.shape):], self.shape))]
+
+
+def combine(f, a, b):
+    n = max(len(a.shape), len(b.shape))
+    shape = [max(x, y) for x, y in zip([1] * (n - len(a.shape)) + a.shape, [1] * (n - len(b.shape)) + b.shape)]
+    return Array(shape, [f(a.get(i), b.get(i)) for i in places(shape)])
+
+
+def shrink(a, shape):
+    out = Array(shape, [0.0] * len(places(shape)))
+    for index, value in a.values.items():
+        out.values[tuple(0 if n == 1 else i for i, n in zip(index[len(index) - len(shape):], shape))] += value
+    return out
+
+
+def dot(a, b):
+    return Array([a.shape[0], b.shape[1]], [sum(a.values[i, k] * b.values[k, j] for k in range(b.shape[0]))
+                                            for i in range(a.shape[0]) for j in range(b.shape[1])])
+
+
+def turn(a):
+    return Array(a.shape[::-1], [a.values[j, i] for i, j in places(a.shape[::-1])])
+
+
+def start(shape, first):
+    return Array(shape, [round(((first + 3 * i) % 7 - 3) / 4, 2) or 0.5 for i in range(len(places(shape)))])
+
+
+def reference(program, shapes, kind):
+    if kind == "chain":
+        return [[100_001.0], [100_001.0]]
+    if kind == "twice":
+        return [[2.0], [3.0], [2.0], [6.0]]
+    if kind == "kept":
+        return [[6.0]]
+    if kind == "error":
+        return [[-1.0]]
+    # tape: [value, pass_back]; an operation knows the places of its inputs on the tape
+    tape = [[start(s, i + 1), None] for i, s in enumerate(shapes)]
+    grads, stack = {}, []
+
+    def give(place, part):
+        part = shrink(part, tape[place][0].shape)
+        grads[place] = combine(lambda p, q: p + q, grads[place], part) if place in grads else part
+
+    def push(value, back):
+        tape.append([value, back])
+        stack.append(len(tape) - 1)
+
+    for word in program.split():
+        if word in "xyzw":
+            stack.append("xyzw".index(word))
+        elif word == "dup":
+            stack.append(stack[-1])
+        elif word in ("tanh", "sum"):
+            a = stack.pop()
+            x = tape[a][0]
+            if word == "sum":
+                push(Array([], [sum(x.values.values())]),
+                     lambda g, a=a, x=x: give(a, Array(x.shape, [g.values[()]] * len(x.values))))
+            else:
+                y = Array(x.shape, [math.tanh(v) for v in x.values.values()])
+                push(y, lambda g, a=a, y=y: give(a, combine(lambda p, q: p * (1 - q * q), g, y)))
+        else:
+            b, a = stack.pop(), stack.pop()
+            x, y = tape[a][0], tape[b][0]
+            if word == "+":
+                push(combine(lambda p, q: p + q, x, y), lambda g, a=a, b=b: (give(a, g), give(b, g)))
+            elif word == "*":
+                times = lambda p, q: p * q
+                push(combine(times, x, y), lambda g, a=a, b=b, x=x, y=y: (give(a, combine(times, g, y)), give(b, combine(times, g, x))))
+            else:
+                push(dot(x, y), lambda g, a=a, b=b, x=x, y=y: (give(a, dot(g, turn(y))), give(b, dot(turn(x), g))))
+    last = stack[-1]
+    grads[last] = Array(tape[last][0].shape, [1.0])
+    for place in range(last, len(shapes) - 1, -1):
+        if place in grads:
+            tape[place][1](grads[place])
+    zero = lambda s: [0.0] * len(places(s))
+    return [list(tape[last][0].values.values())] + [
+        list(grads[i].values.values()) if i in grads else zero(s) for i, s in enumerate(shapes)]
+
+
+def cases():
+    out = [{"program": p, "shapes": list(s.values()), "kind": "program", "_name": name} for name, (p, s) in CASES.items()]
+    for kind, name in [("twice", "a second backward replaces the gradients of the first one"),
+                       ("error", "backward from a result with two numbers"), ("kept", "a result is still complete after a later one is gone"), ("chain", "a chain of 100 000 additions")]:
+        out.append({"program": "", "shapes": [], "kind": kind, "_name": name})
+    return out
+
+
+def build():
+    return Problem(slug="autograd", title="Gradients from a graph", difficulty="hard",
+                   summary="graphs, topological order, shared ownership, std::function, the chain rule, deep recursion",
+                   params=["program", "shapes", "kind"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"program": "", "shapes": [], "kind": "chain"})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <cmath>
+#include <functional>
+#include <sstream>
+#include "gym_io.hpp"
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+using Shape = std::vector<std::size_t>;
+
+inline std::size_t count_of(const Shape& shape) {
+    return std::accumulate(shape.begin(), shape.end(), std::size_t{1}, std::multiplies<>());
+}
+
+// A window onto numbers in shared memory. Copies and views of a tensor share its numbers.
+class Tensor {
+public:
+    explicit Tensor(Shape shape, double fill = 0)
+        : Tensor(shape, std::vector<double>(count_of(shape), fill)) {}
+
+    Tensor(Shape shape, std::vector<double> values)
+        : numbers_(std::make_shared<std::vector<double>>(std::move(values))), shape_(std::move(shape)), steps_(row_steps(shape_)) {
+        if (numbers_->size() != count_of(shape_)) throw std::invalid_argument("the number of values doesn't fit the shape");
+    }
+
+    const Shape& shape() const { return shape_; }
+    const std::vector<std::size_t>& steps() const { return steps_; }
+    std::size_t size() const { return count_of(shape_); }
+    double* data() const { return numbers_->data() + offset_; }   // the element with all indices 0
+
+    double& at(const std::vector<std::size_t>& index) const {
+        if (index.size() != shape_.size()) throw std::out_of_range("wrong number of indices");
+        std::size_t position = 0;
+        for (std::size_t axis = 0; axis < index.size(); ++axis) {
+            if (index[axis] >= shape_[axis]) throw std::out_of_range("index too large");
+            position += index[axis] * steps_[axis];
+        }
+        return data()[position];
+    }
+
+    // The same numbers with another shape and other steps. The caller guarantees that all positions exist.
+    Tensor view(Shape shape, std::vector<std::size_t> steps, std::size_t skip = 0) const {
+        Tensor result = *this;
+        result.shape_ = std::move(shape);
+        result.steps_ = std::move(steps);
+        result.offset_ += skip;
+        return result;
+    }
+
+    Tensor transpose(std::size_t a, std::size_t b) const {
+        if (a >= shape_.size() || b >= shape_.size()) throw std::out_of_range("no such axis");
+        Tensor result = *this;
+        std::swap(result.shape_[a], result.shape_[b]);
+        std::swap(result.steps_[a], result.steps_[b]);
+        return result;
+    }
+
+    Tensor slice(std::size_t axis, std::size_t begin, std::size_t end) const {
+        if (axis >= shape_.size() || begin > end || end > shape_[axis]) throw std::out_of_range("no such part");
+        Tensor result = *this;
+        result.shape_[axis] = end - begin;
+        if (begin < end) result.offset_ += begin * steps_[axis];
+        return result;
+    }
+
+    // True if the numbers lie in memory in the order of the indices, without gaps.
+    bool contiguous() const {
+        if (size() == 0) return true;
+        std::size_t expected = 1;
+        for (std::size_t axis = shape_.size(); axis-- > 0;) {
+            if (shape_[axis] != 1 && steps_[axis] != expected) return false;
+            expected *= shape_[axis];
+        }
+        return true;
+    }
+
+    std::vector<double> values() const {
+        std::vector<double> out;
+        out.reserve(size());
+        append(out, 0, data());
+        return out;
+    }
+
+    Tensor copy() const { return Tensor(shape_, values()); }
+
+    Tensor reshape(Shape shape) const {
+        if (count_of(shape) != size()) throw std::invalid_argument("the new shape has another size");
+        if (!contiguous()) return Tensor(std::move(shape), values());
+        auto steps = row_steps(shape);
+        return view(std::move(shape), std::move(steps));
+    }
+
+private:
+    std::shared_ptr<std::vector<double>> numbers_;
+    std::size_t offset_ = 0;
+    Shape shape_;
+    std::vector<std::size_t> steps_;   // one step along an axis moves so many numbers in memory
+
+    static std::vector<std::size_t> row_steps(const Shape& shape) {
+        std::vector<std::size_t> steps(shape.size());
+        std::size_t step = 1;
+        for (std::size_t axis = shape.size(); axis-- > 0;) {
+            steps[axis] = step;
+            step *= shape[axis];
+        }
+        return steps;
+    }
+
+    void append(std::vector<double>& out, std::size_t axis, const double* from) const {
+        if (axis == shape_.size()) {
+            out.push_back(*from);
+            return;
+        }
+        for (std::size_t i = 0; i < shape_[axis]; ++i) append(out, axis + 1, from + i * steps_[axis]);
+    }
+};
+#include <algorithm>
+#include <cstddef>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+inline Shape broadcast_shape(const Shape& a, const Shape& b) {
+    Shape result(std::max(a.size(), b.size()));
+    for (std::size_t back = 1; back <= result.size(); ++back) {   // from the last axis
+        const std::size_t x = back <= a.size() ? a[a.size() - back] : 1;
+        const std::size_t y = back <= b.size() ? b[b.size() - back] : 1;
+        if (x != y && x != 1 && y != 1) throw std::invalid_argument("these shapes don't fit together");
+        result[result.size() - back] = x == 1 ? y : x;
+    }
+    return result;
+}
+
+inline Tensor broadcast_to(const Tensor& t, const Shape& shape) {
+    if (broadcast_shape(t.shape(), shape) != shape) throw std::invalid_argument("the tensor doesn't fit into this shape");
+    std::vector<std::size_t> steps(shape.size(), 0);   // step 0: the same number again and again
+    const std::size_t missing = shape.size() - t.shape().size();
+    for (std::size_t axis = 0; axis < t.shape().size(); ++axis)
+        if (t.shape()[axis] == shape[missing + axis]) steps[missing + axis] = t.steps()[axis];
+    return t.view(shape, std::move(steps));
+}
+
+namespace detail {
+// Calls f(x, y) for each pair of elements of two tensors with the same shape, in the order of the indices.
+template <class F>
+void visit(const Tensor& a, const Tensor& b, std::size_t axis, double* x, double* y, F& f) {
+    if (axis == a.shape().size()) {
+        f(*x, *y);
+        return;
+    }
+    const std::size_t n = a.shape()[axis], step_x = a.steps()[axis], step_y = b.steps()[axis];
+    if (axis + 1 == a.shape().size()) {   // the innermost loop, without a call for each element
+        for (std::size_t i = 0; i < n; ++i) f(x[i * step_x], y[i * step_y]);
+        return;
+    }
+    for (std::size_t i = 0; i < n; ++i) visit(a, b, axis + 1, x + i * step_x, y + i * step_y, f);
+}
+}  // namespace detail
+
+template <class F>
+Tensor zip(const Tensor& a, const Tensor& b, F f) {
+    const Shape shape = broadcast_shape(a.shape(), b.shape());
+    std::vector<double> values;
+    values.reserve(count_of(shape));
+    auto add = [&](double& x, double& y) { values.push_back(f(x, y)); };
+    if (count_of(shape) > 0) {
+        const Tensor left = broadcast_to(a, shape), right = broadcast_to(b, shape);
+        detail::visit(left, right, 0, left.data(), right.data(), add);
+    }
+    return Tensor(shape, std::move(values));
+}
+
+inline Tensor sum_to(const Tensor& t, const Shape& shape) {
+    Tensor result(shape);
+    const Tensor target = broadcast_to(result, t.shape());   // many places in t share one place in result
+    auto add = [](double& x, double& sum) { sum += x; };
+    if (t.size() > 0) detail::visit(t, target, 0, t.data(), target.data(), add);
+    return result;
+}
+#include <algorithm>
+#include <cstddef>
+#include <stdexcept>
+#include <vector>
+
+inline Tensor matmul(const Tensor& a, const Tensor& b) {
+    if (a.shape().size() != 2 || b.shape().size() != 2 || a.shape()[1] != b.shape()[0])
+        throw std::invalid_argument("these matrices can't be multiplied");
+    const std::size_t rows = a.shape()[0], inner = a.shape()[1], columns = b.shape()[1];
+    // Views become ordinary matrices: rows one after the other, without gaps.
+    const Tensor left = a.contiguous() ? a : a.copy();
+    const Tensor right = b.contiguous() ? b : b.copy();
+    Tensor result({rows, columns});
+    if (rows == 0 || inner == 0 || columns == 0) return result;
+
+    constexpr std::size_t kBlock = 64;   // so many rows of `right` stay in the cache
+    for (std::size_t first = 0; first < inner; first += kBlock) {
+        const std::size_t last = std::min(inner, first + kBlock);
+        for (std::size_t i = 0; i < rows; ++i) {
+            const double* from = left.data() + i * inner;
+            double* to = result.data() + i * columns;
+            for (std::size_t k = first; k < last; ++k) {
+                const double factor = from[k];
+                const double* row = right.data() + k * columns;
+                for (std::size_t j = 0; j < columns; ++j) to[j] += factor * row[j];
+            }
+        }
+    }
+    return result;
+}
+#include "solution.cpp"
+
+using Lists = std::vector<std::vector<double>>;
+
+Tensor start(const Shape& shape, std::size_t first) {
+    std::vector<double> values(count_of(shape));
+    for (std::size_t i = 0; i < values.size(); ++i) {
+        const double x = (static_cast<double>((first + 3 * i) % 7) - 3) / 4;
+        values[i] = x == 0 ? 0.5 : x;
+    }
+    return Tensor(shape, std::move(values));
+}
+
+Lists run_program(const std::string& program, const std::vector<Shape>& shapes) {
+    std::vector<Var> variables, stack;
+    for (std::size_t i = 0; i < shapes.size(); ++i) variables.emplace_back(start(shapes[i], i + 1));
+    std::istringstream in(program);
+    for (std::string word; in >> word;) {
+        if (word.size() == 1 && std::string("xyzw").find(word) != std::string::npos) {
+            stack.push_back(variables.at(std::string("xyzw").find(word)));
+            continue;
+        }
+        const Var last = stack.back();
+        if (word == "dup") {
+            stack.push_back(last);
+            continue;
+        }
+        stack.pop_back();
+        if (word == "tanh") stack.push_back(tanh(last));
+        else if (word == "sum") stack.push_back(sum(last));
+        else {
+            const Var first = stack.back();
+            stack.pop_back();
+            stack.push_back(word == "+" ? first + last : word == "*" ? first * last : matmul(first, last));
+        }
+    }
+    const Var result = stack.back();
+    stack.clear();
+    result.backward();
+    Lists out{result.value().values()};
+    for (std::size_t i = 0; i < shapes.size(); ++i) {
+        if (variables[i].grad().shape() != shapes[i]) return {{}, {}, {}, {}, {}, {}};   // a gradient has the shape of its variable
+        out.push_back(variables[i].grad().values());
+    }
+    return out;
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto program = gym::as<std::string>(args[0]);
+        const auto shapes = gym::as<std::vector<Shape>>(args[1]);
+        const auto kind = gym::as<std::string>(args[2]);
+        return gym::timed([&] {
+            if (kind == "error") {
+                try {
+                    Var(Tensor({2}, 1)).backward();
+                } catch (const std::logic_error&) {
+                    return Lists{{-1}};
+                }
+                return Lists{{0}};
+            }
+            const Var x(Tensor(Shape{}, 1));
+            if (kind == "kept") {
+                const Var three(Tensor(Shape{}, 3)), square = three * three;
+                { const Var later = tanh(square + three); }
+                square.backward();
+                return Lists{three.grad().values()};
+            }
+            if (kind == "chain") {
+                Var total = x;
+                for (int i = 0; i < 100'000; ++i) total = total + x;
+                total.backward();
+                return Lists{total.value().values(), x.grad().values()};
+            }
+            if (kind == "twice") {
+                const Var y(Tensor(Shape{}, 3)), product = x * y, twice = product + product;
+                product.backward();
+                product.backward();
+                Lists out{{2}, x.grad().values()};
+                twice.backward();
+                out.push_back(product.grad().values());
+                out.push_back(x.grad().values());
+                return out;
+            }
+            return run_program(program, shapes);
+        });
+    });
+}
+```
+
+### Editorial
+Each operation has two halves in one place: the calculation, and a lambda that passes the gradient back. A new operation is one new function. Nothing else in the class changes.
+
+The lambdas capture nothing. They get their node as an argument and find the inputs there. This avoids a cycle: a node that owns a function that owns the node would never be freed.
+
+`Node::add` calls `sum_to` for each part. If no broadcasting happened, the shapes are equal and `sum_to` only makes a copy. That costs a little time, but no operation can forget it.
+
+`results_last` is a depth-first search with its own stack. A node is added to `order` after all its inputs, so walking from back to front visits each node after everything that uses it. A simple search that starts at the result and notes each node when it finds it would be wrong: with a value that is used early and late, it passes the gradient on before it is complete. The set `seen` keeps the work small: each node is opened once, even if there are 2<sup>60</sup> ways to it.
+
+The order contains plain pointers. That is safe, because `node_` owns all nodes while `backward` runs.
+
+The destructor takes the inputs of a node only if `use_count()` is 1. If it always did, a result that somebody still holds would lose its inputs, and a later `backward` would crash. With several threads, `use_count` would not be reliable, but this class isn't made for that.
+
+`matmul` and `tanh` are friend functions with the same names as functions for other types. The compiler chooses by the type of the arguments. For numbers, the code says `std::tanh`, because `<cmath>` promises this name only in `std`.
+
+For `tanh`, the factor uses the result instead of calculating `std::tanh` again. That is why the node keeps its value.
+
+## Train a network with your library
+id: tensor_assembly
+minutes: 14
+summary: Build the library with CMake, check the gradients by experiment, and train a small network.
+concepts: neural networks, gradient descent, gradient checks, CMake, measuring
+
+**Goal:** a program that learns from examples, made of your own files, and a test that you can trust. You need your solutions `tensor.hpp`, `ops.hpp`, `matmul.hpp` and `autograd.hpp`.
+
+**Local experiment** · Put these four files and the four files of this lesson into one folder. You need CMake 3.20 and a compiler with C++20.
+
+### The task
+
+Each example is a point with two coordinates from −1 to 1. The target is 1 if the point lies inside a circle with the radius 0.8, and −1 outside. The program gets 500 points with their targets, but not the rule. It must find a function that is also right for new points.
+
+### A network is a formula
+
+| Step | Code | Shape for 500 points |
+|---|---|---|
+| Input | `points` | `{500, 2}` |
+| Mix the coordinates in 16 ways, and move each result | `matmul(points, w0) + w1` | `{500, 16}` |
+| Bend it, so that the result isn't only a plane | `tanh(...)` | `{500, 16}` |
+| Mix the 16 numbers into one | `matmul(hidden, w2) + w3` | `{500, 1}` |
+
+`w0` to `w3` are the **weights**. At first they are random. Broadcasting adds `w1`, with the shape `{16}`, to each of the 500 rows.
+
+The **error** is the mean of (output − target)². The gradients say how it reacts to each weight. **Gradient descent** changes each weight a little in the direction that makes the error smaller, and repeats that:
+
+```text
+new weight = weight - rate * gradient
+```
+
+`network.hpp`:
+
+```cpp
+#pragma once
+#include <random>
+#include <vector>
+#include "autograd.hpp"
+
+// The same numbers with every compiler: std::uniform_real_distribution doesn't promise that.
+inline Tensor random_tensor(const Shape& shape, double limit, std::mt19937& random) {
+    std::vector<double> values(count_of(shape));
+    for (double& x : values) x = limit * (random() / 2147483648.0 - 1);   // from -limit to limit
+    return Tensor(shape, std::move(values));
+}
+
+struct Network {
+    std::vector<Var> weights;
+
+    Network(std::size_t inputs, std::size_t hidden, std::mt19937& random)
+        : weights{Var(random_tensor({inputs, hidden}, 1, random)), Var(random_tensor({hidden}, 1, random)),
+                  Var(random_tensor({hidden, 1}, 0.5, random)), Var(Tensor({1}))} {}
+
+    Var operator()(const Var& points) const {   // one row for each point
+        const Var hidden = tanh(matmul(points, weights[0]) + weights[1]);
+        return matmul(hidden, weights[2]) + weights[3];
+    }
+
+    void step(double rate) {
+        for (Var& w : weights) w = Var(zip(w.value(), w.grad(), [=](double x, double slope) { return x - rate * slope; }));
+    }
+};
+
+// The mean of (output - target)^2
+inline Var squared_error(const Var& output, const Tensor& target) {
+    const Var difference = output + Var(zip(target, Tensor(Shape{}, -1), std::multiplies<>()));
+    return sum(difference * difference) * Var(Tensor(Shape{}, 1.0 / static_cast<double>(target.size())));
+}
+```
+
+After a step, the weights are new variables. The graph of the last round belonged to the old error, so its memory is freed at the end of the round.
+
+### Don't trust gradients, check them
+
+A wrong gradient doesn't crash. The network just learns more slowly, or not quite so well, and nobody notices the reason. So compare with the slow method: change one weight by a tiny amount in both directions, and measure the slope. `gradient_test.cpp`:
+
+```cpp
+#include <cmath>
+#include <iostream>
+#include "network.hpp"
+
+int main() {
+    std::mt19937 random(2);
+    const Tensor points = random_tensor({5, 2}, 1, random), target = random_tensor({5, 1}, 1, random);
+    Network network(2, 3, random);
+    const auto error = [&] { return squared_error(network(Var(points)), target); };
+
+    error().backward();
+    int failures = 0;
+    for (const Var& w : network.weights) {
+        const Tensor numbers = w.value().reshape({w.value().size()}), slopes = w.grad().reshape({w.grad().size()});
+        for (std::size_t i = 0; i < numbers.size(); ++i) {
+            const double before = numbers.at({i}), h = 1e-5;
+            numbers.at({i}) = before + h;
+            const double above = error().value().at({});
+            numbers.at({i}) = before - h;
+            const double below = error().value().at({});
+            numbers.at({i}) = before;
+            const double measured = (above - below) / (2 * h);
+            if (std::abs(measured - slopes.at({i})) < 1e-7) continue;
+            std::cerr << "gradient " << slopes.at({i}) << ", but the measured slope is " << measured << '\n';
+            ++failures;
+        }
+    }
+    return failures == 0 ? 0 : 1;
+}
+```
+
+`numbers` is a view, so writing to it changes the weight inside the network. That is the sharing from the first lab at work.
+
+`h` must be small, but not too small. Below about 10<sup>−8</sup>, the rounding of `double` becomes larger than the difference that you want to see.
+
+### Train it
+
+`train.cpp`:
+
+```cpp
+#include <iomanip>
+#include <iostream>
+#include "network.hpp"
+
+// 1 for points inside the circle with radius 0.8, and -1 for points outside
+Tensor labels(const Tensor& points) {
+    const Tensor squares = sum_to(zip(points, points, std::multiplies<>()), {points.shape()[0], 1});
+    return zip(squares, Tensor(Shape{}, 0.64), [](double sum, double limit) { return sum < limit ? 1.0 : -1.0; });
+}
+
+int main() {
+    std::mt19937 random(1);
+    const Tensor points = random_tensor({500, 2}, 1, random), target = labels(points);
+    Network network(2, 16, random);
+
+    std::cout << std::fixed << std::setprecision(3);
+    for (int round = 0; round <= 2000; ++round) {
+        const Var error = squared_error(network(Var(points)), target);
+        if (round % 400 == 0) std::cout << "round " << std::setw(4) << round << "  error " << error.value().at({}) << '\n';
+        error.backward();
+        network.step(0.1);
+    }
+
+    const Tensor fresh = random_tensor({1000, 2}, 1, random);   // points that the network has never seen
+    const Tensor right = zip(network(Var(fresh)).value(), labels(fresh), [](double y, double t) { return y * t > 0 ? 1.0 : 0.0; });
+    std::cout << sum_to(right, {}).at({}) / 10 << " percent of new points are right\n";
+}
+```
+
+`CMakeLists.txt`:
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(tensor_library CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+option(SANITIZE "Build with AddressSanitizer and UBSan" OFF)
+add_compile_options(-Wall -Wextra)
+if(SANITIZE)
+  add_compile_options(-fsanitize=address,undefined)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
+add_executable(train train.cpp)
+
+enable_testing()
+add_executable(gradient_test gradient_test.cpp)
+add_test(NAME gradient_test COMMAND gradient_test)
+```
+
+First the test, with the sanitizers:
+
+```sh
+cmake -B build/debug -DCMAKE_BUILD_TYPE=Debug -DSANITIZE=ON
+cmake --build build/debug
+ctest --test-dir build/debug --output-on-failure
+```
+
+`ctest` ends with `100% tests passed`. Then the fast version:
+
+```sh
+cmake -B build/release -DCMAKE_BUILD_TYPE=Release
+cmake --build build/release
+./build/release/train
+```
+
+```text
+round    0  error 1.145
+round  400  error 0.281
+round  800  error 0.268
+round 1200  error 0.256
+round 1600  error 0.245
+round 2000  error 0.237
+97.200 percent of new points are right
+```
+
+The program has never been told what a circle is. It needs about one second for 2000 rounds. The last digits can be different on your computer, because other math libraries round `tanh` differently.
+
+The error doesn't go to 0. The output is a smooth function, and the target jumps from 1 to −1 at the edge of the circle. The wrong points all lie just inside this edge, at a distance of 0.75 to 0.8 from the center.
+
+### Practice
+
+1. Change the rate to 0.01 and then to 2. With the first one, learning is slow. With the second one, each step goes too far. The error grows until it is `nan`, which means "not a number".
+2. In your `autograd.hpp`, remove the `sum_to` from the function that adds a part to a gradient. The test fails. Then put it back.
+3. Remove `tanh` from the network. Without it, two matrix products are only one matrix product, and the network can only draw a straight line. About half of the new points are right, which is no better than guessing.
+4. Add the operation `exp` to `Var`. Its gradient is `g * y`, where `y` is the result. Use it in a formula and let `gradient_test` check it.
+
+**Further reading:** [A recipe for training neural networks](https://karpathy.github.io/2019/04/25/recipe/). The [LLM gym](#/gym/llm) continues with the parts of a language model, in Python.
+
+## Review: the tensor library
+id: tensor_review
+minutes: 7
+summary: What each file promises, which mistakes give wrong numbers without any error, and what large libraries add.
+concepts: review, strides, broadcasting, gradients, testing
+
+**Goal:** explain why a view costs nothing, and find the cause when a result is almost right.
+
+### What each part promises
+
+| Part | Promise | Price |
+|---|---|---|
+| `Tensor` | `transpose`, `slice` and `view` never copy. The numbers live as long as any view | A write is visible in all views |
+| `broadcast_to` | Any repetition, without memory | The same number appears in many places, so never write to all elements of such a view |
+| `matmul` | All steps of the inner loop are 1 or 0 | A view that isn't contiguous is copied first |
+| `Var` | All gradients in one walk back | Every result stays in memory until the graph is gone |
+
+### Steps answer many questions
+
+| You want | Shape and steps |
+|---|---|
+| The transposed matrix | Exchange both for two axes |
+| Every second row | Half the size, twice the step |
+| The same row many times | Step 0 |
+| The diagonal of a matrix | One axis, and its step is the sum of both steps |
+
+The last line follows from the formula for the position: `i · row step + i · column step`.
+
+### Mistakes that give no error message
+
+| Mistake | How it shows | How to find it |
+|---|---|---|
+| `data()` of a view is used as if it were contiguous | The right numbers in wrong places | Test each function with a transposed input |
+| `{n}` is used where `{n, 1}` was meant | A result with n × n elements | Look at the shape of the result, not only at the numbers |
+| A gradient replaces another one instead of being added | The network learns, but badly | Use a variable twice in a test |
+| The arguments of a function are swapped | Nothing, as long as you test with `+` | Test with `-` |
+
+Choose test values that make mistakes visible: different sizes for all axes, no symmetric matrices, and not only ones and zeros.
+
+### What large libraries add
+
+| Missing here | Why it matters |
+|---|---|
+| Other types of numbers | `float` or 16 bits need less memory and are faster. A tensor then needs its type at run time |
+| Threads and vector instructions | A matrix product can use all cores |
+| Graphics processors | Thousands of multiplications at the same time, but data must be moved there and back |
+| Joining operations | `a * b + c` in one loop instead of two, without a tensor in between |
+| Operations in place | They save memory, but may destroy a value that the walk back still needs |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. A slice of three numbers can keep a gigabyte alive.
+2. `sum_to` is what remains of broadcasting on the way back.
+3. The same multiplications in another order can be 18 times as fast.
+4. The destructor of a graph node needs a loop.
+
+The next lab is about a single function that can do most of this chapter. It doesn't say which techniques it needs.
+
+## One formula for many operations
+id: einsum
+difficulty: hard
+minutes: 50
+summary: Write a function that reads a short formula and does matrix products, sums, diagonals and more.
+concepts: mixed practice
+
+NumPy and PyTorch have a function called `einsum`. A short formula tells it what to calculate. Write it for your library, in `einsum.hpp`:
+
+```cpp
+Tensor einsum(std::string_view formula, const std::vector<Tensor>& inputs);
+```
+
+The formula gives each axis a letter: first for each input, with commas between them, then after `->` for the result. The function goes through **all combinations** of values for the letters. For each one, it multiplies one element of each input, and adds the product to one element of the result.
+
+| Formula | Result element | Meaning |
+|---|---|---|
+| `ij,jk->ik` | `r[i,k]` = sum over `j` of `a[i,j] · b[j,k]` | Matrix product |
+| `ij->ji` | `r[j,i] = a[i,j]` | Transpose |
+| `ij->i` | `r[i]` = sum over `j` of `a[i,j]` | Sum of each row |
+| `i,i->` | `r` = sum over `i` of `a[i] · b[i]` | Dot product |
+| `i,j->ij` | `r[i,j] = a[i] · b[j]` | Each with each |
+| `ii->i` | `r[i] = a[i,i]` | Diagonal |
+| `bij,bjk->bik` | A matrix product for each `b` | Many matrix products |
+
+A letter that is missing after `->` is summed over. An input or the result can have no letters: then it is a single number.
+
+#### Rules
+
+- The axes of the result have the order of the letters after `->`.
+- The inputs can be views with any steps, and there can be any number of them. The result is always a new tensor with its own numbers.
+- If a letter has the size 0, there are no combinations. All elements of the result are then 0.
+
+Throw `std::invalid_argument` in these situations:
+
+- There is no `->`, or a letter isn't one of `a` to `z`.
+- The number of inputs, or the number of axes of an input, doesn't fit the formula.
+- A letter has two different sizes. There is no broadcasting here, not even for the size 1.
+- The result has a letter that no input has, or the same letter twice.
+
+`Tensor`, `Shape` and `count_of` from this chapter are available.
+
+The last test calculates 8 matrix products with 32 × 512 by 512 × 512 in one call. These are 67 million multiplications, and all tests together have 60 seconds.
+
+### Hints
+- Give each letter one loop. What do you have to know about a letter to run its loop, without looking at the formula again?
+- When the index of a letter grows by 1, each tensor moves by a fixed distance in memory. For some tensors this distance is 0. What is it for `ii`?
+- A function that calls itself can run any number of nested loops. Save its calls in the innermost loop.
+- The order of the loops doesn't change the result, but the speed. Which letter should be inside?
+
+### Starter
+```cpp
+#pragma once
+#include <cstddef>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+#if __has_include("tensor.hpp")   // on your computer. The grader brings its own Tensor
+#include "tensor.hpp"
+#endif
+
+inline Tensor einsum(std::string_view formula, const std::vector<Tensor>& inputs) {
+    return Tensor(Shape{});
+}
+```
+
+### Solution
+```cpp
+#pragma once
+#include <algorithm>
+#include <cstddef>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+#if __has_include("tensor.hpp")
+#include "tensor.hpp"
+#endif
+
+namespace einsum_detail {
+struct Formula {
+    std::vector<std::string> inputs;
+    std::string output;
+};
+
+inline Formula parse(std::string_view text) {
+    Formula formula{{""}, ""};
+    const std::size_t arrow = text.find("->");
+    if (arrow == std::string_view::npos) throw std::invalid_argument("the formula has no ->");
+    for (const char c : text.substr(0, arrow)) {
+        if (c == ',') formula.inputs.emplace_back();
+        else formula.inputs.back() += c;
+    }
+    formula.output = text.substr(arrow + 2);
+    return formula;
+}
+
+// One loop: how far each input and the result move with each step.
+struct Loop {
+    std::size_t count;
+    std::vector<std::size_t> steps;   // the last one belongs to the result
+};
+
+inline void run(const std::vector<Loop>& loops, std::size_t level, std::vector<double*> at) {
+    if (level == loops.size()) {
+        double product = 1;
+        for (std::size_t t = 0; t + 1 < at.size(); ++t) product *= *at[t];
+        *at.back() += product;
+        return;
+    }
+    const Loop& loop = loops[level];
+    if (level + 1 == loops.size() && at.size() == 3) {   // two inputs, the innermost loop
+        double *x = at[0], *y = at[1], *to = at[2];
+        const std::size_t dx = loop.steps[0], dy = loop.steps[1], dto = loop.steps[2];
+        for (std::size_t i = 0; i < loop.count; ++i) to[i * dto] += x[i * dx] * y[i * dy];
+        return;
+    }
+    for (std::size_t i = 0; i < loop.count; ++i) {
+        run(loops, level + 1, at);
+        if (i + 1 < loop.count)
+            for (std::size_t t = 0; t < at.size(); ++t) at[t] += loop.steps[t];
+    }
+}
+}  // namespace einsum_detail
+
+inline Tensor einsum(std::string_view text, const std::vector<Tensor>& inputs) {
+    using namespace einsum_detail;
+    const Formula formula = parse(text);
+    if (formula.inputs.size() != inputs.size()) throw std::invalid_argument("wrong number of tensors");
+
+    std::map<char, Loop> loops;   // one for each letter
+    const auto is_letter = [](char c) { return c >= 'a' && c <= 'z'; };
+    for (std::size_t t = 0; t < inputs.size(); ++t) {
+        const std::string& letters = formula.inputs[t];
+        if (letters.size() != inputs[t].shape().size()) throw std::invalid_argument("one letter for each axis");
+        for (std::size_t axis = 0; axis < letters.size(); ++axis) {
+            if (!is_letter(letters[axis])) throw std::invalid_argument("a letter from a to z");
+            const std::size_t size = inputs[t].shape()[axis];
+            Loop& loop = loops.try_emplace(letters[axis], Loop{size, std::vector<std::size_t>(inputs.size() + 1)}).first->second;
+            if (loop.count != size) throw std::invalid_argument("one letter has two sizes");
+            loop.steps[t] += inputs[t].steps()[axis];   // a letter that appears twice walks along the diagonal
+        }
+    }
+    Shape shape;
+    for (const char c : formula.output) {
+        if (!loops.contains(c)) throw std::invalid_argument("this letter is in no input");
+        if (std::count(formula.output.begin(), formula.output.end(), c) > 1) throw std::invalid_argument("a letter twice in the result");
+        shape.push_back(loops.at(c).count);
+    }
+    Tensor result(shape);
+    for (std::size_t axis = 0; axis < shape.size(); ++axis) loops.at(formula.output[axis]).steps.back() = result.steps()[axis];
+
+    std::vector<Loop> order;
+    for (const auto& [letter, loop] : loops) {
+        if (loop.count == 0) return result;
+        order.push_back(loop);
+    }
+    // The loop with the smallest steps goes inside, so that neighbours in memory are used one after the other.
+    const auto distance = [](const Loop& loop) {
+        std::size_t sum = 0;
+        for (const std::size_t step : loop.steps) sum += step;
+        return sum;
+    };
+    std::stable_sort(order.begin(), order.end(), [&](const Loop& a, const Loop& b) { return distance(a) > distance(b); });
+
+    std::vector<double*> at;
+    for (const Tensor& input : inputs) at.push_back(input.data());
+    at.push_back(result.data());
+    run(order, 0, std::move(at));
+    return result;
+}
+```
+
+### Files
+```python file=problem.py
+from itertools import product
+
+from gymkit.spec import Problem
+
+FORMULAS = [
+    ("ij,jk->ik", [[2, 3], [3, 4]]), ("ij->ji", [[2, 3]]), ("ij->", [[2, 3]]), ("ij->i", [[2, 3]]), ("ij->j", [[2, 3]]), ("i->i", [[3]]),
+    ("->", [[]]), (",->", [[], []]), (",i->i", [[], [3]]), ("i,i->", [[4], [4]]), ("i,j->ij", [[2], [3]]), ("i,j->ji", [[2], [3]]),
+    ("i,j->", [[2], [3]]), ("ij,j->i", [[2, 3], [3]]), ("ij,i->j", [[2, 3], [2]]), ("ij,ij->ij", [[2, 3], [2, 3]]), ("ij,ji->", [[2, 3], [3, 2]]),
+    ("ii->i", [[3, 3]]), ("ii->", [[3, 3]]), ("iij->ji", [[2, 2, 3]]), ("ii,i->", [[3, 3], [3]]), ("iii->", [[2, 2, 2]]), ("ijk->kij", [[2, 3, 2]]),
+    ("bij,bjk->bik", [[2, 2, 3], [2, 3, 2]]), ("bqd,bkd->bqk", [[2, 2, 3], [2, 4, 3]]), ("i,ij,j->", [[2], [2, 3], [3]]),
+    ("ab,bc,cd->ad", [[2, 3], [3, 2], [2, 2]]), ("az,zb->ab", [[2, 1], [1, 3]]), ("i,i,i,i->i", [[3], [3], [3], [3]]),
+    ("ij->ij", [[0, 3]]), ("ij->i", [[2, 0]]), ("ij->j", [[0, 2]]), ("i,j->i", [[2], [0]]),
+]
+WRONG = [
+    ("ij,jk", [[2, 3], [3, 4]], "no arrow"), ("ij->ij", [[2, 3], [3, 4]], "two tensors for one name list"), ("ij,jk->ik", [[2, 3]], "one tensor for two"),
+    ("ij->i", [[2]], "too many letters"), ("i->i", [[2, 3]], "too few letters"), ("ij,jk->ik", [[2, 3], [2, 4]], "j has the sizes 3 and 2"),
+    ("ij,jk->ik", [[2, 3], [1, 4]], "j has the sizes 3 and 1"), ("ii->i", [[2, 3]], "i has the sizes 2 and 3"), ("i->k", [[2]], "k is in no input"),
+    ("i->ii", [[2]], "i is twice in the result"), ("I->I", [[2]], "a capital letter"), ("i j->ij", [[2, 1, 2]], "a space"),
+    ("i->i->i", [[2]], "two arrows"),
+]
+
+
+def counting(shape, first, turned):
+    made = shape[::-1] if turned else shape
+    values = {index: first + i for i, index in enumerate(product(*map(range, made)))}
+    return {index[::-1]: v for index, v in values.items()} if turned else values
+
+
+def reference(formula, shapes, turned):
+    if formula == "large":
+        return ["8 x 32 x 512 | sum 134217728", "shares nothing"]
+    left, arrow, output = formula.partition("->")
+    names = left.split(",")
+    sizes = {}
+    good = arrow and len(names) == len(shapes) and all(len(n) == len(s) for n, s in zip(names, shapes))
+    if good:
+        for name, shape in zip(names, shapes):
+            for letter, size in zip(name, shape):
+                good = good and "a" <= letter <= "z" and sizes.setdefault(letter, size) == size
+        good = good and all(c in sizes for c in output) and len(set(output)) == len(output)
+    if not good:
+        return ["std::invalid_argument"]
+    tensors = [counting(s, i + 1, turned) for i, s in enumerate(shapes)]
+    letters = list(sizes)
+    total = {index: 0 for index in product(*[range(sizes[c]) for c in output])}
+    for index in product(*[range(sizes[c]) for c in letters]):
+        at = dict(zip(letters, index))
+        term = 1
+        for name, tensor in zip(names, tensors):
+            term *= tensor[tuple(at[c] for c in name)]
+        total[tuple(at[c] for c in output)] += term
+    return [" x ".join(str(sizes[c]) for c in output) + " | " + " ".join(map(str, total.values()))]
+
+
+def cases():
+    out = [{"formula": f, "shapes": s, "turned": False, "_name": f"{f} with {', '.join(map(str, s))}"} for f, s in FORMULAS]
+    out += [{"formula": f, "shapes": s, "turned": True, "_name": f"{f} with transposed views"}
+            for f, s in FORMULAS if f in ("ij,jk->ik", "ij->i", "ii->i", "ijk->kij", "ij,ij->ij", "bij,bjk->bik")]
+    out += [{"formula": f, "shapes": s, "turned": False, "_name": f"wrong: {f}, {why}"} for f, s, why in WRONG]
+    return out + [{"formula": "large", "shapes": [], "turned": False, "_name": "8 matrix products with 512 x 512, 67 million multiplications"}]
+
+
+def build():
+    return Problem(slug="einsum", title="One formula for many operations", difficulty="hard", summary="mixed practice",
+                   params=["formula", "shapes", "turned"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"formula": "large", "shapes": [], "turned": False})
+```
+```cpp file=cpp/harness.cpp
+#include <algorithm>
+#include <numeric>
+#include <sstream>
+#include "gym_io.hpp"
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+using Shape = std::vector<std::size_t>;
+
+inline std::size_t count_of(const Shape& shape) {
+    return std::accumulate(shape.begin(), shape.end(), std::size_t{1}, std::multiplies<>());
+}
+
+// A window onto numbers in shared memory. Copies and views of a tensor share its numbers.
+class Tensor {
+public:
+    explicit Tensor(Shape shape, double fill = 0)
+        : Tensor(shape, std::vector<double>(count_of(shape), fill)) {}
+
+    Tensor(Shape shape, std::vector<double> values)
+        : numbers_(std::make_shared<std::vector<double>>(std::move(values))), shape_(std::move(shape)), steps_(row_steps(shape_)) {
+        if (numbers_->size() != count_of(shape_)) throw std::invalid_argument("the number of values doesn't fit the shape");
+    }
+
+    const Shape& shape() const { return shape_; }
+    const std::vector<std::size_t>& steps() const { return steps_; }
+    std::size_t size() const { return count_of(shape_); }
+    double* data() const { return numbers_->data() + offset_; }   // the element with all indices 0
+
+    double& at(const std::vector<std::size_t>& index) const {
+        if (index.size() != shape_.size()) throw std::out_of_range("wrong number of indices");
+        std::size_t position = 0;
+        for (std::size_t axis = 0; axis < index.size(); ++axis) {
+            if (index[axis] >= shape_[axis]) throw std::out_of_range("index too large");
+            position += index[axis] * steps_[axis];
+        }
+        return data()[position];
+    }
+
+    // The same numbers with another shape and other steps. The caller guarantees that all positions exist.
+    Tensor view(Shape shape, std::vector<std::size_t> steps, std::size_t skip = 0) const {
+        Tensor result = *this;
+        result.shape_ = std::move(shape);
+        result.steps_ = std::move(steps);
+        result.offset_ += skip;
+        return result;
+    }
+
+    Tensor transpose(std::size_t a, std::size_t b) const {
+        if (a >= shape_.size() || b >= shape_.size()) throw std::out_of_range("no such axis");
+        Tensor result = *this;
+        std::swap(result.shape_[a], result.shape_[b]);
+        std::swap(result.steps_[a], result.steps_[b]);
+        return result;
+    }
+
+    Tensor slice(std::size_t axis, std::size_t begin, std::size_t end) const {
+        if (axis >= shape_.size() || begin > end || end > shape_[axis]) throw std::out_of_range("no such part");
+        Tensor result = *this;
+        result.shape_[axis] = end - begin;
+        if (begin < end) result.offset_ += begin * steps_[axis];
+        return result;
+    }
+
+    // True if the numbers lie in memory in the order of the indices, without gaps.
+    bool contiguous() const {
+        if (size() == 0) return true;
+        std::size_t expected = 1;
+        for (std::size_t axis = shape_.size(); axis-- > 0;) {
+            if (shape_[axis] != 1 && steps_[axis] != expected) return false;
+            expected *= shape_[axis];
+        }
+        return true;
+    }
+
+    std::vector<double> values() const {
+        std::vector<double> out;
+        out.reserve(size());
+        append(out, 0, data());
+        return out;
+    }
+
+    Tensor copy() const { return Tensor(shape_, values()); }
+
+    Tensor reshape(Shape shape) const {
+        if (count_of(shape) != size()) throw std::invalid_argument("the new shape has another size");
+        if (!contiguous()) return Tensor(std::move(shape), values());
+        auto steps = row_steps(shape);
+        return view(std::move(shape), std::move(steps));
+    }
+
+private:
+    std::shared_ptr<std::vector<double>> numbers_;
+    std::size_t offset_ = 0;
+    Shape shape_;
+    std::vector<std::size_t> steps_;   // one step along an axis moves so many numbers in memory
+
+    static std::vector<std::size_t> row_steps(const Shape& shape) {
+        std::vector<std::size_t> steps(shape.size());
+        std::size_t step = 1;
+        for (std::size_t axis = shape.size(); axis-- > 0;) {
+            steps[axis] = step;
+            step *= shape[axis];
+        }
+        return steps;
+    }
+
+    void append(std::vector<double>& out, std::size_t axis, const double* from) const {
+        if (axis == shape_.size()) {
+            out.push_back(*from);
+            return;
+        }
+        for (std::size_t i = 0; i < shape_[axis]; ++i) append(out, axis + 1, from + i * steps_[axis]);
+    }
+};
+#include "solution.cpp"
+
+using Lines = std::vector<std::string>;
+
+Tensor counting(Shape shape, double first, bool turned) {
+    if (turned) std::reverse(shape.begin(), shape.end());
+    std::vector<double> values(count_of(shape));
+    std::iota(values.begin(), values.end(), first);
+    Tensor t(shape, std::move(values));
+    if (turned)
+        for (std::size_t i = 0, j = shape.size(); i + 1 < j; ++i) t = t.transpose(i, --j);
+    return t;
+}
+
+std::string show(const Shape& shape) {
+    std::string out;
+    for (std::size_t i = 0; i < shape.size(); ++i) out += (i ? " x " : "") + std::to_string(shape[i]);
+    return out;
+}
+
+std::string show(const Tensor& t) {
+    std::ostringstream out;
+    out.precision(15);
+    out << show(t.shape()) << " |";
+    const auto values = t.values();
+    if (values.empty()) out << ' ';
+    for (const double x : values) out << ' ' << x;
+    return out.str();
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto formula = gym::as<std::string>(args[0]);
+        const auto shapes = gym::as<std::vector<Shape>>(args[1]);
+        const bool turned = gym::as<bool>(args[2]);
+        return gym::timed([&] {
+            if (formula == "large") {
+                const Tensor a({8, 32, 512}, 1), b({8, 512, 512}, 2);
+                const Tensor result = einsum("bij,bjk->bik", {a, b});
+                double sum = 0;
+                for (const double x : result.values()) sum += x;
+                const Tensor row({3}, 1), same = einsum("i->i", {row});
+                row.at({0}) = 5;
+                return Lines{show(result.shape()) + " | sum " + std::to_string(static_cast<long long>(sum)),
+                             same.at({0}) == 1 ? "shares nothing" : "the result shares its numbers with the input"};
+            }
+            std::vector<Tensor> inputs;
+            for (std::size_t i = 0; i < shapes.size(); ++i) inputs.push_back(counting(shapes[i], static_cast<double>(i + 1), turned));
+            try {
+                return Lines{show(einsum(formula, inputs))};
+            } catch (const std::invalid_argument&) {
+                return Lines{"std::invalid_argument"};
+            }
+        });
+    });
+}
+```
+
+### Editorial
+After the formula is read, no letters are needed any more. Each letter has become a `Loop`: a count, and one step for each tensor, including the result. A tensor without this letter has the step 0. That covers broadcasting, sums and products with one idea.
+
+A letter that appears twice in one input adds both steps: `loop.steps[t] += ...`. For `ii`, the index moves one row down and one column to the right at the same time, which is the diagonal. No special case is needed.
+
+The result is a tensor of zeros, and each combination adds its product. A letter that isn't in the result has the step 0 there, so all its products meet in one place. The step 0 in an output means "sum", as in `sum_to`.
+
+All checks happen before the first multiplication. The order of the checks matters in one place: the number of letters is compared with the number of axes before `shape()[axis]` is read.
+
+The loops are sorted, so that the one with the smallest steps is inside. For `ij,jk->ik`, this gives `i`, `j`, `k` from outside to inside, which is the fast order from *Multiply matrices the way the cache likes*. This rule is simple and not always the best one, but it avoids the worst case.
+
+`run` calls itself for each loop, and the innermost loop for two inputs is written out. Without that, 67 million calls would each copy a vector of addresses. For other numbers of inputs, the general way is used. It is slower, but right.
+
+If a letter has the size 0, the function returns early. Otherwise, `data()` of an empty tensor would be moved and read.
+
+With three or more inputs, real libraries first look for a good order of the products. `ab,bc,cd->ad` as one set of loops needs a · b · c · d multiplications. Two matrix products, one after the other, need far fewer.
+
+# 27 · Project · A limit order book
 boss: order_types
 Build the heart of an exchange: match buyers and sellers in the right order, cancel in constant time, and prove with random tests that it is correct.
 
