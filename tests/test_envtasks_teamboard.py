@@ -465,7 +465,7 @@ def test_the_navigation_counts_what_waits_on_a_person_in_their_running_attempts(
 
 
 def test_the_result_says_how_much_of_peoples_attention_the_agents_used(board, tmp_path):
-    from gymhub.envtasks import competitions, profiles
+    from gymhub.envtasks import profiles
 
     t = Team(board, tmp_path)
     t.claude.post(f"{t.url}/cards/limiter/claim")
@@ -485,8 +485,6 @@ def test_the_result_says_how_much_of_peoples_attention_the_agents_used(board, tm
     assert (metrics["fast_lane"], metrics["lane_reviewed"]) == (1, 1) and metrics["answer_min"] is not None
     assert metrics["members"]["claude"]["confirmed"] == 1 and metrics["members"]["claude"]["overturned"] == 1
     assert metrics["members"]["codex"]["given_back"] == 1 and metrics["members"][t.eve_id]["answers"] == 1
-    work = competitions.work_split(metrics, session["entrant"])
-    assert (work["asks_to_people"], work["fast_lane"], work["merged_by_agents"]) == (2, 1, 1)
     worker = profiles._samples("worker", {}, metrics, "claude")
     assert worker["defaults_confirmed"] == 0.5 and profiles._samples("lead", {}, metrics, t.ann_id)["asks_to_people"] == 2
 

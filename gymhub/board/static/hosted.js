@@ -22,21 +22,21 @@ function hostedPreference(sessionId, model) {
   } catch { /* Storage can be disabled. Model selection remains available before launch. */ }
 }
 
-function hostedQuick(gym, slug, remote, practice = true) {
+function hostedQuick(gym, slug, remote) {
   if (!remote || !state.me?.hosted_agents?.launch_available) return "";
   const catalog = state.me.hosted_agents;
   return `<div class="hosted hosted-quick"><div class="hosted-heading">${hostedIcon}
     <div><strong>OpenCode on Modal</strong>
     <div class="small muted">Work together in team chat. Set your budget and review changes in the workspace.</div></div></div>
-    ${practice ? `<label class="hosted-choice">Team setup<select data-hosted-seats>
-      <option value="1">One agent</option><option value="2">Team lead · two agents</option></select></label>` : ""}
+    <label class="hosted-choice">Team setup<select data-hosted-seats>
+      <option value="1">One agent</option><option value="2">Team lead · two agents</option></select></label>
     <label class="hosted-choice">Modal model<select data-hosted-model>${hostedModels(catalog)}</select></label>
     <button type="button" data-hosted-quick data-gym="${esc(gym)}" data-slug-hosted="${esc(slug)}">Set up hosted agent</button>
     <span role="alert" class="error-text small"></span>
     <span class="small muted">Opens a timed workspace. Inference starts only after you confirm. Compute costs are separate.</span></div>`;
 }
 
-function hostedQuickWire(root, start, prepare = () => undefined) {
+function hostedQuickWire(root, start) {
   root.querySelectorAll("[data-hosted-quick]").forEach(button => {
     const count = button.closest(".hosted-quick").querySelector("[data-hosted-seats]");
     if (count) count.onchange = () => {
@@ -48,14 +48,12 @@ function hostedQuickWire(root, start, prepare = () => undefined) {
       button.disabled = true;
       output.textContent = "";
       try {
-        const mode = prepare();
         const pair = count?.value === "2";
-        if (pair && mode === "challenge") throw new Error("Choose Practice to lead two hosted agents.");
         const model = button.closest(".hosted-quick")?.querySelector("[data-hosted-model]")?.value;
         const {entrant} = await api("/api/env/entrants/quick", {method: "POST",
           body: JSON.stringify({agents: [pair ? {kind:"opencode", seats:2} : {kind:"opencode"}], include_me: true})});
         if (!button.isConnected) return;
-        const result = await start(gym, slug, entrant.entrant_id, mode);
+        const result = await start(gym, slug, entrant.entrant_id);
         if (model && result?.session?.session_id) hostedPreference(result.session.session_id, model);
         if (!button.isConnected) return;
         const target = `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;

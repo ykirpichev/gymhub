@@ -5,8 +5,6 @@ into shards of equal length (tests/conftest.py, GYMHUB_TEST_SHARD).
     python tests/durations.py pytest-log.txt ...            # or logs of `pytest --durations=0`
     python tests/durations.py --merge fast-run.txt          # update only the tests these logs ran (e.g. `-m "not slow"`)
 
-The Firestore emulator job keeps its own file, tests/durations-firestore.json (GYMHUB_TEST_DURATIONS).
-
 Only tests of half a second or more are kept; the rest count as a tenth of a second.
 """
 

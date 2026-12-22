@@ -1,6 +1,6 @@
 """Bounded document-ID pages: no filter, stable collection-scoped cursors, explicit bounds, no fallback.
 
-`exercise_id_pages` also runs on the loopback Firestore emulator (tests/test_benchmark_firestore.py).
+`exercise_id_pages` also runs on the loopback Firestore emulator (tests/test_store_firestore.py).
 """
 import copy
 

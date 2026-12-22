@@ -84,7 +84,7 @@ export default course("Python", [
       pitfall: "xs = xs.sort() sets xs to None."},
   ]],
   ["7 · Types and pattern matching", [
-    {exercises: "py_types py_match match_events", lesson: "py_match",
+    {exercises: "py_types py_type_shapes py_match match_events", lesson: "py_match",
       title: "Match the shape",
       rule: "A dict pattern needs at least its keys; a list pattern fixes the length unless it has *rest. Specific cases go first.",
       trace: "case {\"id\": str(id), \"tags\": [first, *_]}:",

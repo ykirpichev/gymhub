@@ -45,7 +45,7 @@ def test_activities(course):
     lab_counts = {
         "python": 96,
         "rust": 76,
-        "cpp": 77,
+        "cpp": 79,
         "rattle": 110,
     }
     assert len(labs) == lab_counts[course.id]
@@ -70,7 +70,7 @@ def test_activities(course):
                          "undo_log", "thermometer", "dock_borrow", "dequeue", "loop_invariant", "peak_proof", "clamp_proof", "fair_split_proof",
                          "pyramid_proof", "admit_batch", "dock_shift", "withdrawal_contract", "settle_hold", "magic_sevenths", "count_up_to", "guarded_read", "store_and_return", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
-              "cpp": ["cpp_program", "page_count", "cpp_basics", "catch_bugs", "cpp_strings", "cpp_pointers", "cpp_classes",
+              "cpp": ["cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "cpp_strings", "cpp_pointers", "cpp_classes",
                       "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "kv_store", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
@@ -238,17 +238,18 @@ def test_cpp_lesson_programs(course, tmp_path):
         if course.meta(slug)["kind"] != "lesson" or slug in EXPERIMENTS:
             continue
         statement = course.statement(slug)
-        for source in re.findall(r"```cpp\n(.*?)```", statement, re.S):
-            if "int main(" not in source or '#include "' in source:
-                continue
+        sources = [source for source in re.findall(r"```cpp\n(.*?)```", statement, re.S)
+                   if "int main(" in source and '#include "' not in source]
+        outputs = re.findall(r"prints `([^`]*)`", statement) if sources else []
+        assert len(outputs) == len(sources), slug
+        for source, printed in zip(sources, outputs):
             binary = tmp_path / slug
             subprocess.run(["g++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
                             "-x", "c++", "-", "-o", str(binary)], input=source, text=True, check=True)
             run = subprocess.run([binary], capture_output=True, text=True, check=True)
-            [printed] = re.findall(r"prints `([^`]*)`", statement)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 79, checked
+    assert len(checked) == 83, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
@@ -432,7 +433,7 @@ def test_python_lesson_programs(course, tmp_path):
         assert run.stdout.strip() == printed[1], slug
 
     lessons = [slug for slug in course.slugs() if course.meta(slug)["kind"] == "lesson"]
-    assert len(lessons) == 100
+    assert len(lessons) == 101
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(check, lessons))
     # The short prompt sessions in a lesson show what Python really prints.

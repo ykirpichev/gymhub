@@ -121,6 +121,50 @@ def test_thread_sanitizer_start_is_retried(monkeypatch):
     assert cpp.run("main", [[1]], timeout=5) == [{"result": 1}]
 
 
+LEAK = [("std::unique_ptr<Node>, 26> next;", "Node*, 26> next{};"), ("std::make_unique<Node>()", "new Node()"),
+        ("child.get()", "child"), ("[ch - 'a'].get()", "[ch - 'a']")]
+
+
+def test_memory_leak_fails(grade):
+    ok, out = grade("prefix_counts", *LEAK)
+    assert not ok
+    assert "every answer is right, but the program failed at exit" in out and "memory leak" in out, out
+    assert re.search(r"leak of \d+ byte.*allocated at:\n.*solution\.cpp:\d+", out), out
+
+
+def test_run_reports_a_leak(course, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cpp, "CACHE", tmp_path / "cache")
+    source = course.references("prefix_counts")["cpp"].read_text()
+    for old, new in LEAK:
+        source = source.replace(old, new)
+    path = tmp_path / "solution.cpp"
+    path.write_text(source)
+    gym = load_gym(course.root)
+    ok = runner.run_debug(gym, gym.load("prefix_counts"), "cpp", path)
+    out = capsys.readouterr().out
+    assert not ok and "The program failed at exit" in out and "memory leak" in out, out
+
+
+def test_without_leak_sanitizer_the_lab_still_runs(course, tmp_path, monkeypatch, capsys):
+    # A sandbox without ptrace: LeakSanitizer gives up at exit, after every case has printed its result.
+    exe = tmp_path / "main"
+    exe.write_text("#!/bin/sh\ncat > /dev/null\necho '{\"ms\": 1, \"result\": 2}'\n"
+                   "echo '==1==LeakSanitizer has encountered a fatal error.' >&2\nexit 1\n")
+    exe.chmod(0o755)
+    assert cpp.run(exe, [[1]], timeout=20, leaks=True) == [{"ms": 1, "result": 2}]
+    assert "memory leaks were not checked" in capsys.readouterr().out
+    with pytest.raises(cpp.RunError):
+        cpp.run(exe, [[1]], timeout=20)
+
+
+def test_leaks_are_checked_only_where_the_harness_asks(course):
+    asks = {slug for slug in course.slugs() if course.meta(slug)["kind"] == "code"
+            and cpp.checks_leaks(course.root / "problems" / slug)}
+    threads = {slug for slug in course.slugs() if course.meta(slug)["kind"] == "code"
+               and cpp.THREAD_MARK.search(cpp.harness_path(course.root / "problems" / slug).read_text())}
+    assert len(asks) == 73 and len(threads) == 6 and not asks & threads
+
+
 def test_bench_compares_with_the_course_solution(course, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cpp, "CACHE", tmp_path / "cache")
     monkeypatch.setenv("GYMKIT_PROGRESS_FILE", str(tmp_path / "progress.json"))

@@ -104,7 +104,7 @@ ROUND_ONE = (
 )
 
 ROUND_TWO = (
-    Topic("Responsible experiments", "audit", "check_1", "deep_1", (
+    Topic("Responsible experiments", "audit", "check_1", "fair_budget", (
         Question("split", "Keep a fair test",
                  "A student contributes multiple recordings. What should determine train and test membership for a study on new students?",
                  "C", "Keep all recordings from each student together. This prevents a familiar voice from revealing the label.",
@@ -140,7 +140,7 @@ ROUND_TWO = (
                  "How many nonoverlapping 4 by 4 patches fit in a 24 by 24 image? Exclude special tokens.",
                  "036", "Each axis fits 6 patches, giving 36 in total.", review="blocks"),
     )),
-    Topic("Language models", "tokens", "check_5", "deep_5", (
+    Topic("Language models", "tokens", "check_5", "fair_perplexity", (
         Question("rows", "Look up a word",
                  "A token table stores 40 vectors of length 6. How many scalar entries are there?",
                  "240", "Each of the 40 rows contains 6 numbers."),
