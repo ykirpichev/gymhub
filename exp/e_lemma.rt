@@ -1,0 +1,59 @@
+ghost { from Rattle.dock.specs use total };
+
+#[total]
+fn sum(items: &[u8]) -> u8
+    requires { total items.now < 256 }
+    ensures { result ≡ total items.now }
+{
+    let mut sum = 0;
+    for &item in items {
+        sum += item;
+    }
+    sum
+}
+
+#[total]
+fn both_shelves(left: &[u8], right: &[u8], all: &[u8]) -> u8
+    requires joined { all.now ≡ left.now ++ right.now }
+    requires fits { total all.now < 256 }
+    ensures { result ≡ total all.now }
+{
+    sum(left) + sum(right)
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", sum(&[1, 2, 3]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use sum-given
+from Rattle.dock.specs use total
+
+abbrev pub sum {𝓁} : sum-given {𝓁, _}
+sum = record {
+  loop-item = λ now. now.sum + total now.item-iterator ≡ total now.items.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
+from Rattle.dock.specs use total
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub total-append : (xs ys : List ℕ) → total (xs ++ ys) ≡ total xs + total ys
+total-append [] ys = omega
+total-append (x ∷ xs) ys = omega (total-append xs ys)
+
+pub ruleset default_tactic = (auto, total-append)
