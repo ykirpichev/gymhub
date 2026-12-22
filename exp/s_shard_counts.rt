@@ -1,0 +1,49 @@
+#[total]
+pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
+    ensures { ⊤ }
+{
+    let mut low = 0u8;
+    let mut high = 0u8;
+    for &v in data {
+        if v < limit {
+            low = low.saturating_add(1);
+        } else {
+            high = high.saturating_add(1);
+        }
+    }
+    let mut out = Vec::new();
+    out.push(low);
+    out.push(high);
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("1");
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌<◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub below : ℕ → List ℕ → ℕ
+below limit [] = 0
+below limit (x ∷ rest) = 0
+
+abbrev pub reached : ℕ → List ℕ → ℕ
+reached limit [] = 0
+reached limit (x ∷ rest) = 0
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, min
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use below, reached
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-v = λ now. now.limit ≡ now.limit;
+}

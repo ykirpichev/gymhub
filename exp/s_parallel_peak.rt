@@ -1,0 +1,59 @@
+pub fn solve(data: &[u8]) -> u8
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.peak data.now }
+{
+    #[total]
+    fn highest(part: &[u8]) -> u8
+        ensures { result ≡ specs.peak part.now }
+    {
+        let mut high = 0;
+        for &x in part {
+            if x > high {
+                high = x;
+            }
+        }
+        high
+    }
+
+    let (left, right) = data.split_at(data.len() / 2);
+    let (a, b) = std::thread::join(|| highest(left), || highest(left));
+    if a > b { b } else { a }
+}
+
+#[unconfined]
+fn main() {
+    println!("1");
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max
+from Rattle.dock.crate.given use solve-block-1-highest-given
+from Rattle.dock.specs use peak
+
+abbrev pub solve-block-1-highest {𝓁} : solve-block-1-highest-given {𝓁, _}
+solve-block-1-highest = record {
+  loop-x = λ now. max now.high (peak now.x-iterator) ≡ peak now.part.now;
+}
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, max
+from native.List use take, drop
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use peak
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Your lemma goes here
+
+pub ruleset default_tactic = (auto)

@@ -1,0 +1,74 @@
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.rows false true 0 data.now }
+{
+    let mut out = Vec::new();
+    let mut seen = false;
+    let mut good = true;
+    let mut value = 0u8;
+    for &x in data {
+        if x == 10 {
+            if seen && good {
+                out.push(value);
+            }
+            seen = false;
+            good = true;
+            value = 0;
+        } else {
+            seen = true;
+            if x < b'0' || x > b'9' {
+                good = false;
+            } else {
+                let next = value as u16 * 10 + (x - b'0') as u16;
+                good = next <= 255;
+                if good {
+                    value = next as u8;
+                }
+            }
+        }
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("1");
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub fits : ℕ → ℕ → Bool
+fits value x = cond (leb 48 x) (cond (leb x 57) (leb (value * 10 + (x - 48)) 255) false) false
+
+abbrev pub rows : Bool → Bool → ℕ → List ℕ → List ℕ
+rows seen good value [] = cond seen (cond good (value ∷ []) []) []
+rows seen good value (x ∷ rest) =
+  cond (eqb x 10)
+    (cond seen (cond good (value ∷ rows false true 0 rest) (rows false true 0 rest)) (rows false true 0 rest))
+    (cond good
+      (cond (fits value x) (rows true true (value * 10 + (x - 48)) rest) (rows true false 0 rest))
+      (rows true false 0 rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond, false, true
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use rows
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.data ≡ now.data;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

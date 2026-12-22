@@ -1,0 +1,71 @@
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { result ≡ cond (specs.complete 0 data.now) (specs.peaks 0 0 data.now) [] }
+{
+    let mut left = 0u8;
+    let mut high = 0u8;
+    let mut out = Vec::new();
+    for &x in data {
+        if left == 0 {
+            left = x;
+        } else {
+            left -= 1;
+            if x > high {
+                high = x;
+            }
+        }
+        if left == 0 {
+            out.push(high);
+        }
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("1");
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌, max
+from native.Bool use eqb
+from std.Bool use Bool, cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub complete : ℕ → List ℕ → Bool
+complete left [] = eqb left 0
+complete left (x ∷ rest) = cond (eqb left 0) (complete x rest) (complete (left - 1) rest)
+
+abbrev pub peaks : ℕ → ℕ → List ℕ → List ℕ
+peaks left high [] = []
+peaks left high (x ∷ rest) =
+  cond (eqb left 0)
+    (cond (eqb x 0) (0 ∷ peaks 0 0 rest) (peaks x 0 rest))
+    (cond (eqb left 1) (max high x ∷ peaks 0 0 rest) (peaks (left - 1) (max high x) rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use complete, peaks
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. complete now.left now.x-iterator ≡ complete 0 now.data.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from Rattle.dock.specs use peaks
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Between two frames, the old peak no longer matters
+pub fresh : (high : ℕ) (xs : List ℕ) → peaks 0 high xs ≡ peaks 0 0 xs
+fresh high [] = refl
+fresh high (x ∷ rest) = grind
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, fresh)
