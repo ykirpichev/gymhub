@@ -23,6 +23,14 @@ When signed in, choose **Feedback** in the header, in the account menu on a phon
 - **Comment on content** suggests a change that may become a public GitHub issue. To quote a passage, select it before opening **Feedback** and choose **Comment on selection**. Review the quote before sending.
 - **Report a problem** opens private reports. On supported activities you can preview a new report before sending it to board admins. Choose **My reports** to check for replies.
 
+### Checking a private resolution
+
+Once an admin replies, open **Feedback → Report a problem → My reports**. Choose **Open reported activity** for a paper or exercise. For a local plan, open the reported step in the browser that holds the plan. Review the activity, then reopen **My reports** there. The receipt compares the revision you are viewing with the one you reported.
+
+Choose **Confirm fix** if the reply or change resolved the problem. This records your confirmation and the revision you checked. It has no effect on grades. If the problem persists or returns later, expand **Still having trouble?**, add an optional note and choose **Reopen privately**. The same receipt returns to the admin inbox. A stale reply or confirmation requires reloading the receipt.
+
+Admins can expand **Recent report outcomes** in the inbox. It covers the 100 most recently submitted reports across the board. The reopen rate counts distinct reports reopened at least once among those resolved at least once. Time to first confirmation runs from submission to the learner’s first confirmation, even if the report reopens later. The current verified count excludes reopened reports until the learner confirms another resolution.
+
 ## From the FlashAttention paper to Python
 
 Start with the [20-minute reader](http://localhost:8080/guest#/papers/flash-attention/quick). After the last step, choose **Code the merge in your browser**. You can run the examples without an account. When they pass, sign in to run the hidden tests and choose **Keep my work**. Your reading position, completed steps, first predictions and notebook move to your account in this browser. On a shared device, choose **Leave separate** to leave guest work untouched.

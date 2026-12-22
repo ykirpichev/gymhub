@@ -34,7 +34,7 @@ For the optional [comparison](https://gymhub.dev/#/papers/flash-attention/pilot)
 
 At follow-up, open the bookmarked pilot first. Its recall question is due seven days after the device question, even if the learner never submitted code. Home also offers a separate [streaming merge check](../board.md#from-the-flashattention-paper-to-python) seven days after the first CPU pass. Record its first graded result and any retries separately. A later coding pass cannot fill in a missing pilot observation.
 
-Review time to first activity, time to first independent pass, help, transfer accuracy, seven-day recall and missing outcomes separately. For each corrected report, ask the reporter to check the new version before counting it as verified. Record the package revision and hardware for exercise reruns. Report how many people tried each step and how many had a working GPU. Small voluntary samples can identify friction. They cannot establish a general speedup.
+Review time to first activity, time to first independent pass, help, transfer accuracy, seven-day recall and missing outcomes separately. For each corrected report, ask the reporter to [check the new version and confirm the fix](../board.md#checking-a-private-resolution). Count a correction as verified only while its receipt is verified. The board-wide inbox summary includes people outside the walkthrough, so collect the pilot counts separately. Record the package revision and hardware for exercise reruns. Report how many people tried each step and how many had a working GPU. Small voluntary samples can identify friction. They cannot establish a general speedup.
 
 ## Prepare the review
 
