@@ -1,36 +1,42 @@
 #[total]
-pub fn solve(readings: &[u8], limit: u8) -> Vec<u8>
+fn cap_all(readings: &[u8], limit: u8) -> Vec<u8>
     ensures { result ≡ specs.capped limit readings.now }
 {
     let mut out = Vec::new();
     for &x in readings {
-        out.push(if x > limit { limit } else { x });
+        out.insert(0, if x > limit { limit } else { x });
     }
     out
 }
 
 #[unconfined]
 fn main() {
-    println!("{:?}", solve(&[4, 8, 6, 2], 6));
+    println!("{:?}", cap_all(&[4, 8, 6, 2], 6));
 }
+
 //@ specs/Lib.antt
 from Prim.Native.Nat use min, ℕ
-from std.List use List, map
+from std.List use List, [], ◌∷◌
 
 abbrev pub capped : ℕ → List ℕ → List ℕ
-capped limit readings = map (λ x. min x limit) readings
+capped _ [] = []
+capped limit (x ∷ rest) = min x limit ∷ capped limit rest
+
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
+from Rattle.dock.crate.given use cap_all-given
 from Rattle.dock.specs use capped
 from std.List use ◌++◌
 from std.Path use ◌≡◌
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
+
+abbrev pub cap_all {𝓁} : cap_all-given {𝓁, _}
+cap_all = record {
   loop-x = λ now. now.out ++ capped now.limit now.x-iterator ≡ capped now.limit now.readings.now;
 }
+
 //@ proofs/Lib.antt
 pub from Rattle.core.specs.Lemmas.Auto use auto
-from std.List use append-assoc, append-nil
-pub ruleset default_tactic = (auto, append-assoc, append-nil)
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

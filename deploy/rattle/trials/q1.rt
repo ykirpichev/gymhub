@@ -1,0 +1,31 @@
+#[total]
+fn move_all(left: u8, right: u8) -> u8
+    requires { left + right ≤ 255 }
+    ensures { result ≡ left + right }
+{
+    let mut from = left;
+    let mut to = right;
+    while from > 0 {
+        from -= 1;
+        to += 1;
+    }
+    to
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", move_all(9, 7), move_all(0, 255));
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use move_all-given
+from Prim.Native.Nat use ◌+◌
+from std.Path use ◌≡◌
+
+abbrev pub move_all {𝓁} : move_all-given {𝓁, _}
+move_all = record {
+  loop-from = λ now. now.from + now.to ≡ now.left + now.right;
+  loop-from-measure = λ now. now.to;
+}

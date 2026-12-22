@@ -1,0 +1,37 @@
+#[derive(Drop)]
+struct Bin {
+    used: u8,
+    size: u8,
+    ghost fits: { used ≤ size },
+}
+
+impl Bin {
+    #[total]
+    fn shrink(&mut self) {
+        self.size -= 1;
+    }
+
+    #[total]
+    fn room(&self) -> u8
+        ensures { result + self.now.used ≡ self.now.size }
+    {
+        self.size - self.used
+    }
+
+    #[total]
+    fn add(&mut self, count: u8) -> u8
+        ensures { (self.new.size ≡ self.old.size) × (self.new.used + result ≡ self.old.used + count) }
+    {
+        let room = self.size - self.used;
+        let taken = if count < room { count } else { room };
+        self.used += taken;
+        count - taken
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut bin = Bin { used: 3, size: 10 };
+    let refused = bin.add(9);
+    println!("{} {}", refused, bin.room());
+}
