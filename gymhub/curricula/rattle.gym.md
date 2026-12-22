@@ -97,7 +97,7 @@ That is the exchange in one picture. A test asks “is the answer right for this
 |---|---|---|
 | Tests | The inputs you thought of | Every other input |
 | Rust’s compiler | Memory safety and data races in safe code | Wrong answers, overflow, a bad index at run time |
-| Rattle | Those too, no overflow in `+`, and any promise you write down | A promise that says the wrong thing, or a program that runs out of stack or memory |
+| Rattle | Those too, no overflow in `+`, and any promise you write down | A promise that is wrong or missing, or a program that runs out of stack or memory. Without `#[total]` a function may still panic or run forever |
 
 **Why now?** Proofs used to cost more than most programs were worth. Two things have changed that. Many small goals are now proved by **tactics**, programs that search for a proof, as happened here. And a growing share of code is written by AI models, faster than people can review it. With a checked contract you review the promise, which is short, and leave the body to the checker.
 
@@ -338,7 +338,7 @@ def build():
 ### Editorial
 Nothing in the clause limits the result from above except its type. So 255 meets it for every input, and each bidder is told that somebody bid the maximum.
 
-One more fact closes the gap: `(result ≡ first) ⊎ (result ≡ second)`. The result then has to be one of the bids, and at least as large as both. Only the higher bid is left. In chapter 15 you write that fix yourself.
+One more fact closes the gap: `(result ≡ first) ⊎ (result ≡ second)`. The result then has to be one of the bids, and at least as large as both. Only the higher bid is left. Chapter 15 starts from this fix and shows how a caller’s proof tells you whether a contract says enough.
 
 Keep this habit. Trying to break a contract takes a minute and finds problems that no proof will ever report.
 
@@ -492,7 +492,7 @@ minutes: 6
 summary: Read the code and specification of a total function.
 concepts: Rattle, AnTT, contracts, u8
 
-Now specify what a caller must establish and what your function guarantees. In these contract labs, keep both the signature and the specification fixed.
+A contract has two parts: what every caller must establish, and what the function guarantees in return. In the exercises that come with a contract, change only the body.
 
 The dock records its inventory in an unsigned byte. A `u8` holds values from 0 to 255. A forklift arrives carrying one crate. Can you increase the count?
 
@@ -647,7 +647,7 @@ minutes: 5
 summary: Use comparisons to choose a safe expression.
 concepts: bool, if, let, subtraction
 
-An inventory count is a `u8`. The expression `count < 255` produces a `bool`, either `true` or `false`. Bind the comparison with `let` if you want to name the decision. The type after the colon is optional here.
+An inventory count is a `u8`. The expression `count == 255` produces a `bool`, either `true` or `false`. Bind the comparison with `let` if you want to name the decision. The type after the colon is optional here.
 
 ```rattle
 fn advance(count: u8) -> u8 {
@@ -859,7 +859,7 @@ def build():
 ```
 
 ### Editorial
-At 253 the sum is exactly 255. The tight strict bound is 256. The worker also accepts a direct addition because the default tactic can infer the bound. Writing the directive makes that step visible.
+At 253 the sum is exactly 255. The tight strict bound is 256. The checker also accepts a direct addition because the default tactic can infer the bound. Writing the directive makes that step visible.
 
 ```rattle
 #[total]
@@ -1018,9 +1018,9 @@ minutes: 10
 summary: Track the current value and the next iteration.
 concepts: for, while, loop, break, continue, slice
 
-An array such as `[3u8, 4, 5]` has a fixed length. A slice `&[u8]` borrows a run of bytes, carrying its length with it. In `for &value in data`, the iterator lends a reference to each element and the pattern copies out its byte. Later you will use the same pattern to scan files and network messages.
+An array such as `[3u8, 4, 5]` has a fixed length. A slice, written `&[u8]`, is a view of a run of bytes that knows its length. The `&` means that the function only looks at the bytes and doesn’t own them. The ownership lesson later in this chapter says more. `for &value in data` visits each byte in order and puts a copy in `value`. Later you will use the same pattern to scan files and network messages.
 
-Try a JSON list such as `[8, 0, 3]` in a custom case. The lab driver accepts up to 256 bytes per slice, including the empty list. Each element is in 0 through 255.
+In the exercises you can try your own input: enter a slice as a list such as `[8, 0, 3]`, with at most 256 bytes.
 
 ```rattle
 #[unconfined]
@@ -1284,7 +1284,7 @@ def build():
 ```
 
 ### Editorial
-The iterator cursor advances even on the continue path. At most one more call than the number of readings is needed, including a possible final None. A maximum reduction could return a later alarm.
+The iterator cursor advances even on the continue path. At most one more call than the number of readings is needed, including a possible final None. Taking the maximum instead would return the largest reading, which may come later than the first alarm.
 
 ```rattle
 pub fn solve(data: &[u8], limit: u8) -> u8 {
@@ -1338,9 +1338,9 @@ fn main() {
 
 For 208, the pairs `(n, digits)` are `(208, 1)`, `(20, 2)` and `(2, 3)`. The original number has the digits of `n` plus the digits already removed. Each division removes one digit. The guard makes `n` strictly smaller after the step. Starting with one digit correctly handles zero.
 
-**Recursion** uses another function call to process the smaller input. Give the function a base case that returns directly and a recursive case that moves toward it. For byte digits, each unfinished call holds at most one more digit to combine when its child returns. The iteration keeps that state in locals instead. For large inputs, call depth matters because each pending call can occupy stack space.
+**Recursion** uses another function call to process the smaller input. Give the function a base case that returns directly and a recursive case that moves toward it. Each call waits for the call that it made, so a three-digit number has three calls open at once. The loop keeps the same information in two locals. For large inputs, call depth matters because each pending call can occupy stack space.
 
-**Two kinds of proof.** A practice function can pass the checker without proving it terminates. Chapters 11 and 13 put the invariant and the measure into a proof that the checker accepts. In the labs on loops and recursion in this chapter, write down a measure before you press Run. A timeout is evidence that a run took too long, never a proof of nontermination.
+**Checked now, proved later.** A practice function can pass the checker without proving it terminates. Chapters 11 and 13 put the invariant and the measure into a proof that the checker accepts. In the labs on loops and recursion in this chapter, write down a measure before you press Run. A timeout is evidence that a run took too long, never a proof of nontermination.
 
 **More practice:** [Loops](https://gymhub.dev/gyms/rust/rust_loops) in the Rust course.
 
@@ -1601,6 +1601,8 @@ fn main() {
 1. `total(&crates)` lends the list for reading. `main` still owns it afterward.
 2. `add_label(&mut crates, 9)` lends it for writing. Nobody else can look at the list during the call, and `main` sees the change.
 3. `close(crates)` gives the list away. The memory is freed at the end of `close`, and `main` can’t use `crates` again.
+
+`Vec<u8>` is a list of bytes that can grow, and `vec![3, 4]` builds one. `usize` is the unsigned type for lengths and positions. `{:?}` prints a value in its debug form. Lists have one, and `{}` doesn’t work for them.
 
 | The parameter’s type | The caller writes | The function may | Afterward the caller |
 |---|---|---|---|
@@ -1966,6 +1968,8 @@ Two habits make Rust code short: chains that pass items along, and `?`, which pa
 
 A sensor sends zeros until it is ready. Take its first real reading, and refuse one above the limit.
 
+Two enums from the standard library carry the outcomes. `Option<T>` is `Some(value)` or `None`: a value that may be missing. `Result<T, E>` is `Ok(value)` or `Err(error)`: a step that may fail, with the reason.
+
 ```rattle
 #[derive(Debug, Drop)]
 enum Fault {
@@ -2013,7 +2017,7 @@ Err(TooBig(12))
 | An iterator | Only some items | `.filter(\|x\| ..)` |
 | An iterator | A list | `.collect::<Vec<_>>()` |
 
-A closure such as `|&v| v > limit` is a function that can also use the variables around it. It borrows them if that is enough for its body. With `move` in front it always takes them.
+A closure such as `|&v| v != 0` is a function written in place. One such as `|&v| v > limit` also uses a variable around it. It borrows such variables if that is enough for its body. With `move` in front it always takes them.
 
 **When you need a proof, prefer a loop.** Chains are fine in the practice exercises, which need no invariant. In the proof chapters you will mostly write `for` loops, because it is easier to say what is true between two passes of a loop than inside a chain of closures.
 
@@ -2307,7 +2311,7 @@ Err(TryFromIntError(PosOverflow)) 44
 
 **Step by step**
 
-1. `drift` works on signed numbers. Its two `requires` clauses keep both inputs small, so the checker can see that the sum fits in an `i16`.
+1. `drift` works on signed numbers. In a contract a constant is written `pos 100`, and −100 is the difference `pos 0 -ℤ pos 100`. The two `requires` clauses keep `start` in 0 to 100 and `change` in −100 to 100, so the checker can see that the sum fits in an `i16`.
 2. `low_byte` keeps the low eight bits. After `% 256` the number is below 256, so the cast is allowed. 300 becomes 44.
 3. The second line shows what happens to a negative number in a division, and the third shows two ways to handle a number that doesn’t fit.
 
@@ -2451,7 +2455,7 @@ concepts: arithmetic, min, overflow, proof obligations
 
 Suppose two trucks offer 200 and 70 crates. The manifest should show at most 255. It is tempting to write `let combined = first + second;` and clamp the sum afterward.
 
-The sum reaches 270 before the comparison. In plain Rattle a verified addition needs a proof that it fits. A later branch cannot provide that proof. On the board the proof fails before any example runs.
+The sum reaches 270 before the comparison. In Rattle an addition needs a proof that it fits, and a later branch can’t supply it. The checker rejects the function before any example runs.
 
 Start with a subtraction that is always safe. If `first` is a byte, then `255 - first` fits. Call this value `room`. Split on whether `second` exceeds it.
 
@@ -2487,7 +2491,7 @@ fn main() {
 
 A branch is an expression. You can bind it with `let n = if a < b { a } else { b };`. In a contract the corresponding expression is `min a b`. AnTT applies functions with spaces. In `min (a + b) 255` the parentheses group one argument, and the sum can exceed 255.
 
-**Find the boundary.** With 218 crates in stock you can add 37 exactly. Adding 38 needs 256. Test these adjacent inputs whenever you change the overflow policy.
+**Find the boundary.** For any stock there is one offer that just fits and a next one that just doesn’t. Test that pair whenever you change the overflow policy.
 
 **Proof habit.** At each arithmetic operator, write down what the current branch says. For division or remainder you also need a nonzero divisor. For an index you need a position strictly below the length.
 
@@ -2506,10 +2510,10 @@ difficulty: easy
 minutes: 7
 concepts: branches, AnTT application
 
-A forklift offers a batch. Return the largest count that fits in the available room without taking more than was offered. Use the byte method `a.min(b)` or try an `if` expression. With an offer of 6 and room for 8 the result is 6. Swap those inputs and it is still 6.
+A forklift offers a batch. Return how many crates the dock takes: all of them if they fit, and otherwise as many as there is room for. With an offer of 6 and room for 8 the result is 6. Swap the inputs and it is still 6.
 
 ### Hints
-- The method call and AnTT’s space-separated application use different syntax.
+- In the contract, `min offered room` is the smaller of the two. An `if` can pick it, and bytes also have a method of the same name.
 - When the offer is larger than the room, which quantity limits acceptance?
 
 ### Starter
@@ -2604,7 +2608,7 @@ difficulty: medium
 minutes: 10
 concepts: saturation, intermediate values
 
-The starter adds two bytes, then tries to cap the result. Repair it so it returns the sum when representable and 255 otherwise. Keep the arithmetic in `u8`. Try a guard or the core library’s saturating addition method. For `(250, 5)` and `(250, 6)` the answer is 255 in both cases. Explain why only one of those sums can be computed directly.
+The starter adds two bytes, then tries to cap the result. Repair it without `saturating_add`, and keep the arithmetic in `u8`. Decide **before** you add whether the offer fits. `(250, 5)` and `(250, 6)` both give 255, and only one of them may reach the `+`.
 
 ### Hints
 - Subtract stock from the largest byte before touching the offer.
@@ -2627,7 +2631,7 @@ pub fn solve(stock: u8, offered: u8) -> u8
 pub fn solve(stock: u8, offered: u8) -> u8
     ensures { result ≡ min (stock + offered) 255 }
 {
-    stock.saturating_add(offered)
+    if offered > 255 - stock { 255 } else { stock + offered }
 }
 ```
 
@@ -2650,14 +2654,14 @@ def build():
 ```
 
 ### Editorial
-The method’s contract caps the mathematical sum at the maximum byte. To see how a guard could implement it, subtract stock from 255. This cannot underflow. If the offer is greater than that difference, return the limit immediately. Otherwise the sum is at most 255. A wrapping sum would incorrectly send 250 + 6 back to zero.
+The room is `255 - stock`, and that subtraction can’t go below zero. If the offer is larger than the room, the answer is 255. Otherwise the sum is at most 255, and the addition is safe. `stock.saturating_add(offered)` does the same in one call.
 
 ```rattle
 #[total]
 pub fn solve(stock: u8, offered: u8) -> u8
     ensures { result ≡ min (stock + offered) 255 }
 {
-    stock.saturating_add(offered)
+    if offered > 255 - stock { 255 } else { stock + offered }
 }
 ```
 
@@ -2677,7 +2681,7 @@ A method’s **receiver** is the value before the dot. Think of `a.min(b)` as a 
 | `a.checked_add(b)` | `Option<u8>` | `None` |
 | `a.wrapping_add(b)` | `u8` | 0 |
 
-`Option<T>` is an enum with two possibilities. `Some(value)` carries a value of type `T` and `None` carries nothing. A result of zero can be meaningful, so `Some(0)` must remain distinct from `None`. A `match` expression opens the enum and gives each possibility its own branch.
+You met `Option<T>` in chapter 3. It is an enum with two possibilities. `Some(value)` carries a value of type `T` and `None` carries nothing. A result of zero can be meaningful, so `Some(0)` must remain distinct from `None`. A `match` expression opens the enum and gives each possibility its own branch.
 
 ```rattle
 fn fits(stock: u8, offered: u8, capacity: u8) -> bool {
@@ -2708,7 +2712,7 @@ true false false
 
 At stock 250 and offer 5, the first branch compares 255 with the dock’s capacity. At offer 6 the second branch runs. There is no byte sum to compare. The API handles the machine limit. Your code still decides what to do about a smaller capacity.
 
-In the next contract `P → Q` means that whenever `P` holds, `Q` must also hold. The symbol `×` requires both rules. Check that they cover the exact boundary of 255.
+The next exercise has a contract of the form `(P → A) × (Q → B)`. `P → A` means that whenever `P` holds, `A` must hold, and `×` requires both rules. When you get there, check that `P` and `Q` together cover every input, including a sum of exactly 255.
 
 **When you need the exact sum**, convert operands before arithmetic. A `u16` can hold 0 through 65,535. The expression `(a as u16) + (b as u16)` fits even for two maximum bytes. A cast back to `u8` requires a proof that the value now fits. Casting `(a + b)` after the addition leaves the original overflow problem.
 
@@ -2956,7 +2960,7 @@ fn main() {
 2. The remainder is 3, so another trip must carry those three items.
 3. `div_ceil` rounds up to three total trips. The printed columns give full trips, leftover crates and total trips.
 
-A familiar formula for rounding up is `(items + width - 1) / width`. The specification uses the equivalent quotient plus `min 1 (items % width)` on natural numbers. At 255 crates and width 2, the intermediate addition in a byte would already exceed its limit.
+A familiar formula for rounding up is `(items + width - 1) / width`. The contract of the next exercise writes the same number as `items / width + min 1 (items % width)`. At 255 crates and width 2, the intermediate addition in a byte would already exceed its limit.
 
 **Why can the quotient safely grow by one?** When the remainder is positive, at least one item is outside the full trips. Every full trip used at least one item. The quotient is therefore strictly less than the item count and at most 254. When the remainder is zero, leave the quotient alone.
 
@@ -2983,11 +2987,11 @@ difficulty: medium
 minutes: 12
 concepts: integer division, remainder
 
-Return the minimum number of trips to move all items, with each trip taking up to `width` items. Width is positive. For 13 items and width 5 return 3. For 0 items return 0. Work with byte-sized intermediates. Include `(255, 1)` and `(255, 2)` in your reasoning.
+Return the minimum number of trips to move all items, with each trip taking up to `width` items. Width is positive. For 13 items and width 5 return 3. For 0 items return 0. Write it with `/`, `%` and an `if`, all on bytes. Include `(255, 1)` and `(255, 2)` in your reasoning.
 
 ### Hints
 - Split the count into complete loads and a remainder.
-- Only a nonzero remainder needs an extra trip. Look for the `div_ceil` method on bytes.
+- Only a nonzero remainder needs an extra trip.
 
 ### Starter
 ```rattle
@@ -3007,7 +3011,8 @@ pub fn solve(items: u8, width: u8) -> u8
     requires { 0 < width }
     ensures { result ≡ items / width + min 1 (items % width) }
 {
-    items.div_ceil(width)
+    let full = items / width;
+    if items % width == 0 { full } else { full + 1 }
 }
 ```
 
@@ -3032,7 +3037,7 @@ def build():
 ```
 
 ### Editorial
-The precondition makes division and remainder safe. The full quotient can reach 255 only for 255 items and width 1. That leaves no remainder, so the increment never sees 255. Rattle’s `div_ceil` contract expresses that extra trip as `min 1 (items % width)`. The positive width rules out its panic condition.
+The precondition makes division and remainder safe. The full quotient can reach 255 only for 255 items and width 1. That leaves no remainder, so the increment never sees 255. In the contract, `min 1 (items % width)` is that extra trip. `items.div_ceil(width)` does the same in one call.
 
 ```rattle
 #[total]
@@ -3040,7 +3045,8 @@ pub fn solve(items: u8, width: u8) -> u8
     requires { 0 < width }
     ensures { result ≡ items / width + min 1 (items % width) }
 {
-    items.div_ceil(width)
+    let full = items / width;
+    if items % width == 0 { full } else { full + 1 }
 }
 ```
 
@@ -3210,7 +3216,7 @@ fn main() {
 
 Turning a bit off is your exercise.
 
-**Three signs change their meaning in a contract.** There `^` is a power, as in `2 ^ place`, and there is no `<<`. A shift left multiplies by a power of two and drops the bits that don’t fit: `x * 2 ^ k % 256` for a byte. A shift right divides by a power of two. The bitwise operators are the functions `bit_and`, `bit_or` and `bit_xor`.
+**Bit operators look different in a contract.** `^` is a power there, as in `2 ^ place`. There is no `<<` or `>>`. Write a shift left as `x * 2 ^ k % 256` for a byte, and a shift right as `x / 2 ^ k`. The bitwise operators are the functions `bit_and`, `bit_or` and `bit_xor`.
 
 **What must you prove?** Only that the shift is less than 8 for a byte. That is why both functions ask for `place < 8`. The operators `&`, `|`, `^` and `!` never overflow, so they need nothing.
 
@@ -3496,7 +3502,7 @@ fn main() {
 
 The invariant is that `best` equals the maximum of the prefix already processed. It holds for one value. Combining the current best with the next value preserves it. For `n` nonempty readings this takes `n - 1` comparisons, linear time and constant extra space. An API for arbitrary slices must also decide what an empty slice means. Returning `None` avoids inventing a reading.
 
-This contract lab fixes the length at three. Write out the two updates explicitly. Chapter 11 proves the same maximum with a loop, for a slice of any length.
+The exercise that follows fixes the length at three. Write out the two updates explicitly. Chapter 11 proves the same maximum with a loop, for a slice of any length.
 
 **Predict** · Replace the last reading with 12. What are the three snapshots?
 
@@ -3633,7 +3639,7 @@ With initial stock 12, the return value is 12 and the final stock is 0. Reversin
 
 **Read a free function signature.** For bytes, `std::mem::replace` takes `(&mut u8, u8)` and returns `u8`. The double colons follow the path from the standard library to its memory module and then the function. Pass the destination first. At a call site, `let mut n: u8 = 12;` followed by `let old = std::mem::replace(&mut n, 3);` leaves `old` equal to 12 and `n` equal to 3. Inside a function that already holds a mutable reference you can pass that reference directly.
 
-**What can disappear?** A byte implements `Copy`, so reading it into a local preserves the original. In plain Rattle your own types start out linear. A linear dispatch permit must be consumed exactly once along each path. Deriving `Drop` permits a value to go out of scope. For example, consume a permit with `cancel` on an empty dock and `redeem` on a successful dispatch. Returning early with an unused permit would leave an ownership obligation.
+**What can disappear?** A byte is `Copy`, so reading it into a local leaves the original in place. Your own types are stricter. Unless a type derives `Drop` or `Copy`, Rattle refuses to let a value of it go out of scope unused. Chapter 16 uses that rule on purpose.
 
 **Reference card · References**
 
@@ -3643,7 +3649,7 @@ With initial stock 12, the return value is 12 and the final stock is 0. Reversin
 | How do you write it? | `&T` and `&x` to read, `&mut T` and `&mut x` to change, `*r` for the value behind the reference |
 | What must you prove? | Nothing for the access itself. The borrow checker makes sure that the reference is valid |
 | What does a contract see? | `x.now` for a `&`. For a `&mut`, `x.old` is the value before, and `x.new` the value when the borrow ends |
-| What differs from Rust? | The borrowing rules are the same. The names `.old` and `.new` exist only in contracts |
+| What differs from Rust? | The borrowing rules are nearly the same. Rattle follows each path separately, so it accepts some early returns of a borrow that Rust rejects. The names `.old` and `.new` exist only in contracts |
 | What goes wrong first? | A clause says what `x.new` is for one part and forgets the rest |
 
 **Predict** · Call `clear` a second time. What receipt do you get?
@@ -3780,7 +3786,7 @@ difficulty: medium
 minutes: 10
 concepts: mutable references, receipts
 
-A caller has checked that an order fits the available stock. Subtract the order through the mutable reference and return the stock **before** shipment as the audit receipt. The harness reports both the receipt and the final stock. With stock 9 and order 4 expect `[9, 5]`. A zero order must preserve the record.
+A caller has checked that an order fits the available stock. Subtract the order through the mutable reference and return the stock **before** shipment as the audit receipt. The tests show both the receipt and the final stock. With stock 9 and order 4 expect `[9, 5]`. A zero order must preserve the record.
 
 ### Hints
 - The caller lends one byte. Read it with a star before changing it.
@@ -6462,11 +6468,12 @@ tag_rows = record {
 | `mod invariants ... where` and the `𝓁` arguments | Fixed setup. Copy it unchanged. |
 | `from Rattle.dock.crate.given use tag_rows-given` | The form that the compiler wants filled in for `tag_rows`. This crate is named `dock`. |
 | `loop-row` | The loop whose variable is `row` |
+| `from std.Path use ◌≡◌` | You import every sign that the invariant uses, and `◌` marks where its operands go. `≡` comes from `std.Path`, and `+`, `*`, `≤` and `<` come from `Prim.Native.Nat`. |
 | `λ now. ...` | A function of the variables at the start of a pass. Read `now.tags` as the current value of `tags`. |
 
 A `for` over a range also tells the checker that `row ≤ rows`. You don't have to repeat it. The equality explains the addition too: `tags` equals `row`, which is below `rows`, so `tags + 1` fits a byte.
 
-**Read a failed proof.** Change `≡` to `≤` in the invariant and its import. The claim is still true, but it says too little. The checker reports the goal `returns` and shows values that your invariant allows, such as `rows = 1`, `tags = 0` and `row = 1`. The real loop never reaches that state. Strengthen the invariant until it rules the state out.
+**Read a failed proof.** Change `≡` to `≤` in the invariant, and replace the last import with `from Prim.Native.Nat use ◌≤◌`. The claim is still true, but it says too little. The checker reports the goal `returns` and shows values that your invariant allows, such as `rows = 1`, `tags = 0` and `row = 1`. The real loop never reaches that state. Strengthen the invariant until it rules the state out.
 
 **Predict** · The invariant says `now.tags ≤ now.row`. Which part of the proof fails: the start, a pass or the end?
 
@@ -6610,7 +6617,7 @@ concepts: specs/Lib.antt, lists, recursion, x-iterator
 
 How do you state that a loop counts the readings above a limit? No single formula covers a slice of any length. Define the answer yourself in `specs/Lib.antt`, then use it in the contract as `specs.above`.
 
-AnTT sees a byte as a natural number `ℕ` and a slice as a `List ℕ`. A list is either empty, `[]`, or a first item and the rest, `x ∷ rest`. The definition has one line for each case.
+AnTT sees a byte as a natural number `ℕ` and a slice as a `List ℕ`. A list is either empty, `[]`, or a first item and the rest, `x ∷ rest`. The definition of `above` starts with its type: `ℕ → List ℕ → ℕ` reads “takes a number, then a list of numbers, and gives a number”. Here `→` separates the arguments from the result. Then comes one line for each case, and `_` stands for an argument that the line doesn’t need. `abbrev pub` starts a definition that contracts may use.
 
 ```rattle
 #[total]
@@ -7092,7 +7099,7 @@ minutes: 8
 summary: Use a precondition on the whole slice to prove every addition in the loop.
 concepts: precondition, overflow, sum
 
-A sum of bytes can pass 255 at any pass. You could test each addition. You can also ask the caller to promise that the total fits, and prove that no addition overflows.
+A sum of bytes can exceed 255 on any pass. You could test each addition. You can also ask the caller to promise that the total fits, and prove that no addition overflows.
 
 ```rattle
 #[total]
@@ -7369,7 +7376,7 @@ larger = record {
 
 1. `needs.larger-needs` is a record with one field for each goal. `larger` has a single goal, `returns`: the result meets the `ensures` clause.
 2. `known` holds the facts at that point. `known.if-x-y.branch` says which way the `if` on `x` and `y` went.
-3. `elim` handles each way like a `match`. In the `inl` arm the checker knows `x < y`, and in the `inr` arm `y ≤ x`. The tactic `grind_qf` finishes each arm with equalities and arithmetic.
+3. `elim` handles each way like a `match`, and `↦` stands where Rust has `=>`. The fact about the branch is an “or”. `inl` names its left side: the test was true, and `less` is a proof of `x < y`. `inr` names its right side, and `rest` is a proof of `y ≤ x`. You choose the names `less` and `rest`. The tactic `grind_qf` finishes each arm with equalities and arithmetic.
 
 **Work with a hole.** Replace the first `grind_qf` with `?` and run the program. The checker prints the open goal, `known.if-x-y.value ≡ max known.args.x known.args.y`, and the facts you may use, including `less`. Then put the tactic back.
 
@@ -7393,7 +7400,7 @@ You can import a name from the module where it is defined or from `RattleGenerat
 |---|---|
 | `omega` | Sums, differences, comparisons, and division by a constant |
 | `grind_qf` | Those, and equations and cases, with the facts at hand |
-| `grind` | Those, and lemmas about every number or list, which it fills in for you. It can take longer |
+| `grind` | Those, and general lemmas that you list, as in `grind my-lemma`. It works out which numbers or lists to apply them to, and can take longer |
 | `λ known. known.prove` | A goal that an earlier `prove!` already established |
 
 The line that ends in `main-default_tactic` keeps the default tactic for `main`, so you only answer goals of `larger`.
@@ -7548,7 +7555,7 @@ The shape of the claim tells you what the proof looks like.
 | `a ≡ b` | They are equal | `refl`, if both sides compute to the same value | Rewriting, or a tactic |
 | `⊥` | False | Nothing | `absurd h` proves anything |
 
-The table is the whole logic. In the next program the last part, below `//@ proofs/Lib.antt`, is a file of AnTT.
+These shapes, together with recursion, which comes next, are all the logic that this course needs. In the next program the last part, below `//@ proofs/Lib.antt`, is a file of AnTT.
 
 ```rattle
 #[total]
@@ -8700,9 +8707,9 @@ concepts: lemmas, measures, rule sets, reading goals
 
 Your invariant is right, the code is right, and the checker still says no. Often one small fact is missing. This page shows how to find it.
 
-The definition uses the two shapes of a natural number: `zero`, and `suc n`, which is one more than `n`. It says that no rows need no cans, and that row `n + 1` adds `n + 1` cans.
+The program counts the cans in a triangular stack, where row `n` holds `n` cans. `specs.triangle` defines the answer with the two shapes of a natural number: `zero`, and `suc n`, which is one more than `n`. No rows need no cans, and `suc n` rows need `suc n` cans more than `n` rows.
 
-The program counts the cans in a triangular stack from the bottom row up. The recursive definition peels off the largest row, `suc n`. The loop peels off the row `left`.
+The definition peels off the largest row. The loop works from the bottom row up and peels off the row `left`.
 
 ```rattle
 #[total]
@@ -8776,7 +8783,7 @@ pub ruleset default_tactic = (auto, peel)
 3. Write that sentence down as a lemma: for `n` above 0, `triangle n` is `n + triangle (n - 1)`.
 4. Prove it by cases. For `zero` the assumption `0 < 0` is impossible, so `absurd` closes the case. For `suc n` the only work is that `suc n - 1` is `n`.
 
-**Current and original values.** In an invariant, `now.left` is the variable’s value at the start of a pass, and `now.args.rows` is the argument as the caller passed it.
+**Current and original values.** In an invariant, `now.left` is the variable’s value at the start of a pass, and `now.args.rows` is the argument as the caller passed it. Earlier invariants wrote an argument as `now.limit`, its current value. The two are equal as long as the body never assigns to that parameter.
 
 **Two new words.** `ap f p` turns a proof of `a ≡ b` into a proof of `f a ≡ f b`. `sym p` turns `a ≡ b` around. With `λ m. suc n + triangle m` as `f`, the equation about numbers becomes the equation about stacks.
 
@@ -9013,7 +9020,7 @@ pub ruleset default_tactic = (auto, peel)
 ```
 
 # 14 · Invariants and models
-Put a rule and a meaning into a type, then build a controller that relies on them.
+Put a rule and a meaning into a type, then keep the same rule by hand across calls that share one borrowed counter.
 
 ## Give a struct a rule it can’t break
 id: type_invariant
@@ -9021,7 +9028,7 @@ minutes: 10
 summary: Attach a fact to a type so that every method can rely on it.
 concepts: ghost field, type invariant, model
 
-A function that subtracts `used` from `capacity` needs `used ≤ capacity` in its `requires` clause, and so does the next one. Move the rule into the type. A `ghost` field states a fact about the other fields. It exists only in proofs and takes no memory.
+A function that subtracts `used` from `size` needs `used ≤ size` in its `requires` clause, and so does the next one. Move the rule into the type. A `ghost` field states a fact about the other fields. It exists only in proofs and takes no memory.
 
 ```rattle
 #[derive(Drop)]
@@ -9346,7 +9353,7 @@ The model is ready: contracts see a `Timer` as its total number of seconds. Two 
 1. `tick` handles only the case where the seconds are above 0. Make it borrow from the minutes, and promise that the total falls by one.
 2. `shown` returns the seconds, but its contract promises nothing. State the promise in terms of the model.
 
-Add the type invariant that both need.
+Add the type invariant that `shown` needs. `tick` then has to keep it.
 
 ### Hints
 - Which values may `seconds` have on a real timer? Put that into a ghost field.
@@ -9564,7 +9571,7 @@ fn main() {
 2. Accept the three crates. The next calculation reads the updated stock of 9, so it accepts only one of the next five.
 3. Print both receipts and the final stock. The new total equals the old stock plus both accepted quantities.
 
-In a larger program you could put a bound in a `ghost` field of a struct. It contributes a proof obligation whenever the struct is built or changed, without occupying space in the running program. Here the two snapshots make the bound visible at the function boundary.
+In `Bin` this bound was a `ghost` field. The next exercise has no struct. The count is a borrowed byte, so the bound goes into `requires` as `used.old ≤ capacity`, and the `ensures` clause must let the caller prove it again for the next call.
 
 **Predict** · Start with 10 occupied slots. What receipts and final stock will the program print?
 
@@ -9589,13 +9596,13 @@ With 6 of 10 slots occupied and an offer of 3, refusing all three keeps both wea
 ## Project · Admit a batch and issue a receipt
 id: admit_batch
 summary: Update the borrowed count and report the largest batch that fits.
-difficulty: hard
+difficulty: medium
 minutes: 16
 concepts: invariants, contracts, bounded updates
 
 Implement one admission decision. The caller lends the occupied count, supplies capacity and offers a batch. Return the number accepted. Update the borrowed byte by exactly the accepted amount. The caller guarantees the starting count is valid.
 
-The harness shows `[accepted, final use]`. With `(used, capacity, offered) = (6, 10, 8)`, expect `[4, 10]`. With `(250, 254, 255)`, expect `[4, 254]`. Test a full dock and a zero offer too. Can you justify both arithmetic operations without computing an overflowing sum?
+The tests show `[accepted, final use]`. With `(used, capacity, offered) = (6, 10, 8)`, expect `[4, 10]`. With `(250, 254, 255)`, expect `[4, 254]`. Test a full dock and a zero offer too. Can you justify both arithmetic operations without computing an overflowing sum?
 
 ### Hints
 - Compute the available space from the original use. Decide which of the two counts limits the transfer.
@@ -9643,7 +9650,7 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="admit_batch", title="Project · Admit a batch and issue a receipt", difficulty="hard",
+    return Problem(slug="admit_batch", title="Project · Admit a batch and issue a receipt", difficulty="medium",
                    summary="invariants, contracts, bounded updates", params=['used', 'capacity', 'offered'], reference=reference, functional_cases=cases)
 ```
 
@@ -11145,7 +11152,7 @@ minutes: 16
 summary: Prove that a formula gives the same answer as a sum with many steps.
 concepts: optimization, refinement, induction, closed form
 
-A slow program with a clear contract is a good place to start. You can then rewrite the body as cleverly as you like. If the checker accepts it, no caller can tell the difference, except by the clock.
+A slow program with a clear contract is a good place to start. You can then rewrite the body as cleverly as you like. If the contract fixes the result, as `result ≡ ...` does, and the checker accepts the new body, no caller can tell the difference, except by the clock.
 
 A display stand has rows of 1, 2, 3 and more cans. The contract defines the number of cans in `n` rows by adding row after row. The body doesn’t loop at all.
 
@@ -11415,7 +11422,7 @@ fn main() {
 
 **Find the limit.** Change the parameter, the result and the final cast to `u16`, and keep 205. The checker now refuses the function. The smallest number for which the trick fails is 1,029: the formula gives 103 and the right answer is 102.
 
-**How to find a magic number.** To divide by `d` with a shift by `k`, start with `2^k / d`, rounded up. A larger `k` makes the error smaller and the product larger. Then prove it, or find out from the counterexample that `k` was too small.
+**How to find a magic number.** To divide by `d` with a shift by `k`, start with `2^k / d`, rounded up. A larger `k` never makes the error larger and usually makes it smaller, and the product grows. Then prove it, or find out from the counterexample that `k` was too small.
 
 You rarely need to write this yourself, since an optimizing compiler does it for constants. The method is what matters: keep the clear formula as the contract, and let the body be strange.
 
@@ -11455,7 +11462,7 @@ The checker would accept `n / 7` as well. The point of the exercise is to do wit
 ### Hints
 - Which way does the error go: is the starter’s result too small or too large at the number in the message?
 - For a shift by `k`, the multiplier is `2^k / 7`, rounded up. What is it for `k = 8`?
-- The multiplier is too large by less than 1, and the error grows with `n`. A larger shift makes that error smaller. Try the next ones and let the checker judge.
+- The multiplier is too large by less than 1, and the error grows with `n`. A larger shift can make that error smaller, though not every step does. Try the next ones and let the checker judge.
 
 ### Starter
 ```rattle
@@ -11502,7 +11509,7 @@ def build():
 ```
 
 ### Editorial
-The rounded multipliers are 37 for a shift by 8, 74 for 9, 147 for 10 and 293 for 11. The first two fail from 90 on. With 147 the first failure is at 209, where the formula gives 30 and the answer is 29. Only 293 covers every byte.
+The rounded multipliers are 37 for a shift by 8, 74 for 9, 147 for 10 and 293 for 11. The first two fail for the first time at 90, and then only for some numbers. With 147 the first failure is at 209, where the formula gives 30 and the answer is 29. Only 293 covers every byte.
 
 Why does it work? 293 / 2048 is larger than a seventh by 3 / 14336. For 255 the extra adds up to about 0.053. The fraction of `n / 7` is at most 6/7, so the next whole number is always at least 0.14 away. The extra never reaches it.
 
