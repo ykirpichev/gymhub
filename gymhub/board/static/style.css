@@ -1149,7 +1149,6 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .workspace .right:has(#output.hidden) .output-head:has(#btn-cancel.hidden) { display: none; }
 .ide .editor-layout { padding: 0; border: none; background: transparent; }
 .ide .editor-layout button { height: 24px; }
-.ide.editor-focus .ide-activity { display: none; }
 @media (min-width: 901px) {
   body:has(.workspace.editor-focus) > :is(.app-header, .app-footer),
   #view:has(.workspace.editor-focus) > :is(.course-nav, .practice-next) { display: none; }
