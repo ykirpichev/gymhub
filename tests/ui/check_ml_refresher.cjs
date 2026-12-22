@@ -36,7 +36,7 @@ async function check(browser, width, ide = false) {
   const {problems} = await (await page.request.get(base + "/api/gyms/" + gym)).json();
   const lessons = new Map(problems.filter(p => p.kind === "lesson").map(p=>[p.track,p.slug]));
   assert.equal(lessons.size, coding ? 9 : 14);
-  assert.equal(problems.length - lessons.size, coding ? 84 : 92);
+  assert.equal(problems.length - lessons.size, coding ? 86 : 92);
 
   if (coding) {
     await go("softmax_cross_entropy");
@@ -64,6 +64,7 @@ async function check(browser, width, ide = false) {
     await drawer.getByRole("button",{name:"This exercise"}).click();
     if (ide) {
       await page.keyboard.press("Escape");
+      await page.locator("#ide-side-problems").click();
       await page.locator('.ide-node.exercise[data-slug="pca"]').click();
       await page.locator('[data-quick-refresher="ml-coding/pca"]').waitFor();
       await button.click();

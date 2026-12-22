@@ -21,7 +21,6 @@ const studySkills = (() => {
     "llm/kv_cache_decode":"attention",
     "llm/paged_attention_decode":"attention",
     "ml-coding/mha_shapes":"shapes",
-    "ml-coding/bias_gradient":"broadcast",
     "ml-coding/layernorm_backward":"autograd",
     "ml-coding/unbroadcast_grad":"broadcast",
     "ml-coding/scalar_autograd":"autograd",

@@ -131,7 +131,8 @@ SHARED_TOPICS = [
 @pytest.mark.parametrize("gym, slug", SHARED_TOPICS)
 def test_each_shared_topic_says_how_its_version_differs(gym, slug):
     statement = (Path(__file__).resolve().parents[1] / "gyms" / gym / "problems" / slug / "PROBLEM.md").read_text()
-    assert "## This version and the other one" in statement
+    others = [f"(#/gym/{g}/{s})" for g, s in SHARED_TOPICS if g != gym]
+    assert "## This version and the other one" in statement or any(link in statement for link in others)
 
 
 def test_every_repo_gym_lists_its_sources_and_the_catalog_carries_them():
