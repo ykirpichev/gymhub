@@ -28,7 +28,7 @@ from gymhub.store import Store, now
 CPU_USD_S = 0.00003942
 GIB_USD_S = 0.00000667
 # GPU per second, by Modal's name for it (modal.com/pricing, 8 Dec 2026): the cloud GPU fallback (gymhub/gpufallback.py).
-GPU_USD_S = {"T4": 0.000150, "L4": 0.000206, "A10": 0.000275, "H100": 0.001192, "B200": 0.002081}
+GPU_USD_S = {"T4": 0.000150, "T4:2": 0.000300, "L4": 0.000206, "A10": 0.000275, "H100": 0.001192, "B200": 0.002081}
 KINDS = ("session", "verify", "gpu", "cpu")
 
 

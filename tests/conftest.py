@@ -212,8 +212,6 @@ def pytest_collection_modifyitems(config, items):
     if not spec:
         worker = getattr(config, "workerinput", {})
         if worker.get("balance_by_time") and known:
-            if os.environ.get("FIRESTORE_EMULATOR_HOST"):
-                known.update(json.loads(DURATIONS.with_name("durations-firestore.json").read_text()))
             _balance_workers(items, known, worker["workercount"])
         return
     index, count = (int(part) for part in spec.split("/"))

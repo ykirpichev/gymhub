@@ -1,5 +1,5 @@
 # GymHub · launcher appended to your transformer project
-# torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 16
+# torchrun --local-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 16
 def _instrument_collective(name, wrap):
     """Time module calls and direct imports in this single-threaded rank."""
     import contextlib
@@ -324,6 +324,15 @@ def _run_project(argv=None):
                 print("Saved", args.save)
         return dict(state=state, sampled=sampled, validation=validation, losses=losses,
                     sequence=seq, measurement=measurement)
+    except Exception:
+        if owns_group and args.cuda:
+            # Closing NCCL can wait for peers that are still in a collective.
+            # Exit now, so that torchrun sees the failure and stops them.
+            import traceback
+            traceback.print_exc()
+            sys.stderr.flush()
+            os._exit(1)
+        raise
     finally:
         if owns_group:
             dist.destroy_process_group()

@@ -55,8 +55,8 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
     submission_id = job.get("submission_id")
     if not submission_id:
         return None
-    if job.get("reverify"):  # a second look at a top result (competitions.reverify): never its first score
-        return _finish_reverify(store, job, final)
+    if job.get("reverify"):  # a second look at a result of the removed weekly challenge: never a first score
+        return None
     result = final.get("result") if isinstance(final.get("result"), dict) else {}
     status = result.get("status") if final.get("status") == "done" else "infra_error"
     if status not in contracts.RESULT_STATUSES:
@@ -96,11 +96,6 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
 
         doc["team_metrics"] = profiles.team_metrics(store, session, store.get("task_versions", session.get("task_version_id", "")))
 
-    # Old scores may have contributed to aggregate counters without a receipt. Only new
-    # weekly agent results opt into replay, atomically with the score itself.
-    if session.get("competition_id") and any(m.get("kind") == "agent" for m in entrant.get("members") or []):
-        doc["agent_stats_version"] = 1
-
     def keep_first(current: dict | None) -> dict:
         if current and current.get("status") in ("passed", "failed"):
             return current
@@ -137,37 +132,10 @@ def settle_workspace_cost(store: Store, session_id: str, submission_id: str) -> 
 
 
 def _publish_result(store: Store, stored: dict, session: dict) -> dict:
-    if session.get("competition_id"):  # idempotent: a repeat never beats the same attempt
-        from gymhub.envtasks import competitions
-
-        competitions.record(store, stored, session)
-        if (stored.get("agent_stats_version") == 1 and stored.get("session_id") == session.get("session_id")
-                and stored.get("competition_id") == session["competition_id"]):
-            from gymhub.envtasks import agentboard
-
-            agentboard.record(store, stored, session)
-    from gymhub.envtasks import profiles  # idempotent too: a profile remembers the results it folded
+    from gymhub.envtasks import profiles  # idempotent: a profile remembers the results it folded
 
     profiles.record(store, stored, session)
     return stored
-
-
-def _finish_reverify(store: Store, job: dict, final: dict) -> dict:
-    from gymhub import leaderboard
-    from gymhub.envtasks import competitions
-
-    result = final.get("result") if isinstance(final.get("result"), dict) else {}
-    status = result.get("status") if final.get("status") == "done" else "infra_error"
-    if status not in contracts.RESULT_STATUSES:
-        status = "infra_error"
-    reward = result.get("reward") if status in ("passed", "failed") else None
-    if status in ("passed", "failed") and not contracts.valid_reward(reward):
-        status, reward = "verifier_error", None
-    trusted = leaderboard.trusted(store, job.get("runner"), store.get("gyms", job.get("gym", "")))
-    check = {"status": status, "reward": float(reward) if reward is not None else None, "trusted": trusted,
-             "job": str(job.get("id") or ""), "finished_at": now(), "error": str(result.get("error") or "")[:300]}
-    competitions.apply_reverify(store, str(job.get("competition_id") or ""), str(job["submission_id"]), check)
-    return check
 
 
 def new_session_id() -> str:

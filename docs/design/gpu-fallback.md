@@ -45,6 +45,26 @@ About 13 s from a fresh sandbox to the result and about $0.0027 per CUDA test. A
 in about 2.5 s. All 35 CUDA lab and 25 Triton exercises pass on a T4. Importing a new grader image into Modal
 takes about 3.6 minutes once per digest, which is why the deploy builds it.
 
+The PyTorch labs of the Distributed GPU course start several processes on the cloud CPU. All 26 pass there
+(22 Dec 2026, 11 to 23 s and about $0.001 each). `examples/modal-distributed/check.py` repeats that check, and
+runs the course through NCCL on two and four T4s. Start it from the "Modal distributed labs" workflow.
+
+## Two T4s for four distributed labs
+
+`dist_ring`, `dist_ring_attention`, `dist_measure` and `dist_transformer_train` list **Cloud 2 × T4 (Modal)** in
+Run on (`{"cloud": "T4:2"}`, `gymhub/flashgpu.py` `PAIR`). It starts only when the learner picks it, and only for Run.
+The browser sends Submit to the usual grader, and the board refuses any other action with this target. The recorded
+pass stays on the CPU.
+
+- **Sandbox**: two T4s, 2 cores, 8 GiB, no network, at most 90 s. The host asks the grader for the two-process case
+  and sets `GYMHUB_RANK_DEVICE=cuda`, so the ranks use NCCL.
+- **Cost**: the board reserves the price of all 90 s ($0.039) against the member's and the board's daily limits before
+  the lease, as for the FlashAttention labs below, and charges what was used. About 1 cent for a run that works. A
+  hung exchange is ended after 45 s and costs about 3 cents.
+- **Deploy**: the Modal host and the board together. A host that does not advertise `T4:2` in `flash_gpus` gets no
+  such run, and Run on does not list the choice.
+- **Check**: `examples/modal-distributed/check.py pair`.
+
 ## Not covered
 
 - An admin's own runs that are not isolated (their code lives on their worker): graded, and the solve is

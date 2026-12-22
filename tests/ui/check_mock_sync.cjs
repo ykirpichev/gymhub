@@ -35,7 +35,7 @@ const {chromium} = require("playwright");
     assert(slug);
     await other.click("#sync-plan");
     await other.waitForSelector('#plan-steps a[href$="/'+slug+'"]');
-    const version = 5;
+    const version = gym.endsWith("2") ? 5 : 8;
     assert.equal(await other.evaluate(([gym,version])=>courseMock.saved(gym,"b",version),[gym,version]),null);
     assert(await other.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await other.evaluate(({gym,slug})=>roundReview.record(gym,{slug},true,"corrected","question"),{gym,slug});
