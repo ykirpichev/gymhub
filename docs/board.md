@@ -12,7 +12,7 @@ The board includes an editor and progress tracking. For graded code submissions,
 
 ## From the FlashAttention paper to Python
 
-Start with the [20-minute reader](http://localhost:8080/guest#/papers/flash-attention/quick). After the last check, choose **Sign in and code on CPU** and then **Keep my work**. Your reading position, completed steps, first predictions and notebook move to your account in this browser. On a shared device, choose **Leave separate** to leave guest work untouched.
+Start with the [20-minute reader](http://localhost:8080/guest#/papers/flash-attention/quick). After the last step, choose **Code the merge in your browser**. You can run the examples without an account. When they pass, sign in to run the hidden tests and choose **Keep my work**. Your reading position, completed steps, first predictions and notebook move to your account in this browser. On a shared device, choose **Leave separate** to leave guest work untouched.
 
 In [Merge attention across devices](http://localhost:8080/#/gym/flash-attention/shard_merge), repair the Python starter and choose **Submit** for grading. The paper link above the problem takes you back to the step you were reading. You can preview the exercise as a guest. Only a graded pass schedules the follow-up.
 

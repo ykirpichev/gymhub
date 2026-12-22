@@ -101,7 +101,7 @@ const paperPaths = (() => {
             `<button type="button" class="button primary paper-next" data-finish ${done?"hidden":""}>Finish reading</button>
             <div data-practice ${done?"":"hidden"}>
               <p class="small" role="status" data-finished>${done?"✓ Reading finished":""}</p>
-              ${paper.story ? nextHtml(paper) : `<a class="button" href="${flashJourney.link(guestMode())}">${flashJourney.label(guestMode())}</a>
+              ${paper.story ? nextHtml(paper) : `<a class="button primary" href="${flashJourney.link(guestMode())}">${flashJourney.label(guestMode())}</a>
               <details class="fa-extra"><summary>Practice details and exercise previews</summary>${proveHtml(paper,new Set())}</details>`}
             </div>`}
         </div></details>`;
@@ -143,7 +143,7 @@ const paperPaths = (() => {
     });
     const guest = guestMode();
     return `<section class="panel paper-prove" id="prove">
-      <p>Merge the outputs from two workers in Python. The CPU exercise takes about 12 minutes.</p>
+      <p>Merge the outputs from two workers in Python. The exercise takes about 12 minutes${guest ? " and runs in your browser" : " on a CPU"}.</p>
       <p class="small">${flashJourney.status(week)}</p>
       <div class="paper-prove-list">${exercises.map(item => {
         const ok = solved.has(item.slug);
@@ -792,7 +792,7 @@ const paperPaths = (() => {
       </div>
       <div class="paper-feature-steps">
         <ol>${paper.steps.map(s => `<li class="${data.done.includes(s.id) ? "done" : ""}"><b>${esc(s.title)}</b><span>${s.minutes} min</span></li>`).join("")}
-          <li class="${week ? "done" : ""}"><span>12 min</span><b><a href="${flashJourney.link(visitor || guestMode())}">Merge on CPU</a></b></li>
+          <li class="${week ? "done" : ""}"><span>12 min</span><b><a href="${flashJourney.link(visitor || guestMode())}">Code the merge</a></b></li>
           <li class="${week?.passed_at ? "done" : ""}"><b>Seven-day coding check</b></li></ol>
         <a class="button primary" href="${href}">${done ? `Continue · ${done} of ${paper.steps.length} done` : "Start reading"} ${studioIcon("arrow")}</a>
       </div>
