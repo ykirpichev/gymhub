@@ -1,35 +1,53 @@
 # The tests recorded at 2 s or more (marker `slow`, tests/conftest.py and tests/durations.json): real
 # multi-process training, every grader of a course, the long browser walks of the board. Pull requests skip them so that
-# `tests` finishes in a minute or two; they run here after each merge to main, daily, on demand, and on a
-# pull request that moves the pinned gyms (most of them grade gym content).
+# `tests` finishes in a minute or two; they run here on main every two hours (skipped when that commit already
+# passed), on demand, and on a pull request that moves the pinned gyms (most of them grade gym content). Not on
+# every merge: eight long jobs per merge kept the account's ~20 runners busy while pull requests waited.
 name: slow tests
 
 on:
-  push:
-    branches: [main]
   pull_request:
     paths: [gyms.lock, tests/durations.json, .github/workflows/slow-tests.yml]
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 */2 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read # a scheduled run checks whether main's commit already passed
 
-# Main: one run at a time and only the newest waiting push (a newer commit covers the older ones), with few
-# parallel jobs, so merges don't take the account's ~20 runners from pull requests.
+# Main: one run at a time and only the newest waiting one, with few parallel jobs, so pull requests keep runners.
 concurrency:
   group: slow-tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  fresh:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ]; then
+            done=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/slow-tests.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq '.total_count')
+            if [ "$done" != 0 ]; then echo "$GITHUB_SHA already passed the slow tests."; run=false; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   slow:
+    needs: fresh
+    if: needs.fresh.outputs.run == 'true'
     name: slow (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event_name == 'pull_request' && 8 || 3 }}
+      max-parallel: ${{ github.event_name == 'pull_request' && 8 || 4 }}
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
