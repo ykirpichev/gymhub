@@ -427,6 +427,17 @@ MUTANTS = {
         "ignores the error": ("    if (first_error) std::rethrow_exception(first_error);\n", ""),
         "two threads can get the same address": ("std::atomic<std::size_t> next{0};", "std::size_t next = 0;"),
     },
+    "closest_customers": {
+        "slow: compares sorted lists": ("            const std::uint64_t* row_b = bits.data() + b * words;\n            int common = 0;\n            for (std::size_t w = 0; w < words; ++w) common += std::popcount(row_a[w] & row_b[w]);\n", "            int common = 0;\n            for (auto x = sorted[a].begin(), y = sorted[b].begin(); x != sorted[a].end() && y != sorted[b].end();) {\n                if (*x < *y) ++x;\n                else if (*y < *x) ++y;\n                else ++common, ++x, ++y;\n            }\n", "        const std::uint64_t* row_a = bits.data() + a * words;\n", "", "    Pair best;\n", "    auto sorted = bought;\n    for (auto& row : sorted) {\n        std::sort(row.begin(), row.end());\n        row.erase(std::unique(row.begin(), row.end()), row.end());\n    }\n    Pair best;\n", "#include <bit>\n", "#include <algorithm>\n#include <bit>\n"),
+        "slow: looks up each product": ("            const std::uint64_t* row_b = bits.data() + b * words;\n            int common = 0;\n            for (std::size_t w = 0; w < words; ++w) common += std::popcount(row_a[w] & row_b[w]);\n", "            int common = 0;\n            for (std::size_t i = 1; i < bought[b].size(); ++i) common += static_cast<int>(row_a[bought[b][i] / 64] >> (bought[b][i] % 64) & 1);\n"),
+        "forgets the last word": ("(static_cast<std::size_t>(products) + 63) / 64", "static_cast<std::size_t>(products) / 64 + 1", "w < words; ++w", "w + 1 < words; ++w"),
+        "shifts an int": ("std::uint64_t{1} << (p % 64)", "std::uint64_t{1} << (p % 32)"),
+        "counts repeated products": ("best.common) {\n", "best.common) {\n", "bits[c * words + p / 64] |=", "bits[c * words + p / 64] +="),
+        "keeps the last of equal pairs": ("common > best.common", "common >= best.common"),
+        "finds no pair without common products": ("best.first < 0 || ", ""),
+        "counts products in either": ("row_a[w] & row_b[w]", "row_a[w] | row_b[w]"),
+        "counts different products": ("row_a[w] & row_b[w]", "~(row_a[w] ^ row_b[w])"),
+    },
     "owned_slab": {
         "move assignment drops the old buffer": ("            slab_free(p_);\n            p_ =", "            p_ ="),
         "the source keeps its pointer": ("p_(std::exchange(other.p_, nullptr)), n_", "p_(other.p_), n_"),
