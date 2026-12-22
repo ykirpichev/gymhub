@@ -274,6 +274,15 @@ MUTANTS = {
         "totals overflow an int": ("prefix(y) - prefix(x)", "static_cast<int>(static_cast<unsigned>(prefix(y) - prefix(x)))"),
         "slow: adds up the range": ("i <= n; i += i & -i) tree[i] += y;", "i <= x + 1; ++i) tree[i] += y;", "i > 0; i -= i & -i)", "i > 0; --i)"),
     },
+    "failing_links": {
+        "counts before the failure": ("        out[k] = parts.count();\n        const auto& [a, b] = links[failures[k]];\n        parts.unite(a, b);", "        const auto& [a, b] = links[failures[k]];\n        parts.unite(a, b);\n        out[k] = parts.count();"),
+        "starts with all links": ("if (!fails[i]) ", ""),
+        "starts without any link": ("if (!fails[i]) ", "if (false && !fails[i]) "),
+        "every link joins two parts": ("if (a == b) return;", "if (a == b) { --count_; return; }"),
+        "connects the members": ("        a = find(a);\n        b = find(b);\n        if (a == b) return;", "        if (find(a) == find(b)) return;"),
+        "slow: long chains": ("            parent_[x] = parent_[parent_[x]];\n", "", "if (size_[a] < size_[b]) std::swap(a, b);", "if (size_[a] > size_[b]) std::swap(a, b);"),
+        "slow: counts the roots each time": ("int count() const { return count_; }", "int count() const {\n        int roots = 0;\n        for (std::size_t i = 0; i < parent_.size(); ++i) roots += parent_[i] == static_cast<int>(i);\n        return roots;\n    }"),
+    },
     "cheapest_route": {
         "keeps the first route found": ("if (d + cost < dist[w])", "if (dist[w] == INF)"),
         "totals overflow an int": ("dist[w] = d + cost;", "dist[w] = static_cast<int>(static_cast<unsigned>(d) + cost);"),

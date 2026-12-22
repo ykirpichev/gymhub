@@ -6244,19 +6244,12 @@ int main() {
     for (auto it = prices.lower_bound(540); it != prices.lower_bound(600); ++it) ++changes;
     assert(changes == 2);
 
-    for (const auto& [minute, price] : prices) {
-        std::cout << minute / 60 << 'h' << minute % 60 << ' ' << price << '\n';
-    }
+    for (const auto& [minute, price] : prices) std::cout << minute << '=' << price << ' ';
+    std::cout << '\n';
 }
 ```
 
-This program prints:
-
-```text
-9h0 100
-9h40 103
-10h15 101
-```
+This program prints `540=100 580=103 615=101`, sorted by key.
 
 ### Practice
 
@@ -9200,75 +9193,121 @@ A map from time to running total, with one entry for each time, also finds the s
 # 9 · Data structures: graphs, union-find and Fenwick trees
 Represent graphs, group items while links arrive, and keep sums that change, each in O(log n) or better.
 
-## Graphs: adjacency lists and breadth-first search
+## Find the shortest path in a network
 id: cpp_graphs
-minutes: 8
-summary: Store a graph as adjacency lists, walk it breadth-first with a queue for shortest hop counts, and depth-first with a stack.
-concepts: graphs, adjacency lists, BFS, DFS, std::queue
+minutes: 10
+summary: Store connections as adjacency lists, and find the fewest steps with breadth-first search.
+concepts: graphs, adjacency lists, BFS, std::queue
+
+**Goal:** find out how many steps lie between two points of a network. You need vectors of vectors and half-open ranges.
+
+A message has to get from one machine to another. Not every machine is connected to every other one, so it may have to pass through several. What is the smallest number of cables on the path? The same question appears for flights with a change, friends of friends and moves in a game.
+
+### Things and connections
+
+A **graph** consists of **vertices** (the things) and **edges** (the connections). We number the vertices from 0.
+
+<figure>
+<svg viewBox="0 0 560 150" width="560" role="img" aria-label="A graph with the vertices 0 to 5. Edges connect 0 and 1, 1 and 2, 0 and 3, 2 and 3, and 4 and 5." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M98 40H182M218 40H302M80 58V102M97 114L303 46M418 80H482"/>
+<circle cx="80" cy="40" r="18"/><circle cx="200" cy="40" r="18"/><circle cx="320" cy="40" r="18"/><circle cx="80" cy="120" r="18"/><circle cx="400" cy="80" r="18"/><circle cx="500" cy="80" r="18"/>
+</g>
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="80" y="45">0</text><text x="200" y="45">1</text><text x="320" y="45">2</text><text x="80" y="125">3</text><text x="400" y="85">4</text><text x="500" y="85">5</text>
+</g>
+</svg>
+<figcaption>Six machines and five cables. No path leads from 0 to 4.</figcaption>
+</figure>
+
+For each vertex, store the list of its neighbours. These are the **adjacency lists**:
+
+| Vertex | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| Neighbours | 1, 3 | 0, 2 | 1, 3 | 0, 2 | 5 | 4 |
+
+| Kind of edge | Example | Store |
+|---|---|---|
+| Undirected | A cable | `next[a].push_back(b);` and `next[b].push_back(a);` |
+| Directed | `a` calls `b` | Only `next[a].push_back(b);` |
+
+### Search outward, one step at a time
+
+**Breadth-first search** (BFS) visits the start, then everything one step away, then everything two steps away, and so on. A **queue** keeps the vertices in this order: new ones go in at the back, and the next one leaves at the front. `std::queue` has `push`, `front`, `pop` and `empty`.
+
+Here is the search from vertex 0:
+
+| Take from the queue | New neighbours | Their distance | Queue afterwards |
+|---|---|---|---|
+| 0 | 1, 3 | 1 | 1, 3 |
+| 1 | 2 | 2 | 3, 2 |
+| 3 | none, 2 is known | | 2 |
+| 2 | none | | empty |
+
+The first time you reach a vertex, you have found the shortest path to it. So set its distance **when you put it into the queue**, and never change it. The distance also tells you that the vertex is known: -1 means "not reached yet".
+
+Each vertex enters the queue at most once, and each edge is looked at once from each side. For `V` vertices and `E` edges, that is O(V + E).
+
+BFS counts steps. If the edges have different lengths, you need Dijkstra's algorithm from chapter 10.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <iostream>
 #include <queue>
-#include <string>
 #include <utility>
 #include <vector>
 
+using Lists = std::vector<std::vector<int>>;
+
+Lists neighbours(int n, const std::vector<std::pair<int, int>>& cables) {
+    Lists next(n);
+    for (const auto& [a, b] : cables) {
+        next[a].push_back(b);
+        next[b].push_back(a);
+    }
+    return next;
+}
+
+// The fewest steps from start to each vertex, or -1 if there is no path.
+std::vector<int> steps_from(int start, const Lists& next) {
+    std::vector<int> steps(next.size(), -1);
+    std::queue<int> waiting;
+    steps[start] = 0;
+    waiting.push(start);
+    while (!waiting.empty()) {
+        int v = waiting.front();
+        waiting.pop();
+        for (int w : next[v]) {
+            if (steps[w] != -1) continue;        // known already
+            steps[w] = steps[v] + 1;
+            waiting.push(w);
+        }
+    }
+    return steps;
+}
+
 int main() {
-    // an undirected network of 6 machines
-    int n = 6;
-    std::vector<std::pair<int, int>> cables{{0, 1}, {1, 2}, {0, 3}, {4, 5}};
-    std::vector<std::vector<int>> adj(n);           // adj[v] = neighbours of v
-    for (auto [a, b] : cables) {
-        adj[a].push_back(b);
-        adj[b].push_back(a);                        // one entry per direction
-    }
-
-    // depth-first with an explicit stack: which machines reach machine 0?
-    std::vector<bool> seen(n, false);
-    std::vector<int> stack{0};
-    seen[0] = true;
-    int reached = 0;
-    while (!stack.empty()) {
-        int v = stack.back();
-        stack.pop_back();
-        ++reached;
-        for (int w : adj[v]) {
-            if (!seen[w]) { seen[w] = true; stack.push_back(w); }   // mark when pushed
-        }
-    }
-    assert(reached == 4);
-
-    // breadth-first on a grid: fewest steps from S to E around walls
-    std::vector<std::string> grid{"S.#.", "..#E", "...."};
-    int rows = 3, cols = 4;
-    std::vector<std::vector<int>> dist(rows, std::vector<int>(cols, -1));
-    std::queue<std::pair<int, int>> q;
-    q.push({0, 0});
-    dist[0][0] = 0;
-    const int dr[] = {1, -1, 0, 0}, dc[] = {0, 0, 1, -1};
-    while (!q.empty()) {
-        auto [r, c] = q.front();
-        q.pop();
-        for (int k = 0; k < 4; ++k) {
-            int nr = r + dr[k], nc = c + dc[k];
-            if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
-            if (grid[nr][nc] == '#' || dist[nr][nc] != -1) continue;
-            dist[nr][nc] = dist[r][c] + 1;          // first visit is the shortest
-            q.push({nr, nc});
-        }
-    }
-    std::cout << reached << ' ' << dist[1][3] << '\n';
+    Lists next = neighbours(6, {{0, 1}, {1, 2}, {0, 3}, {2, 3}, {4, 5}});
+    std::vector<int> steps = steps_from(0, next);
+    assert(steps[0] == 0);
+    assert(steps[2] == 2);
+    assert(steps[4] == -1);
+    for (int s : steps) std::cout << s << ' ';
+    std::cout << '\n';
 }
 ```
 
-The program prints `4 6`.
+This program prints `0 1 2 1 -1 -1`.
 
-An **adjacency list** stores, for each vertex, the vertices it connects to: `std::vector<std::vector<int>>` built in one pass over the edges, O(V + E) memory. For an undirected edge add both directions; for a directed one (`a` calls `b`) add only `adj[a].push_back(b)`.
+### Practice
 
-**Breadth-first search** visits vertices in order of distance. A `std::queue` holds the frontier; a vertex gets its distance the first time it is reached, from the vertex that reached it, and that distance is the shortest number of edges. Each vertex enters the queue once and each edge is looked at once, so BFS is O(V + E). The grid is a graph whose edges are computed on the fly.
+1. Remove the line `next[b].push_back(a);`. The cables now lead in one direction only. Which steps change, starting from 0? (None. Start from 2 instead.) Undo it.
+2. For each vertex, also store from which one you reached it. Then print the path from 0 to 2.
+3. What happens without the check for known vertices? (0 and 1 put each other into the queue forever.)
 
-**Depth-first search** with a `std::vector` as a stack answers reachability questions. Mark a vertex when you push it, not when you pop it, or it can be pushed many times. A recursive DFS is shorter but can overflow the stack on a path of a million vertices.
+**Further reading:** [`std::queue`](https://en.cppreference.com/w/cpp/container/queue)
 
 ## Count hops through a service mesh
 id: hop_counts
@@ -9406,11 +9445,165 @@ int main() {
 ### Editorial
 BFS is O(V + E): each service enters the queue once, and each call is examined once, when its caller leaves the queue. Relaxing every call until nothing changes (Bellman-Ford style) is O(V · E) on a chain: 10¹⁰ steps here. Setting the hop count when a service is **pushed** rather than popped keeps each one in the queue at most once, and since the queue holds services in nondecreasing distance, the first count assigned is the smallest. For weighted calls (latency instead of hops) BFS is wrong; that is Dijkstra, in the next chapter.
 
-## Union-find: grouping as you go
+## Explore a map of cells
+id: cpp_grid_search
+minutes: 9
+summary: Treat a grid as a graph without storing its edges, and find connected areas with a stack.
+concepts: grids, DFS, stack, connected components, flood fill
+
+**Goal:** find connected areas in a grid. You need adjacency lists and the idea of marking what you have reached.
+
+A satellite image shows land and water, and you want to count the islands. Two land cells belong to the same island if you can walk from one to the other, up, down, left or right. This is a graph: the cells are the vertices, and neighbouring land cells are connected. But you don't have to store the edges, because you can compute them.
+
+### The neighbours of a cell
+
+```cpp
+const int row_step[] = {-1, 1, 0, 0};
+const int col_step[] = {0, 0, -1, 1};
+for (int k = 0; k < 4; ++k) {
+    int r = row + row_step[k];
+    int c = col + col_step[k];
+    // check r and c, then use them
+}
+```
+
+Check a neighbour in this order:
+
+| Check | Reason |
+|---|---|
+| 1. Inside the grid? | `grid[r]` with a wrong `r` is undefined behavior |
+| 2. The right kind of cell? | Water isn't part of an island |
+| 3. Reached before? | Otherwise, you go round in circles |
+
+### Which cells belong together?
+
+Here the distance doesn't matter, only whether you can get there. **Depth-first search** (DFS) follows one path as far as possible before it tries the next one. It uses a **stack**: the last cell you put on it is the first one you take off. A `std::vector` with `push_back`, `back` and `pop_back` does this.
+
+| | BFS | DFS |
+|---|---|---|
+| Keeps the open cells in | A queue | A stack |
+| Finds the fewest steps | Yes | **No** |
+| Finds everything you can reach | Yes | Yes |
+
+To count the areas, go through all cells. Each land cell that you haven't reached yet starts a new area. Search from there, and mark everything you reach.
+
+**Mark a cell when you put it on the stack**, not when you take it off. Otherwise, several neighbours can add the same cell before its turn comes.
+
+You could also write DFS as a function that calls itself. That is shorter, but each call needs room on the call stack. An island with a million cells can use it up, and the program crashes.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+// The sizes of all connected areas of '#', in the order they are found.
+std::vector<int> island_sizes(std::vector<std::string> grid) {     // a copy that we mark
+    const int row_step[] = {-1, 1, 0, 0};
+    const int col_step[] = {0, 0, -1, 1};
+    int rows = static_cast<int>(grid.size());
+    std::vector<int> sizes;
+    for (int row = 0; row < rows; ++row) {
+        for (int col = 0; col < static_cast<int>(grid[row].size()); ++col) {
+            if (grid[row][col] != '#') continue;
+            grid[row][col] = '.';                                  // marks the cell as reached
+            std::vector<std::pair<int, int>> open{{row, col}};
+            int size = 0;
+            while (!open.empty()) {
+                auto [r0, c0] = open.back();
+                open.pop_back();
+                ++size;
+                for (int k = 0; k < 4; ++k) {
+                    int r = r0 + row_step[k], c = c0 + col_step[k];
+                    if (r < 0 || r >= rows || c < 0 || c >= static_cast<int>(grid[r].size())) continue;
+                    if (grid[r][c] != '#') continue;               // water, or reached before
+                    grid[r][c] = '.';
+                    open.push_back({r, c});
+                }
+            }
+            sizes.push_back(size);
+        }
+    }
+    return sizes;
+}
+
+int main() {
+    assert(island_sizes({}).empty());
+    assert((island_sizes({"#.", ".#"}) == std::vector<int>{1, 1}));   // diagonal isn't connected
+    for (int size : island_sizes({"##..#", ".#..#", "...##"})) std::cout << size << ' ';
+    std::cout << '\n';
+}
+```
+
+This program prints `3 4`.
+
+### Practice
+
+1. Let diagonal neighbours count, too. You need eight steps instead of four. What does the second check have to expect now? (One area of size 2.)
+2. Move the line `grid[r][c] = '.';` to the place where a cell is taken off the stack. For a full 3 × 3 grid, the size is then larger than 9, because cells are counted twice. Undo it.
+3. Find the fewest steps from the top left cell to the bottom right one, walking on `.` only. Which of the two searches do you need?
+
+**Further reading:** [Flood fill](https://en.wikipedia.org/wiki/Flood_fill)
+
+## Merge groups with union-find
 id: cpp_union_find
-minutes: 7
-summary: A disjoint-set forest answers "are these in the same group?" while groups keep merging, in nearly O(1) per operation.
+minutes: 9
+summary: Answer "are these in the same group?" while groups keep merging, in almost constant time.
 concepts: union-find, disjoint sets, path compression, union by size
+
+**Goal:** keep track of groups while new connections arrive. You need graphs and classes with an invariant.
+
+A shop wants to know which accounts belong to the same person. Now and then, two accounts turn out to share an email address or a phone number. In between, someone asks: do accounts 17 and 4032 belong together? You could search the graph for each question, but with a million accounts, that takes too long. A search also computes much more than you need: you don't want the path, only yes or no.
+
+### Give each group a representative
+
+Each member points to another member of its group, its **parent**. If you follow the parents, you end at a member that points to itself. This is the **root**, and it stands for the group. Two members belong together if they have the same root.
+
+<figure>
+<svg viewBox="0 0 560 190" width="560" role="img" aria-label="Left: 1 and 2 point to 0, and 4 points to 3. Right, after unite(2, 4): 3 also points to 0, so all belong to the root 0." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<circle cx="80" cy="50" r="17"/><circle cx="45" cy="115" r="17"/><circle cx="115" cy="115" r="17"/><circle cx="200" cy="50" r="17"/><circle cx="200" cy="115" r="17"/>
+<path d="M53 100L70 68M62 73l8-5 1 9M107 100L90 68M89 77l1-9 8 5M200 98V70M195 77l5-7 5 7"/>
+<path d="M255 85H305M298 80l7 5-7 5"/>
+<circle cx="420" cy="50" r="17"/><circle cx="350" cy="115" r="17"/><circle cx="420" cy="115" r="17"/><circle cx="490" cy="115" r="17"/><circle cx="490" cy="170" r="17"/>
+<path d="M362 103L406 63M398 65l8-2-1 8M420 98V70M415 77l5-7 5 7M478 103L434 63M435 71l-1-8 8 2M490 153V135M485 142l5-7 5 7"/>
+</g>
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="80" y="55">0</text><text x="45" y="120">1</text><text x="115" y="120">2</text><text x="200" y="55">3</text><text x="200" y="120">4</text>
+<text x="420" y="55">0</text><text x="350" y="120">1</text><text x="420" y="120">2</text><text x="490" y="120">3</text><text x="490" y="175">4</text>
+<text x="280" y="70" font-size="12">unite(2, 4)</text>
+</g>
+</svg>
+<figcaption>To merge two groups, one root gets the other root as its parent. Nobody else changes.</figcaption>
+</figure>
+
+| Operation | Steps |
+|---|---|
+| `find(x)` | Follow the parents to the root |
+| `unite(a, b)` | Find both roots. If they differ, make one the parent of the other. |
+| Same group? | `find(a) == find(b)` |
+
+One vector holds all of it: `parent_[x]`. At the start, everyone is their own root.
+
+### Keep the paths short
+
+If you merge carelessly, you can get a long chain, and `find` takes O(n). Two small rules prevent that:
+
+| Rule | Effect |
+|---|---|
+| **Union by size:** the root of the smaller group gets the new parent | A path gets longer only if the group at least doubles, so it has at most log₂ n steps |
+| **Path compression:** while walking to the root, let members point further up | The next `find` for them is shorter |
+
+With both, an operation takes almost constant time on average, even for millions of members. The structure is called **union-find** or a **disjoint-set forest**.
+
+### What it can't do
+
+It can only merge. Splitting a group isn't possible, and it doesn't list the members of a group. If you have all connections from the start and need the answer once, a simple search is enough.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -9419,53 +9612,64 @@ concepts: union-find, disjoint sets, path compression, union by size
 #include <utility>
 #include <vector>
 
-class DisjointSets {
+class Groups {
 public:
-    explicit DisjointSets(int n) : parent_(n), size_(n, 1) {
-        std::iota(parent_.begin(), parent_.end(), 0);   // everyone is their own root
+    explicit Groups(int n) : parent_(n), size_(n, 1), count_(n) {
+        std::iota(parent_.begin(), parent_.end(), 0);    // 0, 1, 2, ...: each its own root
     }
+
     int find(int x) {
         while (parent_[x] != x) {
-            parent_[x] = parent_[parent_[x]];   // path halving: point at the grandparent
+            parent_[x] = parent_[parent_[x]];            // skip one step next time
             x = parent_[x];
         }
         return x;
     }
+
+    // Returns false if a and b were in the same group already.
     bool unite(int a, int b) {
         a = find(a);
         b = find(b);
-        if (a == b) return false;               // already one group
-        if (size_[a] < size_[b]) std::swap(a, b);
-        parent_[b] = a;                         // hang the smaller tree under the larger
+        if (a == b) return false;
+        if (size_[a] < size_[b]) std::swap(a, b);        // a is the larger group
+        parent_[b] = a;
         size_[a] += size_[b];
+        --count_;
         return true;
     }
+
     int size_of(int x) { return size_[find(x)]; }
+    int count() const { return count_; }
 
 private:
-    std::vector<int> parent_, size_;
+    std::vector<int> parent_;
+    std::vector<int> size_;                              // only correct for roots
+    int count_;                                          // number of groups
 };
 
 int main() {
-    // accounts 0..5; each pair shares an email, so they are the same person
-    DisjointSets people(6);
-    int groups = 6;
-    for (auto [a, b] : std::vector<std::pair<int, int>>{{0, 1}, {2, 3}, {1, 3}, {0, 2}, {4, 4}}) {
-        if (people.unite(a, b)) --groups;       // only a real merge reduces the count
-    }
-    assert(people.find(0) == people.find(3) && people.find(4) != people.find(5));
-    assert(people.size_of(2) == 4);
-    std::cout << groups << ' ' << people.size_of(5) << '\n';
+    Groups accounts(6);
+    assert(accounts.unite(0, 1));
+    assert(accounts.unite(2, 3));
+    assert(accounts.unite(1, 3));                        // merges two pairs
+    assert(!accounts.unite(0, 2));                       // together already
+    assert(accounts.find(0) == accounts.find(3));
+    assert(accounts.find(4) != accounts.find(5));
+    std::cout << accounts.count() << " groups, one of " << accounts.size_of(2) << '\n';
 }
 ```
 
-The program prints `3 1`.
+This program prints `3 groups, one of 4`.
 
-A **disjoint-set forest** keeps each group as a tree, stored in one `parent` array: following parents from any member ends at the group's root, and two members are in the same group exactly when they reach the same root. `unite` links one root under the other.
+`std::iota` from `<numeric>` fills a range with increasing numbers.
 
-Two rules keep the trees flat. **Union by size** hangs the smaller tree under the larger, so a member's depth grows only when its group at least doubles: at most log₂ n. **Path compression** (here path halving, one line in `find`) shortens the path every time it is walked. Together they make each operation take nearly constant amortized time, so a million merges and queries finish in milliseconds.
+### Practice
 
-Union-find only merges. It can't split a group or list a group's members cheaply; keep a separate list if you need them. Typical uses: connected components while edges arrive, detecting a cycle when adding an undirected edge (`unite` returns false), and Kruskal's minimum spanning tree.
+1. Why would it be wrong to write `parent_[b] = a;` before looking for the roots? (`b` would leave its old group instead of bringing it along.)
+2. `unite` returns `false` if an edge closes a cycle, a path that ends where it began. Use this to find the first cable in a list that isn't needed to connect the machines.
+3. Remove both rules and call `unite(1, 0)`, `unite(2, 0)` and so on, up to 50,000. This builds one long chain. Compare the running time.
+
+**Further reading:** [Disjoint-set data structure](https://en.wikipedia.org/wiki/Disjoint-set_data_structure)
 
 ## Track replica groups as links appear
 id: link_groups
@@ -9624,55 +9828,117 @@ int main() {
 ### Editorial
 Labeling every node with its group id makes queries O(1) but a merge O(n): with one group that keeps absorbing nodes, 125 000 merges copy up to 200 000 labels each. Relabeling only the smaller group is a real technique (O(n log n) in total, since a node changes group only when its group at least doubles), but it needs member lists. Union-find gets the same bound with two arrays: union by size limits depth to log₂ n, and path halving flattens the trees as they are used, for nearly constant amortized time per op. The output for kind 2 reads the size at the **root**: sizes stored at non-root nodes are stale after a merge.
 
-## Fenwick trees: prefix sums that change
+## Keep sums that change
 id: cpp_fenwick
-minutes: 7
-summary: A binary indexed tree updates one element and answers a prefix sum in O(log n), when a plain prefix array would need a rebuild.
+minutes: 10
+summary: Change single values and still get the sum of any range in O(log n), with a Fenwick tree.
 concepts: Fenwick tree, binary indexed tree, lowest set bit, prefix sums
+
+**Goal:** answer questions about sums while the values change. You need prefix sums from chapter 8.
+
+A dashboard counts requests per second and shows totals for any period. Some servers report late, so counts from the past still change. There are two simple solutions, and each is slow at one of the two operations:
+
+| Structure | Change one value | Sum of a range |
+|---|---|---|
+| Plain vector | O(1) | O(n) |
+| Prefix sums | O(n): all later totals change | O(1) |
+| **Fenwick tree** | O(log n) | O(log n) |
+
+### Store sums of blocks
+
+A **Fenwick tree** is a vector in which each entry holds the sum of a block of values. The blocks have the lengths 1, 2, 4, 8 and so on. Count the values from 1. Entry `i` then holds the block that **ends** at `i`:
+
+| Entry | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| Length of the block | 1 | 2 | 1 | 4 | 1 | 2 | 1 | 8 |
+| Holds values | 1 | 1–2 | 3 | 1–4 | 5 | 5–6 | 7 | 1–8 |
+
+The length is the largest power of two that divides `i`. In binary, this is the lowest bit that is 1. A short expression computes it:
+
+| `i` | Binary | `i & -i` |
+|---|---|---|
+| 6 | 110 | 2 |
+| 7 | 111 | 1 |
+| 12 | 1100 | 4 |
+
+You don't have to work out why this is so to use it. `&` keeps the bits that are 1 in both numbers, and negative numbers are stored in such a way that only this one bit is left.
+
+### Two loops
+
+**Sum of the first 7 values:** take the block that ends at 7, then the one that ends just before it, and so on.
+
+| `i` | Block | Next `i` |
+|---|---|---|
+| 7 | 7 | 7 − 1 = 6 |
+| 6 | 5–6 | 6 − 2 = 4 |
+| 4 | 1–4 | 4 − 4 = 0, done |
+
+**Change value 5:** update every block that contains it.
+
+| `i` | Block | Next `i` |
+|---|---|---|
+| 5 | 5 | 5 + 1 = 6 |
+| 6 | 5–6 | 6 + 2 = 8 |
+| 8 | 1–8 | 16, past the end, done |
+
+Both loops take at most about log₂ n steps: 20 for a million values. As with prefix sums, the sum of `[from, to)` is the difference of two sums.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <iostream>
 #include <vector>
 
-class Fenwick {                                     // indexes 0..n-1 outside, 1..n inside
+// Sums of values at the positions 0 to n - 1, all 0 at the start.
+class Fenwick {
 public:
-    explicit Fenwick(int n) : tree_(n + 1, 0) {}
-    void add(int i, long long delta) {
-        for (++i; i < static_cast<int>(tree_.size()); i += i & -i) tree_[i] += delta;
+    explicit Fenwick(int n) : blocks_(n + 1, 0) {}
+
+    void add(int position, long long change) {
+        int size = static_cast<int>(blocks_.size());
+        for (int i = position + 1; i < size; i += i & -i) blocks_[i] += change;
     }
-    long long prefix(int count) const {             // sum of elements [0, count)
-        long long s = 0;
-        for (int i = count; i > 0; i -= i & -i) s += tree_[i];
-        return s;
+
+    // The sum of the first count values.
+    long long first(int count) const {
+        long long sum = 0;
+        for (int i = count; i > 0; i -= i & -i) sum += blocks_[i];
+        return sum;
     }
-    long long range(int l, int r) const { return prefix(r) - prefix(l); }   // [l, r)
+
+    // The sum of the positions [from, to).
+    long long range(int from, int to) const { return first(to) - first(from); }
 
 private:
-    std::vector<long long> tree_;
+    std::vector<long long> blocks_;      // blocks_[i]: the block that ends at value i, counted from 1
 };
 
 int main() {
-    // errors per minute; late reports keep arriving for earlier minutes
-    Fenwick errors(8);
-    for (int minute : {1, 1, 3, 6, 7, 7, 7}) errors.add(minute, 1);
-    assert(errors.range(0, 8) == 7 && errors.range(1, 4) == 3 && errors.range(4, 6) == 0);
-    errors.add(5, 10);                              // a burst reported late
-    errors.add(7, -1);                              // a duplicate retracted
-    assert(errors.range(4, 8) == 13);
+    Fenwick requests(8);
+    for (int second : {1, 1, 3, 6, 7}) requests.add(second, 1);
+    assert(requests.range(0, 8) == 5);
+    assert(requests.range(1, 4) == 3);
 
-    assert((12 & -12) == 4);                        // 12 = 0b1100: lowest set bit is 4
-    std::cout << errors.prefix(8) << ' ' << errors.range(5, 6) << '\n';
+    requests.add(3, 10);                 // a late report
+    requests.add(1, -1);                 // a correction
+    assert(requests.range(1, 4) == 12);
+    assert(requests.range(5, 5) == 0);
+    std::cout << requests.first(8) << '\n';
 }
 ```
 
-The program prints `16 10`.
+This program prints `14`.
 
-A plain prefix-sum array answers range sums in O(1) but costs O(n) to rebuild after one change. A **Fenwick tree** balances the two: both `add` and `prefix` take O(log n).
+Inside, the entries are counted from 1, because `i & -i` is 0 for `i = 0`, and the loop in `add` would never end. The class hides this: its users count from 0.
 
-Node `i` (1-based) stores the sum of the `i & -i` elements ending at `i`. `i & -i` is the lowest set bit of `i` in two's complement: 1 for odd `i`, 4 for 12, 8 for 8. `prefix` walks down by clearing the lowest bit (`i -= i & -i`), adding at most log₂ n nodes. `add` walks up by adding the lowest bit, touching every node whose block covers the element. Shifting to 1-based indexes inside the class keeps index 0, whose lowest set bit is 0, out of both loops.
+### Practice
 
-Use `long long` nodes: one node can hold the sum of half the array. A Fenwick tree needs an inverse operation (subtracting a prefix), so it handles sums and counts. For range minimum or maximum with updates, use a segment tree.
+1. In `add`, start at `position` instead of `position + 1`. What happens for position 0? (An endless loop.) Undo it.
+2. Add `void set(int position, long long value)`. How do you find out the old value?
+3. Which of these can you answer with a Fenwick tree: the sum, the number of errors, the largest value of any range? (Not the largest value: you can't subtract the maximum of one range from that of another. A **segment tree** can do it.)
+
+**Further reading:** [Fenwick tree](https://en.wikipedia.org/wiki/Fenwick_tree)
 
 ## Count requests with late updates
 id: live_counts
@@ -9810,6 +10076,230 @@ int main() {
 
 ### Editorial
 With one array of counts, an update is O(1) and a query O(n); with a prefix array, a query is O(1) and an update O(n). Either way 125 000 operations of the slow kind cost about 10¹⁰ steps. The Fenwick tree makes both O(log n), about 18 steps each for 200 000 seconds. The second fixed case adds 3 × 10⁹ to one second: 32-bit nodes overflow there. Corrections are just negative updates, since a Fenwick tree only needs addition and subtraction.
+
+## Chapter 9 review
+id: cpp_structures_review
+minutes: 5
+summary: How to recognize the right structure, and what to do when the operations come in the wrong order.
+concepts: review, graphs, choosing a data structure
+
+**Goal:** choose between the structures of this chapter. The next lab needs one of them and an idea.
+
+### What is the question?
+
+| Question | Use | Cost |
+|---|---|---|
+| What is the fewest number of steps? | Breadth-first search | O(V + E) for one start |
+| What can I reach? Which areas are connected? | Any search, once | O(V + E) for all areas |
+| Are these two connected, while connections **are added**? | Union-find | Almost O(1) for each operation |
+| The sum of a range, values never change | Prefix sums | O(1) for each question |
+| The sum of a range, values change | Fenwick tree | O(log n) for each operation |
+
+### Common mistakes
+
+| Symptom | Likely cause |
+|---|---|
+| The search never ends | Reached vertices aren't marked |
+| It is slow or uses a lot of memory | Marked when taken out instead of when put in |
+| Some paths are missing | An undirected edge was stored in one direction only |
+| Wrong group sizes | The size was read from a member instead of its root |
+| Wrong totals for large inputs | `int` instead of `long long` |
+
+### If the order doesn't suit you
+
+Each structure supports certain changes. Union-find can merge groups but not split them. Prefix sums allow no change at all. Before you look for a more powerful structure, ask two questions:
+
+1. **Do I know all operations in advance?** Then you may process them in a different order and put the answers in the right place at the end. Sorting the questions is one example.
+2. **What would be easy instead?** Describe the operation that the structure does well. Is there a way to look at the problem in which only this operation occurs?
+
+## Follow a failing network
+id: failing_links
+difficulty: medium
+minutes: 30
+summary: Report into how many parts a network falls apart while its links fail one after the other.
+concepts: mixed practice
+
+A network has `n` machines, numbered from 0 to `n - 1`, and a list of links. The link `(a, b)` connects the machines `a` and `b` in both directions. Then links fail, one after the other. `failures` contains the indexes of these links in the list, in the order of their failure. Each index occurs at most once.
+
+After each failure, count the **parts** of the network. Two machines are in the same part if they are connected, directly or through others. A machine without any links is a part of its own. Return one number for each failure.
+
+With `n = 4`, the links `(0, 1)`, `(1, 2)`, `(2, 0)`, `(2, 3)` and the failures `{0, 3, 1}`:
+
+| Failed link | Links left | Parts | Number |
+|---|---|---|---|
+| 0: `(0, 1)` | `(1, 2)`, `(2, 0)`, `(2, 3)` | {0, 1, 2, 3} | 1 |
+| 3: `(2, 3)` | `(1, 2)`, `(2, 0)` | {0, 1, 2}, {3} | 2 |
+| 1: `(1, 2)` | `(2, 0)` | {0, 2}, {1}, {3} | 3 |
+
+The result is `{1, 2, 3}`. The same two machines can be connected by several links, and a link can connect a machine to itself.
+
+There can be 100 000 machines, 200 000 links and 200 000 failures. Searching the whole network after each failure is too slow.
+
+### Hints
+- You know all failures before you have to give the first answer.
+- A failing link can split a part. Which structure from this chapter handles the opposite event well?
+- Imagine a video of the failures. What happens to the links when you play it backwards, and what does the network look like at the start of that video?
+
+### Starter
+```cpp
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& links, const std::vector<int>& failures) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <numeric>
+#include <utility>
+#include <vector>
+
+class Groups {
+public:
+    explicit Groups(int n) : parent_(n), size_(n, 1), count_(n) {
+        std::iota(parent_.begin(), parent_.end(), 0);
+    }
+
+    void unite(int a, int b) {
+        a = find(a);
+        b = find(b);
+        if (a == b) return;
+        if (size_[a] < size_[b]) std::swap(a, b);
+        parent_[b] = a;
+        size_[a] += size_[b];
+        --count_;
+    }
+
+    int count() const { return count_; }
+
+private:
+    int find(int x) {
+        while (parent_[x] != x) {
+            parent_[x] = parent_[parent_[x]];
+            x = parent_[x];
+        }
+        return x;
+    }
+
+    std::vector<int> parent_, size_;
+    int count_;
+};
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& links, const std::vector<int>& failures) {
+    std::vector<bool> fails(links.size(), false);
+    for (int i : failures) fails[i] = true;
+
+    Groups parts(n);                                     // the network after the last failure
+    for (std::size_t i = 0; i < links.size(); ++i) {
+        if (!fails[i]) parts.unite(links[i].first, links[i].second);
+    }
+
+    std::vector<int> out(failures.size());
+    for (std::size_t k = failures.size(); k-- > 0;) {    // backwards: repair one link after the other
+        out[k] = parts.count();
+        const auto& [a, b] = links[failures[k]];
+        parts.unite(a, b);
+    }
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(n, links, failures):
+    parent, parts, failed = list(range(n)), n, set(failures)
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def unite(link):
+        a, b = find(link[0]), find(link[1])
+        parent[a] = b
+        return a != b
+
+    for i, link in enumerate(links):
+        if i not in failed:
+            parts -= unite(link)
+    out = []
+    for i in reversed(failures):
+        out.append(parts)
+        parts -= unite(links[i])
+    return out[::-1]
+
+
+CASES = [
+    [4, [[0, 1], [1, 2], [2, 0], [2, 3]], [0, 3, 1]],
+    [1, [], []],
+    [1, [[0, 0]], [0]],
+    [3, [[0, 1], [0, 1], [1, 2]], [0, 1]],
+    [3, [[0, 1], [0, 1], [1, 2]], [1, 2, 0]],
+    [5, [[0, 1]], [0]],
+    [6, [[0, 1], [2, 3], [4, 5], [1, 2], [3, 4]], [3, 4, 0, 1, 2]],
+    [4, [[0, 1], [2, 3]], []],
+]
+
+
+def generated(rng, n, m, k):
+    return {"n": n, "links": [[rng.randrange(n), rng.randrange(n)] for _ in range(m)],
+            "failures": rng.sample(range(m), k)}
+
+
+def big(seed=0):
+    rng = random.Random(seed)
+    n = 100_000
+    links = [[i, i + 1] for i in range(n - 1)] + [[rng.randrange(n), rng.randrange(n)] for _ in range(n + 1)]
+    return {"n": n, "links": links, "failures": rng.sample(range(2 * n), 2 * n)}
+
+
+def cases():
+    rng = random.Random(9)
+    out = [{"n": n, "links": links, "failures": failures} for n, links, failures in CASES]
+    for _ in range(20):
+        m = rng.randrange(1, 20)
+        out.append(generated(rng, rng.randrange(1, 12), m, rng.randrange(m + 1)))
+    return out + [{**big(1), "_name": "100 000 machines, 200 000 failures"}]
+
+
+def build():
+    return Problem(slug='failing_links', title='Follow a failing network', difficulty='medium', summary='mixed practice',
+                   params=['n', 'links', 'failures'], reference=reference, functional_cases=cases,
+                   performance_case=big, time_limit_ms={"cpp": 300})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto links = gym::as<std::vector<std::pair<int, int>>>(args[1]);
+        auto failures = gym::as<std::vector<int>>(args[2]);
+        return gym::timed([&] { return solve(n, links, failures); });
+    });
+}
+```
+
+### Editorial
+Union-find can merge groups but not split them. Seen backwards, though, each failure is a repair, and a repair merges at most two parts. So start with the network after the last failure, which has only the links that never fail. Then go through the failures from the last to the first.
+
+The order inside the loop matters. The answer for failure `k` describes the network **after** it, so count first and then put the link back. Exchanging the two lines gives the numbers before each failure.
+
+`unite` reduces the count only if the two roots differ. This covers double links and links from a machine to itself: they never change the number of parts.
+
+`for (std::size_t k = failures.size(); k-- > 0;)` runs from the last index down to 0. The usual `k >= 0` would always be true for an unsigned type.
+
+This works because all failures are known in advance. Processing the operations in another order than they arrive is called working **offline**. The total time is almost linear, while a search after each failure takes O(V + E) every time.
 
 # 10 · Advanced algorithms
 Weighted shortest paths, dependency orders, dynamic programming and binary search on the answer.
