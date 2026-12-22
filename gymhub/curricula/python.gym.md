@@ -8672,6 +8672,15 @@ Python keeps the tree in an ordinary list, level by level, and the `heapq` modul
 (1, 2)
 ```
 
+| Call | What it does | Cost |
+|---|---|---|
+| `heapq.heapify(xs)` | turns a list into a heap, in place | O(n) |
+| `heapq.heappush(h, x)` | adds `x` | O(log n) |
+| `heapq.heappop(h)` | removes and returns the smallest | O(log n) |
+| `h[0]` | looks at the smallest without removing it | O(1) |
+| `heapq.heapreplace(h, x)` | removes the smallest, then adds `x` | O(log n) |
+| `heapq.nsmallest(k, xs)` | the `k` smallest of any iterable, sorted | O(n log k) |
+
 ```python
 import heapq
 
@@ -9540,6 +9549,18 @@ It only looks at **neighbors**. If the rows aren't sorted, the same key starts a
 ```
 
 Within a group, the question is often about the step from one item to the next. `pairwise` gives you those pairs: `pairwise([1, 4, 9])` yields `(1, 4)` and `(4, 9)`.
+
+These are the parts of `itertools` you'll meet most often. All of them give out values one at a time, so wrap them in `list(...)` to see them:
+
+| Call | Gives |
+|---|---|
+| `groupby("aab")` | `a` with its two neighbors, then `b` |
+| `pairwise([1, 4, 9])` | `(1, 4)`, `(4, 9)` |
+| `chain([1, 2], [3])` | `1`, `2`, `3` |
+| `islice(xs, 3)` | the first three items |
+| `accumulate([1, 2, 3])` | the running totals `1`, `3`, `6` |
+| `product("ab", [1, 2])` | every pair: `("a", 1)`, `("a", 2)`, `("b", 1)`, `("b", 2)` |
+| `combinations("abc", 2)` | every choice of two: `("a", "b")`, `("a", "c")`, `("b", "c")` |
 
 ```python
 from itertools import groupby, pairwise
@@ -13232,6 +13253,19 @@ Inside your program there are numbers, lists and dates. A file or a network conn
 '{"ok": true, "user": null}'
 ```
 
+| JSON | Python | Watch out |
+|---|---|---|
+| `{"a": 1}` | `dict` | keys are always strings: `{1: "x"}` comes back as `{"1": "x"}` |
+| `[1, 2]` | `list` | a tuple comes back as a list |
+| `"text"` | `str` | JSON allows only double quotes |
+| `7`, `7.5` | `int`, `float` | |
+| `true`, `false` | `True`, `False` | |
+| `null` | `None` | |
+
+There is no JSON form for dates, sets or your own classes. `json.dumps` raises a `TypeError` for them, so turn them into text or lists first.
+
+The names are easy to mix up: `loads` and `dumps` work with a **s**tring, `load(file)` and `dump(data, file)` with an open file.
+
 **CSV** describes a table with one record per line. It looks as if `split(",")` were enough:
 
 ```pycon
@@ -13564,6 +13598,17 @@ True
 ```
 
 `astimezone` changes how the moment is written, not the moment itself. Two aware datetimes with different offsets are equal if they mean the same instant. An aware and a naive one can't be ordered, and Python refuses instead of guessing.
+
+| You have | You want | Write |
+|---|---|---|
+| nothing | the current moment | `datetime.now(timezone.utc)` |
+| ISO text | a datetime | `datetime.fromisoformat(text)` |
+| other text | a datetime | `datetime.strptime("08.03.2026", "%d.%m.%Y")` (this one is naive) |
+| seconds since 1970 | a datetime | `datetime.fromtimestamp(seconds, timezone.utc)` |
+| a datetime | ISO text | `t.isoformat()` |
+| a datetime | text in your own format | `t.strftime("%d.%m. %H:%M")` |
+| an aware datetime | the same moment on another clock | `t.astimezone(timezone.utc)` |
+| two datetimes | the time between them | `later - earlier`, a `timedelta` |
 
 ```python
 from datetime import datetime, timedelta, timezone
@@ -14181,6 +14226,18 @@ In chapter 6 you read and wrote text files. Now a closer look at paths, and at w
 
 (`PurePosixPath` only makes this example print the same on Windows. In programs, use `from pathlib import Path`.)
 
+| You want to | Write |
+|---|---|
+| ask whether it exists, is a file, is a folder | `p.exists()`, `p.is_file()`, `p.is_dir()` |
+| read or write the whole file as text | `p.read_text(encoding="utf-8")`, `p.write_text(text, encoding="utf-8")` |
+| the same with bytes | `p.read_bytes()`, `p.write_bytes(data)` |
+| create a folder and those above it | `p.mkdir(parents=True, exist_ok=True)` |
+| list a folder | `p.iterdir()` |
+| find files by name, here or at any depth | `p.glob("*.log")`, `p.rglob("*.log")` |
+| ask for the size in bytes | `p.stat().st_size` |
+| delete a file | `p.unlink()` |
+| change the ending | `p.with_suffix(".txt")` (only the path, not the file) |
+
 Besides the modes you know, a `b` as in `"rb"` or `"wb"` gives you the bytes of a file instead of text.
 
 **The danger of `"w"`.** Opening a file with `"w"` empties it immediately. The new content comes afterwards, piece by piece. If the program crashes in between, or the disk is full, the old content is gone and the new one is incomplete. And any program that reads the file at that moment sees half of it.
@@ -14583,6 +14640,14 @@ b'n\xc3\xa9'
 >>> data[0], data[:1]
 (71, b'G')
 ```
+
+| | `str` | `bytes` | `bytearray` |
+|---|---|---|---|
+| Holds | characters | numbers from 0 to 255 | numbers from 0 to 255 |
+| Written as | `"GET"` | `b"GET"` | `bytearray(b"GET")` |
+| `x[0]` gives | `"G"` | `71` | `71` |
+| Can be changed | no | no | yes |
+| Becomes the other | `s.encode("utf-8")` | `b.decode("utf-8")` | `b.decode("utf-8")` |
 
 **The problem with streams.** When you receive data over a network, it comes in pieces, and the pieces have nothing to do with your messages. A message may be spread over three pieces, and one piece may contain five messages. The only way to know where a message ends is something in the data itself, such as a separator.
 
@@ -15442,6 +15507,26 @@ SQLite is a complete database that keeps everything in one file, or in memory wi
 
 Read a `SELECT` like a sentence: *which columns*, `FROM` *which table*, `WHERE` *which rows*. More parts can follow. `ORDER BY` sorts and `LIMIT` stops after a number of rows. The result is a list of tuples.
 
+| Statement | What it does |
+|---|---|
+| `CREATE TABLE t (a INTEGER, b TEXT)` | makes an empty table |
+| `INSERT INTO t VALUES (1, 'x')` | adds a row |
+| `SELECT a, b FROM t WHERE a > 1` | returns columns of the rows that fit |
+| `UPDATE t SET b = 'y' WHERE a = 1` | changes the rows that fit |
+| `DELETE FROM t WHERE a = 1` | removes the rows that fit |
+
+A column has a type. SQLite knows few, and each has its partner in Python:
+
+| SQLite | Python |
+|---|---|
+| `INTEGER` | `int` |
+| `REAL` | `float` |
+| `TEXT` | `str` |
+| `BLOB` | `bytes` |
+| `NULL` | `None` |
+
+Text stands in **single** quotes, and equality is a single `=`.
+
 A **primary key** identifies a row. The database refuses a second row with the same key, and it can find a row by its key without reading the whole table.
 
 ```python
@@ -15712,6 +15797,19 @@ b       1   4                  b   1   4
 A **join** combines two tables. For each row on the left, the database finds the matching rows on the right and puts them side by side. The condition after `ON` says what matches.
 
 What about a row without a partner? A plain `JOIN` drops it. A `LEFT JOIN` keeps every row from the left table and fills the missing columns with `NULL`. If a report should list *all* sensors, including silent ones, you need the second.
+
+You write the parts of a query in a fixed order, but the database works through them in another one. That explains many error messages:
+
+| Step | Part | What happens |
+|---|---|---|
+| 1 | `FROM`, `JOIN ... ON` | rows are read and combined |
+| 2 | `WHERE` | single rows are thrown out |
+| 3 | `GROUP BY` | the rest is collapsed into groups |
+| 4 | `HAVING` | whole groups are thrown out |
+| 5 | `SELECT` | the result columns are calculated |
+| 6 | `ORDER BY`, `LIMIT` | the result is sorted and cut |
+
+`WHERE COUNT(*) > 1` can't work, for example: in step 2 there are no groups yet. Write `HAVING COUNT(*) > 1` instead.
 
 ```python
 import sqlite3
@@ -17813,6 +17911,16 @@ The program prints `10`. This one needs Python on your computer too.
 
 A lock works only if **everybody** uses it. One place that changes the value without the lock is enough to break it. So keep the lock next to the data it protects, in the same class, and change the data only in that class's methods.
 
+A lock is one of several tools for threads. Pick by what you want to say:
+
+| You want | Use |
+|---|---|
+| only one thread at a time in this block | `threading.Lock()` |
+| the same, but the holder may enter again | `threading.RLock()` |
+| at most `n` threads at a time | `threading.Semaphore(n)` |
+| threads to wait until something has happened | `threading.Event()` |
+| to hand values from one thread to another | `queue.Queue()` |
+
 Hold a lock only briefly. Everybody else is waiting. Never download something or call unknown code while you hold it.
 
 If one thread holds lock A and waits for B, while another holds B and waits for A, both wait forever. That's a **deadlock**. The usual rule against it is to take locks always in the same order.
@@ -18072,6 +18180,16 @@ gather(a, b)              a ░░░░░░
 ```
 
 `asyncio.gather(...)` starts all of them as tasks, waits, and returns their results in the order you gave.
+
+| You write | What happens |
+|---|---|
+| `boil("tea", 1)` | nothing runs; you get a coroutine |
+| `await boil("tea", 1)` | it runs, and you go on when it has finished |
+| `asyncio.create_task(boil("tea", 1))` | it's scheduled, and you go on at once |
+| `await asyncio.gather(a, b)` | both run overlapping; you get a list of results |
+| `await asyncio.sleep(1)` | you pause, others run |
+| `await asyncio.to_thread(fn, x)` | an ordinary blocking function runs in a thread |
+| `asyncio.run(main())` | starts the event loop; once per program |
 
 ```python
 import asyncio
@@ -18505,6 +18623,12 @@ What happens to the job that was too slow? It is **cancelled**. Cancelling works
 So `cancel()` is a *request*. When it returns, the task is still alive. It's really gone only after you've awaited it.
 
 Often you have several tasks and are interested in whichever is first. `asyncio.wait` returns two sets, the finished tasks and those still running:
+
+| You want | Use | When time is up |
+|---|---|---|
+| one job, with a limit | `await asyncio.wait_for(job, timeout=2)` | cancels the job, raises `TimeoutError` |
+| the first of several | `await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)` | with `timeout=2`: returns, cancels nothing |
+| all of them | `await asyncio.gather(...)` | has no limit of its own |
 
 ```python
 import asyncio
