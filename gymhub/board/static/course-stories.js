@@ -147,7 +147,7 @@ const courseStories = {
       cpp_bits: "Use bit operations and constexpr to allocate slots from a bitmap and build a CRC-32 table at compile time. Give a request its own memory arena, and compare millions of pairs of customers in seconds.",
       cpp14: "Use generic lambdas, fold expressions, if constexpr and operator<=> to format CSV rows from any arguments and order endpoints case-insensitively. Tour C++23, and sort release versions from old to new.",
       cpp26_pack: "Run reflection, contracts and new library types on a new compiler, and decide what a project can use today. Build your own function_ref in C++20.",
-      book_design: "Use map, list and an id index to match orders by price and time with O(log n) cancels.",
+      book_design: "Use map, list and an id index to match orders by price and time with O(log n) cancels. Test it against a simple version, then add new kinds of orders.",
     },
   },
   "chip-design": {

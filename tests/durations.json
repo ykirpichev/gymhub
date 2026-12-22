@@ -113,6 +113,7 @@
 "tests/test_cpp_course_mutants.py::test_rejects[closest_customers]": 90.0,
 "tests/test_cpp_course_mutants.py::test_rejects[release_order]": 110.0,
 "tests/test_cpp_course_mutants.py::test_rejects[borrow_callable]": 45.0,
+"tests/test_cpp_course_mutants.py::test_rejects[order_types]": 110.0,
 "tests/test_cpp_course_mutants.py::test_rejects[wrap_text]": 27.1,
 "tests/test_diagnostics.py::test_diagnostic_browser[diagnostic]": 11.3,
 "tests/test_diagnostics.py::test_family_preview[diagnostic]": 3.3,
