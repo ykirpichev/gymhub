@@ -401,6 +401,18 @@ MUTANTS = {
         "slow: count looks at every key": ("        auto it = keys_with_.find(value);\n        return it == keys_with_.end() ? 0 : it->second;", "        int n = 0;\n        for (const auto& item : data_) n += item.second == value;\n        return n;"),
         "slow: begin copies the data": ("    void begin() { begins_", "    std::vector<std::unordered_map<std::string, std::string>> copies_;\n    void begin() { copies_.push_back(data_); if (copies_.size() > 1) copies_.erase(copies_.begin()); begins_"),
     },
+    "load_once": {
+        "only finished pages are in the map": ("        const std::shared_ptr<Page> page = it->second = std::make_shared<Page>();\n", "        const std::shared_ptr<Page> page = std::make_shared<Page>();\n        pages_.erase(it);\n", "            page->state = State::stored;\n            ++stored_;", "            page->state = State::stored;\n            if (!pages_.contains(name)) ++stored_;\n            pages_[name] = page;"),
+        "hang: loads under the lock": ("        lock.unlock();                                        // never call load_ with the lock\n", "", "        lock.lock();\n", ""),
+        "hang: an error wakes nobody": ("            pages_.erase(name);                               // the next call tries again\n", "            pages_.erase(name);\n            lock.unlock();\n            std::rethrow_exception(error);\n"),
+        "remembers the error": ("            pages_.erase(name);                               // the next call tries again\n", ""),
+        "waiting threads load again after an error": ("            if (page->state == State::failed) std::rethrow_exception(page->error);\n", "            if (page->state == State::failed) {\n                lock.unlock();\n                return load_(name);\n            }\n"),
+        "changes the type of the error": ("            if (page->state == State::failed) std::rethrow_exception(page->error);", "            if (page->state == State::failed) throw std::runtime_error(\"database is down\");", "#include <string>\n", "#include <stdexcept>\n#include <string>\n"),
+        "size counts pages that are loading": ("        return stored_;", "        return pages_.size();"),
+        "size isn't locked": ("        std::scoped_lock lock(mutex_);\n        return stored_;", "        return stored_;"),
+        "hang: wakes one thread": ("changed_.notify_all();", "changed_.notify_one();"),
+        "writes the page without the lock": ("        lock.lock();\n        if (error) {", "        if (!error) page->text = text;\n        if (!error) page->state = State::stored;\n        lock.lock();\n        if (error) {"),
+    },
     "owned_slab": {
         "move assignment drops the old buffer": ("            slab_free(p_);\n            p_ =", "            p_ ="),
         "the source keeps its pointer": ("p_(std::exchange(other.p_, nullptr)), n_", "p_(other.p_), n_"),
