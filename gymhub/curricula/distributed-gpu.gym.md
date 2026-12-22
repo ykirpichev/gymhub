@@ -866,13 +866,19 @@ def problem(path, sizes=(2, 3)):
                    call=call)
 
 
+def cuda():
+    """Course maintainers check the labs on real GPUs with NCCL. Learners' runs use Gloo on the CPU."""
+    return os.environ.get("GYMHUB_RANK_DEVICE") == "cuda"
+
+
 def launch(path, solution, size, extra_env=None):
     env = dict(os.environ, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",
                GLOO_SOCKET_IFNAME="lo0" if sys.platform == "darwin" else "lo")
     env.update(extra_env or {})
     with tempfile.TemporaryDirectory(prefix="ranks-") as tmp:
         procs = []
-        deadline = time.monotonic() + 45
+        # Starting CUDA in every process takes extra time.
+        deadline = time.monotonic() + (150 if cuda() else 45)
         try:
             for rank in range(size):
                 cmd = [sys.executable, __file__, path, solution, tmp, str(rank), str(size)]
@@ -917,6 +923,7 @@ def monitor(dist):
     """Record operation order and buffer sizes in this disposable rank process."""
     import inspect
     trace = []
+    monitor.devices = set()
 
     def wrap(name, fn):
         signature = inspect.signature(fn)
@@ -925,6 +932,7 @@ def monitor(dist):
             bound = signature.bind(*args, **kwargs)
             bound.apply_defaults()
             a = bound.arguments
+            monitor.devices.add(a.get("input", a.get("input_tensor", a.get("tensor"))).device.type)
             if name == "all_reduce":
                 op = {dist.ReduceOp.SUM: "SUM", dist.ReduceOp.MAX: "MAX"}.get(a["op"], "other")
                 trace.append((op, a["tensor"].numel()))
@@ -955,17 +963,63 @@ def monitor(dist):
     return trace
 
 
+class OnGpu:
+    """Call a solution's function with GPU copies of the grader's CPU tensors and return CPU results.
+
+    A call that already has GPU inputs, such as one helper calling another, passes straight through."""
+
+    def __init__(self, fn, ns):
+        self.fn, self.__globals__, self.__name__ = fn, ns, fn.__name__
+
+    def __call__(self, *args, **kwargs):
+        import torch
+        from torch.utils._pytree import tree_leaves
+        if not any(isinstance(t, torch.Tensor) and t.device.type == "cpu" for t in tree_leaves((args, kwargs))):
+            return self.fn(*args, **kwargs)
+        args, kwargs = move((args, kwargs), "cuda")
+        return move(self.fn(*args, **kwargs), "cpu")
+
+
+def move(tree, device):
+    import inspect
+    import torch
+    from torch.utils._pytree import tree_map
+
+    def one(x):
+        if isinstance(x, torch.Tensor):
+            return x.to(device)
+        if device == "cuda" and inspect.isfunction(x):  # a callback that returns the grader's tensors
+            return lambda *args: move(x(*args), "cuda")
+        return x
+    return tree_map(one, tree)
+
+
 def worker(path, solution, tmp, rank, size):
+    import inspect
+    import torch
     import torch.distributed as dist
-    dist.init_process_group("gloo", rank=rank, world_size=size, timeout=timedelta(seconds=10),
+    if cuda():
+        assert torch.cuda.device_count() >= size, f"{size} ranks need {size} GPUs, found {torch.cuda.device_count()}"
+        torch.cuda.set_device(rank)
+        os.environ["LOCAL_RANK"] = str(rank)
+    dist.init_process_group("cpu:gloo,cuda:nccl" if cuda() else "gloo", rank=rank, world_size=size,
+                            timeout=timedelta(seconds=60 if cuda() else 10),
                             init_method=(Path(tmp) / "store").as_uri())
     try:
         trace = monitor(dist)
         solve = runpy.run_path(solution)["solve"]
+        if cuda():
+            ns = solve.__globals__
+            for name, fn in list(ns.items()):
+                if inspect.isfunction(fn) and inspect.unwrap(fn).__globals__ is ns:
+                    ns[name] = OnGpu(fn, ns)
+            solve = ns["solve"]
         grader = runpy.run_path(path)
         grader["check"](solve, rank, size, trace)
         if "check_stream" in grader:
             grader["check_stream"](solution)
+        if cuda():
+            print("Collectives on", " and ".join(sorted(monitor.devices)))
     except Exception:
         # Publish the original exception before destroying the group disconnects peers.
         import traceback
@@ -973,6 +1027,8 @@ def worker(path, solution, tmp, rank, size):
         scratch = report.with_suffix(".tmp")
         scratch.write_text(traceback.format_exc()[-4096:])
         scratch.replace(report)
+        if cuda():
+            os._exit(1)  # closing NCCL can wait for peers that are still in a collective
         raise
     finally:
         dist.destroy_process_group()
@@ -1190,7 +1246,9 @@ distributed-gpu mode=ring
 
 #### A safe round
 
-Post `irecv` into a separate buffer and `isend` from the outgoing slice. Either post can come first. Keep both requests and wait for both before updating slices in this exercise. Posting gives the runtime work to do. Completion tells you when the incoming data is ready and the outgoing storage can be reused.
+Post `irecv` into a separate buffer and `isend` from the outgoing slice. Keep both requests and wait for both before updating slices in this exercise. Posting gives the runtime work to do. Completion tells you when the incoming data is ready and the outgoing storage can be reused.
+
+With Gloo on the CPU, either post can come first. NCCL on GPUs is stricter. It runs the messages between two ranks in the order you post them, so two ranks that both send first wait for each other until the job times out. Let even ranks post the send first and odd ranks the receive first. The same code then works on both. PyTorch's `dist.batch_isend_irecv` is another way: it starts a list of sends and receives together.
 
 On rank r, the left neighbor is one index behind you. When you send index j, expect index `(j - 1) % P`. Draw that pair for rank 0 before writing the loop.
 
@@ -1261,8 +1319,13 @@ def solve(x):
             send = (r + phase - step) % p
             recv = (send - 1) % p
             buf = torch.empty_like(chunks[recv])
-            incoming = dist.irecv(buf, (r - 1) % p)
-            outgoing = dist.isend(chunks[send], (r + 1) % p)
+            # NCCL needs one side to receive first. Gloo accepts any order.
+            if r % 2:
+                incoming = dist.irecv(buf, (r - 1) % p)
+                outgoing = dist.isend(chunks[send], (r + 1) % p)
+            else:
+                outgoing = dist.isend(chunks[send], (r + 1) % p)
+                incoming = dist.irecv(buf, (r - 1) % p)
             incoming.wait()
             outgoing.wait()
             if phase == 0:
@@ -1302,7 +1365,7 @@ def check(solve, rank, p, trace):
 - Keep the receive buffer separate until both requests complete. Phase two copies instead of adding.
 
 ### Editorial
-The first phase accumulates each chunk along its path until rank r owns the complete chunk (r + 1) mod P. Start there for all-gather. Each rank sends 2(P − 1) chunks. Waiting for a send before posting a receive can leave everyone waiting for a peer.
+The first phase accumulates each chunk along its path until rank r owns the complete chunk (r + 1) mod P. Start there for all-gather. Each rank sends 2(P − 1) chunks. Waiting for a send before posting a receive can leave everyone waiting for a peer. The order of the two posts depends on the rank, so that the same code also runs with NCCL on two GPUs.
 
 # Training · Synchronize a model update
 Trace a complete update before sharding parameters, routing tokens and overlapping communication.
@@ -2538,13 +2601,13 @@ import torch.distributed as dist
 
 
 def solve(w, grads, counts, scale, good, interval, lr):
-    total = torch.zeros(dist.get_world_size() * len(w))
+    total = torch.zeros(dist.get_world_size() * len(w), device=w.device)
     for grad in grads:
         total += grad.float()
     local = torch.empty_like(w)
     dist.reduce_scatter_tensor(local, total)
     bad = not torch.isfinite(local).all()
-    stats = torch.tensor([float(sum(counts)), float(bad)])
+    stats = w.new_tensor([float(sum(counts)), float(bad)])
     dist.all_reduce(stats)
     count, flags = stats.tolist()
     if flags:
@@ -4777,8 +4840,13 @@ def solve(q, k, v):
             maximum = peak
         if hop < p - 1:
             buf = torch.empty_like(tile)
-            recv = dist.irecv(buf, (r - 1) % p)
-            send = dist.isend(tile, (r + 1) % p)
+            # NCCL needs one side to receive first. Gloo accepts any order.
+            if r % 2:
+                recv = dist.irecv(buf, (r - 1) % p)
+                send = dist.isend(tile, (r + 1) % p)
+            else:
+                send = dist.isend(tile, (r + 1) % p)
+                recv = dist.irecv(buf, (r - 1) % p)
             recv.wait()
             send.wait()
             tile = buf
@@ -5020,7 +5088,7 @@ def solve(q, k, v):
     # [P, 3, H/P, B, D] -> [3, H/P, P * B, D]: join the token blocks in rank order.
     q, k, v = received.permute(1, 2, 0, 3, 4).reshape(3, H // p, p * B, D)
     scores = q @ k.transpose(-1, -2) / D**0.5
-    future = torch.ones(p * B, p * B, dtype=torch.bool).triu(1)
+    future = torch.ones(p * B, p * B, dtype=torch.bool, device=q.device).triu(1)
     out = scores.masked_fill(future, -torch.inf).softmax(-1) @ v
     # [H/P, P * B, D] -> [P, H/P, B, D]: part d holds the tokens of rank d.
     parts = out.view(H // p, p, B, D).transpose(0, 1).contiguous()
@@ -6022,7 +6090,7 @@ It trains a dense model on the same text and compares the training loss before e
 Download your Python project. With PyTorch installed, run
 
 ```bash
-torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 40
+torchrun --local-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 40
 ```
 
 | Add | Effect |
@@ -6444,8 +6512,8 @@ Return `(restored, continued)`. Keep the restored state intact. Use `fit` on the
 The grader uses temporary storage. Download the project to keep your checkpoint files. With PyTorch installed, use a fresh directory for each save.
 
 ```bash
-torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 16 --save step16
-torchrun --master-addr=127.0.0.1 --nproc-per-node=3 transformer.py --resume step16 --steps 4 --save step20
+torchrun --local-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 16 --save step16
+torchrun --local-addr=127.0.0.1 --nproc-per-node=3 transformer.py --resume step16 --steps 4 --save step20
 ```
 
 The launcher trains on two copies of the first sentence, using CPU processes by default. With a CUDA-enabled PyTorch build and one NVIDIA GPU per process, append `--cuda` to each command for NCCL. Compare with 20 uninterrupted updates on the same corpus. Inspect the final loss and generated text, then compare the moments. A production checkpoint format would also include a manifest that identifies a complete generation of files.
@@ -6862,8 +6930,8 @@ In **Benchmark comparison** you can switch metrics and compare with an earlier r
 Download your project. Run the same benchmark on one worker and record its tokens/s. Pass that rate as `--baseline` on the next run, replacing 3000 below.
 
 ```bash
-torchrun --master-addr=127.0.0.1 --nproc-per-node=1 transformer.py --steps 20 --profile
-torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 20 --profile --baseline 3000
+torchrun --local-addr=127.0.0.1 --nproc-per-node=1 transformer.py --steps 20 --profile
+torchrun --local-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 20 --profile --baseline 3000
 ```
 
 The launcher warms up a scratch copy and benchmarks three consecutive windows before your requested training run. Repeat with three workers. Try batching the local attention heads into one matrix multiplication. Preserve the head dimension through softmax. Run the correctness checks before comparing median rates. Report the fastest configuration, the memory cost and a reason the smaller group may win.
@@ -7127,6 +7195,7 @@ def check(solve, rank, p, trace):
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
 
@@ -7136,7 +7205,11 @@ def assemble(solve, milestone):
     ns["_MILESTONE"] = milestone
     path = Path(__file__).with_name("transformer_run.py")
     exec(compile(path.read_text(), str(path), "exec"), ns)
-    return ns["_run_project"]
+    run = ns["_run_project"]
+    if os.environ.get("GYMHUB_RANK_DEVICE") != "cuda":
+        return run
+    move = runpy.run_path(str(Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"))["move"]
+    return lambda options: move(run([*options, "--cuda"]), "cpu")
 
 
 def measure(solve, rank, p, trace, root, milestone):
@@ -7196,7 +7269,7 @@ def measure(solve, rank, p, trace, root, milestone):
 
 ```python file=transformer_run.py
 # GymHub · launcher appended to your transformer project
-# torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 16
+# torchrun --local-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 16
 def _instrument_collective(name, wrap):
     """Time module calls and direct imports in this single-threaded rank."""
     import contextlib
@@ -7521,6 +7594,15 @@ def _run_project(argv=None):
                 print("Saved", args.save)
         return dict(state=state, sampled=sampled, validation=validation, losses=losses,
                     sequence=seq, measurement=measurement)
+    except Exception:
+        if owns_group and args.cuda:
+            # Closing NCCL can wait for peers that are still in a collective.
+            # Exit now, so that torchrun sees the failure and stops them.
+            import traceback
+            traceback.print_exc()
+            sys.stderr.flush()
+            os._exit(1)
+        raise
     finally:
         if owns_group:
             dist.destroy_process_group()
@@ -7626,8 +7708,8 @@ Choose **Verify project** to run everything you have built. The runner measures 
 Use a fresh project directory. The first command fails on purpose during the third save. The second resumes from the last intact checkpoint, at step 8, and completes four more steps.
 
 ```bash
-torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 12 --checkpoints runs --every 4 --fail-at 12
-torchrun --master-addr=127.0.0.1 --nproc-per-node=3 transformer.py --recover runs --steps 4 --save recovered
+torchrun --local-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 12 --checkpoints runs --every 4 --fail-at 12
+torchrun --local-addr=127.0.0.1 --nproc-per-node=3 transformer.py --recover runs --steps 4 --save recovered
 ```
 
 Compare with an uninterrupted 12-step run. For a second drill, corrupt a copy of the newest complete shard and predict the fallback step. Use `--best` with `--recover` to select for validation.
@@ -8146,8 +8228,8 @@ dist.all_reduce(torch.ones(size))
 Run it twice and compare the last error on each rank.
 
 ```bash
-torchrun --master-addr=127.0.0.1 --nproc-per-node=2 mismatch.py
-TORCH_DISTRIBUTED_DEBUG=DETAIL torchrun --master-addr=127.0.0.1 --nproc-per-node=2 mismatch.py
+torchrun --local-addr=127.0.0.1 --nproc-per-node=2 mismatch.py
+TORCH_DISTRIBUTED_DEBUG=DETAIL torchrun --local-addr=127.0.0.1 --nproc-per-node=2 mismatch.py
 ```
 
 The first run typically ends with a connection error, which only tells you that a peer went away. The second names the cause. This is an extract from PyTorch 2.16.
@@ -8398,7 +8480,7 @@ dist.destroy_process_group()
 ```
 
 ```bash
-torchrun --master-addr=127.0.0.1 --nproc-per-node=2 apis.py
+torchrun --local-addr=127.0.0.1 --nproc-per-node=2 apis.py
 ```
 
 Predict the weight before you run it. Zero start, targets 1 and 3 and learning rate 0.1 are the numbers from the [replica lab](#/gym/distributed-gpu/dist_ddp), so both ranks print **0.4000**. Rank 1 began at 5. DDP copied rank 0's weight when you wrapped the model.
@@ -8430,10 +8512,10 @@ Save [distributed_gpu.py](/static/distributed_gpu.py) and open it in an editor. 
 From the folder containing the file, run the first command. Read the per-rank error, fix `gradient` and run it again. Repeat for the other functions.
 
 ```bash
-torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py gradient
-torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py linear
-torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py softmax
-torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py measure
+torchrun --local-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py gradient
+torchrun --local-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py linear
+torchrun --local-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py softmax
+torchrun --local-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py measure
 ```
 
 | Function to edit | What is local | What to return |
@@ -8450,8 +8532,8 @@ Use `dist.all_reduce(buffer, op=dist.ReduceOp.SUM)` or `dist.ReduceOp.MAX`. Thes
 Once each task passes, check all of them together. The first command uses Gloo on three CPU processes. The second needs a CUDA build of PyTorch with NCCL and two visible NVIDIA GPUs.
 
 ```bash
-torchrun --master-addr=127.0.0.1 --nproc-per-node=3 distributed_gpu.py all
-torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py all --cuda
+torchrun --local-addr=127.0.0.1 --nproc-per-node=3 distributed_gpu.py all
+torchrun --local-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py all --cuda
 ```
 
 If Gloo cannot resolve the network interface on macOS, run `export GLOO_SOCKET_IFNAME=lo0` in the same terminal and retry. If the default port is busy, add `--master-port=29579` before the filename.

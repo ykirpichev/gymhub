@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import socket
 import subprocess
 import sys
 
@@ -232,6 +231,8 @@ def test_torchrun_editorials(lab, tmp_path, size):
         pytest.skip("the PyTorch build needs Gloo")
     # Apply the worked answers to a copy of the downloaded starter.
     source = STARTER.read_text()
+    # torchrun ignores --master-addr without a port, then hangs on machines that cannot resolve their own name.
+    assert "torchrun --master-addr" not in source + "".join(map(lab.statement, lab.slugs()))
     for slug in ("weighted_gradient", "row_parallel", "vocab_softmax"):
         assert "PyTorch lab solution" not in lab.editorial(slug)
         assert "dist.all_reduce(" not in lab.editorial(slug)
@@ -242,15 +243,12 @@ def test_torchrun_editorials(lab, tmp_path, size):
         source = source[:start] + solution + source[source.index("\n\n", start):]
     script = tmp_path / STARTER.name
     script.write_text(source)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
     env = os.environ.copy()
     if sys.platform == "darwin":
         env["GLOO_SOCKET_IFNAME"] = "lo0"
     run = subprocess.run(
-        [sys.executable, "-m", "torch.distributed.run", "--master-addr=127.0.0.1",
-         f"--master-port={port}", f"--nproc-per-node={size}", str(script), "all"],
+        [sys.executable, "-m", "torch.distributed.run", "--local-addr=127.0.0.1",
+         f"--nproc-per-node={size}", str(script), "all"],
         env=env, capture_output=True, text=True, timeout=60,
     )
     assert run.returncode == 0, run.stdout + run.stderr
@@ -269,12 +267,9 @@ def test_exported_project_restarts_with_the_same_training_state(lab, tmp_path):
     script.write_text(source + "\n\n_MILESTONE = 5\n" + launcher)
 
     def train(ranks, steps, destination, *options):
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
         result = subprocess.run(
-            [sys.executable, "-m", "torch.distributed.run", "--master-addr=127.0.0.1",
-             f"--master-port={port}", f"--nproc-per-node={ranks}", str(script),
+            [sys.executable, "-m", "torch.distributed.run", "--local-addr=127.0.0.1",
+             f"--nproc-per-node={ranks}", str(script),
              "--steps", str(steps), "--save", destination, *options],
             cwd=tmp_path, capture_output=True, text=True, timeout=60,
         )
@@ -323,12 +318,9 @@ def test_recovery_export_replays_minibatches(lab, tmp_path):
                       + "\n_MILESTONE = 7\n" + STARTER.with_name("transformer_run.py").read_text())
 
     def launch(size, steps, *options, expected_error=None):
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
         run = subprocess.run(
-            [sys.executable, "-m", "torch.distributed.run", "--master-addr=127.0.0.1",
-             f"--master-port={port}", f"--nproc-per-node={size}", str(script), "--steps", str(steps),
+            [sys.executable, "-m", "torch.distributed.run", "--local-addr=127.0.0.1",
+             f"--nproc-per-node={size}", str(script), "--steps", str(steps),
              "--window", "12", "--batch", "2", "--accumulate", "2", "--warmup", "3", *options],
             cwd=tmp_path, capture_output=True, text=True, timeout=90)
         if expected_error:
@@ -643,7 +635,7 @@ def test_distributed_contracts(lab, tmp_path, slug, size):
         message = "Streaming check"
     else:
         send = "chunks[send]" if slug == "dist_ring" else "tile"
-        first = src.index("            " + ("incoming =" if slug == "dist_ring" else "recv = dist.irecv"))
+        first = src.index("            # NCCL needs one side to receive first.")
         last = src.index("            " + ("if phase == 0:" if slug == "dist_ring" else "tile = buf"), first)
         src = src[:first] + f"""            if r == 0:
                 dist.isend({send}, (r + 1) % p).wait()

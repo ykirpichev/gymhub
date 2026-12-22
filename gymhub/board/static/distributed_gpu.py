@@ -1,10 +1,10 @@
 """Distributed GPU programming lab. Edit the four functions above the checks.
 
-    torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py gradient
-    torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py linear
-    torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py softmax
-    torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py measure
-    torchrun --master-addr=127.0.0.1 --nproc-per-node=3 distributed_gpu.py all
+    torchrun --local-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py gradient
+    torchrun --local-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py linear
+    torchrun --local-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py softmax
+    torchrun --local-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py measure
+    torchrun --local-addr=127.0.0.1 --nproc-per-node=3 distributed_gpu.py all
 
 Append --cuda to use one NVIDIA GPU per process with NCCL instead of Gloo.
 The initial answers should fail. Keep every rank in the same collectives.
@@ -13,7 +13,9 @@ The initial answers should fail. Keep every rank in the same collectives.
 import argparse
 from datetime import timedelta
 import os
+import sys
 import time
+import traceback
 
 import torch
 import torch.distributed as dist
@@ -123,7 +125,7 @@ def main():
     parser.add_argument("--cuda", action="store_true")
     args = parser.parse_args()
     if int(os.environ.get("WORLD_SIZE", 1)) < 2:
-        parser.error("Use torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py " + args.task)
+        parser.error("Use torchrun --local-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py " + args.task)
     device = torch.device("cpu")
     if args.cuda:
         if not dist.is_nccl_available() or torch.cuda.device_count() < int(os.environ["LOCAL_WORLD_SIZE"]):
@@ -145,6 +147,14 @@ def main():
                     print(f"PASS {name} on {size} ranks ({dist.get_backend()})", flush=True)
                 if name == "measure":
                     sweep(rank, size, device)
+    except Exception:
+        if args.cuda:
+            # Closing NCCL can wait for peers that are still in a collective.
+            # Exit now, so that torchrun sees the failure and stops them.
+            traceback.print_exc()
+            sys.stderr.flush()
+            os._exit(1)
+        raise
     finally:
         dist.destroy_process_group()
 
