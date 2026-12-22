@@ -1,4 +1,9 @@
-"""Spaced review: solved exercises come back 1, 7 and 30 days later to be solved again from scratch.
+"""Spaced review: key exercises come back 1, 7 and 30 days later to be solved again from scratch.
+
+Only a few exercises of each track come back: its boss, then the hardest and latest ones solved so far
+(PER_TRACK), and every exercise whose review the learner has already started. Solving a new exercise that
+practices the same concept, once a review is due, counts as that review. Both follow from the solves and
+the catalog when the queue is read, so nothing extra is stored.
 
     reviews/{uid}__{gym}__{slug}   uid, gym, slug, stage (reviews done), due_at, last_reviewed
 
@@ -16,6 +21,9 @@ from gymhub.store import new_id
 
 INTERVALS_DAYS = [1, 7, 30]
 DAY = 86400
+PER_TRACK = 2
+DIFFICULTY = {"easy": 0, "medium": 1, "hard": 2}
+UNSPECIFIC = {"mixed practice", "review"}  # labels that name no skill
 
 
 def _solved_at(entry: dict) -> float | None:
@@ -35,34 +43,76 @@ def flash_week(entry, record, now):
     return flashweek.status(record, _solved_at(entry) or record.get("independent_at"), now)
 
 
+def _concepts(problem: dict) -> set[str]:
+    return {str(c).strip().lower() for c in problem.get("concepts") or []} - UNSPECIFIC
+
+
+def _started(state: dict) -> bool:
+    return bool(state.get("independent_at") or state.get("last_reviewed"))
+
+
+def _selected(gym: dict, solved: dict[str, dict], states: dict[str, dict]) -> set[str]:
+    """The solved exercises that come back. Without tracks there are no chapters to choose from: all of them."""
+    bosses = {track.get("boss") for track in gym.get("tracks") or []} - {None}
+    keep, tracks = {slug for slug in solved if _started(states[slug])}, {}
+    for slug, problem in solved.items():
+        if problem.get("track"):
+            tracks.setdefault(problem["track"], []).append(slug)
+        else:
+            keep.add(slug)
+    for slugs in tracks.values():
+        slugs.sort(key=lambda s: (s in bosses, _started(states[s]), DIFFICULTY.get(solved[s].get("difficulty"), 1),
+                                  solved[s].get("order") or 0), reverse=True)
+        keep.update(slugs[:PER_TRACK])
+    return keep
+
+
+def _practiced_since(stage: int, due_at: float, solves: list[float]) -> tuple[int, float]:
+    """Move past the reviews that later solves of related exercises stand for. `solves` is sorted."""
+    for at in solves:
+        if stage < len(INTERVALS_DAYS) and at >= due_at:
+            stage += 1
+            due_at = at + INTERVALS_DAYS[stage] * DAY if stage < len(INTERVALS_DAYS) else at
+    return stage, due_at
+
+
 def queue(store, uid: str, gyms: list[dict], now: float | None = None, limit: int = 6) -> dict:
-    """gyms: [{"id", "title", "progress", "problem_list"}] as the Home API builds them.
+    """gyms: [{"id", "title", "progress", "problem_list", "tracks"}] as the Home API builds them.
     Returns {"due": [...oldest first], "upcoming": n, "next_due_at": ts}."""
     now = now or time.time()
     states = {f"{doc.get('gym')}__{doc.get('slug')}": doc for _id, doc in store.where("reviews", "uid", uid)}
     due, upcoming, next_due = [], 0, None
     week = None
     for gym in gyms:
-        problems = {p.get("slug"): p for p in gym.get("problem_list") or []}
         entries = (gym.get("progress") or {}).get("exercises", {})
-        for slug, problem in problems.items():
-            entry = entries.get(slug, {})
-            if not problem or problem.get("warmup") or (problem.get("kind") or "code") != "code":
+        solved, solved_at, own = {}, {}, {}
+        for problem in gym.get("problem_list") or []:
+            slug = problem.get("slug")
+            if problem.get("warmup") or (problem.get("kind") or "code") != "code":
                 continue
             state = states.get(f"{gym['id']}__{slug}") or {}
-            solved = _solved_at(entry) or state.get("independent_at")
-            if solved is None:
+            at = _solved_at(entries.get(slug, {})) or state.get("independent_at")
+            if at is None:
                 continue
+            solved[slug], solved_at[slug], own[slug] = problem, at, state
             if flashweek.matches(gym["id"], slug):
-                week = flashweek.status(state, solved, now)
+                week = flashweek.status(state, at, now)
+        keep = _selected(gym, solved, own)
+        for slug, problem in solved.items():
+            state, concepts = own[slug], _concepts(problem)
             stage = int(state.get("stage", 0))
-            if stage >= len(INTERVALS_DAYS):
+            if slug not in keep or stage >= len(INTERVALS_DAYS):
                 continue
-            due_at = state.get("due_at") or solved + INTERVALS_DAYS[0] * DAY
+            due_at = state.get("due_at") or solved_at[slug] + INTERVALS_DAYS[0] * DAY
+            if concepts and (state.get("mastered_at") or not state.get("independent_at")):  # a mastery check stays open
+                stage, due_at = _practiced_since(stage, due_at, sorted(
+                    solved_at[other] for other in solved if other != slug and concepts & _concepts(solved[other])))
+                if stage >= len(INTERVALS_DAYS):
+                    continue
             if due_at <= now:
                 due.append({"mastery_check": ready(state, now), "gym": gym["id"], "gym_title": gym.get("title", gym["id"]), "slug": slug,
                             "title": problem.get("title", slug), "difficulty": problem.get("difficulty"),
-                            "stage": stage, "of": len(INTERVALS_DAYS), "due_at": due_at, "solved_at": solved})
+                            "stage": stage, "of": len(INTERVALS_DAYS), "due_at": due_at, "solved_at": solved_at[slug]})
             else:
                 upcoming += 1
                 next_due = due_at if next_due is None else min(next_due, due_at)

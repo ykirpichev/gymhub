@@ -1141,6 +1141,12 @@ def ml_challenge(week: str | None = None, user: User = Depends(current_user)):
         raise HTTPException(404, "No ML challenge for this week") from None
 
 
+def _without_concepts(problems: list[dict]) -> None:
+    """Only the review queue reads them. Lists don't show them, so don't send them for every exercise."""
+    for problem in problems:
+        problem.pop("concepts", None)
+
+
 @app.get("/api/home")
 def home(user: User = Depends(current_user), view: str = ""):
     """The unqualified API includes job history. Board views only fetch what they display."""
@@ -1176,6 +1182,8 @@ def home(user: User = Depends(current_user), view: str = ""):
     if view != "learn":
         data["reviews"] = reviews.queue(store, user.uid, gyms)
         data["medals"] = medals.by_gym(store, user.uid) if any(gym.get("medals") for gym in gyms) else {}
+    for gym in gyms:
+        _without_concepts(gym["problem_list"])
     if not compact:
         data["jobs"] = [
             _job_summary(doc_id, doc) for doc_id, doc in _recent_jobs(user) if doc.get("action") in {"test", "bench", "answer"}
@@ -1282,6 +1290,7 @@ def gym_detail(gym: str, user: User = Depends(auth.publisher), view: str = ""): 
     else:
         problems = [{key: problem.get(key) for key in LIST_FIELDS} for _id, problem in catalog.problems(store, gym)]
     problems.sort(key=lambda problem: problem.get("order", 0))
+    _without_concepts(problems)
     if view == "progress":
         # The GPU design map and paper links need only the ordered list and current learner's marks.
         progress = progress_for(user, gym, doc)
