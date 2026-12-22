@@ -22,8 +22,8 @@ router = APIRouter()
 
 SITEMAP_PATHS = ("/", "/privacy", "/terms")
 TITLE = "GymHub · Programming, Machine Learning and GPU Practice"
-DESCRIPTION = ("Practice Rust, Go and Rattle with hands-on coding labs. Build a study plan with AI agents, "
-               "debug PyTorch code and benchmark CUDA and Triton kernels.")
+DESCRIPTION = ("Understand an AI paper, then build its key idea in code. Practice Rust, Go and Rattle, "
+               "debug PyTorch code and benchmark CUDA and Triton kernels with a personal study plan.")
 
 
 def public_url() -> str:
