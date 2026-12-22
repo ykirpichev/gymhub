@@ -7210,9 +7210,9 @@ Core: Type hints, protocols, match, dataclass schemas and descriptors.
 
 ## Type hints
 id: py_types
-minutes: 11
+minutes: 9
 summary: Write down what goes in and what comes out, and let a checker find mismatches before the program runs.
-concepts: type hints, Optional, Protocol, TypeVar, mypy
+concepts: type hints, Optional, unions, mypy
 
 > [!NOTE]
 > After this chapter you can:
@@ -7221,7 +7221,15 @@ concepts: type hints, Optional, Protocol, TypeVar, mypy
 > - turn a settings file into checked objects (lab *Load a config into dataclasses*)
 > - answer a nested query (lab *Challenge: Answer a search query*)
 
-`def total(items, by)`: is `by` a string, a function, a number? You'd have to read the body, or a caller, to find out. **Type hints** put the answer in the signature:
+A colleague left you this function:
+
+```text
+def total(prices, discount):
+```
+
+Is `discount` the number `0.1`, the number `10`, or the text `"10%"`? You'd have to read the body, or find a place that calls it. Guess wrong, and the program fails while it runs, perhaps at a customer's.
+
+You could write the answer in a comment, but nobody notices when a comment is wrong. **Type hints** put it in the first line of the function, in a form that programs can check:
 
 ```pycon
 >>> def total(prices: list[int], discount: float = 0.0) -> int:
@@ -7230,9 +7238,27 @@ concepts: type hints, Optional, Protocol, TypeVar, mypy
 135
 ```
 
-A type follows the colon, and the arrow gives the type of the result. `list[int]` is a list of ints, `dict[str, int]` a dict from strings to ints, and `str | None` means "a string or `None`".
+Read it aloud: "`prices` is a list of ints, `discount` is a float and 0.0 if you leave it out, and the result is an int". The type follows a colon, and the arrow `->` gives the type of the result.
 
-**Python doesn't check them.** It stores the hints and runs the code whatever you pass. The checking is done by a separate program, such as mypy, or by your editor. It reads the code without running it and compares every call with the signature:
+These forms cover most of what you'll write:
+
+| Hint | Means | Example value |
+|---|---|---|
+| `int`, `float`, `str`, `bool` | one simple value | `3`, `0.5`, `"ann"`, `True` |
+| `list[int]` | a list, every item an int | `[1, 2]` |
+| `dict[str, int]` | a dict from strings to ints | `{"tea": 3}` |
+| `set[str]` | a set of strings | `{"a", "b"}` |
+| `tuple[str, int]` | exactly two items: a string, then an int | `("tea", 3)` |
+| `tuple[int, ...]` | a tuple of any length, all ints | `(1, 2, 3)` |
+| `int \| str` | either an int or a string | `7` or `"7"` |
+| `str \| None` | a string, or nothing | `"ann"` or `None` |
+| `User` | an object of your class `User` | `User("ann")` |
+| `-> None` | the function returns nothing useful | |
+| `Any` | anything; checking is switched off | |
+
+Variables can have hints too. You need them mostly for empty containers, where the value doesn't show what will go in: `names: list[str] = []`.
+
+**Python doesn't check hints.** It stores them and runs the code whatever you pass. The checking is done by a separate program, such as mypy, or by your editor. It reads the code without running it and compares every call with the signature:
 
 ```sh
 python -m pip install mypy
@@ -7241,7 +7267,81 @@ mypy shop.py     # Argument 2 to "total" has incompatible type "str"; expected "
 
 So the benefit comes before the first run: a wrong argument is underlined while you type.
 
-The most valuable hint is `| None`. A function that may find nothing says so, and the checker complains about every caller that forgets the case.
+The most valuable hint is `| None`. A function that may find nothing says so, and the checker complains about every caller that forgets that case:
+
+```python
+def find_price(prices: dict[str, int], name: str) -> int | None:
+    return prices.get(name)
+
+
+def label(prices: dict[str, int], name: str) -> str:
+    price = find_price(prices, name)
+    # price + 1 here: the checker complains, price may be None
+    if price is None:
+        return f"{name}: not sold"
+    return f"{name}: {price + 1}"               # from here on, it knows price is an int
+
+
+menu: dict[str, int] = {"tea": 3}
+assert label(menu, "tea") == "tea: 4"
+assert label(menu, "cake") == "cake: not sold"
+
+
+def double(n: int) -> int:
+    return n * 2
+
+
+print(double("ab"))                             # wrong type, and Python runs it anyway
+```
+
+The program prints `abab`.
+
+The last line shows both sides. Python followed the code and repeated the string. mypy would have reported the call before you ever ran it.
+
+You don't have to put hints everywhere. Start with the functions that other files call. Inside a function, the checker works out most types by itself: after `n = 5`, it knows that `n` is an int.
+
+You meet `Any` with data from outside, such as parsed JSON. Convert that data into typed objects at the edge of your program, and the rest can rely on the types.
+
+## Hints that accept more
+id: py_type_shapes
+minutes: 9
+summary: Describe what a function needs from its arguments, so that it works with every type that can do it.
+concepts: Iterable, Callable, TypeVar, Protocol
+
+This function adds up lengths, and its hint says "list":
+
+```text
+def total_length(names: list[str]) -> int:
+    return sum(len(name) for name in names)
+```
+
+Pass it a set, a tuple or an open file, and it works. But the checker complains, because none of these is a list. The hint promised more than the function needs. All it does is loop, so it should ask for **something you can loop over**: `Iterable[str]`.
+
+The names for such abilities are in `collections.abc`:
+
+| Your function only | Ask for | Fits |
+|---|---|---|
+| loops over it once | `Iterable[str]` | list, tuple, set, dict keys, file, generator |
+| also needs `len` and positions | `Sequence[str]` | list, tuple |
+| looks up keys, changes nothing | `Mapping[str, int]` | dict, `Counter`, `defaultdict` |
+| calls it | `Callable[[str], bool]` | a function that takes a string and returns a bool |
+
+The rule of thumb: for parameters, ask for as little as you need. For results, be exact.
+
+**The same type in and out.** `first_or(items, default)` returns the first item, or the default. With a list of ints it gives an int, with strings a string. `Any` would allow that, but then the checker knows nothing about the result. You want to say "whatever type goes in, comes out". A **`TypeVar`** is a name for that unknown type:
+
+```text
+T = TypeVar("T")
+
+def first_or(items: Iterable[T], default: T) -> T:
+
+first_or([5, 8], 0)       T is int, so the result is an int
+first_or(["a"], "")       T is str, so the result is a string
+```
+
+Since Python 3.12 you can write `def first_or[T](items: Iterable[T], default: T) -> T:` and leave out the `TypeVar` line.
+
+**Your own ability.** A report should go to a file today and into memory in a test. The function needs only one thing from its target: a `write` method. A **`Protocol`** is a class that lists the methods you need. Every object that has them fits, and its class doesn't have to mention the protocol:
 
 ```python
 from collections.abc import Callable, Iterable
@@ -7250,18 +7350,21 @@ from typing import Protocol, TypeVar
 T = TypeVar("T")
 
 
-def first(items: Iterable[T], test: Callable[[T], bool]) -> T | None:
-    for x in items:
-        if test(x):
-            return x
-    return None
+def first_or(items: Iterable[T], default: T) -> T:
+    for item in items:
+        return item
+    return default
 
 
-class Sink(Protocol):                           # anything that has this method
+def count_if(items: Iterable[T], test: Callable[[T], bool]) -> int:
+    return sum(1 for item in items if test(item))
+
+
+class Target(Protocol):                         # anything that has this method
     def write(self, text: str) -> int: ...
 
 
-class Memory:                                   # fits Sink without mentioning it
+class Memory:                                   # fits Target without naming it
     def __init__(self) -> None:
         self.lines: list[str] = []
 
@@ -7270,28 +7373,25 @@ class Memory:                                   # fits Sink without mentioning i
         return len(text)
 
 
-def report(names: Iterable[str], out: Sink) -> int:
+def report(names: Iterable[str], out: Target) -> int:
     return sum(out.write(name) for name in names)
 
 
-found = first([1, 5, 8], lambda n: n > 4)
-if found is not None:                           # after this test, the checker knows it's an int
-    assert found + 1 == 6
+assert first_or([5, 8], 0) == 5 and first_or([], "none") == "none"
+assert count_if({1, 5, 8}, lambda n: n > 4) == 2        # a set is fine too
 
 memory = Memory()
-written = report(["ann", "bob"], memory)        # a file would fit too
-print(written, memory.lines, first([], bool))
+written = report(("ann", "bob"), memory)                # an open file would fit as well
+print(written, memory.lines)
 ```
 
-The program prints `6 ['ann', 'bob'] None`.
+The program prints `6 ['ann', 'bob']`.
 
-Three building blocks appear here:
+The `...` in the protocol is real code. It stands for "no body here", because a protocol only describes the method.
 
-- **`Iterable[str]`** accepts lists, sets, files and generators. For parameters, ask for as little as you need. For results, be exact.
-- **`TypeVar`** connects types. `first` works for any `T`, and the checker learns that a list of ints gives an int or `None`.
-- **`Protocol`** describes what an object must be able to do, not what it's called. `report` needs a `write` method, so a file, a socket wrapper and the `Memory` class for tests all fit.
+You've relied on this idea since chapter 5: Python never asks what an object *is*, only whether it has the method you call. A protocol writes that down, so that the checker can tell you before the run when something is missing.
 
-`Any` turns checking off for a value. You meet it with data from outside, such as parsed JSON. Convert that data into typed objects at the edge of your program, and the rest can rely on the types.
+Don't reach for these forms first. `list[str]` is a good hint until somebody wants to pass something else.
 
 ## Match on the shape of data
 id: py_match
@@ -7299,7 +7399,24 @@ minutes: 9
 summary: Describe what the data should look like and get its parts in the same step.
 concepts: match, patterns, guards, validation
 
-Data from outside is nested, and you can't trust its form. Suppose a message should be a dict with a `"kind"` of `"path"` and a list of points. With `if`, you first check that it's a dict, then that the key exists, then that the value is a list, then that it isn't empty, and only then take the first point.
+Data from outside is nested, and you can't trust its form. Suppose a drawing program sends you this message, and you want the first point of the path:
+
+```text
+{"kind": "path", "points": [[0, 1], [2, 3]]}
+```
+
+With `if`, you have to check every level before you may touch the next one:
+
+```text
+if isinstance(message, dict) and message.get("kind") == "path":
+    points = message.get("points")
+    if isinstance(points, list) and points:
+        first = points[0]
+        if isinstance(first, list) and len(first) == 2:
+            x, y = first
+```
+
+Five checks for two numbers, and the shape of the data is hard to see in them.
 
 `match` lets you write down the **shape** you expect. If the data has it, the names in the pattern are filled in:
 
@@ -7451,7 +7568,18 @@ minutes: 9
 summary: Ask a class which fields it has and what types they expect, and use that to drive generic code.
 concepts: introspection, dataclasses.fields, get_type_hints, get_origin, recursion
 
-A config loader for one class is easy: read `host`, check that it's a string, read `port`, and so on. But then you need the same for the next class. The class definition already says everything the loader has to know, so let the program **read the definition**.
+Your program reads its settings from a file, and they should become an object. For one class, you'd write it by hand:
+
+```text
+def load_server(data):
+    if not isinstance(data["host"], str):
+        raise ValueError("host must be a string")
+    if not isinstance(data["port"], int):
+        raise ValueError("port must be a number")
+    return Server(data["host"], data["port"])
+```
+
+Then comes `load_database`, `load_mail`, and each new field has to be added in two places. But the class already says it all: `host: str`, `port: int`. So let the program **read the definition** and write the loader once.
 
 Classes and types are objects as well, and you can ask them questions. This is called introspection.
 
@@ -7479,6 +7607,16 @@ True
 >>> get_args(str | None)
 (<class 'str'>, <class 'NoneType'>)
 ```
+
+These are the questions you need:
+
+| Question | Ask | For `list[str]` | For `int` |
+|---|---|---|---|
+| Which fields does a dataclass have? | `dataclasses.fields(cls)` | | |
+| Which type does each field expect? | `get_type_hints(cls)` | | |
+| Is this type a dataclass? | `dataclasses.is_dataclass(tp)` | `False` | `False` |
+| What's the outer type? | `get_origin(tp)` | `list` | `None` |
+| What's inside the brackets? | `get_args(tp)` | `(str,)` | `()` |
 
 With these pieces you can write a function that works for every type, by handling each *form* a type can have:
 
@@ -7745,7 +7883,23 @@ minutes: 9
 summary: What really happens at a.x and a.x = 5, and how an object can take over both.
 concepts: attribute access, __dict__, __get__, __set__, __set_name__
 
-You have seen `@property`, which runs a function when an attribute is read. If ten attributes need the same rule, ten properties would repeat the same code. To write the rule once, you have to know how attributes work.
+An account's balance and its limit must never be negative. With `@property` from chapter 5, each attribute needs its own pair of methods: one that runs on reading, and a second, marked `.setter`, that runs on `a.balance = ...`:
+
+```text
+@property
+def balance(self):
+    return self._balance
+
+@balance.setter
+def balance(self, value):
+    if value < 0:
+        raise ValueError("balance must not be negative")
+    self._balance = value
+
+# ... and the same eight lines again for limit
+```
+
+With ten such attributes you'd have eighty lines that differ only in a name. You want to write the rule once and say "this attribute follows it". For that, you have to know what Python does at `a.balance`.
 
 An ordinary instance keeps its attributes in a dict:
 
@@ -7763,7 +7917,7 @@ An ordinary instance keeps its attributes in a dict:
 
 `balance` belongs to the instance. `currency` belongs to the class, and Python looks there too.
 
-Before it touches the instance's dict, Python looks at the **class**. If the class has an attribute with that name, and that object has a `__set__` method, then `a.balance = 6` doesn't store anything. It calls the method. Reading calls `__get__` in the same way. Such an object is a **descriptor**:
+You can step in here. Before it touches the instance's dict, Python looks at the **class**. If the class has an attribute with that name, and that object has a `__set__` method, then `a.balance = 6` doesn't store anything. It calls the method. Reading calls `__get__` in the same way. Such an object is a **descriptor**:
 
 ```text
 a.balance = 6    ──▶   Account.__dict__["balance"].__set__(a, 6)
@@ -7806,9 +7960,17 @@ print(log)
 
 The program prints `['balance=5', 'limit=10', 'balance=9', 'limit=0', 'balance=6']`.
 
+The three methods have fixed jobs:
+
+| Method | Called when | Its job |
+|---|---|---|
+| `__set_name__(self, owner, name)` | the class is created, once per attribute | remember the attribute's name |
+| `__get__(self, obj, owner)` | `a.balance` is read | return the value of this `obj` |
+| `__set__(self, obj, value)` | `a.balance = value` | check the value, then store it for this `obj` |
+
 Keep track of who `self` is. There is **one** `Logged` object for `balance`, shared by all accounts. If it stored the value on itself (`self.value = value`), all accounts would have the same balance. So the value goes into `obj.__dict__`, and `obj` is the account.
 
-`__set_name__` tells the descriptor which attribute it was assigned to, so you don't have to write `Logged("balance")`.
+Thanks to `__set_name__` you don't have to repeat the name, as in `balance = Logged("balance")`.
 
 `property` is a descriptor that Python provides. Descriptors are also how methods get their `self`, and how database libraries turn class attributes into columns. You'll rarely write one, but they explain a lot of what looks like magic.
 
@@ -8134,6 +8296,12 @@ An object that hands out values one by one is an **iterator**. You ask it with `
 >>> next(it, "nothing left")
 'nothing left'
 ```
+
+| Word | What it is | Examples |
+|---|---|---|
+| **iterable** | you can loop over it, as often as you like for a container | list, dict, string, `range` |
+| **iterator** | remembers its place, gives the next item, is used up at the end | what `iter(...)` returns, an open file |
+| **generator** | an iterator that you write as a function with `yield` | below |
 
 This is all a `for` loop does. It calls `iter` once, then `next` until the iterator is finished. Lists, dicts, files and `range` can all be used in a `for` loop because each of them can provide an iterator.
 
@@ -8503,6 +8671,15 @@ Python keeps the tree in an ordinary list, level by level, and the `heapq` modul
 >>> heapq.heappop(h), heapq.heappop(h)
 (1, 2)
 ```
+
+| Call | What it does | Cost |
+|---|---|---|
+| `heapq.heapify(xs)` | turns a list into a heap, in place | O(n) |
+| `heapq.heappush(h, x)` | adds `x` | O(log n) |
+| `heapq.heappop(h)` | removes and returns the smallest | O(log n) |
+| `h[0]` | looks at the smallest without removing it | O(1) |
+| `heapq.heapreplace(h, x)` | removes the smallest, then adds `x` | O(log n) |
+| `heapq.nsmallest(k, xs)` | the `k` smallest of any iterable, sorted | O(n log k) |
 
 ```python
 import heapq
@@ -9149,6 +9326,16 @@ Counter({'GET': 2, 'PUT': 1})
 
 A `Counter` is a dict whose values are counts, so everything you know about dicts works. The difference is that a missing key reads as 0 instead of raising a `KeyError`.
 
+| You write | You get |
+|---|---|
+| `Counter(items)` | how often each item occurs |
+| `c[key]` | the count, or 0 |
+| `c.update(more)` | the same counter, counted further |
+| `c + d` | the sum of both |
+| `c - d` | the difference, without counts of 0 or less |
+| `c.most_common(3)` | the three largest, as `(item, count)` pairs |
+| `c.total()` | the sum of all counts |
+
 Counters can be added and subtracted. If you count each day separately, a week is a sum:
 
 ```python
@@ -9362,6 +9549,18 @@ It only looks at **neighbors**. If the rows aren't sorted, the same key starts a
 ```
 
 Within a group, the question is often about the step from one item to the next. `pairwise` gives you those pairs: `pairwise([1, 4, 9])` yields `(1, 4)` and `(4, 9)`.
+
+These are the parts of `itertools` you'll meet most often. All of them give out values one at a time, so wrap them in `list(...)` to see them:
+
+| Call | Gives |
+|---|---|
+| `groupby("aab")` | `a` with its two neighbors, then `b` |
+| `pairwise([1, 4, 9])` | `(1, 4)`, `(4, 9)` |
+| `chain([1, 2], [3])` | `1`, `2`, `3` |
+| `islice(xs, 3)` | the first three items |
+| `accumulate([1, 2, 3])` | the running totals `1`, `3`, `6` |
+| `product("ab", [1, 2])` | every pair: `("a", 1)`, `("a", 2)`, `("b", 1)`, `("b", 2)` |
+| `combinations("abc", 2)` | every choice of two: `("a", "b")`, `("a", "c")`, `("b", "c")` |
 
 ```python
 from itertools import groupby, pairwise
@@ -13054,6 +13253,19 @@ Inside your program there are numbers, lists and dates. A file or a network conn
 '{"ok": true, "user": null}'
 ```
 
+| JSON | Python | Watch out |
+|---|---|---|
+| `{"a": 1}` | `dict` | keys are always strings: `{1: "x"}` comes back as `{"1": "x"}` |
+| `[1, 2]` | `list` | a tuple comes back as a list |
+| `"text"` | `str` | JSON allows only double quotes |
+| `7`, `7.5` | `int`, `float` | |
+| `true`, `false` | `True`, `False` | |
+| `null` | `None` | |
+
+There is no JSON form for dates, sets or your own classes. `json.dumps` raises a `TypeError` for them, so turn them into text or lists first.
+
+The names are easy to mix up: `loads` and `dumps` work with a **s**tring, `load(file)` and `dump(data, file)` with an open file.
+
 **CSV** describes a table with one record per line. It looks as if `split(",")` were enough:
 
 ```pycon
@@ -13386,6 +13598,17 @@ True
 ```
 
 `astimezone` changes how the moment is written, not the moment itself. Two aware datetimes with different offsets are equal if they mean the same instant. An aware and a naive one can't be ordered, and Python refuses instead of guessing.
+
+| You have | You want | Write |
+|---|---|---|
+| nothing | the current moment | `datetime.now(timezone.utc)` |
+| ISO text | a datetime | `datetime.fromisoformat(text)` |
+| other text | a datetime | `datetime.strptime("08.03.2026", "%d.%m.%Y")` (this one is naive) |
+| seconds since 1970 | a datetime | `datetime.fromtimestamp(seconds, timezone.utc)` |
+| a datetime | ISO text | `t.isoformat()` |
+| a datetime | text in your own format | `t.strftime("%d.%m. %H:%M")` |
+| an aware datetime | the same moment on another clock | `t.astimezone(timezone.utc)` |
+| two datetimes | the time between them | `later - earlier`, a `timedelta` |
 
 ```python
 from datetime import datetime, timedelta, timezone
@@ -14003,6 +14226,18 @@ In chapter 6 you read and wrote text files. Now a closer look at paths, and at w
 
 (`PurePosixPath` only makes this example print the same on Windows. In programs, use `from pathlib import Path`.)
 
+| You want to | Write |
+|---|---|
+| ask whether it exists, is a file, is a folder | `p.exists()`, `p.is_file()`, `p.is_dir()` |
+| read or write the whole file as text | `p.read_text(encoding="utf-8")`, `p.write_text(text, encoding="utf-8")` |
+| the same with bytes | `p.read_bytes()`, `p.write_bytes(data)` |
+| create a folder and those above it | `p.mkdir(parents=True, exist_ok=True)` |
+| list a folder | `p.iterdir()` |
+| find files by name, here or at any depth | `p.glob("*.log")`, `p.rglob("*.log")` |
+| ask for the size in bytes | `p.stat().st_size` |
+| delete a file | `p.unlink()` |
+| change the ending | `p.with_suffix(".txt")` (only the path, not the file) |
+
 Besides the modes you know, a `b` as in `"rb"` or `"wb"` gives you the bytes of a file instead of text.
 
 **The danger of `"w"`.** Opening a file with `"w"` empties it immediately. The new content comes afterwards, piece by piece. If the program crashes in between, or the disk is full, the old content is gone and the new one is incomplete. And any program that reads the file at that moment sees half of it.
@@ -14405,6 +14640,14 @@ b'n\xc3\xa9'
 >>> data[0], data[:1]
 (71, b'G')
 ```
+
+| | `str` | `bytes` | `bytearray` |
+|---|---|---|---|
+| Holds | characters | numbers from 0 to 255 | numbers from 0 to 255 |
+| Written as | `"GET"` | `b"GET"` | `bytearray(b"GET")` |
+| `x[0]` gives | `"G"` | `71` | `71` |
+| Can be changed | no | no | yes |
+| Becomes the other | `s.encode("utf-8")` | `b.decode("utf-8")` | `b.decode("utf-8")` |
 
 **The problem with streams.** When you receive data over a network, it comes in pieces, and the pieces have nothing to do with your messages. A message may be spread over three pieces, and one piece may contain five messages. The only way to know where a message ends is something in the data itself, such as a separator.
 
@@ -15264,6 +15507,26 @@ SQLite is a complete database that keeps everything in one file, or in memory wi
 
 Read a `SELECT` like a sentence: *which columns*, `FROM` *which table*, `WHERE` *which rows*. More parts can follow. `ORDER BY` sorts and `LIMIT` stops after a number of rows. The result is a list of tuples.
 
+| Statement | What it does |
+|---|---|
+| `CREATE TABLE t (a INTEGER, b TEXT)` | makes an empty table |
+| `INSERT INTO t VALUES (1, 'x')` | adds a row |
+| `SELECT a, b FROM t WHERE a > 1` | returns columns of the rows that fit |
+| `UPDATE t SET b = 'y' WHERE a = 1` | changes the rows that fit |
+| `DELETE FROM t WHERE a = 1` | removes the rows that fit |
+
+A column has a type. SQLite knows few, and each has its partner in Python:
+
+| SQLite | Python |
+|---|---|
+| `INTEGER` | `int` |
+| `REAL` | `float` |
+| `TEXT` | `str` |
+| `BLOB` | `bytes` |
+| `NULL` | `None` |
+
+Text stands in **single** quotes, and equality is a single `=`.
+
 A **primary key** identifies a row. The database refuses a second row with the same key, and it can find a row by its key without reading the whole table.
 
 ```python
@@ -15534,6 +15797,19 @@ b       1   4                  b   1   4
 A **join** combines two tables. For each row on the left, the database finds the matching rows on the right and puts them side by side. The condition after `ON` says what matches.
 
 What about a row without a partner? A plain `JOIN` drops it. A `LEFT JOIN` keeps every row from the left table and fills the missing columns with `NULL`. If a report should list *all* sensors, including silent ones, you need the second.
+
+You write the parts of a query in a fixed order, but the database works through them in another one. That explains many error messages:
+
+| Step | Part | What happens |
+|---|---|---|
+| 1 | `FROM`, `JOIN ... ON` | rows are read and combined |
+| 2 | `WHERE` | single rows are thrown out |
+| 3 | `GROUP BY` | the rest is collapsed into groups |
+| 4 | `HAVING` | whole groups are thrown out |
+| 5 | `SELECT` | the result columns are calculated |
+| 6 | `ORDER BY`, `LIMIT` | the result is sorted and cut |
+
+`WHERE COUNT(*) > 1` can't work, for example: in step 2 there are no groups yet. Write `HAVING COUNT(*) > 1` instead.
 
 ```python
 import sqlite3
@@ -16199,7 +16475,7 @@ server.shutdown()
 server.server_close()
 ```
 
-The program prints `-3 status 404`.
+The program prints `-3 status 404`. Run it with Python on your computer, because a browser page can't start a server.
 
 `urlopen` raises an `HTTPError` for a status of 400 and more. If there is no answer at all, you get a `URLError` or a `TimeoutError`. All three are kinds of `OSError`.
 
@@ -17635,6 +17911,16 @@ The program prints `10`. This one needs Python on your computer too.
 
 A lock works only if **everybody** uses it. One place that changes the value without the lock is enough to break it. So keep the lock next to the data it protects, in the same class, and change the data only in that class's methods.
 
+A lock is one of several tools for threads. Pick by what you want to say:
+
+| You want | Use |
+|---|---|
+| only one thread at a time in this block | `threading.Lock()` |
+| the same, but the holder may enter again | `threading.RLock()` |
+| at most `n` threads at a time | `threading.Semaphore(n)` |
+| threads to wait until something has happened | `threading.Event()` |
+| to hand values from one thread to another | `queue.Queue()` |
+
 Hold a lock only briefly. Everybody else is waiting. Never download something or call unknown code while you hold it.
 
 If one thread holds lock A and waits for B, while another holds B and waits for A, both wait forever. That's a **deadlock**. The usual rule against it is to take locks always in the same order.
@@ -17894,6 +18180,16 @@ gather(a, b)              a ░░░░░░
 ```
 
 `asyncio.gather(...)` starts all of them as tasks, waits, and returns their results in the order you gave.
+
+| You write | What happens |
+|---|---|
+| `boil("tea", 1)` | nothing runs; you get a coroutine |
+| `await boil("tea", 1)` | it runs, and you go on when it has finished |
+| `asyncio.create_task(boil("tea", 1))` | it's scheduled, and you go on at once |
+| `await asyncio.gather(a, b)` | both run overlapping; you get a list of results |
+| `await asyncio.sleep(1)` | you pause, others run |
+| `await asyncio.to_thread(fn, x)` | an ordinary blocking function runs in a thread |
+| `asyncio.run(main())` | starts the event loop; once per program |
 
 ```python
 import asyncio
@@ -18327,6 +18623,12 @@ What happens to the job that was too slow? It is **cancelled**. Cancelling works
 So `cancel()` is a *request*. When it returns, the task is still alive. It's really gone only after you've awaited it.
 
 Often you have several tasks and are interested in whichever is first. `asyncio.wait` returns two sets, the finished tasks and those still running:
+
+| You want | Use | When time is up |
+|---|---|---|
+| one job, with a limit | `asyncio.wait_for(job, timeout=2)` | cancels the job, raises `TimeoutError` |
+| the first of several | `await asyncio.wait(tasks, ...)`, as below | with `timeout=2`: returns, cancels nothing |
+| all of them | `await asyncio.gather(...)` | has no limit of its own |
 
 ```python
 import asyncio
@@ -20932,7 +21234,7 @@ server.shutdown()
 server.server_close()
 ```
 
-The program prints `running`.
+The program prints `running`. Run it with Python on your computer, because a browser page can't start a server.
 
 | Part | Meaning |
 |---|---|
