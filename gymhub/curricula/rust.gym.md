@@ -17,6 +17,8 @@ Learn Rust from ownership and borrowing to sound unsafe code, locks, an async ex
 
 Each lab follows a short lesson with a complete program. Run it, break it the way the lesson suggests and read the compiler's diagnostic before you start the exercise.
 
+**Where to start.** If Rust is your first systems language, begin at chapter 1 and do every lab. If you program in another language, read the lessons of chapters 1 and 2 quickly and slow down at chapter 3, where ownership begins. If you already write Rust, try the last lab of chapters 10 and 22. If both pass without much trouble, start at chapter 23. Parts 1 and 2 take about 23 hours and part 3 about 25.
+
 - [The Rust Programming Language](https://doc.rust-lang.org/book/): Language concepts and larger examples.
 - [Standard library](https://doc.rust-lang.org/std/): Search for a type or method, such as u8, str or split_once.
 - [Rust by Example](https://doc.rust-lang.org/rust-by-example/): Edit and run short programs online.
@@ -11552,6 +11554,8 @@ concepts: arena, Vec, indices, linked list, free list
 
 A doubly linked list has two links to each node, so neither neighbor can own it. `Rc<RefCell<Node>>` with `Weak` back links works but adds reference counts and runtime borrow checks. A simpler design gives one `Vec` ownership of every node and stores positions as links.
 
+You have met both alternatives. Chapter 9 built a tree from `Rc` and `Weak`, and chapter 28 built lists and trees from `Box`, where each node has exactly one owner. The typed handles of chapter 27 were already indices into a `Vec`. This chapter uses that idea for three structures where nodes point at each other in several directions.
+
 ```rust
 const NONE: usize = usize::MAX;
 
@@ -11979,6 +11983,8 @@ id: segment_tree
 minutes: 10
 summary: Store a tree in a Vec and follow one edge per path segment instead of comparing whole strings.
 concepts: tries, HashMap entry, arena, recursion
+
+How many files are below `src/net`? Comparing the folder with every stored path costs time in proportion to the number of files. A tree with one node per folder answers by following two edges. The nodes live in a `Vec` and refer to each other by index, as in the first lesson of this chapter. A router matches URL paths the same way, and the lab builds one.
 
 ```rust
 use std::collections::HashMap;
@@ -12435,7 +12441,7 @@ minutes: 10
 summary: Look up the entries on both sides of a key and merge ranges that touch.
 concepts: BTreeMap, range, next_back, intervals
 
-A downloader records which bytes of a file have arrived. Pieces arrive out of order. The map stores disjoint ranges as `start → end`.
+A downloader records which bytes of a file have arrived. Pieces arrive out of order. The map stores disjoint ranges as `start → end`. Chapter 13 used `BTreeMap::range` to find the entry at or before a key. Here the same query finds the neighbors that a new range touches.
 
 ```rust
 use std::collections::BTreeMap;
@@ -12926,7 +12932,7 @@ minutes: 13
 summary: Use MaybeUninit with a flag that records whether a value exists, and drop the value exactly once.
 concepts: unsafe, MaybeUninit, SAFETY, Drop, invariants
 
-`Option<T>` stores a value and a tag. Collections cannot afford a tag per element, so `Vec<T>` keeps one length and leaves the unused capacity uninitialized. This single slot shows the same technique at the smallest size.
+`Option<T>` stores a value and a tag. Collections cannot afford a tag per element, so `Vec<T>` keeps one length and leaves the unused capacity uninitialized. This single slot shows the same technique at the smallest size. The raw pointers of the previous lessons always pointed at initialized values. Here the code itself has to track which memory holds a value, and the compiler no longer runs `Drop` for you.
 
 ```rust
 use std::mem::MaybeUninit;
@@ -13974,6 +13980,8 @@ minutes: 9
 summary: Declare a C function, pass it a valid pointer and wrap the call in a safe Rust function.
 concepts: FFI, extern "C", CString, CStr, raw pointers
 
+Decades of libraries expose a C interface: compression, databases, the operating system itself. Rust can call any of them, but the compiler cannot see into a foreign function, so every call is `unsafe` and every declaration is a promise you make by hand. This program calls two functions from the C standard library, which every Rust program on a hosted platform already links.
+
 ```rust
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
@@ -14011,6 +14019,10 @@ A Rust `&str` stores a length, and C expects a zero byte at the end. `CString::n
 `CString::new(text).unwrap().as_ptr()` on its own line is a classic bug. The temporary `CString` is dropped at the end of the statement and leaves a dangling pointer. Bind the string to a variable that outlives the call.
 
 `CStr::from_ptr` borrows memory owned by C, and `to_owned` copies it. Always find out who frees a returned pointer. Here the environment owns it, so Rust must not free it.
+
+**The other direction.** `#[no_mangle] pub extern "C" fn add(a: c_int, b: c_int) -> c_int` gives a Rust function the C calling convention and keeps its symbol name, so a C program can link against it. Only types with a defined C layout may cross the boundary in either direction: integers, floats, raw pointers and `#[repr(C)]` structs. A `String` or a `Vec` must be converted or handed over as an opaque pointer made with `Box::into_raw`. A panic must not travel into C frames. Since Rust 1.81 a panic that reaches the edge of an `extern "C"` function aborts the process.
+
+In the 2024 edition the declaration block is written `unsafe extern "C"`.
 
 # 31 · Panics, unwinding and failure isolation
 Follow what runs when a thread panics, contain a failure at a boundary and decide when a panic is the right response.
@@ -14342,7 +14354,7 @@ minutes: 12
 summary: Pair a Mutex with a Condvar and check the condition again after every wakeup.
 concepts: Condvar, Mutex, wait_while, notify_all, spurious wakeup
 
-A server starts four workers and must not accept traffic until all of them have loaded their data. Checking a counter in a loop would burn a core. A `Condvar` lets the server sleep until a worker changes the counter.
+A server starts four workers and must not accept traffic until all of them have loaded their data. Checking a counter in a loop would burn a core. A `Condvar` lets the server sleep until a worker changes the counter. Chapter 9 shared data with `Arc<Mutex<T>>`, and chapter 20 passed messages through channels. A condition variable is the piece a channel is built from: a way to wait for a change to data behind a lock.
 
 ```rust
 use std::sync::{Condvar, Mutex};
@@ -14733,7 +14745,7 @@ minutes: 11
 summary: Let workers claim the next index from an atomic counter so slow items do not hold up a fixed share.
 concepts: AtomicUsize, fetch_add, thread::scope, load balancing
 
-Splitting a batch into equal chunks works when all items cost the same. If one chunk holds the slow items, its worker finishes last while the others sit idle. Workers can claim items one at a time instead.
+Splitting a batch into equal chunks works when all items cost the same. If one chunk holds the slow items, its worker finishes last while the others sit idle. Workers can claim items one at a time instead. One `fetch_add` from chapter 20 is enough to hand out the next index.
 
 ```rust
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16631,6 +16643,8 @@ minutes: 11
 summary: Write a future that owns other futures, polls each until it completes and stores early results.
 concepts: join, Future, Pin, Option, combinators
 
+A page needs a user record and a list of orders, and each request takes 50 ms. Awaiting one after the other takes 100 ms. Polling both from one future takes 50 ms, because each waits while the other makes progress. That future is called a join. The `Race` of the previous lesson stopped at the first result. A join has to remember the first result until the second arrives.
+
 ```rust
 use std::future::{ready, Future};
 use std::pin::Pin;
@@ -18059,7 +18073,7 @@ minutes: 11
 summary: Distinguish incomplete input from invalid input and return slices that borrow from the buffer.
 concepts: zero-copy, lifetimes, byte slices, incremental parsing
 
-A network buffer can end in the middle of a message. The parser then needs a third answer besides success and failure. This one reads commands such as `SET color blue` that end with a newline.
+A network buffer can end in the middle of a message. The parser then needs a third answer besides success and failure. This one reads commands such as `SET color blue` that end with a newline. The frame buffer of chapter 19 solved the same problem for frames with a length prefix. Text protocols add a second goal: the result should borrow from the buffer and not copy each field.
 
 ```rust
 #[derive(Debug, PartialEq)]
@@ -18400,6 +18414,8 @@ id: count_allocs
 minutes: 11
 summary: Install a counting allocator and compare two ways of updating a map with borrowed keys.
 concepts: GlobalAlloc, allocation, HashMap, entry, performance
+
+When a Rust program is slower than it should be, the cause is often allocation: many small strings and vectors created and freed in a loop. You do not have to guess. The standard library lets a program replace its allocator, and twenty lines are enough for one that counts.
 
 ```rust
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -18812,6 +18828,8 @@ summary: Frame each record with lengths and a CRC-32 so a reader can tell where 
 concepts: append-only log, CRC-32, durability, framing
 
 Overwriting a file in place is risky. If power fails halfway through, the old value is gone and the new one is incomplete. A log only appends. An interrupted write can damage the last record, and everything before it stays intact.
+
+This project combines what the course has built so far: binary records from chapter 17, error types from chapter 14, ordered maps from chapter 13, a trait that stands in for the disk in tests, and the lazy merge of chapter 36. Each lab adds one layer, and the last lesson wraps the store in a command-line program.
 
 ```rust
 fn crc32(bytes: &[u8]) -> u32 {
@@ -19671,7 +19689,7 @@ minutes: 11
 summary: Keep the next item of every stream in a heap and refill from the stream that supplied the smallest one.
 concepts: BinaryHeap, Reverse, iterators, k-way merge
 
-Compaction reads several sorted files and writes one. Loading everything and sorting it again would need memory for all of the data. A merge holds one item per input.
+Compaction reads several sorted files and writes one. Loading everything and sorting it again would need memory for all of the data. A merge holds one item per input. You wrote this merge as a lazy iterator in chapter 36. Compaction adds one rule: when two files hold the same key, the newer file wins.
 
 ```rust
 use std::cmp::Reverse;
