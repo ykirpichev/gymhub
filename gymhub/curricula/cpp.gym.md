@@ -27185,6 +27185,7 @@ def build():
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -27263,15 +27264,27 @@ int main() {
             }
             if (kind == "void" || kind == "drain") {
                 std::atomic<long long> count{0};
+                std::atomic<bool> submitted{false};
                 {
                     ThreadPool pool(threads);
                     std::vector<std::future<void>> fs;
+                    if (kind == "drain") {
+                        // Hold every worker until the destructor has started, so that the tasks are still queued then.
+                        for (long long w = 0; w < threads; ++w) {
+                            pool.submit([&submitted] {
+                                const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                                while (!submitted && std::chrono::steady_clock::now() < end) std::this_thread::yield();
+                                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                            });
+                        }
+                    }
                     for (long long i = 0; i < n; ++i) {
                         auto f = pool.submit([&count] { count.fetch_add(1); });
                         if (kind == "void") fs.push_back(std::move(f));
                     }
                     for (auto& f : fs) f.get();
                     if (kind == "void") return gym::Raw{gym::dump(count.load())};
+                    submitted = true;
                 }                                            // drain: the destructor runs the rest
                 return gym::Raw{gym::dump(count.load())};
             }
