@@ -2,6 +2,9 @@
 
 The harness `#include "solution.cpp"`, converts JSON arguments to C++ types, and times only the
 user's call. Builds are cached by content hash under .cache/gymkit/cpp/.
+
+Tests run under AddressSanitizer and UBSan. A harness with the line `// gymkit: sanitize=thread` (labs
+about threads) runs under ThreadSanitizer instead, so a data race fails the test; the two cannot be combined.
 """
 
 import hashlib
@@ -12,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -21,6 +25,13 @@ CXX = os.environ.get("GYMKIT_CXX", "g++")
 
 # Tests: catch out-of-bounds access and undefined behaviour with readable messages.
 TEST_FLAGS = ["-std=c++20", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-D_GLIBCXX_ASSERTIONS"]
+THREAD_FLAGS = ["-std=c++20", "-O1", "-g", "-fsanitize=thread", "-fno-omit-frame-pointer", "-D_GLIBCXX_ASSERTIONS",
+                "-include", "thread_checks.hpp"]
+THREAD_MARK = re.compile(r"^// gymkit: sanitize=thread$", re.MULTILINE)
+# ThreadSanitizer reserves fixed address ranges. Under strong address randomization (vm.mmap_rnd_bits above 28)
+# it sometimes aborts at start, before main; another start gets other addresses.
+THREAD_NO_START = "FATAL: ThreadSanitizer:"
+THREAD_STARTS = 30
 BENCH_FLAGS = ["-std=c++20", "-O2", "-DNDEBUG"]
 
 
@@ -45,9 +56,26 @@ def build(problem_dir: Path, solution: Path, mode: str) -> Path:
     harness = harness_path(problem_dir)
     if not harness.is_file():
         raise CompileError(f"{problem_dir.name} has no C++ harness")
-    flags = TEST_FLAGS if mode == "test" else BENCH_FLAGS
+    if mode != "test":
+        return _build(harness, solution, BENCH_FLAGS)
+    if not THREAD_MARK.search(harness.read_text()):
+        return _build(harness, solution, TEST_FLAGS)
+    try:
+        exe = _build(harness, solution, THREAD_FLAGS)
+        run(exe, [], timeout=60)
+        return exe
+    except RunError:
+        pass
+    except CompileError as exc:
+        if not re.search(r"cannot find \S*tsan", str(exc)):
+            raise
+    print("  note: ThreadSanitizer does not run on this machine, so data races were not checked")
+    return _build(harness, solution, TEST_FLAGS)
+
+
+def _build(harness: Path, solution: Path, flags: list[str]) -> Path:
     digest = hashlib.sha256()
-    for part in (harness.read_bytes(), solution.read_bytes(), (HERE / "gym_io.hpp").read_bytes(), " ".join([CXX, *flags]).encode()):
+    for part in (harness.read_bytes(), solution.read_bytes(), (HERE / "gym_io.hpp").read_bytes(), (HERE / "thread_checks.hpp").read_bytes(), " ".join([CXX, *flags]).encode()):
         digest.update(part)
         digest.update(b"\0")
     out_dir = CACHE / digest.hexdigest()[:20]
@@ -85,7 +113,19 @@ def run(exe: Path, cases: list[list], timeout: float, capture_dir: Path | None =
     can be shown even when that case crashes the program.
     """
     payload = json.dumps({"cases": cases})
-    env = {**os.environ, "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=0:handle_abort=1:symbolize=1", "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"}
+    deadline = time.monotonic() + timeout
+    for attempt in range(1, THREAD_STARTS + 1):
+        try:
+            return _run_once(exe, payload, max(0.1, deadline - time.monotonic()), timeout, capture_dir)
+        except RunError as exc:
+            if attempt == THREAD_STARTS or not getattr(exc, "no_start", False):
+                raise
+    raise AssertionError("unreachable")
+
+
+def _run_once(exe: Path, payload: str, timeout: float, total: float, capture_dir: Path | None) -> list[dict]:
+    env = {**os.environ, "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=0:handle_abort=1:symbolize=1", "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1",
+           "TSAN_OPTIONS": "halt_on_error=1:exitcode=66"}
     if capture_dir is not None:
         env["GYMKIT_CAPTURE_DIR"] = str(capture_dir)
     process = subprocess.Popen(
@@ -97,17 +137,25 @@ def run(exe: Path, cases: list[list], timeout: float, capture_dir: Path | None =
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
         stdout, stderr = process.communicate()
-        error = RunError(f"did not finish within {timeout:g} s")
+        error = RunError(f"did not finish within {total:g} s (all cases together); this case was still running")
         error.results = _parse(stdout)
         error.timed_out = True
         raise error
     results = _parse(stdout)
     if process.returncode != 0:
         code = process.returncode
-        reason = f"killed by {signal.Signals(-code).name}" if code < 0 else f"exited with code {code}"
-        error = RunError(f"the program crashed ({reason})\n" + _trim_runtime_errors(stderr))
+        found = re.search(r"WARNING: ThreadSanitizer: ([^(\n]+)", stderr)
+        if found and "data race" in found.group(1):
+            error = RunError("data race: two threads used the same memory without synchronization, and at least one wrote it\n"
+                             + _trim_race(stderr))
+        elif found:
+            error = RunError(f"ThreadSanitizer: {found.group(1).strip()}\n" + _trim_race(stderr))
+        else:
+            reason = f"killed by {signal.Signals(-code).name}" if code < 0 else f"exited with code {code}"
+            error = RunError(f"the program crashed ({reason})\n" + _trim_runtime_errors(stderr))
         error.results = results
         error.timed_out = False
+        error.no_start = not results and THREAD_NO_START in stderr
         raise error
     return results
 
@@ -122,6 +170,17 @@ def _parse(stdout: str) -> list[dict]:
             except json.JSONDecodeError:
                 break
     return results
+
+
+def _trim_race(stderr: str, limit: int = 25) -> str:
+    """The first report: who accessed the memory or took the locks, and where in the learner's file."""
+    keep = []
+    for line in stderr.split("SUMMARY: ThreadSanitizer", 1)[0].splitlines():
+        line = re.sub(r"\S*/solution\.cpp", "solution.cpp", line)
+        line = re.sub(r" \(\S+\+0x[0-9a-f]+\)( \(BuildId: \w+\))?$", "", line)
+        if "solution.cpp" in line or re.match(r"  \S.*\b(by (main )?thread|created by|acquired)\b", line):
+            keep.append(line)
+    return "\n".join(keep[:limit])
 
 
 def _trim_runtime_errors(stderr: str, limit: int = 25) -> str:

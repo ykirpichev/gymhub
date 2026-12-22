@@ -9742,7 +9742,7 @@ concepts: std::thread, jthread, data races, sharding
 
 Count how many values fall into each of `buckets` equal-width buckets over `[0, limit)` (`bucket = value * buckets / limit`), using `workers` threads. Values are in `[0, limit)`. There can be 20 000 000 values.
 
-Give each thread its own slice of the input and its own count array, and add the arrays after joining. One shared array with a mutex serializes the threads, and plain `++counts[b]` from several threads is a data race.
+Give each thread its own slice of the input and its own count array, and add the arrays after joining. One shared array with a mutex serializes the threads, and plain `++counts[b]` from several threads is a data race, which the grader reports (it compiles with `-fsanitize=thread`).
 
 ### Hints
 - `std::vector<std::thread> pool;` then `pool.emplace_back([&, w] { ... });` and `for (auto& t : pool) t.join();` (or `std::jthread`, which joins in its destructor).
@@ -9821,6 +9821,7 @@ def build():
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 400})
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: sanitize=thread
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -9924,7 +9925,7 @@ Worker pools hand jobs from producers to consumers through a bounded queue: a fu
 - `void close()`: wake every waiting thread. Closing twice is harmless.
 - `std::size_t size() const`.
 
-All members are called concurrently. The grader runs up to 8 producers and 8 consumers pushing 400 000 items through a queue of capacity 1 to 64, checks every item arrives exactly once and `size()` never exceeds the capacity. It also replays single-threaded sequences of calls that never need to wait.
+All members are called concurrently. The grader runs up to 8 producers and 8 consumers on queues of capacity 1 to 64 and checks that every item arrives exactly once, that `size()` never exceeds the capacity, and that there is no data race (it compiles with `-fsanitize=thread`). Bench pushes 400 000 items. It also replays single-threaded sequences of calls that never need to wait.
 
 ### Hints
 - One `std::mutex` guards a `std::deque<int>` and a `closed_` flag. Two `std::condition_variable`s: `not_full_` (producers wait) and `not_empty_` (consumers wait).
@@ -10040,14 +10041,15 @@ CASES = [
         [3, [["push", 5], ["close"], ["push", 6], ["size"], ["pop"], ["pop"], ["pop"], ["close"], ["push", 7]], []],
         [1, [["close"], ["pop"], ["size"]], []],
         [1, [], [1, 1000, 1]],
-        [1, [], [4, 20_000, 4]],
-        [64, [], [8, 50_000, 2]],
-        [2, [], [2, 50_000, 8]],
+        [1, [], [4, 2_000, 4]],
+        [64, [], [8, 5_000, 2]],
+        [2, [], [2, 5_000, 8]],
 ]
 
 
 def cases():
-    return [dict(zip(['capacity', 'ops', 'threads'], c)) for c in CASES] + [{**big(), "_name": "8 x 8 threads, 400k items"}]
+    return [dict(zip(['capacity', 'ops', 'threads'], c)) for c in CASES] + [
+        {"capacity": 16, "ops": [], "threads": [8, 5_000, 8], "_name": "8 x 8 threads, 40k items"}]
 
 
 def build():
@@ -10057,6 +10059,7 @@ def build():
                    performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: sanitize=thread
 #include <atomic>
 #include <thread>
 #include "gym_io.hpp"
@@ -10213,7 +10216,7 @@ A market-data handler passes ticks from the network thread to the strategy threa
 
 Both run at the same time and must never block or use a mutex. Items come out in the order they went in.
 
-The grader replays single-threaded sequences, then runs a producer and a consumer pushing 5 million items through rings of capacity 1 to 1024 and checks every item arrives once, in order.
+The grader replays single-threaded sequences, then runs a producer and a consumer on rings of capacity 1 to 1024 and checks that every item arrives once, in order, and that there is no data race (it compiles with `-fsanitize=thread`, so a missing `release` or `acquire` fails even though x86 hides it). Bench pushes 5 million items.
 
 ### Hints
 - Keep `std::atomic<std::size_t> head_` (next to read, written only by the consumer) and `tail_` (next to write, written only by the producer), counting up forever. The ring is full when `tail_ - head_ == capacity` and empty when they are equal; the slot is `index % capacity`.
@@ -10298,14 +10301,15 @@ CASES = [
         [2, [["push", 1], ["push", 2], ["push", 3], ["pop"], ["push", 4], ["pop"], ["pop"], ["pop"]], 0],
         [1, [["pop"], ["push", 7], ["push", 8], ["pop"], ["pop"], ["push", 9], ["pop"]], 0],
         [3, [["push", i] for i in range(5)] + [["pop"]] * 4 + [["push", 10], ["push", 11], ["pop"], ["pop"], ["pop"]], 0],
-        [1, [], 200_000],
-        [7, [], 2_000_000],
-        [64, [], 5_000_000],
+        [1, [], 50_000],
+        [7, [], 300_000],
+        [64, [], 500_000],
 ]
 
 
 def cases():
-    return [dict(zip(['capacity', 'ops', 'count'], c)) for c in CASES] + [{**big(), "_name": "5 million items"}]
+    return [dict(zip(['capacity', 'ops', 'count'], c)) for c in CASES] + [
+        {"capacity": 1024, "ops": [], "count": 500_000, "_name": "500k items"}]
 
 
 def build():
@@ -10315,6 +10319,7 @@ def build():
                    performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: sanitize=thread
 #include <thread>
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -10501,7 +10506,7 @@ Starting a thread per request is slow and unbounded; servers run requests on a f
 - `template <class F> std::future<std::invoke_result_t<F>> submit(F f)`: queue `f` (a callable with no arguments) and return a future for its result. Tasks **start** in submission order. If `f` throws, the future rethrows the exception; the worker keeps going. `F` may return `void`, and may be move-only.
 - `~ThreadPool()`: run every task already submitted, then stop and join the workers.
 
-The grader checks results and exceptions, that `threads` tasks can run at the same time (each waits until all of them have started), that a one-thread pool runs tasks in order, that the destructor drains the queue, and queues 200 000 tiny tasks behind 4 busy workers, so removing tasks from the front of a `std::vector` is too slow.
+The grader checks results and exceptions, that `threads` tasks can run at the same time (each waits until all of them have started), that a one-thread pool runs tasks in order, that the destructor drains the queue, and queues 200 000 tiny tasks behind 4 busy workers, so removing tasks from the front of a `std::vector` is too slow. It compiles with `-fsanitize=thread`, so a data race fails too.
 
 ### Hints
 - One mutex guards a `std::deque<std::function<void()>>` and a stop flag; workers wait on a condition variable for "queue not empty or stopping", and exit only when stopping **and** the queue is empty.
@@ -10641,6 +10646,7 @@ def build():
                    performance_case=bench)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: sanitize=thread
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -10844,7 +10850,7 @@ An API client must keep at most `limit` requests in flight, or the provider star
 - `explicit Throttle(int limit)`: `limit` is between 1 and 64.
 - `template <class F> auto run(F f) -> decltype(f())`: wait until fewer than `limit` calls are running, call `f()`, and return its result (it may be `void`). The slot is freed when `f` returns **or throws**; the exception reaches the caller.
 
-`run` is called from many threads at once. The grader starts 3 × `limit` threads that each call `run` once; every `f` records how many calls are inside, then waits (up to 2 s) until all threads have called `run` and `limit` calls are inside together. The peak must be exactly `limit`: never more, and enough parallelism to reach it. It also checks `void` results and that a throwing call doesn't leak its slot.
+`run` is called from many threads at once. The grader starts 3 × `limit` threads that each call `run` once; every `f` records how many calls are inside, then waits (up to 2 s) until all threads have called `run` and `limit` calls are inside together. The peak must be exactly `limit`: never more, and enough parallelism to reach it. It also checks `void` results, that a throwing call doesn't leak its slot, and that there is no data race (`-fsanitize=thread`).
 
 ### Hints
 - `std::counting_semaphore<64> slots_{limit}`: `acquire()` before the call, `release()` after.
@@ -10915,6 +10921,7 @@ def build():
                    params=["limit", "kind"], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: sanitize=thread
 #include <algorithm>
 #include <atomic>
 #include <chrono>
