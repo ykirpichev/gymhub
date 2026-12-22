@@ -18626,8 +18626,8 @@ Often you have several tasks and are interested in whichever is first. `asyncio.
 
 | You want | Use | When time is up |
 |---|---|---|
-| one job, with a limit | `await asyncio.wait_for(job, timeout=2)` | cancels the job, raises `TimeoutError` |
-| the first of several | `await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)` | with `timeout=2`: returns, cancels nothing |
+| one job, with a limit | `asyncio.wait_for(job, timeout=2)` | cancels the job, raises `TimeoutError` |
+| the first of several | `await asyncio.wait(tasks, ...)`, as below | with `timeout=2`: returns, cancels nothing |
 | all of them | `await asyncio.gather(...)` | has no limit of its own |
 
 ```python
