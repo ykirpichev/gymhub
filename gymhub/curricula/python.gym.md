@@ -18,13 +18,34 @@ What happens when a program runs: numbers, names, functions, conditions and a fi
 
 ## Your first Python program
 id: py_first
-minutes: 10
-summary: What happens when Python runs a file: statements from top to bottom, a function that is stored and then called, and a check with assert.
+minutes: 12
+summary: Turn a calculation into a program: statements from top to bottom, a function that is stored and then called, and a check with assert.
 concepts: python3, scripts, def, print, assert, REPL
 
-A Python program is a text file. Python reads it from the top and carries out one statement after another. There is no separate build step: you save the file and run it.
+You want to paint a wall that is 6 meters wide and 4 meters high, and you need its area. On a calculator that's one line: 6 × 4 = 24. Tomorrow there are three more walls, next week a whole house. Each time you type the numbers again, and nobody can see later what you calculated or check whether it was right.
 
-Try single lines first. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/), open a terminal and type `python3`. The prompt `>>>` waits for a line, runs it and shows its value:
+A **program** solves that. It's a text file with the steps written down. You can run it again, change a number, and show it to someone else.
+
+> [!NOTE]
+> After this chapter you can:
+> - run a program and read its error message (*Your first Python program*)
+> - put a calculation into a function and return its result (lab *Measure a fence*)
+> - calculate with whole numbers and fractions (lab *Split a duration*)
+> - let a program decide between cases, and test the limits (lab *Bill an API batch*)
+> - go through a list and build up a result (lab *Count slow requests*)
+> - show a number the way a person wants to read it (lab *Format a byte count*)
+
+**Install Python** 3.11 or newer from [python.org](https://www.python.org/downloads/). Then open a terminal, the window in which you type commands:
+
+| System | Open the terminal | Start Python | Run a file |
+|---|---|---|---|
+| Windows | Start menu, type `Terminal` | `py` | `py area.py` |
+| macOS | press ⌘ and Space, type `Terminal` | `python3` | `python3 area.py` |
+| Linux | search the applications for `Terminal` | `python3` | `python3 area.py` |
+
+You can also run every program in this chapter on this page, without installing anything.
+
+**Try single lines first.** Start Python. The prompt `>>>` waits for a line, runs it and shows its value:
 
 ```pycon
 >>> 6 * 4
@@ -33,7 +54,9 @@ Try single lines first. Install Python 3.11 or newer from [python.org](https://w
 hello
 ```
 
-Leave with `exit()`. The prompt forgets everything, so programs go into files. Save this one as `area.py` and run `python3 area.py`:
+`*` means "times". Text goes between quotes, so that Python doesn't take it for a command. Leave with `exit()`.
+
+The prompt forgets everything when you leave. So programs go into files. Save this one as `area.py` and run it as shown in the table:
 
 ```python
 def area(width, height):
@@ -49,44 +72,139 @@ assert result == 24
 
 The program prints `6 by 4 = 24`.
 
-Follow it the way Python does:
+Python reads the file from the top and carries out one line after another:
 
-1. `def area(width, height):` stores the indented lines under the name `area`. Nothing is calculated yet.
-2. `w = 6` gives the number 6 a name. So does the next line for 4.
-3. `area(w, h)` **calls** the function. Python jumps into it with `width` as 6 and `height` as 4. `return` ends the function, and the call is replaced by the value 24.
-4. `print` writes text to the terminal. In a string that starts with `f"`, each expression in braces is replaced by its value.
-5. `assert` checks a condition. If it's true, nothing happens. If it's false, the program stops with an error. The lessons use it to state facts that you can check by running them.
+| Line | What Python does |
+|---|---|
+| `def area(width, height):` | stores the indented lines under the name `area`; nothing is calculated yet |
+| `w = 6` and `h = 4` | gives each number a name |
+| `result = area(w, h)` | **calls** the function: runs the stored lines with `width` as 6 and `height` as 4 |
+| `return width * height` | ends the function and hands back 24, which gets the name `result` |
+| `print(...)` | shows text on the screen |
+| `assert result == 24` | checks a fact: if it's true, nothing happens; if not, the program stops with an error |
 
-The colon and the indentation are part of the language: the lines indented under `def` are the function's body, and the first line that isn't indented ends it. Use four spaces.
+A **function** is a calculation with a name. You write it once and use it for every wall: `area(6, 4)`, `area(3, 2)`. The names in its parentheses, `width` and `height`, stand for the numbers you'll pass later.
 
-`return` and `print` are easy to mix up. `return` hands a value to the code that called the function. `print` only shows text to a person. A function without `return` gives its caller the value `None`.
+In the `print` line, the `f` before the quotes allows values inside text: each part in braces, such as `{w}`, is replaced by its value.
 
-**Read your first error.** Change `width * height` to `width * heigth` and run again. The last line says what is wrong, `NameError: name 'heigth' is not defined`, and the lines above it say where. Python looks a name up only when it reaches that line, so a typo in code that never runs stays hidden. That's one reason to test every path.
+The colon and the spaces matter. The lines indented under `def` belong to the function, and the first line that isn't indented ends it. Use four spaces.
 
-In the labs you write the body of a function and the grader calls it with many inputs. So return the answer; don't print it.
+**`return` or `print`?** They are easy to mix up:
+
+| | `return 24` | `print(24)` |
+|---|---|---|
+| Who gets the value | the code that called the function | the person at the screen |
+| Can the program calculate with it? | yes | no |
+| Where it can stand | only inside a function | anywhere |
+
+A function that only prints hands back `None`, Python's word for "nothing here". In the labs, a grader calls your function and looks at what comes back. So **return** the answer.
+
+**Read your first error.** Change `width * height` to `width * heigth` and run again. Python stops and shows several lines. Read the last one first:
+
+| Last line | Usual cause |
+|---|---|
+| `NameError: name 'heigth' is not defined` | a typo in a name, or a name used before it exists; Python often suggests the right one |
+| `SyntaxError: ...` | a missing colon, quote or parenthesis |
+| `IndentationError: ...` | wrong spaces at the start of a line |
+| `TypeError: ...` | an operation that doesn't fit the value, such as text plus a number |
+| `AssertionError` | a fact stated with `assert` isn't true |
+
+The lines above it say where it happened. Python notices a wrong name only when it reaches that line, so a typo in code that never runs stays hidden. That's one reason to test every case.
+
+## Measure a fence
+id: fence_length
+difficulty: easy
+minutes: 4
+concepts: functions, return, arithmetic
+
+A garden is a rectangle, `width` meters wide and `depth` meters deep. A fence goes all the way around it. Return the length of the fence in meters.
+
+A garden of 6 by 4 meters needs 20 meters of fence.
+
+The grader calls `solve` with different numbers and compares what it returns. Replace `pass`, which means "do nothing", with your code.
+
+### Hints
+- How many sides does the garden have, and how long is each?
+- Two sides are `width` long and two are `depth` long. Add up all four.
+- If the grader says it got `None`, your function calculates the answer but doesn't hand it back. Which word does that?
+
+### Starter
+```python
+def solve(width, depth):
+    pass
+```
+
+### Solution
+```python
+def solve(width, depth):
+    return 2 * (width + depth)
+```
+
+### Tests
+```python
+solve(6, 4) == 20
+solve(1, 1) == 4
+solve(10, 3) == 26
+solve(3, 10) == 26
+solve(0, 5) == 10
+solve(250, 125) == 750
+```
+
+### Editorial
+Parentheses are calculated first, as in mathematics. Without them, `2 * width + depth` doubles only the width. `width + depth + width + depth` is just as correct.
+
+```python
+def solve(width, depth):
+    return 2 * (width + depth)
+```
 
 ## Numbers and division
 id: py_values
-minutes: 8
+minutes: 11
 summary: Exact integers, approximate floats, three division operators and why 0.1 + 0.2 isn't 0.3.
 concepts: int, float, floor division, remainder, rounding
 
-Python has two number types for everyday work. An `int` is a whole number, always exact and as large as you like. A `float` has a fractional part and holds about 16 significant digits.
-
-There are three ways to divide, for three different questions. How many minutes are 125 seconds?
+A video is 125 seconds long, and the player should show `2:05`. Dividing seems right:
 
 ```pycon
 >>> 125 / 60
 2.0833333333333335
+```
+
+That's correct, and useless here. You want to know how many **whole** minutes fit, and how many seconds are **left over**. Python has a separate operator for each question:
+
+```pycon
 >>> 125 // 60
 2
 >>> 125 % 60
 5
 ```
 
-`/` gives the exact ratio as a float. `//` tells you how many **whole** times 60 fits, and `%` what is left over. The last two belong together: `2 * 60 + 5` is 125 again. You will use this pair whenever you split something into units.
+`//` counts how many whole times 60 fits. `%` gives the rest and is called the **remainder**; it has nothing to do with percent. The two belong together: `2 * 60 + 5` is 125 again. You'll use this pair whenever you split something into units.
 
-**Why floats surprise people.** A computer stores a float in binary. One tenth has no finite binary form, just as one third has no finite decimal form, so Python stores the nearest value it can:
+These are all the operators for numbers:
+
+| You write | You get | Meaning | Watch out |
+|---|---|---|---|
+| `7 + 2`, `7 - 2` | `9`, `5` | plus, minus | |
+| `7 * 2` | `14` | times | `2(3 + 4)` is an error: write the `*` |
+| `7 / 2` | `3.5` | exact division | always gives a fraction type: `6 / 2` is `3.0` |
+| `7 // 2` | `3` | whole times it fits | rounds down: `-7 // 2` is `-4` |
+| `7 % 2` | `1` | what is left over | `7 % 0` and `7 / 0` are errors |
+| `7 ** 2` | `49` | to the power of | `^` means something else |
+
+`**` is calculated first, then `*`, `/`, `//` and `%`, then `+` and `-`. Use parentheses when a reader might hesitate.
+
+**Two types of number.** Every value has a **type**, which says what kind of thing it is and what you can do with it:
+
+| Type | Examples | Use it for | Exact? |
+|---|---|---|---|
+| `int`, whole number | `42`, `-7`, `1_000_000` | counting, money in cents | always, at any size |
+| `float`, number with a point | `3.5`, `2.0` | measurements | about 16 digits |
+
+`type(3.5)` tells you the type of a value. The underscores in `1_000_000` only help you read it.
+
+**Why floats surprise people.** A computer stores a float in binary, with the digits 0 and 1. One tenth has no end in binary, just as one third, 0.333…, has no end in decimal. So Python stores the nearest value it can:
 
 ```pycon
 >>> 0.1 + 0.2
@@ -95,63 +213,147 @@ There are three ways to divide, for three different questions. How many minutes 
 False
 ```
 
-The error is tiny, but `==` notices it. So count money in whole cents, as an `int`, and use floats for measurements, where a tiny error doesn't matter.
+`==` asks whether two values are equal, and it notices even this tiny error. So count money in whole cents, as an `int`. Use floats for measurements, where a tiny error doesn't matter.
+
+You can convert between types:
+
+| You write | You get | Watch out |
+|---|---|---|
+| `int("42")` | `42` | text that isn't a whole number is an error |
+| `int(3.9)` | `3` | cuts the fraction off; it doesn't round |
+| `float("2.5")` | `2.5` | |
+| `round(3.7)` | `4` | a tie goes to the even number: `round(2.5)` is `2` |
+| `str(42)` | `"42"` | text: `"42" + "1"` is `"421"` |
 
 ```python
 def split_seconds(total):
     minutes = total // 60
     seconds = total % 60
-    return minutes, seconds
+    return minutes, seconds                     # two values at once
 
 
 assert split_seconds(125) == (2, 5)
-assert split_seconds(59) == (0, 59)
-assert 7 / 2 == 3.5 and 6 / 2 == 3.0            # / always gives a float
-assert -7 // 2 == -4 and -7 % 2 == 1            # // rounds down, also below zero
-assert 2 ** 100 == 1267650600228229401496703205376   # ** is "to the power of"
-assert round(2.675, 2) == 2.67                  # the stored float is just below 2.675
-assert int("42") + 1 == 43 and int(3.9) == 3    # int() converts text, and cuts off fractions
+assert split_seconds(59) == (0, 59)             # less than a minute
+assert split_seconds(60) == (1, 0)              # exactly a minute
 
-print(split_seconds(125), 1999 * 3 / 100)
+assert 7 / 2 == 3.5 and 6 / 2 == 3.0
+assert -7 // 2 == -4 and -7 % 2 == 1            # // rounds down, also below zero
+assert 2 ** 10 == 1024
+assert int("42") + 1 == 43 and int(3.9) == 3
+
+price = 1999                                    # 19.99, stored as cents
+print(split_seconds(125), 3 * price / 100)
 ```
 
 The program prints `(2, 5) 59.97`.
 
-`return minutes, seconds` returns two values at once, as a pair. The last line keeps a price as 1999 cents and divides by 100 only to show it.
+`return minutes, seconds` hands back two values as a pair. Python shows a pair in parentheses. The text after `#` is a **comment**: a note for the reader that Python ignores.
 
-For negative numbers, `//` rounds **down**, not toward zero: −3.5 becomes −4. The remainder then never has the opposite sign of the divisor, so `hour % 24` is a valid hour even when `hour` is −1.
+The price stays in cents while the program calculates. It's divided by 100 only to show it.
+
+For negative numbers, `//` rounds **down**, not toward zero: −3.5 becomes −4. That sounds odd and is practical. With a positive divisor the remainder is never negative, so `hour % 24` is a valid hour even when `hour` is −1: it gives 23.
+
+## Split a duration
+id: clock_parts
+difficulty: easy
+minutes: 6
+concepts: integers, floor division, remainder
+
+A backup reports how long it ran as a number of seconds. Return the time as a list of three whole numbers: `[hours, minutes, seconds]`. Minutes and seconds are always between 0 and 59. Hours can be any size.
+
+3725 seconds are 1 hour, 2 minutes and 5 seconds, so `solve(3725)` returns `[1, 2, 5]`. Square brackets make a list: `return [a, b, c]`.
+
+### Hints
+- Start with the largest unit. How many seconds does one hour have?
+- One operator gives you the whole hours, and another gives you the seconds that are left over.
+- Do the same with what is left over: how many whole minutes, and what remains after that?
+
+### Starter
+```python
+def solve(total):
+    pass
+```
+
+### Solution
+```python
+def solve(total):
+    hours = total // 3600
+    rest = total % 3600
+    return [hours, rest // 60, rest % 60]
+```
+
+### Tests
+```python
+solve(3725) == [1, 2, 5]
+solve(0) == [0, 0, 0]
+solve(59) == [0, 0, 59]
+solve(60) == [0, 1, 0]
+solve(3599) == [0, 59, 59]
+solve(3600) == [1, 0, 0]
+solve(86399) == [23, 59, 59]
+solve(360000) == [100, 0, 0]
+```
+
+### Editorial
+Take out the largest unit first, then split what is left. `total // 60` alone gives *all* minutes, 62 for 3725 seconds, so the minutes have to come from the rest after the hours. The tests just below and at each limit, 59 and 60, 3599 and 3600, catch a wrong unit.
+
+```python
+def solve(total):
+    hours = total // 3600
+    rest = total % 3600
+    return [hours, rest // 60, rest % 60]
+```
 
 ## Names and objects
 id: py_names
-minutes: 8
+minutes: 10
 summary: Assignment attaches a name to an object. Two names can share one list, and that explains many surprises.
 concepts: assignment, objects, mutability, aliasing, None, is
 
-A variable in Python isn't a box that contains a value. It is a **name attached to an object**. The object lives on its own, and any number of names can point at it.
-
-This matters as soon as an object can change. A list, written in square brackets, can: `append` adds an item to it.
+You keep a shopping list and want a second one for a friend, with one more item. A **list** holds several values in order, between square brackets, and `append` adds one at the end:
 
 ```pycon
->>> a = [1, 2]
->>> b = a
->>> b.append(3)
->>> a
-[1, 2, 3]
+>>> mine = ["milk", "eggs"]
+>>> friend = mine
+>>> friend.append("cake")
+>>> friend
+['milk', 'eggs', 'cake']
 ```
 
-`b = a` didn't copy the list. It attached a second name to the same one:
+That looks right. Now check your own list:
+
+```pycon
+>>> mine
+['milk', 'eggs', 'cake']
+```
+
+You didn't add cake to `mine`. What happened?
+
+You might think of a name as a box with a value inside, and of `friend = mine` as copying the content into a second box. Python works differently. The list is an **object**, a thing in the computer's memory, and a name is a **label attached to it**. `friend = mine` attaches a second label to the same list:
 
 ```text
-a ──┐
-    ├──▶ [1, 2, 3]
-b ──┘
+mine   ──┐
+         ├──▶ ["milk", "eggs", "cake"]
+friend ──┘
 ```
 
-A change through one name is visible through the other. To get an independent list, ask for a copy: `b = a.copy()`.
+There is one list, so a change through one name is visible through the other. If you want two lists, ask for a copy:
 
-Numbers and strings never show this effect, because nothing can change them. `x + 1` creates a new number, and `x = x + 1` moves the name `x` to it. Other names stay where they were. Objects that can change are called **mutable** (lists, dicts, sets), the others **immutable** (numbers, strings, tuples, `None`).
+| You write | What happens | Number of lists |
+|---|---|---|
+| `b = a` | a second name for the same list | 1 |
+| `b = a.copy()` | a new list with the same items | 2 |
+| `b = a + ["cake"]` | a new list with one more item | 2 |
+| `a.append("cake")` | the existing list changes | 1 |
 
-A function's parameters are names too. Calling a function attaches them to the objects you pass, so a function can change your list:
+**Numbers and text never show this effect**, because nothing can change them. `x = x + 1` doesn't change the number. It creates a new one and moves the label `x` to it.
+
+| Can change (**mutable**) | Can't change (**immutable**) |
+|---|---|
+| lists, and later dicts and sets | numbers, text, `True` and `False`, `None`, pairs |
+| a change is visible through every name | you always get a new object |
+
+A function's parameters are labels too. When you call a function, they are attached to the objects you pass. So a function can change your list:
 
 ```python
 def add_total(prices):
@@ -159,12 +361,13 @@ def add_total(prices):
 
 
 def with_total(prices):
-    return prices + [sum(prices)]               # + builds a new list
+    return prices + [sum(prices)]               # builds a new list
 
 
 bill = [5, 7]
 longer = with_total(bill)
-assert bill == [5, 7] and longer == [5, 7, 12]  # the original is untouched
+assert longer == [5, 7, 12]
+assert bill == [5, 7]                           # untouched
 
 add_total(bill)
 assert bill == [5, 7, 12]                       # now it has changed
@@ -172,25 +375,42 @@ assert bill == [5, 7, 12]                       # now it has changed
 x = 10
 y = x
 x = x + 1
-assert (x, y) == (11, 10)                       # y still points at 10
+assert x == 11 and y == 10                      # y is still attached to 10
 
-assert bill == longer and bill is not longer    # equal content, two separate objects
+assert bill == longer                           # equal content
+assert bill is not longer                       # but two separate objects
 print(bill, y)
 ```
 
 The program prints `[5, 7, 12] 10`.
 
-`==` asks whether two objects have equal content. `is` asks whether they are the same object. You need `is` mostly for one value: `None`, the object that stands for "nothing here". There is only one `None`, so write `if result is None:`.
+`sum(prices)` adds up the numbers in a list.
 
-A good habit follows from this lesson: either change what you were given, or return something new, but not both. Prefer to return something new. The caller then never has to wonder what happened to their list.
+| Question | You write | Use it |
+|---|---|---|
+| Do they have equal content? | `a == b` | almost always |
+| Are they the same object? | `a is b` | for `None`: `if result is None:` |
+
+`None` is the object that stands for "nothing here". There is only one of it, which is why `is` fits.
+
+A good habit follows from this lesson. A function should either change what it was given or return something new, but not both. Prefer to return something new. Then the caller never has to wonder what happened to their list.
 
 ## Function arguments
 id: py_calls
-minutes: 7
+minutes: 9
 summary: Pass arguments by position or by name, give defaults, and know which names a function can see.
 concepts: parameters, defaults, keyword arguments, scope
 
-A function's parameters are its interface: what a caller must provide and what they may leave out. Python matches arguments by position, or by name if you write the name:
+Your program connects to a database. The address has a host, which is the computer's name, and a port, which is a number:
+
+```pycon
+>>> def connect(host, port):
+...     return f"{host}:{port}"
+>>> connect("db", 5432)
+'db:5432'
+```
+
+It works, but the port is 5432 nearly every time, and you have to write it at every call. If you forget it, Python stops with a `TypeError`. So give the port a **default**, a value that's used when the caller leaves it out:
 
 ```pycon
 >>> def connect(host, port=5432):
@@ -199,24 +419,23 @@ A function's parameters are its interface: what a caller must provide and what t
 'db:5432'
 >>> connect("db", 6000)
 'db:6000'
->>> connect(port=6000, host="db")
-'db:6000'
 ```
 
-`port=5432` is a **default**. It's used when the caller leaves the argument out, so the common case stays short.
+The names in the `def` line are called **parameters**, and the values in a call **arguments**. Python matches them by position, or by name if you write the name.
 
-Now imagine the call `connect("db", 6000, 5, True)`. Nobody can read it without looking up the function. Names in the call fix that, and a `*` in the parameter list makes them compulsory for everything after it:
+More settings arrive, and one day you find this call: `connect("db", 6000, 5, True)`. Five what? True what? Nobody can tell without looking up the function. Names in the call fix that, and a `*` among the parameters makes them compulsory for everything after it:
 
 ```python
 def connect(host, port=5432, *, timeout=5, retry=False):
     label = f"{host}:{port}"
-    if retry:
+    if retry:                                   # only if retry is True
         label = label + " (retry)"
     return label, timeout
 
 
 assert connect("db") == ("db:5432", 5)
 assert connect("db", retry=True) == ("db:5432 (retry)", 5)
+assert connect(port=6000, host="db") == ("db:6000", 5)
 
 label = "mine"
 address, seconds = connect("cache", 6379, timeout=1)
@@ -225,39 +444,70 @@ print(address, seconds, label)
 
 The program prints `cache:6379 1 mine`.
 
-The name `label` appears twice, inside the function and outside, and they don't disturb each other. Names that a function assigns are **local**: they appear when the call starts and disappear when it returns. The only things that cross the border are the arguments going in and the return value coming out. That's what lets you understand a function without reading the rest of the program.
+These are the forms, all for `def connect(host, port=5432, *, timeout=5, retry=False)`:
 
-A function can read names from the file around it, such as a constant at the top. Avoid relying on ones that change, because the same call could then give two different results.
+| Call | `host` | `port` | `timeout` | Why |
+|---|---|---|---|---|
+| `connect("db")` | `"db"` | 5432 | 5 | defaults fill the gaps |
+| `connect("db", 6000)` | `"db"` | 6000 | 5 | matched by position |
+| `connect(port=6000, host="db")` | `"db"` | 6000 | 5 | matched by name, in any order |
+| `connect("db", timeout=1)` | `"db"` | 5432 | 1 | after the `*`, the name is required |
+| `connect()` | | | | `TypeError`: `host` has no default |
+| `connect("db", 6000, 1)` | | | | `TypeError`: `timeout` needs its name |
 
-`address, seconds = connect(...)` unpacks the returned pair into two names.
+`address, seconds = connect(...)` takes the returned pair apart and gives each value a name.
+
+**Which names can a function see?** The name `label` appears twice in the program, inside the function and outside, and the two don't disturb each other:
+
+| Name | Where it exists | How long |
+|---|---|---|
+| given a value inside a function (**local**) | only in that function | until the call returns |
+| given a value outside of functions (**global**) | in the whole file; functions can read it | until the program ends |
+
+So only two things cross the border of a function: the arguments go in, and the return value comes out. That's what lets you understand a function without reading the rest of the program. A function can read a global name, such as a fixed setting at the top of the file. Avoid that for values that change, because the same call could then give two different results.
 
 ## Conditions
 id: py_if
-minutes: 7
+minutes: 10
 summary: True and False, if and elif, combining conditions, and testing both sides of a boundary.
 concepts: bool, if, elif, and, or, truthiness, boundaries
 
-A comparison is an expression like any other. Its value is `True` or `False`:
+A shop charges 300 cents per item plus 500 for shipping. Four or more items ship free. One formula can't express that, because the program has to **decide**. For that it needs a question with the answer yes or no:
 
 ```pycon
 >>> items = 2
->>> items > 3
+>>> items >= 4
 False
->>> 1 <= items <= 3
-True
->>> items == 2 or items == 5
-True
 ```
 
-`=` attaches a name and `==` compares. The second line reads as in mathematics: at least 1 **and** at most 3. `and`, `or` and `not` combine conditions.
+`True` and `False` are values like numbers and text. Their type is called `bool`. These are the questions you can ask:
 
-`if` runs its block when the condition is true. `elif` is tried only if everything above it was false, and `else` covers the rest. Exactly one branch runs, so the order matters: put the special cases first.
+| You write | True when | Example that is `True` |
+|---|---|---|
+| `a == b` | they are equal | `2 + 2 == 4` |
+| `a != b` | they are different | `"a" != "A"` |
+| `a < b`, `a > b` | smaller, larger | `3 < 5` |
+| `a <= b`, `a >= b` | also true when equal | `5 <= 5` |
+| `1 <= a <= 3` | `a` is between 1 and 3, limits included | `1 <= 3 <= 3` |
+| `p and q` | both are true | `3 < 5 and 5 < 9` |
+| `p or q` | at least one is true | `3 > 5 or 5 < 9` |
+| `not p` | `p` is false | `not 3 > 5` |
 
-A shop charges 300 per item and a flat 500 for shipping. Four or more items ship free:
+Don't confuse `=` and `==`. One equals sign gives a name to a value, and two ask a question.
+
+`if` runs its indented lines only when the answer is `True`:
+
+| Line | Runs when |
+|---|---|
+| `if question:` | the answer is true |
+| `elif other:` | everything above was false, and this is true; you can have several |
+| `else:` | everything above was false |
+
+Exactly one of the branches runs, the first that fits. So the order matters: put the special cases first.
 
 ```python
 def order_price(items):
-    if items == 0:
+    if items == 0:                              # special case: nothing ordered
         return 0
     elif items <= 3:
         return 300 * items + 500
@@ -265,18 +515,32 @@ def order_price(items):
         return 300 * items
 
 
-for items, want in [(0, 0), (1, 800), (3, 1400), (4, 1200)]:
-    assert order_price(items) == want, items
+assert order_price(0) == 0
+assert order_price(1) == 800
+assert order_price(3) == 1400                   # the last order that pays shipping
+assert order_price(4) == 1200, "four items ship free"
 print(order_price(3), order_price(4))
 ```
 
 The program prints `1400 1200`.
 
-By the time Python reaches `items <= 3`, it already knows that `items` isn't 0. You don't have to repeat that.
+By the time Python reaches `items <= 3`, it already knows that `items` isn't 0. You don't have to repeat that. The text after the comma in the last `assert` is shown if the check fails.
 
-Bugs in conditions sit at the boundaries: someone wrote `<` and meant `<=`. A test in the middle of a range doesn't notice. So test the last value on one side and the first on the other, here 0 and 1, then 3 and 4. The `for` line goes through such pairs; the next lessons explain it. The text after the comma in `assert` is shown when the check fails, so you see which value was wrong.
+**Test the limits.** Mistakes in conditions sit at the edges: someone wrote `<` and meant `<=`. A test in the middle of a range doesn't notice. So test the last value on one side and the first on the other:
 
-`if` also accepts values that aren't `True` or `False`. Zero, `None` and everything empty (`""`, `[]`) count as false, and all other values as true. `if name:` therefore means "if name isn't empty". Be careful when 0 is a legal value: `if count:` treats it as missing, while `if count is not None:` doesn't.
+| `items` | With `items <= 3` | With `items < 3` by mistake | Noticed? |
+|---|---|---|---|
+| 1 | 800 | 800 | no |
+| 3 | 1400 | 900 | yes |
+| 4 | 1200 | 1200 | no |
+
+**Values that aren't `True` or `False`.** `if` accepts them too:
+
+| Counts as false | Counts as true |
+|---|---|
+| `0`, `0.0`, `None`, empty text `""`, an empty list `[]` | everything else, also `-1`, `"0"` and `[0]` |
+
+So `if name:` means "if there is a name". Be careful when 0 is a normal value: `if count:` treats 0 as missing. Write `if count is not None:` if that's what you mean.
 
 ## Bill an API batch
 id: ticket_charge
@@ -289,8 +553,9 @@ An API gateway bills a batch of calls in cents. An empty batch costs 0. Otherwis
 Two calls at 750 cost 1600. Six calls at 750 cost 4500.
 
 ### Hints
-- Compute the per-call subtotal first.
-- Which batch sizes pay the fee? A chained comparison states both ends.
+- Write down the cost for 0, 1, 5 and 6 calls at a price of 10. Which of them include the fee?
+- The price for the calls is always the same formula. Only the fee needs a decision.
+- An empty batch is a special case. What does your code charge for 0 calls?
 
 ### Starter
 ```python
@@ -330,30 +595,64 @@ def solve(price, calls):
 
 ## Repeat with for
 id: py_for
-minutes: 6
+minutes: 9
 summary: Go through a list item by item, build up a result, and leave early with return.
 concepts: for, range, accumulator, return
 
-`for` takes the items of a list one at a time. It attaches a name to the first item, runs the indented block, moves the name to the next item and runs the block again, until there are none left.
+You have the sizes of three files and want the total. You could take them out one at a time. A list numbers its items from 0, and `sizes[0]` is the first:
 
 ```pycon
->>> for size in [40, 5, 120]:
-...     print(size, size > 30)
-40 True
-5 False
-120 True
+>>> sizes = [40, 5, 120]
+>>> sizes[0] + sizes[1] + sizes[2]
+165
 ```
 
-To repeat something a number of times, loop over `range(n)`. It produces 0, 1, … up to but **not including** `n`, so `range(3)` gives three values: 0, 1, 2.
+With four files the line is wrong, and with a thousand nobody wants to write it. You need a way to say "do this **for each** item, however many there are". That's a **loop**:
 
-Most loops follow one of two patterns:
+```pycon
+>>> total = 0
+>>> for size in sizes:
+...     total = total + size
+>>> total
+165
+```
+
+`for` attaches the name `size` to the first item and runs the indented lines. Then it moves the name to the next item and runs them again, until no items are left:
+
+| Pass | `size` | `total` before | `total` after |
+|---|---|---|---|
+| 1 | 40 | 0 | 40 |
+| 2 | 5 | 40 | 45 |
+| 3 | 120 | 45 | 165 |
+
+When a loop puzzles you, write such a table by hand.
+
+You can loop over different things:
+
+| You write | The name gets | Watch out |
+|---|---|---|
+| `for x in [4, 7]:` | `4`, `7` | an empty list: the lines never run |
+| `for c in "abc":` | `"a"`, `"b"`, `"c"` | text is taken character by character |
+| `for i in range(3):` | `0`, `1`, `2` | the 3 is **not** included |
+| `for i in range(1, 4):` | `1`, `2`, `3` | starts at 1, stops before 4 |
+
+And you can write "change this value" in a short form:
+
+| Short | Long |
+|---|---|
+| `total += size` | `total = total + size` |
+| `left -= 1` | `left = left - 1` |
+| `n *= 2` | `n = n * 2` |
+| `n //= 10` | `n = n // 10` |
+
+Most loops follow one of two patterns. One **builds up** a result, and the other **searches** and stops at the first match:
 
 ```python
 def total_above(sizes, limit):
     total = 0                                   # 1. start value
     for size in sizes:
         if size > limit:
-            total += size                       # 2. update; short for total = total + size
+            total += size                       # 2. update
     return total                                # 3. after the loop
 
 
@@ -366,35 +665,109 @@ def first_above(sizes, limit):
 
 sizes = [40, 5, 120]
 assert total_above(sizes, 30) == 160
-assert first_above(sizes, 30) == 40 and first_above(sizes, 500) is None
-assert total_above([], 30) == 0                 # an empty list: the block never runs
+assert first_above(sizes, 30) == 40
+assert first_above(sizes, 500) is None
+assert total_above([], 30) == 0                 # an empty list
 print(total_above(sizes, 30), first_above(sizes, 100))
 ```
 
 The program prints `160 120`.
 
-The first pattern **accumulates**: start with a neutral value, update it in the loop, use it afterwards. The second **searches**: stop at the first match.
+Look closely at how far the last `return` in each function is indented. It's level with `for`, so it runs **after** the loop:
 
-Look closely at the indentation of the last `return` in each function. If you indent `return None` one level deeper, it runs on the first pass and the search looks at one item only. When a loop seems to stop too early, check that first.
+| `return None` is | It runs | Result |
+|---|---|---|
+| level with `for` | after all items | correct |
+| level with `if` | at the end of the first pass | only one item is ever looked at |
+
+When a loop seems to stop too early, check that first.
+
+## Count slow requests
+id: count_slow
+difficulty: easy
+minutes: 6
+concepts: loops, accumulator, conditions
+
+A web server notes how many milliseconds each request took. Return how many of them took **longer than** `limit` milliseconds.
+
+With `times = [120, 80, 300, 100]` and `limit = 100`, two requests were slow: 120 and 300. The request that took exactly 100 doesn't count. If the list is empty, the answer is 0.
+
+### Hints
+- Do it on paper for the example, with one finger on the list. What do you keep in your head while the finger moves?
+- That number needs a start value before the loop. When does it change, and by how much?
+- If the result is 0 or 1 for every list, look at how far your `return` is indented.
+
+### Starter
+```python
+def solve(times, limit):
+    pass
+```
+
+### Solution
+```python
+def solve(times, limit):
+    slow = 0
+    for ms in times:
+        if ms > limit:
+            slow += 1
+    return slow
+```
+
+### Tests
+```python
+solve([120, 80, 300, 100], 100) == 2
+solve([], 100) == 0
+solve([100, 100], 100) == 0
+solve([101], 100) == 1
+solve([5, 6, 7], 0) == 3
+solve([1, 2, 3], 10) == 0
+solve([50, 900, 50, 900, 50, 900], 60) == 3
+```
+
+### Editorial
+This is the pattern that builds up a result: start at 0, add 1 for each match, return after the loop. "Longer than" is `>`, so a request that takes exactly `limit` doesn't count, and the test with `[100, 100]` checks that.
+
+```python
+def solve(times, limit):
+    slow = 0
+    for ms in times:
+        if ms > limit:
+            slow += 1
+    return slow
+```
 
 ## Formatting numbers
 id: py_format
-minutes: 6
+minutes: 8
 summary: Format a value for display, and why code must compare the rounded value and not the exact one.
 concepts: f-strings, round, format spec
 
-A program calculates with exact values and shows people rounded ones. In an f-string, a **format spec** after a colon says how the value should look:
+A download took 2 seconds out of 3, and you want to show the progress:
 
 ```pycon
->>> f"{3.14159:.2f}"
-'3.14'
->>> f"{0.0731:.1%}"
-'7.3%'
->>> f"{1234567:,}"
-'1,234,567'
+>>> f"{2 / 3} done"
+'0.6666666666666666 done'
 ```
 
-`.2f` means two digits after the point. The result is text. The number itself doesn't change, and that can cause a contradiction. Show 59.96 seconds with one digit, and switch to minutes from 60:
+Correct, but nobody wants to read that. You could round the number first, but `round(0.5, 2)` shows `0.5`, not `0.50`, and a column of prices then looks ragged. What you want to change is only how the value **looks**. In an f-string you write that after a colon:
+
+```pycon
+>>> f"{2 / 3:.0%} done"
+'67% done'
+```
+
+The part after the colon is called a **format spec**:
+
+| You write | You get | Meaning |
+|---|---|---|
+| `f"{3.14159:.2f}"` | `'3.14'` | two digits after the point |
+| `f"{0.5:.2f}"` | `'0.50'` | always two, filled with zeros |
+| `f"{0.0731:.1%}"` | `'7.3%'` | as a percentage, one digit |
+| `f"{1234567:,}"` | `'1,234,567'` | commas between thousands |
+| `f"{5:02d}"` | `'05'` | a whole number, at least two digits |
+| `f"{'ab':>5}"` | `'   ab'` | to the right in 5 places |
+
+The result is always **text**. The number itself doesn't change, and that can cause a contradiction. Suppose you show seconds with one digit, and switch to minutes from 60 on. The value is 59.96:
 
 ```pycon
 >>> v = 59.96
@@ -404,11 +777,11 @@ True
 '60.0 s'
 ```
 
-The code decided that the value is below 60, and then printed 60. The decision used the exact value and the reader sees the rounded one. The cure is to decide with the number that will be shown:
+The code decided that the value is below 60, and then printed 60. It decided with the exact value, and the reader sees the rounded one. The cure is to decide with the number that will be shown:
 
 ```python
 def show(seconds):
-    if round(seconds, 1) < 60:
+    if round(seconds, 1) < 60:                  # the value as the reader sees it
         return f"{seconds:.1f} s"
     return f"{seconds / 60:.1f} min"
 
@@ -430,7 +803,17 @@ print(show(59.96), "|", largest_unit(7200), "|", largest_unit(900000))
 
 The program prints `1.0 min | 2 h | 250 h`.
 
-`largest_unit` divides until the number is small enough. The check `unit == "h"` stops at the last unit, however large the number still is. Without it, the loop would end and the function would return `None`.
+`round(seconds, 1)` rounds to one digit after the point and gives you a number, so you can compare it.
+
+`largest_unit` divides until the number is small enough. This is what happens for 7200:
+
+| Pass | `unit` | `seconds` | Small enough? |
+|---|---|---|---|
+| 1 | `"s"` | 7200 | no, divide by 60 |
+| 2 | `"min"` | 120 | no, divide by 60 |
+| 3 | `"h"` | 2 | yes: `"2 h"` |
+
+The check `unit == "h"` stops at the last unit, however large the number still is. Without it, the loop would end for 900 000 seconds and the function would return `None`.
 
 ## Format a byte count
 id: format_bytes
@@ -445,8 +828,10 @@ Disk and memory tools print sizes in binary units. Write `solve(n)` for a non-ne
 - If one decimal place would show `1024.0`, use the next unit instead: 1 048 575 bytes is `"1.0 MiB"`, not `"1024.0 KiB"`.
 
 ### Hints
-- `f"{v:.1f}"` formats with one decimal place.
-- Compare the rounded value, `round(v, 1)`, with 1024 before you choose the unit.
+- Which unit do you try first, and what tells you to go on to the next one?
+- Go through the units from small to large in a loop, and divide once per pass. Bytes are a separate case, because they have no decimal place.
+- For 1 048 575 bytes, print the exact value in KiB and the text you would show. Which of the two should decide?
+- What does your loop do with a number that is still too large at `TiB`?
 
 ### Starter
 ```python
