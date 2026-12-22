@@ -348,6 +348,10 @@ It slows threads down about tenfold, so keep the functional cases small. `std::a
 In any other C++ harness, the line `// gymkit: check=leaks` fails a solution that leaves memory unfreed at exit. The harness and
 the reference must free everything too.
 
+A C++ or Rust exercise can also name typical mistakes. `mistakes.json` in `### Files` maps the fingerprint of a wrong
+solution's answers to a short description, and the grader adds the description to a failed submission with exactly these
+answers (`gymkit/mistakes.py`). For the C++ course, `tests/cpp_mistakes.py` writes the file from the wrong solutions in its tests.
+
 The [Rattle labs](curricula/rattle.gym.md) use `langs: rattle` and `rattle` fences for `solution.rt`.
 Supply a single `#[total] pub fn solve(...) -> u8` with byte arguments, optionally borrowing
 the first with `&mut`. Keep the same signature, optional `requires` and single `ensures` in the

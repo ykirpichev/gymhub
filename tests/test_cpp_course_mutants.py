@@ -4,13 +4,14 @@ Each entry edits the lab's reference solution: old text, new text, and so on in 
 `compile:` must not compile, and one that starts with `slow:` or `hang:` may run out of time.
 """
 
+import json
 import re
 import shutil
 
 import pytest
 
 from gymhub import courses, packages
-from gymkit import cpp, runner
+from gymkit import cpp, mistakes, runner
 from gymkit.gym import load_gym
 
 MUTANTS = {
@@ -1057,6 +1058,21 @@ def edited(course, slug, edits):
     return source
 
 
+def known_mistakes(course, slug):
+    path = course.problem_dir(slug) / mistakes.FILE
+    return json.loads(path.read_text()) if path.is_file() else {}
+
+
+def test_named_mistakes_are_the_wrong_solutions(course):
+    # tests/cpp_mistakes.py writes them. test_rejects checks that the grader still recognizes each one.
+    total = 0
+    for slug in MUTANTS:
+        names = [name for text in known_mistakes(course, slug).values() for name in text.split(", or ")]
+        assert set(names) <= set(MUTANTS[slug]), slug
+        total += len(names)
+    assert total > 550
+
+
 def test_every_lab_has_wrong_solutions(course):
     # Fast, so a pull request that renames something in a solution or adds a lab finds out before the slow tests.
     assert set(MUTANTS) == {slug for slug in course.slugs() if course.meta(slug).get("kind", "code") == "code"}
@@ -1075,6 +1091,8 @@ def test_rejects(course, tmp_path, monkeypatch, capsys, slug):
     run, path, limit = cpp.run, tmp_path / "solution.cpp", 60
     monkeypatch.setattr(cpp, "run", lambda exe, cases, timeout, **kw: run(exe, cases, timeout=min(timeout, limit), **kw))
     accepted = []
+    texts = known_mistakes(course, slug).values()
+    named = {name: text for name in MUTANTS[slug] for text in texts if name in text.split(", or ")}
     for name, edits in MUTANTS[slug].items():
         kind = re.match(r"(compile|slow|hang): |", name)[1]
         limit = 20 if kind in ("slow", "hang") else 60
@@ -1083,6 +1101,8 @@ def test_rejects(course, tmp_path, monkeypatch, capsys, slug):
         out = capsys.readouterr().out
         if ok:
             accepted.append(name)
+        if name in named:  # else run tests/cpp_mistakes.py for this lab
+            assert f"{runner.KNOWN_MISTAKE}{named[name]}\n" in out, (name, out)
         assert ("compile error" in out) == (kind == "compile"), (name, out)
         assert kind in ("slow", "hang") or "did not finish" not in out, (name, out)
     assert not accepted
