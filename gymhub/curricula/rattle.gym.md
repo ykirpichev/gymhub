@@ -19017,7 +19017,7 @@ The helper `highest` is finished and proved. The starter starts two threads, but
 ### Starter
 ```rattle
 pub fn solve(data: &[u8]) -> u8
-    total_if { 1 < this-call.lock_limit }
+    total_if { 2 < this-call.lock_limit }
     panics_only_if { ⊥ }
     ensures { result ≡ specs.peak data.now }
 {
@@ -19075,7 +19075,7 @@ pub ruleset default_tactic = (auto)
 ### Solution
 ```rattle
 pub fn solve(data: &[u8]) -> u8
-    total_if { 1 < this-call.lock_limit }
+    total_if { 2 < this-call.lock_limit }
     panics_only_if { ⊥ }
     ensures { result ≡ specs.peak data.now }
 {
@@ -19166,7 +19166,7 @@ Try the same with an average, and look for the lemma. There is none: the average
 
 ```rattle
 pub fn solve(data: &[u8]) -> u8
-    total_if { 1 < this-call.lock_limit }
+    total_if { 2 < this-call.lock_limit }
     panics_only_if { ⊥ }
     ensures { result ≡ specs.peak data.now }
 {
@@ -20952,7 +20952,7 @@ Each thread counts only the low readings. The rest of a zone must be high, so th
 ```rattle
 pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
     requires { length data.now ≤ 255 }
-    total_if { 1 < this-call.lock_limit }
+    total_if { 2 < this-call.lock_limit }
     panics_only_if { ⊥ }
     ensures { result ≡ specs.report limit (take (length data.now / 2) data.now) (drop (length data.now / 2) data.now) }
 {
@@ -21024,7 +21024,7 @@ pub ruleset default_tactic = (auto)
 ```rattle
 pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
     requires { length data.now ≤ 255 }
-    total_if { 1 < this-call.lock_limit }
+    total_if { 2 < this-call.lock_limit }
     panics_only_if { ⊥ }
     ensures { result ≡ specs.report limit (take (length data.now / 2) data.now) (drop (length data.now / 2) data.now) }
 {
@@ -21136,7 +21136,7 @@ The contract of the channel version would have to talk about messages in flight.
 ```rattle
 pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
     requires { length data.now ≤ 255 }
-    total_if { 1 < this-call.lock_limit }
+    total_if { 2 < this-call.lock_limit }
     panics_only_if { ⊥ }
     ensures { result ≡ specs.report limit (take (length data.now / 2) data.now) (drop (length data.now / 2) data.now) }
 {
