@@ -1,0 +1,16 @@
+#[total]
+fn drift(start: i16, change: i16) -> i16
+    requires low { pos 0 ≤ℤ start }
+    requires high { start ≤ℤ pos 100 }
+    requires small { (pos 0 -ℤ pos 100 ≤ℤ change) × (change ≤ℤ pos 100) }
+    ensures { result ≡ start +ℤ change }
+{
+    start + change
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", drift(5, -12), (-7i16).rem_euclid(5));
+    println!("{} {}", -7i16 / 2, -7i16 % 2);
+    println!("{} {}", 300u16 as u8, 200u8 as i8);
+}

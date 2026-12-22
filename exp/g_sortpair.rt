@@ -1,0 +1,14 @@
+ghost { from std.List use Perm; }
+
+#[total]
+fn in_order(a: u8, b: u8) -> (u8, u8)
+    ensures sorted { result.0 ≤ result.1 }
+    ensures same_items { ((result.0 ≡ a) × (result.1 ≡ b)) ⊎ ((result.0 ≡ b) × (result.1 ≡ a)) }
+{
+    if a <= b { (a, b) } else { (b, a) }
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", in_order(8, 3));
+}

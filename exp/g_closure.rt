@@ -1,0 +1,19 @@
+use std::marker::Unconditional;
+
+fn twice(f: impl Fn(u8) -> u8 + Drop + Unconditional, x: u8) -> u8 {
+    f(f(x))
+}
+
+#[total]
+fn apply<F: Fn(u8) -> u8 + Drop>(f: F, x: u8) -> u8
+    requires { F-Fn.pre f x }
+    ensures { F-Fn.post f x result }
+{
+    f(x)
+}
+
+#[unconfined]
+fn main() {
+    let step = 3;
+    println!("{}", twice(move |x| x.saturating_add(step), 10));
+}

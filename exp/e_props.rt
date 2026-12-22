@@ -1,0 +1,33 @@
+#[total]
+fn split_even(total: u8) -> (u8, u8)
+    ensures halves { result.0 + result.1 ≡ total }
+    ensures close { (result.0 ≡ result.1) ⊎ (result.0 ≡ result.1 + 1) }
+{
+    let small = total / 2;
+    (total - small, small)
+}
+
+#[unconfined]
+fn main() {
+    let (left, right) = split_even(9);
+    println!("{} {}", left, right);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr, refl
+from Rattle.core.specs.Lemmas.Auto use auto
+pub ruleset default_tactic = (auto)
+
+-- A pair proves "and".
+both : (a : ℕ) → a ≤ 3 → (a < 4) × (a ≤ 10)
+both a small = (omega, omega)
+
+-- One side proves "or".
+either : (a : ℕ) → (a ≡ a) ⊎ (a ≡ 7)
+either a = inl refl
+
+-- A function proves "if ... then".
+swap : (a b : ℕ) → (a ≡ b) ⊎ (a < b) → (a < b) ⊎ (a ≡ b)
+swap a b known = elim known [ inl same ↦ inr same | inr less ↦ inl less ]

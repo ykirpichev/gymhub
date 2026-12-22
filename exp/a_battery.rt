@@ -1,8 +1,0 @@
-#[total]
-pub fn solve(level: u8) -> u8
-    ensures { result ≡ level * 100 / 255 }
-{
-    (level as u16 * 100 / 255) as u8
-}
-#[unconfined]
-fn main() { println!("{} {} {}", solve(0), solve(128), solve(255)); }

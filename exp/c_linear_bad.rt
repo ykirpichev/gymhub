@@ -1,7 +1,0 @@
-struct Seal(u8);
-fn open(door: u8) -> Seal { Seal(door) }
-#[unconfined]
-fn main() {
-    let seal = open(7);
-    println!("{}", 1);
-}

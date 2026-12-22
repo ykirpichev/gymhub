@@ -7,7 +7,6 @@ enum Slot {
 trait Weigh {
     ghost grams: { Self → ℕ };
 
-    #[total]
     fn weight(&self) -> u8
         ensures { result ≡ grams self.now };
 }
@@ -24,7 +23,6 @@ impl Weigh for Slot {
     }
 }
 
-#[total]
 fn heavier<T: Weigh>(left: &T, right: &T) -> bool
     ensures { result ≡ ltb (T-Weigh.grams right.now) (T-Weigh.grams left.now) }
 {

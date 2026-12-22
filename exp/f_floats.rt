@@ -1,0 +1,6 @@
+#[unconfined]
+fn main() {
+    let half: f64 = 0.5;
+    let x: f64 = 0.1 + 0.2;
+    println!("{} {}", half * 3.0, x == 0.3);
+}

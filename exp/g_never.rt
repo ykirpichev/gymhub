@@ -1,0 +1,15 @@
+#[never_panics]
+fn pick(items: &[u8], place: usize) -> u8 {
+    match items.get(place) {
+        Some(&n) => n,
+        None => 0,
+    }
+}
+fn must(items: &[u8]) -> u8 {
+    if items.is_empty() { panic!("empty") }
+    items[0]
+}
+#[unconfined]
+fn main() {
+    println!("{} {} {}", pick(&[3, 4], 1), pick(&[3, 4], 9), must(&[6]));
+}

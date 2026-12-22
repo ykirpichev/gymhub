@@ -1,0 +1,22 @@
+#[total]
+fn wrap(n: u16) -> u8
+    ensures { result ≡ n % 256 }
+{
+    n.to_le_bytes()[0]
+}
+#[total]
+fn wadd(n: u8, m: u8) -> u8
+    ensures { result ≡ (n + m) % 256 }
+{
+    n.wrapping_add(m)
+}
+#[total]
+fn cadd(n: u8, m: u8) -> Option<u8>
+    ensures { result ≡ cond (ltb (n + m) 256) (Some (n + m)) None }
+{
+    n.checked_add(m)
+}
+#[unconfined]
+fn main() {
+    println!("{} {} {:?}", wrap(300), wadd(200, 100), cadd(200, 55));
+}

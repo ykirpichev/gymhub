@@ -1,3 +1,5 @@
+ghost { from native.List use set; };
+
 #[total]
 fn restock(bins: &mut [u8], place: usize, count: u8)
     requires { place < length bins.old }
