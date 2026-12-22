@@ -671,6 +671,8 @@ By the time Python reaches `items <= 3`, it already knows that `items` isn't 0. 
 
 So `if name:` means "if there is a name". Be careful when 0 is a normal value: `if count:` treats 0 as missing. Write `if count is not None:` if that's what you mean.
 
+**A choice inside an expression.** If you only pick one of two values, there is a short form: `fee = 0 if items >= 4 else 500`. Read it as "0 if there are four or more, otherwise 500". Use it when it fits easily on one line.
+
 ## Bill an API batch
 id: ticket_charge
 difficulty: easy
@@ -1038,6 +1040,7 @@ The space at index 3 is a character like any other. Square brackets take charact
 | `s[:3]` | `"GET"` | from the start | |
 | `s[:-1]` | `"GET /"` | everything but the last character | |
 | `s[4:99]` | `"/a"` | as much as there is | a slice never fails |
+| `s[::-1]` | `"a/ TEG"` | backwards: the third number is the step | |
 
 Why is the end not included? Think of the numbers as the gaps *between* characters. Then `s[a:b]` has length `b - a`, and `s[:4] + s[4:]` is the whole string, with nothing lost or doubled.
 
@@ -1190,6 +1193,8 @@ Something inside the loop must bring the end closer. Here `n` shrinks on every p
 | `else:` level with `for` or `while` | runs after the loop, but only if no `break` happened |
 
 The `else` is rare. Read it as "searched everything, found nothing".
+
+Sometimes you know only in the middle of a pass whether to stop. Then programmers write `while True:`, a loop that never ends by itself, and leave it with `break` or `return`.
 
 **More than the item.** Sometimes you need the position too, or two lists at once:
 
@@ -3223,7 +3228,8 @@ concepts: first-class functions, closures, nonlocal, lambda
 > [!NOTE]
 > After this chapter you can:
 > - choose what to do from a table of functions (lab *Run a transform pipeline*)
-> - add behavior to a function without changing it (lab *Write a retry decorator*)
+> - work through nested data of any depth (lab *Add up nested folders*)
+> - add behavior to a function without changing it (labs *Write your first decorator* and *Write a retry decorator*)
 > - remember results, and know when they are too old (lab *Cache results for a while*)
 
 You have written one function that keeps the words longer than 3 letters. Now you need one for longer than 5, and one that keeps the words starting with `a`. The loop is the same each time, and only the question differs. You would like to write the loop once and hand it the question.
@@ -3521,6 +3527,203 @@ def solve(values, steps):
     return out
 ```
 
+## Functions that call themselves
+id: py_self_call
+minutes: 11
+summary: Handle one level of nested data, and let the same function handle what's inside.
+concepts: recursion, nested data, base case, isinstance
+
+A folder contains files, and it can contain other folders, which contain files and folders again. You want to know how much space it takes. Write the folder as a list: a number is the size of a file, and a list is a folder inside.
+
+```text
+[10, [30, 5]]        a file of 10, and a folder with files of 30 and 5
+```
+
+One loop adds up the files. For the folders inside you need a loop in the loop, and for the folders inside those another one. How many loops do you write if you don't know how deep it goes?
+
+Look at the task again: "add up a folder" contains the smaller task "add up a folder". And for that you already have a function, the one you're writing. A function may call **itself**:
+
+```pycon
+>>> def total(folder):
+...     result = 0
+...     for item in folder:
+...         if isinstance(item, list):
+...             result += total(item)
+...         else:
+...             result += item
+...     return result
+>>> total([10, [30, 5]])
+45
+>>> total([10, [30, [1, 1], 5], []])
+47
+```
+
+`isinstance(item, list)` asks: is `item` a list? This way of solving a problem is called **recursion**. Follow the first call:
+
+| Call | What happens | Returns |
+|---|---|---|
+| `total([10, [30, 5]])` | adds 10, meets a list, calls `total([30, 5])` and waits | |
+| `total([30, 5])` | adds 30 and 5 | 35 |
+| `total([10, [30, 5]])` | goes on with 10 + 35 | 45 |
+
+The two calls don't disturb each other. Each call has its own `folder`, `item` and `result`, as you know from chapter 1.
+
+A recursive function needs two things:
+
+| It needs | Here | If it's missing |
+|---|---|---|
+| a case that it can answer without calling itself, the **base case** | a folder without folders inside | the calls never end; Python stops them after about 1000 with a `RecursionError` |
+| a call with something **smaller** | `total(item)`, a part of `folder` | the same |
+
+When you write one, don't follow all levels in your head. Assume that the call for the smaller part already gives the right answer. Then ask only what to do with it.
+
+**Telling the inner call where it is.** Results come up through `return`. Information goes down as an argument. This program prints a menu with its submenus, and each level is indented by two more spaces:
+
+```python
+def outline(entries, depth=0):
+    lines = []
+    for name, children in entries:
+        lines.append("  " * depth + name)       # "  " * 2 is four spaces
+        lines.extend(outline(children, depth + 1))   # the same job, one level deeper
+    return lines
+
+
+menu = [("File", [("Open", []), ("Export", [("PDF", []), ("PNG", [])])]), ("Help", [])]
+assert outline([]) == []                        # the base case: nothing to do
+assert outline(menu) == ["File", "  Open", "  Export", "    PDF", "    PNG", "Help"]
+print(len(outline(menu)), "lines")
+```
+
+The program prints `6 lines`.
+
+The first call uses the default `depth=0`, so nobody outside has to know about it.
+
+| Your data | Use |
+|---|---|
+| a flat row of items | a loop |
+| parts that contain parts of the same kind: folders, menus, comments with replies | recursion |
+
+Chapter 12 uses recursion on larger data.
+
+## Add up nested folders
+id: folder_usage
+difficulty: easy
+minutes: 12
+concepts: recursion, dicts, isinstance
+
+A folder is a dict. Each key is a name. The value is either a whole number, the size of a file, or another dict, a folder inside.
+
+Return a list of two numbers for the whole folder, with everything inside at any depth: how many **files** there are, and how many bytes they have together. Folders themselves don't count as files.
+
+`{"a.txt": 10, "img": {"b.png": 30, "c.png": 5}}` gives `[3, 45]`, and `{"empty": {}}` gives `[0, 0]`.
+
+A file can have the size 0, and it counts as a file. `folder` must stay as it was.
+
+### Hints
+- What are the two kinds of value, and which question tells them apart?
+- Your function returns two numbers. What do you get back if you call it for a folder inside, and what do you do with each of the two?
+- `inner_files, inner_bytes = solve(value)` gives both numbers a name.
+
+### Starter
+```python
+def solve(folder):
+    pass
+```
+
+### Solution
+```python
+def solve(folder):
+    files = 0
+    size = 0
+    for value in folder.values():
+        if isinstance(value, dict):
+            inner_files, inner_size = solve(value)
+            files += inner_files
+            size += inner_size
+        else:
+            files += 1
+            size += value
+    return [files, size]
+```
+
+### Files
+```python file=problem.py
+import copy
+
+from gymkit.spec import Problem
+
+
+def walk(folder):
+    todo, sizes = [folder], []
+    while todo:
+        for value in todo.pop().values():
+            if isinstance(value, dict):
+                todo.append(value)
+            else:
+                sizes.append(value)
+    return [len(sizes), sum(sizes)]
+
+
+def reference(folder):
+    return {"result": walk(folder), "folder afterwards": folder}
+
+
+def call(module, args):
+    folder = copy.deepcopy(args[0])
+    return {"result": module.solve(folder), "folder afterwards": folder}
+
+
+def chain(depth):
+    folder = {"last": 1}
+    for i in range(depth):
+        folder = {"f": i, "inner": folder}
+    return folder
+
+
+def cases():
+    rows = [
+        ({"a.txt": 10, "img": {"b.png": 30, "c.png": 5}}, "one folder inside"),
+        ({"empty": {}}, "an empty folder inside"),
+        ({}, "nothing at all"),
+        ({"a": 7}, "one file"),
+        ({"a": 0, "b": {"c": 0}}, "files of size 0"),
+        ({"x": {"y": {"z": {"f": 4}}, "g": 5}, "h": 6}, "three levels"),
+        ({"one": {"f": 1}, "two": {"f": 2}, "three": {"f": 3}}, "neighbors with the same names"),
+        (chain(100), "100 levels"),
+    ]
+    return [{"folder": f, "_name": n} for f, n in rows]
+
+
+def build():
+    return Problem(slug="folder_usage", title="Add up nested folders", difficulty="easy",
+                   summary="recursion, dicts, isinstance", params=["folder"], reference=reference,
+                   functional_cases=cases, call=call)
+```
+
+### Editorial
+A file is answered at once: one more file, and its size. For a folder inside, the function calls itself and adds both numbers of the answer to its own:
+
+```python
+def solve(folder):
+    files = 0
+    size = 0
+    for value in folder.values():
+        if isinstance(value, dict):
+            inner_files, inner_size = solve(value)
+            files += inner_files
+            size += inner_size
+        else:
+            files += 1
+            size += value
+    return [files, size]
+```
+
+The base case hides in the loop. A folder without folders inside never reaches the recursive call, and an empty one returns `[0, 0]`.
+
+If your result is too small, you probably called `solve(value)` and didn't use what it returned. The inner call has its own `files` and `size`, so its work is lost unless you add it.
+
+`if value:` instead of `isinstance` goes wrong for a file of size 0 and for an empty folder: both count as false.
+
 ## How a decorator works
 id: py_decorators
 minutes: 13
@@ -3608,6 +3811,141 @@ If a decorator misbehaves, it's usually one of these:
 | `'NoneType' object is not callable` | `return wrapper` at the end |
 | the function runs right at the `@` line | you wrote `return wrapper()` with parentheses |
 | every function is called `wrapper` in error messages | `functools.wraps` |
+
+## Write your first decorator
+id: skip_missing
+difficulty: easy
+minutes: 10
+concepts: decorators, args, kwargs, functools.wraps
+
+A weather station sends temperatures, and sometimes a value is missing: it arrives as `None`. Functions such as `to_fahrenheit(celsius)` then stop with a `TypeError`. Checking for `None` at the top of each function would work, but there are thirty of them.
+
+Write the decorator `skip_missing(fn)`. The decorated function
+
+- returns `None` **without calling** the original, if at least one of its arguments is `None`, whether it was passed by position or by name,
+- otherwise calls the original with the same arguments and returns its result,
+- keeps the `__name__` and `__doc__` of the original.
+
+```text
+@skip_missing
+def to_fahrenheit(celsius, digits=1):
+    return round(celsius * 9 / 5 + 32, digits)
+
+to_fahrenheit(20)                  68.0
+to_fahrenheit(None)                None
+to_fahrenheit(20, digits=None)     None
+```
+
+`0`, `""` and `False` are values like any other. Only `None` is missing.
+
+### Hints
+- Take `counted` from the lesson and remove everything about counting. What is left does nothing extra, and that's your start.
+- Inside the wrapper, where do you find the arguments passed by position, and where the named ones? One of the two is a dict. What do you want from it?
+- If a temperature of 0 disappears, look at your condition. Does it ask "is it `None`?" or "does it count as false?"
+
+### Starter
+```python
+def skip_missing(fn):
+    return fn
+```
+
+### Solution
+```python
+import functools
+
+
+def skip_missing(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        for value in [*args, *kwargs.values()]:
+            if value is None:
+                return None
+        return fn(*args, **kwargs)
+    return wrapper
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+DOC = "Add up what arrives."
+
+
+def answer(args, kwargs):
+    return [*args, *(v for _, v in sorted(kwargs.items()))]
+
+
+def reference(calls):
+    out = []
+    for args, kwargs in calls:
+        missing = None in [*args, *kwargs.values()]
+        out.append({"returns": None if missing else answer(args, kwargs), "original called": 0 if missing else 1})
+    return {"calls": out, "__name__": "collect", "__doc__": DOC}
+
+
+def call(module, args):
+    count = [0]
+
+    def collect(*values, **named):
+        count[0] += 1
+        return answer(values, named)
+
+    collect.__doc__ = DOC
+    wrapped = module.skip_missing(collect)
+    out = []
+    for values, named in args[0]:
+        before = count[0]
+        out.append({"returns": wrapped(*values, **named), "original called": count[0] - before})
+    return {"calls": out, "__name__": wrapped.__name__, "__doc__": wrapped.__doc__}
+
+
+def cases():
+    rows = [
+        ([[[20], {}]], "nothing missing"),
+        ([[[None], {}]], "missing by position"),
+        ([[[20], {"digits": None}]], "missing by name"),
+        ([[[20], {"digits": 2}]], "by position and by name"),
+        ([[[1, 2, None], {}], [[1, 2, 3], {}]], "the last of three, then a complete call"),
+        ([[[0], {}], [[""], {}], [[False], {"x": 0}]], "values that count as false"),
+        ([[[], {}]], "no arguments"),
+        ([[[[None]], {}]], "a list with None inside isn't missing"),
+    ]
+    return [{"calls": c, "_name": n} for c, n in rows]
+
+
+def build():
+    return Problem(slug="skip_missing", title="Write your first decorator", difficulty="easy",
+                   summary="decorators, args, kwargs, functools.wraps", params=["calls"], reference=reference,
+                   functional_cases=cases, call=call)
+```
+
+### Editorial
+The wrapper looks at the arguments first, and calls the original only if they are complete:
+
+```python
+import functools
+
+
+def skip_missing(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        for value in [*args, *kwargs.values()]:
+            if value is None:
+                return None
+        return fn(*args, **kwargs)
+    return wrapper
+```
+
+`[*args, *kwargs.values()]` puts all values into one list. Two loops, one over `args` and one over `kwargs.values()`, are just as good. `None in args` is a shorter question for the same thing.
+
+| Mistake | What you see |
+|---|---|
+| `if not value:` | 0 degrees disappears |
+| looking only at `args` | `digits=None` reaches the original |
+| `fn(*args, **kwargs)` without `return` | every call gives `None` |
+| no `functools.wraps` | the name is `wrapper` |
+
+This decorator has no settings. The next lesson adds them.
 
 ## Decorators with arguments
 id: py_decorator_args
@@ -3709,7 +4047,7 @@ Write a decorator `retry(times, on)` that handles this:
 def fetch(): ...
 ```
 
-The tests decorate functions that fail a certain number of times. They check the result, how often the function was called, and its name.
+(The `...` stands for the body, which doesn't matter here.) The tests decorate functions that fail a certain number of times. They check the result, how often the function was called, and its name.
 
 ### Hints
 - Start with the table of three functions from the lesson. What does each one receive and return?
@@ -4451,7 +4789,7 @@ concepts: class, __init__, self, methods, property, __repr__
 > [!NOTE]
 > After this chapter you can:
 > - write a class whose objects can be compared and sorted (lab *Sort release versions*)
-> - name a rule about your data and never break it (lab *Lease pool connections*)
+> - name a rule about your data and never break it (labs *Write your first class* and *Lease pool connections*)
 > - answer questions about "the last 10 seconds" (lab *Build a sliding-window rate limiter*)
 > - undo changes when something fails (lab *Roll back a failed transaction*)
 
@@ -4492,9 +4830,17 @@ You know objects like this already. A list is an object with data (its items) an
 | `__init__` | the method that fills a new instance with its first values | runs at `Download(100)` |
 | `self` | the instance the method is working on | in `d.add(30)`, `self` is `d` |
 
-`self` is the first parameter of each method, and Python fills it in: `d.add(30)` means `Download.add(d, 30)`. Forgetting it in the `def` line is the most common first mistake. The error then says that `add` takes 1 argument but 2 were given.
+`self` is the first parameter of each method, and Python fills it in: `d.add(30)` means `Download.add(d, 30)`.
 
-Each instance has its own attributes. All instances share the methods.
+Each instance has its own attributes. All instances share the methods. Inside a method you reach both only through `self`: `self.size` for a value, and `self.add(5)` to call another method of the same object.
+
+Most first classes fail with one of these messages:
+
+| Message | You forgot |
+|---|---|
+| `add() takes 1 positional argument but 2 were given` | `self` in the `def` line |
+| `NameError: name 'received' is not defined` | `self.` in front of the name |
+| `'Download' object has no attribute 'received'` | to set it in `__init__`, or there's a typo |
 
 **Protecting the rule.** If only `add` changes the number, there is a single place that has to check it:
 
@@ -4554,6 +4900,153 @@ Names with two underscores on both sides are **special methods**. You write them
 Always write a `__repr__`. Without it, you see something like `<Download object at 0x7f3a...>` while you're looking for a bug.
 
 **When is a class worth it?** When data has a rule to protect, or when several functions share the same data. For one function without memory, a function is enough. For a few values without a rule, there is something shorter, which comes next.
+
+## Write your first class
+id: disk_quota
+difficulty: easy
+minutes: 12
+concepts: classes, methods, property, exceptions
+
+Each user of a server may store a limited amount of data, their **quota**. Write `class Quota`, which keeps count for one user and never lets the rule be broken: the used space is at least 0 and at most the limit.
+
+| You write | Effect |
+|---|---|
+| `q = Quota(100)` | a new object with a limit of 100 bytes, and nothing used |
+| `q.use(n)` | `n` more bytes are used |
+| `q.release(n)` | `n` bytes are free again |
+| `q.free` | read without parentheses: how many bytes are left |
+| `repr(q)` | the text `Quota(30/100)`, if 30 of 100 bytes are used |
+
+If a call would break the rule, or if `n` is negative, `use` and `release` raise a `ValueError` and change nothing. Using exactly the rest is allowed, and so is `n = 0`.
+
+### Hints
+- What does an object have to remember between two calls? Give it these values in `__init__`.
+- Compare with `Download` in the lesson. Which of its methods does almost the same as `use`? In which order does it check and change?
+- For `release`, write down which `n` would break the rule. There are two kinds.
+- A `NameError` inside a method often means that `self.` is missing in front of a name.
+
+### Starter
+```python
+class Quota:
+    def __init__(self, limit):
+        self.limit = limit
+
+    def use(self, n):
+        pass
+
+    def release(self, n):
+        pass
+```
+
+### Solution
+```python
+class Quota:
+    def __init__(self, limit):
+        self.limit = limit
+        self._used = 0
+
+    def use(self, n):
+        if n < 0 or n > self.free:
+            raise ValueError(f"can't use {n} bytes of {self!r}")
+        self._used += n
+
+    def release(self, n):
+        if n < 0 or n > self._used:
+            raise ValueError(f"can't release {n} bytes of {self!r}")
+        self._used -= n
+
+    @property
+    def free(self):
+        return self.limit - self._used
+
+    def __repr__(self):
+        return f"Quota({self._used}/{self.limit})"
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(limits, steps):
+    used, out = [0] * len(limits), []
+    for user, method, n in steps:
+        after = used[user] + (n if method == "use" else -n)
+        ok = n >= 0 and 0 <= after <= limits[user]
+        if ok:
+            used[user] = after
+        out.append(["ok" if ok else "ValueError", limits[user] - used[user], f"Quota({used[user]}/{limits[user]})"])
+    return {"at the start": list(limits), "after each step": out}
+
+
+def call(module, args):
+    limits, steps = args
+    quotas = [module.Quota(limit) for limit in limits]
+    start, out = [q.free for q in quotas], []
+    for user, method, n in steps:
+        q = quotas[user]
+        try:
+            getattr(q, method)(n)
+            outcome = "ok"
+        except ValueError:
+            outcome = "ValueError"
+        out.append([outcome, q.free, repr(q)])
+    return {"at the start": start, "after each step": out}
+
+
+def cases():
+    rows = [
+        ([100], [[0, "use", 30]], "use some"),
+        ([100], [[0, "use", 30], [0, "release", 10]], "use, then release"),
+        ([100], [[0, "use", 100], [0, "use", 1]], "exactly full, then one more"),
+        ([100], [[0, "use", 60], [0, "use", 41], [0, "use", 40]], "a refused call changes nothing"),
+        ([100], [[0, "use", 5], [0, "release", 6], [0, "release", 5]], "release more than is used"),
+        ([100], [[0, "use", 50], [0, "use", -10], [0, "release", -10]], "negative numbers"),
+        ([10], [[0, "use", 0], [0, "release", 0]], "zero is allowed"),
+        ([10, 20], [[0, "use", 4], [1, "use", 20], [0, "use", 6]], "two users"),
+        ([0], [[0, "use", 1], [0, "use", 0]], "a limit of 0"),
+    ]
+    return [{"limits": limits, "steps": s, "_name": n} for limits, s, n in rows]
+
+
+def build():
+    return Problem(slug="disk_quota", title="Write your first class", difficulty="easy",
+                   summary="classes, methods, property, exceptions", params=["limits", "steps"], reference=reference,
+                   functional_cases=cases, call=call)
+```
+
+### Editorial
+The object remembers two numbers, the limit and what is used. What is free follows from them, so it's calculated and not stored:
+
+```python
+class Quota:
+    def __init__(self, limit):
+        self.limit = limit
+        self._used = 0
+
+    def use(self, n):
+        if n < 0 or n > self.free:
+            raise ValueError(f"can't use {n} bytes of {self!r}")
+        self._used += n
+
+    def release(self, n):
+        if n < 0 or n > self._used:
+            raise ValueError(f"can't release {n} bytes of {self!r}")
+        self._used -= n
+
+    @property
+    def free(self):
+        return self.limit - self._used
+
+    def __repr__(self):
+        return f"Quota({self._used}/{self.limit})"
+```
+
+Each method checks first and changes afterwards. If you add first and check later, a refused call leaves the wrong number behind.
+
+`-10` is the sneaky case. Without the check, `use(-10)` would release 10 bytes, and `release(-10)` would use them, past the limit if you're unlucky.
+
+If you store `free` as a second number, every method has to change both, and sooner or later one forgets. A property can't get out of date.
 
 ## Dataclasses and enums
 id: py_dataclasses
@@ -4649,6 +5142,20 @@ except ValueError as e:
 ```
 
 The program prints `running ['slow'] | 'runing' is not a valid State`.
+
+**What does `class State(Enum)` mean?** The class in parentheses is the one that the new class builds on. `State` can do everything that `Enum` can, and adds its own values. This is called **inheritance**. The most common use is an error of your own:
+
+```pycon
+>>> class SettingsError(ValueError):
+...     pass
+>>> try:
+...     raise SettingsError("port is missing")
+... except ValueError as e:
+...     print(type(e).__name__, "-", e)
+SettingsError - port is missing
+```
+
+The body is only `pass`, because nothing has to be added. The name alone tells the reader what went wrong. A `SettingsError` **is** a `ValueError`, so `except ValueError` catches it too. Python's own errors are built like that: `FileNotFoundError` is a kind of `OSError`, and almost all of them are a kind of `Exception`. Chapter 18 says when to use inheritance for more than that.
 
 **Why `default_factory`?** A default value is made **once**, when Python reads the class or the function. If that value is a list, everyone shares it, and a tag added to one job would show up on all of them. `field(default_factory=list)` calls `list()` for each new object instead.
 
@@ -5384,6 +5891,8 @@ If the body fails, the exception appears in your function **at the `yield`**, as
 
 > [!WARNING]
 > Don't forget the `raise` in `except`. Without it, the exception ends there, and the program goes on after the `with` as if all were well.
+
+`@contextmanager` works for a method of a class too. It gets `self` first, as always, and you use it with `with store.locked():`.
 
 `with a(), b():` is the short form of two `with` blocks, one inside the other. `b` ends first and `a` last, like brackets.
 
@@ -7060,7 +7569,7 @@ def build():
 ```
 
 ### Editorial
-A function that handles one file calls **itself** for each `include`. That's called recursion, and chapter 12 has a lesson about it. All calls write into the same dict, in the order of the lines, so "the later one wins" needs no extra code.
+A function that handles one file calls **itself** for each `include`. That's recursion, from chapter 4. All calls write into the same dict, in the order of the lines, so "the later one wins" needs no extra code.
 
 The circle needs the right question: is this file **being read right now**, further up the chain? `open_files` holds exactly those files. Each call passes on a new set with itself added, `open_files | {path}`. When the call returns, that set is gone, so including a file twice in a row is fine. With one shared "seen" set, it would be refused.
 
@@ -7607,7 +8116,7 @@ difficulty: medium
 minutes: 20
 concepts: match, patterns, validation
 
-A bot receives webhook payloads, already parsed from JSON, and turns each into a command. `solve(events)` returns one list per event:
+When something happens in one web service, it can send a message to another one. Such a message is called a **webhook**. A bot receives them as nested dicts and lists, and turns each into a command. `solve(events)` returns one list per event:
 
 | Event | Command |
 |---|---|
@@ -7788,7 +8297,7 @@ print(describe(Job))
 
 The program prints `{'name': 'str', 'retries': 'int', 'tags': ['str'], 'owner': ('optional', {'name': 'str'})}`.
 
-`describe` calls **itself** for the parts: the element type of a list, the type inside an optional, each field of a dataclass. The parts are types too, only smaller, until a plain class such as `str` is reached. A function that calls itself is recursive, and it's the natural fit for anything nested.
+`describe` calls **itself** for the parts, like the functions for nested folders in chapter 4: the element type of a list, the type inside an optional, each field of a dataclass. The parts are types too, only smaller, until a plain class such as `str` is reached.
 
 `MISSING` marks a field without a default. It can't be `None`, because `None` is a perfectly good default.
 
@@ -7835,7 +8344,7 @@ from typing import get_args, get_origin, get_type_hints
 
 class ConfigError(Exception):
     def __init__(self, errors):
-        super().__init__("; ".join(errors))
+        super().__init__("; ".join(errors))     # let Exception store the message
         self.errors = errors
 
 
@@ -8009,6 +8518,9 @@ id: py_descriptors
 minutes: 9
 summary: What really happens at a.x and a.x = 5, and how an object can take over both.
 concepts: attribute access, __dict__, __get__, __set__, __set_name__
+
+> [!TIP]
+> This lesson and its lab look behind the scenes of Python. The rest of the Core part doesn't need them, so you can skip both the first time and come back later.
 
 An account's balance and its limit must never be negative. With `@property` from chapter 5, each attribute needs its own pair of methods: one that runs on reading, and a second, marked `.setter`, that runs on `a.balance = ...`:
 
@@ -8530,6 +9042,8 @@ The program prints `['x'] ['y'] done`.
 Most mistakes in such generators happen at the end. When the input stops, there may be an unfinished group, and it's easy to lose. Or there may be nothing left, and then you mustn't hand out an empty group. The `if block:` after the loop takes care of both.
 
 `block = []` makes a **new** list. `block.clear()` would look equivalent, but the caller already holds the old list, and you would empty it in their hands. It's the shared-object effect from chapter 1.
+
+If a generator should hand out everything from another iterable, `yield from block` is short for `for line in block: yield line`.
 
 ## Batch log lines for upload
 id: batch_scans
@@ -9382,7 +9896,7 @@ concepts: standard library, collections, itertools, statistics, help
 > After this chapter you can:
 > - find the module that already does what you need
 > - count, group and look up values in sorted lists (labs *Count the top words* and *Fill histogram buckets*)
-> - calculate with money and dates without surprises (labs *Split a bill to the cent* and *Review: The monthly payment*)
+> - calculate with money and dates without surprises (labs *Split a bill to the cent*, *Challenge: Who has to be reminded?* and *Review: The monthly payment*)
 
 Python comes with about 200 modules. They need no installation, they're tested by millions of programs, and the important parts are written in C, so they're faster than what you'd write in Python. Before you write a helper that sounds general, such as counting, grouping, dates or searching a sorted list, check whether it exists.
 
@@ -9491,6 +10005,16 @@ The program prints `[('GET', 3), ('DELETE', 2), ('PUT', 1)] [('z', 2), ('a', 2)]
 `most_common(k)` returns the `k` largest counts. Look at the tie: `z` and `a` both occur twice, and `z` is listed first, because it **appeared first** in the text. The order of equal counts depends on the input.
 
 That's fine for a quick look, but not for a report that should be the same every time, and not if somebody asks for "ties alphabetically". Then sort the items yourself with the key from chapter 3, `(-count, name)`, and cut the list after `k`. Cutting first and sorting afterwards is wrong: on a tie at the edge, the wrong word may already have been cut off.
+
+**Getting the words out of a text.** `"Stop, don't!".split()` gives `"Stop,"` and `"don't!"`, with the punctuation still attached. The module `re` finds the parts that fit a **pattern**, called a regular expression. You write a pattern as `r"..."`, so that Python leaves its special characters alone:
+
+| Pattern | Fits |
+|---|---|
+| `[a-z]` | one small letter from a to z |
+| `[a-z']` | one small letter or an apostrophe |
+| `[a-z']+` | one or more of these in a row, as many as possible |
+
+`re.findall(r"[a-z']+", "stop, don't!")` returns the list `["stop", "don't"]`. Patterns can do much more, but this one is enough for the next lab.
 
 ## Count the top words
 id: top_words
@@ -9612,7 +10136,7 @@ difficulty: medium
 minutes: 15
 concepts: bisect, accumulate, Prometheus histograms
 
-A Prometheus histogram stores **cumulative** counts: bucket `le=b` counts samples less than or equal to `b`, and a final `+Inf` bucket counts all samples. `bounds` is sorted and strictly increasing. Return the cumulative counts, one per bound, then the total.
+Prometheus is a program that collects measurements from servers, such as how long requests took. It doesn't keep each sample. It counts how many fall below certain bounds, in a **histogram**. The counts are **cumulative**: bucket `le=b` counts samples less than or equal to `b`, and a final `+Inf` bucket counts all samples. `bounds` is sorted and strictly increasing. Return the cumulative counts, one per bound, then the total.
 
 `solve([0.1, 0.5, 1.0], [0.05, 0.1, 0.3, 2.0])` gives `[2, 3, 3, 4]`. A sample equal to a bound belongs in that bucket.
 
@@ -10094,6 +10618,91 @@ def solve(samples, p, k, min_count):
     return rows[:k]
 ```
 
+## Calculate with dates
+id: py_dates
+minutes: 10
+summary: Count days, move by a number of days, read and write dates, and know what a time zone changes.
+concepts: datetime, date, timedelta, ISO 8601, time zones
+
+A library book was due on 27 February, and today is 12 March. How many days is it late? You could count on your fingers, if you know how long February is this year. A program shouldn't: months have different lengths, and leap years make it worse. The module `datetime` knows the calendar:
+
+```pycon
+>>> from datetime import date, timedelta
+>>> due = date(2026, 2, 27)
+>>> late = date(2026, 3, 12) - due
+>>> late.days
+13
+>>> due + timedelta(days=3)
+datetime.date(2026, 3, 2)
+```
+
+The difference of two dates isn't a number but a **timedelta**, a span of time. These are the types:
+
+| Type | Is | Example |
+|---|---|---|
+| `date` | a day | `date(2026, 3, 12)` |
+| `datetime` | a day and a time | `datetime(2026, 3, 12, 14, 30)` |
+| `timedelta` | a span, such as 3 days or 90 seconds | `timedelta(days=3)`, `timedelta(seconds=90)` |
+
+And this is what you can do with a date `d`:
+
+| You write | You get |
+|---|---|
+| `d.year`, `d.month`, `d.day` | its parts, as ints |
+| `d2 - d1` | a `timedelta`; `.days` is the number of days, negative if `d2` is earlier |
+| `d + timedelta(days=7)` | the date a week later |
+| `d1 < d2` | is `d1` earlier? Also works with `sorted`, `min`, `max` |
+| `d.weekday()` | 0 for Monday to 6 for Sunday |
+| `d.replace(day=1)` | the same month, first day |
+| `date.today()` | the current day |
+
+There is no `timedelta(months=1)`, because "a month" isn't a fixed number of days. What is one month after 31 January? You have to decide that yourself.
+
+**Dates as text.** Write them as year, month, day: `2026-03-12`. This form is an international standard, ISO 8601. Everybody reads it the same way, while `03/12/2026` is in March for some people and in December for others. As text, it even sorts correctly.
+
+| You write | You get |
+|---|---|
+| `date.fromisoformat("2026-03-12")` | the date; a `ValueError` if there's no such day |
+| `d.isoformat()` | `"2026-03-12"` |
+| `f"{d:%d.%m.%Y}"` | `"12.03.2026"`, for people who want to see it that way |
+
+```python
+from datetime import date, datetime, timedelta, timezone
+
+
+def days_late(due, today):
+    late = date.fromisoformat(today) - date.fromisoformat(due)
+    return max(late.days, 0)                    # early or on time: 0
+
+
+assert days_late("2026-02-27", "2026-03-12") == 13
+assert days_late("2028-02-27", "2028-03-12") == 14      # 2028 is a leap year
+assert days_late("2026-03-12", "2026-03-01") == 0
+
+try:
+    date.fromisoformat("2026-02-30")
+except ValueError:
+    problem = "no such day"
+
+order = datetime(2026, 3, 1, 23, 30, tzinfo=timezone.utc)
+in_paris = order.astimezone(timezone(timedelta(hours=1)))
+assert in_paris == order                        # the same moment ...
+print(problem, "|", order.date(), in_paris.date())   # ... on two different days
+```
+
+The program prints `no such day | 2026-03-01 2026-03-02`.
+
+**Time zones.** An order arrives half an hour before midnight in London. In Paris it's already the next day. So a time without a zone is only half of the information. Two rules avoid most trouble:
+
+| Rule | You write |
+|---|---|
+| store and compare times in UTC, the world's common time | `datetime.now(timezone.utc)` |
+| convert only when you show them to somebody | `t.astimezone(ZoneInfo("Europe/Paris"))` |
+
+`ZoneInfo` comes from the module `zoneinfo` and knows the rules for summer time. The fixed distance of one hour in the program above doesn't.
+
+As with the sliding window in chapter 5, `days_late` gets today's date as an argument. So you can test it for any day.
+
 ## Challenge: Who has to be reminded?
 id: payment_reminders
 difficulty: medium
@@ -10456,6 +11065,86 @@ Why refuse `12.5`? It could mean 12.50, or somebody forgot a digit. When money i
 `isdigit` alone accepts characters such as `²`, and `int` fails on them. `isascii` keeps them out.
 
 Next, the expenses need a place where they stay after the program has ended.
+
+## Keep data as JSON
+id: py_json
+minutes: 10
+summary: Turn dicts and lists into text and back, and check what you read before you trust it.
+concepts: json, dumps, loads, validation, JSON lines
+
+An expense is a dict in your program. When the program ends, it's gone, and a file can hold only text. So you need a way to write a dict as text, and to get the same dict back tomorrow.
+
+The usual form is **JSON**. It looks almost like Python, and nearly every language can read it. That's why web services use it too:
+
+```pycon
+>>> import json
+>>> text = json.dumps({"name": "tea", "cents": 300, "note": None})
+>>> text
+'{"name": "tea", "cents": 300, "note": null}'
+>>> json.loads(text)["cents"]
+300
+```
+
+| You write | From | To |
+|---|---|---|
+| `json.dumps(value)` | a value | text; the `s` stands for "string" |
+| `json.loads(text)` | text | a value |
+| `json.dump(value, f)`, `json.load(f)` | the same | with an open file instead of a string |
+
+Not everything survives the trip:
+
+| In Python | In JSON | You get back |
+|---|---|---|
+| dict | `{"tea": 3}` | a dict, but all its keys are strings: `{1: "a"}` becomes `{"1": "a"}` |
+| list | `[1, 2]` | a list |
+| tuple | `[1, 2]` | a **list** |
+| `True`, `False`, `None` | `true`, `false`, `null` | the same values |
+| a set, a date, a `Decimal` | | a `TypeError`: turn it into a list or a text first |
+
+**Letters such as é.** By default, `dumps` writes them in a coded form that works everywhere and that nobody can read. With `ensure_ascii=False` they stay as they are. Then the file has to be UTF-8, and you say that in `open` anyway.
+
+**Reading is the hard part.** Your program didn't necessarily write what it reads. The last line may be cut off, or somebody changed the file by hand. Two different things can be wrong:
+
+| Text | Problem | How you notice |
+|---|---|---|
+| `{"x": 1, "y"` | it isn't JSON | `json.loads` raises a `json.JSONDecodeError`, a kind of `ValueError` |
+| `17` or `[]` | it's JSON, but not what you expected | nobody tells you, so **check it** |
+
+This program reads points, each with the whole numbers `x` and `y`:
+
+```python
+import json
+
+
+def read_point(line):
+    """The point as a tuple, or None if the line holds anything else."""
+    try:
+        value = json.loads(line)
+    except json.JSONDecodeError:
+        return None                             # not JSON at all
+    if not isinstance(value, dict):
+        return None                             # JSON, but a list or a number
+    x, y = value.get("x"), value.get("y")       # None if the key is missing
+    if type(x) is not int or type(y) is not int:
+        return None
+    return x, y
+
+
+assert read_point('{"x": 1, "y": 2}') == (1, 2)
+assert read_point('{"x": 1, "y"') is None       # cut off
+assert read_point("[1, 2]") is None
+assert read_point('{"x": 1}') is None
+assert read_point('{"x": 1, "y": true}') is None
+
+saved = json.dumps({"city": "Orléans"}, ensure_ascii=False)
+print(saved, json.loads(saved)["city"])
+```
+
+The program prints `{"city": "Orléans"} Orléans`.
+
+Why `type(x) is not int` and not `isinstance`? In Python, `True` counts as a kind of int, so `isinstance(True, int)` is `True`. `type` gives the exact type and tells them apart.
+
+**One value per line.** If a file holds one large JSON list, you have to write all of it again to add an item. So programs that only add something at the end write one JSON value per line, called **JSON Lines**. By default `dumps` never puts a line end into its text, so each line is complete. You read such a file line by line, as in chapter 6, and call `loads` for each.
 
 ## Store the expenses
 id: expense_storage
@@ -13593,7 +14282,7 @@ concepts: recursion, base case, nested data, trees
 
 JSON can be nested: a dict in a list in a dict, to any depth. A loop handles one level and two loops handle two. How many loops do you write if you don't know the depth?
 
-None. You write a function that handles **one** level and calls **itself** for everything inside. That's recursion, and it works because each part of the data is again data of the same kind, only smaller.
+You know the answer from chapter 4: none. You write a function that handles **one** level and calls **itself** for everything inside. That's recursion, and it works because each part of the data is again data of the same kind, only smaller.
 
 Start with something small. The sum of a nested list is the sum over its items, where an item that is itself a list is replaced by *its* sum:
 
