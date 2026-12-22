@@ -131,6 +131,7 @@ async function check(browser, width) {
       workspace:{version:"2205.14135v2",explanation:"Member explanation",ratings:{mass:{known:true,time:1}},threads:[{id:"old-thread",channels:{},role:0}]},
       notes:[{id:"old",text:"member note",area:"overview",mode:"master",label:"Overview"}]}));
   },[paper,notebook]);
+  await page.click("#step-problem .pl-help summary");
   await page.click("#step-problem [data-term=attention]");
   await page.click("#step-problem [data-rate=yes]");
   await page.click("[data-branch]");
