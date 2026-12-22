@@ -1,0 +1,15 @@
+#[total]
+pub fn solve(limit: u8) -> u8
+    ensures { result ≡ limit }
+{
+    let mut count = 0;
+    for i in 0..limit {
+        count += 1;
+    }
+    count
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", solve(9));
+}

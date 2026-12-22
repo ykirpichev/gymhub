@@ -18,4 +18,4 @@ use Rattle.dock.crate.needs as needs
 from std.Logic use inl, inr
 
 pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record { prove = λ known. omega; overflow_add-result = λ known. known.prove; returns = λ known. ? }
+solve = record { prove = λ known. omega; overflow_add-result = λ known. known.prove; returns = λ known. grind_qf }

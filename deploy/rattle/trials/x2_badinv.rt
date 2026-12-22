@@ -1,0 +1,24 @@
+#[total]
+pub fn solve(limit: u8) -> u8
+    ensures { result ≡ limit }
+{
+    let mut count = 0;
+    for i in 0..limit {
+        count += 1;
+    }
+    count
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", solve(9));
+}
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Prim.Native.Nat use ◌≤◌
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-i = λ now. now.count ≤ now.i;
+}

@@ -24,6 +24,6 @@ from Prim.Native.Nat use ◌+◌
 from std.Path use ◌≡◌
 abbrev pub solve {𝓁} : solve-given {𝓁, _}
 solve = record {
-  loop = λ now. now.from + now.to ≡ now.left + now.right;
-  loop-measure = λ now. now.from;
+  loop-from = λ now. now.from + now.to ≡ now.left + now.right;
+  loop-from-measure = λ now. now.from;
 }
