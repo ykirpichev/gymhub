@@ -17,6 +17,8 @@ Learn Rust from ownership and borrowing to sound unsafe code, locks, an async ex
 
 Each lab follows a short lesson with a complete program. Run it, break it the way the lesson suggests and read the compiler's diagnostic before you start the exercise.
 
+**Where to start.** If Rust is your first systems language, begin at chapter 1 and do every lab. If you program in another language, read the lessons of chapters 1 and 2 quickly and slow down at chapter 3, where ownership begins. If you already write Rust, try the last lab of chapters 10 and 22. If both pass without much trouble, start at chapter 23. Parts 1 and 2 take about 23 hours and part 3 about 25.
+
 - [The Rust Programming Language](https://doc.rust-lang.org/book/): Language concepts and larger examples.
 - [Standard library](https://doc.rust-lang.org/std/): Search for a type or method, such as u8, str or split_once.
 - [Rust by Example](https://doc.rust-lang.org/rust-by-example/): Edit and run short programs online.
@@ -11552,6 +11554,8 @@ concepts: arena, Vec, indices, linked list, free list
 
 A doubly linked list has two links to each node, so neither neighbor can own it. `Rc<RefCell<Node>>` with `Weak` back links works but adds reference counts and runtime borrow checks. A simpler design gives one `Vec` ownership of every node and stores positions as links.
 
+You have met both alternatives. Chapter 9 built a tree from `Rc` and `Weak`, and chapter 28 built lists and trees from `Box`, where each node has exactly one owner. The typed handles of chapter 27 were already indices into a `Vec`. This chapter uses that idea for three structures where nodes point at each other in several directions.
+
 ```rust
 const NONE: usize = usize::MAX;
 
@@ -12437,7 +12441,7 @@ minutes: 10
 summary: Look up the entries on both sides of a key and merge ranges that touch.
 concepts: BTreeMap, range, next_back, intervals
 
-A downloader records which bytes of a file have arrived. Pieces arrive out of order. The map stores disjoint ranges as `start → end`.
+A downloader records which bytes of a file have arrived. Pieces arrive out of order. The map stores disjoint ranges as `start → end`. Chapter 13 used `BTreeMap::range` to find the entry at or before a key. Here the same query finds the neighbors that a new range touches.
 
 ```rust
 use std::collections::BTreeMap;
@@ -12928,7 +12932,7 @@ minutes: 13
 summary: Use MaybeUninit with a flag that records whether a value exists, and drop the value exactly once.
 concepts: unsafe, MaybeUninit, SAFETY, Drop, invariants
 
-`Option<T>` stores a value and a tag. Collections cannot afford a tag per element, so `Vec<T>` keeps one length and leaves the unused capacity uninitialized. This single slot shows the same technique at the smallest size.
+`Option<T>` stores a value and a tag. Collections cannot afford a tag per element, so `Vec<T>` keeps one length and leaves the unused capacity uninitialized. This single slot shows the same technique at the smallest size. The raw pointers of the previous lessons always pointed at initialized values. Here the code itself has to track which memory holds a value, and the compiler no longer runs `Drop` for you.
 
 ```rust
 use std::mem::MaybeUninit;
@@ -14350,7 +14354,7 @@ minutes: 12
 summary: Pair a Mutex with a Condvar and check the condition again after every wakeup.
 concepts: Condvar, Mutex, wait_while, notify_all, spurious wakeup
 
-A server starts four workers and must not accept traffic until all of them have loaded their data. Checking a counter in a loop would burn a core. A `Condvar` lets the server sleep until a worker changes the counter.
+A server starts four workers and must not accept traffic until all of them have loaded their data. Checking a counter in a loop would burn a core. A `Condvar` lets the server sleep until a worker changes the counter. Chapter 9 shared data with `Arc<Mutex<T>>`, and chapter 20 passed messages through channels. A condition variable is the piece a channel is built from: a way to wait for a change to data behind a lock.
 
 ```rust
 use std::sync::{Condvar, Mutex};
@@ -14741,7 +14745,7 @@ minutes: 11
 summary: Let workers claim the next index from an atomic counter so slow items do not hold up a fixed share.
 concepts: AtomicUsize, fetch_add, thread::scope, load balancing
 
-Splitting a batch into equal chunks works when all items cost the same. If one chunk holds the slow items, its worker finishes last while the others sit idle. Workers can claim items one at a time instead.
+Splitting a batch into equal chunks works when all items cost the same. If one chunk holds the slow items, its worker finishes last while the others sit idle. Workers can claim items one at a time instead. One `fetch_add` from chapter 20 is enough to hand out the next index.
 
 ```rust
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18069,7 +18073,7 @@ minutes: 11
 summary: Distinguish incomplete input from invalid input and return slices that borrow from the buffer.
 concepts: zero-copy, lifetimes, byte slices, incremental parsing
 
-A network buffer can end in the middle of a message. The parser then needs a third answer besides success and failure. This one reads commands such as `SET color blue` that end with a newline.
+A network buffer can end in the middle of a message. The parser then needs a third answer besides success and failure. This one reads commands such as `SET color blue` that end with a newline. The frame buffer of chapter 19 solved the same problem for frames with a length prefix. Text protocols add a second goal: the result should borrow from the buffer and not copy each field.
 
 ```rust
 #[derive(Debug, PartialEq)]
@@ -18824,6 +18828,8 @@ summary: Frame each record with lengths and a CRC-32 so a reader can tell where 
 concepts: append-only log, CRC-32, durability, framing
 
 Overwriting a file in place is risky. If power fails halfway through, the old value is gone and the new one is incomplete. A log only appends. An interrupted write can damage the last record, and everything before it stays intact.
+
+This project combines what the course has built so far: binary records from chapter 17, error types from chapter 14, ordered maps from chapter 13, a trait that stands in for the disk in tests, and the lazy merge of chapter 36. Each lab adds one layer, and the last lesson wraps the store in a command-line program.
 
 ```rust
 fn crc32(bytes: &[u8]) -> u32 {
@@ -19683,7 +19689,7 @@ minutes: 11
 summary: Keep the next item of every stream in a heap and refill from the stream that supplied the smallest one.
 concepts: BinaryHeap, Reverse, iterators, k-way merge
 
-Compaction reads several sorted files and writes one. Loading everything and sorting it again would need memory for all of the data. A merge holds one item per input.
+Compaction reads several sorted files and writes one. Loading everything and sorting it again would need memory for all of the data. A merge holds one item per input. You wrote this merge as a lazy iterator in chapter 36. Compaction adds one rule: when two files hold the same key, the newer file wins.
 
 ```rust
 use std::cmp::Reverse;
