@@ -38,7 +38,10 @@ ARENA_PATHS = (
 # A course (gymhub/curricula/<id>.gym.md) reaches the test modules that name it, plus these checks of every course.
 COURSE = re.compile(r"gymhub/curricula/([a-z0-9][a-z0-9_-]*)\.gym\.md")
 EVERY_COURSE = {"course_stories", "local_board"}
-DOCS = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "CLAUDE.md", "SECURITY.md"}
+DOCS = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "CLAUDE.md", "SECURITY.md",
+        # Recorded test times and counts: they only balance shards (and mark tests slow), and the tests a PR
+        # adds or changes are selected by their own files.
+        "tests/durations.json", "tests/test-counts.json", "tests/durations-firestore.json"}
 
 
 def imports(path, tree):
