@@ -133,7 +133,7 @@ pub ruleset default_tactic = (auto, append-nil, append_assoc, insert-from, inser
 1. `Ordered` is a **predicate**, a definition that gives a claim (`Type`) and not a number. `From low xs` says that the first item is at least `low`, and that every later item is at least the one before it.
 2. `count key xs` tells how often `key` occurs. The clause `same` says that every number occurs as often in the result as in the input. Together, the two clauses leave only one possible result.
 3. `insert` promises to equal `specs.insert`, a short definition of the same step. `left` says what is still to be written: the rest with the key put into it, or only the rest once `placed` is true.
-4. Two lemmas say what the definition does. `insert-from` keeps a list in order, and `insert-count` adds one to the count of the new item. Each goes through the list by induction, as in the last chapter.
+4. Two lemmas say what the definition does. `insert-from` keeps a list in order, and `insert-count` adds one to the count of the new item. Each goes through the list by induction.
 5. The loop of `sort` needs both facts: `out` is in order, and the counts of `out` and of the items left add up to the counts of the input.
 
 **Split the work.** The loop proof talks about variables such as `placed`, and the lemmas talk about lists. The definition `specs.insert` stands between them. You could try to prove the order directly in the loop, but then each invariant would have to carry all the facts at once. Most larger proofs in Rattle are split this way: the code equals a simple function, and lemmas say what the function does.
@@ -163,7 +163,7 @@ concepts: sorting, permutation, induction, lemmas
 
 A leaderboard shows all scores of a round, the highest first. For `[5, 2, 9, 2]` it shows `[9, 5, 2, 2]`. Players complain that some of them vanish.
 
-The contract has two parts: the result is falling, and every number occurs as often as in `scores`. The definition `insert` in `specs/Lib.antt` is right. Three things are missing:
+The contract has two parts: the result never rises, and every number occurs as often as in `scores`. The definition `insert` in `specs/Lib.antt` is right. Three things are wrong or missing:
 
 1. The body of `insert` drops a score that is already on the board. Repair it.
 2. The loop of `solve` keeps only the order in its invariant. Add the fact about the counts.
@@ -631,7 +631,16 @@ pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1)
 reverse-last xs last found =
     grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
+-- Moving the last item to the other vector, seen from both sides
+pub move-last : (xs more : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ more) ≡ xs ++ more
+move-last xs more last found =
+    grind (split-last xs last found, append_assoc (take (length xs - 1) xs) (last ∷ []) more)
+
+pub reverse-push : (xs : List ℕ) (last : ℕ) → reverse (xs ++ (last ∷ [])) ≡ last ∷ reverse xs
+reverse-push xs last = grind (reverse-append xs (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, move-last, reverse-push)
 ```
 
 **Expected output**
@@ -645,7 +654,8 @@ pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reve
 1. `Value` is `List ℕ`, so a contract sees a queue as one list. The line `ghost Queue` says which list: `front` read backward, followed by `back`.
 2. `push` promises that the item is added at the end of the list. It never mentions a vector.
 3. `pop` has more to do when `front` is empty. The loop moves everything from `back` to `front`, which turns the order around. The list that the queue stands for is the same before and after.
-4. Callers get two facts from `pop`: the result was the first item, and the others are left. An empty queue gives 0.
+4. In the proof of the loop, `now.fields_of-self.back` is the vector itself and not the model, and `-initial` is its value before the loop. The invariant says that the items that have left `back` sit in reverse in `front`. The lemmas say what taking the last item does to a list, and you can read them as given.
+5. Callers get two facts from `pop`: the result was the first item, and the others are left. An empty queue gives 0.
 
 **Why this pays off.** Each item moves once from `back` to `front`, so a long run of calls stays fast on average. That argument is about speed, and callers don’t have to know it. You could switch to a `VecDeque` tomorrow. If the new type has the same model and the same clauses, no caller’s proof changes.
 
@@ -800,7 +810,16 @@ pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1)
 reverse-last xs last found =
     grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
+-- Moving the last item to the other vector, seen from both sides
+pub move-last : (xs more : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ more) ≡ xs ++ more
+move-last xs more last found =
+    grind (split-last xs last found, append_assoc (take (length xs - 1) xs) (last ∷ []) more)
+
+pub reverse-push : (xs : List ℕ) (last : ℕ) → reverse (xs ++ (last ∷ [])) ≡ last ∷ reverse xs
+reverse-push xs last = grind (reverse-append xs (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, move-last, reverse-push)
 ```
 
 ### Solution
@@ -924,7 +943,16 @@ pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1)
 reverse-last xs last found =
     grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
+-- Moving the last item to the other vector, seen from both sides
+pub move-last : (xs more : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ more) ≡ xs ++ more
+move-last xs more last found =
+    grind (split-last xs last found, append_assoc (take (length xs - 1) xs) (last ∷ []) more)
+
+pub reverse-push : (xs : List ℕ) (last : ℕ) → reverse (xs ++ (last ∷ [])) ≡ last ∷ reverse xs
+reverse-push xs last = grind (reverse-append xs (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, move-last, reverse-push)
 ```
 
 ### Files
@@ -1084,7 +1112,16 @@ pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1)
 reverse-last xs last found =
     grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
+-- Moving the last item to the other vector, seen from both sides
+pub move-last : (xs more : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ more) ≡ xs ++ more
+move-last xs more last found =
+    grind (split-last xs last found, append_assoc (take (length xs - 1) xs) (last ∷ []) more)
+
+pub reverse-push : (xs : List ℕ) (last : ℕ) → reverse (xs ++ (last ∷ [])) ≡ last ∷ reverse xs
+reverse-push xs last = grind (reverse-append xs (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, move-last, reverse-push)
 ```
 
 ## Test a definition before you trust it
@@ -1176,7 +1213,7 @@ pub ruleset default_tactic = (auto, at-most-all)
 1. `longest run days` carries the streak that is running now. A 0 makes it longer, any other day starts again from 0, and `max` keeps the best value seen.
 2. `two-of-five` is a test. Both sides compute to a number, and `refl` proves that they are the same number. A wrong expectation is an error when you check the file.
 3. `no-days` tests the boundary, an empty list.
-4. `at-most-all` is a **law**, a fact that has to hold for every list if the definition means what you think. A streak can’t be longer than the running one plus all days left. The loop needs this law as well: it shows that the count fits in a `u8`.
+4. `at-most-all` is a **law**, a fact that has to hold for every list if the definition means what you think. A streak can’t be longer than the running one plus all days left. Its proof is an induction, because no list of examples covers every list.
 
 **What to test**
 
@@ -1406,7 +1443,7 @@ total (x ∷ rest) = x + total rest
 
 //@ proofs/Lib.antt
 from Prim.Native.Nat use zero, suc
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌, ◌≢◌
 from native.List use set, get_elem?
 from std.Option use some as Some
 from Rattle.dock.specs use total
@@ -1418,7 +1455,16 @@ total-set [] i old new found = grind
 total-set (x ∷ rest) zero old new found = grind
 total-set (x ∷ rest) (suc i) old new found = grind (total-set rest i old new found)
 
-pub ruleset default_tactic = (auto, total-set)
+-- A write leaves every other position as it was
+pub read-other : (xs : List ℕ) (i j new value : ℕ) → i ≢ j → get_elem? (set xs i new) j ≡ Some value
+    → get_elem? xs j ≡ Some value
+read-other [] i j new value differ found = grind
+read-other (x ∷ rest) zero zero new value differ found = grind
+read-other (x ∷ rest) zero (suc j) new value differ found = grind
+read-other (x ∷ rest) (suc i) zero new value differ found = grind
+read-other (x ∷ rest) (suc i) (suc j) new value differ found = grind (read-other rest i j new value)
+
+pub ruleset default_tactic = (auto, total-set, read-other)
 ```
 
 **Expected output**
@@ -1432,7 +1478,8 @@ pub ruleset default_tactic = (auto, total-set)
 1. The contract compares one number before and after the call: the total of all bins. The two positions must exist, and nothing else is asked of the caller.
 2. The body checks everything before the first write. If the first bin has too few boxes or the second has no room, nothing changes. The second call in `main` is refused for that reason, since 250 + 7 is more than 255.
 3. `total-set` says what one changed item does to the total: the new total plus the old item equals the old total plus the new item. It avoids subtraction, which would stop at 0.
-4. The tactic uses the lemma twice, once for each changed bin. The `count` taken from one bin is the `count` added to the other, so the two changes cancel out.
+4. `read-other` says that a write leaves the other positions alone. The tactic needs it to know that the second bin still has room after the first write.
+5. The tactic uses `total-set` twice, once for each changed bin. The `count` taken from one bin is the `count` added to the other, so the two changes cancel out.
 
 **What the law doesn’t say.** A conservation law is strong and still incomplete. Here are bodies that keep it:
 
@@ -1444,7 +1491,7 @@ pub ruleset default_tactic = (auto, total-set)
 
 So use it as one clause among others. The other clauses may be long and may change with every version of the program. This one stays, and it is the one to show to an auditor.
 
-**The same bin twice.** Why does the body ask `from == to`? Remove that test, and the checker can’t show that the last addition fits. The room was checked before the first write, and if both positions are the same, that write changed the bin. A version that reads both bins first and then writes both sums would be worse: with one bin in both roles it creates boxes from nothing. This pair of equal arguments is a famous source of bugs in payment code.
+**The same bin twice.** Why does the body ask `from == to`? Without that test, the body would still be right: one bin gives `count` away and gets it back. But the room was checked before the first write, so the proof would need one more fact, about reading an item that was just written. Leaving the case out keeps the proof short. A version that reads both bins first and then writes both sums would be worse: with one bin in both roles it creates boxes from nothing. This pair of equal arguments is a famous source of bugs in payment code.
 
 **Predict** · Suppose the last line were `bins[to] = bins[to].saturating_add(count)`, and the check for room were gone. Would the contract still be proved?
 
@@ -1466,14 +1513,14 @@ A game keeps the coins of each player in a byte. `solve` moves `amount` coins fr
 - If a position doesn’t exist, the sender has too few coins or the receiver has no room, nothing changes.
 - The total of all accounts is the same before and after. The contract says so.
 
-For `[9, 4, 250]`, from 0 to 1, with 5 coins, the result is `[4, 9, 250]`. From 1 to 2 with 7 coins, nothing changes.
+For `[9, 4, 250]`, from 0 to 1, with 5 coins, the result is `[4, 9, 250]`. From 0 to 2 with 6 coins, nothing changes, because 250 + 6 is more than 255.
 
 The starter uses `saturating_add`, so coins vanish when the receiver is nearly full. Repair the body. Then complete the lemma `total-set` in `proofs/Lib.antt`, which says what one changed item does to a total.
 
 ### Hints
-- Before anybody pays, ask whether the coins fit: `book[to] > 255 - amount`. Then an ordinary addition is safe, unless the receiver’s account changed in between. When does that happen?
-- The lemma has the same shape as in the lesson: the new total plus the old item equals the old total plus the new item.
-- Its proof splits on the position. For position 0, the changed item is the first one, and `grind` can finish. For `suc i`, give `grind` the lemma for `rest` and `i`.
+- Before anybody pays, ask whether the coins fit: `book[to] > 255 - amount`. Then an ordinary addition is safe. If sender and receiver are the same, return at once. That case would need a proof of its own.
+- `get_elem? xs i ≡ Some old` says that the item at position `i` is `old`. The lemma has the same shape as in the lesson: the new total plus the old item equals the old total plus the new item.
+- For the empty list, `grind` finishes. For `x ∷ rest`, split on the position. For position 0, the changed item is the first one, and `grind` can finish. For `suc i`, give `grind` the lemma for `rest` and `i`.
 
 ### Starter
 ```rattle
@@ -1504,7 +1551,7 @@ total (x ∷ rest) = x + total rest
 
 //@ proofs/Lib.antt
 from Prim.Native.Nat use zero, suc
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌, ◌≢◌
 from native.List use set, get_elem?
 from std.Option use some as Some
 from Rattle.dock.specs use total
@@ -1514,7 +1561,16 @@ pub total-set : (xs : List ℕ) (i old new : ℕ) → get_elem? xs i ≡ Some ol
     → total (set xs i new) + old ≡ total xs + new
 total-set xs i old new found = ?
 
-pub ruleset default_tactic = (auto, total-set)
+-- A write leaves every other position as it was
+pub read-other : (xs : List ℕ) (i j new value : ℕ) → i ≢ j → get_elem? (set xs i new) j ≡ Some value
+    → get_elem? xs j ≡ Some value
+read-other [] i j new value differ found = grind
+read-other (x ∷ rest) zero zero new value differ found = grind
+read-other (x ∷ rest) zero (suc j) new value differ found = grind
+read-other (x ∷ rest) (suc i) zero new value differ found = grind
+read-other (x ∷ rest) (suc i) (suc j) new value differ found = grind (read-other rest i j new value)
+
+pub ruleset default_tactic = (auto, total-set, read-other)
 ```
 
 ### Solution
@@ -1546,7 +1602,7 @@ total (x ∷ rest) = x + total rest
 
 //@ proofs/Lib.antt
 from Prim.Native.Nat use zero, suc
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌, ◌≢◌
 from native.List use set, get_elem?
 from std.Option use some as Some
 from Rattle.dock.specs use total
@@ -1558,7 +1614,16 @@ total-set [] i old new found = grind
 total-set (x ∷ rest) zero old new found = grind
 total-set (x ∷ rest) (suc i) old new found = grind (total-set rest i old new found)
 
-pub ruleset default_tactic = (auto, total-set)
+-- A write leaves every other position as it was
+pub read-other : (xs : List ℕ) (i j new value : ℕ) → i ≢ j → get_elem? (set xs i new) j ≡ Some value
+    → get_elem? xs j ≡ Some value
+read-other [] i j new value differ found = grind
+read-other (x ∷ rest) zero zero new value differ found = grind
+read-other (x ∷ rest) zero (suc j) new value differ found = grind
+read-other (x ∷ rest) (suc i) zero new value differ found = grind
+read-other (x ∷ rest) (suc i) (suc j) new value differ found = grind (read-other rest i j new value)
+
+pub ruleset default_tactic = (auto, total-set, read-other)
 ```
 
 ### Files
@@ -1597,7 +1662,7 @@ def build():
 ### Editorial
 The proof goes through the body path by path. When a transfer is refused, the list is the old one. When it goes through, `total-set` applies once for each write.
 
-The test `from == to` keeps the check for room valid. Without it, `book[to]` might be the account that has just paid, and the checker can’t connect it with the value that you compared before. A transfer to yourself changes nothing, so refusing it gives the right accounts.
+The test `from == to` is there for the proof. The body would be right without it: the account pays and gets the same coins back. But the check for room looked at the account before it paid, so the proof would need one more fact about reading an item that was just written. A transfer to yourself changes nothing, so returning at once gives the right accounts.
 
 The contract still accepts a body that never moves anything, and only the test cases rule that out. If you want more practice, add a second clause that says what the receiver holds after a successful transfer.
 
@@ -1629,7 +1694,7 @@ total (x ∷ rest) = x + total rest
 
 //@ proofs/Lib.antt
 from Prim.Native.Nat use zero, suc
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌, ◌≢◌
 from native.List use set, get_elem?
 from std.Option use some as Some
 from Rattle.dock.specs use total
@@ -1641,7 +1706,16 @@ total-set [] i old new found = grind
 total-set (x ∷ rest) zero old new found = grind
 total-set (x ∷ rest) (suc i) old new found = grind (total-set rest i old new found)
 
-pub ruleset default_tactic = (auto, total-set)
+-- A write leaves every other position as it was
+pub read-other : (xs : List ℕ) (i j new value : ℕ) → i ≢ j → get_elem? (set xs i new) j ≡ Some value
+    → get_elem? xs j ≡ Some value
+read-other [] i j new value differ found = grind
+read-other (x ∷ rest) zero zero new value differ found = grind
+read-other (x ∷ rest) zero (suc j) new value differ found = grind
+read-other (x ∷ rest) (suc i) zero new value differ found = grind
+read-other (x ∷ rest) (suc i) (suc j) new value differ found = grind (read-other rest i j new value)
+
+pub ruleset default_tactic = (auto, total-set, read-other)
 ```
 
 ## Two answers from one pass
@@ -1729,7 +1803,7 @@ above_peak = record {
 
 A review often misses them, because each half looks right on its own. In the proof, the half of the invariant that is affected fails.
 
-**Predict** · Suppose the loop returned `(true, top)` as soon as a reading is above the limit. Which clause fails?
+**Predict** · Suppose the loop body ended with `if busy { return (busy, top); }`. Which clause fails?
 
 <details><summary>Show the reasoning</summary>
 
@@ -1746,12 +1820,12 @@ concepts: loop fusion, minimum, maximum, loop invariant
 
 The **range** of some readings is the highest minus the lowest. For `[30, 90, 40]` it is 60. An empty list has range 0.
 
-Somebody merged the loops for the highest and the lowest reading into one. It is right for most lists, and wrong for `[5]` and for `[1, 2, 3]`.
+Somebody merged the loops for the highest and the lowest reading into one. For `[30, 90, 40]` it returns 50, and for `[1, 2, 3]` it returns 0.
 
 The contract uses two separate definitions, `peak` and `low`. Repair the body and complete the invariant, which so far covers only the highest reading.
 
 ### Hints
-- Follow `[5]` through the loop. Which of the two variables should change, and which one does?
+- Follow `[30, 90, 40]` through the loop. Which variable never sees the 30?
 - One reading can be both the highest and the lowest so far. Can both tests succeed for it?
 - The second half of the invariant looks like the first, with `min`, `now.low` and `low`. Join the halves with `×` and put each in parentheses.
 
@@ -1796,6 +1870,19 @@ abbrev pub solve {𝓁} : solve-given {𝓁, _}
 solve = record {
   loop-x = λ now. max now.high (peak now.x-iterator) ≡ peak now.data.now;
 }
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≤◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use low
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- The loop starts with 255, which is never too small
+pub low-fits : (data : List ℕ) → low data ≤ 255
+low-fits [] = grind
+low-fits (x ∷ rest) = grind (low-fits rest)
+
+pub ruleset default_tactic = (auto, low-fits)
 ```
 
 ### Solution
@@ -1841,6 +1928,19 @@ solve = record {
   loop-x = λ now. (max now.high (peak now.x-iterator) ≡ peak now.data.now)
       × (min now.low (low now.x-iterator) ≡ low now.data.now);
 }
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≤◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use low
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- The loop starts with 255, which is never too small
+pub low-fits : (data : List ℕ) → low data ≤ 255
+low-fits [] = grind
+low-fits (x ∷ rest) = grind (low-fits rest)
+
+pub ruleset default_tactic = (auto, low-fits)
 ```
 
 ### Files
@@ -1915,6 +2015,19 @@ solve = record {
   loop-x = λ now. (max now.high (peak now.x-iterator) ≡ peak now.data.now)
       × (min now.low (low now.x-iterator) ≡ low now.data.now);
 }
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≤◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use low
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- The loop starts with 255, which is never too small
+pub low-fits : (data : List ℕ) → low data ≤ 255
+low-fits [] = grind
+low-fits (x ∷ rest) = grind (low-fits rest)
+
+pub ruleset default_tactic = (auto, low-fits)
 ```
 
 ## A program that follows a table
@@ -2182,7 +2295,7 @@ def build():
 ```
 
 ### Editorial
-The starter treats a right code the same way in every state. In the table, state 3 has no way out.
+The starter treats a right code the same way in every state. In `step`, state 3 has no way out.
 
 `proofs/Lib.antt` already contains a fact about the table alone: `stays-locked` says that a run from state 3 ends in state 3, for any events. That is the safety rule that the owner of the door cares about, and it is proved without looking at the program. The program inherits it, because it follows the table.
 
@@ -2256,7 +2369,7 @@ concepts: specification, recursion, lists, test callers
 
 “The result is the smaller of two numbers” is easy to write as a clause. A list has many items, their order and a length, and a contract has to settle all of them. The shortest way is often a recursive definition that builds the list you expect: what comes first, and what follows for the rest of the input.
 
-This function turns a list of readings into the highest reading so far, as a max-hold display shows it.
+This function turns a list of readings into the list of the highest readings so far, as a max-hold display shows it.
 
 ```rattle
 #[total]
@@ -2337,7 +2450,7 @@ pub ruleset default_tactic = (auto, append-nil, append_assoc)
 |---|---|
 | One item for each input item | `f x ∷ all rest` |
 | Only some of the items | `cond (test x) (x ∷ some rest) (some rest)` |
-| Items that depend on earlier ones | `item ∷ next (carried on) rest` |
+| Items that depend on earlier ones | `g carry x ∷ f (new carry) rest` |
 
 **Predict** · Suppose the clause said only that the result is as long as the input and never falls. Would `small_case` still be proved?
 
