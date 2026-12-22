@@ -165,7 +165,7 @@ def fail(store: Store, job: dict, reason: str) -> None:
 
 @contextmanager
 def _publication(store, version):
-    """Keep overlapping staging publishers from interleaving writes to the live problems.
+    """Keep overlapping repository publishers from interleaving writes to the live problems.
     A crashed publisher cannot block the course indefinitely.
     """
     if not _bundle_grading(version):
@@ -397,7 +397,9 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
 
 
 def _bundle_grading(version):
-    return version.get("source") == "repo" and os.environ.get("GYMHUB_STORE_PREFIX") == "staging-"
+    return version.get("source") == "repo" and (
+        os.environ.get("GYMHUB_STORE_PREFIX") == "staging-" or os.environ.get("GYMHUB_BUNDLE_GRADING") == "1"
+    )
 
 
 @lru_cache(maxsize=16)

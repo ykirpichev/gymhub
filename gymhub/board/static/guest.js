@@ -120,13 +120,14 @@ const guestPractice = (() => {
   }
   async function checkLabs(root) {
     try {
-      const response = await fetch("/api/guest/courses/search", {credentials: "omit"});
-      if (!response.ok) return;
-      const steps = new Map((await response.json()).courses.flatMap(c => c.steps.map(s => [c.id + "/" + s.slug, s])));
-      for (const card of root.querySelectorAll("[data-lab]")) {
-        const found = steps.get(card.dataset.lab);
-        if (!found) card.remove();
-        else card.querySelector("[data-access]").textContent = found.locked ? "Free account" : "Open to guests";
+      const cards = root.querySelectorAll("[data-lab]");
+      const query = new URLSearchParams();
+      for (const card of cards) query.append("activity", card.dataset.lab);
+      const {access} = await get("/access?" + query);
+      for (const card of cards) {
+        const open = access[card.dataset.lab];
+        if (open === undefined) card.remove();
+        else card.querySelector("[data-access]").textContent = open ? "Open to guests" : "Free account";
       }
       root.hidden = !root.querySelector("[data-lab]");
     } catch {} // The links still work without the labels.

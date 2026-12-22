@@ -17,7 +17,6 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
@@ -29,6 +28,7 @@ from gymhub.board import mocks
 from gymhub.board import family, mock_history, ml_solutions
 from gymhub.board import library, study
 from gymhub.board import feedback, learner_reports, papers
+from gymhub.board.assets import BoardAssets, pack_asset
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
 
@@ -617,8 +617,7 @@ def me(request: Request, user: User = Depends(current_user)):
     me = {"user": user.public(), "auth": mode(), "assessment_gyms": sorted(diagnostics.FORMS), "can_run": auth.can_run(user), "owner": is_owner(user),
           "pools": workers.pools_enabled(), "env_tasks": _env_tasks_allowed(user),
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
-    if fuse.staging():
-        me["runner_poll_ms"] = 120_000  # match the busy runner heartbeat
+    me["runner_poll_ms"] = workers.HEARTBEAT_MS
     if me["can_run"] and (cloud := gpufallback.grades(store)):
         me["cloud"] = cloud
     if user.is_admin and planner.enabled(request, user):
@@ -989,7 +988,7 @@ def gym_versions(gym: str | None = None, user: User = Depends(auth.publisher), s
     # The uploads page polls while a build is pending. The guest marker changes
     # atomically with versions and live gym documents, even across services.
     revision = None
-    if not gym and user.is_admin and fuse.staging():
+    if not gym and user.is_admin:
         revision = (store.get("board_cache", "guest") or {}).get("rev")
         if revision and revision == since:
             return {"unchanged": True}
@@ -1989,10 +1988,7 @@ def old_retry_simulation():
     return RedirectResponse("/gyms", status_code=301)
 
 
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
-
-
-_assets = set()
+_assets = {}
 
 
 def _versioned_index() -> str:
@@ -2000,13 +1996,15 @@ def _versioned_index() -> str:
     html = (STATIC / "index.html").read_text()
     import re
     for name in set(re.findall(r'"/static/([a-zA-Z0-9_.-]+\.(?:js|css))"', html)):
-        version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
-        _assets.add(f"/static/{name}?v={version}")
+        source = (STATIC / name).read_bytes()
+        version = hashlib.sha256(source).hexdigest()[:12]
+        _assets[f"/static/{name}?v={version}"] = pack_asset(source)
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
     return html
 
 
 INDEX_HTML = _versioned_index()
+app.mount("/static", BoardAssets(STATIC, _assets), name="static")
 # Only the homepage gets this introduction. Library pages supply their own head and article.
 HOME_HTML = INDEX_HTML.replace("<title>GymHub</title>", seo.head_tags("/", seo.TITLE, seo.DESCRIPTION), 1).replace(
     '<main id="view"></main>', f"""<main id="view">

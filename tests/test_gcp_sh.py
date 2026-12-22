@@ -316,7 +316,9 @@ def test_production_read_limit_survives_deploys_without_changing_staging(gcp):
     result, calls = gcp("deploy", **env)
     assert result.returncode == 0, result.stderr
     assert any(c.startswith("run revisions describe live ") for c in calls)
-    assert "GYMHUB_DAILY_READS=100000" in next(c for c in calls if c.startswith("run deploy"))
+    deployment = next(c for c in calls if c.startswith("run deploy"))
+    assert "GYMHUB_DAILY_READS=100000" in deployment
+    assert "GYMHUB_BUNDLE_GRADING=1" in deployment
     result, calls = gcp("deploy", PRODUCTION_DAILY_READS="40000", **env)
     assert result.returncode == 0, result.stderr
     assert "GYMHUB_DAILY_READS=40000" in next(c for c in calls if c.startswith("run deploy"))

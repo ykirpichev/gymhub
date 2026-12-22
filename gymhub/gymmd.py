@@ -63,7 +63,7 @@ LANGS = {
 BROWSER_LANGS = {"go": {"id": "go", "label": "Go", "editor": "go", "file": "solution.go"}}
 LANG_ALIASES = {"py": "python", "python3": "python", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "rs": "rust", "rt": "rattle", "cu": "cuda", "torch": "pytorch"}
 
-GYM_KEYS = {"id", "title", "description", "runtime", "gpu", "langs", "order", "publish", "prerequisites", "next", "medals", "levels"}
+GYM_KEYS = {"id", "title", "description", "runtime", "gpu", "langs", "order", "publish", "prerequisites", "next", "medals", "levels", "playground"}
 TRACK_KEYS = {"boss"}
 EXERCISE_KEYS = {
     "id", "kind", "difficulty", "summary", "minutes", "concepts", "warmup",
@@ -657,6 +657,8 @@ def compile_text(text: str) -> Gym:
         manifest["publish"] = get("publish")
     if "levels" in values:
         manifest["levels"] = _list(get("levels"))
+    if get("playground"):
+        manifest["playground"] = get("playground")
     if sources:
         manifest["sources"] = sources
     if "medals" in values:
@@ -1195,7 +1197,7 @@ def export(package: packages.Package) -> str:
     langs = [lang["id"] for lang in manifest.get("langs", [])]
     if langs and langs != ["python"]:
         out.append(f"langs: {', '.join(langs)}")
-    for key in ("order", "publish"):
+    for key in ("order", "publish", "playground"):
         if key in manifest:
             out.append(f"{key}: {manifest[key]}")
     for key in ("prerequisites", "next", "levels"):

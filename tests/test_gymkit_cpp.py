@@ -149,6 +149,39 @@ def test_fingerprints_ignore_what_is_not_an_answer():
     assert mistakes.fingerprint(first) != mistakes.fingerprint([{"result": [0.3, 2]}, {"error": "bad"}])
 
 
+PROGRAM = """#include <iostream>
+struct Last { ~Last() { std::cout << "end" << std::endl; } } last;
+int main(int argc, char**) {
+    std::cout << "one\\n  two\\n";
+    int zero = argc - 1;
+    // crash here
+}
+"""
+
+
+def test_a_lesson_program_runs_in_the_playground(course, tmp_path, monkeypatch, capsys):
+    """The board's Run button in lessons (static/lesson-program.js) reads this output."""
+    monkeypatch.setattr(cpp, "CACHE", tmp_path / "cache")
+    monkeypatch.setenv("GYMKIT_PROGRESS_FILE", str(tmp_path / "progress.json"))
+    gym = load_gym(course.root)
+    problem = gym.load(course.manifest["playground"])
+    path, case = tmp_path / "solution.cpp", tmp_path / "cases.json"
+    case.write_text('[{"text": ""}]')
+
+    def run(source):
+        path.write_text(source)
+        runner.run_debug(gym, problem, "cpp", path, case, only_custom=True)
+        return capsys.readouterr().out
+
+    assert "── case 1/1" in (out := run(PROGRAM)) and "  stdout:\n  | one\n  |   two\n  | end\n" in out and "CRASH" not in out, out
+    out = run(PROGRAM.replace("// crash here", "return 1 / zero;"))
+    assert "  | one\n  |   two\n  CRASH\n" in out and "solution.cpp:6:14: runtime error: division by zero" in out, out
+    out = run(PROGRAM.replace("// crash here", "return 3;"))
+    assert "  | end\n" in out and "The program failed at exit\n" in out and "exited with code 3" in out, out
+    out = run("int main() { return x; }")
+    assert "── case" not in out and "solution.cpp:1:21: error:" in out, out
+
+
 def test_memory_leak_fails(grade):
     ok, out = grade("prefix_counts", *LEAK)
     assert not ok

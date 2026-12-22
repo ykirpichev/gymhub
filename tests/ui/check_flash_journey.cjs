@@ -74,6 +74,33 @@ async function check(browser, base, width) {
   await ticket.getByText("Resolved", {exact:true}).waitFor();
   await dialog.locator("[data-mine]").click();
   await ticket.getByText("Resolution: Updated the units.").waitFor();
+  // Return to the reported step. Checking a different step must not offer confirmation.
+  assert.equal(await ticket.locator("[data-action=verify]").count(), 0);
+  await ticket.getByText("Open reported activity").click();
+  await page.locator("#step-equation[open]").waitFor();
+  await feedback(page);
+  await dialog.locator("[data-mine]").click();
+  await ticket.getByText(/Same revision as reported/).waitFor();
+  await ticket.getByRole("button", {name:/Confirm fix/}).click();
+  await ticket.getByText(/You confirmed this fix/).waitFor();
+  await ticket.getByText("Still having trouble?").click();
+  const followUp = "Check <em>both</em> sums " + width;
+  await ticket.locator("textarea").fill(followUp);
+  await ticket.getByRole("button", {name:"Reopen privately"}).click();
+  await ticket.getByText(/open · #/).waitFor();
+  await dialog.locator("[data-inbox]").click();
+  await ticket.getByText(followUp).waitFor();
+  await dialog.getByText("Recent report outcomes").click();
+  await dialog.getByText(/Reopened at least once .*100\.0%/).waitFor();
+  assert.equal(await ticket.locator("em").count(), 0);
+  await ticket.locator("textarea").fill("Both sums now included.");
+  await ticket.getByRole("button", {name:"Resolve privately"}).click();
+  await ticket.getByText("Resolved", {exact:true}).waitFor();
+  assert.equal(await ticket.getByText(/open · #/).count(), 0);
+  await ticket.getByText("Resolution: Both sums now included.").waitFor();
+  await dialog.locator("[data-mine]").click();
+  await ticket.getByText("Resolution: Both sums now included.").waitFor();
+  assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
   await close();
 
   for (const [gym, slug, lang] of [["flash-attention","shard_merge","python"], ["flash-kernels","shard_merge_triton","triton"]]) {

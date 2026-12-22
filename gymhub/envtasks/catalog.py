@@ -15,7 +15,6 @@ a machine validating them on the board. Uploading env gyms through the board is 
 from __future__ import annotations
 
 import hashlib
-import os
 import tempfile
 from pathlib import Path
 
@@ -89,13 +88,11 @@ def publish_bundles(store: Store, folder: Path) -> dict[str, list[str]]:
     if not env_dir.is_dir():
         return out
     bundles = sorted(env_dir.glob("*.tar.gz"))
-    # Every board instance runs this when it starts (Cloud Run starts them often): an unchanged set of
-    # bundles costs one read. On staging, revisions change several times per deploy.
-    # Keep the list across revisions until either the bundles or publisher change.
-    if os.environ.get("GYMHUB_STORE_PREFIX") == "staging-":
-        digest = hashlib.sha256(Path(__file__).read_bytes())
-    else:
-        digest = hashlib.sha256(os.environ.get("K_REVISION", "").encode())
+    # A new Cloud Run revision alone must not rewrite every task pointer. Include
+    # the code that builds public rows and team bases as well as the packed bytes.
+    digest = hashlib.sha256()
+    for source in (__file__, packages.__file__, contracts.__file__, Path(__file__).with_name("teamwork.py")):
+        digest.update(hashlib.sha256(Path(source).read_bytes()).digest())
     complete = True
     for bundle in bundles:
         digest.update(bundle.name.encode() + b"\0" + hashlib.sha256(bundle.read_bytes()).digest())

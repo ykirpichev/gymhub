@@ -9,7 +9,7 @@ import re
 from html import escape
 from threading import Lock
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from markdown_it import MarkdownIt
 
@@ -152,6 +152,27 @@ def _catalog(courses, current=None):
                            sample_sections=_sample_sections(gym, steps, allowed),
                            problems=len(rows), problem_list=rows, path=gyms._board().course_links(gym, doc, listed)))
     return result
+
+
+@router.get("/api/guest/courses/access")
+def guest_access(activity: list[str] = Query(max_length=20)):
+    """The home page needs access labels for a handful of labs, not the entire search index."""
+    wanted = {}
+    for key in activity:
+        gym, _, slug = key.partition("/")
+        wanted.setdefault(gym, set()).add(slug)
+    courses = _courses()
+    access = {}
+    for gym, slugs in wanted.items():
+        if gym not in courses:
+            continue
+        _, steps = courses[gym]
+        allowed = previews.samples(gym, steps)
+        for step in steps:
+            slug = step["slug"]
+            if slug in slugs:
+                access[f"{gym}/{slug}"] = slug in allowed
+    return {"access": access}
 
 
 @router.get("/api/guest/courses/search")

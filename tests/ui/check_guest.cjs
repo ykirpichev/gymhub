@@ -30,16 +30,20 @@ async function check(browser, width) {
   await page.locator("#editor textarea").waitFor();
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
-  const headline = await page.locator(".welcome-intro h1").textContent();
+  assert.equal(await page.locator("#view > :first-child.learning-preview h1").textContent(), "Learn faster with agents that know your context");
+  assert.equal(await page.locator(".learning-preview + .compute-preview + .landing-hero").count(), 1);
+  const headline = await page.locator(".welcome-intro h2").textContent();
   assert.equal(headline, "Understand a paper. Then build its key idea.");
   assert.equal(await page.locator('.welcome-intro a[href="/gyms"]').count(), 1);
-  assert.equal(await page.locator('.welcome-intro a[href="/guest#/papers/flash-attention/quick"]').count(), 1);
-  assert.match(await page.locator(".welcome-intro").textContent(), /benchmark CUDA kernels on your own GPU/);
+  assert.equal(await page.locator(".paper-feature").count(), 0);
+  const paper = page.locator(".welcome-intro .paper-example");
+  assert.equal(await paper.locator("h3").innerText(), "FlashAttention");
+  assert.equal(await paper.getByRole("link", {name: "Code the merge"}).getAttribute("href"), "/gyms/flash-attention/shard_merge");
   await shot("welcome");
   assert.equal(await page.locator(".agent-story").count(), 0);
-  const paper = page.locator(".paper-feature");
-  assert.equal(await paper.locator("a.button").getAttribute("href"), "/guest#/papers/flash-attention/quick");
-  await paper.locator("a.button").click();
+  const read = paper.getByRole("link", {name: "Start reading"});
+  assert.equal(await read.getAttribute("href"), "/guest#/papers/flash-attention/quick");
+  await read.click();
   await page.locator(".paper-path h1").filter({hasText:"FlashAttention"}).waitFor();
   await shot("paper");
   // Guests code the paper's idea in the browser. Only the hidden tests need an account.
@@ -108,15 +112,14 @@ async function check(browser, width) {
   }
   assert.equal(await preview.getByRole("link", {name: /NumPy lab/}).getAttribute("href"), "/guest#/plans/numpy");
   assert.equal(await preview.getByRole("link", {name: /planning prompt/}).getAttribute("href"), "/guest#/plans/export");
-  // The paper path comes right after the headline that promises it.
-  assert.equal(await page.evaluate(() => document.querySelector(".landing-hero").nextElementSibling.className), "studio paper-feature");
   const promptPage = await page.context().browser().newPage();
   await promptPage.goto(base + "/guest#/plans/export");
   await promptPage.locator("#plan-copy").waitFor();
   await promptPage.close();
   await page.getByRole("link", {name: "personal study plan"}).click();
-  await page.locator(".signin-card h2:focus").waitFor();
+  await page.getByRole("dialog", {name: "Sign in to open Plans"}).waitFor();
   assert.equal(page.url(), base + "/#/plans");
+  await page.keyboard.press("Escape");
   await page.locator("#learning-goal").fill("NumPy broadcasting");
   await page.locator(".goal-form button").click();
   await page.locator('.goal-list a[href="/guest#/plans/numpy"]').waitFor();

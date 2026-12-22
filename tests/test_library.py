@@ -132,6 +132,10 @@ def test_course_previews_control_html_practice_and_grading(board, public, monkey
     assert "Member lesson content." not in preview.text and "noindex" not in preview.text
     assert 'href="/?signin=1#/gym/basics/later"' in preview.text
     search = public.get("/api/guest/courses/search").json()["courses"]
+    labs = ["basics/later", "basics/intro", "open/later", "open/missing", "unknown/intro"]
+    access = public.get("/api/guest/courses/access", params={"activity": labs})
+    assert access.json() == {"access": {"basics/later": False, "basics/intro": True, "open/later": True}}
+    assert public.get("/api/guest/courses/access", params={"activity": labs * 5}).status_code == 422
     basics = next(course for course in search if course["id"] == "basics")
     assert basics["preview"] and [s["slug"] for s in basics["steps"] if not s["locked"]] == ["intro", "double", "review"]
     assert not next(course for course in search if course["id"] == "open")["preview"]
@@ -338,3 +342,23 @@ def test_fingerprinted_assets_reused_across_documents(public):
     assert url in public.get("/gyms/basics/intro").text
     assert "immutable" in public.get(url).headers["Cache-Control"]
     assert public.get(url + "0").headers["Cache-Control"] == "no-cache"
+
+
+def test_compressed_shell_counts_wire_bytes_and_respects_cache_validators(board, public):
+    url = re.search(r'"/static/app[.]js[?]v=[a-f0-9]+"', public.get("/guest").text)[0].strip('"')
+    plain = public.get(url, headers={"Accept-Encoding": "gzip;q=0"})
+    assert "content-encoding" not in plain.headers
+    assert "Accept-Encoding" in plain.headers["Vary"]
+    before = board.fuse.pending["egress"]
+    compressed = public.get(url, headers={"Accept-Encoding": "br, gzip"})
+    assert compressed.headers["Content-Encoding"] == "gzip"
+    assert "immutable" in compressed.headers["Cache-Control"]
+    assert compressed.content == plain.content
+    size = int(compressed.headers["Content-Length"])
+    assert board.fuse.pending["egress"] - before == size < len(plain.content) // 2
+    assert compressed.headers["ETag"] != plain.headers["ETag"]
+    headers = {"If-None-Match": compressed.headers["ETag"], "Accept-Encoding": "gzip"}
+    assert public.get(url, headers=headers).status_code == 304
+    assert public.get(url, headers={**headers, "Accept-Encoding": "identity"}).status_code == 200
+    assert public.get(url, headers={"Range": "bytes=0-9"}).content == plain.content[:10]
+    assert "content-encoding" not in public.get(url + "0").headers
