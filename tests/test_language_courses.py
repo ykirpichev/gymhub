@@ -319,7 +319,7 @@ def test_cpp_versions(course, tmp_path, slug, standard):
              ("cpp23_tour", 23): ["__cpp_lib_print", "__cpp_lib_ranges_to_container", "__cpp_lib_ranges_enumerate"],
              ("cpp26_pack", 26): ["__cpp_pack_indexing"],
              ("cpp26_reflection", 26): ["__cpp_impl_reflection", "__cpp_expansion_statements"],
-             ("cpp26_contracts", 26): ["__cpp_contracts"],
+             ("cpp26_contracts", 26): ["__cpp_contracts 202"],
              ("cpp26_library", 26): ["__cpp_lib_inplace_vector", "__cpp_lib_function_ref", "__cpp_lib_saturation_arithmetic"]}.get((slug, standard), [])
     if needs:
         probe = subprocess.run([*compiler, "-dM", "-E"], input="#include <version>\n",
