@@ -16,12 +16,16 @@ from pathlib import Path
 from gymkit.cpp import CompileError
 
 ROOT = Path("/opt/gym/rattle")
-# A starter fixes either a total contract or a practice function. Practice
-# functions still go through theorem and verdict, with behavior checked by cases.
+# A starter fixes either a contract or a practice function. Practice functions
+# still go through theorem and verdict, with behavior checked by cases. A contract
+# is `#[total]`, or for a function that joins threads, which can't be total, the
+# four clauses spelled out: it ends while its caller may still take a lock.
 _HEADER = re.compile(
     r"\s*(?:(?P<total>#\[total\])|#\[unconfined\]|#!\[dialect\(Rust\)\])?\s*"
     r"pub\s+fn\s+solve\s*\((?P<args>[^(){}]*)\)\s*->\s*(?P<result>u8|Vec<u8>)\s*"
-    r"(?(total)(?P<contract>(?:requires\s*\{[^{}]+\}\s*)?ensures\s*\{[^{}]+\}\s*))\{"
+    r"(?(total)(?P<contract>(?:requires\s*\{[^{}]+\}\s*)?ensures\s*\{[^{}]+\}\s*)"
+    r"|(?P<joins>(?:requires\s*\{[^{}]+\}\s*)?total_if\s*\{[^{}]+\}\s*"
+    r"panics_only_if\s*\{\s*⊥\s*\}\s*ensures\s*\{[^{}]+\}\s*)?)\{"
 )
 # A starter that promises only this leaves the contract to the learner. A caller
 # for each case then has to prove the expected answer from that contract alone.
@@ -87,6 +91,10 @@ def _header(source: str) -> re.Match:
     if not match:
         raise CompileError("solution.rt: keep the starter’s attributes, signature and contract. Edit only the body of solve.")
     return match
+
+
+def _contract(fixed: re.Match) -> bool:
+    return bool(fixed["total"] or fixed["joins"])
 
 
 def _open(fixed: re.Match) -> bool:
@@ -175,8 +183,10 @@ def _program(source: str, starter: str, inputs: list[list], expected=None) -> st
     # Local helpers in practice labs stay inside solve. No extra top-level
     # item can redefine a name in a contract or replace the test driver.
     body = re.sub(r"#\[derive\([\w, ]+\)\]", "", source[header.end():])
-    if fixed["total"]:  # a helper here can have a contract of its own, and each unsafe use is proved
-        body = re.sub(r"#\[total\]|\bunsafe\b", "", body)
+    if _contract(fixed):  # a helper here can have a contract of its own
+        body = body.replace("#[total]", "")
+    if fixed["total"]:  # each unsafe use is proved
+        body = re.sub(r"\bunsafe\b", "", body)
     # Imports and modules with a body stay local to solve, and so do lifetimes and loop
     # labels. `mod name;` would read another file. A quote that is left over is refused.
     body = re.sub(r"""(?:\bb)?'(?:\\(?:x[0-9a-fA-F]{2}|[nrt0'"\\])|[^'\\\n])'""", " 0 ", body)

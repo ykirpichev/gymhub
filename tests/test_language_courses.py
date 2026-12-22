@@ -43,10 +43,10 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "python": 97,
-        "rust": 76,
         "cpp": 91,
-        "rattle": 113,
+        "rust": 76,
+        "python": 97,
+        "rattle": 114,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.

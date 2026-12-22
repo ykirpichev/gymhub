@@ -115,12 +115,12 @@ VARIANTS = {
             (60, 75), 7.5, 1.5, False,
         ),
         "c": Mock(
-            9,
+            12,
             (
-                "private_aggregate", "dig_deeper", "auc_count", "kernel_closure", "mixture_share",
+                "private_aggregate", "dig_deeper", "binned_auc", "kernel_closure", "mixture_share",
                 "adaboost_weight", "clip_then_coast", "ema_lag", "silent_detach",
                 "pad_attention", "dilated_window", "star_echo", "averaged_models", "stutter_bleu",
-                "preference_chain", "focal_ratio", "average_precision_small", "resize_labels",
+                "preference_chain", "focal_ratio", "duplicate_cost", "resize_labels",
                 "vae_path", "combine_beliefs",
             ),
             (
