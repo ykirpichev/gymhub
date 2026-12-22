@@ -15216,12 +15216,17 @@ int main() {
             HitCounter counter;
             bool grows = true;
             std::latch start(threads + 1);
-            std::atomic<int> arrived{0};
+            std::atomic<int> arrived{0}, running{threads};
+            std::atomic<bool> reading{false};
+            // The dashboard reads from before the first hit until after the last one, however busy the machine is.
+            // Relaxed: these flags must not order the threads, or ThreadSanitizer would miss an unlocked read.
+            constexpr auto relaxed = std::memory_order_relaxed;
             {
                 std::vector<std::jthread> workers;
                 for (int t = 0; t < threads; ++t) {
                     workers.emplace_back([&] {
                         start.arrive_and_wait();
+                        while (!reading.load(relaxed)) std::this_thread::yield();
                         for (int r = 0; r < rounds; ++r)
                             for (int p = 0; p < pages; ++p) {
                                 const std::string path = "/page/" + std::to_string(p);
@@ -15233,16 +15238,18 @@ int main() {
                                 counter.hit(path);
                                 slow_new = false;
                             }
+                        running.fetch_sub(1, relaxed);
                     });
                 }
                 std::jthread dashboard([&] {
                     start.arrive_and_wait();
                     long long hits = 0, total = 0;
-                    for (int i = 0; i < 50; ++i) {
+                    for (int i = 0; i < 50 || running.load(relaxed) > 0; ++i) {
                         long long h = counter.hits("/page/0"), t = counter.total();
                         grows = grows && h >= hits && t >= total && t >= h;
                         hits = h;
                         total = t;
+                        reading.store(true, relaxed);
                     }
                 });
             }
