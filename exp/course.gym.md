@@ -241,12 +241,12 @@ to_come false score rest = insert score rest
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, false
-from Rattle.dock.crate.given use solve-given, solve-insert-given
+from Rattle.dock.crate.given use solve-given, solve-block-1-insert-given
 from Rattle.dock.specs use count, to_come, Falling
 from std.List use ◌++◌
 
-abbrev pub solve-insert {𝓁} : solve-insert-given {𝓁, _}
-solve-insert = record {
+abbrev pub solve-block-1-insert {𝓁} : solve-block-1-insert-given {𝓁, _}
+solve-block-1-insert = record {
   loop-x = λ now. now.out ++ to_come now.placed now.score now.x-iterator
       ≡ to_come false now.score now.board.now;
 }
@@ -338,12 +338,12 @@ to_come false score rest = insert score rest
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, false
-from Rattle.dock.crate.given use solve-given, solve-insert-given
+from Rattle.dock.crate.given use solve-given, solve-block-1-insert-given
 from Rattle.dock.specs use count, to_come, Falling
 from std.List use ◌++◌
 
-abbrev pub solve-insert {𝓁} : solve-insert-given {𝓁, _}
-solve-insert = record {
+abbrev pub solve-block-1-insert {𝓁} : solve-block-1-insert-given {𝓁, _}
+solve-block-1-insert = record {
   loop-x = λ now. now.out ++ to_come now.placed now.score now.x-iterator
       ≡ to_come false now.score now.board.now;
 }
@@ -470,12 +470,12 @@ to_come false score rest = insert score rest
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, false
-from Rattle.dock.crate.given use solve-given, solve-insert-given
+from Rattle.dock.crate.given use solve-given, solve-block-1-insert-given
 from Rattle.dock.specs use count, to_come, Falling
 from std.List use ◌++◌
 
-abbrev pub solve-insert {𝓁} : solve-insert-given {𝓁, _}
-solve-insert = record {
+abbrev pub solve-block-1-insert {𝓁} : solve-block-1-insert-given {𝓁, _}
+solve-block-1-insert = record {
   loop-x = λ now. now.out ++ to_come now.placed now.score now.x-iterator
       ≡ to_come false now.score now.board.now;
 }
@@ -532,7 +532,7 @@ struct Queue {
 
 impl Model for Queue {
     ghost Value = { List ℕ };
-    ghost Queue = { λ front back. specs.line front back };
+    ghost Queue = { λ front back. specs.backward front ++ back };
     ghost any = { [] };
 }
 
@@ -577,11 +577,10 @@ fn main() {
 
 //@ specs/Lib.antt
 from RattleGenerated.Prelude use ℕ
-from std.List use List, [], ◌∷◌, ◌++◌, reverse
+from std.List use List, [], ◌∷◌, reverse
 
--- The queue that the two vectors stand for
-abbrev pub line : List ℕ → List ℕ → List ℕ
-line front back = reverse front ++ back
+abbrev pub backward : List ℕ → List ℕ
+backward xs = reverse xs
 
 abbrev pub first : List ℕ → ℕ
 first [] = 0
@@ -591,11 +590,41 @@ abbrev pub others : List ℕ → List ℕ
 others [] = []
 others (_ ∷ rest) = rest
 
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use impl-Queue-pop-given
+from native.List use length
+from std.List use ◌++◌, reverse
+
+abbrev pub impl-Queue-pop {𝓁} : impl-Queue-pop-given {𝓁, _}
+impl-Queue-pop = record {
+  loop-self = λ now. now.fields_of-self.back ++ reverse now.fields_of-self.front
+      ≡ now.fields_of-self-initial.back;
+  loop-self-measure = λ now. length now.fields_of-self.back;
+}
+
 //@ proofs/Lib.antt
-from std.List use append-nil, append_assoc, reverse-cons
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌
+from native.List use get_elem?, length, take
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
+from std.Option use some as Some
 from Rattle.core.specs.Lemmas.Auto use auto
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons)
+-- The last item of the front vector is the first of the queue
+pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
+split-last [] last found = grind
+split-last (x ∷ []) last found = grind
+split-last (x ∷ y ∷ rest) last found = grind (split-last (y ∷ rest) last found)
+
+pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
+reverse-last xs last found =
+    grind (split-last xs last found) (reverse-append (take (length xs - 1) xs) (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
 ```
 
 **Expected output**
@@ -634,14 +663,14 @@ A service desk reads a list of events. An event of 0 means “serve the next per
 
 `specs.served` describes this on a plain list. The program uses two vectors, as in the lesson, and has three mistakes or gaps:
 
-1. `specs.line` says which list the two vectors stand for. It has the wrong order.
+1. The line `ghost Queue` says which list the two vectors stand for. It has the wrong order.
 2. `pop` serves people in the wrong order when somebody arrives between two calls.
 3. The loop of `solve` has no useful invariant.
 
 Keep the contracts of `push` and `pop`.
 
 ### Hints
-- `push` adds to the end of `back`, and `pop` takes from the end of `front`. So which of the two vectors must be read backward in the model? `reverse` does that.
+- `push` adds to the end of `back`, and `pop` takes from the end of `front`. So which of the two vectors must be read backward in the model? `specs.backward` does that.
 - Look at the table in the lesson. What must be true of `front` before the items of `back` may move?
 - The invariant: the tickets served so far, followed by what `served` still produces from the queue and the events to come, is what it produces from an empty queue and all events. In a proof, `now.queue` is the list from the model.
 
@@ -659,7 +688,7 @@ pub fn solve(events: &[u8]) -> Vec<u8>
 
     impl core::marker::Model for Queue {
         ghost Value = { List ℕ };
-        ghost Queue = { λ front back. specs.line front back };
+        ghost Queue = { λ front back. front ++ back };
         ghost any = { [] };
     }
 
@@ -699,11 +728,10 @@ pub fn solve(events: &[u8]) -> Vec<u8>
 
 //@ specs/Lib.antt
 from Prim.Native.Nat use ℕ, zero, suc
-from std.List use List, [], ◌∷◌, ◌++◌, reverse
+from std.List use List, [], ◌∷◌, reverse
 
--- The queue that the two vectors stand for
-abbrev pub line : List ℕ → List ℕ → List ℕ
-line front back = front ++ back
+abbrev pub backward : List ℕ → List ℕ
+backward xs = reverse xs
 
 abbrev pub first : List ℕ → ℕ
 first [] = 0
@@ -722,9 +750,17 @@ served queue (suc n ∷ rest) = served (queue ++ (suc n ∷ [])) rest
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use ◌≡◌
-from Rattle.dock.crate.given use solve-given
+from Rattle.dock.crate.given use solve-given, solve-block-1-impl-Queue-pop-given
+from native.List use length
 from Rattle.dock.specs use served
-from std.List use [], ◌++◌
+from std.List use [], ◌++◌, reverse
+
+abbrev pub solve-block-1-impl-Queue-pop {𝓁} : solve-block-1-impl-Queue-pop-given {𝓁, _}
+solve-block-1-impl-Queue-pop = record {
+  loop-self = λ now. now.fields_of-self.back ++ reverse now.fields_of-self.front
+      ≡ now.fields_of-self-initial.back;
+  loop-self-measure = λ now. length now.fields_of-self.back;
+}
 
 abbrev pub solve {𝓁} : solve-given {𝓁, _}
 solve = record {
@@ -732,10 +768,25 @@ solve = record {
 }
 
 //@ proofs/Lib.antt
-from std.List use append-nil, append_assoc, reverse-cons
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌
+from native.List use get_elem?, length, take
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
+from std.Option use some as Some
 from Rattle.core.specs.Lemmas.Auto use auto
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons)
+-- The last item of the front vector is the first of the queue
+pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
+split-last [] last found = grind
+split-last (x ∷ []) last found = grind
+split-last (x ∷ y ∷ rest) last found = grind (split-last (y ∷ rest) last found)
+
+pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
+reverse-last xs last found =
+    grind (split-last xs last found) (reverse-append (take (length xs - 1) xs) (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
 ```
 
 ### Solution
@@ -752,7 +803,7 @@ pub fn solve(events: &[u8]) -> Vec<u8>
 
     impl core::marker::Model for Queue {
         ghost Value = { List ℕ };
-        ghost Queue = { λ front back. specs.line front back };
+        ghost Queue = { λ front back. specs.backward front ++ back };
         ghost any = { [] };
     }
 
@@ -794,11 +845,10 @@ pub fn solve(events: &[u8]) -> Vec<u8>
 
 //@ specs/Lib.antt
 from Prim.Native.Nat use ℕ, zero, suc
-from std.List use List, [], ◌∷◌, ◌++◌, reverse
+from std.List use List, [], ◌∷◌, reverse
 
--- The queue that the two vectors stand for
-abbrev pub line : List ℕ → List ℕ → List ℕ
-line front back = reverse front ++ back
+abbrev pub backward : List ℕ → List ℕ
+backward xs = reverse xs
 
 abbrev pub first : List ℕ → ℕ
 first [] = 0
@@ -817,9 +867,17 @@ served queue (suc n ∷ rest) = served (queue ++ (suc n ∷ [])) rest
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use ◌≡◌
-from Rattle.dock.crate.given use solve-given
+from Rattle.dock.crate.given use solve-given, solve-block-1-impl-Queue-pop-given
+from native.List use length
 from Rattle.dock.specs use served
-from std.List use [], ◌++◌
+from std.List use [], ◌++◌, reverse
+
+abbrev pub solve-block-1-impl-Queue-pop {𝓁} : solve-block-1-impl-Queue-pop-given {𝓁, _}
+solve-block-1-impl-Queue-pop = record {
+  loop-self = λ now. now.fields_of-self.back ++ reverse now.fields_of-self.front
+      ≡ now.fields_of-self-initial.back;
+  loop-self-measure = λ now. length now.fields_of-self.back;
+}
 
 abbrev pub solve {𝓁} : solve-given {𝓁, _}
 solve = record {
@@ -827,10 +885,25 @@ solve = record {
 }
 
 //@ proofs/Lib.antt
-from std.List use append-nil, append_assoc, reverse-cons
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌
+from native.List use get_elem?, length, take
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
+from std.Option use some as Some
 from Rattle.core.specs.Lemmas.Auto use auto
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons)
+-- The last item of the front vector is the first of the queue
+pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
+split-last [] last found = grind
+split-last (x ∷ []) last found = grind
+split-last (x ∷ y ∷ rest) last found = grind (split-last (y ∷ rest) last found)
+
+pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
+reverse-last xs last found =
+    grind (split-last xs last found) (reverse-append (take (length xs - 1) xs) (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
 ```
 
 ### Files
@@ -883,7 +956,7 @@ pub fn solve(events: &[u8]) -> Vec<u8>
 
     impl core::marker::Model for Queue {
         ghost Value = { List ℕ };
-        ghost Queue = { λ front back. specs.line front back };
+        ghost Queue = { λ front back. specs.backward front ++ back };
         ghost any = { [] };
     }
 
@@ -925,11 +998,10 @@ pub fn solve(events: &[u8]) -> Vec<u8>
 
 //@ specs/Lib.antt
 from Prim.Native.Nat use ℕ, zero, suc
-from std.List use List, [], ◌∷◌, ◌++◌, reverse
+from std.List use List, [], ◌∷◌, reverse
 
--- The queue that the two vectors stand for
-abbrev pub line : List ℕ → List ℕ → List ℕ
-line front back = reverse front ++ back
+abbrev pub backward : List ℕ → List ℕ
+backward xs = reverse xs
 
 abbrev pub first : List ℕ → ℕ
 first [] = 0
@@ -948,9 +1020,17 @@ served queue (suc n ∷ rest) = served (queue ++ (suc n ∷ [])) rest
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use ◌≡◌
-from Rattle.dock.crate.given use solve-given
+from Rattle.dock.crate.given use solve-given, solve-block-1-impl-Queue-pop-given
+from native.List use length
 from Rattle.dock.specs use served
-from std.List use [], ◌++◌
+from std.List use [], ◌++◌, reverse
+
+abbrev pub solve-block-1-impl-Queue-pop {𝓁} : solve-block-1-impl-Queue-pop-given {𝓁, _}
+solve-block-1-impl-Queue-pop = record {
+  loop-self = λ now. now.fields_of-self.back ++ reverse now.fields_of-self.front
+      ≡ now.fields_of-self-initial.back;
+  loop-self-measure = λ now. length now.fields_of-self.back;
+}
 
 abbrev pub solve {𝓁} : solve-given {𝓁, _}
 solve = record {
@@ -958,10 +1038,25 @@ solve = record {
 }
 
 //@ proofs/Lib.antt
-from std.List use append-nil, append_assoc, reverse-cons
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌
+from native.List use get_elem?, length, take
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
+from std.Option use some as Some
 from Rattle.core.specs.Lemmas.Auto use auto
 
-pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons)
+-- The last item of the front vector is the first of the queue
+pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
+split-last [] last found = grind
+split-last (x ∷ []) last found = grind
+split-last (x ∷ y ∷ rest) last found = grind (split-last (y ∷ rest) last found)
+
+pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
+reverse-last xs last found =
+    grind (split-last xs last found) (reverse-append (take (length xs - 1) xs) (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
 ```
 
 ## Test a definition before you trust it
@@ -1014,7 +1109,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use ◌+◌, ◌≡◌, ◌≤◌, max
 from Rattle.dock.crate.given use best_streak-given
 from Rattle.dock.specs use longest
-from std.List use length
+from native.List use length
 
 abbrev pub best_streak {𝓁} : best_streak-given {𝓁, _}
 best_streak = record {
@@ -1025,7 +1120,7 @@ best_streak = record {
 //@ proofs/Lib.antt
 from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌≡◌, ◌≤◌, ◌+◌
 from Rattle.dock.specs use longest
-from std.List use length
+from native.List use length
 from std.Path use refl
 from Rattle.core.specs.Lemmas.Auto use auto
 
@@ -1243,4 +1338,287 @@ abbrev pub solve {𝓁} : solve-given {𝓁, _}
 solve = record {
   loop-x = λ now. max now.worst (fall now.high now.x-iterator) ≡ fall 0 now.prices.now;
 }
+```
+
+## Nothing gained and nothing lost
+id: conservation
+minutes: 16
+summary: Promise that a total stays the same, and prove what one changed item does to it.
+concepts: conservation, contracts, list update, lemmas
+
+Some systems have one rule that matters more than all the others. Money moves between accounts, and the bank’s total stays the same. Boxes move between bins, and none disappears. Such a rule is a **conservation law**, and it makes a strong and short contract: it holds after every call, whether the call did anything or refused.
+
+```rattle
+#[total]
+fn move_stock(bins: &mut [u8], from: usize, to: usize, count: u8)
+    requires { (from < length bins.old) × (to < length bins.old) }
+    ensures { specs.total bins.new ≡ specs.total bins.old }
+{
+    if bins[from] >= count && bins[to] <= 255 - count {
+        bins[from] -= count;
+        bins[to] += count;
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut bins = [9u8, 4, 250];
+    move_stock(&mut bins, 0, 1, 5);
+    move_stock(&mut bins, 1, 2, 7);
+    println!("{:?}", bins);
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌
+from native.List use set, get_elem?
+from std.Option use some as Some
+from Rattle.dock.specs use total
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub total-set : (xs : List ℕ) (i old new : ℕ) → get_elem? xs i ≡ Some old
+    → total (set xs i new) + old ≡ total xs + new
+total-set [] i old new found = grind
+total-set (x ∷ rest) zero old new found = grind
+total-set (x ∷ rest) (suc i) old new found = grind (total-set rest i old new found)
+
+pub ruleset default_tactic = (auto, total-set)
+```
+
+**Expected output**
+
+```text
+[4, 9, 250]
+```
+
+**Step by step**
+
+1. The contract compares one number before and after the call: the total of all bins. The two positions must exist, and nothing else is asked of the caller.
+2. The body first checks both bins. If the first has too few boxes or the second has no room, nothing changes. The second call in `main` is refused for that reason, since 250 + 7 is more than 255.
+3. `total-set` says what one changed item does to the total: the new total plus the old item equals the old total plus the new item. It avoids subtraction, which would stop at 0.
+4. The tactic uses the lemma twice, once for each changed bin. The `count` taken from one bin is the `count` added to the other, so the two changes cancel out.
+
+**What the law doesn’t say.** A conservation law is strong and still incomplete. Here are bodies that keep it:
+
+| Body | Total | What is wrong |
+|---|---|---|
+| Do nothing | Same | Every move is refused |
+| Move the boxes to the wrong bin | Same | The caller’s bins have the wrong counts |
+| Move one box fewer | Same | The caller asked for `count` |
+
+So use it as one clause among others. The other clauses may be long and may change with every version of the program. This one stays, and it is the one to show to an auditor.
+
+**The same bin twice.** Look at `from` equal to `to`. The body takes `count` out and puts it back, and the law holds. That works because `+=` reads the bin again. A version that reads both bins first and then writes both would create boxes from nothing, and the checker would find it.
+
+**Predict** · Suppose the second write were `bins[to] = bins[to].saturating_add(count)`, and the check for room were gone. Would the contract still be proved?
+
+<details><summary>Show the reasoning</summary>
+
+No. If the second bin holds 250 and gets 7, `saturating_add` stops at 255. Five boxes arrive and seven left. The checker reports such an input.
+
+</details>
+
+## Transfer coins without losing any
+id: transfer_total
+difficulty: hard
+minutes: 25
+summary: Repair a transfer that destroys coins and write the lemma that proves the total stays the same.
+concepts: conservation, list update, induction, overflow
+
+A game keeps the coins of each player in a byte. `solve` moves `amount` coins from account `sender` to account `receiver` and returns all accounts.
+
+- If a position doesn’t exist, the sender has too few coins or the receiver has no room, nothing changes.
+- The total of all accounts is the same before and after. The contract says so.
+
+For `[9, 4, 250]`, from 0 to 1, with 5 coins, the result is `[4, 9, 250]`. From 1 to 2 with 7 coins, nothing changes.
+
+The starter uses `saturating_add`, so coins vanish when the receiver is nearly full. Repair the body. Then complete the lemma `total-set` in `proofs/Lib.antt`, which says what one changed item does to a total.
+
+### Hints
+- Before the coins are added, ask whether they fit: `book[to] > 255 - amount`. By then the sender has already paid, so what has to happen before you return?
+- The lemma has the same shape as in the lesson: the new total plus the old item equals the old total plus the new item.
+- Its proof splits on the position. For position 0, the changed item is the first one, and `grind` can finish. For `suc i`, give `grind` the lemma for `rest` and `i`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(accounts: &[u8], sender: u8, receiver: u8, amount: u8) -> Vec<u8>
+    ensures { specs.total result ≡ specs.total accounts.now }
+{
+    let mut book = accounts.to_vec();
+    let from = sender as usize;
+    let to = receiver as usize;
+    if from >= book.len() || to >= book.len() {
+        return book;
+    }
+    if book[from] < amount {
+        return book;
+    }
+    book[from] -= amount;
+    book[to] = book[to].saturating_add(amount);
+    book
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌
+from native.List use set, get_elem?
+from std.Option use some as Some
+from Rattle.dock.specs use total
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub total-set : (xs : List ℕ) (i old new : ℕ) → get_elem? xs i ≡ Some old
+    → total (set xs i new) + old ≡ total xs + new
+total-set xs i old new found = ?
+
+pub ruleset default_tactic = (auto, total-set)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(accounts: &[u8], sender: u8, receiver: u8, amount: u8) -> Vec<u8>
+    ensures { specs.total result ≡ specs.total accounts.now }
+{
+    let mut book = accounts.to_vec();
+    let from = sender as usize;
+    let to = receiver as usize;
+    if from >= book.len() || to >= book.len() {
+        return book;
+    }
+    if book[from] < amount {
+        return book;
+    }
+    book[from] -= amount;
+    if book[to] > 255 - amount {
+        book[from] += amount;
+        return book;
+    }
+    book[to] += amount;
+    book
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌
+from native.List use set, get_elem?
+from std.Option use some as Some
+from Rattle.dock.specs use total
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub total-set : (xs : List ℕ) (i old new : ℕ) → get_elem? xs i ≡ Some old
+    → total (set xs i new) + old ≡ total xs + new
+total-set [] i old new found = grind
+total-set (x ∷ rest) zero old new found = grind
+total-set (x ∷ rest) (suc i) old new found = grind (total-set rest i old new found)
+
+pub ruleset default_tactic = (auto, total-set)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(accounts, sender, receiver, amount):
+    book = list(accounts)
+    if max(sender, receiver) < len(book) and book[sender] >= amount:
+        book[sender] -= amount
+        book[receiver] += amount
+        if book[receiver] > 255:
+            return accounts
+    return book
+
+def cases():
+    return [dict(zip(['accounts', 'sender', 'receiver', 'amount'], values)) for values in [
+        ([9, 4, 250], 0, 1, 5),
+        ([9, 4, 250], 1, 2, 7),
+        ([9, 4, 250], 0, 2, 5),
+        ([9, 4, 250], 0, 2, 6),
+        ([9, 4, 250], 0, 1, 10),
+        ([9, 4, 250], 3, 0, 1),
+        ([9, 4, 250], 0, 3, 1),
+        ([200], 0, 0, 100),
+        ([], 0, 0, 0),
+        ([0, 0], 0, 1, 0),
+    ]]
+
+def build():
+    return Problem(slug="transfer_total", title='Transfer coins without losing any', difficulty="hard",
+                   summary='Repair a transfer that destroys coins and write the lemma that proves the total stays the same.',
+                   params=['accounts', 'sender', 'receiver', 'amount'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The proof goes through the body path by path. When a transfer is refused, the list is the old one, or the sender got the coins back. When it goes through, `total-set` applies once for each write.
+
+When sender and receiver are the same, the account pays first and has room for exactly what it paid. So the transfer always goes through, and the account ends where it began.
+
+The contract still accepts a body that never moves anything, and only the test cases rule that out. If you want more practice, add a second clause that says what the receiver holds after a successful transfer.
+
+```rattle
+#[total]
+pub fn solve(accounts: &[u8], sender: u8, receiver: u8, amount: u8) -> Vec<u8>
+    ensures { specs.total result ≡ specs.total accounts.now }
+{
+    let mut book = accounts.to_vec();
+    let from = sender as usize;
+    let to = receiver as usize;
+    if from >= book.len() || to >= book.len() {
+        return book;
+    }
+    if book[from] < amount {
+        return book;
+    }
+    book[from] -= amount;
+    if book[to] > 255 - amount {
+        book[from] += amount;
+        return book;
+    }
+    book[to] += amount;
+    book
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌
+from native.List use set, get_elem?
+from std.Option use some as Some
+from Rattle.dock.specs use total
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub total-set : (xs : List ℕ) (i old new : ℕ) → get_elem? xs i ≡ Some old
+    → total (set xs i new) + old ≡ total xs + new
+total-set [] i old new found = grind
+total-set (x ∷ rest) zero old new found = grind
+total-set (x ∷ rest) (suc i) old new found = grind (total-set rest i old new found)
+
+pub ruleset default_tactic = (auto, total-set)
 ```

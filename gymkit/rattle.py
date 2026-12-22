@@ -156,12 +156,13 @@ def _program(source: str, starter: str, inputs: list[list], expected=None) -> st
     source, files = _split(source)
     starter, given = _split(starter)
     source, starter = _plain(source), _plain(starter)
-    # The contract is stated with the definitions in specs, so only proofs may change.
+    # The contract is stated with the definitions in specs, so only proofs may change. In a lab
+    # with an open contract, the definitions are the learner's too, and the callers test both.
     if files.keys() != given.keys():
         raise CompileError("solution.rt: keep the starter’s //@ lines.")
     spec = "specs/Lib.antt"
     lines = [[line.rstrip() for line in part.get(spec, "").strip().splitlines()] for part in (files, given)]
-    if lines[0] != lines[1]:
+    if lines[0] != lines[1] and not _open(_header(starter)):
         raise CompileError(f"solution.rt: restore the starter’s {spec}. Edit the function and the proofs.")
     header, fixed = _header(source), _header(starter)
     end = "contract" if _open(fixed) else 0  # an open contract is the learner's to write
