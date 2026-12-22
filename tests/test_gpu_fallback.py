@@ -741,3 +741,106 @@ def test_rattle_host_only_validates_board_seed(gpu_board, monkeypatch):
     leased = _lease(host)
     assert leased["id"] == version["job"]
     assert leased["hardware"] == "CPU x86_64 (Modal)"
+
+
+# ---- an optional Run on two T4s (four Distributed GPU labs) -------------------------------------------
+
+PAIR = {"cloud": "T4:2"}
+RING = {"gym": "distributed-gpu", "slug": "dist_ring", "lang": "python", "action": "run", "code": "pass"}
+
+
+@pytest.fixture
+def ring_board(python_board):
+    store = python_board.store
+    store.set("gyms", "distributed-gpu", {**store.get("gyms", "algo"), "title": "Distributed"})
+    for slug in ("dist_ring", "dist_ddp"):
+        store.set("problems", "distributed-gpu__" + slug, {"gym": "distributed-gpu", "slug": slug, "title": slug,
+                                                           "langs": ["python"], "order": 0})
+    return python_board
+
+
+def test_two_gpus_are_an_explicit_choice_for_run_only(ring_board):
+    owner, ann = _people(ring_board)
+    host = _host(ring_board, owner)
+    url = "/api/run-targets?gym=distributed-gpu&lang=python&slug="
+    [pair, cpu] = ann.get(url + "dist_ring").json()["choices"]
+    assert pair["target"] == PAIR and pair["name"] == "Cloud 2 × T4 (Modal)" and not pair["blocked"]
+    assert pair["hardware"] == "Run only · 90 s limit · up to $0.039"
+    assert cpu["target"] == {"cloud": "CPU"}
+    assert [c["target"] for c in ann.get(url + "dist_ddp").json()["choices"]] == [{"cloud": "CPU"}]
+    for body in ({**RING, "action": "test"}, {**RING, "action": "bench"}, {**RING, "slug": "dist_ddp"}, PY_JOB):
+        assert ann.post("/api/jobs", json={**body, "target": PAIR}, headers=H).status_code == 403
+    assert not ring_board.pings
+    # Auto stays on the CPU.
+    auto = ann.post("/api/jobs", json=RING, headers=H).json()
+    lease = _lease(host)
+    assert lease["id"] == auto["id"] and lease["hardware"] == "CPU (Modal)"
+
+
+def test_two_gpus_reserve_the_whole_run_and_charge_what_it_used(ring_board):
+    owner, ann = _people(ring_board)
+    old = _machine(ring_board, owner, "old", {**modalgpu.capabilities(), "flash_gpus": ["H100", "B200"], "wake_url": WAKE})
+    body = {**RING, "target": PAIR}
+    assert ann.post("/api/jobs", json=body, headers=H).status_code == 403  # no host has two T4s
+    host = _host(ring_board, owner)
+    mine = _machine(ring_board, ann, "own", {"bundles": True, "arch": "arm64"})
+    reply = ann.post("/api/jobs", json=body, headers=H).json()
+    assert "two T4 GPUs" in reply["warning"] and "not recorded" in reply["warning"] and ring_board.pings
+    assert _lease(old) is None and _lease(mine) is None
+    lease = _lease(host)
+    assert lease["id"] == reply["id"] and lease["hardware"] == "2 × Tesla T4 (Modal)"
+    store = ring_board.store
+    most = 90 * (0.0003 + 2 * 0.00003942 + 8 * 0.00000667)
+    for doc in (store.get("modal_spend", spend.day()), store.get("gpu_spend", f"{spend.day()}__g_2")):
+        assert list(doc["holds"].values()) == [pytest.approx(most)]
+    # Each hold is $0.039, so ten cents cover two runs at a time.
+    more = [ann.post("/api/jobs", json=body, headers=H).json()["id"] for _ in range(2)]
+    assert _lease(host)["id"] == more[0] and _lease(host) is None
+    assert "allowance" in store.get("jobs", more[1])["output"]
+    usage = {"kind": "gpu", "gpu": "T4:2", "seconds": 20, "cpu": 2, "memory_mb": 8192}
+    final = {"status": "done", "ok": True, "output": "ok", "hardware": lease["hardware"], "usage": usage}
+    assert host.post(f"/v1/worker/jobs/{lease['id']}/complete", json={"final": final, "lease_id": lease["lease_id"]}).is_success
+    assert gpufallback.spent_today(store, "g_2") == pytest.approx(most * 20 / 90, abs=1e-6)
+    assert len(store.get("modal_spend", spend.day())["holds"]) == 1
+    assert store.get("solves", "g_2__distributed-gpu__dist_ring__python") is None
+
+
+def test_two_gpu_sandbox_runs_the_two_rank_case_with_nccl(fake_modal, tmp_path, monkeypatch):
+    import io
+    import tarfile
+
+    gym = tmp_path / "gym"
+    (gym / "problems" / "k").rename(gym / "problems" / "dist_ring")
+    (gym / "gym.json").write_text(json.dumps({"id": "distributed-gpu", "runtime": "gymkit", "langs": [{"id": "python", "file": "solution.py"}]}))
+    job = {**JOB, **RING, "requires": {"gpu": False}, "target": PAIR, "options": {"cases": [{"world_size": 3}]}}
+    for wrong in ({"action": "test"}, {"slug": "dist_ddp"}):
+        assert modalgpu.grade({**job, **wrong}, Backend())["status"] == "error"
+    assert not Box.made
+    final = modalgpu.grade(job, Backend())
+    [box] = Box.made
+    wanted = {"gpu": "T4:2", "cpu": 2, "memory": 8192, "timeout": 90, "block_network": True}
+    assert {key: box.kwargs[key] for key in wanted} == wanted and box.terminated
+    (_, _, script), options = box.execs[-1]
+    assert "run dist_ring" in script and "--only-custom" in script and options["timeout"] < 90
+    assert options["env"]["GYMHUB_RANK_DEVICE"] == "cuda" and int(options["env"]["GYMHUB_RANK_SECONDS"]) < options["timeout"]
+    with tarfile.open(fileobj=io.BytesIO(box.files["/in/work.tar"])) as work:
+        name, = [n for n in work.getnames() if n.endswith("custom_cases.json")]
+        assert [case["world_size"] for case in json.load(work.extractfile(name))] == [2]
+    assert final["ok"] and final["hardware"] == "2 × Tesla T4 (Modal)"
+    assert final["usage"]["gpu"] == "T4:2" and spend.price(final["usage"]) is not None
+    # Modal may take the GPUs away. That is not a wrong answer.
+    monkeypatch.setattr(Box, "exec", lambda self, *args, **kw: Proc(["case 1\n"], 137) if args[:2] == ("sh", "-c") else Proc())
+    stopped = modalgpu.grade(job, Backend())
+    assert not stopped["ok"] and "says nothing about your code" in stopped["output"]
+
+
+def test_two_gpu_labs_exist_in_the_course():
+    from pathlib import Path
+
+    from gymhub import flashgpu
+
+    course = (Path(flashgpu.__file__).parents[1] / "gymhub" / "curricula" / "distributed-gpu.gym.md").read_text()
+    for slug in flashgpu.PAIR_LABS:
+        statement = course.split(f"\nid: {slug}\n", 1)[1].split("\n### Starter", 1)[0]
+        assert "**Cloud 2 × T4**" in statement
+    assert course.count("**Cloud 2 × T4**") == len(flashgpu.PAIR_LABS)

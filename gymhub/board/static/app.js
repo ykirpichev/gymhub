@@ -1783,7 +1783,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     if (bet > 0) body.options = { ...(body.options || {}), bet };
     if (week && action === "run") body.options = {check_id:data.check_id};
     if (review && action === "test") body.options = { ...(body.options || {}), review: true, check_id: data.check_id };
-    const target = ["run", "test", "bench"].includes(action) && runOnTarget($("run-on"));
+    const target = ["run", "test", "bench"].includes(action) && runOnTarget($("run-on"), action);
     if (target) body.target = target;
     if (action === "run" && cases) {
       const custom = cases.read();
@@ -1894,6 +1894,8 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
 
 // ---------- Run on: where a job runs, and where it ran ---------------------------------------------
 
+const TWO_GPUS = "T4:2"; // an optional Run with NCCL (gymhub/flashgpu.py); Submit records a pass on the CPU
+
 // The "Run on" choice is kept per gym in this browser: null is Auto (any machine that can take it).
 function readRunOn(gymId) {
   try {
@@ -1904,7 +1906,7 @@ function readRunOn(gymId) {
 }
 
 function writeRunOn(gymId, target) {
-  if (["B200", "H100"].includes(target?.cloud)) return; // never persist a paid lab target
+  if (["B200", "H100", TWO_GPUS].includes(target?.cloud)) return; // never persist a paid lab target
   try {
     if (target) localStorage.setItem(`gymhub:run-on:${gymId}`, JSON.stringify(target));
     else localStorage.removeItem(`gymhub:run-on:${gymId}`);
@@ -1912,6 +1914,7 @@ function writeRunOn(gymId, target) {
 }
 
 function targetName(target) {
+  if (target?.cloud === TWO_GPUS) return "Cloud 2 × T4 (Modal)";
   if (target?.cloud) return `Cloud ${target.cloud} (Modal)`;
   return target ? target.runner || target.pool_machine || "" : "";
 }
@@ -1952,10 +1955,11 @@ async function fillRunOn(select, gymId, slug, lang) {
     : "Run on: Auto picks any machine that can run it";
 }
 
-function runOnTarget(select) {
+function runOnTarget(select, action = "run") {
   if (!select || !select.value) return null;
   try {
-    return JSON.parse(select.value);
+    const target = JSON.parse(select.value);
+    return target.cloud === TWO_GPUS && action !== "run" ? null : target;
   } catch {
     return null;
   }
