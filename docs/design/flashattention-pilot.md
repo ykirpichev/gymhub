@@ -35,3 +35,25 @@ For the optional [comparison](https://gymhub.dev/#/papers/flash-attention/pilot)
 At follow-up, open the bookmarked pilot first. Its recall question is due seven days after the device question, even if the learner never submitted code. Home also offers a separate [streaming merge check](../board.md#from-the-flashattention-paper-to-python) seven days after the first CPU pass. Record its first graded result and any retries separately. A later coding pass cannot fill in a missing pilot observation.
 
 Review time to first activity, time to first independent pass, help, transfer accuracy, seven-day recall and missing outcomes separately. For each corrected report, ask the reporter to check the new version before counting it as verified. Record the package revision and hardware for exercise reruns. Report how many people tried each step and how many had a working GPU. Small voluntary samples can identify friction. They cannot establish a general speedup.
+
+## Prepare the review
+
+Copy [the blank observation sheet](../../examples/flash_walkthrough.csv) to a private directory outside the repository. Use one row per consenting walkthrough participant, including people who skip the optional comparison. Leave unknown observations blank. Enter zero only when you observed zero.
+
+| Column | What to enter |
+| --- | --- |
+| `participant` | A unique local code for this sheet. Omit names, emails, report text and browser enrollment IDs. |
+| `first_activity_seconds` | Whole seconds from opening the reader to the first meaningful action, such as changing a score or committing a prediction. Use the same definition for everyone. |
+| `cpu`, `gpu` | Record each stage as `passed`, `attempted` (tried without a recorded pass) or `skipped`. Use `unavailable` for GPU access failures. |
+| `voluntary_return` | Agree on an observation window in advance. Record `yes` for an unprompted return outside assigned checks, `no` for a confirmed absence after that window or `pending` while waiting. An assigned seven-day visit alone tells us nothing about voluntary return. |
+| `corrected_reports`, `verified_reports` | Enter both counts together. Count each corrected report once and include it in the verified subset only after the reporter confirms the fix. |
+| `rerun` | For one agreed exercise per participant, record `reproduced`, `different` or `inconclusive`. Keep package revision and hardware in private notes. Leave blank if nobody reran it. |
+
+Run the following command from the repository root with private paths. Omit the JSON files for a walkthrough alone, or omit `--walkthrough` to review only the randomized comparison.
+
+```sh
+python examples/compare_flash_pilot.py --markdown \
+  --walkthrough /private/study/walkthrough.csv /private/study/exports/*.json
+```
+
+The two sections can cover different people. The report never joins their records. Remove `--markdown` for aggregate JSON. Review the output privately because even aggregate counts in small groups can reveal individual outcomes.

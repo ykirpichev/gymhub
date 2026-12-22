@@ -1,8 +1,14 @@
 """Use synthetic attempts to check denominators and frozen observations."""
 
+import json
+import subprocess
+import sys
+from io import StringIO
+from pathlib import Path
+
 import pytest
 
-from examples.compare_flash_pilot import summarize
+from examples.compare_flash_pilot import markdown, summarize, walkthrough
 
 
 def result(seconds, **kw):
@@ -76,3 +82,62 @@ def test_missing_follow_up_is_distinct_from_an_unscheduled_check():
 def test_reject_invalid_study_snapshot(invalid):
     with pytest.raises(ValueError):
         summarize([dict(enrollment("a"), studySeconds=0, results=invalid)])
+
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+HEADER = (EXAMPLES / "flash_walkthrough.csv").read_text()
+WALK = HEADER + (
+    "local-A,0,passed,unavailable,yes,2,1,reproduced\n"
+    "local-B,40,attempted,passed,pending,0,0,different\n"
+    "local-C,,skipped,,,,,\n"
+)
+
+
+def test_walkthrough_observations():
+    group = walkthrough(StringIO(WALK))
+    assert group["participants"] == 3
+    assert group["first_activity"] == {"median_seconds": 20, "observed": 2, "unobserved": 1}
+    assert group["reports"] == {"corrected": 2, "verified": 1, "missing_participants": 1}
+    assert group["gpu"] == {"passed": 1, "attempted": 0, "unavailable": 1, "skipped": 0, "missing": 1}
+    assert group["voluntary_return"] == {"yes": 1, "no": 0, "pending": 1, "missing": 1}
+    assert group["rerun"] == {"reproduced": 1, "different": 1, "inconclusive": 0, "missing": 1}
+    assert "local-" not in json.dumps(group)
+
+
+@pytest.mark.parametrize("extra", [
+    "local-A,,,,,,,", ",5,,,,,,", "local-D,-1,,,,,,", "local-D,,unavailable,,,,,",
+    "local-D,,,,,1,2,", "local-D,,,,,1,,", "local-D,,,,,,0,", "local-D,,,,,,,wrong",
+    "local-D,10", "local-D,,,,,,,,private",
+])
+def test_invalid_walkthrough_rows(extra):
+    with pytest.raises(ValueError, match="line 5"):
+        walkthrough(StringIO(WALK + extra))
+
+
+def test_walkthrough_only_with_no_observed_outcomes():
+    report = markdown({"walkthrough": walkthrough(StringIO(HEADER + "local-D,,,,,,,\n"))})
+    assert "No corrections recorded." in report
+    assert "— (0 observed, 1 missing)" in report
+    assert "Optional comparison" not in report
+
+
+def test_report_cli(tmp_path):
+    script = [sys.executable, str(EXAMPLES / "compare_flash_pilot.py")]
+    observations = tmp_path / "observations.csv"
+    observations.write_text(WALK, encoding="utf-8-sig")
+    export = tmp_path / "pilot.json"
+    row = finished("hidden-enrollment", 168)
+    export.write_text(json.dumps(row))
+    assert json.loads(subprocess.check_output([*script, export])) == summarize([row])
+    args = [*script, "--walkthrough", observations]
+    assert json.loads(subprocess.check_output(args)) == {"walkthrough": walkthrough(StringIO(WALK))}
+    review = subprocess.check_output([*args, "--markdown", export, export], text=True)
+    assert "Participants** · 3" in review and "verified 1 of 2" in review
+    assert "| Guided | 1 | 35 s (1) | 61 s | 1 | 0 |" in review
+    assert "| Guided | Application | — | 1/1 |" in review
+    assert "| Guided | Seven-day recall | 1/1 | — |" in review
+    assert "| Reading | Transfer | — | — |" in review
+    assert "local-" not in review and row["id"] not in review
+    observations.write_text(WALK.replace("participant,", "email,"))
+    error = subprocess.run(args, capture_output=True, text=True)
+    assert error.returncode and "Expected the columns" in error.stderr and not error.stdout
