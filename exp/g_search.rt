@@ -107,7 +107,7 @@ solve-block-1-starts = record {
 abbrev pub solve-block-1-contains {𝓁} : solve-block-1-contains-given {𝓁, _}
 solve-block-1-contains = record {
   loop-rest = λ now. contains now.query.now now.rest.now ≡ contains now.query.now now.line.now;
-  loop-rest-measure = λ now. length now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
 }
 
 abbrev pub solve {𝓁} : solve-given {𝓁, _}

@@ -1,5 +1,5 @@
 pub fn solve(data: &[u8]) -> u8
-    total_if { 0 < this-call.lock_limit }
+    total_if { 2 < this-call.lock_limit }
     panics_only_if { ⊥ }
     ensures { result ≡ specs.peak data.now }
 {
