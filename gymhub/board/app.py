@@ -117,6 +117,8 @@ def _restore_daily_limits():
 
 
 app.router.on_startup.append(_restore_daily_limits)
+app.router.on_startup.append(workers.watch_staging_work)
+app.router.on_shutdown.append(workers.stop_staging_watch)
 
 
 def _seed_courses_at_start():
@@ -609,6 +611,8 @@ def me(request: Request, user: User = Depends(current_user)):
     me = {"user": user.public(), "auth": mode(), "assessment_gyms": sorted(diagnostics.FORMS), "can_run": auth.can_run(user), "owner": is_owner(user),
           "pools": workers.pools_enabled(), "env_tasks": _env_tasks_allowed(user),
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
+    if fuse.staging():
+        me["runner_poll_ms"] = 120_000  # match the busy runner heartbeat
     if user.is_admin and planner.enabled(request, user):
         me["plan_agent"] = True
     if not user.is_admin:
@@ -972,8 +976,15 @@ async def upload_gym_version(request: Request, user: User = Depends(auth.publish
 
 
 @app.get("/api/gym-versions")
-def gym_versions(gym: str | None = None, user: User = Depends(auth.publisher)):
+def gym_versions(gym: str | None = None, user: User = Depends(auth.publisher), since: str = ""):
     """One gym's versions (its owner and editors), or recent uploads: everyone's for admins, else your own."""
+    # The uploads page polls while a build is pending. The guest marker changes
+    # atomically with versions and live gym documents, even across services.
+    revision = None
+    if not gym and user.is_admin and fuse.staging():
+        revision = (store.get("board_cache", "guest") or {}).get("rev")
+        if revision and revision == since:
+            return {"unchanged": True}
     if gym:
         existing = store.get("gyms", gym)
         if existing is not None:
@@ -993,7 +1004,7 @@ def gym_versions(gym: str | None = None, user: User = Depends(auth.publisher)):
         if doc["gym"] not in live:
             live[doc["gym"]] = (store.get("gyms", doc["gym"]) or {}).get("version")
         doc["live"] = live[doc["gym"]] == doc.get("version")
-    return {"versions": docs}
+    return {"versions": docs, **({"revision": revision} if revision else {})}
 
 
 def _gym_order(doc: dict) -> float:

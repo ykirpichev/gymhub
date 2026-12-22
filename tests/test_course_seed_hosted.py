@@ -237,6 +237,54 @@ def test_complete_revision_costs_one_read_and_incomplete_claims_retry(board, mon
     assert deploy() == {"hello": "uploaded"}
 
 
+def test_redeploy_read_cost_does_not_grow_with_version_history(board):
+    from gymhub import guard
+
+    store, blobs, gyms, deploy = board
+    _course(gyms)
+    deploy()
+    live = _validated(store, blobs, "hello")
+    for i in range(2, 102):
+        store.set("gym_versions", f"old{i}", {"gym": "hello", "version": i, "sha": f"{i:064x}"})
+    meter = guard.Fuse(lambda: store)
+    watched = guard.Metered(store, meter)
+    assert courses.hosted_needs_seed(watched, "hello", live["bundle"]["sha"], ADMINS) is None
+    assert meter.pending["reads"] == 1
+    assert courses.hosted_needs_seed(watched, "hello", "f" * 64, ADMINS)
+    assert meter.pending["reads"] == 6
+
+
+def test_staging_reuses_live_hashes_until_a_course_changes(board, monkeypatch):
+    from gymhub import guard
+
+    store, blobs, gyms, deploy = board
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    root = _course(gyms)
+    monkeypatch.setenv("K_REVISION", "first")
+    deploy()
+    _validated(store, blobs, "hello")
+    monkeypatch.setenv("K_REVISION", "second")
+    assert deploy() == {"hello": "skipped"}
+    monkeypatch.setenv("K_REVISION", "third")
+    meter = guard.Fuse(lambda: store)
+    assert courses.seed_bundles(guard.Metered(store, meter), blobs, gyms.parent / "packed", ADMINS) == {"hello": "skipped"}
+    assert meter.pending["reads"] == 2  # one fingerprint and one marker for the entire manifest
+    _change(root)
+    assert deploy() == {"hello": "uploaded"}
+    store.set("gym_versions", "hello__v0002", {"status": "failed"}, merge=True)
+    store.delete("course_seeds", "hello")
+    monkeypatch.setenv("K_REVISION", "fourth")
+    assert deploy() == {"hello": "uploaded"}
+    _validated(store, blobs, "hello")
+    monkeypatch.setenv("K_REVISION", "fifth")
+    assert deploy() == {"hello": "skipped"}
+    store.set("gyms", "hello", {"version": 1}, merge=True)
+    monkeypatch.setenv("K_REVISION", "sixth")
+    meter = guard.Fuse(lambda: store)
+    courses.seed_bundles(guard.Metered(store, meter), blobs, gyms.parent / "packed", ADMINS)
+    assert meter.pending["reads"] == 3  # a changed marker forces a fresh live document read
+
+
 def test_sync_uploads_a_changed_course_without_a_deploy(tmp_path, monkeypatch):
     """The fast path for course-only merges (gcp.sh sync-courses): pack the named courses and upload them now."""
     store, blobs = SqliteStore(str(tmp_path / "board.db")), FileBlobs(tmp_path / "blobs")
