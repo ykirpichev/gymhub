@@ -18,7 +18,7 @@ Core: What happens when a program runs: numbers, names, functions, conditions an
 
 ## Your first Python program
 id: py_first
-minutes: 12
+minutes: 14
 summary: Turn a calculation into a program: statements from top to bottom, a function that is stored and then called, and a check with assert.
 concepts: python3, scripts, def, print, assert, REPL
 
@@ -85,7 +85,9 @@ hello
 
 `*` means "times". Text goes between quotes, so that Python doesn't take it for a command. Leave with `exit()`.
 
-The prompt forgets everything when you leave. So programs go into files. Save this one as `area.py` and run it as shown in the table:
+The prompt forgets everything when you leave. So programs go into files. You write them in an **editor** for plain text. Word doesn't work, because it stores fonts and layout too. IDLE is a simple editor that comes with Python on Windows and macOS: choose *File > New File*, and run a program with F5. [VS Code](https://code.visualstudio.com/) is free and offers more.
+
+Save this program as `area.py`. Press F5 in IDLE, or run it in the terminal as shown in the table:
 
 ```python
 def area(width, height):
@@ -128,6 +130,14 @@ The colon and the spaces matter. The lines indented under `def` belong to the fu
 
 A function that only prints hands back `None`, Python's word for "nothing here". In the labs, a grader calls your function and looks at what comes back. So **return** the answer.
 
+**If the file doesn't start.** These three problems stop many people on the first day, and none of them is a mistake in the program:
+
+| You see | Why, and what helps |
+|---|---|
+| `can't open file ... No such file or directory` | The terminal looks in another folder. Type `cd` and a space, drag the folder with your file onto the terminal window, press Enter and try again. |
+| the same, but the folder is right | The editor saved the file as `area.py.txt`. Rename it to `area.py`. |
+| `SyntaxError` right after you typed the line that runs the file | You typed it after `>>>`, where only Python code works. Leave with `exit()` first. |
+
 **Read your first error.** Change `width * height` to `width * heigth` and run again. Python stops and shows several lines. Read the last one first:
 
 | Last line | Usual cause |
@@ -150,7 +160,7 @@ A garden is a rectangle, `width` meters wide and `depth` meters deep. A fence go
 
 A garden of 6 by 4 meters needs 20 meters of fence.
 
-The grader calls `solve` with different numbers and compares what it returns. Replace `pass`, which means "do nothing", with your code.
+The grader calls `solve` with different numbers, such as `solve(6, 4)`, and compares what it returns. So you don't have to ask for the numbers or print anything. Keep the `def` line, and replace `pass`, which means "do nothing", with your code.
 
 ### Hints
 - How many sides does the garden have, and how long is each?
@@ -217,7 +227,7 @@ These are all the operators for numbers:
 |---|---|---|---|
 | `7 + 2`, `7 - 2` | `9`, `5` | plus, minus | |
 | `7 * 2` | `14` | times | `2(3 + 4)` is an error: write the `*` |
-| `7 / 2` | `3.5` | exact division | always gives a fraction type: `6 / 2` is `3.0` |
+| `7 / 2` | `3.5` | division with a fraction | always gives a `float`, a number with a point: `6 / 2` is `3.0` |
 | `7 // 2` | `3` | whole times it fits | rounds down: `-7 // 2` is `-4` |
 | `7 % 2` | `1` | what is left over | `7 % 0` and `7 / 0` are errors |
 | `7 ** 2` | `49` | to the power of | `^` means something else |
@@ -439,7 +449,9 @@ Your program connects to a database. The address has a host, which is the comput
 'db:5432'
 ```
 
-It works, but the port is 5432 nearly every time, and you have to write it at every call. If you forget it, Python stops with a `TypeError`. So give the port a **default**, a value that's used when the caller leaves it out:
+The three dots `...` come from Python. They mean that the function isn't finished and more lines may follow. Indent each line with four spaces, unless Python has done it for you. An empty line ends the function.
+
+This works, but the port is 5432 nearly every time, and you have to write it at every call. If you forget it, Python stops with a `TypeError`. So give the port a **default**, a value that's used when the caller leaves it out:
 
 ```pycon
 >>> def connect(host, port=5432):
@@ -494,6 +506,94 @@ These are the forms, all for `def connect(host, port=5432, *, timeout=5, retry=F
 | given a value outside of functions (**global**) | in the whole file; functions can read it | until the program ends |
 
 So only two things cross the border of a function: the arguments go in, and the return value comes out. That's what lets you understand a function without reading the rest of the program. A function can read a global name, such as a fixed setting at the top of the file. Avoid that for values that change, because the same call could then give two different results.
+
+## Add shipping to a bill
+id: bill_shipping
+difficulty: easy
+minutes: 8
+concepts: default arguments, lists, copies
+
+An online shop has the prices of an order in a list, in cents. For the bill it needs a new list: the same prices, then the shipping, then the total of everything.
+
+Shipping costs 500 cents, unless the caller says otherwise. So all three of these calls must work:
+
+| Call | Returns |
+|---|---|
+| `solve([90, 40])` | `[90, 40, 500, 630]` |
+| `solve([90, 40], 0)` | `[90, 40, 0, 130]` |
+| `solve([90, 40], shipping=250)` | `[90, 40, 250, 380]` |
+
+The shop still needs its own list. After the call, `prices` must be what it was before.
+
+This time you also change the `def` line: the starter doesn't know the 500 yet.
+
+### Hints
+- What does the first call leave out, and what should Python use there? The second example in the lesson does the same for a port.
+- Which ways of adding something to a list change it, and which give you a new one? The lesson *Names and objects* has a table for that.
+- Build the list with the shipping first. What does `sum` tell you about that list?
+
+### Starter
+```python
+def solve(prices, shipping):
+    pass
+```
+
+### Solution
+```python
+def solve(prices, shipping=500):
+    lines = prices + [shipping]
+    return lines + [sum(lines)]
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(prices, call):
+    shipping = 500 if call == "solve(prices)" else int(call.rstrip(")").replace("=", " ").split()[-1])
+    return {"result": [*prices, shipping, sum(prices) + shipping], "prices afterwards": list(prices)}
+
+
+def call(module, args):
+    prices, how = args
+    prices = list(prices)
+    if how == "solve(prices)":
+        result = module.solve(prices)
+    else:
+        shipping = int(how.rstrip(")").replace("=", " ").split()[-1])
+        result = module.solve(prices, shipping=shipping) if "shipping=" in how else module.solve(prices, shipping)
+    return {"result": result, "prices afterwards": prices}
+
+
+def cases():
+    rows = [
+        ([90, 40], "solve(prices, 0)", "shipping by position"),
+        ([90, 40], "solve(prices, shipping=250)", "shipping by name"),
+        ([90, 40], "solve(prices)", "the default"),
+        ([], "solve(prices)", "an empty order"),
+        ([999], "solve(prices, 1)", "one price"),
+        ([5, 5, 5], "solve(prices, shipping=0)", "equal prices, free shipping"),
+    ]
+    return [{"prices": p, "call": c, "_name": n} for p, c, n in rows]
+
+
+def build():
+    return Problem(slug="bill_shipping", title="Add shipping to a bill", difficulty="easy",
+                   summary="default arguments, lists, copies", params=["prices", "call"], reference=reference,
+                   functional_cases=cases, call=call)
+```
+
+### Editorial
+`shipping=500` in the `def` line is used whenever a call leaves the argument out. `prices + [shipping]` builds a new list, so the caller's list stays as it was:
+
+```python
+def solve(prices, shipping=500):
+    lines = prices + [shipping]
+    return lines + [sum(lines)]
+```
+
+The tempting version is `prices.append(shipping)`. It returns the right bill, and it also adds the shipping to the shop's own list. The next bill for the same order would then charge shipping twice. `lines = prices` doesn't help, because it's only a second name for the same list. `prices.copy()` does.
 
 ## Conditions
 id: py_if
@@ -843,6 +943,8 @@ The program prints `1.0 min | 2 h | 250 h`.
 | 3 | `"h"` | 2 | yes: `"2 h"` |
 
 The check `unit == "h"` stops at the last unit, however large the number still is. Without it, the loop would end for 900 000 seconds and the function would return `None`.
+
+`largest_unit` still has the contradiction that `show` avoids: for 59.96 it returns `"60 s"`, not `"1 min"`. In the next lab you need both ideas together.
 
 ## Format a byte count
 id: format_bytes
@@ -1543,6 +1645,8 @@ print(roman("IV"), roman("XIV"), roman("XXXIX"))
 ```
 
 The program prints `4 14 39`.
+
+`rest, total, last = text, 0, 0` gives three names a value in one line: the first name gets the first value, and so on. Names in capitals, such as `TOKENS`, are normal names. They tell readers that the value is fixed and never changes while the program runs.
 
 `for i, (name, value) in enumerate(TOKENS)` takes each pair apart: `i` is the position, and the pair's two parts get a name each.
 
@@ -2701,6 +2805,8 @@ print({room: peak(visits) for room, visits in rooms.items()})
 
 The program prints `{'a': 2, 'b': 1}`.
 
+`max(best, inside)` is the larger of the two numbers. `max` and `min` accept single values as well as a list.
+
 `from collections import defaultdict` fetches a tool that comes with Python but isn't loaded by itself. A `defaultdict(list)` is a dict that puts an empty list under a missing key the first time you use it. It replaces `setdefault` when you group a lot.
 
 **The same idea with another state.** In the next lab you merge time spans that overlap. You sort them by their start, and the state is the span you're currently building. Each new span falls into one of these cases:
@@ -2713,6 +2819,14 @@ The program prints `{'a': 2, 'b': 1}`.
 | `[1, 5)` | `[7, 8)` comes later | keep `[1, 5)`, start a new one |
 
 The third case is the one people forget. Give it a test of its own.
+
+To extend a span, you have to change it, and a tuple can't be changed. So keep each span as a list. With `spans = [[0, 1], [3, 5]]`:
+
+| You write | You get |
+|---|---|
+| `spans[-1]` | `[3, 5]`, the last span |
+| `spans[-1][1]` | `5`, the end of the last span |
+| `spans[-1][1] = 8` | `spans` is now `[[0, 1], [3, 8]]` |
 
 ## Merge outage windows
 id: merge_outages
