@@ -42,7 +42,7 @@ def test_activities(course):
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
         "python": 38,
-        "rust": 55,
+        "rust": 68,
         "cpp": 59,
         "rattle": 58,
     }
@@ -51,14 +51,15 @@ def test_activities(course):
     ladder = {"python": ["duration_part", "parse_duration", "box_office", "rate_limiter", "first_errors", "merge_logs"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "split_borrows",
                        "rust_text", "utf8_prefix", "rust_patterns", "stack_machine", "rust_result", "retry_setting", "rust_iterators", "peak_window",
-                       "rust_lifetimes", "rust_traits", "rule_objects",
-                       "rust_modules", "cargo_library", "weak_links", "scoped_workers",
+                       "rust_lifetimes", "rust_traits", "rule_objects", "rule_check", "generic_bounds", "key_extremes",
+                       "rust_modules", "cargo_library", "shared_log", "weak_links", "tree_path", "scoped_workers",
                        "rust_reader", "text_stats", "rust_cli",
-                       "borrow_or_own", "drop_guard", "slice_runs", "smallest_positions", "sensor_order",
-                       "parse_version", "rotate_array", "all_macro", "decode_records", "retry_delays",
-                       "endpoint_list", "ordered_messages", "countdown_poll", "stream_search", "search_cli",
-                       "derive_traits", "task_order", "tally_ext", "sorted_vec", "memo_steps", "borrowed_config",
-                       "gen_arena", "box_list", "list_reverse", "bst_remove", "raw_pointers", "pair_mut", "array_vec",
+                       "borrow_or_own", "batch_flush", "drop_guard", "section_guard", "closure_factory", "slice_runs",
+                       "price_at", "smallest_positions", "sensor_order",
+                       "parse_version", "error_chain", "rotate_array", "all_macro", "decode_records", "retry_delays",
+                       "endpoint_list", "frame_buffer", "ordered_messages", "id_source", "countdown_poll", "stream_search", "search_cli",
+                       "derive_traits", "task_order", "tally_ext", "grid_iter", "sorted_vec", "memo_steps", "borrowed_config", "variance",
+                       "gen_arena", "box_list", "list_reverse", "bst_remove", "raw_pointers", "pair_mut", "array_vec", "raw_deque",
                        "repr_c_layout", "job_outcomes", "bounded_queue", "spin_lock", "task_queue", "join_pair",
                        "named_enum", "server_config", "merge_sorted", "csv_line", "thread_pool", "lru_cache"],
               "rattle": ["first_program", "syntax_units", "dock_contract", "space_left", "native_proof",
@@ -145,6 +146,12 @@ def test_rust_lesson_examples(course, tmp_path):
     ("raw_pointers", "let last = unsafe { get_unchecked_copy(&[7, 8, 9], 2) };", "let last = get_unchecked_copy(&[7, 8, 9], 2);", "E0133"),
     ("send_sync", "assert_send::<RefCell<u8>>();", "assert_sync::<RefCell<u8>>();", "E0277"),
     ("pin_basics", "assert!(is_unpin(&Ticks(1)));", 'assert!(is_unpin(&label(1, "x")));', "E0277"),
+    ("generic_bounds", "T: PartialOrd + Copy", "T: Copy", "E0369"),
+    ("assoc_types", '    assert_eq!(titles, ["Dune", "Emma"]);', '    assert_eq!(titles, ["Dune", "Emma"]);\n    longest(&shelf);', "E0382"),
+    ("variance", "    let mut slot: &str = &local;\n    store(&mut slot, fixed);",
+     "    let mut slot: &'static str = fixed;\n    store(&mut slot, &local);", "E0597"),
+    ("nonnull_owner", "    assert_eq!(pointer, std::mem::size_of::<usize>());",
+     "    assert_eq!(pointer, std::mem::size_of::<usize>());\n    std::thread::spawn(move || drop(queue));", "E0277"),
 ])
 def test_rust_compiler_diagnostics(course, tmp_path, slug, old, new, code):
     # Make the edit described in the lesson. Check the code, since wording varies by release.

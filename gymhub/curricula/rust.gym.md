@@ -7,7 +7,7 @@ gpu: false
 order: 2.3
 ---
 
-Learn Rust ownership, borrowing, lifetimes and traits, then go on to what experts write: sound unsafe code, locks, executors and macros. The course has 84 runnable programs and 55 coding exercises, from your first `cargo run` to a thread pool and an LRU cache. Every lab is graded with Rust 2021 and the standard library alone.
+Learn Rust ownership, borrowing, lifetimes and traits, then go on to what experts write: sound unsafe code, locks, executors and macros. The course has 88 runnable programs and 68 coding exercises, from your first `cargo run` to a thread pool and an LRU cache. Every lab is graded with Rust 2021 and the standard library alone.
 
 **Part 1, chapters 1–10: the language.** Start with expressions, functions and primitive types. Learn how ownership affects strings, slices and collections. Take values apart with patterns, define types, implement traits and test a command-line word counter.
 
@@ -82,6 +82,8 @@ minutes: 6
 summary: Use mut to change a binding and a new let to introduce a name, even one of a different type.
 concepts: let, mut, const, blocks, shadowing, tuples
 
+A stopwatch shows 58 seconds and five more pass. How should the display read? This program turns a total into minutes and seconds. On the way it uses the three ways a name can change in Rust: `mut`, a second `let` and an inner block.
+
 ```rust
 const SECONDS_PER_MINUTE: i32 = 60;
 
@@ -121,6 +123,8 @@ id: numbers
 minutes: 10
 summary: Choose a numeric type, convert before arithmetic and specify how to handle overflow.
 concepts: i32, u8, usize, f64, casts, overflow, division
+
+Add 10 to a byte that holds 250. Is the answer 260, 255, 4 or a crash? In Rust that is your decision, and you make it in the code where a reviewer can see it.
 
 | Types | What they represent |
 |---|---|
@@ -244,6 +248,8 @@ minutes: 7
 summary: Use boolean conditions for decisions and match to unpack a value or select a range.
 concepts: bool, if, match, patterns, return
 
+How many days does February have? It depends on the year, and 1900 is a trap: it is divisible by 4 and still not a leap year. One `match` can hold the whole calendar rule.
+
 ```rust
 fn days(month: u8, year: u32) -> u8 {
     let leap = year % 400 == 0 || (year % 4 == 0 && year % 100 != 0);
@@ -279,6 +285,8 @@ id: rust_bytes
 minutes: 7
 summary: Read numeric literals in different bases and isolate fields using shifts and masks.
 concepts: u8, char, bool, binary, hexadecimal, bitwise operators
+
+Colors, file headers and network packets pack several small numbers into one integer. Shifts and masks take them out again. Start with one byte that holds two four-bit fields.
 
 ```rust
 fn main() {
@@ -382,6 +390,8 @@ id: rust_loops
 minutes: 8
 summary: Use for to visit a sequence, while to repeat a condition and break to return a value from loop.
 concepts: arrays, indexing, for, while, loop, break, continue
+
+Rust has three loops. `for` visits each item of a sequence, `while` repeats as long as a condition holds and `loop` runs until you break out of it. This program uses each one where it fits best.
 
 ```rust
 fn main() {
@@ -506,6 +516,8 @@ minutes: 9
 summary: Pass a String by value to transfer ownership or pass a reference to keep using it.
 concepts: ownership, Copy, Clone, String, references, drop
 
+In C you free a buffer by hand, and freeing it twice is a bug. In Java a garbage collector finds it later. Rust takes a third way: every value has exactly one owner, and the value is freed when its owner goes away. Passing a `String` to a function can therefore give the string away. Watch what happens to `name`.
+
 ```rust
 fn length(text: &String) -> usize {
     text.len()
@@ -547,6 +559,8 @@ id: first_reading
 minutes: 9
 summary: Borrow a contiguous region as &[T] for reading or &mut [T] for editing.
 concepts: slices, references, mutable borrows, dereferencing
+
+A function that sums numbers should not need its own copy of them. A function that doubles them in place needs permission to write. Rust spells those two needs `&[T]` and `&mut [T]`, and the compiler makes sure a writer never overlaps a reader.
 
 ```rust
 fn total(xs: &[i32]) -> i32 {
@@ -702,6 +716,8 @@ minutes: 8
 summary: Choose Vec<T> for variable length and use slice methods for operations that keep the length fixed.
 concepts: Vec, push, pop, retain, dedup, sort
 
+An array's length is part of its type. Most programs learn how much data they have only when they run. `Vec<T>` is the growable sequence you will use more than any other collection.
+
 ```rust
 fn main() {
     let mut xs: Vec<i32> = Vec::with_capacity(4);
@@ -813,6 +829,8 @@ id: rust_text
 minutes: 10
 summary: Use byte offsets for slicing and chars or char_indices to walk Unicode scalar values.
 concepts: String, str, UTF-8, char, bytes, slices
+
+How long is `café`? Four letters, but five bytes. Rust strings are UTF-8 and `len()` counts bytes. Slicing in the middle of a character panics, so it pays to know where the boundaries are.
 
 ```rust
 fn main() {
@@ -932,6 +950,8 @@ minutes: 7
 summary: Choose a splitting rule based on whether repeated delimiters and empty fields matter.
 concepts: str, trim, split, lines, format, String
 
+Most text processing starts by cutting a line into pieces. Should two spaces in a row produce an empty piece? Should a trailing comma? Each split method gives a different answer, so pick the one that matches your format.
+
 ```rust
 fn main() {
     let text = "  red   blue\tgreen  ";
@@ -1046,6 +1066,8 @@ minutes: 9
 summary: Use an associated function to construct a value and method receivers to control access to its fields.
 concepts: struct, impl, Self, self, derive, methods
 
+A pair `(i32, i32)` could be a point, a size or a score. A struct gives the fields names, and its `impl` block is the place for the operations that belong to them.
+
 ```rust
 #[derive(Debug, PartialEq)]
 struct Point {
@@ -1096,6 +1118,8 @@ id: rust_option
 minutes: 9
 summary: Destructure the data carried by an enum variant and handle every possible case.
 concepts: enum, Option, match, if let, patterns
+
+A text editor accepts three kinds of edit, and each carries different data. In many languages that becomes a class hierarchy, or one record with fields that are sometimes unused. A Rust enum lets each variant hold exactly what it needs.
 
 ```rust
 enum Edit {
@@ -1516,6 +1540,8 @@ minutes: 10
 summary: Distinguish missing text from malformed numbers and propagate errors with the question mark operator.
 concepts: Result, parse, map_err, ok_or, question mark, errors
 
+The line `n= 12` can be wrong in two ways. The equals sign may be missing, or the number may be bad. A caller may want to treat the two differently. `Result` carries either the value or the reason, and `?` hands a failure to the caller in one character.
+
 ```rust
 #[derive(Debug, PartialEq)]
 enum Error {
@@ -1819,6 +1845,8 @@ minutes: 10
 summary: Track the item type through iter, copied, filter and map, then drive the iterator with a consumer.
 concepts: Iterator, closures, iter, map, filter, collect, fold
 
+Take the nonnegative numbers, square them and keep the first two. A loop needs an index, a counter and an early exit for that. An iterator chain states each step once and does no more work than the result needs. The `calls` counter below proves it.
+
 ```rust
 fn main() {
     let xs = vec![2, -1, 0, 3, 4];
@@ -2076,6 +2104,8 @@ minutes: 10
 summary: Use entry for counting, a set for membership and a deque for a queue.
 concepts: HashMap, BTreeMap, HashSet, VecDeque, entry, collections
 
+Count how often each word occurs and remember the order in which new words first appeared. That is three questions: how many, seen before, and who is next. Each has a collection built for it.
+
 ```rust
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -2213,6 +2243,8 @@ minutes: 10
 summary: Use a trait bound for an operation and a lifetime parameter to say which input a result can borrow.
 concepts: generics, lifetimes, references, Ord, Option
 
+A function that returns the smaller of two values should work for integers and for strings. If it returns a reference, the compiler must also know which argument the result may point into. Generics answer the first question. Lifetimes answer the second.
+
 ```rust
 fn first<T>(xs: &[T]) -> Option<&T> {
     xs.first()
@@ -2334,6 +2366,8 @@ id: rust_traits
 minutes: 10
 summary: Define behavior with a trait, implement it for a type and choose how a caller selects the implementation.
 concepts: traits, Display, Debug, fmt, impl, dyn
+
+`println!("{}", 42)` works. The same line with a type of your own does not compile until you say what the type looks like as text. You say it by implementing a trait, the mechanism that also stands behind `==`, `+`, sorting and `for` loops.
 
 ```rust
 use std::fmt::{self, Display, Formatter};
@@ -2517,6 +2551,494 @@ A parameter `rules: &[T]` with `T: Rule` would work for a slice of several `Limi
 
 **Why use `&self`?** Imagine adding `fn duplicate(&self) -> Self;`. A caller with only `&dyn Rule` cannot know the concrete size of the returned value. Restricting that method with `where Self: Sized` keeps it available to concrete types while excluding it from calls through `dyn Rule`.
 
+## Check a password against configured rules
+id: rule_check
+summary: Implement one trait for three rule types, build boxed rules from configuration text and report every rule a password breaks.
+difficulty: medium
+minutes: 20
+concepts: trait, dyn, Box, split_once, dynamic dispatch
+
+A sign-up form checks each new password against rules listed in a configuration file. Implement `Rule` for the three rule types. Then write `parse_rule`, which turns one configuration entry into a boxed rule, and `failures`, which returns the names of the rules a text breaks, in list order.
+
+| Entry | Rule | `name()` | The rule accepts a text when |
+|---|---|---|---|
+| `min:N` | `MinLen(N)` | `min N` | it has at least N characters, counted as `char` values |
+| `digit` | `HasDigit` | `digit` | it contains an ASCII digit |
+| `forbid:WORD` | `Forbid(WORD)` | `forbid WORD` | it does not contain WORD, ignoring ASCII case |
+
+`parse_rule` returns `None` for any other entry, for an N that is not a `usize` and for an empty WORD. Everything after the first colon belongs to the value. The name keeps the spelling of WORD from the entry.
+
+With the entries `min:8`, `digit` and `forbid:admin`, the text `Admin1` breaks `min 8` and `forbid admin`. The grader builds the rule list with your `parse_rule`, collects the entries you reject and then calls `failures`.
+
+### Hints
+- Handle the entry without a colon first. For the others, split_once(':') gives the kind and the value, and the question mark works on Option inside a function that returns Option.
+- Box::new(MinLen(8)) has type Box<MinLen>. Rust converts it to Box<dyn Rule> where that type is expected, for example in a return position.
+- to_ascii_lowercase on both the text and the word gives a comparison that ignores ASCII case and leaves other letters alone.
+
+### Starter
+```rust
+trait Rule {
+    fn name(&self) -> String;
+    fn accepts(&self, text: &str) -> bool;
+}
+
+struct MinLen(usize);
+struct HasDigit;
+struct Forbid(String);
+
+// Implement Rule for MinLen, HasDigit and Forbid.
+
+fn parse_rule(entry: &str) -> Option<Box<dyn Rule>> {
+    None
+}
+
+fn failures(rules: &[Box<dyn Rule>], text: &str) -> Vec<String> {
+    Vec::new()
+}
+```
+
+### Solution
+```rust
+trait Rule {
+    fn name(&self) -> String;
+    fn accepts(&self, text: &str) -> bool;
+}
+
+struct MinLen(usize);
+struct HasDigit;
+struct Forbid(String);
+
+impl Rule for MinLen {
+    fn name(&self) -> String {
+        format!("min {}", self.0)
+    }
+
+    fn accepts(&self, text: &str) -> bool {
+        text.chars().count() >= self.0
+    }
+}
+
+impl Rule for HasDigit {
+    fn name(&self) -> String {
+        "digit".to_string()
+    }
+
+    fn accepts(&self, text: &str) -> bool {
+        text.chars().any(|c| c.is_ascii_digit())
+    }
+}
+
+impl Rule for Forbid {
+    fn name(&self) -> String {
+        format!("forbid {}", self.0)
+    }
+
+    fn accepts(&self, text: &str) -> bool {
+        !text.to_ascii_lowercase().contains(&self.0.to_ascii_lowercase())
+    }
+}
+
+fn parse_rule(entry: &str) -> Option<Box<dyn Rule>> {
+    if entry == "digit" {
+        return Some(Box::new(HasDigit));
+    }
+    let (kind, value) = entry.split_once(':')?;
+    match kind {
+        "min" => Some(Box::new(MinLen(value.parse().ok()?))),
+        "forbid" if !value.is_empty() => Some(Box::new(Forbid(value.to_string()))),
+        _ => None,
+    }
+}
+
+fn failures(rules: &[Box<dyn Rule>], text: &str) -> Vec<String> {
+    rules.iter().filter(|rule| !rule.accepts(text)).map(|rule| rule.name()).collect()
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def parse(entry):
+    if entry == "digit":
+        return ("digit", None)
+    kind, sep, value = entry.partition(":")
+    if not sep:
+        return None
+    if kind == "min" and value and all(c in "0123456789" for c in value):
+        return ("min", int(value))
+    if kind == "forbid" and value:
+        return ("forbid", value)
+    return None
+
+
+def reference(entries, text):
+    bad, broken = [], []
+    for entry in entries:
+        rule = parse(entry)
+        if rule is None:
+            bad.append(entry)
+            continue
+        kind, value = rule
+        if kind == "min":
+            name, ok = "min %d" % value, len(text) >= value
+        elif kind == "digit":
+            name, ok = "digit", any(c in "0123456789" for c in text)
+        else:
+            name, ok = "forbid " + value, value.translate(LOWER) not in text.translate(LOWER)
+        if not ok:
+            broken.append(name)
+    return [bad, broken]
+
+
+def cases():
+    rows = [
+        (["min:8", "digit", "forbid:admin"], "Admin1"),
+        (["min:8", "digit", "forbid:admin"], "correct horse 42"),
+        ([], "anything"),
+        (["digit"], ""),
+        (["min:0"], ""),
+        (["min:4"], "café"),
+        (["min:5"], "café"),
+        (["min:x", "max:3", "forbid:", "digits", "min", "DIGIT", "min:-1", "digit:1"], "abc"),
+        (["forbid:a:b", "forbid:PASS"], "my password is A:B"),
+        (["forbid:é"], "CAFÉ"),
+        (["forbid:É", "forbid:Straße"], "caFÉ strasse"),
+        (["digit", "digit", "min:007"], "٣ abc"),
+        (["min:3", "nope", "forbid:Qwerty", "digit"], "QWERTY"),
+        (["min:%d" % n for n in range(60)] + ["forbid:w%d" % n for n in range(60)], "w7 and W59 " + "x" * 30),
+    ]
+    return [{"entries": entries, "text": text} for entries, text in rows]
+
+
+def build():
+    return Problem(slug="rule_check", title="Check a password against configured rules", difficulty="medium",
+                   summary="trait, dyn, Box, split_once, dynamic dispatch", params=["entries", "text"],
+                   reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let entries: Vec<String> = gym_io::arg(args, 0);
+        let text: String = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            let mut bad = Vec::new();
+            let mut rules: Vec<Box<dyn Rule>> = Vec::new();
+            for entry in &entries {
+                match parse_rule(entry) {
+                    Some(rule) => rules.push(rule),
+                    None => bad.push(entry.clone()),
+                }
+            }
+            (bad, failures(&rules, &text))
+        })
+    }));
+}
+```
+
+### Editorial
+The three rule types have different sizes: a number, nothing at all and a heap string. A `Vec` needs elements of one size, and `Box<dyn Rule>` provides it. Each box is two pointers wide, one to the value and one to the table of that type's methods. `failures` never learns which concrete types are in the list.
+
+`parse_rule` returns `Option`, so `?` ends the function early when `split_once` finds no colon or when the number fails to parse. `.ok()` turns the parse `Result` into an `Option` first. The guard `if !value.is_empty()` keeps the empty word out without a nested `if`.
+
+`chars().count()` matches the statement, which counts characters. `len()` would count bytes and accept `café` for `min:5`. `to_ascii_lowercase` changes only the letters A to Z. That is why `forbid:é` does not match `CAFÉ`. Full Unicode case folding is a larger problem and belongs in a library.
+
+```rust
+trait Rule {
+    fn name(&self) -> String;
+    fn accepts(&self, text: &str) -> bool;
+}
+
+struct MinLen(usize);
+struct HasDigit;
+struct Forbid(String);
+
+impl Rule for MinLen {
+    fn name(&self) -> String {
+        format!("min {}", self.0)
+    }
+
+    fn accepts(&self, text: &str) -> bool {
+        text.chars().count() >= self.0
+    }
+}
+
+impl Rule for HasDigit {
+    fn name(&self) -> String {
+        "digit".to_string()
+    }
+
+    fn accepts(&self, text: &str) -> bool {
+        text.chars().any(|c| c.is_ascii_digit())
+    }
+}
+
+impl Rule for Forbid {
+    fn name(&self) -> String {
+        format!("forbid {}", self.0)
+    }
+
+    fn accepts(&self, text: &str) -> bool {
+        !text.to_ascii_lowercase().contains(&self.0.to_ascii_lowercase())
+    }
+}
+
+fn parse_rule(entry: &str) -> Option<Box<dyn Rule>> {
+    if entry == "digit" {
+        return Some(Box::new(HasDigit));
+    }
+    let (kind, value) = entry.split_once(':')?;
+    match kind {
+        "min" => Some(Box::new(MinLen(value.parse().ok()?))),
+        "forbid" if !value.is_empty() => Some(Box::new(Forbid(value.to_string()))),
+        _ => None,
+    }
+}
+
+fn failures(rules: &[Box<dyn Rule>], text: &str) -> Vec<String> {
+    rules.iter().filter(|rule| !rule.accepts(text)).map(|rule| rule.name()).collect()
+}
+```
+
+## Trait bounds, where clauses and generic types
+id: generic_bounds
+minutes: 11
+summary: A bound lists what a generic body may do with its type. Put bounds on functions, on whole impl blocks or on single methods.
+concepts: generics, trait bounds, where, impl Trait, monomorphization, turbofish, Default
+
+The largest of some integers, the largest of some floats and the largest of some characters are found by the same loop. Writing it three times invites three different bugs. A generic function is written once, and its bounds tell the compiler what the loop needs from the type.
+
+```rust
+use std::collections::HashMap;
+use std::fmt::Display;
+use std::hash::Hash;
+
+fn largest<T: PartialOrd + Copy>(items: &[T]) -> Option<T> {
+    let mut best = *items.first()?;
+    for &item in items {
+        if item > best {
+            best = item;
+        }
+    }
+    Some(best)
+}
+
+fn tally<T>(items: &[T]) -> HashMap<&T, usize>
+where
+    T: Eq + Hash,
+{
+    let mut counts = HashMap::new();
+    for item in items {
+        *counts.entry(item).or_insert(0) += 1;
+    }
+    counts
+}
+
+fn show_all(items: &[impl Display]) -> String {
+    let parts: Vec<String> = items.iter().map(|item| item.to_string()).collect();
+    parts.join(" ")
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Pair<T> {
+    left: T,
+    right: T,
+}
+
+impl<T> Pair<T> {
+    fn swap(self) -> Pair<T> {
+        Pair { left: self.right, right: self.left }
+    }
+}
+
+impl<T: PartialOrd> Pair<T> {
+    fn is_sorted(&self) -> bool {
+        self.left <= self.right
+    }
+}
+
+fn main() {
+    assert_eq!(largest(&[3, 9, 4]), Some(9));
+    assert_eq!(largest(&[0.5, -1.0]), Some(0.5));
+    assert_eq!(largest::<char>(&[]), None);
+
+    let words = ["tea", "milk", "tea"];
+    assert_eq!(tally(&words)[&"tea"], 2);
+    assert_eq!(show_all(&[1.5, 2.0]), "1.5 2");
+
+    let pair = Pair { left: "b", right: "a" };
+    assert!(!pair.is_sorted());
+    assert_eq!(pair.swap(), Pair { left: "a", right: "b" });
+    assert_eq!(Pair::<u8>::default(), Pair { left: 0, right: 0 });
+}
+```
+
+**A bound is a permission.** Inside `largest` the compiler knows nothing about `T` except its bounds. `PartialOrd` permits `>`. `Copy` permits `*items.first()?` and `for &item`, which copy elements out of the slice. Change the bounds to `T: Copy` and the comparison fails with E0369, even though every call in `main` passes a type that can be compared. A generic function is checked once, against its bounds, and not against its callers.
+
+| Syntax | Where the bound applies |
+|---|---|
+| `fn largest<T: PartialOrd + Copy>` | The whole function. Join several traits with `+`. |
+| `where T: Eq + Hash` | The same thing, written after the signature. Use it when the list gets long. |
+| `items: &[impl Display]` | One anonymous type parameter for this argument. |
+| `impl<T: PartialOrd> Pair<T>` | Every method in that block. `is_sorted` exists only for pairs of comparable values. |
+
+The compiler builds a separate copy of `largest` for `i32`, for `f64` and for `char`. This is **monomorphization**. Each copy is as fast as a handwritten one, and a program that uses many types gets a larger binary. `largest::<char>(&[])` names the type explicitly, because an empty array gives the compiler nothing to infer it from. The `::<>` form is called the turbofish.
+
+`largest` accepts floats because it asks for `PartialOrd`. With `Ord` the second call would not compile. A NaN among the items compares false with everything, so it would never replace `best`. Decide whether that is what you want before you choose the weaker bound.
+
+`#[derive(Default)]` on `Pair<T>` writes `impl<T: Default> Default for Pair<T>`. The derive adds the bound for you, so `Pair::<u8>::default()` works and a pair of a type without a default value has no `default` function at all.
+
+## Find the first smallest and first largest item by a key
+id: key_extremes
+summary: Write one generic function that works for any item type and any ordered key, and returns references into its input.
+difficulty: medium
+minutes: 18
+concepts: generics, where, Fn, Ord, references, ties
+
+Implement `extremes`. It receives a slice and a function that computes a key for an item. Return `None` for an empty slice. Otherwise return references to two items: the **first** item with the smallest key and the **first** item with the largest key.
+
+For the numbers `[3, -7, 7, 1, -1]` with the absolute value as key, the smallest key 1 belongs to the item at index 3 and the largest key 7 first appears at index 1.
+
+The grader calls your function with integers and with strings, using different key types. It locates the returned references inside the original slice, so return references to the items themselves.
+
+### Hints
+- Keep four variables: the best item and its key for each end. Start all of them from the first item.
+- Replace the current minimum only when the new key is strictly smaller. An equal key belongs to a later item and must lose.
+- A key that is neither smaller than the minimum nor larger than the maximum changes nothing. K needs only Ord. You never have to clone a key.
+
+### Starter
+```rust
+fn extremes<T, K, F>(items: &[T], key: F) -> Option<(&T, &T)>
+where
+    K: Ord,
+    F: Fn(&T) -> K,
+{
+    None
+}
+```
+
+### Solution
+```rust
+fn extremes<T, K, F>(items: &[T], key: F) -> Option<(&T, &T)>
+where
+    K: Ord,
+    F: Fn(&T) -> K,
+{
+    let first = items.first()?;
+    let (mut min, mut min_key) = (first, key(first));
+    let (mut max, mut max_key) = (first, key(first));
+    for item in &items[1..] {
+        let k = key(item);
+        if k < min_key {
+            min = item;
+            min_key = k;
+        } else if k > max_key {
+            max = item;
+            max_key = k;
+        }
+    }
+    Some((min, max))
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def ends(keys):
+    if not keys:
+        return None
+    return [keys.index(min(keys)), keys.index(max(keys))]
+
+
+def reference(numbers, words):
+    return [ends([abs(n) for n in numbers]), ends([len(w) for w in words])]
+
+
+def cases():
+    big = [((i * 7919) % 2001) - 1000 for i in range(60000)]
+    rows = [
+        ([3, -7, 7, 1, -1], ["pear", "fig", "plum", "kiwi", "banana", "cherry"]),
+        ([], []),
+        ([5], ["solo"]),
+        ([2, 2, 2], ["aa", "bb", "cc"]),
+        ([-9223372036854775807, 9223372036854775807, 0, 0], ["", "é", "日本", ""]),
+        ([1, 2, 3, 4, 5], ["a", "bb", "ccc"]),
+        ([5, 4, 3, 2, 1], ["ccc", "bb", "a"]),
+        ([0, -1, 1, -1, 1, 0], ["x", "yy", "x", "yy"]),
+        (big, ["w" * ((i * 37) % 23) for i in range(3000)]),
+    ]
+    return [{"numbers": n, "words": w} for n, w in rows]
+
+
+def build():
+    return Problem(slug="key_extremes", title="Find the first smallest and first largest item by a key", difficulty="medium",
+                   summary="generics, where, Fn, Ord, references, ties", params=["numbers", "words"],
+                   reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+mod support {
+    pub fn places<T>(items: &[T], found: Option<(&T, &T)>) -> Option<(i64, i64)> {
+        let place = |item: &T| {
+            items.iter().position(|other| std::ptr::eq(other, item)).map_or(-1, |index| index as i64)
+        };
+        found.map(|(min, max)| (place(min), place(max)))
+    }
+}
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let numbers: Vec<i64> = gym_io::arg(args, 0);
+        let words: Vec<String> = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            let by_size = support::places(&numbers, extremes(&numbers, |n| n.unsigned_abs()));
+            let by_length = support::places(&words, extremes(&words, |w| w.chars().count()));
+            (by_size, by_length)
+        })
+    }));
+}
+```
+
+### Editorial
+The signature has three type parameters and each has one job. `T` is the item type and needs no bound, because the function only passes items to `key` and hands references back. `K` is the key type and needs `Ord` for the two comparisons. `F` is the type of the closure. Every closure has its own unnamed type, so it must be a parameter too.
+
+The returned references borrow from `items`. Lifetime elision ties them to the only reference among the inputs, so the signature needs no explicit lifetime. `key` is called once for each item after the first, and each key is either stored or dropped. A solution that keeps only the two items and calls `key` again for every comparison also passes, but it doubles the work when the key is expensive.
+
+Both comparisons are strict, so an item with an equal key never replaces an earlier one. The library methods disagree with each other here. `Iterator::min_by_key` returns the first minimum and `max_by_key` returns the **last** maximum. With `max_by_key` this exercise fails on `[2, 2, 2]`. When ties matter, read the documentation of the method or write the loop.
+
+```rust
+fn extremes<T, K, F>(items: &[T], key: F) -> Option<(&T, &T)>
+where
+    K: Ord,
+    F: Fn(&T) -> K,
+{
+    let first = items.first()?;
+    let (mut min, mut min_key) = (first, key(first));
+    let (mut max, mut max_key) = (first, key(first));
+    for item in &items[1..] {
+        let k = key(item);
+        if k < min_key {
+            min = item;
+            min_key = k;
+        } else if k > max_key {
+            max = item;
+            max_key = k;
+        }
+    }
+    Some((min, max))
+}
+```
+
 # 8 · Modules, tests and files
 Organize a small crate, test its public functions and handle file paths without splitting strings by hand.
 
@@ -2525,6 +3047,8 @@ id: rust_modules
 minutes: 9
 summary: Control visibility with pub and run unit tests beside the functions they exercise.
 concepts: Cargo, crate, mod, use, pub, tests
+
+As a program grows, some functions are for every caller and some are details you want to stay free to change. Modules draw that line and the compiler enforces it. A test module placed inside can still reach the private parts.
 
 ```rust
 mod names {
@@ -2628,6 +3152,8 @@ id: rust_paths
 minutes: 8
 summary: Use Path for borrowed paths, PathBuf for owned paths and std::fs for file operations that can fail.
 concepts: Path, PathBuf, OsStr, fs, io::Result
+
+A path looks like a string. Separators, extensions and names that are not valid UTF-8 make cutting it up by hand fragile. `Path` knows the rules of the platform the program is compiled for.
 
 ```rust
 use std::fs;
@@ -2762,6 +3288,8 @@ minutes: 10
 summary: Decide who owns a value, then decide how access to that value is checked.
 concepts: Box, Rc, RefCell, ownership, interior mutability
 
+Until now every value had one owner and a size known at compile time. Three library types relax that, each in a different way. `Box` moves a value to the heap, `Rc` lets several owners share it and `RefCell` moves the borrow check to run time.
+
 ```rust
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -2793,6 +3321,183 @@ A `Box<T>` owns a heap allocation. Moving the box transfers ownership. The point
 `RefCell<T>` checks the usual many-readers-or-one-writer rule at runtime. `borrow_mut()` returns a guard. The write borrow lasts until that guard is dropped at the inner closing brace. A call to `borrow()` inside the block would panic. `try_borrow()` reports a conflict through a `Result` instead. After the block, the reader sees the new length.
 
 If one owner can pass `&mut T` directly, the compiler can check the borrow without those runtime guards.
+
+## Share one log between several meters
+id: shared_log
+summary: Give several values a handle to one mutable log with Rc<RefCell<...>> and release every handle when the values are dropped.
+difficulty: medium
+minutes: 18
+concepts: Rc, RefCell, borrow_mut, shared ownership, strong_count
+
+Several meters record readings into one log. No meter owns the log alone, and each one must be able to append to it. Implement three methods.
+
+- `Meter::new(name, log)` creates a meter with a total of 0 that shares the caller's log.
+- `add(amount)` adds to the meter's total and appends the line `NAME TOTAL` to the shared log, for example `water 12`.
+- `latest()` returns a copy of the last line in the shared log, or `None` when the log is empty. The line may come from another meter.
+
+The grader creates one log and a meter for each name. It checks the number of owners of the log and calls `add` and `latest` on different meters. Then it drops the meters and takes the lines out of the log, which works only if no other handle is left.
+
+### Hints
+- Rc::clone(log) makes a new handle to the same allocation and increases the strong count by one.
+- borrow_mut() returns a guard that gives mutable access to the vector. Let it go out of scope at the end of the statement.
+- last() returns Option<&String>. cloned() turns that into Option<String>.
+
+### Starter
+```rust
+use std::cell::RefCell;
+use std::rc::Rc;
+
+type Log = Rc<RefCell<Vec<String>>>;
+
+struct Meter {
+    name: String,
+    total: i64,
+    log: Log,
+}
+
+impl Meter {
+    fn new(name: &str, log: &Log) -> Self {
+        Meter { name: name.to_string(), total: 0, log: Rc::new(RefCell::new(Vec::new())) }
+    }
+
+    fn add(&mut self, amount: i64) {
+        self.total += amount;
+    }
+
+    fn latest(&self) -> Option<String> {
+        None
+    }
+}
+```
+
+### Solution
+```rust
+use std::cell::RefCell;
+use std::rc::Rc;
+
+type Log = Rc<RefCell<Vec<String>>>;
+
+struct Meter {
+    name: String,
+    total: i64,
+    log: Log,
+}
+
+impl Meter {
+    fn new(name: &str, log: &Log) -> Self {
+        Meter { name: name.to_string(), total: 0, log: Rc::clone(log) }
+    }
+
+    fn add(&mut self, amount: i64) {
+        self.total += amount;
+        self.log.borrow_mut().push(format!("{} {}", self.name, self.total));
+    }
+
+    fn latest(&self) -> Option<String> {
+        self.log.borrow().last().cloned()
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(names, ops):
+    totals = [0] * len(names)
+    lines, seen = [], []
+    for index, amount in ops:
+        totals[index] += amount
+        lines.append("%s %d" % (names[index], totals[index]))
+        seen.append(lines[-1])
+    return [len(names) + 1, totals, seen, lines]
+
+
+def cases():
+    many = ["m%d" % i for i in range(40)]
+    rows = [
+        (["water", "gas"], [(0, 5), (1, 2), (0, 7)]),
+        (["only"], []),
+        (["only"], [(0, 1), (0, -1), (0, 0)]),
+        (["a", "b", "c"], [(2, 10), (2, -30), (0, 4), (1, 1), (0, -4)]),
+        (["é", "日本", "a b"], [(1, 3), (0, 3), (2, 3)]),
+        (many, [((i * 7) % 40, (i * 13) % 17 - 8) for i in range(3000)]),
+    ]
+    return [{"names": names, "ops": ops} for names, ops in rows]
+
+
+def build():
+    return Problem(slug="shared_log", title="Share one log between several meters", difficulty="medium",
+                   summary="Rc, RefCell, borrow_mut, shared ownership, strong_count", params=["names", "ops"],
+                   reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let names: Vec<String> = gym_io::arg(args, 0);
+        let ops: Vec<(usize, i64)> = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            let log: Log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let mut meters: Vec<Meter> = names.iter().map(|name| Meter::new(name, &log)).collect();
+            let owners = std::rc::Rc::strong_count(&log);
+            let mut seen = Vec::new();
+            for (index, amount) in ops {
+                meters[index].add(amount);
+                let other = (index + 1) % meters.len();
+                seen.push(meters[other].latest().unwrap_or_default());
+            }
+            let totals: Vec<i64> = meters.iter().map(|meter| meter.total).collect();
+            drop(meters);
+            let lines = match std::rc::Rc::try_unwrap(log) {
+                Ok(cell) => cell.into_inner(),
+                Err(_) => vec!["the log still has another owner".to_string()],
+            };
+            (owners, totals, seen, lines)
+        })
+    }));
+}
+```
+
+### Editorial
+`Rc::clone(log)` copies a pointer and adds one to the strong count. All meters and the caller then own the same `RefCell`. With two names the count is 3: the caller's handle and one per meter. The starter built a new log for every meter, so each one wrote into a vector nobody else could see.
+
+`add` takes `&mut self` because it changes `total`, a plain field. The log is different. The meter holds only a shared handle to it, and `Rc` hands out shared references. `RefCell` is what allows the push: `borrow_mut()` checks at run time that no other borrow is active and returns a guard. The guard is a temporary here and is released at the semicolon.
+
+Keep such guards short. A guard stored in a variable stays active until the end of its scope, and a call to `latest` on any meter in that scope would panic with `already mutably borrowed`.
+
+When the meters are dropped, each releases its handle. The grader's `Rc::try_unwrap` succeeds only when its handle is the last one. If you need the same structure across threads, the pair becomes `Arc<Mutex<...>>`.
+
+```rust
+use std::cell::RefCell;
+use std::rc::Rc;
+
+type Log = Rc<RefCell<Vec<String>>>;
+
+struct Meter {
+    name: String,
+    total: i64,
+    log: Log,
+}
+
+impl Meter {
+    fn new(name: &str, log: &Log) -> Self {
+        Meter { name: name.to_string(), total: 0, log: Rc::clone(log) }
+    }
+
+    fn add(&mut self, amount: i64) {
+        self.total += amount;
+        self.log.borrow_mut().push(format!("{} {}", self.name, self.total));
+    }
+
+    fn latest(&self) -> Option<String> {
+        self.log.borrow().last().cloned()
+    }
+}
+```
 
 ## Let a child refer back to its parent
 id: weak_links
@@ -2848,11 +3553,212 @@ fn main() {
 
 A strong link in each direction would leave both counts above zero even after the editor dropped its handles. `RefCell` controls access to the vector. It cannot break an ownership cycle.
 
+## Build a tree whose nodes know their parent
+id: tree_path
+summary: Link children to parents with Weak and parents to children with Rc, then walk upward to print a node's path.
+difficulty: medium
+minutes: 22
+concepts: Rc, Weak, RefCell, downgrade, upgrade, ownership cycles
+
+A file tree needs links in both directions. A parent owns its children, and a child must find its parent to print a full path. Implement two functions for the given `Node` type.
+
+- `adopt(parent, child)` stores the child in the parent's list and makes the child point back to the parent.
+- `path(node)` returns the names from the topmost reachable ancestor down to the node, joined with `/`. A node without a living parent returns its own name.
+
+For a tree `usr` → `lib` → `rust`, the path of the last node is `usr/lib/rust`.
+
+The grader builds a forest, asks for every path and reads the strong count of every node. Then it drops all of its handles except one and checks which nodes are still alive: only the kept node and everything below it. The kept node's parent is gone at that point, so its path now starts at the kept node.
+
+### Hints
+- Rc::downgrade(parent) creates the Weak link. Assign it through the RefCell with *child.parent.borrow_mut() = ...
+- Move the child handle into the parent's vector. The parent then owns the child.
+- For path, keep an Option<Rc<Node>> for the current ancestor. upgrade() returns None when the parent no longer exists, which ends the walk.
+
+### Starter
+```rust
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+
+struct Node {
+    name: String,
+    parent: RefCell<Weak<Node>>,
+    children: RefCell<Vec<Rc<Node>>>,
+}
+
+fn leaf(name: &str) -> Rc<Node> {
+    Rc::new(Node {
+        name: name.to_string(),
+        parent: RefCell::new(Weak::new()),
+        children: RefCell::new(Vec::new()),
+    })
+}
+
+fn adopt(parent: &Rc<Node>, child: Rc<Node>) {
+}
+
+fn path(node: &Node) -> String {
+    node.name.clone()
+}
+```
+
+### Solution
+```rust
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+
+struct Node {
+    name: String,
+    parent: RefCell<Weak<Node>>,
+    children: RefCell<Vec<Rc<Node>>>,
+}
+
+fn leaf(name: &str) -> Rc<Node> {
+    Rc::new(Node {
+        name: name.to_string(),
+        parent: RefCell::new(Weak::new()),
+        children: RefCell::new(Vec::new()),
+    })
+}
+
+fn adopt(parent: &Rc<Node>, child: Rc<Node>) {
+    *child.parent.borrow_mut() = Rc::downgrade(parent);
+    parent.children.borrow_mut().push(child);
+}
+
+fn path(node: &Node) -> String {
+    let mut names = vec![node.name.clone()];
+    let mut next = node.parent.borrow().upgrade();
+    while let Some(ancestor) = next {
+        names.push(ancestor.name.clone());
+        next = ancestor.parent.borrow().upgrade();
+    }
+    names.reverse();
+    names.join("/")
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(names, parents, keep):
+    paths = []
+    for index in range(len(names)):
+        parts, at = [], index
+        while at >= 0:
+            parts.append(names[at])
+            at = parents[at]
+        paths.append("/".join(reversed(parts)))
+    counts = [1 + (p >= 0) for p in parents]
+    alive = []
+    for index in range(len(names)):
+        at = index
+        while at >= 0 and at != keep:
+            at = parents[at]
+        alive.append(at == keep)
+    return [paths, counts, alive, names[keep]]
+
+
+def cases():
+    chain = (["n%d" % i for i in range(150)], [i - 1 for i in range(150)], 75)
+    wide = (["root"] + ["c%d" % i for i in range(300)], [-1] + [0] * 300, 0)
+    mixed = (["t%d" % i for i in range(400)], [-1 if i % 50 == 0 else (i * 7) % i for i in range(400)], 21)
+    rows = [
+        (["usr", "lib", "rust"], [-1, 0, 1], 1),
+        (["solo"], [-1], 0),
+        (["a", "b", "c", "d"], [-1, -1, 0, 0], 0),
+        (["a", "b", "c", "d"], [-1, -1, 0, 0], 3),
+        (["top", "mid", "leaf", "leaf", "other"], [-1, 0, 1, 1, -1], 2),
+        (["é", "日本", "x y"], [-1, 0, 1], 0),
+        chain, wide, mixed,
+    ]
+    return [{"names": n, "parents": p, "keep": k} for n, p, k in rows]
+
+
+def build():
+    return Problem(slug="tree_path", title="Build a tree whose nodes know their parent", difficulty="medium",
+                   summary="Rc, Weak, RefCell, downgrade, upgrade, ownership cycles", params=["names", "parents", "keep"],
+                   reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let names: Vec<String> = gym_io::arg(args, 0);
+        let parents: Vec<i64> = gym_io::arg(args, 1);
+        let keep: usize = gym_io::arg(args, 2);
+        gym_io::timed(move || {
+            let nodes: Vec<std::rc::Rc<Node>> = names.iter().map(|name| leaf(name)).collect();
+            for (index, &parent) in parents.iter().enumerate() {
+                if parent >= 0 {
+                    adopt(&nodes[parent as usize], std::rc::Rc::clone(&nodes[index]));
+                }
+            }
+            let paths: Vec<String> = nodes.iter().map(|node| path(node)).collect();
+            let counts: Vec<usize> = nodes.iter().map(|node| std::rc::Rc::strong_count(node)).collect();
+            let watchers: Vec<std::rc::Weak<Node>> = nodes.iter().map(|node| std::rc::Rc::downgrade(node)).collect();
+            let kept = std::rc::Rc::clone(&nodes[keep]);
+            drop(nodes);
+            let alive: Vec<bool> = watchers.iter().map(|weak| weak.upgrade().is_some()).collect();
+            let after = path(&kept);
+            (paths, counts, alive, after)
+        })
+    }));
+}
+```
+
+### Editorial
+Ownership points downward and only downward. `adopt` moves the child's handle into the parent's vector, so the parent keeps the child alive. The link upward is a `Weak`, which lets the child find the parent without owning it. A node's strong count is 1 for the grader's handle plus 1 if it has a parent.
+
+When the grader drops its handles, a root with no other owner is freed. Freeing it drops its vector, which releases its children, and so on down the tree. The one node the grader kept survives together with its subtree, because the kept handle still owns it. Had `parent` been an `Rc`, every parent and child would own each other and nothing would ever be freed.
+
+`path` walks upward with `upgrade`. Each step either yields a temporary strong handle or `None`. The handle in `next` moves into `ancestor` at the top of the loop, so assigning a new value to `next` inside the loop is allowed. After the grader's drop, the kept node's `upgrade` returns `None` and the path is one name long. Code that follows a `Weak` link must always handle that case.
+
+```rust
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+
+struct Node {
+    name: String,
+    parent: RefCell<Weak<Node>>,
+    children: RefCell<Vec<Rc<Node>>>,
+}
+
+fn leaf(name: &str) -> Rc<Node> {
+    Rc::new(Node {
+        name: name.to_string(),
+        parent: RefCell::new(Weak::new()),
+        children: RefCell::new(Vec::new()),
+    })
+}
+
+fn adopt(parent: &Rc<Node>, child: Rc<Node>) {
+    *child.parent.borrow_mut() = Rc::downgrade(parent);
+    parent.children.borrow_mut().push(child);
+}
+
+fn path(node: &Node) -> String {
+    let mut names = vec![node.name.clone()];
+    let mut next = node.parent.borrow().upgrade();
+    while let Some(ancestor) = next {
+        names.push(ancestor.name.clone());
+        next = ancestor.parent.borrow().upgrade();
+    }
+    names.reverse();
+    names.join("/")
+}
+```
+
 ## Scoped threads, locks and channels
 id: scoped_workers
 minutes: 12
 summary: Borrow local data within a thread scope or move an owned value to a worker and receive a result.
 concepts: threads, Send, Sync, Arc, Mutex, channels
+
+Two threads may write to the same array if they write to different halves. They may hand each other values. They may share a counter if a lock protects it. This program does all three, and the compiler checks each one.
 
 ```rust
 use std::sync::{mpsc, Arc, Mutex};
@@ -2986,6 +3892,8 @@ id: rust_reader
 minutes: 9
 summary: Reuse a String with read_line and distinguish an empty line from the end of input.
 concepts: std::io, BufRead, Read, Write, EOF, String
+
+A new `String` for every line of a large file means one allocation per line. One reused buffer avoids that. The price is that you must tell an empty line from the end of the input yourself, and the byte count is how you do it.
 
 ```rust
 use std::io::{self, BufRead, Write};
@@ -3338,6 +4246,8 @@ minutes: 9
 summary: Use take or replace to transfer ownership while leaving a valid value in the original field.
 concepts: mem::take, mem::replace, Option::take, Drop
 
+A method that takes `&mut self` may change a field. May it take the field's `String` away and return it? Only if it leaves something valid in its place, because the caller still owns the struct. The standard library has three small tools for the job.
+
 ```rust
 use std::mem;
 
@@ -3377,6 +4287,206 @@ Replace `mem::take(&mut self.lines)` with `self.lines`. E0507 reports a move out
 `mem::replace` installs the value you provide and returns the old one. `mem::take` chooses `Default::default()` as the replacement. For a vector that means an empty vector, while the returned vector keeps the original allocation. `Option::take` leaves `None`. None of these operations needs to clone the old contents.
 
 If you want the draft to keep its allocation, `clear()` drops its elements and retains capacity. If you already have two buffers, `mem::swap` exchanges them without dropping either. For an operation that permanently consumes the draft, a receiver of `self` lets you move its fields directly, provided the struct has no custom `Drop` implementation.
+
+## Flush a batch without cloning it
+id: batch_flush
+summary: Hand a full buffer to the caller through &mut self and leave an empty one behind, without copying any string.
+difficulty: medium
+minutes: 18
+concepts: mem::take, mem::replace, Vec, ownership, &mut self
+
+A logger collects messages and sends them in batches. Implement three methods of `Batcher`.
+
+- `push(item)` stores the item and adds its length in bytes to `bytes`. When `bytes` has reached `limit`, it returns `Some` with every pending item, in order, and starts a new empty batch. Otherwise it returns `None`.
+- `flush()` returns the pending items, which may be none, and resets `bytes` to 0.
+- `rename(label)` installs a new label and returns the old one.
+
+With a limit of 5, pushing `ab`, `cd`, `e`, `f` returns `None`, `None`, `Some(["ab", "cd", "e"])` and `None`. A later `flush` returns `["f"]`.
+
+The strings must be moved, never cloned. The grader remembers the heap address of every item before it pushes it, and compares the addresses of the strings you return.
+
+### Hints
+- std::mem::take(&mut self.pending) returns the vector and leaves an empty one in the field.
+- push can call flush once the limit is reached.
+- std::mem::replace(&mut self.label, label) stores the new label and returns the previous one.
+
+### Starter
+```rust
+use std::mem;
+
+struct Batcher {
+    label: String,
+    limit: usize,
+    bytes: usize,
+    pending: Vec<String>,
+}
+
+impl Batcher {
+    fn new(label: &str, limit: usize) -> Self {
+        Batcher { label: label.to_string(), limit, bytes: 0, pending: Vec::new() }
+    }
+
+    fn push(&mut self, item: String) -> Option<Vec<String>> {
+        self.pending.push(item);
+        None
+    }
+
+    fn flush(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn rename(&mut self, label: String) -> String {
+        label
+    }
+}
+```
+
+### Solution
+```rust
+use std::mem;
+
+struct Batcher {
+    label: String,
+    limit: usize,
+    bytes: usize,
+    pending: Vec<String>,
+}
+
+impl Batcher {
+    fn new(label: &str, limit: usize) -> Self {
+        Batcher { label: label.to_string(), limit, bytes: 0, pending: Vec::new() }
+    }
+
+    fn push(&mut self, item: String) -> Option<Vec<String>> {
+        self.bytes += item.len();
+        self.pending.push(item);
+        if self.bytes >= self.limit {
+            Some(self.flush())
+        } else {
+            None
+        }
+    }
+
+    fn flush(&mut self) -> Vec<String> {
+        self.bytes = 0;
+        mem::take(&mut self.pending)
+    }
+
+    fn rename(&mut self, label: String) -> String {
+        mem::replace(&mut self.label, label)
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(items, limit, label):
+    batches, pending, size = [], [], 0
+    for item in items:
+        pending.append(item)
+        size += len(item.encode())
+        if size >= limit:
+            batches.append(pending)
+            pending, size = [], 0
+    return [batches, pending, ["first", label], True]
+
+
+def cases():
+    rows = [
+        (["ab", "cd", "e", "f"], 5, "second"),
+        ([], 3, "x"),
+        (["a", "b", "c"], 0, ""),
+        (["", "", "abc", ""], 3, "label"),
+        (["café", "é", "日本語"], 7, "né"),
+        (["one"], 100, "big limit"),
+        (["12345", "1", "1234", "12345678"], 5, "edges"),
+        (["s%d" % (i % 97) for i in range(5000)], 64, "many"),
+    ]
+    return [{"items": i, "limit": n, "label": s} for i, n, s in rows]
+
+
+def build():
+    return Problem(slug="batch_flush", title="Flush a batch without cloning it", difficulty="medium",
+                   summary="mem::take, mem::replace, Vec, ownership, &mut self", params=["items", "limit", "label"],
+                   reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let items: Vec<String> = gym_io::arg(args, 0);
+        let limit: usize = gym_io::arg(args, 1);
+        let label: String = gym_io::arg(args, 2);
+        gym_io::timed(move || {
+            let addresses: Vec<usize> = items.iter().map(|item| item.as_ptr() as usize).collect();
+            let mut batcher = Batcher::new("first", limit);
+            let mut batches = Vec::new();
+            for item in items {
+                if let Some(batch) = batcher.push(item) {
+                    batches.push(batch);
+                }
+            }
+            let rest = batcher.flush();
+            let empty = batcher.flush().is_empty() && batcher.bytes == 0;
+            let old = batcher.rename(label);
+            let new = batcher.rename(String::new());
+            let returned: Vec<usize> = batches.iter().flatten().chain(rest.iter())
+                .map(|item| item.as_ptr() as usize).collect();
+            (batches, rest, vec![old, new], empty && returned == addresses)
+        })
+    }));
+}
+```
+
+### Editorial
+`flush` has only `&mut self`, so it cannot move `self.pending` out and leave the field uninitialized. `mem::take` swaps in `Vec::default()`, an empty vector that owns no heap memory, and returns the full one. The returned vector keeps its buffer and every string in it keeps its own. Nothing is copied except three machine words.
+
+`push` moves `item` into the vector after reading its length. Reading first matters only for readability here, since `len()` borrows and `push` moves, and the borrow has ended by then.
+
+`mem::replace` is the same operation with a replacement you choose. A version of `rename` that clones the old label and then assigns also returns the right text, and pays for an allocation the caller did not need. The grader cannot see that clone. A profiler can.
+
+If the batcher should keep its buffer for the next batch, use `self.pending.drain(..).collect()` instead. That keeps the capacity in the batcher and allocates a new vector for the caller. Which one is cheaper depends on who lives longer.
+
+```rust
+use std::mem;
+
+struct Batcher {
+    label: String,
+    limit: usize,
+    bytes: usize,
+    pending: Vec<String>,
+}
+
+impl Batcher {
+    fn new(label: &str, limit: usize) -> Self {
+        Batcher { label: label.to_string(), limit, bytes: 0, pending: Vec::new() }
+    }
+
+    fn push(&mut self, item: String) -> Option<Vec<String>> {
+        self.bytes += item.len();
+        self.pending.push(item);
+        if self.bytes >= self.limit {
+            Some(self.flush())
+        } else {
+            None
+        }
+    }
+
+    fn flush(&mut self) -> Vec<String> {
+        self.bytes = 0;
+        mem::take(&mut self.pending)
+    }
+
+    fn rename(&mut self, label: String) -> String {
+        mem::replace(&mut self.label, label)
+    }
+}
+```
 
 ## Undo a temporary change with Drop
 id: drop_guard
@@ -3432,6 +4542,269 @@ Rust calls `Drop::drop` automatically. To release a guard early, move it into `d
 
 This pattern is called RAII. The same principle releases a `MutexGuard` when it leaves scope. Keep cleanup simple. A process abort can skip destructors entirely.
 
+## Close log sections with a guard
+id: section_guard
+summary: Return a guard that indents a log while it lives and writes the closing line when it is dropped, on every exit path.
+difficulty: medium
+minutes: 22
+concepts: Drop, RAII, guards, reborrowing, lifetimes
+
+A build tool prints nested sections. Each section starts with a line `NAME {`, indents everything inside by two more spaces and ends with `}` at the section's own indentation. Implement the guard so that a section always closes, including when the code inside returns early with an error.
+
+- `Logger::section(name)` writes the opening line at the current depth, increases the depth and returns a `Section` guard.
+- `Section::section(name)` opens a nested section the same way.
+- Dropping a `Section` decreases the depth and then writes `}`.
+
+`Logger::line` and `Section::line` are given. The grader opens a `root` section and runs a script inside it. `open:NAME` opens a nested section, `close` leaves the innermost one, `fail` returns an error through every open section at once, and any other entry is written as a line. For the script `a`, `open:x`, `b`, `fail` the log is:
+
+```text
+begin
+root {
+  a
+  x {
+    b
+  }
+}
+end
+```
+
+### Hints
+- Both section methods do the same three things. Let Section::section call the logger's method through its reference.
+- Implement Drop for Section<'_>. In drop, self.logger is a mutable reference you can use like in any other method.
+- You don't need any code for the failing path. Rust drops the guards of all open sections while the error propagates, innermost first.
+
+### Starter
+```rust
+struct Logger {
+    depth: usize,
+    lines: Vec<String>,
+}
+
+struct Section<'a> {
+    logger: &'a mut Logger,
+}
+
+impl Logger {
+    fn new() -> Self {
+        Logger { depth: 0, lines: Vec::new() }
+    }
+
+    fn line(&mut self, text: &str) {
+        self.lines.push(format!("{}{}", "  ".repeat(self.depth), text));
+    }
+
+    fn section(&mut self, name: &str) -> Section<'_> {
+        Section { logger: self }
+    }
+}
+
+impl Section<'_> {
+    fn line(&mut self, text: &str) {
+        self.logger.line(text);
+    }
+
+    fn section(&mut self, name: &str) -> Section<'_> {
+        Section { logger: self.logger }
+    }
+}
+```
+
+### Solution
+```rust
+struct Logger {
+    depth: usize,
+    lines: Vec<String>,
+}
+
+struct Section<'a> {
+    logger: &'a mut Logger,
+}
+
+impl Logger {
+    fn new() -> Self {
+        Logger { depth: 0, lines: Vec::new() }
+    }
+
+    fn line(&mut self, text: &str) {
+        self.lines.push(format!("{}{}", "  ".repeat(self.depth), text));
+    }
+
+    fn section(&mut self, name: &str) -> Section<'_> {
+        self.line(&format!("{name} {{"));
+        self.depth += 1;
+        Section { logger: self }
+    }
+}
+
+impl Section<'_> {
+    fn line(&mut self, text: &str) {
+        self.logger.line(text);
+    }
+
+    fn section(&mut self, name: &str) -> Section<'_> {
+        self.logger.section(name)
+    }
+}
+
+impl Drop for Section<'_> {
+    fn drop(&mut self) {
+        self.logger.depth -= 1;
+        self.logger.line("}");
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(ops):
+    lines, depth = ["begin", "root {"], 1
+
+    def close():
+        nonlocal depth
+        depth -= 1
+        lines.append("  " * depth + "}")
+
+    for op in ops:
+        if op == "close":
+            close()
+            if depth == 0:
+                break
+        elif op == "fail":
+            break
+        elif op.startswith("open:"):
+            lines.append("  " * depth + op[5:] + " {")
+            depth += 1
+        else:
+            lines.append("  " * depth + op)
+    while depth > 0:
+        close()
+    lines.append("end")
+    return [lines, 0]
+
+
+def cases():
+    deep = ["open:d%d" % i for i in range(60)] + ["bottom", "fail", "never"]
+    long = []
+    for i in range(1500):
+        long += ["open:s%d" % i, "work %d" % i] + (["open:inner", "x", "close"] if i % 3 == 0 else []) + ["close"]
+    rows = [
+        ["a", "open:x", "b", "fail"],
+        [],
+        ["one", "two"],
+        ["open:a", "close", "open:b", "close", "tail"],
+        ["open:a", "open:b", "open:c", "deep", "close", "back in b", "close", "close", "top"],
+        ["open:a", "x", "close", "close", "ignored", "open:never"],
+        ["open:a", "open:b"],
+        ["fail", "ignored"],
+        ["open:é", "日本", "open:", "", "close", "fail"],
+        deep, long,
+    ]
+    return [{"ops": ops} for ops in rows]
+
+
+def build():
+    return Problem(slug="section_guard", title="Close log sections with a guard", difficulty="medium",
+                   summary="Drop, RAII, guards, reborrowing, lifetimes", params=["ops"],
+                   reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+mod support {
+    pub fn run(section: &mut super::Section<'_>, ops: &mut std::slice::Iter<'_, String>) -> Result<(), ()> {
+        while let Some(op) = ops.next() {
+            if op == "close" {
+                return Ok(());
+            }
+            if op == "fail" {
+                return Err(());
+            }
+            match op.strip_prefix("open:") {
+                Some(name) => {
+                    let mut child = section.section(name);
+                    run(&mut child, ops)?;
+                }
+                None => section.line(op),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let ops: Vec<String> = gym_io::arg(args, 0);
+        gym_io::timed(move || {
+            let mut logger = Logger::new();
+            logger.line("begin");
+            {
+                let mut root = logger.section("root");
+                let _ = support::run(&mut root, &mut ops.iter());
+            }
+            logger.line("end");
+            (logger.lines, logger.depth)
+        })
+    }));
+}
+```
+
+### Editorial
+The guard borrows the logger mutably for as long as it lives. While a section is open, the only way to write a line is through the guard, so nobody can write at the outer depth by mistake. A nested section borrows from its parent guard in the same way. `self.logger.section(name)` reborrows the reference inside the guard for the shorter lifetime of the child.
+
+`drop` restores the depth first and writes the brace second, so the brace lines up with the opening line. The order of two statements is the whole difference between a correct log and one whose braces sit one level too deep.
+
+The grader's `fail` entry returns `Err` from the middle of a recursive function with the `?` operator. No cleanup code runs on that path except destructors. Rust drops the local variables of each returning function in reverse order of declaration, so the innermost section closes first. A manual `close()` method would need a call before every `return` and every `?`, and the first forgotten one would corrupt the indentation of everything after it.
+
+In `{{`, the doubled brace is how `format!` writes a literal `{`.
+
+```rust
+struct Logger {
+    depth: usize,
+    lines: Vec<String>,
+}
+
+struct Section<'a> {
+    logger: &'a mut Logger,
+}
+
+impl Logger {
+    fn new() -> Self {
+        Logger { depth: 0, lines: Vec::new() }
+    }
+
+    fn line(&mut self, text: &str) {
+        self.lines.push(format!("{}{}", "  ".repeat(self.depth), text));
+    }
+
+    fn section(&mut self, name: &str) -> Section<'_> {
+        self.line(&format!("{name} {{"));
+        self.depth += 1;
+        Section { logger: self }
+    }
+}
+
+impl Section<'_> {
+    fn line(&mut self, text: &str) {
+        self.logger.line(text);
+    }
+
+    fn section(&mut self, name: &str) -> Section<'_> {
+        self.logger.section(name)
+    }
+}
+
+impl Drop for Section<'_> {
+    fn drop(&mut self) {
+        self.logger.depth -= 1;
+        self.logger.line("}");
+    }
+}
+```
+
 # 12 · Closures and custom iterators
 Choose a closure bound and implement an iterator that yields borrowed pieces of its input.
 
@@ -3440,6 +4813,8 @@ id: closure_bounds
 minutes: 10
 summary: Choose a closure bound from how the callee uses the callback and how the callback uses its captures.
 concepts: Fn, FnMut, FnOnce, move, impl Trait
+
+A closure that reads a variable, one that changes it and one that gives it away are three different kinds of callback. A function that accepts a callback has to say which kinds it can work with. That is what `Fn`, `FnMut` and `FnOnce` say.
 
 ```rust
 fn twice<F: FnMut() -> i32>(mut next: F) -> (i32, i32) {
@@ -3482,11 +4857,190 @@ Every `Fn` also satisfies `FnMut`, and every `FnMut` satisfies `FnOnce`. A funct
 
 `move` controls how the closure captures variables. `tag` owns its prefix but only borrows it during formatting. That is why a `move` closure can still implement `Fn`. The return type `impl Fn` hides the concrete closure type. All return paths must still select the same concrete type.
 
+## Return closures from functions
+id: closure_factory
+summary: Build a counter, a composition, a one-shot initializer and an in-place visitor, each with the weakest closure bound that works.
+difficulty: medium
+minutes: 22
+concepts: impl Fn, FnMut, FnOnce, move, captured state, Option::take
+
+Implement four small functions. Each one receives or returns a closure.
+
+- `counter(start, step)` returns a closure. Its first call yields `start`, the next `start + step`, and so on.
+- `compose(first, second)` returns a closure that passes its argument to `first` and the result to `second`.
+- `once(make)` returns a closure. Its first call runs `make` and yields `Some(value)`. Every later call yields `None`. `make` must not run before that first call and must never run twice.
+- `apply_each(items, update)` calls `update` with a mutable reference to each item, in order.
+
+`counter(10, -3)` called four times gives 10, 7, 4 and 1. `compose(|s: &str| s.len(), |n: usize| n * 2)("abc")` gives 6.
+
+### Hints
+- A move closure owns the variables it captures. A captured variable declared with let mut keeps its value between calls, which makes the closure FnMut.
+- compose must move both functions into the closure it returns, since the closure outlives the call.
+- An FnOnce value can be called only by value. Store it in an Option and take() it out on the first call.
+
+### Starter
+```rust
+fn counter(start: i64, step: i64) -> impl FnMut() -> i64 {
+    move || start
+}
+
+fn compose<A, B, C>(first: impl Fn(A) -> B, second: impl Fn(B) -> C) -> impl Fn(A) -> C {
+    move |_| todo!()
+}
+
+fn once<T>(make: impl FnOnce() -> T) -> impl FnMut() -> Option<T> {
+    move || None
+}
+
+fn apply_each(items: &mut [i64], mut update: impl FnMut(&mut i64)) {
+}
+```
+
+### Solution
+```rust
+fn counter(start: i64, step: i64) -> impl FnMut() -> i64 {
+    let mut next = start;
+    move || {
+        let current = next;
+        next += step;
+        current
+    }
+}
+
+fn compose<A, B, C>(first: impl Fn(A) -> B, second: impl Fn(B) -> C) -> impl Fn(A) -> C {
+    move |value| second(first(value))
+}
+
+fn once<T>(make: impl FnOnce() -> T) -> impl FnMut() -> Option<T> {
+    let mut slot = Some(make);
+    move || slot.take().map(|make| make())
+}
+
+fn apply_each(items: &mut [i64], mut update: impl FnMut(&mut i64)) {
+    for item in items {
+        update(item);
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(start, step, calls, word, items):
+    counts = [start + step * i for i in range(calls)]
+    composed = [len(word.encode()) * 2, "<%d>" % (start + 1)]
+    lazy = [[word, None, None], 0, 1]
+    total, doubled = 0, []
+    for item in items:
+        total += item
+        doubled.append(item * 2 + total)
+    return [counts, composed, lazy, [doubled, total]]
+
+
+def cases():
+    rows = [
+        (10, -3, 4, "abc", [1, 2, 3]),
+        (0, 0, 3, "", []),
+        (5, 1, 0, "é", [7]),
+        (-100, 25, 9, "日本語", [0, -4, 4, 0]),
+        (1, 1000000, 6, "closure", [5, 5, 5, 5]),
+        (3, 2, 2000, "x" * 200, [(i * 37) % 101 - 50 for i in range(5000)]),
+    ]
+    return [dict(zip(["start", "step", "calls", "word", "items"], row)) for row in rows]
+
+
+def build():
+    return Problem(slug="closure_factory", title="Return closures from functions", difficulty="medium",
+                   summary="impl Fn, FnMut, FnOnce, move, captured state, Option::take",
+                   params=["start", "step", "calls", "word", "items"], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let start: i64 = gym_io::arg(args, 0);
+        let step: i64 = gym_io::arg(args, 1);
+        let calls: usize = gym_io::arg(args, 2);
+        let word: String = gym_io::arg(args, 3);
+        let items: Vec<i64> = gym_io::arg(args, 4);
+        gym_io::timed(move || {
+            let mut next = counter(start, step);
+            let counts: Vec<i64> = (0..calls).map(|_| next()).collect();
+
+            let twice_len = compose(|s: &str| s.len(), |n: usize| n * 2);
+            let boxed = compose(|n: i64| n + 1, |n: i64| format!("<{n}>"));
+            let composed = (twice_len(&word), boxed(start));
+
+            let made = std::cell::Cell::new(0usize);
+            let owned = word.clone();
+            let mut first = once(|| {
+                made.set(made.get() + 1);
+                owned
+            });
+            let before = made.get();
+            let results = vec![first(), first(), first()];
+            let lazy = (results, before, made.get());
+
+            let mut items = items;
+            let mut total = 0i64;
+            apply_each(&mut items, |item| {
+                total += *item;
+                *item = *item * 2 + total;
+            });
+            (counts, composed, lazy, (items, total))
+        })
+    }));
+}
+```
+
+### Editorial
+Each return type names the weakest promise the closure can keep.
+
+`counter` changes its captured `next` on every call, so it is `FnMut`. The `move` keyword puts `next` inside the closure. Without it the closure would borrow a local variable of a function that has already returned, and the compiler rejects that with E0373.
+
+`compose` only calls the two functions through shared references, so the result is `Fn` as long as the inputs are. The three type parameters let `first` and `second` have different argument and result types. The only requirement is that the output of one is the input of the other, and the signature says so by using `B` twice.
+
+`once` is the interesting one. Calling an `FnOnce` consumes it, but the returned closure may be called many times and only has `&mut` access to its captures. `Option::take` resolves that. It moves the function out of the slot and leaves `None`, and the second call finds nothing to run. The same trick moves any value out of a place you can only borrow mutably.
+
+`apply_each` accepts `FnMut`, the most a caller could need here, since the function calls it several times. The grader's closure adds to a running total that lives outside the closure. A bound of `Fn` would have rejected it.
+
+```rust
+fn counter(start: i64, step: i64) -> impl FnMut() -> i64 {
+    let mut next = start;
+    move || {
+        let current = next;
+        next += step;
+        current
+    }
+}
+
+fn compose<A, B, C>(first: impl Fn(A) -> B, second: impl Fn(B) -> C) -> impl Fn(A) -> C {
+    move |value| second(first(value))
+}
+
+fn once<T>(make: impl FnOnce() -> T) -> impl FnMut() -> Option<T> {
+    let mut slot = Some(make);
+    move || slot.take().map(|make| make())
+}
+
+fn apply_each(items: &mut [i64], mut update: impl FnMut(&mut i64)) {
+    for item in items {
+        update(item);
+    }
+}
+```
+
 ## Implement Iterator and DoubleEndedIterator
 id: iter_impl
 minutes: 12
 summary: Maintain one region of remaining items so calls from either end can never yield the same item twice.
 concepts: Iterator, associated types, DoubleEndedIterator, FusedIterator
+
+Every `for` loop and every adapter such as `map`, `take` or `rev` rests on one method, `next`. Implement it and your type gets the rest for free. This lesson builds an integer range by hand to show the contract.
 
 ```rust
 struct Span {
@@ -3651,6 +5205,8 @@ minutes: 9
 summary: Use partition_point for a sorted slice and a double-ended BTreeMap range for changing keys.
 concepts: BTreeMap, range, partition_point, binary_search
 
+A table of contents lists the page where each chapter starts. Which chapter holds page 10? Page 10 is not in the table, so an exact lookup fails. You need the last entry at or before it, and sorted data answers that in logarithmic time.
+
 ```rust
 use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Unbounded};
@@ -3677,11 +5233,143 @@ The tree stores chapter start pages. To find the chapter containing page 10, res
 
 A sorted slice retains duplicates. A map associates one value with each key. The last assertion shows how to recover a value displaced by insertion.
 
+## Look up the price in force at a time
+id: price_at
+summary: Answer floor and successor queries on a sorted map with range and double-ended iteration.
+difficulty: medium
+minutes: 18
+concepts: BTreeMap, range, next_back, Bound, Excluded
+
+A shop records price changes as `(time, price)` pairs in any order. If two changes have the same time, the later one in the list wins. For each query time return two values:
+
+1. The price in force, which is the price of the last change at or before that time, or `None` if there is no such change.
+2. The time of the next change strictly after the query time, or `None` if there is none.
+
+With changes `(10, 500)`, `(20, 450)`, `(30, 480)`, a query at 25 gives `(Some(450), Some(30))`. A query at 30 gives `(Some(480), None)` and a query at 5 gives `(None, Some(10))`.
+
+Times cover the whole `u32` range. There can be 50,000 changes and 50,000 queries, so scanning every change for every query is too slow.
+
+### Hints
+- Collect the pairs into a BTreeMap. Inserting an existing key replaces its value, which implements the rule for equal times.
+- range(..=time) yields the entries at or before the time in ascending order. Its iterator is double-ended.
+- time + 1 overflows for the largest u32. A range built from (Excluded(time), Unbounded) needs no addition.
+
+### Starter
+```rust
+use std::collections::BTreeMap;
+use std::ops::Bound::{Excluded, Unbounded};
+
+fn solve(changes: &[(u32, i64)], queries: &[u32]) -> Vec<(Option<i64>, Option<u32>)> {
+    queries.iter().map(|_| (None, None)).collect()
+}
+```
+
+### Solution
+```rust
+use std::collections::BTreeMap;
+use std::ops::Bound::{Excluded, Unbounded};
+
+fn solve(changes: &[(u32, i64)], queries: &[u32]) -> Vec<(Option<i64>, Option<u32>)> {
+    let table: BTreeMap<u32, i64> = changes.iter().copied().collect();
+    queries
+        .iter()
+        .map(|&time| {
+            let current = table.range(..=time).next_back().map(|(_, &price)| price);
+            let next = table.range((Excluded(time), Unbounded)).next().map(|(&at, _)| at);
+            (current, next)
+        })
+        .collect()
+}
+```
+
+### Files
+```python file=problem.py
+import bisect
+
+from gymkit.spec import Problem
+
+TOP = 2**32 - 1
+
+
+def reference(changes, queries):
+    table = {}
+    for time, price in changes:
+        table[time] = price
+    times = sorted(table)
+    out = []
+    for q in queries:
+        at = bisect.bisect_right(times, q)
+        out.append([table[times[at - 1]] if at else None, times[at] if at < len(times) else None])
+    return out
+
+
+def cases():
+    big_changes = [((i * 2654435761) % 10**9, (i * 97) % 1000 - 500) for i in range(50000)]
+    big_queries = [(i * 40503 * 65537) % (10**9 + 7) for i in range(50000)]
+    rows = [
+        ([(10, 500), (20, 450), (30, 480)], [25, 30, 5, 10, 31, 0]),
+        ([], [0, 7, TOP]),
+        ([(5, 1)], []),
+        ([(7, 1), (7, 2), (7, -3)], [6, 7, 8]),
+        ([(30, 3), (10, 1), (20, 2)], [15, 20, 29, 30]),
+        ([(0, 11), (TOP, 99)], [0, 1, TOP - 1, TOP]),
+        ([(TOP, -1), (TOP - 1, -2)], [TOP, TOP - 1, TOP - 2]),
+        (big_changes, big_queries),
+    ]
+    return [{"changes": c, "queries": q} for c, q in rows]
+
+
+def build():
+    return Problem(slug="price_at", title="Look up the price in force at a time", difficulty="medium",
+                   summary="BTreeMap, range, next_back, Bound, Excluded", params=["changes", "queries"],
+                   reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let changes: Vec<(u32, i64)> = gym_io::arg(args, 0);
+        let queries: Vec<u32> = gym_io::arg(args, 1);
+        gym_io::timed(move || solve(&changes, &queries))
+    }));
+}
+```
+
+### Editorial
+`collect` into a `BTreeMap` inserts the pairs in list order. A repeated key overwrites the earlier value, so the last change for a time wins without any extra code.
+
+The price in force is a floor query: the greatest key that is at most the query. `range(..=time)` restricts the map to those keys and `next_back()` takes the last of them. The tree finds it in O(log n) steps. It does not visit the entries before it.
+
+The next change is a successor query. `range(time + 1..)` reads well and panics in a debug build when `time` is `u32::MAX`. In a release build the addition wraps to 0 and the query silently returns the first key. A pair of `Bound` values states "strictly after" directly and has no arithmetic to overflow.
+
+For a table that never changes after it is built, a sorted `Vec` with `partition_point` does the same two lookups with better cache behavior. Choose the map when inserts and queries are mixed.
+
+```rust
+use std::collections::BTreeMap;
+use std::ops::Bound::{Excluded, Unbounded};
+
+fn solve(changes: &[(u32, i64)], queries: &[u32]) -> Vec<(Option<i64>, Option<u32>)> {
+    let table: BTreeMap<u32, i64> = changes.iter().copied().collect();
+    queries
+        .iter()
+        .map(|&time| {
+            let current = table.range(..=time).next_back().map(|(_, &price)| price);
+            let next = table.range((Excluded(time), Unbounded)).next().map(|(&at, _)| at);
+            (current, next)
+        })
+        .collect()
+}
+```
+
 ## BinaryHeap and Reverse
 id: heap_order
 minutes: 9
 summary: Choose which item a heap should evict by deciding which one must compare greatest.
 concepts: BinaryHeap, Reverse, Ord, tuples
+
+A scheduler keeps asking for the job with the earliest time. Sorting the whole list after every insert wastes work. A heap keeps just enough order to hand over the extreme item quickly.
 
 ```rust
 use std::cmp::Reverse;
@@ -3920,6 +5608,8 @@ minutes: 10
 summary: Keep a type valid by routing construction through one checked conversion.
 concepts: From, TryFrom, FromStr, newtype, validation
 
+A percentage is a number from 0 to 100. If its type also allows 250, every function that receives one has to check again. Put the check into one conversion and the rest of the program can rely on the type.
+
 ```rust
 use std::str::FromStr;
 
@@ -4092,6 +5782,8 @@ minutes: 10
 summary: Keep the original error as data while attaching the position where it occurred.
 concepts: std::error::Error, Display, source, dyn, map_err
 
+The message "invalid digit found in string" says what went wrong but not where. "Line 2 is bad" says where but not what. A good error type keeps both: its own message and the error that caused it.
+
 ```rust
 use std::{error::Error, fmt, num::ParseIntError};
 
@@ -4135,6 +5827,265 @@ The parser knows why a number failed. The loop knows which line was being read. 
 
 The `'static` bound here applies to the underlying error type. The returned reference still borrows `self`. A library caller can inspect `BadLine.line` directly, while an application that simply reports many different failures can use `Result<(), Box<dyn Error>>` and propagate them with `?`.
 
+## Report a setting error with its cause
+id: error_chain
+summary: Implement Display and Error for an error enum, keep the parse error as its source and walk a chain of sources.
+difficulty: medium
+minutes: 22
+concepts: std::error::Error, source, Display, enum errors, map_err, dyn Error
+
+A service reads its settings from `key=value` lines. Finish the error type and two functions.
+
+- `Display` for `ConfigError` writes `missing key KEY` or `invalid value for KEY`. It does not include the cause.
+- `source()` returns the stored `ParseIntError` for `Invalid` and `None` for `Missing`.
+- `number(text, key)` finds the first line whose key equals `key` and parses its value as `u16`. Trim spaces around the key and the value. Ignore lines without `=`. Return `Missing` if no line has the key and `Invalid` with the parse error if the value is not a `u16`.
+- `chain(error)` returns the message of the error, then of its source, then of that error's source, until there is none.
+
+For the text `port = 80a` and the key `port`, `chain` returns `invalid value for port` followed by `invalid digit found in string`. The grader also passes `chain` an error type of its own with several levels.
+
+### Hints
+- In fmt, match on self and use write! in each arm. The pattern ConfigError::Invalid { key, .. } ignores the cause.
+- map_err receives the ParseIntError. Move it into the Invalid variant together with the key.
+- In chain, keep an Option<&dyn Error> and replace it with cause.source() in a while let loop.
+
+### Starter
+```rust
+use std::error::Error;
+use std::fmt;
+use std::num::ParseIntError;
+
+#[derive(Debug)]
+enum ConfigError {
+    Missing(String),
+    Invalid { key: String, cause: ParseIntError },
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "error")
+    }
+}
+
+impl Error for ConfigError {}
+
+fn number(text: &str, key: &str) -> Result<u16, ConfigError> {
+    Err(ConfigError::Missing(key.to_string()))
+}
+
+fn chain(error: &dyn Error) -> Vec<String> {
+    vec![error.to_string()]
+}
+```
+
+### Solution
+```rust
+use std::error::Error;
+use std::fmt;
+use std::num::ParseIntError;
+
+#[derive(Debug)]
+enum ConfigError {
+    Missing(String),
+    Invalid { key: String, cause: ParseIntError },
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ConfigError::Missing(key) => write!(f, "missing key {key}"),
+            ConfigError::Invalid { key, .. } => write!(f, "invalid value for {key}"),
+        }
+    }
+}
+
+impl Error for ConfigError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            ConfigError::Missing(_) => None,
+            ConfigError::Invalid { cause, .. } => Some(cause),
+        }
+    }
+}
+
+fn number(text: &str, key: &str) -> Result<u16, ConfigError> {
+    let value = text
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(name, _)| name.trim() == key)
+        .map(|(_, value)| value.trim())
+        .ok_or_else(|| ConfigError::Missing(key.to_string()))?;
+    value.parse().map_err(|cause| ConfigError::Invalid { key: key.to_string(), cause })
+}
+
+fn chain(error: &dyn Error) -> Vec<String> {
+    let mut messages = vec![error.to_string()];
+    let mut current = error.source();
+    while let Some(cause) = current {
+        messages.push(cause.to_string());
+        current = cause.source();
+    }
+    messages
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def parse_u16(value):
+    if value == "":
+        return "cannot parse integer from empty string"
+    digits = value[1:] if value[0] == "+" else value
+    if not digits or any(c not in "0123456789" for c in digits):
+        return "invalid digit found in string"
+    return int(digits) if int(digits) <= 65535 else "number too large to fit in target type"
+
+
+def reference(text, key):
+    deep = ["request failed", "config unreadable", "disk offline"]
+    for line in text.split("\n"):
+        name, sep, value = line.partition("=")
+        if sep and name.strip(" ") == key:
+            parsed = parse_u16(value.strip(" "))
+            if isinstance(parsed, int):
+                return [True, [str(parsed)], False, deep]
+            return [False, ["invalid value for " + key, parsed], True, deep]
+    return [False, ["missing key " + key], False, deep]
+
+
+def cases():
+    rows = [
+        ("port = 80a", "port"),
+        ("host=example\nport=8080\n", "port"),
+        ("host=example", "port"),
+        ("", "port"),
+        ("port=", "port"),
+        ("port=70000", "port"),
+        ("port=-1", "port"),
+        ("port=65535\nport=1", "port"),
+        ("no equals here\n  retries  =  3  \nretries=9", "retries"),
+        ("a=1=2\nb==7", "a"),
+        ("a=1=2\nb==7", "b"),
+        ("Port=1\nport =0", "port"),
+        ("=5\nx=6", ""),
+        ("limit=+12", "limit"),
+        ("limit=1 2", "limit"),
+        ("\n".join("k%d=%d" % (i, i * 3) for i in range(4000)) + "\nlast=x", "k3999"),
+        ("\n".join("k%d=%d" % (i, i * 3) for i in range(4000)) + "\nlast=x", "last"),
+    ]
+    return [{"text": t, "key": k} for t, k in rows]
+
+
+def build():
+    return Problem(slug="error_chain", title="Report a setting error with its cause", difficulty="medium",
+                   summary="std::error::Error, source, Display, enum errors, map_err, dyn Error", params=["text", "key"],
+                   reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+mod support {
+    #[derive(Debug)]
+    pub struct Layer(pub &'static str, pub Option<Box<Layer>>);
+
+    impl std::fmt::Display for Layer {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for Layer {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            match &self.1 {
+                Some(inner) => Some(&**inner),
+                None => None,
+            }
+        }
+    }
+}
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let text: String = gym_io::arg(args, 0);
+        let key: String = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            let layers = support::Layer("request failed", Some(Box::new(support::Layer(
+                "config unreadable", Some(Box::new(support::Layer("disk offline", None)))))));
+            let deep = chain(&layers);
+            match number(&text, &key) {
+                Ok(value) => (true, vec![value.to_string()], false, deep),
+                Err(error) => {
+                    let typed = std::error::Error::source(&error)
+                        .map_or(false, |cause| cause.is::<std::num::ParseIntError>());
+                    (false, chain(&error), typed, deep)
+                }
+            }
+        })
+    }));
+}
+```
+
+### Editorial
+The enum separates two failures a caller may want to treat differently. A missing key might fall back to a default. A value that is present and wrong should stop the program. `Invalid` stores the original `ParseIntError` as data, and `source` hands it out. The `Display` text stays short and leaves the cause out, so a reporter that prints every level shows each message once.
+
+`number` is one iterator chain. `filter_map` with `split_once` drops lines without an equals sign and splits the others at the first one, so `a=1=2` has the value `1=2`. `find` stops at the first matching key. `ok_or_else` builds the `Missing` error only when it is needed, and `?` returns it. The closure passed to `map_err` receives the parse error by value and moves it into the variant.
+
+`chain` takes `&dyn Error`, so it works for any error type, including the grader's. `Some(cause)` in `source` compiles because `&ParseIntError` converts to `&(dyn Error + 'static)` on its own.
+
+In an application you would print this chain at the top level, one cause per line. Libraries such as `anyhow` do exactly this walk for you. They rely on error types that implement `source` the way this one does.
+
+```rust
+use std::error::Error;
+use std::fmt;
+use std::num::ParseIntError;
+
+#[derive(Debug)]
+enum ConfigError {
+    Missing(String),
+    Invalid { key: String, cause: ParseIntError },
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ConfigError::Missing(key) => write!(f, "missing key {key}"),
+            ConfigError::Invalid { key, .. } => write!(f, "invalid value for {key}"),
+        }
+    }
+}
+
+impl Error for ConfigError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            ConfigError::Missing(_) => None,
+            ConfigError::Invalid { cause, .. } => Some(cause),
+        }
+    }
+}
+
+fn number(text: &str, key: &str) -> Result<u16, ConfigError> {
+    let value = text
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(name, _)| name.trim() == key)
+        .map(|(_, value)| value.trim())
+        .ok_or_else(|| ConfigError::Missing(key.to_string()))?;
+    value.parse().map_err(|cause| ConfigError::Invalid { key: key.to_string(), cause })
+}
+
+fn chain(error: &dyn Error) -> Vec<String> {
+    let mut messages = vec![error.to_string()];
+    let mut current = error.source();
+    while let Some(cause) = current {
+        messages.push(cause.to_string());
+        current = cause.source();
+    }
+    messages
+}
+```
+
 # 15 · Const generics and state in types
 Use the type system to enforce array dimensions and restrict which methods are available at each stage.
 
@@ -4143,6 +6094,8 @@ id: array_sizes
 minutes: 11
 summary: Use const parameters to preserve the length of an array across a generic function.
 concepts: const generics, arrays, std::array::from_fn, generic types
+
+Pairing three names with two scores is a bug. With slices you find it at run time, if a test happens to reach it. With arrays whose length is a generic parameter, the mismatched call does not compile.
 
 ```rust
 fn pairs<T, U, const N: usize>(a: [T; N], b: [U; N]) -> [(T, U); N] {
@@ -4262,6 +6215,8 @@ minutes: 10
 summary: Consume a value when its state changes and expose operations only on the type that supports them.
 concepts: typestate, generics, ownership, impl
 
+A letter must be signed before it is rendered. You can enforce that with a flag and a run-time error. Or you can arrange the types so that an unsigned letter has no `render` method at all.
+
 ```rust
 struct Draft;
 struct Signed { author: String }
@@ -4310,6 +6265,8 @@ minutes: 10
 summary: Match expressions as syntax and expand them into an ordinary Rust block.
 concepts: macro_rules, metavariables, repetition, hygiene
 
+`vec![1, 2, 3]` accepts any number of arguments, which no Rust function can. A macro can, because it receives source code instead of values and writes new code in its place. Here is a small one of your own.
+
 ```rust
 macro_rules! strings {
     ($($item:expr),* $(,)?) => {{
@@ -4338,6 +6295,8 @@ id: macro_tests
 minutes: 9
 summary: Use a side effect in a test to detect duplicate evaluation in a macro expansion.
 concepts: macros, cfg(test), assertions, side effects
+
+A macro pastes its argument wherever the expansion mentions it. Mention it twice and the argument runs twice. With `1 + 2` nobody notices. With a call that charges a credit card, somebody does. A test with a side effect catches the bug.
 
 ```rust
 macro_rules! square {
@@ -4461,6 +6420,8 @@ minutes: 10
 summary: Use explicit byte order for binary data and read_exact for a fixed-size field.
 concepts: std::io, Cursor, Seek, Read, endianness
 
+The number 3 stored in two bytes is `00 03` in some formats and `03 00` in others. Read it with the wrong order and you get 768. Binary formats also make you write a length before you know it, and that is where seeking helps.
+
 ```rust
 use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
 
@@ -4505,6 +6466,8 @@ id: read_records
 minutes: 10
 summary: Separate a clean end between records from a short read inside a record.
 concepts: Read, ErrorKind, UnexpectedEof, BufReader
+
+Ask a socket for 4,096 bytes and you may get ten. That is a success. Getting zero can mean the stream ended cleanly, or that a record was cut off in the middle. A record reader has to tell those cases apart.
 
 ```rust
 use std::io::{self, Read, BufReader, ErrorKind};
@@ -4715,6 +6678,8 @@ minutes: 10
 summary: Represent intervals with Duration, measure elapsed time with Instant and use SystemTime for wall-clock timestamps.
 concepts: std::time, Duration, Instant, SystemTime
 
+"How long did that take?" and "What time is it?" sound alike and need different clocks. One clock never runs backward. The other does whenever someone, or a time server, corrects it.
+
 ```rust
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -4897,6 +6862,8 @@ minutes: 9
 summary: Parse an endpoint as a typed value so formatting, comparison and port access work for either address family.
 concepts: std::net, IpAddr, SocketAddr, FromStr
 
+Is `[::1]:8080` the same endpoint as `[0:0:0:0:0:0:0:1]:8080`? As strings they differ. As addresses they are equal. Parse first, then compare.
+
 ```rust
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 
@@ -5034,6 +7001,8 @@ minutes: 13
 summary: Define a length prefix and test the same message functions on an in-memory stream.
 concepts: TcpStream, Read, Write, framing, BufWriter
 
+You send `hi` and then `bye` over TCP. The other side may read `hib` and then `ye`, or all five bytes at once. A byte stream has no message boundaries, so the protocol has to add them.
+
 ```rust
 use std::io::{self, Read, Write, ErrorKind};
 
@@ -5097,6 +7066,193 @@ Run the program without arguments first. It uses a vector as the writer and a by
 `flush` pushes buffered output toward the underlying writer. It does not confirm that the receiving program processed the message. For a request and response, flushing a `BufWriter` before waiting for a reply can prevent both sides from waiting on one another.
 
 A UDP socket exposes individual datagrams. Its receive buffer must be large enough for one datagram. A byte-stream framing rule and a datagram boundary solve different problems.
+
+## Decode frames that arrive in pieces
+id: frame_buffer
+summary: Keep leftover bytes between calls so that frames split across reads, or packed into one read, come out whole.
+difficulty: medium
+minutes: 22
+concepts: framing, Vec<u8>, drain, partial input, state between calls
+
+A socket delivers bytes in chunks that ignore message boundaries. Each frame on the wire is one length byte followed by that many payload bytes, as in the lesson. Implement a `Decoder` that is fed one chunk at a time.
+
+- `feed(bytes)` appends the chunk to the bytes kept from earlier calls and returns every frame that is now complete, in order, without the length byte. Bytes of an incomplete frame stay in the decoder.
+- `pending()` returns the number of bytes the decoder is holding.
+
+Feeding `[2, 104]` returns no frame and leaves 2 bytes pending. Feeding `[105, 0, 1]` next returns the frames `[104, 105]` and `[]`, and leaves the single byte `1` pending, the length of a frame whose payload has not arrived.
+
+One chunk can hold more than 100,000 short frames. Remove consumed bytes from the buffer once per call, not once per frame.
+
+### Hints
+- Append the chunk, then walk the buffer with an index that marks the start of the next frame.
+- A frame is complete when start + 1 + length does not exceed the buffer length. buffer.get(start) returns None when not even the length byte has arrived.
+- After the loop, drain(..start) removes everything that was consumed in one pass.
+
+### Starter
+```rust
+struct Decoder {
+    buffer: Vec<u8>,
+}
+
+impl Decoder {
+    fn new() -> Self {
+        Decoder { buffer: Vec::new() }
+    }
+
+    fn feed(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
+        Vec::new()
+    }
+
+    fn pending(&self) -> usize {
+        0
+    }
+}
+```
+
+### Solution
+```rust
+struct Decoder {
+    buffer: Vec<u8>,
+}
+
+impl Decoder {
+    fn new() -> Self {
+        Decoder { buffer: Vec::new() }
+    }
+
+    fn feed(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
+        self.buffer.extend_from_slice(bytes);
+        let mut frames = Vec::new();
+        let mut start = 0;
+        while let Some(&length) = self.buffer.get(start) {
+            let end = start + 1 + usize::from(length);
+            if end > self.buffer.len() {
+                break;
+            }
+            frames.push(self.buffer[start + 1..end].to_vec());
+            start = end;
+        }
+        self.buffer.drain(..start);
+        frames
+    }
+
+    fn pending(&self) -> usize {
+        self.buffer.len()
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(chunks):
+    buffer, produced, pending = [], [], []
+    for chunk in chunks:
+        buffer += chunk
+        frames, start = [], 0
+        while start < len(buffer) and start + 1 + buffer[start] <= len(buffer):
+            frames.append(buffer[start + 1:start + 1 + buffer[start]])
+            start += 1 + buffer[start]
+        buffer = buffer[start:]
+        produced.append(frames)
+        pending.append(len(buffer))
+    return [produced, pending]
+
+
+def wire(payloads):
+    out = []
+    for payload in payloads:
+        out += [len(payload)] + list(payload)
+    return out
+
+
+def cases():
+    message = wire([b"hello", b"", b"frames", bytes(range(255)), b"x"])
+    one_at_a_time = [[b] for b in message]
+    burst = wire([bytes([i % 251] * (i % 4)) for i in range(120000)])
+    rows = [
+        [[2, 104], [105, 0, 1]],
+        [],
+        [[]],
+        [[0], [0, 0], []],
+        [message],
+        one_at_a_time,
+        [message[:3], message[3:9], message[9:200], message[200:]],
+        [[255] + [7] * 254, [7], [3, 1, 2]],
+        [[1], [9], [1], [8, 5]],
+        [burst[:100000], burst[100000:]],
+    ]
+    return [{"chunks": chunks} for chunks in rows]
+
+
+def build():
+    return Problem(slug="frame_buffer", title="Decode frames that arrive in pieces", difficulty="medium",
+                   summary="framing, Vec<u8>, drain, partial input, state between calls", params=["chunks"],
+                   reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let chunks: Vec<Vec<u8>> = gym_io::arg(args, 0);
+        gym_io::timed(move || {
+            let mut decoder = Decoder::new();
+            let mut produced = Vec::new();
+            let mut pending = Vec::new();
+            for chunk in &chunks {
+                produced.push(decoder.feed(chunk));
+                pending.push(decoder.pending());
+            }
+            (produced, pending)
+        })
+    }));
+}
+```
+
+### Editorial
+The lesson's `receive` could block until a whole frame had arrived. A decoder that is handed chunks cannot wait, so it must remember what it has seen. The state is one buffer of bytes that have arrived and do not yet form a complete frame.
+
+`get(start)` covers the first way a frame can be incomplete: the length byte itself is missing. The comparison of `end` with the buffer length covers the second: the payload is cut short. In both cases the loop stops and the bytes from `start` on remain for the next call. A zero-length frame is complete as soon as its length byte arrives.
+
+The single `drain(..start)` after the loop is what keeps `feed` linear. Removing each frame from the front as it is found moves the whole remaining buffer every time. For a chunk with 100,000 frames that is billions of byte moves. If profiling shows that even one move per call matters, a `VecDeque<u8>` or a read index that is reset when the buffer empties avoids it.
+
+Real protocols add a maximum frame size. This format cannot ask for more than 255 bytes, but a four-byte length can ask for four gigabytes, and a decoder that believes it will try to buffer them.
+
+```rust
+struct Decoder {
+    buffer: Vec<u8>,
+}
+
+impl Decoder {
+    fn new() -> Self {
+        Decoder { buffer: Vec::new() }
+    }
+
+    fn feed(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
+        self.buffer.extend_from_slice(bytes);
+        let mut frames = Vec::new();
+        let mut start = 0;
+        while let Some(&length) = self.buffer.get(start) {
+            let end = start + 1 + usize::from(length);
+            if end > self.buffer.len() {
+                break;
+            }
+            frames.push(self.buffer[start + 1..end].to_vec());
+            start = end;
+        }
+        self.buffer.drain(..start);
+        frames
+    }
+
+    fn pending(&self) -> usize {
+        self.buffer.len()
+    }
+}
+```
 
 # 20 · Channels and atomic operations
 Send results from several workers to one receiver, handle channel shutdown and count events across threads.
@@ -5286,6 +7442,220 @@ Why not `load`, add locally, then `store`? Two workers could both read 0. One co
 [`Relaxed`](https://doc.rust-lang.org/std/sync/atomic/enum.Ordering.html) ensures atomic access to this counter. It gives no ordering guarantee for unrelated memory. The scope joins the workers before the final load. Reading the total inside the scope could give an intermediate count.
 
 If the count and a list of matching positions must always agree, put both behind one `Mutex` and update them under the same guard. An atomic count alone cannot enforce that relationship.
+
+## Hand out unique ids from several threads
+id: id_source
+summary: Allocate single ids and whole blocks with one atomic operation each, and track a maximum with fetch_max.
+difficulty: medium
+minutes: 20
+concepts: AtomicU64, fetch_add, fetch_max, Ordering, &self, Range
+
+Worker threads need ids that are never issued twice. A lock would work. One atomic integer is enough and never blocks. Implement these functions.
+
+- `IdSource::next()` returns the next unused id. The first call returns the value given to `new`.
+- `IdSource::reserve(count)` claims `count` consecutive ids in one step and returns them as a range. `reserve(0)` returns an empty range and claims nothing.
+- `IdSource::issued_before()` returns the first id that has not been issued.
+- `raise(peak, value)` stores `value` in `peak` if it is larger than the current content. It returns `true` when the peak went up.
+
+All methods take `&self`, because the threads share one `IdSource` by reference. The grader starts up to 8 threads that call `next` and `reserve` at the same time. Afterwards every id from the first one up to `issued_before()` must have been issued exactly once.
+
+### Hints
+- fetch_add returns the value from before the addition. That previous value is exactly the id, or the start of the block, that now belongs to the caller.
+- Never read the counter with load and write it back with store. Another thread can run between the two.
+- fetch_max also returns the previous value. Compare it with the new value to learn whether the peak rose.
+
+### Starter
+```rust
+use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+struct IdSource {
+    next: AtomicU64,
+}
+
+impl IdSource {
+    fn new(first: u64) -> Self {
+        IdSource { next: AtomicU64::new(first) }
+    }
+
+    fn next(&self) -> u64 {
+        self.next.load(Ordering::Relaxed)
+    }
+
+    fn reserve(&self, count: u64) -> Range<u64> {
+        0..0
+    }
+
+    fn issued_before(&self) -> u64 {
+        self.next.load(Ordering::Relaxed)
+    }
+}
+
+fn raise(peak: &AtomicU64, value: u64) -> bool {
+    false
+}
+```
+
+### Solution
+```rust
+use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+struct IdSource {
+    next: AtomicU64,
+}
+
+impl IdSource {
+    fn new(first: u64) -> Self {
+        IdSource { next: AtomicU64::new(first) }
+    }
+
+    fn next(&self) -> u64 {
+        self.next.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn reserve(&self, count: u64) -> Range<u64> {
+        let start = self.next.fetch_add(count, Ordering::Relaxed);
+        start..start + count
+    }
+
+    fn issued_before(&self) -> u64 {
+        self.next.load(Ordering::Relaxed)
+    }
+}
+
+fn raise(peak: &AtomicU64, value: u64) -> bool {
+    peak.fetch_max(value, Ordering::Relaxed) < value
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(first, threads, singles, block, values):
+    total = threads * (singles + 2 * block)
+    peak, rises = 0, []
+    for value in values:
+        rises.append(value > peak)
+        peak = max(peak, value)
+    return [True, first + total, rises, peak]
+
+
+def cases():
+    rows = [
+        (0, 1, 3, 2, [5, 3, 9, 9, 10]),
+        (100, 2, 1, 0, []),
+        (7, 4, 0, 5, [0, 0, 1]),
+        (1, 1, 0, 0, [4]),
+        (10**12, 8, 20000, 3, [(i * 7919) % 100003 for i in range(4000)]),
+        (5, 8, 5000, 1000, [2**62, 1, 2**63 - 1, 2**63 - 1]),
+        (0, 3, 30000, 7, [3, 2, 1]),
+    ]
+    return [dict(zip(["first", "threads", "singles", "block", "values"], row)) for row in rows]
+
+
+def build():
+    return Problem(slug="id_source", title="Hand out unique ids from several threads", difficulty="medium",
+                   summary="AtomicU64, fetch_add, fetch_max, Ordering, &self, Range",
+                   params=["first", "threads", "singles", "block", "values"], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let first: u64 = gym_io::arg(args, 0);
+        let threads: usize = gym_io::arg(args, 1);
+        let singles: usize = gym_io::arg(args, 2);
+        let block: u64 = gym_io::arg(args, 3);
+        let values: Vec<u64> = gym_io::arg(args, 4);
+        gym_io::timed(move || {
+            let source = IdSource::new(first);
+            let shared_peak = std::sync::atomic::AtomicU64::new(0);
+            let mut ids: Vec<u64> = std::thread::scope(|scope| {
+                let workers: Vec<_> = (0..threads)
+                    .map(|worker| {
+                        let (source, shared_peak, values) = (&source, &shared_peak, &values);
+                        scope.spawn(move || {
+                            let mut mine: Vec<u64> = source.reserve(block).collect();
+                            for round in 0..singles {
+                                mine.push(source.next());
+                                if let Some(&value) = values.get(round * threads + worker) {
+                                    raise(shared_peak, value);
+                                }
+                            }
+                            mine.extend(source.reserve(block));
+                            mine
+                        })
+                    })
+                    .collect();
+                workers.into_iter().flat_map(|worker| worker.join().unwrap()).collect()
+            });
+            ids.sort_unstable();
+            let end = source.issued_before();
+            let exact = ids.len() as u64 == end.wrapping_sub(first)
+                && ids.iter().zip(first..).all(|(&id, want)| id == want)
+                && source.reserve(0).is_empty()
+                && source.issued_before() == end;
+
+            let peak = std::sync::atomic::AtomicU64::new(0);
+            let rises: Vec<bool> = values.iter().map(|&value| raise(&peak, value)).collect();
+            for &value in &values {
+                raise(&shared_peak, value);
+            }
+            let agreed = shared_peak.load(std::sync::atomic::Ordering::Relaxed)
+                == peak.load(std::sync::atomic::Ordering::Relaxed);
+            (exact && agreed, end, rises, peak.into_inner())
+        })
+    }));
+}
+```
+
+### Editorial
+`fetch_add` reads the old value and writes the sum as one indivisible step. Two threads that call it at the same moment still get different old values, because the processor orders the two updates. The value each thread reads is its id.
+
+`reserve` uses the same step with a larger addend. A thread that needs 1,000 ids touches the shared counter once and then works from its private range. Batching like this is the standard way to make a shared counter cheap. The price is gaps in the sequence when a thread does not use its whole block.
+
+`raise` cannot be written as "load, compare, store". Between the load and the store another thread may have stored a larger value, and the store would overwrite it with a smaller one. `fetch_max` does the comparison and the write together. Chapter 31 shows how to build such an operation yourself from `compare_exchange` when the standard library has no ready-made one.
+
+`Ordering::Relaxed` is enough for all four functions. Each one works on a single atomic and nothing else in memory depends on the order in which the updates become visible. The grader reads the final counter only after joining the threads, and `join` already guarantees it sees their writes.
+
+An `AtomicU64` wraps around on overflow instead of panicking. At a million ids per second that takes over 500,000 years, which is why 64-bit counters are used for this job and 32-bit ones are not.
+
+```rust
+use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+struct IdSource {
+    next: AtomicU64,
+}
+
+impl IdSource {
+    fn new(first: u64) -> Self {
+        IdSource { next: AtomicU64::new(first) }
+    }
+
+    fn next(&self) -> u64 {
+        self.next.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn reserve(&self, count: u64) -> Range<u64> {
+        let start = self.next.fetch_add(count, Ordering::Relaxed);
+        start..start + count
+    }
+
+    fn issued_before(&self) -> u64 {
+        self.next.load(Ordering::Relaxed)
+    }
+}
+
+fn raise(peak: &AtomicU64, value: u64) -> bool {
+    peak.fetch_max(value, Ordering::Relaxed) < value
+}
+```
 
 # 21 · Futures and async Rust
 Follow an async function through suspension and resumption, then implement and test a Future with the standard library.
@@ -6604,6 +8974,303 @@ trait Tally: Iterator {
 impl<I: Iterator> Tally for I {}
 ```
 
+## Associated types and IntoIterator
+id: assoc_types
+minutes: 11
+summary: An associated type is an output the implementing type chooses once. IntoIterator uses two of them to make a collection work in a for loop.
+concepts: associated types, IntoIterator, FromIterator, for loops, bounds on associated types
+
+Your collection type should work in `for item in &shelf`, in `for item in shelf` and as the target of `collect()`. None of these is special syntax for `Vec`. Each is a trait that any type can implement, and each trait uses associated types to say what comes out.
+
+```rust
+struct Shelf {
+    books: Vec<String>,
+}
+
+impl IntoIterator for Shelf {
+    type Item = String;
+    type IntoIter = std::vec::IntoIter<String>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.books.into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a Shelf {
+    type Item = &'a String;
+    type IntoIter = std::slice::Iter<'a, String>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.books.iter()
+    }
+}
+
+impl FromIterator<String> for Shelf {
+    fn from_iter<I: IntoIterator<Item = String>>(iter: I) -> Self {
+        Shelf { books: iter.into_iter().collect() }
+    }
+}
+
+fn longest<C>(items: C) -> usize
+where
+    C: IntoIterator,
+    C::Item: AsRef<str>,
+{
+    items.into_iter().map(|item| item.as_ref().len()).max().unwrap_or(0)
+}
+
+fn main() {
+    let shelf: Shelf = ["Dune", "Emma"].into_iter().map(String::from).collect();
+
+    let mut total = 0;
+    for title in &shelf {
+        total += title.len();
+    }
+    assert_eq!(total, 8);
+    assert_eq!(longest(&shelf), 4);
+    assert_eq!(longest(vec!["a", "bcd"]), 3);
+
+    let mut titles = Vec::new();
+    for title in shelf {
+        titles.push(title);
+    }
+    assert_eq!(titles, ["Dune", "Emma"]);
+}
+```
+
+**What a for loop calls.** `for x in value` is `IntoIterator::into_iter(value)` followed by calls to `next`. The loop over `&shelf` uses the implementation for `&'a Shelf` and yields `&String`. The loop over `shelf` uses the implementation for `Shelf`, moves the shelf and yields each `String`. Add `longest(&shelf);` after that second loop and the compiler reports E0382, a use of a moved value. Collections usually add a third implementation for `&mut` and an `iter()` method that does the same as the shared one.
+
+**Associated type or type parameter?** `IntoIterator` has two associated types, `Item` and `IntoIter`. An implementation picks them once per implementing type, so they are outputs: given `&Shelf`, the item type is settled. A trait parameter is an input. `FromIterator<String>` has one, and that is why a type may implement `FromIterator` many times, once for each item type it can be built from.
+
+| | Associated type | Type parameter on the trait |
+|---|---|---|
+| Implementations per type | One | One per choice of the parameter |
+| Who decides | The implementer | The caller, by naming or inferring the type |
+| Examples | `Iterator::Item`, `Deref::Target`, `Add::Output` | `From<T>`, `FromIterator<A>`, `PartialEq<Rhs>` |
+
+**Bounds reach into associated types.** `longest` accepts anything iterable whose items can be viewed as text. `C::Item: AsRef<str>` is that condition. `IntoIterator<Item = String>` in `from_iter` is the stricter form that fixes the item type exactly. The call `longest(&shelf)` works because `&String` implements `AsRef<str>`, and `longest(vec!["a", "bcd"])` works because `&str` does.
+
+`collect()` is a call to `FromIterator::from_iter`. The annotation `let shelf: Shelf` selects the implementation. Without it the compiler has no way to know which of the many collectable types you mean.
+
+## Iterate over a grid with positions
+id: grid_iter
+summary: Implement IntoIterator for a borrowed and an owned grid, with a handwritten iterator that yields row, column and a reference.
+difficulty: medium
+minutes: 22
+concepts: IntoIterator, Iterator, associated types, lifetimes, for loops
+
+A `Grid<T>` stores its cells row by row in one vector. `width` is the number of columns and is at least 1. Make the grid usable in `for` loops in two ways.
+
+- `for (row, column, value) in &grid` visits every cell in storage order and yields its position and a reference to its value. The cell at index `i` is in row `i / width` and column `i % width`.
+- `for value in grid` consumes the grid and yields the values in storage order.
+
+For a grid of width 3 with the cells `[5, 6, 7, 8]`, the borrowed loop yields `(0, 0, &5)`, `(0, 1, &6)`, `(0, 2, &7)` and `(1, 0, &8)`. The last row may be shorter than the others.
+
+Write `Cells::next` and the two `into_iter` bodies. The associated types are already chosen.
+
+### Hints
+- Cells holds a reference to the grid and the index of the next cell. Start the index at 0 in into_iter.
+- self.grid is a &'a Grid<T>, which is Copy. Copy it into a local variable first. A reference obtained from that copy has the lifetime 'a, not the shorter lifetime of &mut self.
+- cells.get(index)? ends the iteration when the index is past the last cell.
+- The owned iterator is the vector's own. Call into_iter on the cells field.
+
+### Starter
+```rust
+struct Grid<T> {
+    width: usize,
+    cells: Vec<T>,
+}
+
+struct Cells<'a, T> {
+    grid: &'a Grid<T>,
+    index: usize,
+}
+
+impl<'a, T> Iterator for Cells<'a, T> {
+    type Item = (usize, usize, &'a T);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        None
+    }
+}
+
+impl<'a, T> IntoIterator for &'a Grid<T> {
+    type Item = (usize, usize, &'a T);
+    type IntoIter = Cells<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        Cells { grid: self, index: usize::MAX }
+    }
+}
+
+impl<T> IntoIterator for Grid<T> {
+    type Item = T;
+    type IntoIter = std::vec::IntoIter<T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        Vec::new().into_iter()
+    }
+}
+```
+
+### Solution
+```rust
+struct Grid<T> {
+    width: usize,
+    cells: Vec<T>,
+}
+
+struct Cells<'a, T> {
+    grid: &'a Grid<T>,
+    index: usize,
+}
+
+impl<'a, T> Iterator for Cells<'a, T> {
+    type Item = (usize, usize, &'a T);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let grid = self.grid;
+        let value = grid.cells.get(self.index)?;
+        let row = self.index / grid.width;
+        let column = self.index % grid.width;
+        self.index += 1;
+        Some((row, column, value))
+    }
+}
+
+impl<'a, T> IntoIterator for &'a Grid<T> {
+    type Item = (usize, usize, &'a T);
+    type IntoIter = Cells<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        Cells { grid: self, index: 0 }
+    }
+}
+
+impl<T> IntoIterator for Grid<T> {
+    type Item = T;
+    type IntoIter = std::vec::IntoIter<T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.cells.into_iter()
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(width, cells, words):
+    seen = [[i // width, i % width, v] for i, v in enumerate(cells)]
+    diagonal = sum(v for i, v in enumerate(cells) if i // width == i % width)
+    return [seen, len(cells), diagonal, words]
+
+
+def cases():
+    rows = [
+        (3, [5, 6, 7, 8], ["a", "b"]),
+        (1, [], []),
+        (1, [9, 8, 7], ["down"]),
+        (4, [1, 2, 3, 4], ["one", "row", "", "é"]),
+        (2, [1, -2, 3, -4, 5, -6], ["日本", "x y"]),
+        (7, [3], ["solo"]),
+        (300, [(i * 31) % 1001 - 500 for i in range(90000)], ["w%d" % i for i in range(2000)]),
+    ]
+    return [dict(zip(["width", "cells", "words"], row)) for row in rows]
+
+
+def build():
+    return Problem(slug="grid_iter", title="Iterate over a grid with positions", difficulty="medium",
+                   summary="IntoIterator, Iterator, associated types, lifetimes, for loops",
+                   params=["width", "cells", "words"], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let width: usize = gym_io::arg(args, 0);
+        let cells: Vec<i64> = gym_io::arg(args, 1);
+        let words: Vec<String> = gym_io::arg(args, 2);
+        gym_io::timed(move || {
+            let grid = Grid { width, cells };
+            let mut seen = Vec::new();
+            let mut held = Vec::new();
+            for (row, column, value) in &grid {
+                seen.push((row, column, *value));
+                held.push(value);
+            }
+            let again = (&grid).into_iter().count().min(held.len());
+            let diagonal: i64 = (&grid).into_iter()
+                .filter(|(row, column, _)| row == column)
+                .map(|(_, _, value)| *value)
+                .sum();
+            let text = Grid { width, cells: words };
+            let mut owned = Vec::new();
+            for word in text {
+                owned.push(word);
+            }
+            (seen, again, diagonal, owned)
+        })
+    }));
+}
+```
+
+### Editorial
+The borrowed iterator needs a named type, because `type IntoIter` must be written out. `Cells` is that type: a reference and a position. The standard library does the same. `Vec<T>` has `std::slice::Iter` for the borrowed loop and `std::vec::IntoIter` for the owned one.
+
+The line `let grid = self.grid;` matters. `next` receives `&mut self` with some short lifetime. Reaching the cell as `self.grid.cells.get(...)` would still compile here, because `self.grid` is a shared reference that Rust copies out automatically. Writing the copy explicitly shows where the long lifetime comes from. The item borrows from the grid, not from the iterator, so the grader can keep every yielded reference in a vector while it goes on calling `next`. An iterator over `&mut` cells cannot be written this way, since two live mutable references to the grid would exist. That one needs `split_first_mut` or `std::slice::IterMut` underneath.
+
+`get(self.index)?` handles the end, an empty grid and a ragged last row with the same line. Once the index is past the end it stays there, so the iterator keeps returning `None`.
+
+The owned implementation delegates to the vector. Reuse the standard iterators whenever the order you want is the storage order. You get `size_hint`, `DoubleEndedIterator` and `ExactSizeIterator` without writing them.
+
+```rust
+struct Grid<T> {
+    width: usize,
+    cells: Vec<T>,
+}
+
+struct Cells<'a, T> {
+    grid: &'a Grid<T>,
+    index: usize,
+}
+
+impl<'a, T> Iterator for Cells<'a, T> {
+    type Item = (usize, usize, &'a T);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let grid = self.grid;
+        let value = grid.cells.get(self.index)?;
+        let row = self.index / grid.width;
+        let column = self.index % grid.width;
+        self.index += 1;
+        Some((row, column, value))
+    }
+}
+
+impl<'a, T> IntoIterator for &'a Grid<T> {
+    type Item = (usize, usize, &'a T);
+    type IntoIter = Cells<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        Cells { grid: self, index: 0 }
+    }
+}
+
+impl<T> IntoIterator for Grid<T> {
+    type Item = T;
+    type IntoIter = std::vec::IntoIter<T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.cells.into_iter()
+    }
+}
+```
+
 # 24 · Newtypes, Deref and conversion traits
 Wrap a value to enforce an invariant, lend its contents through Deref and accept flexible arguments with AsRef, Borrow and Into.
 
@@ -7515,6 +10182,85 @@ fn main() {
 You write `for<'x>` rarely, because `F: Fn(&str) -> &str` expands to exactly this through the elision rules. Knowing the expanded form helps when an error message prints it.
 
 **Threads need `'static`.** `thread::spawn` may outlive its caller, so everything the closure captures must be free of expiring borrows. `spawn_debug` states that in its bound and moves the value in. To lend local data to a thread, use `thread::scope` from chapter 9.
+
+## Variance: when a longer lifetime may stand in for a shorter one
+id: variance
+minutes: 11
+summary: Shared references accept a longer-lived value where a shorter one is expected. Anything you can write through must match the lifetime exactly.
+concepts: variance, covariance, invariance, subtyping, 'static, &mut, Cell
+
+You pass a `&'static str` to functions that ask for a short-lived `&'a str` every day and the compiler never complains. Try the same with a `&mut &'static str` and it refuses. Both behaviors follow from one rule, called variance, and it explains many lifetime errors that look arbitrary at first.
+
+```rust
+use std::cell::Cell;
+
+fn pick<'a>(a: &'a str, b: &'a str) -> &'a str {
+    if a.len() >= b.len() { a } else { b }
+}
+
+fn store<'a>(slot: &mut &'a str, value: &'a str) {
+    *slot = value;
+}
+
+struct Reader<'a> {
+    text: &'a str,
+}
+
+struct Slot<'a> {
+    current: Cell<&'a str>,
+}
+
+fn shorten<'short>(reader: Reader<'static>, _limit: &'short str) -> Reader<'short> {
+    reader
+}
+
+fn count(text: &str) -> usize {
+    text.len()
+}
+
+fn main() {
+    let fixed: &'static str = "static";
+    let local = String::from("local text");
+
+    let winner = pick(fixed, &local);
+    assert_eq!(winner, "local text");
+
+    let mut slot: &str = &local;
+    store(&mut slot, fixed);
+    assert_eq!(slot, "static");
+
+    let reader = shorten(Reader { text: fixed }, &local);
+    assert_eq!(reader.text, "static");
+
+    let cell = Slot { current: Cell::new(fixed) };
+    cell.current.set("other");
+    assert_eq!(cell.current.get(), "other");
+
+    let only_static: fn(&'static str) -> usize = count;
+    assert_eq!(only_static(fixed), 6);
+}
+```
+
+**Longer is a subtype of shorter.** `pick` wants two references with the same lifetime `'a`. The call passes one that lives forever and one that lives until the end of `main`. The compiler shortens the first to match. That is always safe for a shared reference: a value that is valid for longer than required is valid for as long as required. Types that allow this are **covariant** in the lifetime. `Reader<'a>` holds only a shared reference, so it is covariant too, and `shorten` may return a `Reader<'static>` as a `Reader<'short>`.
+
+**Writing changes the rule.** `store` writes `value` into the slot. In the program, the slot is a `&str` that borrows `local`, and storing the longer-lived `fixed` in it is fine. Now change `let mut slot: &str = &local;` to `let mut slot: &'static str = fixed;` and the call to `store(&mut slot, &local);`. If the compiler shortened the type behind `&mut`, the function would put a reference to `local` into a variable that promises `'static`. Instead it reports E0597: `local` does not live long enough. `&mut T` is **invariant** in `T`. The type behind it must match exactly.
+
+| Type | In `'a` | In `T` |
+|---|---|---|
+| `&'a T` | covariant | covariant |
+| `&'a mut T` | covariant | invariant |
+| `Box<T>`, `Vec<T>`, `Option<T>` | | covariant |
+| `Cell<T>`, `RefCell<T>`, `Mutex<T>` | | invariant |
+| `*const T` / `*mut T` | | covariant / invariant |
+| `fn(T) -> U` | | contravariant in `T`, covariant in `U` |
+
+Interior mutability counts as writing. `Slot<'a>` contains a `Cell<&'a str>`, so it is invariant in `'a`. A copy of `shorten` for `Slot` does not compile, and the note in the error says so in plain words: the struct `Slot<'a>` is invariant over the parameter `'a`.
+
+**Function arguments run the other way.** `count` accepts a string of any lifetime. It can stand in where a function that needs only `'static` strings is expected, because it asks for less. This is **contravariance**, and function arguments are the only place where it occurs.
+
+A struct inherits its variance from its fields, with the strictest field winning. When a type has no field that mentions a parameter, `PhantomData` supplies the missing information, as the next chapter shows. For a container built on raw pointers the choice is yours to make. `*mut T` makes it invariant, which is safe but rejects reasonable programs. `NonNull<T>` in chapter 29 is covariant for that reason.
+
+[Subtyping and variance in the Rustonomicon](https://doc.rust-lang.org/nomicon/subtyping.html)
 
 # 27 · Marker types and typed handles
 Use zero-sized type parameters to tell values apart at compile time, then build an arena whose handles detect stale access.
@@ -9355,6 +12101,493 @@ impl<T, const N: usize> ArrayVec<T, N> {
 impl<T, const N: usize> Drop for ArrayVec<T, N> {
     fn drop(&mut self) {
         self.truncate(0);
+    }
+}
+```
+
+## Own heap nodes through raw pointers
+id: nonnull_owner
+minutes: 12
+summary: Turn a Box into a raw pointer to store it in two places, and turn it back into a Box exactly once to free it.
+concepts: NonNull, Box::leak, Box::from_raw, Drop, PhantomData, ownership invariants
+
+The linked stack of chapter 28 reaches every node through `Option<Box<Node>>`, and adding at the far end means walking the whole list. A queue wants a second pointer to the last node. That node is already owned by the node before it, and safe Rust allows one owner. The standard collections solve this with raw pointers and a clear rule for who frees what.
+
+```rust
+use std::marker::PhantomData;
+use std::ptr::NonNull;
+
+struct Node<T> {
+    value: T,
+    next: Option<NonNull<Node<T>>>,
+}
+
+struct Queue<T> {
+    head: Option<NonNull<Node<T>>>,
+    tail: Option<NonNull<Node<T>>>,
+    _owns: PhantomData<Box<Node<T>>>,
+}
+
+impl<T> Queue<T> {
+    fn new() -> Self {
+        Queue { head: None, tail: None, _owns: PhantomData }
+    }
+
+    fn push(&mut self, value: T) {
+        let node = Box::new(Node { value, next: None });
+        let node = NonNull::from(Box::leak(node));
+        match self.tail {
+            // SAFETY: tail points to a node this queue owns, and &mut self
+            // guarantees that no other reference to that node exists.
+            Some(mut tail) => unsafe { tail.as_mut().next = Some(node) },
+            None => self.head = Some(node),
+        }
+        self.tail = Some(node);
+    }
+
+    fn pop(&mut self) -> Option<T> {
+        let head = self.head?;
+        // SAFETY: head came from Box::leak in push. It leaves the queue here,
+        // so this is the only time the box is rebuilt.
+        let node = unsafe { Box::from_raw(head.as_ptr()) };
+        self.head = node.next;
+        if self.head.is_none() {
+            self.tail = None;
+        }
+        Some(node.value)
+    }
+}
+
+impl<T> Drop for Queue<T> {
+    fn drop(&mut self) {
+        while self.pop().is_some() {}
+    }
+}
+
+fn main() {
+    let mut queue = Queue::new();
+    queue.push(String::from("a"));
+    queue.push(String::from("b"));
+    assert_eq!(queue.pop().as_deref(), Some("a"));
+    queue.push(String::from("c"));
+    assert_eq!(queue.pop().as_deref(), Some("b"));
+    assert_eq!(queue.pop().as_deref(), Some("c"));
+    assert_eq!(queue.pop(), None);
+
+    queue.push(String::from("freed by Drop"));
+    let pointer = std::mem::size_of::<Option<NonNull<Node<u8>>>>();
+    assert_eq!(pointer, std::mem::size_of::<usize>());
+}
+```
+
+**Giving up and taking back ownership.** `Box::leak` consumes the box and returns a reference to memory that nothing will free. `NonNull::from` turns that reference into a raw pointer. From here on the compiler tracks nothing, and the queue's own rule takes over: every node reachable from `head` was leaked by `push` and is turned back into a box by `pop`, once. `Box::from_raw` is the reverse of the leak. When that box goes out of scope at the end of `pop`, the node is freed. The value has been moved out of it before.
+
+**Why NonNull.** `NonNull<T>` is a `*mut T` that promises not to be null. The promise gives `Option<NonNull<T>>` the size of one pointer, with `None` stored as the null address. The last assertion checks that. `NonNull` is also covariant in `T`, unlike `*mut T`, which is the right choice for a container that owns its elements.
+
+**The invariant you must keep.** `tail` is `Some` exactly when `head` is `Some`, and it points to the last node. Delete the three lines that reset `tail` in `pop`. The program still compiles, and it may even pass its assertions. After the queue runs empty, `tail` points to freed memory, and the next `push` writes through it. That is undefined behavior. `cargo +nightly miri run` reports it as a use after free. Tests alone cannot show that unsafe code is correct, so run it under Miri.
+
+**What the compiler still knows.** Remove the `Drop` implementation and no error appears. The last string simply leaks. `PhantomData<Box<Node<T>>>` tells the compiler that the queue owns nodes although no field has that type. The raw pointers also make `Queue<T>` neither `Send` nor `Sync`. Add `std::thread::spawn(move || drop(queue));` at the end of `main` and E0277 says that `NonNull<Node<String>>` cannot be sent between threads safely. A queue of `Send` values would be safe to move to another thread. You would have to state that yourself with `unsafe impl<T: Send> Send for Queue<T> {}`, and the claim would then be yours to defend.
+
+## Build a double-ended queue with raw pointers
+id: raw_deque
+summary: Link nodes in both directions with NonNull, keep head, tail and length consistent, and free every node exactly once.
+difficulty: hard
+minutes: 35
+concepts: NonNull, Box::from_raw, doubly linked list, Drop, unsafe invariants
+
+Implement a doubly linked `Deque<T>`. Every node points to its neighbors on both sides, so both ends support insertion and removal in constant time.
+
+- `push_front(value)` and `push_back(value)` add a node at that end.
+- `pop_front()` and `pop_back()` remove the node at that end and return its value, or `None` when the deque is empty.
+- `front()` and `back()` return a reference to the value at that end.
+- `len()` is given. Keep the `len` field correct.
+- Add a `Drop` implementation that frees the remaining nodes.
+
+After `push_back(1)`, `push_back(2)`, `push_front(0)` the deque holds 0, 1, 2. `pop_back()` then returns `Some(2)` and `front()` returns `Some(&0)`.
+
+The grader stores values that count how often they are dropped. At the end every value pushed must have been dropped exactly once. A node that is never freed counts as a leak.
+
+### Hints
+- Allocate with Box::new, then NonNull::from(Box::leak(node)). The new front node has prev None and next equal to the old head.
+- When the deque was empty, a push must set both head and tail. When a pop removes the last node, it must clear both.
+- In pop_front, rebuild the box with Box::from_raw(head.as_ptr()), move head to node.next and clear the prev link of the new head.
+- pop_back is the mirror image. Swap head with tail and next with prev.
+- Drop can call pop_front until it returns None.
+
+### Starter
+```rust
+use std::marker::PhantomData;
+use std::ptr::NonNull;
+
+struct Node<T> {
+    value: T,
+    prev: Option<NonNull<Node<T>>>,
+    next: Option<NonNull<Node<T>>>,
+}
+
+struct Deque<T> {
+    head: Option<NonNull<Node<T>>>,
+    tail: Option<NonNull<Node<T>>>,
+    len: usize,
+    _owns: PhantomData<Box<Node<T>>>,
+}
+
+impl<T> Deque<T> {
+    fn new() -> Self {
+        Deque { head: None, tail: None, len: 0, _owns: PhantomData }
+    }
+
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn push_front(&mut self, value: T) {
+    }
+
+    fn push_back(&mut self, value: T) {
+    }
+
+    fn pop_front(&mut self) -> Option<T> {
+        None
+    }
+
+    fn pop_back(&mut self) -> Option<T> {
+        None
+    }
+
+    fn front(&self) -> Option<&T> {
+        None
+    }
+
+    fn back(&self) -> Option<&T> {
+        None
+    }
+}
+```
+
+### Solution
+```rust
+use std::marker::PhantomData;
+use std::ptr::NonNull;
+
+struct Node<T> {
+    value: T,
+    prev: Option<NonNull<Node<T>>>,
+    next: Option<NonNull<Node<T>>>,
+}
+
+struct Deque<T> {
+    head: Option<NonNull<Node<T>>>,
+    tail: Option<NonNull<Node<T>>>,
+    len: usize,
+    _owns: PhantomData<Box<Node<T>>>,
+}
+
+impl<T> Deque<T> {
+    fn new() -> Self {
+        Deque { head: None, tail: None, len: 0, _owns: PhantomData }
+    }
+
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn push_front(&mut self, value: T) {
+        let node = Box::new(Node { value, prev: None, next: self.head });
+        let node = NonNull::from(Box::leak(node));
+        match self.head {
+            // SAFETY: head is a live node owned by this deque, and &mut self
+            // excludes every other reference to it.
+            Some(mut head) => unsafe { head.as_mut().prev = Some(node) },
+            None => self.tail = Some(node),
+        }
+        self.head = Some(node);
+        self.len += 1;
+    }
+
+    fn push_back(&mut self, value: T) {
+        let node = Box::new(Node { value, prev: self.tail, next: None });
+        let node = NonNull::from(Box::leak(node));
+        match self.tail {
+            // SAFETY: as in push_front, for the tail node.
+            Some(mut tail) => unsafe { tail.as_mut().next = Some(node) },
+            None => self.head = Some(node),
+        }
+        self.tail = Some(node);
+        self.len += 1;
+    }
+
+    fn pop_front(&mut self) -> Option<T> {
+        let head = self.head?;
+        // SAFETY: head was leaked by a push and is unlinked below, so the box
+        // is rebuilt exactly once.
+        let node = unsafe { Box::from_raw(head.as_ptr()) };
+        self.head = node.next;
+        match self.head {
+            // SAFETY: the new head is a live node owned by this deque.
+            Some(mut next) => unsafe { next.as_mut().prev = None },
+            None => self.tail = None,
+        }
+        self.len -= 1;
+        Some(node.value)
+    }
+
+    fn pop_back(&mut self) -> Option<T> {
+        let tail = self.tail?;
+        // SAFETY: as in pop_front, for the tail node.
+        let node = unsafe { Box::from_raw(tail.as_ptr()) };
+        self.tail = node.prev;
+        match self.tail {
+            // SAFETY: the new tail is a live node owned by this deque.
+            Some(mut prev) => unsafe { prev.as_mut().next = None },
+            None => self.head = None,
+        }
+        self.len -= 1;
+        Some(node.value)
+    }
+
+    fn front(&self) -> Option<&T> {
+        // SAFETY: head is live while &self is borrowed, and no &mut to the
+        // node can exist at the same time.
+        self.head.map(|node| unsafe { &(*node.as_ptr()).value })
+    }
+
+    fn back(&self) -> Option<&T> {
+        // SAFETY: as in front, for the tail node.
+        self.tail.map(|node| unsafe { &(*node.as_ptr()).value })
+    }
+}
+
+impl<T> Drop for Deque<T> {
+    fn drop(&mut self) {
+        while self.pop_front().is_some() {}
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from collections import deque
+
+from gymkit.spec import Problem
+
+
+def reference(ops):
+    items, results = deque(), []
+    for op in ops:
+        kind, _, number = op.partition(":")
+        if kind == "pf":
+            items.appendleft(int(number))
+        elif kind == "pb":
+            items.append(int(number))
+        elif kind == "of":
+            results.append(items.popleft() if items else None)
+        elif kind == "ob":
+            results.append(items.pop() if items else None)
+        elif kind == "f":
+            results.append(items[0] if items else None)
+        else:
+            results.append(items[-1] if items else None)
+    return [results, len(items), 0]
+
+
+def cases():
+    kinds = ["pf", "pb", "of", "ob", "f", "b", "pb", "pf", "pb"]
+    state = 12345
+    big = []
+    for i in range(100000):
+        state = (state * 1103515245 + 12345) % 2**31
+        kind = kinds[(state >> 8) % len(kinds)]
+        big.append("%s:%d" % (kind, i) if kind in ("pf", "pb") else kind)
+    drain = ["pb:%d" % i for i in range(300)] + ["of", "ob"] * 200
+    rows = [
+        ["pb:1", "pb:2", "pf:0", "ob", "f", "b"],
+        [],
+        ["of", "ob", "f", "b"],
+        ["pf:7", "f", "b", "of", "of", "f"],
+        ["pb:7", "ob", "ob", "pb:8", "pf:9", "b", "f"],
+        ["pf:1", "pf:2", "pf:3", "ob", "ob", "ob", "ob"],
+        ["pb:1", "pb:2", "pb:3", "of", "of", "of", "of", "pb:4", "f", "b"],
+        ["pb:-5", "pf:-6", "pb:-7"],
+        ["pf:1", "pb:2", "of", "pb:3", "ob", "ob", "pf:4", "pb:5", "f", "b"],
+        drain, big,
+    ]
+    return [{"ops": ops} for ops in rows]
+
+
+def build():
+    return Problem(slug="raw_deque", title="Build a double-ended queue with raw pointers", difficulty="hard",
+                   summary="NonNull, Box::from_raw, doubly linked list, Drop, unsafe invariants", params=["ops"],
+                   reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+mod support {
+    pub struct Tracked {
+        pub value: i64,
+        pub drops: std::rc::Rc<std::cell::Cell<i64>>,
+    }
+
+    impl Drop for Tracked {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+        }
+    }
+}
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let ops: Vec<String> = gym_io::arg(args, 0);
+        gym_io::timed(move || {
+            let drops = std::rc::Rc::new(std::cell::Cell::new(0i64));
+            let track = |text: &str| support::Tracked {
+                value: text.parse().unwrap_or(0),
+                drops: std::rc::Rc::clone(&drops),
+            };
+            let mut deque: Deque<support::Tracked> = Deque::new();
+            let mut results: Vec<Option<i64>> = Vec::new();
+            let mut pushed = 0i64;
+            for op in &ops {
+                match op.split_once(':') {
+                    Some(("pf", number)) => {
+                        deque.push_front(track(number));
+                        pushed += 1;
+                    }
+                    Some((_, number)) => {
+                        deque.push_back(track(number));
+                        pushed += 1;
+                    }
+                    None => results.push(match op.as_str() {
+                        "of" => deque.pop_front().map(|item| item.value),
+                        "ob" => deque.pop_back().map(|item| item.value),
+                        "f" => deque.front().map(|item| item.value),
+                        _ => deque.back().map(|item| item.value),
+                    }),
+                }
+            }
+            let len = deque.len();
+            drop(deque);
+            (results, len, pushed - drops.get())
+        })
+    }));
+}
+```
+
+### Editorial
+The deque has four pieces of state that must agree: `head`, `tail`, `len` and the links inside the nodes. Each method leaves them consistent, and each `unsafe` block relies on the methods before it having done so.
+
+| Invariant | Who relies on it |
+|---|---|
+| `head` and `tail` are both `None` or both `Some` | Every push and pop, to detect the empty deque |
+| The head has `prev: None`, the tail has `next: None` | A pop, which makes the neighbor the new end |
+| Every linked node was leaked from a `Box` exactly once | `Box::from_raw`, which must not free a node twice |
+| `len` equals the number of linked nodes | Callers of `len` |
+
+A push builds the node with its outward link already set, hooks it to the old end if there was one and otherwise fills the other end pointer too. A pop takes the box back, moves the end pointer inward and cuts the link that pointed at the removed node. The case that is easy to miss is the last node: the opposite end pointer must be cleared, or it dangles.
+
+`front` and `back` return references that borrow `self`. The closure dereferences the raw pointer, which is sound because a shared borrow of the deque keeps every `&mut self` method from running while the reference lives.
+
+`Drop` reuses `pop_front`, which keeps all the pointer logic in one place. Popping also drops each value, so the grader's counters reach the number of pushes. Without the implementation nothing is reported at compile time. The nodes stay allocated, and the grader counts them as leaks.
+
+This is how `std::collections::LinkedList` is built. In practice `VecDeque` is faster for almost every workload, because its elements sit next to each other in memory. A linked list earns its place when you need to splice lists or remove a node through a handle in constant time, as the LRU cache at the end of the course does with indices.
+
+```rust
+use std::marker::PhantomData;
+use std::ptr::NonNull;
+
+struct Node<T> {
+    value: T,
+    prev: Option<NonNull<Node<T>>>,
+    next: Option<NonNull<Node<T>>>,
+}
+
+struct Deque<T> {
+    head: Option<NonNull<Node<T>>>,
+    tail: Option<NonNull<Node<T>>>,
+    len: usize,
+    _owns: PhantomData<Box<Node<T>>>,
+}
+
+impl<T> Deque<T> {
+    fn new() -> Self {
+        Deque { head: None, tail: None, len: 0, _owns: PhantomData }
+    }
+
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn push_front(&mut self, value: T) {
+        let node = Box::new(Node { value, prev: None, next: self.head });
+        let node = NonNull::from(Box::leak(node));
+        match self.head {
+            // SAFETY: head is a live node owned by this deque, and &mut self
+            // excludes every other reference to it.
+            Some(mut head) => unsafe { head.as_mut().prev = Some(node) },
+            None => self.tail = Some(node),
+        }
+        self.head = Some(node);
+        self.len += 1;
+    }
+
+    fn push_back(&mut self, value: T) {
+        let node = Box::new(Node { value, prev: self.tail, next: None });
+        let node = NonNull::from(Box::leak(node));
+        match self.tail {
+            // SAFETY: as in push_front, for the tail node.
+            Some(mut tail) => unsafe { tail.as_mut().next = Some(node) },
+            None => self.head = Some(node),
+        }
+        self.tail = Some(node);
+        self.len += 1;
+    }
+
+    fn pop_front(&mut self) -> Option<T> {
+        let head = self.head?;
+        // SAFETY: head was leaked by a push and is unlinked below, so the box
+        // is rebuilt exactly once.
+        let node = unsafe { Box::from_raw(head.as_ptr()) };
+        self.head = node.next;
+        match self.head {
+            // SAFETY: the new head is a live node owned by this deque.
+            Some(mut next) => unsafe { next.as_mut().prev = None },
+            None => self.tail = None,
+        }
+        self.len -= 1;
+        Some(node.value)
+    }
+
+    fn pop_back(&mut self) -> Option<T> {
+        let tail = self.tail?;
+        // SAFETY: as in pop_front, for the tail node.
+        let node = unsafe { Box::from_raw(tail.as_ptr()) };
+        self.tail = node.prev;
+        match self.tail {
+            // SAFETY: the new tail is a live node owned by this deque.
+            Some(mut prev) => unsafe { prev.as_mut().next = None },
+            None => self.head = None,
+        }
+        self.len -= 1;
+        Some(node.value)
+    }
+
+    fn front(&self) -> Option<&T> {
+        // SAFETY: head is live while &self is borrowed, and no &mut to the
+        // node can exist at the same time.
+        self.head.map(|node| unsafe { &(*node.as_ptr()).value })
+    }
+
+    fn back(&self) -> Option<&T> {
+        // SAFETY: as in front, for the tail node.
+        self.tail.map(|node| unsafe { &(*node.as_ptr()).value })
+    }
+}
+
+impl<T> Drop for Deque<T> {
+    fn drop(&mut self) {
+        while self.pop_front().is_some() {}
     }
 }
 ```
