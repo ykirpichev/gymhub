@@ -345,6 +345,8 @@ time compares with it on the same machine.
 C++ tests run under AddressSanitizer and UBSan. For an exercise about threads, put the line
 `// gymkit: sanitize=thread` in `cpp/harness.cpp`: tests then run under ThreadSanitizer, and a data race fails them.
 It slows threads down about tenfold, so keep the functional cases small. `std::atomic_thread_fence` is not understood.
+In any other C++ harness, the line `// gymkit: check=leaks` fails a solution that leaves memory unfreed at exit. The harness and
+the reference must free everything too.
 
 The [Rattle labs](curricula/rattle.gym.md) use `langs: rattle` and `rattle` fences for `solution.rt`.
 Supply a single `#[total] pub fn solve(...) -> u8` with byte arguments, optionally borrowing

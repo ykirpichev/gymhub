@@ -200,6 +200,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -366,6 +367,7 @@ def build():
                    functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -538,6 +540,7 @@ def build():
                    functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -704,6 +707,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -850,6 +854,7 @@ def build():
                    functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -1139,6 +1144,7 @@ def build():
                    params=["version"], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <algorithm>
 #include <set>
 #include <sstream>
@@ -1443,6 +1449,7 @@ def build():
                    functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -1592,6 +1599,9 @@ CASES = [
         ["/a?K=1", "k"],
         ["?x=1?y=2", "x"],
         ["/a?x=1&", "y"],
+        ["/a?max=9&x=2", "x"],
+        ["/a?x=1#top", "x"],
+        ["/a?x=1#top&y=2", "y"],
 ]
 
 
@@ -1605,6 +1615,7 @@ def build():
                    functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -1631,6 +1642,7 @@ concepts: std::istringstream, operator>>, string building, std::move
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 int main() {
@@ -1787,6 +1799,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -2009,6 +2022,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -2179,6 +2193,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -2341,6 +2356,7 @@ def build():
                    params=["cap", "values"], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <memory>
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -2375,9 +2391,11 @@ concepts: struct, class, constructors, member initializer lists, explicit, const
 
 ```cpp
 #include <cassert>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct Point {                       // plain data: members are public
@@ -2411,12 +2429,12 @@ private:
     static inline int open_ = 0;     // one counter shared by all Accounts
 };
 
-double length(const Point& p) { return p.x * p.x + p.y * p.y; }
+double length(const Point& p) { return std::sqrt(p.x * p.x + p.y * p.y); }
 
 int main() {
     Point p{3, 4};                   // aggregate initialization, in member order
     Point origin;                    // uses the default member initializers
-    assert(length(p) == 25 && origin.x == 0);
+    assert(length(p) == 5 && origin.x == 0);
 
     {
         Account a("ada", 1000);
@@ -2553,6 +2571,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -2818,6 +2837,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <algorithm>
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -2868,6 +2888,7 @@ concepts: vector, unordered_map, map, set, deque, priority_queue, pair, structur
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 int main() {
@@ -3014,6 +3035,7 @@ def build():
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 150})
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -3165,6 +3187,7 @@ def build():
                    functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -3309,6 +3332,7 @@ def build():
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 200})
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -3508,6 +3532,7 @@ def build():
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 400})
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -3542,6 +3567,7 @@ concepts: std::hash, operator==, hash combining, unordered_map, collisions
 ```cpp
 #include <cassert>
 #include <cstdint>
+#include <functional>
 #include <iostream>
 #include <unordered_map>
 #include <unordered_set>
@@ -3725,7 +3751,8 @@ CASES = [
 
 def cases():
     return ([{"packets": p, "kind": ""} for p in CASES] + [{"packets": random_packets(3000, 1), "kind": ""}]
-            + [{"packets": [], "kind": k, "_name": f"hash quality: {k}"} for k in ("loopback", "both ways", "ports", "subnets")])
+            + [{"packets": [], "kind": k, "_name": f"hash quality: {k}"} for k in ("loopback", "both ways", "ports", "subnets")]
+            + [{"packets": [], "kind": "equality", "_name": "flows that differ in one field"}])
 
 
 def big(seed=0):
@@ -3740,6 +3767,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <algorithm>
 #include <string>
 #include "gym_io.hpp"
@@ -3768,6 +3796,13 @@ int main() {
                                 static_cast<std::uint8_t>(p[4])}, static_cast<int>(p[5])});
         }
         auto kind = gym::as<std::string>(args[1]);
+        if (kind == "equality") {
+            const Flow f{1, 2, 3, 4, 6};
+            bool ok = f == Flow{1, 2, 3, 4, 6};
+            for (const Flow& g : {Flow{9, 2, 3, 4, 6}, Flow{1, 9, 3, 4, 6}, Flow{1, 2, 9, 4, 6}, Flow{1, 2, 3, 9, 6}, Flow{1, 2, 3, 4, 9}})
+                ok = ok && !(f == g);
+            return gym::timed([&] { return ok; });
+        }
         if (!kind.empty()) {
             auto flows = similar_flows(kind);
             return gym::timed([&]() -> gym::Raw {
@@ -3822,10 +3857,11 @@ int main() {
 
     std::vector<int> v{1, 2, 3};
     int& first = v.front();
-    v.reserve(100);                                  // moved to a new block: `first` now dangles
+    assert(first == 1);                              // fine: nothing has moved yet
+    v.reserve(100);                                  // moved to a new block: `first` now dangles, don't use it
     int& again = v.front();                          // take references after the change, not before
     v.push_back(4);                                  // no reallocation: size 4 <= capacity 100
-    assert(&again == &v[0] && &first != &again);
+    assert(&again == &v[0] && v.capacity() >= 100);
 
     // Growing while looping: index, and re-read size() every time.
     std::vector<int> todo{3};
@@ -3968,6 +4004,7 @@ def build():
                    params=["needs", "target"], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -4119,6 +4156,7 @@ def build():
 ```
 
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -4274,6 +4312,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -4420,6 +4459,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -4555,6 +4595,7 @@ def build():
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 150})
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -4710,6 +4751,7 @@ def build():
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 300})
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -4849,6 +4891,7 @@ def build():
                    functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -4979,6 +5022,7 @@ def build():
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 150})
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -5185,6 +5229,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -5403,6 +5448,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -5589,6 +5635,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -5798,6 +5845,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -5999,6 +6047,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -6025,6 +6074,7 @@ concepts: dynamic programming, recurrences, tables, rolling arrays
 #include <cassert>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 // fewest coins that make `amount`, or -1
@@ -6186,6 +6236,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -6387,6 +6438,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -6567,6 +6619,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -6611,6 +6664,7 @@ concepts: references, lifetimes, iterator invalidation, lambdas
 #include <functional>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -6892,6 +6946,7 @@ def build():
                    functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include <cstddef>
 #include <optional>
@@ -7183,6 +7238,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <optional>
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -7403,6 +7459,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -7664,6 +7721,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -7696,7 +7754,8 @@ int main() {
                         out.push_back(got ? got->id : -1);
                     } else if (name == "at") {
                         const Ring<Order>& view = *ring;
-                        out.push_back(view[gym::as<std::size_t>(op.items[1])].id);
+                        auto i = gym::as<std::size_t>(op.items[1]);
+                        out.push_back(view[i].id == (*ring)[i].id ? view[i].id : -2);   // -2: the two overloads disagree
                     } else if (name == "size") {
                         out.push_back(static_cast<long long>(ring->size()));
                     } else if (name == "alive") {
@@ -7982,6 +8041,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -8081,7 +8141,8 @@ std::string check(const std::string& kind) {
         auto w = std::move(v);
         put(gym::dump(sum(w)));
     } else {
-        SmallVector<Wide, 2> v;
+        struct Shifted { alignas(64) char first; SmallVector<Wide, 2> v; } shifted;   // no alignment by luck
+        auto& v = shifted.v;
         auto aligned = [&] { return v.size() && reinterpret_cast<std::uintptr_t>(&v[0]) % 64 == 0; };
         v.push_back(Wide(1));
         put(gym::dump(aligned()));
@@ -8316,6 +8377,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -8345,6 +8407,7 @@ concepts: inheritance, virtual, override, pure virtual, abstract class, virtual 
 #include <iostream>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 class Sink {                                         // an interface: what every sink can do
@@ -8410,7 +8473,7 @@ Rules that prevent the classic bugs:
 - Hold polymorphic objects by `unique_ptr<Base>` or reference. Copying a derived object into a `Base` variable **slices** it: only the base part is copied and virtual calls go to the base versions.
 - Don't call virtual functions from a constructor or destructor: during construction the object isn't the derived type yet.
 
-A virtual call costs an indirect jump through the object's vtable and blocks inlining; in hot loops over millions of small objects that matters. When the set of types is fixed and known, `std::variant` (next lesson) is often simpler and faster.
+A virtual call costs an indirect jump through the object's vtable and blocks inlining; in hot loops over millions of small objects that matters. When the set of types is fixed and known, `std::variant` (later in this chapter) is often simpler and faster.
 
 ## Build alert rules behind an interface
 id: alert_rules
@@ -8582,6 +8645,7 @@ def build():
                    params=['specs', 'values'], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -8617,6 +8681,7 @@ concepts: virtual destructor, undefined behavior, interfaces, unique_ptr, final
 #include <iostream>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 std::string log_text;
@@ -8784,6 +8849,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -9024,6 +9090,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -9133,6 +9200,7 @@ Handlers may call `subscribe` and `unsubscribe` while `publish` is running:
 
 - A handler unsubscribed during a publish, and not yet called, is **not** called.
 - A handler subscribed during a publish is **not** called by that publish.
+- A handler may unsubscribe itself and keep running, so its captured variables must stay valid until it returns.
 
 The grader's handlers log their calls and some unsubscribe other handlers or themselves, or subscribe new ones. It also runs 200 000 subscriptions on 2000 topics with 100 000 publishes and 100 000 unsubscribes, so `unsubscribe` and `publish` must not scan every subscription.
 
@@ -9314,6 +9382,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -9331,13 +9400,14 @@ int main() {
                 std::function<void(const std::string&)> h;
                 if (action == "unsub") {
                     int target = gym::as<int>(arg);
-                    h = [&, expect, target](const std::string& p) { log.push_back(std::to_string(expect) + ":" + p); bus.unsubscribe(target); };
+                    // The captures are read after the call: a bus that destroyed the running handler fails here.
+                    h = [&, expect, target](const std::string& p) { bus.unsubscribe(target); log.push_back(std::to_string(expect) + ":" + p); };
                 } else if (action == "sub") {
                     std::string t2 = gym::as<std::string>(arg);
                     h = [&, expect, t2](const std::string& p) {
-                        log.push_back(std::to_string(expect) + ":" + p);
                         int fresh = next_id++;
                         bus.subscribe(t2, [&log, fresh](const std::string& q) { log.push_back(std::to_string(fresh) + ":" + q); });
+                        log.push_back(std::to_string(expect) + ":" + p);
                     };
                 } else if (action == "quiet") {
                     h = [](const std::string&) {};
@@ -9494,6 +9564,7 @@ def build():
 ```
 
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -9672,6 +9743,7 @@ def build():
                    functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -9822,6 +9894,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -10027,6 +10100,15 @@ def check(msg):
 ORDER = [(35, "D"), (49, "DESK7"), (56, "XNAS"), (11, "ord-42"), (55, "AAPL"), (54, "1"), (38, "100"), (44, "189.25")]
 
 
+def small_checksum(digits):
+    """A message whose checksum is below 100, written with `digits` digits instead of three."""
+    for n in range(1, 300):
+        msg = frame([(35, "D"), (58, "x" * n)])
+        value = int(msg[-4:-1])
+        if 10 <= value < 100:
+            return msg[:-4] + f"{value:0{digits}d}|"
+
+
 def mutate(rng, msg):
     i = rng.randrange(len(msg))
     choice = rng.randrange(4)
@@ -10065,6 +10147,9 @@ def cases():
         frame([(35, "D")], length="+5"),
         frame([(35, "D")], length="99999999999999999999999"),
         frame([(35, "D")], checksum=0) if sum(frame([(35, "D")]).encode()) % 256 else frame([(35, "D")], checksum=1),
+        small_checksum(2),
+        small_checksum(3),
+        small_checksum(4),
         frame([(35, "D")], checksum="12"),
         frame([(35, "D")], checksum="1234"),
         frame([(35, "D")], checksum="-12"),
@@ -10084,6 +10169,7 @@ def build():
                    functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -10194,6 +10280,7 @@ concepts: function templates, class templates, template argument deduction, non-
 #include <iostream>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 template <class T>
@@ -10246,7 +10333,7 @@ The program prints `3 2.250000`.
 
 A **template** is a pattern the compiler stamps out for each set of arguments it is used with: `largest<int>` and `largest<std::string>` are two separate functions, each as fast as a hand-written one. The compiler deduces template arguments from function arguments; write them explicitly (`largest<double>(...)`) when it can't.
 
-Templates are checked when instantiated. `largest` works for any `T` with `<`; call it with a type without `<` and the error points inside the template, often pages deep. C++20 **concepts** (next lesson) state the requirement up front.
+Templates are checked when instantiated. `largest` works for any `T` with `<`; call it with a type without `<` and the error points inside the template, often pages deep. C++20 **concepts** (later in this chapter) state the requirement up front.
 
 **Non-type parameters** (`std::size_t N`) put values into the type, as `std::array<int, 4>` does: the size costs no memory and is known to the optimizer. **`if constexpr`** discards the branch not taken, so it may contain code that wouldn't compile for this `T`. `<type_traits>` (`std::is_arithmetic_v`, `std::is_same_v`, `std::decay_t`) asks questions about types at compile time.
 
@@ -10359,6 +10446,7 @@ def build():
                    params=['ints', 'floats', 'labels'], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -10564,6 +10652,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <array>
 #include <climits>
 #include <cstdint>
@@ -10764,6 +10853,7 @@ def build():
                    summary="C++20, ranges, iterators", params=["xs"], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -10943,6 +11033,7 @@ def build():
                    functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include <list>
 #include <string>
@@ -11179,6 +11270,7 @@ def build():
                    rtol=1e-9, atol=1e-9)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -11238,6 +11330,7 @@ summary: Iterator categories, begin and end, the members a forward iterator need
 concepts: iterators, iterator categories, begin/end, sentinels, std::forward_iterator, range-for
 
 ```cpp
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <iostream>
@@ -11421,6 +11514,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <iterator>
 #include <ranges>
 #include "gym_io.hpp"
@@ -11448,6 +11542,7 @@ int main() {
                 for (int x : *it) check = (check + static_cast<long long>(x) * k) % 1'000'000'007;
             }
             bool same = std::ranges::next(b.begin(), count) == b.end();
+            if (auto it = b.begin(); count > 0) same = same && it++ == b.begin() && it == std::ranges::next(b.begin());
             return gym::Raw{"[" + gym::dump(same ? count : -1LL) + "," + gym::dump(check) + "]"};
         });
     });
@@ -11703,6 +11798,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <sstream>
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -11876,6 +11972,9 @@ CASES = [
     ["\na", 2],
     ["first\n" + long_line + "\nlast\n", 2],
     ["".join(f"row {i}\n" for i in range(20_000)), 15_000],
+    # A line feed at every other byte, so one of these has it on the edge of a block of any even size.
+    ["".join(f"{i % 10}\n" for i in range(50_000)), 49_993],
+    ["".join(f"{i % 10}\n" for i in range(50_000)) + "7", 49_993],
 ]
 
 
@@ -11891,6 +11990,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -12128,6 +12228,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <cstdio>
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -12236,7 +12337,7 @@ The program prints `line 2: number too large`.
 
 **`noexcept`** promises a function never throws; if it does anyway, the program terminates. Mark destructors (they are by default), move constructors and swap functions `noexcept`: containers rely on it (chapter 11).
 
-**When to use what.** Exceptions suit errors that are rare and handled far from where they happen: a corrupt config at startup, a lost connection deep in a call stack. They cost nothing when not thrown, but a throw takes microseconds. For failures that are a normal outcome handled by the immediate caller (one malformed message in a stream), return `std::optional` or `std::expected` (next lesson). Some codebases (games, embedded, Google's style guide) build with exceptions disabled and use return values throughout.
+**When to use what.** Exceptions suit errors that are rare and handled far from where they happen: a corrupt config at startup, a lost connection deep in a call stack. They cost nothing when not thrown, but a throw takes microseconds. For failures that are a normal outcome handled by the immediate caller (one malformed message in a stream), return `std::optional` or `std::expected` (later in this chapter). Some codebases (games, embedded, Google's style guide) build with exceptions disabled and use return values throughout.
 
 ## Parse a config file with exceptions
 id: parse_config
@@ -12366,6 +12467,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -12616,6 +12718,7 @@ def build():
                    params=["batches"], reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -12961,6 +13064,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -13236,6 +13340,7 @@ def build():
                    reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <memory>
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -13622,6 +13727,7 @@ def build():
                    params=["ops", "churn"], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -13666,8 +13772,9 @@ public:
         for (std::size_t i = 0; i < hex.size(); i += 2) out << static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16));
     }
     void leave_tmp() { std::ofstream(tmp_file(), std::ios::binary) << "half a rewri"; planted_ = true; }
+    std::uintmax_t file_size() const { return fs::exists(file()) ? fs::file_size(file()) : 0; }
     void check_file(std::size_t live) {
-        const auto size = fs::exists(file()) ? fs::file_size(file()) : 0;
+        const auto size = file_size();
         if (size > 4096 + 3 * live)
             throw std::runtime_error("the file has " + std::to_string(size) + " bytes; the live records need only " + std::to_string(live));
         if (!planted_ && fs::exists(tmp_file())) throw std::runtime_error("a .tmp file was left behind");
@@ -13706,7 +13813,13 @@ int main() {
             for (const auto& op : gym::as<std::vector<std::vector<std::string>>>(ops)) {
                 const std::string& kind = op[0];
                 if (kind == "set") { tester.store().set(op[1], op[2]); change(op[1], op[2]); }
-                else if (kind == "erase") { put(tester.store().erase(op[1])); change(op[1], std::nullopt); }
+                else if (kind == "erase") {
+                    const auto before = tester.file_size();
+                    const bool erased = tester.store().erase(op[1]);
+                    if (!erased && tester.file_size() != before) throw std::runtime_error("erasing a missing key changed the file");
+                    put(erased);
+                    change(op[1], std::nullopt);
+                }
                 else if (kind == "get") put(tester.store().get(op[1]));
                 else if (kind == "size") put(tester.store().size());
                 else if (kind == "kill") tester.kill();
@@ -14136,12 +14249,17 @@ int main() {
             HitCounter counter;
             bool grows = true;
             std::latch start(threads + 1);
-            std::atomic<int> arrived{0};
+            std::atomic<int> arrived{0}, running{threads};
+            std::atomic<bool> reading{false};
+            // The dashboard reads from before the first hit until after the last one, however busy the machine is.
+            // Relaxed: these flags must not order the threads, or ThreadSanitizer would miss an unlocked read.
+            constexpr auto relaxed = std::memory_order_relaxed;
             {
                 std::vector<std::jthread> workers;
                 for (int t = 0; t < threads; ++t) {
                     workers.emplace_back([&] {
                         start.arrive_and_wait();
+                        while (!reading.load(relaxed)) std::this_thread::yield();
                         for (int r = 0; r < rounds; ++r)
                             for (int p = 0; p < pages; ++p) {
                                 const std::string path = "/page/" + std::to_string(p);
@@ -14153,16 +14271,18 @@ int main() {
                                 counter.hit(path);
                                 slow_new = false;
                             }
+                        running.fetch_sub(1, relaxed);
                     });
                 }
                 std::jthread dashboard([&] {
                     start.arrive_and_wait();
                     long long hits = 0, total = 0;
-                    for (int i = 0; i < 50; ++i) {
+                    for (int i = 0; i < 50 || running.load(relaxed) > 0; ++i) {
                         long long h = counter.hits("/page/0"), t = counter.total();
                         grows = grows && h >= hits && t >= total && t >= h;
                         hits = h;
                         total = t;
+                        reading.store(true, relaxed);
                     }
                 });
             }
@@ -14557,7 +14677,7 @@ A market-data handler passes ticks from the network thread to the strategy threa
 - `bool try_push(int x)`: called only by the producer thread. Returns `false` if full.
 - `std::optional<int> try_pop()`: called only by the consumer thread. Returns `std::nullopt` if empty.
 
-Both run at the same time and must never block or use a mutex. Items come out in the order they went in.
+Both run at the same time and must never block. Code that uses a mutex, a condition variable or a semaphore doesn't compile here. Items come out in the order they went in.
 
 The grader replays single-threaded sequences, then runs a producer and a consumer on rings of capacity 1 to 1024 and checks that every item arrives once, in order, and that there is no data race (it compiles with `-fsanitize=thread`, so a missing `release` or `acquire` fails even though x86 hides it). Bench pushes 5 million items.
 
@@ -14663,8 +14783,10 @@ def build():
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: sanitize=thread
-#include <thread>
+#include <bits/stdc++.h>  // every header that names a mutex, before the names below stop compiling
 #include "gym_io.hpp"
+#pragma GCC poison mutex recursive_mutex timed_mutex shared_mutex condition_variable condition_variable_any
+#pragma GCC poison counting_semaphore binary_semaphore pthread_mutex_lock pthread_spin_lock
 #include "solution.cpp"
 
 int main() {
@@ -14729,6 +14851,7 @@ concepts: std::future, std::async, std::promise, std::packaged_task, exceptions
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 long long sum_range(const std::vector<int>& v, std::size_t from, std::size_t to) {
@@ -15611,6 +15734,7 @@ def build():
                    performance_case=bench)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -15767,7 +15891,7 @@ int main() {
 
 On a typical x86 or ARM machine the program prints `0000000011110001 1`.
 
-`&` (and), `|` (or), `^` (xor), `~` (not), `<<` and `>>` (shifts) work on the bits of integers. Use **unsigned** types for bit manipulation: shifting a negative number or shifting a `1` into the sign bit of an `int` is implementation-defined or undefined, and shifting by the width of the type or more (`1u << 32` on a 32-bit `unsigned`) is undefined. Write `1ULL << 40` when you need 64 bits.
+`&` (and), `|` (or), `^` (xor), `~` (not), `<<` and `>>` (shifts) work on the bits of integers. Use **unsigned** types for bit manipulation: `>>` on a negative number copies the sign bit in from the left, so `-8 >> 1` is `-4`, and before C++20 shifting a negative number left was undefined. Shifting by the width of the type or more (`1u << 32` on a 32-bit `unsigned`) is undefined in every version. Write `1ULL << 40` when you need 64 bits.
 
 `<bit>` (C++20) has the operations CPUs do in one instruction: `std::popcount` counts set bits, `std::countr_zero` and `std::countl_zero` count trailing and leading zeros, `std::bit_width`, `std::bit_ceil`, `std::rotl`. They take unsigned types only. A 64-bit word used as a set of 64 flags, searched with `countr_zero`, is the core of allocators, schedulers and chess engines.
 
@@ -15934,6 +16058,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -16119,6 +16244,7 @@ def build():
                    params=['texts', 'repeat'], reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -16342,6 +16468,7 @@ def build():
                    params=["text"], reference=reference, functional_cases=cases, performance_case=big)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <cstdlib>
 #include <new>
 #include "gym_io.hpp"
@@ -16684,6 +16811,7 @@ def build():
                    params=["shape", "values"], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -16932,6 +17060,7 @@ def build():
                    params=["endpoints", "pairs"], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include <algorithm>
 #include <cctype>
 #include <compare>
@@ -16948,7 +17077,10 @@ int main() {
         auto pairs = gym::as<std::vector<std::pair<int, int>>>(args[1]);
         return gym::timed([&]() -> gym::Raw {
             std::vector<Endpoint> eps;
-            for (auto& [h, port, path] : raw) eps.push_back(Endpoint{Hostname(h), port, path});
+            for (auto& [h, port, path] : raw) {
+                eps.push_back(Endpoint{Hostname(h), port, path});
+                if (eps.back().host.str() != h) throw std::runtime_error("str() must return the name as given: " + h);
+            }
             std::vector<int> cmp;
             for (auto [i, j] : pairs) {
                 auto c = eps[i] <=> eps[j];
@@ -17349,6 +17481,7 @@ def build():
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 400})
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
@@ -17395,9 +17528,11 @@ summary: A matching loop over a sorted map of FIFO levels, with an id index of l
 concepts: std::map, std::list, iterators, matching loop, cancel index
 
 ```cpp
+#include <algorithm>
 #include <cassert>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <list>
 #include <map>
 #include <unordered_map>
@@ -17746,6 +17881,7 @@ def build():
                    reference=reference, functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 800})
 ```
 ```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
 #include "gym_io.hpp"
 #include "solution.cpp"
 
