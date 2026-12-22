@@ -14,6 +14,8 @@ MAX_REPORT_BYTES = 1024 * 1024
 MAX_ROWS = 1000
 TIMINGS = ("session_ready_s", "agent-a_workspace_ready_s", "agent-b_workspace_ready_s",
            "to_main_s", "submit_to_verdict_s")
+CHECKS = ("agents_worked", "main_passed", "trusted_tier", "agent_landed", "asked_a_person", "fast_lane_used",
+          "agent_approved", "cards_done", "sandboxes_closed")  # team_e2e.py; names only, never the details
 STATUSES = {"passed", "failed", "infra_error", "verifier_error", "error", "timeout"}
 TIERS = {"trusted_worker", "self_reported", "local"}
 
@@ -87,6 +89,8 @@ def summary(raw, scenario, exit_code):
                 raise ValueError("invalid timings")
             public["timings"] = {key: number(timings.get(key), 86400) for key in TIMINGS}
             public["counts"] = {key: rows(raw.get(key)) for key in ("cards", "merges", "record", "person_inbox")}
+            failed = raw.get("failed_checks")
+            public["failed_checks"] = [name for name in CHECKS if type(failed) is list and name in failed]
             expected = public["result"] == {"status": "passed", "reward": 1, "tier": "trusted_worker"}
         public["checks_passed"] = exit_code == 0 and not failures and expected
         public["code"] = "runner_failed" if exit_code else "passed" if public["checks_passed"] else "checks_failed"

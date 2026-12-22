@@ -132,6 +132,15 @@ def main() -> int:
             for part in plan[name]:
                 person.call("POST", f"/api/env/sessions/{sid}/team/assign", {"part": part, "member": mid})
 
+        agent_ids = {mid for mid, _ in agents.values()}
+        finished = {name: threading.Event() for name in agents}
+
+        def review_fast_lane(client: Http) -> None:
+            url = f"/api/env/sessions/{sid}/team"
+            for item in client.call("GET", f"{url}/inbox")["inbox"]["todo"]:  # reading it also keeps the lease
+                if item["kind"] == "review" and item["may_approve"] and item["lane"] == "fast" and item["author"] in agent_ids:
+                    client.call("POST", f"{url}/merges/{item['merge']}/review", {"approve": True, "comment": "fast lane: in its card's files"})
+
         def agent_work(name: str) -> None:
             mid, client = agents[name]
             t0 = time.monotonic()
@@ -144,7 +153,6 @@ def main() -> int:
             ws = wait_until(workspace_ready, timeout=WORKSPACE_READY_SEC, label="agent workspace")
             timings[f"{name}_workspace_ready_s"] = round(time.monotonic() - t0, 1)
             url = f"/api/env/sessions/{sid}/team"
-            agent_ids = {m for m, _ in agents.values()}
             typed = ["cd /app && ls serve"]
             for index, part in enumerate(plan[name]):  # one card at a time: claim, brief, work, send, wait for it to land
                 client.call("POST", f"{url}/cards/{part}/claim", {})
@@ -161,10 +169,7 @@ def main() -> int:
                 client.call("POST", f"{url}/workspace/save", {"part": part})
                 deadline = time.monotonic() + 300
                 while time.monotonic() < deadline:  # the loop: read the inbox (it keeps the lease), review what it may
-                    inbox = client.call("GET", f"{url}/inbox")["inbox"]
-                    for item in inbox["todo"]:
-                        if item["kind"] == "review" and item["may_approve"] and item["lane"] == "fast" and item["author"] in agent_ids:
-                            client.call("POST", f"{url}/merges/{item['merge']}/review", {"approve": True, "comment": "fast lane: in its card's files"})
+                    review_fast_lane(client)
                     mine = [m for m in team_view(client, sid)["team"]["merges"] if m["author"] == mid and m["merge_id"] not in before]
                     if mine and mine[-1]["state"] in ("merged", "rejected", "conflict", "error", "over_budget", "no_change"):
                         if mine[-1]["state"] != "merged":
@@ -173,6 +178,9 @@ def main() -> int:
                     time.sleep(1)
                 else:
                     errors.append(f"{name}: request for {part} never landed")
+            if name == "agent-b":  # the reviewer stays until the other agent's requests have landed
+                while not finished["agent-a"].wait(1) and not stop.is_set():
+                    review_fast_lane(client)
 
         errors: list[str] = []
 
@@ -181,6 +189,8 @@ def main() -> int:
                 agent_work(name)
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{name}: {type(exc).__name__}: {exc}")
+            finally:
+                finished[name].set()
 
         workers = [threading.Thread(target=run_agent, args=(name,), daemon=True) for name in agents]
         for thread in workers:
@@ -189,7 +199,6 @@ def main() -> int:
         # The person works their inbox while the agents run: answers asks (agreeing with the default),
         # approves what needs a person (and agent-b's own fast-lane requests, which agent-b may not approve),
         # and rejects the scripted teammate's planted request.
-        agent_ids = {mid for mid, _ in agents.values()}
         handled = set()
         report["person_inbox"] = []
         deadline = time.monotonic() + 600
@@ -240,23 +249,20 @@ def main() -> int:
         summary = person.call("GET", f"/api/env/sessions/{sid}/team/summary")["summary"]
         attention = report["attention"] = summary["attention"]
         report["landed"] = {m["id"]: m["landed"] for m in summary["members"]}
-        if errors:
-            failures += errors
-        if result.get("status") != "passed" or result.get("reward") != 1:
-            failures.append(f"main did not pass: {report['result']}")
-        if result.get("tier") != "trusted_worker":
-            failures.append(f"tier {result.get('tier')}")
-        if not any(report["landed"].get(mid) for mid, _client in agents.values()):
-            failures.append(f"no merge landed by an agent: {report['landed']}")
-        if (attention.get("asks_to_people") or 0) < 1 or (attention.get("fast_lane") or 0) < 1:
-            failures.append(f"no ask to a person or no fast-lane landing: {attention}")  # RFC 003
-        if not any(m.get("approved_by") == agents["agent-b"][0] for m in report["merges"]):
-            failures.append("agent-b approved nothing in the fast lane")
-        if any(c["state"] != "done" for c in report["cards"]):
-            failures.append(f"cards not done: {report['cards']}")
         time.sleep(3)
-        if live:
-            failures.append(f"sandboxes still open: {list(live)}")
+        checks = {  # public_summary.CHECKS names these in the public log; the details stay in the report
+            "agents_worked": (not errors, errors),
+            "main_passed": (result.get("status") == "passed" and result.get("reward") == 1, report["result"]),
+            "trusted_tier": (result.get("tier") == "trusted_worker", result.get("tier")),
+            "agent_landed": (any(report["landed"].get(mid) for mid in agent_ids), report["landed"]),
+            "asked_a_person": ((attention.get("asks_to_people") or 0) >= 1, attention),  # RFC 003
+            "fast_lane_used": ((attention.get("fast_lane") or 0) >= 1, attention),
+            "agent_approved": (any(m["approved_by"] == agents["agent-b"][0] for m in report["merges"]), report["merges"]),
+            "cards_done": (all(c["state"] == "done" for c in report["cards"]), report["cards"]),
+            "sandboxes_closed": (not live, list(live)),
+        }
+        report["failed_checks"] = [name for name, (ok, _) in checks.items() if not ok]
+        failures += [f"{name}: {detail}" for name, (ok, detail) in checks.items() if not ok]
         from gymhub.envtasks import spend
 
         today = board.store.get("modal_spend", spend.day()) or {}

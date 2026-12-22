@@ -82,6 +82,15 @@ def test_malformed_and_oversized_metadata_has_only_fixed_output(field, value):
     assert SENTINEL not in json.dumps(out)
 
 
+def test_failed_team_checks_are_named_from_a_fixed_list():
+    raw = sample('team')
+    raw.update(failures=[SENTINEL], failed_checks=['agent_approved', SENTINEL, {'x': 1}])
+    out = report.summary(raw, 'team', 1)
+    assert out['failed_checks'] == ['agent_approved'] and SENTINEL not in json.dumps(out)
+    raw['failed_checks'] = SENTINEL
+    assert report.summary(raw, 'team', 1)['failed_checks'] == []
+
+
 def test_unknown_estimated_cost_remains_null():
     raw = sample('team')
     raw.pop('modal_spend')
