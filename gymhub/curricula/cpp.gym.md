@@ -31515,7 +31515,1690 @@ After the change of the algorithm, the rest of the chapter counts: both loops go
 
 Programs often blur an image three times with a small radius. The result looks nearly like the famous Gaussian blur.
 
-# 22 · C++14 to C++23 in practice
+# 22 · Tools and interfaces of professional projects
+Test with GoogleTest, add libraries, let tools search for mistakes, and design interfaces that others can use for years.
+
+## Tests with GoogleTest
+id: cpp_gtest
+minutes: 11
+summary: Write tests that say what failed and why, run one case with many inputs, and start them with ctest.
+concepts: GoogleTest, fixtures, parameterized tests, assertions, ctest
+
+**Goal:** test a project with the most widely used C++ test library. You need CMake and the lesson *Test your code* from chapter 3.
+
+Your own check from chapter 3 prints "is wrong". With 400 tests you want to know more: which test, which line, what was expected, and what came out? And you want to run only the one test that fails. A test library does all of this.
+
+**Local experiment** · Put the four files of this lesson into one folder. You need CMake 3.20, Git, and an internet connection for the first build.
+
+### The code under test
+
+`version.hpp`:
+
+```cpp
+#pragma once
+#include <optional>
+#include <string>
+
+struct Version {
+    int major = 0;
+    int minor = 0;
+    friend bool operator==(const Version&, const Version&) = default;
+};
+
+std::optional<Version> parse_version(const std::string& text);   // "1.20" gives {1, 20}
+```
+
+`version.cpp`:
+
+```cpp
+#include "version.hpp"
+#include <charconv>
+
+std::optional<Version> parse_version(const std::string& text) {
+    Version v;
+    const char* const end = text.data() + text.size();
+    const auto [dot, first] = std::from_chars(text.data(), end, v.major);
+    if (first != std::errc{} || dot == end || *dot != '.') return std::nullopt;
+    const auto [rest, second] = std::from_chars(dot + 1, end, v.minor);
+    if (second != std::errc{} || rest != end) return std::nullopt;
+    return v;
+}
+```
+
+### The tests
+
+`version_test.cpp`. There is no `main`, because the library brings one:
+
+```cpp
+#include <string>
+#include <gtest/gtest.h>
+#include "version.hpp"
+
+TEST(ParseVersion, ReadsMajorAndMinor) {
+    const auto version = parse_version("1.20");
+    ASSERT_TRUE(version.has_value());          // without a value, the next lines make no sense
+    EXPECT_EQ(version->major, 1);
+    EXPECT_EQ(version->minor, 20);
+}
+
+class BadVersion : public testing::TestWithParam<std::string> {};
+
+TEST_P(BadVersion, IsRejected) {
+    EXPECT_EQ(parse_version(GetParam()), std::nullopt);
+}
+
+INSTANTIATE_TEST_SUITE_P(Texts, BadVersion,
+                         testing::Values("", "1", "1.", ".5", "1.2.3", "1.x", " 1.2", "99999999999.1"));
+```
+
+| Macro | Meaning |
+|---|---|
+| `TEST(Group, Name)` | One test. The name should be a sentence: *ParseVersion reads major and minor* |
+| `EXPECT_EQ(a, b)`, `EXPECT_LT`, `EXPECT_TRUE` | If it is false, report it and **go on** |
+| `ASSERT_EQ(a, b)`, `ASSERT_TRUE` | If it is false, report it and **leave** this test |
+| `EXPECT_NEAR(a, b, 1e-9)` | For `double`, instead of `==` |
+| `EXPECT_THROW(f(), std::out_of_range)` | `f()` must throw this exception |
+| `TEST_P` and `INSTANTIATE_TEST_SUITE_P` | The same test for many inputs. Each input counts as a test of its own |
+
+Use `EXPECT` normally, because one run then shows all mistakes. Use `ASSERT` if the rest would crash.
+
+### Shared preparation
+
+If many tests need the same objects, put them into a **fixture**. Each `TEST_F` gets a **new** object of this class, so no test can disturb another one:
+
+```cpp
+class CartTest : public testing::Test {
+protected:
+    CartTest() { cart.add("tea", 3); }
+    Cart cart;
+};
+
+TEST_F(CartTest, RemovesAnItem) {
+    cart.remove("tea");
+    EXPECT_TRUE(cart.empty());
+}
+```
+
+### The project file
+
+`CMakeLists.txt`:
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(version CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+include(FetchContent)
+FetchContent_Declare(googletest
+  GIT_REPOSITORY https://github.com/google/googletest.git
+  GIT_TAG v1.17.0)
+FetchContent_MakeAvailable(googletest)
+
+add_library(version version.cpp)
+target_include_directories(version PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+enable_testing()
+include(GoogleTest)
+add_executable(version_test version_test.cpp)
+target_link_libraries(version_test PRIVATE version GTest::gtest_main)
+gtest_discover_tests(version_test)
+```
+
+`FetchContent` downloads the source of the library and builds it with your project. The next lesson says more about that. `gtest_discover_tests` reports each test to `ctest`, so you see 9 tests, not one.
+
+```sh
+cmake -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+### Read a failure
+
+Without the check `rest != end`, the version "1.2.3" is accepted. The report shows the line and both values:
+
+```text
+version_test.cpp:15: Failure
+Expected equality of these values:
+  parse_version(GetParam())
+    Which is: (8-byte object <01-00 00-00 02-00 00-00>)
+  std::nullopt
+    Which is: (nullopt)
+```
+
+GoogleTest doesn't know how to print a `Version`, so it shows the bytes. Write an `operator<<` for the type, and it will print `1.2`.
+
+### Run some of the tests
+
+| Command | Runs |
+|---|---|
+| `./build/version_test --gtest_filter='ParseVersion.*'` | One group |
+| `./build/version_test --gtest_filter='*BadVersion*'` | Everything with this text in its name |
+| `./build/version_test --gtest_repeat=100 --gtest_shuffle` | 100 times, in random order. This finds tests that depend on each other |
+| `ctest --test-dir build -j 8` | Everything, 8 at a time |
+
+Be careful: a filter that fits no test ends with `[  PASSED  ] 0 tests`. That looks like success. The names from `INSTANTIATE_TEST_SUITE_P` start with `Texts/`, so `BadVersion*` finds nothing.
+
+### A good test
+
+| Do | Because |
+|---|---|
+| Test through the public functions | You can change the inside without changing the tests |
+| One reason to fail for each test | The name then already tells you what is broken |
+| No clock, no network, no real files, if possible | Such tests sometimes fail without a reason, and soon nobody believes them |
+| For each repaired bug, a test that failed before | It can't come back unnoticed |
+
+### Practice
+
+1. Remove `|| rest != end` and look at the report. Then write an `operator<<` for `Version` and look again.
+2. Is `"-1.2"` a version? The program says yes. Write the test first, watch it fail, and then repair the function.
+3. Add the option `-DSANITIZE=ON` from chapter 3 to this project.
+
+**Further reading:** [GoogleTest primer](https://google.github.io/googletest/primer.html), [Assertions](https://google.github.io/googletest/reference/assertions.html)
+
+## Use other people's libraries
+id: cpp_dependencies
+minutes: 9
+summary: Choose a library, add it to a project so that everybody gets the same version, and know what you ship.
+concepts: dependencies, FetchContent, find_package, vcpkg, Conan, static and shared libraries
+
+**Goal:** add a library so that the project still builds on another computer next year. You need the previous lesson.
+
+"It works on my computer." You installed a library two years ago, and the project uses it. A new colleague installs it today, gets a newer version, and nothing compiles. C++ has no standard package manager as Python or Rust do. So you have to choose a way and write down the version.
+
+### Four ways
+
+| Way | In `CMakeLists.txt` | Good for | Disadvantage |
+|---|---|---|---|
+| Installed on the system | `find_package(ZLIB REQUIRED)` | Linux packages, large libraries | Each computer can have another version |
+| Built with the project | `FetchContent_Declare(...)` | A few small libraries | Each new build folder compiles them again |
+| A package manager: **vcpkg** or **Conan** | `find_package(...)`, and a list of packages in the project | Many libraries, several systems | One more tool to learn |
+| Copied into the repository | `add_subdirectory(third_party/...)` | A single header, or builds without internet | Nobody updates it |
+
+For the first and the third way, the code in `CMakeLists.txt` is nearly the same. So you can start with system packages and change to a package manager later:
+
+```cmake
+find_package(fmt CONFIG REQUIRED)
+target_link_libraries(app PRIVATE fmt::fmt)
+```
+
+Names with `::` are targets that the library defines. They bring their include folders and options with them. If you misspell one, CMake reports it. A misspelled plain name such as `fmtt` only fails later, in the linker.
+
+With vcpkg, a file `vcpkg.json` lists the packages. It belongs in version control:
+
+```json
+{
+  "name": "shop",
+  "version": "1.0.0",
+  "dependencies": ["fmt", "gtest"],
+  "builtin-baseline": "<commit of the vcpkg repository>"
+}
+```
+
+The *baseline* fixes the versions of all packages. Conan has a *lockfile* for the same purpose.
+
+### Fix the version
+
+| Written | What you get next year |
+|---|---|
+| `GIT_TAG main` | Whatever is there on that day |
+| `GIT_TAG v1.17.0` | The same, as long as nobody moves the tag |
+| `GIT_TAG` with a full commit, or `URL` with `URL_HASH SHA256=...` | Exactly the same bytes, or an error |
+
+The last line also protects you if somebody replaces the file on the server.
+
+### Static or shared
+
+| | Static, `.a` or `.lib` | Shared, `.so`, `.dylib` or `.dll` |
+|---|---|---|
+| When is it joined? | At link time: the code becomes part of your program | At start: the program looks for the file |
+| Shipping | One file | The program and its libraries |
+| A security update of the library | Build and ship the program again | Replace the library |
+| Typical mistake | Two versions of the same library in one program | "cannot open shared object file" |
+
+`ldd ./app` shows on Linux which shared libraries a program needs and where it finds them. On a Mac, use `otool -L ./app`.
+
+### Before you add one
+
+Each library is code that you ship and that somebody must update. Ask:
+
+| Question | Where to look |
+|---|---|
+| Is it maintained? | Last release, answers to problems |
+| May we use it? | The license. MIT, BSD and Apache allow nearly everything if you include the text. GPL makes demands on your own program |
+| What does it bring along? | Its own dependencies |
+| Do we need it? | For 20 lines, write them yourself. For encryption, time zones or JSON, never |
+
+Hide a large library behind a small interface of your own, for example `save_image(path, image)`. Then only one file includes its headers. That also makes the build faster, and you can replace the library later.
+
+### Two rules that nobody checks
+
+- **The same options everywhere.** Libraries and programs that exchange C++ objects must use the same compiler family and compatible options. With Visual Studio, a debug program and a release library don't fit together.
+- **One definition.** If two parts of a program define `struct Config` differently in the global namespace, the linker takes one version of the functions and says nothing. Put your own code into a namespace, and types that only one `.cpp` file needs into an unnamed namespace. This is the **one definition rule**, or ODR.
+
+### Practice
+
+1. In the project of the previous lesson, replace the tag by the full commit. `git ls-remote https://github.com/google/googletest v1.17.0` shows it. Write the version behind it as a comment, so that people can read it.
+2. Run `ldd` for a program of your own. Which library contains `std::string`? Link with `-static-libstdc++` and look again.
+3. Choose a library that you would like to use, and answer the four questions for it.
+
+**Further reading:** [FetchContent](https://cmake.org/cmake/help/latest/module/FetchContent.html), [vcpkg](https://learn.microsoft.com/vcpkg/), [Conan](https://docs.conan.io/2/), [One definition rule](https://en.cppreference.com/w/cpp/language/definition#One_Definition_Rule)
+
+## Let tools read your code
+id: cpp_static_analysis
+minutes: 9
+summary: Find five weak places without running the program, and set up the checks for a whole team.
+concepts: static analysis, clang-tidy, clang-format, warnings, continuous integration
+
+**Goal:** let the computer do the boring part of every code review. You need moves from chapter 11 and the CMake project of this chapter.
+
+This program compiles without a single warning from `g++ -Wall -Wextra`. Five places in it need a repair. How many do you find?
+
+```cpp
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Order {
+    std::string customer;
+    int cents;
+};
+
+int total(std::vector<Order> orders) {
+    int sum = 0;
+    for (auto order : orders) sum += order.cents;
+    return sum;
+}
+
+double average(const std::vector<Order>& orders) {
+    if (orders.size() == 0) return 0;
+    return total(orders) / static_cast<int>(orders.size());
+}
+
+int main() {
+    std::vector<Order> orders{{"Ada", 250}, {"Bo", 301}};
+    std::vector<Order> archive = std::move(orders);
+    std::cout << average(archive) << ' ' << orders.size() << '\n';
+}
+```
+
+This program prints `275 0`. The average of 250 and 301 is 275.5.
+
+### What clang-tidy says
+
+**clang-tidy** reads the program like a compiler, but it looks for typical mistakes:
+
+```sh
+clang-tidy --checks='-*,bugprone-*,performance-*,readability-container-size-empty' orders.cpp -- -std=c++20
+```
+
+| Line | Check | What is wrong |
+|---|---|---|
+| `int total(std::vector<Order> orders)` | `performance-unnecessary-value-param` | Copies all orders for each call |
+| `for (auto order : orders)` | `performance-for-range-copy` | Copies each order, with its text |
+| `orders.size() == 0` | `readability-container-size-empty` | `empty()` says what you mean |
+| `total(orders) / static_cast<int>(…)` | `bugprone-integer-division` | Divides whole numbers and loses the .5 |
+| `orders.size()` in the output | `bugprone-use-after-move` | Uses the vector after it was moved |
+
+Two of these are errors, two cost time, and one is a matter of style.
+
+### Which tool finds what?
+
+| Tool | Runs the program? | Finds |
+|---|---|---|
+| Compiler warnings: `-Wall -Wextra -Wshadow -Wconversion` | No | Suspicious code in one place |
+| clang-tidy, Cppcheck, `g++ -fanalyzer` (best for C) | No | Known patterns of mistakes, on all paths, also on those that no test reaches |
+| Sanitizers (chapter 5) | Yes | Real errors, but only on paths that you run |
+| Tests | Yes | Wrong results |
+| clang-format | No | Nothing. It only arranges the code |
+
+No tool replaces another one. Static analysis can also give **false alarms**. It doesn't know what you intended.
+
+### Set it up for a team
+
+A file `.clang-tidy` in the main folder contains the checks, so everybody uses the same:
+
+```yaml
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  modernize-use-override,
+  modernize-use-nullptr,
+  readability-container-size-empty,
+  -bugprone-easily-swappable-parameters
+WarningsAsErrors: 'bugprone-*'
+```
+
+`-*` first turns everything off, and the next lines turn on what you want. With all checks (`*`), the 25 lines above already get 37 messages (clang-tidy 18), and some checks contradict each other. After a day, nobody reads them. Begin with a few groups, repair everything, and then add more.
+
+Tell the tool how each file is compiled. CMake writes that into `compile_commands.json` if you set `CMAKE_EXPORT_COMPILE_COMMANDS`, as in chapter 3:
+
+```sh
+cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+run-clang-tidy -p build
+```
+
+If a warning is wrong in one place, say so there, with the name of the check and a reason:
+
+```cpp
+legacy_call(buffer);   // NOLINT(bugprone-unused-return-value): the old API always returns 0
+```
+
+### Arrange the code automatically
+
+`clang-format -i *.cpp *.hpp` arranges the code by the rules in a file `.clang-format`. One line is enough: `BasedOnStyle: Google`. From then on, nobody has to discuss spaces in a review. Format an old project in one separate commit, so that it doesn't hide other changes.
+
+### Check every change
+
+Let a server run the same steps for each change before it is merged. This is called **continuous integration**, or CI:
+
+| Step | Command | Time |
+|---|---|---|
+| 1. Format | `clang-format --dry-run --Werror` | Seconds |
+| 2. Build with warnings as errors | `-Wall -Wextra -Werror`, with GCC **and** Clang | Minutes |
+| 3. Tests with sanitizers | `ctest` in a build with `-fsanitize=address,undefined` | Minutes |
+| 4. clang-tidy | Only for the changed files | Minutes |
+
+Use `-Werror` only in CI, not as a fixed option of the project. Otherwise the next compiler version, with its new warnings, breaks the build for everyone who uses your code.
+
+### Practice
+
+1. Run clang-tidy for the program above and repair all five places. What does the program print now for the average?
+2. Use `--checks='*'` and read the messages. Which of them would you want in your own project?
+3. `clang-tidy -fix` repairs some of the places by itself. Which ones? Look at the changes before you keep them. (The two copies and `empty()`. It can't know what you meant in the other two places.)
+
+**Further reading:** [List of checks](https://clang.llvm.org/extra/clang-tidy/checks/list.html), [clang-format](https://clang.llvm.org/docs/ClangFormat.html)
+
+## Let a program search for the crash
+id: cpp_fuzzing
+minutes: 11
+summary: A fuzzer tries millions of inputs and learns from your code which ones lead further.
+concepts: fuzzing, libFuzzer, coverage, corpus, untrusted input
+
+**Goal:** find the input that breaks your parser before somebody else does. You need sanitizers from chapter 5.
+
+In 2014, a mistake called *Heartbleed* became known. A message said "I'm sending you 64 000 bytes" and contained only one. The server believed it and sent back 64 000 bytes from its memory, including passwords. The code had been used for two years by a large part of the internet. Later, people showed that a fuzzer finds it in a few minutes.
+
+### Data from outside
+
+Everything that comes from a file, the network or a user is **untrusted input**. It can contain anything, by accident or on purpose:
+
+| In the data | Dangerous code | Safe |
+|---|---|---|
+| A length | `if (pos + length > size)`, if the sum can overflow | `if (length > size - pos)`, with `pos <= size` |
+| A number of elements | `v.reserve(count)` with 4 billion | First check that so much data is left at all |
+| An index | `table[i]` | Compare with `size()` first |
+| Nested parts | Recursion without a limit: the stack overflows | A largest depth |
+| Text | Assume that it ends with `'\0'` | Pointer and length |
+
+### How a fuzzer works
+
+A **fuzzer** calls a function again and again with changed data. The compiler adds counters to your code, so the fuzzer sees which parts an input reaches. If an input reaches something new, the fuzzer keeps it and changes it further.
+
+So it isn't blind guessing. A check such as "the first four bytes are `GYM1`" is right for one of 4 billion random inputs. libFuzzer sees the comparison and gets past it within seconds.
+
+### Write the target
+
+The fuzzer needs one function with a fixed name. It gets bytes and must handle all of them:
+
+```cpp
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+    read_names(data, size);
+    return 0;
+}
+```
+
+```sh
+clang++ -std=c++20 -g -O1 -DFUZZING -fsanitize=fuzzer,address,undefined names.cpp -o names_fuzz
+./names_fuzz -max_total_time=60 corpus/
+```
+
+This needs Clang. The folder `corpus/` contains inputs to start with, for example a few valid files. The fuzzer adds the interesting ones that it finds. Without the sanitizers it would notice only crashes, not each wrong access.
+
+If it finds something, it writes the input into a file such as `crash-626b0c…`. Run `./names_fuzz crash-626b0c…` to repeat the error in the debugger. After the repair, this file becomes a normal test.
+
+### Look for wrong results, too
+
+A crash is only the simplest sign. In the target you can check anything that must be true for **every** input:
+
+| Property | Example |
+|---|---|
+| There and back | `decode(encode(x)) == x` |
+| Two ways, one result | The fast version and the simple one agree. You will do this in the last project |
+| Invariants | The result is sorted. The size isn't larger than the input |
+
+If the property is wrong, call `std::abort()`. The fuzzer handles that like a crash.
+
+### What is it good for?
+
+| Good | Less good |
+|---|---|
+| Parsers, decoders, compression, everything with bytes as input | Programs with a network and a database |
+| Functions that take less than a millisecond | Slow functions: the number of tries counts |
+| Code in C and C++, where a wrong access has no exception | Rules that only a human knows |
+
+Let it run for a minute with each change, and for hours at night. Other tools are AFL++ and Google's FuzzTest, which works together with GoogleTest. libFuzzer gets hardly any new features, but it is part of Clang and enough to begin with.
+
+### The complete program
+
+The check in `read_names` contains a small mistake: it allows one byte too many. With `-DFUZZING` this is the target for libFuzzer. Without it, `main` tries only three inputs, and all look right.
+
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <vector>
+
+// Each name: one byte with the length, then the characters.
+std::optional<std::vector<std::string>> read_names(const std::uint8_t* data, std::size_t size) {
+    std::vector<std::string> names;
+    std::size_t pos = 0;
+    while (pos < size) {
+        const std::size_t length = data[pos++];
+        if (length > size - pos + 1) return std::nullopt;     // mistake: the + 1
+        names.emplace_back(reinterpret_cast<const char*>(data + pos), length);
+        pos += length;
+    }
+    return names;
+}
+
+#ifdef FUZZING
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+    read_names(data, size);
+    return 0;
+}
+#else
+int main() {
+    const std::vector<std::uint8_t> good{3, 'A', 'd', 'a', 2, 'B', 'o'};
+    const std::vector<std::uint8_t> empty{0};
+    const std::vector<std::uint8_t> bad{200, 'A'};
+    const auto names = read_names(good.data(), good.size());
+    std::cout << names->size() << ' ' << names->back() << ' ' << read_names(empty.data(), empty.size())->size() << ' '
+              << read_names(bad.data(), bad.size()).has_value() << '\n';
+}
+#endif
+```
+
+This program prints `2 Bo 1 0`, and even with the sanitizers there is no error. The fuzzer needs less than a second to find an input with a length that is exactly one too large.
+
+### Practice
+
+1. Build the target and let the fuzzer find the mistake. Which bytes are in the file `crash-…`? Can you explain them?
+2. Repair the check and let the fuzzer run for a minute. It shouldn't find anything.
+3. Write `write_names`, the opposite direction, and let the target check that reading, writing and reading again gives the same names.
+
+If you don't have Clang, write a loop with `std::mt19937` that changes one byte of `good` in each round. For this small format, that is enough.
+
+**Further reading:** [libFuzzer](https://llvm.org/docs/LibFuzzer.html), [FuzzTest](https://github.com/google/fuzztest), [Heartbleed](https://heartbleed.com)
+
+## Decode data that you can't trust
+id: decode_fields
+difficulty: hard
+minutes: 40
+summary: Read a nested binary format, and survive every possible input.
+concepts: fuzzing, untrusted input, binary formats, recursion, std::optional
+
+A device sends its state as bytes. Write the decoder:
+
+```cpp
+struct Field {
+    std::uint8_t tag;
+    std::vector<std::uint8_t> value;       // for simple fields
+    std::vector<Field> children;           // for groups
+};
+
+std::optional<std::vector<Field>> decode(const std::uint8_t* data, std::size_t size);
+```
+
+A message is a sequence of fields, one directly after the other. Each field has three parts:
+
+| Part | Bytes | Meaning |
+|---|---|---|
+| Tag | 1 | 1 to 127: a simple field. 128 to 255: a group. 0 isn't allowed |
+| Length | 2 | The number of bytes that follow, the **high** byte first |
+| Content | `length` | A simple field: any bytes. A group: again a sequence of fields |
+
+- For a simple field, `value` contains the content and `children` is empty. For a group, it is the other way round.
+- An empty message is valid and gives an empty vector. An empty group is valid, too.
+- A field may lie inside at most **8** groups. If it lies deeper, the message is invalid.
+- If anything is wrong, return `std::nullopt` for the whole message: a tag 0, a length that is larger than the rest of its message or group, or a field that ends in the middle.
+
+For example, `05 00 02 AA BB` is one simple field with tag 5 and two bytes. `80 00 04 07 00 01 FF` is a group with one simple field, tag 7.
+
+The tests also call `decode` with thousands of broken messages. Don't read a single byte outside of `data`. If `size` is 0, `data` can be `nullptr`.
+
+### Hints
+- Write a helper function that decodes a range and gets the number of groups around it as a parameter.
+- Before you read a tag and a length, check that three bytes are left. Before you read the content, compare the length with the rest.
+- A group has its own end. A field in it must not reach beyond that, even if the message goes on afterwards.
+
+### Starter
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+struct Field {
+    std::uint8_t tag;
+    std::vector<std::uint8_t> value;       // for simple fields
+    std::vector<Field> children;           // for groups
+};
+
+std::optional<std::vector<Field>> decode(const std::uint8_t* data, std::size_t size) {
+    return std::nullopt;
+}
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <utility>
+#include <vector>
+
+struct Field {
+    std::uint8_t tag;
+    std::vector<std::uint8_t> value;       // for simple fields
+    std::vector<Field> children;           // for groups
+};
+
+namespace {
+
+constexpr int kMostGroups = 8;
+
+// Decodes one message, or the content of a group that lies inside `groups - 1` others.
+std::optional<std::vector<Field>> decode_range(const std::uint8_t* data, std::size_t size, int groups) {
+    std::vector<Field> fields;
+    std::size_t pos = 0;
+    while (pos < size) {
+        if (groups > kMostGroups || size - pos < 3) return std::nullopt;
+        const std::uint8_t tag = data[pos];
+        const std::size_t length = data[pos + 1] * std::size_t{256} + data[pos + 2];
+        pos += 3;
+        if (tag == 0 || length > size - pos) return std::nullopt;
+
+        Field field{tag, {}, {}};
+        if (tag < 128) {
+            field.value.assign(data + pos, data + pos + length);
+        } else {
+            auto children = decode_range(data + pos, length, groups + 1);
+            if (!children) return std::nullopt;
+            field.children = std::move(*children);
+        }
+        fields.push_back(std::move(field));
+        pos += length;
+    }
+    return fields;
+}
+
+}   // namespace
+
+std::optional<std::vector<Field>> decode(const std::uint8_t* data, std::size_t size) {
+    return decode_range(data, size, 0);
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def decode(data, groups=0):
+    out, pos = [], 0
+    while pos < len(data):
+        if groups > 8 or len(data) - pos < 3:
+            return None
+        tag, length = data[pos], data[pos + 1] * 256 + data[pos + 2]
+        content = data[pos + 3:pos + 3 + length]
+        if tag == 0 or len(content) != length:
+            return None
+        if tag < 128:
+            out.append(f"{tag}={content.hex()}")
+        else:
+            inner = decode(content, groups + 1)
+            if inner is None:
+                return None
+            out.append(f"{tag}[{inner}]")
+        pos += 3 + length
+    return " ".join(out)
+
+
+def reference(messages):
+    return [decode(bytes.fromhex(m)) for m in messages]
+
+
+def field(tag, content=b""):
+    return bytes([tag, len(content) >> 8, len(content) & 255]) + content
+
+
+def random_message(rng, groups=0):
+    out = b""
+    for _ in range(rng.randint(0, 4)):
+        if groups < 5 and rng.random() < 0.4:
+            out += field(rng.randint(128, 255), random_message(rng, groups + 1))
+        else:
+            out += field(rng.randint(1, 127), rng.randbytes(rng.choice((0, 1, 2, 5, 20))))
+    return out
+
+
+def broken(rng, data):
+    data = bytearray(data)
+    for _ in range(rng.randint(1, 3)):
+        if not data:
+            break
+        i = rng.randrange(len(data))
+        kind = rng.randrange(4)
+        if kind == 0:
+            data[i] = rng.choice((0, 1, 127, 128, 255, rng.randrange(256)))
+        elif kind == 1:
+            del data[i:]
+        elif kind == 2:
+            data.insert(i, rng.randrange(4))
+        else:
+            data[i] = (data[i] + rng.choice((-1, 1))) % 256
+    return bytes(data)
+
+
+def nested(groups, inside=b""):
+    for _ in range(groups):
+        inside = field(200, inside)
+    return inside
+
+
+def cases():
+    def case(name, *messages):
+        return {"messages": [m.hex() for m in messages], "_name": name}
+
+    rng = random.Random(5)
+    good = [random_message(rng) for _ in range(300)]
+    small = field(7, b"\xff")
+    return [
+        case("one simple field", bytes.fromhex("050002AABB")),
+        case("a group with one field", bytes.fromhex("80000407 0001FF")),
+        case("an empty message", b""),
+        case("empty fields and groups", field(1), field(128), field(1) + field(255) + field(127)),
+        case("a content of 300 bytes", field(9, bytes(range(256)) + bytes(44))),
+        case("the largest content", field(9, bytes(65535))),
+        case("tag 0", field(0), field(1) + field(0, b"x"), field(130, field(0))),
+        case("too short for tag and length", b"\x01", b"\x01\x00", field(1) + b"\x02\x00"),
+        case("a length that is one too large", b"\x01\x00\x01", b"\x01\x00\x03ab", b"\x01\xff\xffabc"),
+        case("a field that leaves its group", field(128, b"\x05\x00\x02a") + b"bcd", field(128, b"\x05\x00") + small),
+        case("inside 8 groups", nested(8, small), nested(9)),
+        case("inside 9 groups", nested(9, small), nested(10)),
+        case("20 000 groups", nested(20_000), nested(20_000, small)),
+        case("300 valid messages", *good),
+        case("5000 broken messages", *(broken(rng, rng.choice(good)) for _ in range(5000))),
+        case("5000 random messages", *(rng.randbytes(rng.randint(0, 12)) for _ in range(5000))),
+    ]
+
+
+def build():
+    return Problem(slug="decode_fields", title="Decode data that you can't trust", difficulty="hard",
+                   summary="fuzzing, untrusted input, binary formats, recursion, std::optional",
+                   params=["messages"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"messages": [random_message(random.Random(i)).hex() for i in range(20_000)]})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <memory>
+#include <string>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+namespace {
+std::string text(const std::vector<Field>& fields) {
+    std::string out;
+    for (const Field& field : fields) {
+        if (!out.empty()) out += ' ';
+        out += std::to_string(field.tag);
+        if (field.tag >= 128) {
+            out += '[' + text(field.children) + ']';
+            if (!field.value.empty()) out += " and a value";
+        } else {
+            out += '=';
+            for (std::uint8_t byte : field.value) {
+                out += "0123456789abcdef"[byte >> 4];
+                out += "0123456789abcdef"[byte & 15];
+            }
+            if (!field.children.empty()) out += " and children";
+        }
+    }
+    return out;
+}
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto messages = gym::as<std::vector<std::string>>(args[0]);
+        // Each message has a block of exactly its size, so that the sanitizer sees every access beyond it.
+        std::vector<std::pair<std::unique_ptr<std::uint8_t[]>, std::size_t>> blocks;
+        for (const std::string& hex : messages) {
+            const auto digit = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
+            const std::size_t size = hex.size() / 2;
+            std::unique_ptr<std::uint8_t[]> block(size ? new std::uint8_t[size] : nullptr);
+            for (std::size_t i = 0; i < size; ++i) block[i] = static_cast<std::uint8_t>(digit(hex[2 * i]) * 16 + digit(hex[2 * i + 1]));
+            blocks.emplace_back(std::move(block), size);
+        }
+        return gym::timed([&] {
+            std::vector<std::optional<std::string>> out;
+            for (const auto& [block, size] : blocks) {
+                const auto fields = decode(block.get(), size);
+                out.push_back(fields ? std::optional(text(*fields)) : std::nullopt);
+            }
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+Every check compares with what is **left**, `size - pos`. This difference can't become negative, because `pos` never gets larger than `size`. The form `pos + length > size` is also right here, because the length has only 16 bits. With a length of 64 bits, the sum could overflow, and the check would let the attacker pass. So get used to the first form.
+
+The content of a group is decoded as a range of its own, with its own size. So a field in it can't reach the bytes after the group. A solution that gives the helper the end of the whole message accepts such fields and then reads the same bytes twice.
+
+The limit for the depth protects the stack. A message with 65 535 bytes can contain more than 20 000 groups inside each other, and each of them needs a call. A few hundred bytes for each call add up to several megabytes, and a program with a small stack crashes. This can't be repaired with `try`. JSON libraries have such a limit for the same reason.
+
+`data[pos + 1] * std::size_t{256}` calculates with 64 bits. For two bytes, `int` would be enough. With four bytes, `data[pos] << 24` is an `int` and gets a wrong sign for bytes from 128 on.
+
+If you want to try the fuzzer: ten lines are enough for a target that calls `decode`. As a property, write an `encode` and check that it returns the same bytes for every valid message.
+
+## Interfaces that are hard to use wrongly
+id: cpp_api_design
+minutes: 11
+summary: Move mistakes from run time to compile time, and let the signature say who owns what.
+concepts: API design, strong types, nodiscard, explicit, options struct, ownership
+
+**Goal:** design a function so that the wrong call doesn't compile. You need classes, ownership and `std::optional`.
+
+Somebody calls your function like this:
+
+```cpp
+schedule_backup("db1", 30, 5, true, false);
+```
+
+Is 30 the number of minutes or of days? What is `true`? The compiler accepts every order of these numbers. The caller has to open the header each time, and one day somebody exchanges two of them.
+
+You write a function once, but it is called a hundred times. So the **call** must be easy to read, not the implementation.
+
+### Say it with types
+
+```cpp
+struct BackupOptions {
+    std::chrono::minutes every{60};
+    int keep = 7;
+    bool compress = true;
+    bool encrypt = true;
+};
+
+schedule_backup("db1", {.every = 30min, .keep = 5});
+```
+
+| Weak | Strong | What is no longer possible |
+|---|---|---|
+| `int timeout` | `std::chrono::milliseconds timeout` | Seconds instead of milliseconds |
+| `bool compress, bool encrypt` | A struct with named members, or an `enum class` | Exchanged values |
+| `int customer, int order` | `CustomerId customer, OrderId order` | The wrong kind of number |
+| `double* data, int n` | `std::span<double> data` | A length that belongs to another array |
+| `int`, with -1 for "nothing" | `std::optional<int>` | Calculating with -1 |
+| `std::string kind` | `enum class Kind { daily, weekly };` | Spelling mistakes |
+
+A type for a single number is short:
+
+```cpp
+struct CustomerId {
+    explicit CustomerId(int v) : value(v) {}
+    int value;
+    auto operator<=>(const CustomerId&) const = default;
+};
+```
+
+`explicit` is important here. Without it, the compiler turns each `int` silently into a `CustomerId`, and nothing is gained. Put `explicit` in front of every constructor that can be called with one argument, unless the conversion is really harmless, as from `const char*` to `std::string`.
+
+### Who owns it?
+
+| Signature | Says |
+|---|---|
+| `void draw(const Shape& shape)` | I only look, during this call |
+| `void resize(Image& image)` | I change your object |
+| `void store(std::unique_ptr<Shape> shape)` | I take it. You no longer have it |
+| `std::unique_ptr<Shape> load(...)` | It belongs to you now |
+| `const Shape* find(...)` | Look at it, or `nullptr`. It still belongs to me |
+| `Shape* load(...)` | Nobody knows. Must the caller call `delete`? |
+
+If a function returns a reference, a pointer or a `string_view`, write in the header how long it stays valid.
+
+### Don't let a result get lost
+
+```cpp
+[[nodiscard]] bool save(const Document& document);
+```
+
+If a caller ignores the result, the compiler gives a warning. Use `[[nodiscard]]` for error codes, for functions that only calculate something, and for types such as `ScopedLock`. The attribute can also be on the class: `class [[nodiscard]] Error`.
+
+### Small and complete
+
+| Rule | Example |
+|---|---|
+| Offer few functions, and keep the rest as free functions that use them | `std::string` has over 100 member functions. Many of them could be algorithms |
+| An object is usable right after the constructor | No `init()` that everybody must remember |
+| The same thing has the same name everywhere | `size()`, not once `count()` and once `length()` |
+| The easy way is the safe way | Encryption is on, and only `.encrypt = false` turns it off |
+| Impossible states can't be written | `std::variant<Connected, Failed>` instead of two `bool`s |
+
+Begin with the calls: write three examples of how you would like to use the function, before you write the header. The examples become your first tests.
+
+### Changes later
+
+Other people's code uses your interface. If you want to change it, go in steps:
+
+1. Add the new function. The old one calls it.
+2. Mark the old one: `[[deprecated("use schedule_backup with BackupOptions")]]`. Each use now gives a warning.
+3. Remove it in the next major version.
+
+Many projects number their versions like this, which is called **semantic versioning**: in 2.7.1, the 2 grows if old code no longer compiles, the 7 for new functions, and the 1 for repairs.
+
+### The complete program
+
+```cpp
+#include <chrono>
+#include <compare>
+#include <iostream>
+#include <string>
+#include <type_traits>
+
+using namespace std::chrono_literals;
+
+struct CustomerId {
+    explicit CustomerId(int v) : value(v) {}
+    int value;
+    auto operator<=>(const CustomerId&) const = default;
+};
+
+struct OrderId {
+    explicit OrderId(int v) : value(v) {}
+    int value;
+    auto operator<=>(const OrderId&) const = default;
+};
+
+std::string describe(CustomerId customer, OrderId order) {
+    return "customer " + std::to_string(customer.value) + ", order " + std::to_string(order.value);
+}
+
+struct BackupOptions {
+    std::chrono::minutes every{60};
+    int keep = 7;
+    bool encrypt = true;
+};
+
+[[nodiscard]] std::string schedule_backup(const std::string& name, const BackupOptions& options) {
+    return name + ": every " + std::to_string(options.every.count()) + " minutes, keep " + std::to_string(options.keep)
+         + (options.encrypt ? "" : ", not encrypted");
+}
+
+// The wrong calls don't compile. The compiler itself checks that here.
+static_assert(std::is_invocable_v<decltype(describe), CustomerId, OrderId>);
+static_assert(!std::is_invocable_v<decltype(describe), OrderId, CustomerId>);
+static_assert(!std::is_invocable_v<decltype(describe), int, int>);
+
+int main() {
+    std::cout << describe(CustomerId{7}, OrderId{42}) << "; ";
+    std::cout << schedule_backup("db1", {.every = 2h, .keep = 5, .encrypt = true}) << '\n';
+}
+```
+
+This program prints `customer 7, order 42; db1: every 120 minutes, keep 5`.
+
+Note `2h`: `std::chrono` converts hours to minutes without loss. The other way, minutes to hours, wouldn't compile.
+
+### Practice
+
+1. Remove both `explicit`. Which `static_assert` fails now?
+2. Call `schedule_backup` without using the result. What does the compiler say?
+3. Look at an old function of your own with three or more parameters. Write three calls the way you would like to read them, and then the signature that fits.
+
+**Further reading:** [C++ Core Guidelines: Interfaces](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-interfaces), [`nodiscard`](https://en.cppreference.com/w/cpp/language/attributes/nodiscard), [Semantic versioning](https://semver.org)
+
+## Change a library without breaking programs
+id: cpp_abi
+minutes: 11
+summary: See why a new private member can break a finished program, and hide the members to prevent it.
+concepts: ABI, shared libraries, pimpl, name mangling, compile time
+
+**Goal:** know which changes are safe when others use your compiled library. You need the layout of objects from chapter 21 and shared libraries from this chapter.
+
+A library has this header, version 1:
+
+```cpp
+struct Settings { int retries = 3; };
+int attempts(const Settings& s);          // returns s.retries + 1
+```
+
+A program sets `retries = 5` and gets 6. Then version 2 of the library adds a member:
+
+```cpp
+struct Settings { int timeout = 30; int retries = 3; };
+```
+
+The new `.so` file replaces the old one. The program isn't compiled again. Now it prints 1872247297, and the next time -720633599. After compiling the program again, the result is 6.
+
+### Two kinds of compatibility
+
+| | API | ABI |
+|---|---|---|
+| Stands for | *Application programming interface* | *Application binary interface* |
+| Is about | Source code: names, parameters | Compiled code: sizes, positions, names in the file |
+| Broken means | The program no longer **compiles** | The program compiles, but an **already compiled** one behaves wrongly |
+
+The program was compiled with version 1. It contains the number 4 as the size of `Settings`, and "`retries` is at byte 0". The new library looks at byte 4, where something else is. Nobody checks this, neither the linker nor the start of the program.
+
+### Which changes break it?
+
+| Change in the header | Source code still compiles | Finished programs still work |
+|---|---|---|
+| A new function | Yes | Yes |
+| A new normal member function | Yes | Yes |
+| Another implementation in the `.cpp` file | Yes | Yes |
+| A new data member, also a private one | Yes | **No** |
+| Another order of the members | Usually | **No** |
+| A new `virtual` function | Yes | **No**, usually |
+| Another type of a parameter | Often | **No**: "undefined symbol" at the start |
+| Another implementation of an `inline` function or a template | Yes | The program keeps the old one |
+
+A function has a different name in the file than in the source, because it must also contain the types of the parameters. `attempts(Settings const&)` becomes `_Z8attemptsRK8Settings`. This is called **name mangling**. `nm -DC libclient.so` shows the readable names.
+
+The ABI matters only if the library and the program are compiled **separately**: for shared libraries, plugins, and packages of a Linux system. If you always build everything together, you can change whatever you like.
+
+### Hide the members
+
+In the header, the class has only one pointer. What it points to is known only to the `.cpp` file. This is called **pimpl**, *pointer to implementation*:
+
+```cpp
+// client.hpp
+class Client {
+public:
+    explicit Client(std::string host);
+    ~Client();                                 // only declared here
+    Client(Client&&) noexcept;
+    Client& operator=(Client&&) noexcept;
+
+    int send(const std::string& text);
+
+private:
+    struct State;                              // an incomplete type
+    std::unique_ptr<State> state_;
+};
+```
+
+```cpp
+// client.cpp
+struct Client::State {
+    std::string host;
+    int sent = 0;
+};
+
+Client::~Client() = default;                   // State is complete here
+Client::Client(Client&&) noexcept = default;
+Client& Client::operator=(Client&&) noexcept = default;
+```
+
+Why is the destructor in the `.cpp` file, although it is only `= default`? `std::unique_ptr` must call `delete` for a `State`, and the compiler has to know the whole type for that. If you forget the destructor, the compiler writes it itself in each file that uses the class, and you get the error `invalid application of 'sizeof' to incomplete type`.
+
+| Gain | Price |
+|---|---|
+| New members don't change the size: it is always one pointer | Each object needs an allocation |
+| If you change `State`, only one file is compiled again | Each access goes through a pointer |
+| The header doesn't include the headers of the members | More code to write |
+| | Copying doesn't work by itself: `unique_ptr` can't be copied |
+| | After a move, the pointer is null |
+
+So use it for large classes at the border of a library, not for a `Point`.
+
+### The complete program
+
+All parts are in one file here. The comments show the border.
+
+```cpp
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+
+// ---- client.hpp ----
+class Client {
+public:
+    explicit Client(std::string host);
+    ~Client();
+    Client(Client&&) noexcept;
+    Client& operator=(Client&&) noexcept;
+
+    int send(const std::string& text);         // returns the number of messages so far
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+static_assert(sizeof(Client) == sizeof(void*));
+
+// ---- client.cpp ----
+struct Client::State {
+    std::string host;
+    std::string log;                           // new in version 2: the size of Client is the same
+    int sent = 0;
+};
+
+Client::Client(std::string host) : state_(std::make_unique<State>()) { state_->host = std::move(host); }
+Client::~Client() = default;
+Client::Client(Client&&) noexcept = default;
+Client& Client::operator=(Client&&) noexcept = default;
+
+int Client::send(const std::string& text) {
+    state_->log += state_->host + " < " + text + '\n';
+    return ++state_->sent;
+}
+
+// ---- main.cpp ----
+int main() {
+    Client client("db1");
+    client.send("hello");
+    Client moved = std::move(client);
+    std::cout << moved.send("bye") << '\n';
+}
+```
+
+This program prints `2`.
+
+After the move, `client` has a null pointer, and `client.send(…)` would crash. Say so in the header, or check for it, as you will do in the next lab.
+
+### Practice
+
+1. Repeat the experiment from the beginning: `g++ -shared -fPIC client.cpp -o libclient.so`, and then `g++ app.cpp -L. -lclient -Wl,-rpath,'$ORIGIN' -o app`. Change the header, build only the library again, and start `app`.
+2. Put the three parts of the program above into three files. Then delete the two lines with the destructor and compile `main.cpp`. What does the compiler say? In a single file you wouldn't see this error, because the compiler finds `State` before the end of the file.
+3. You add a parameter with a default value: `int send(const std::string& text, int priority = 0);`. Is that compatible as an API? As an ABI? (The source still compiles. A finished program looks for the old name and doesn't start.)
+
+**Further reading:** [Pimpl](https://en.cppreference.com/w/cpp/language/pimpl), [KDE: binary compatibility in C++](https://community.kde.org/Policies/Binary_Compatibility_Issues_With_C%2B%2B)
+
+## Hide the members of a class
+id: hide_members
+difficulty: medium
+minutes: 30
+summary: Write a class with one hidden pointer that can still be copied, moved and used after a move.
+concepts: pimpl, deep copy, move semantics, rule of five, incomplete types
+
+A library offers a phone book. Its header is fixed, because other programs already use it:
+
+```cpp
+class PhoneBook {
+public:
+    PhoneBook();
+    ~PhoneBook();
+    PhoneBook(const PhoneBook& other);
+    PhoneBook& operator=(const PhoneBook& other);
+    PhoneBook(PhoneBook&& other) noexcept;
+    PhoneBook& operator=(PhoneBook&& other) noexcept;
+
+    void set(const std::string& name, const std::string& number);   // adds the name or replaces its number
+    std::optional<std::string> find(const std::string& name) const;
+    std::size_t size() const;
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+```
+
+Write the part that belongs into the `.cpp` file: `PhoneBook::State` and all member functions.
+
+- A copy is **independent**: a change to one book doesn't change the other.
+- After a move, the source is an **empty** book. It can be used like a new one: `size()` returns 0, `set` works, and it can be copied.
+- `book = book` changes nothing.
+- The two move functions are `noexcept`, so they mustn't allocate memory.
+
+Don't change the class itself. The grader checks its size and that moving can't throw.
+
+### Hints
+- `std::unique_ptr` can't be copied. What must the copy do with the `State` instead of the pointer?
+- If a move only passes on the pointer, the source has a null pointer afterwards. Which functions have to expect that?
+- When is the right moment to create a new `State` for such a book?
+
+### Starter
+```cpp
+#include <cstddef>
+#include <memory>
+#include <optional>
+#include <string>
+
+class PhoneBook {
+public:
+    PhoneBook();
+    ~PhoneBook();
+    PhoneBook(const PhoneBook& other);
+    PhoneBook& operator=(const PhoneBook& other);
+    PhoneBook(PhoneBook&& other) noexcept;
+    PhoneBook& operator=(PhoneBook&& other) noexcept;
+
+    void set(const std::string& name, const std::string& number);   // adds the name or replaces its number
+    std::optional<std::string> find(const std::string& name) const;
+    std::size_t size() const;
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+// The part of the .cpp file begins here.
+struct PhoneBook::State {};
+
+PhoneBook::PhoneBook() = default;
+PhoneBook::~PhoneBook() = default;
+PhoneBook::PhoneBook(const PhoneBook& other) {}
+PhoneBook& PhoneBook::operator=(const PhoneBook& other) { return *this; }
+PhoneBook::PhoneBook(PhoneBook&& other) noexcept {}
+PhoneBook& PhoneBook::operator=(PhoneBook&& other) noexcept { return *this; }
+
+void PhoneBook::set(const std::string& name, const std::string& number) {}
+std::optional<std::string> PhoneBook::find(const std::string& name) const { return std::nullopt; }
+std::size_t PhoneBook::size() const { return 0; }
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
+class PhoneBook {
+public:
+    PhoneBook();
+    ~PhoneBook();
+    PhoneBook(const PhoneBook& other);
+    PhoneBook& operator=(const PhoneBook& other);
+    PhoneBook(PhoneBook&& other) noexcept;
+    PhoneBook& operator=(PhoneBook&& other) noexcept;
+
+    void set(const std::string& name, const std::string& number);   // adds the name or replaces its number
+    std::optional<std::string> find(const std::string& name) const;
+    std::size_t size() const;
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+// The part of the .cpp file begins here. A null pointer means: an empty book.
+struct PhoneBook::State {
+    std::map<std::string, std::string> numbers;
+};
+
+PhoneBook::PhoneBook() = default;
+PhoneBook::~PhoneBook() = default;
+
+PhoneBook::PhoneBook(const PhoneBook& other)
+    : state_(other.state_ ? std::make_unique<State>(*other.state_) : nullptr) {}
+
+PhoneBook& PhoneBook::operator=(const PhoneBook& other) {
+    PhoneBook copy(other);                 // if this throws, *this is unchanged
+    state_ = std::move(copy.state_);
+    return *this;
+}
+
+PhoneBook::PhoneBook(PhoneBook&& other) noexcept = default;
+PhoneBook& PhoneBook::operator=(PhoneBook&& other) noexcept = default;
+
+void PhoneBook::set(const std::string& name, const std::string& number) {
+    if (!state_) state_ = std::make_unique<State>();
+    state_->numbers[name] = number;
+}
+
+std::optional<std::string> PhoneBook::find(const std::string& name) const {
+    if (!state_) return std::nullopt;
+    const auto found = state_->numbers.find(name);
+    if (found == state_->numbers.end()) return std::nullopt;
+    return found->second;
+}
+
+std::size_t PhoneBook::size() const { return state_ ? state_->numbers.size() : 0; }
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(ops):
+    books, out = [{} for _ in range(4)], []
+    for op, a, b, name, number in ops:
+        if op == "set":
+            books[a][name] = number
+        elif op == "find":
+            out.append(books[a].get(name))
+        elif op == "size":
+            out.append(str(len(books[a])))
+        elif op in ("copy", "clone"):
+            books[a] = dict(books[b])
+        else:
+            books[a], books[b] = books[b], {}
+    return ["one pointer", "moves can't throw", *out]
+
+
+def cases():
+    def case(name, *ops):
+        full = [[op[0], op[1], *(op[2:] if op[0] in ("copy", "clone", "move", "take") else [0]), "", ""]
+                if op[0] in ("copy", "clone", "move", "take", "size") else
+                [op[0], op[1], 0, op[2], op[3] if op[0] == "set" else ""] for op in ops]
+        return {"ops": full, "_name": name}
+
+    def everything(seed, count):
+        rng = random.Random(seed)
+        ops = []
+        for _ in range(count):
+            op = rng.choice(("set", "set", "set", "find", "find", "size", "copy", "clone", "move", "take"))
+            a, b = rng.randrange(4), rng.randrange(4)
+            if op in ("clone", "move", "take") and a == b:
+                b = (a + 1) % 4
+            ops.append([op, a, b, f"name {rng.randrange(6)}", str(rng.randrange(1000))])
+        return {"ops": ops, "_name": f"{count} random steps"}
+
+    ada = ("set", 0, "Ada", "111")
+    return [
+        case("set, find and size", ada, ("find", 0, "Ada"), ("find", 0, "Bo"), ("size", 0)),
+        case("a new book", ("size", 0), ("find", 0, "Ada"), ("clone", 1, 0), ("copy", 2, 0), ("size", 1), ("size", 2)),
+        case("a second number replaces the first", ada, ("set", 0, "Ada", "222"), ("find", 0, "Ada"), ("size", 0)),
+        case("copies are independent", ada, ("clone", 1, 0), ("copy", 2, 0), ("set", 1, "Ada", "222"), ("set", 2, "Bo", "333"),
+             ("find", 0, "Ada"), ("find", 1, "Ada"), ("find", 2, "Ada"), ("size", 0), ("size", 1), ("size", 2)),
+        case("assign to a full book", ada, ("set", 1, "Bo", "222"), ("copy", 1, 0), ("find", 1, "Bo"), ("find", 1, "Ada")),
+        case("assign an empty book", ada, ("copy", 0, 1), ("size", 0), ("find", 0, "Ada")),
+        case("a book assigned to itself", ada, ("copy", 0, 0), ("find", 0, "Ada"), ("size", 0)),
+        case("move assignment", ada, ("set", 1, "Bo", "222"), ("move", 1, 0), ("find", 1, "Ada"), ("find", 1, "Bo"), ("size", 1)),
+        case("the source of a move is empty", ada, ("take", 1, 0), ("size", 0), ("find", 0, "Ada"), ("find", 1, "Ada")),
+        case("use the source again", ada, ("move", 1, 0), ("set", 0, "Bo", "222"), ("find", 0, "Bo"), ("size", 0), ("size", 1)),
+        case("copy the source of a move", ada, ("take", 1, 0), ("clone", 2, 0), ("copy", 1, 0), ("size", 1), ("size", 2)),
+        everything(1, 60),
+        everything(2, 3000),
+    ]
+
+
+def build():
+    return Problem(slug="hide_members", title="Hide the members of a class", difficulty="medium",
+                   summary="pimpl, deep copy, move semantics, rule of five, incomplete types",
+                   params=["ops"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"ops": [["set", i % 4, 0, f"name {i % 997}", str(i)] for i in range(100_000)]
+                                             + [["size", 0, 0, "", ""]]})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <type_traits>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        std::vector<std::tuple<std::string, std::size_t, std::size_t, std::string, std::string>> ops;
+        for (std::size_t i = 0; i < args[0].size(); ++i) {
+            const gym::Json& op = args[0][i];
+            ops.emplace_back(gym::as<std::string>(op[0]), gym::as<std::size_t>(op[1]), gym::as<std::size_t>(op[2]),
+                             gym::as<std::string>(op[3]), gym::as<std::string>(op[4]));
+        }
+        return gym::timed([&] {
+            std::vector<std::optional<std::string>> out;
+            out.push_back(sizeof(PhoneBook) == sizeof(void*) ? "one pointer" : "the size of PhoneBook has changed");
+            out.push_back(std::is_nothrow_move_constructible_v<PhoneBook> && std::is_nothrow_move_assignable_v<PhoneBook>
+                              ? "moves can't throw" : "a move isn't noexcept");
+            // Each book is a block of its own, so that `clone` and `take` can construct it again.
+            std::vector<std::unique_ptr<PhoneBook>> books;
+            for (int i = 0; i < 4; ++i) books.push_back(std::make_unique<PhoneBook>());
+            for (const auto& [op, a, b, name, number] : ops) {
+                PhoneBook& book = *books[a];
+                if (op == "set") book.set(name, number);
+                else if (op == "find") out.push_back(std::as_const(book).find(name));
+                else if (op == "size") out.push_back(std::to_string(std::as_const(book).size()));
+                else if (op == "copy") book = std::as_const(*books[b]);
+                else if (op == "clone") books[a] = std::make_unique<PhoneBook>(std::as_const(*books[b]));
+                else if (op == "move") book = std::move(*books[b]);
+                else books[a] = std::make_unique<PhoneBook>(std::move(*books[b]));
+            }
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+The question that decides everything is what a null pointer means. Here it means "an empty book". Then the default constructor allocates nothing, and the two moves can be `= default`: they pass on the pointer, and the source is automatically an empty book. The price is one check in `set`, `find`, `size` and the copy.
+
+The other way is that every book always has a `State`. Then a move would have to create a new one for the source. That can fail, so the function can't honestly be `noexcept`. If `new` throws in a `noexcept` function, the program ends.
+
+The copy creates a new `State` from the old one: `std::make_unique<State>(*other.state_)`. This is a deep copy, because `std::map` copies its elements. If you write `state_.reset(other.state_.get())`, both books own the same memory, and it is freed twice.
+
+The copy assignment first creates a complete copy and then takes over its pointer. With that, `book = book` works without a special case, and if memory runs out, the old content is still there. This is the *copy and swap* idea from chapter 16. If you write `*state_ = *other.state_`, you must also handle the cases in which one of the two pointers is null.
+
+## Review: professional projects
+id: cpp_tools_review
+minutes: 7
+summary: Which tool when, and a checklist for your own project.
+concepts: review, testing, static analysis, interfaces, continuous integration
+
+**Goal:** set up a project so that mistakes are found early and by machines.
+
+### When does a mistake show up?
+
+The earlier, the cheaper:
+
+| Found by | When | Example |
+|---|---|---|
+| The type system | While you write | Customer and order number exchanged |
+| Warnings and clang-tidy | When you compile | Used after a move |
+| Tests with sanitizers | Some minutes later | Wrong result, access outside a vector |
+| Fuzzer | At night | A length in a file that is too large |
+| Your users | In a year | All the others |
+
+So try to move each kind of mistake one line up. Can a type make it impossible? Can a check find it? Then you don't need a test for it.
+
+### A new project
+
+| Step | Tool | Chapter |
+|---|---|---|
+| Build with fixed options and warnings | CMake | 3 |
+| A second build with sanitizers | `-fsanitize=address,undefined` | 5 |
+| Tests that `ctest` finds | GoogleTest | This one |
+| Libraries with fixed versions | `FetchContent`, vcpkg or Conan | This one |
+| Checks and format in the repository | `.clang-tidy`, `.clang-format` | This one |
+| A target for each parser | libFuzzer | This one |
+| All of it for each change | CI | This one |
+
+### Often forgotten
+
+| Area | Case |
+|---|---|
+| GoogleTest | A filter that finds no test ends with success |
+| Dependencies | `GIT_TAG main` is another version next week |
+| clang-tidy | With all checks it says too much, and nobody reads it |
+| Untrusted input | Compare a length with the rest, and limit the depth |
+| Interfaces | A constructor with one argument without `explicit` |
+| Shared libraries | A new private member changes the size |
+| Pimpl | The destructor belongs into the `.cpp` file, and after a move the pointer is null |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. A fuzzer needs sanitizers.
+2. `void f(std::unique_ptr<T> p)` says something else than `void f(const T& t)`.
+3. A change can keep the API and break the ABI.
+
+The next lab gives you only the rules that must hold. How you reach them is your decision.
+
+**Further reading:** [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines), [Software Engineering at Google](https://abseil.io/resources/swe-book)
+
+## Calculate with units
+id: typed_amounts
+difficulty: hard
+minutes: 40
+summary: Build a number that knows its unit, so that meters plus seconds doesn't compile.
+concepts: mixed practice
+
+In 1999, a space probe was lost at Mars. One program calculated in pounds, the other one in newtons, and both exchanged plain numbers. Write a number that knows its unit:
+
+```cpp
+struct Meter {};
+struct Second {};
+
+template <class Top, class Bottom>
+struct Per {};                       // the unit of a quotient, such as meters per second
+
+template <class Unit>
+class Amount;
+
+using Distance = Amount<Meter>;
+using Duration = Amount<Second>;
+using Speed = Amount<Per<Meter, Second>>;
+```
+
+These lines must work, for every unit and not only for these three. `d` is a `Distance`, `t` a `Duration`, `v` a `Speed`, and `x` a `double`:
+
+| Code | Result |
+|---|---|
+| `Distance d{5.0};`, `Distance zero;` | A distance of 5 meters, and one of 0 |
+| `d.value()` | The number as a `double` |
+| `d + d`, `d - d`, `-d`, `d += d`, `d -= d` | A `Distance` |
+| `d * x`, `x * d`, `d / x` | A `Distance` |
+| `d / d` | A plain `double` |
+| `d / t` | A `Speed` |
+| `v * t`, `t * v` | A `Distance` |
+| `d == d`, `d < d` and the other comparisons | As for `double` |
+
+And this must **not** compile:
+
+- `d + t`, `d - t`, `d += t`, `d == t`, `d < t`: different units
+- `d + x`, `x + d`, `d == x`, `d += x`: a number without a unit
+- `Distance d = 5.0;`, or a `double` for a parameter of type `Distance`
+- `double x = d;`, or a `Duration` for a parameter of type `Distance`
+
+An `Amount` is as large as a `double`, and every operation can also be used at compile time. As long as one of the operators in the table is missing, you get a compile error. After that, the first test lists each rule that isn't kept.
+
+### Hints
+- A class template with a parameter that it never uses in its members is allowed. `Amount<Meter>` and `Amount<Second>` are then two different types.
+- Which word in front of the constructor forbids `Distance d = 5.0;`?
+- For `v * t`, the compiler must find `Top` and `Bottom` by itself: `template <class Top, class Bottom> ... operator*(Amount<Per<Top, Bottom>>, Amount<Bottom>)`.
+
+### Starter
+```cpp
+#include <compare>
+
+struct Meter {};
+struct Second {};
+
+template <class Top, class Bottom>
+struct Per {};                       // the unit of a quotient, such as meters per second
+
+template <class Unit>
+class Amount {
+public:
+    Amount(double value = 0) : value_(value) {}
+    operator double() const { return value_; }
+    double value() const { return value_; }
+
+private:
+    double value_;
+};
+
+using Distance = Amount<Meter>;
+using Duration = Amount<Second>;
+using Speed = Amount<Per<Meter, Second>>;
+```
+
+### Solution
+```cpp
+#include <compare>
+
+struct Meter {};
+struct Second {};
+
+template <class Top, class Bottom>
+struct Per {};                       // the unit of a quotient, such as meters per second
+
+template <class Unit>
+class Amount {
+public:
+    constexpr Amount() = default;
+    constexpr explicit Amount(double value) : value_(value) {}
+
+    constexpr double value() const { return value_; }
+
+    constexpr Amount& operator+=(Amount other) { value_ += other.value_; return *this; }
+    constexpr Amount& operator-=(Amount other) { value_ -= other.value_; return *this; }
+    constexpr Amount operator-() const { return Amount(-value_); }
+
+    friend constexpr Amount operator+(Amount a, Amount b) { return a += b; }
+    friend constexpr Amount operator-(Amount a, Amount b) { return a -= b; }
+    friend constexpr Amount operator*(Amount a, double x) { return Amount(a.value_ * x); }
+    friend constexpr Amount operator*(double x, Amount a) { return a * x; }
+    friend constexpr Amount operator/(Amount a, double x) { return Amount(a.value_ / x); }
+    friend constexpr double operator/(Amount a, Amount b) { return a.value_ / b.value_; }
+
+    friend constexpr auto operator<=>(const Amount&, const Amount&) = default;
+
+private:
+    double value_ = 0;
+};
+
+template <class Top, class Bottom>
+constexpr Amount<Per<Top, Bottom>> operator/(Amount<Top> a, Amount<Bottom> b) {
+    return Amount<Per<Top, Bottom>>(a.value() / b.value());
+}
+
+template <class Top, class Bottom>
+constexpr Amount<Top> operator*(Amount<Per<Top, Bottom>> a, Amount<Bottom> b) {
+    return Amount<Top>(a.value() * b.value());
+}
+
+template <class Top, class Bottom>
+constexpr Amount<Top> operator*(Amount<Bottom> a, Amount<Per<Top, Bottom>> b) {
+    return b * a;
+}
+
+using Distance = Amount<Meter>;
+using Duration = Amount<Second>;
+using Speed = Amount<Per<Meter, Second>>;
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(rules, x, y, z):
+    if rules:
+        return []
+    d, t, k = x, y, z
+    return [d + d * k, d - k * d, -d, d / k, d / (d * 2) if d else 0.0, d / t, (d / t) * t, t * (d / t), d + d - d * k, 0.0,
+            float(d < d * k), float(d == d), float(d >= d * k), float(d != d * k)]
+
+
+def cases():
+    def case(name, x, y, z):
+        return {"rules": False, "x": x, "y": y, "z": z, "_name": name}
+
+    return [
+        {"rules": True, "x": 1.0, "y": 1.0, "z": 1.0, "_name": "the rules"},
+        case("100 meters in 8 seconds", 100.0, 8.0, 2.0),
+        case("0 meters", 0.0, 4.0, 3.0),
+        case("backwards", -12.0, 16.0, 0.5),
+        case("small numbers", 0.125, 0.25, -4.0),
+        case("a factor of 1", 7.0, 2.0, 1.0),
+    ]
+
+
+def build():
+    return Problem(slug="typed_amounts", title="Calculate with units", difficulty="hard", summary="mixed practice",
+                   params=["rules", "x", "y", "z"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: case_for_bench())
+
+
+def case_for_bench():
+    return {"rules": False, "x": 100.0, "y": 8.0, "z": 2.0}
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <concepts>
+#include <string>
+#include <type_traits>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+namespace {
+struct Euro {};
+struct Kilogram {};
+using Price = Amount<Per<Euro, Kilogram>>;
+
+template <class T, class U> concept Adds = requires(T a, U b) { a + b; };
+template <class T, class U> concept Subtracts = requires(T a, U b) { a - b; };
+template <class T, class U> concept AddsTo = requires(T a, U b) { a += b; };
+template <class T, class U> concept SubtractsFrom = requires(T a, U b) { a -= b; };
+template <class T, class U> concept IsEqual = requires(T a, U b) { a == b; };
+template <class T, class U> concept IsLess = requires(T a, U b) { a < b; };
+template <class T> concept Constant = requires { typename std::integral_constant<bool, (T(6.0).value() + T(2.0).value() == 8.0)>; };
+template <class T, class U> concept ConstantQuotient = requires { typename std::integral_constant<bool, ((T(6.0) / U(2.0)).value() == 3.0)>; };
+
+// Works for a plain number and for an amount, so that a wrong unit is reported as a rule and not as a compile error.
+double number(double x) { return x; }
+template <class Unit> double number(Amount<Unit> x) { return x.value(); }
+
+template <class A, class B, class Quotient>
+void check(std::vector<std::string>& broken, const std::string& a, const std::string& b) {
+    const auto rule = [&](bool kept, const std::string& text) { if (!kept) broken.push_back(text); };
+    rule(sizeof(A) == sizeof(double), a + " isn't as large as a double");
+    rule(!Adds<A, B> && !Subtracts<A, B>, a + " + " + b + " or " + a + " - " + b + " compiles");
+    rule(!AddsTo<A&, B> && !SubtractsFrom<A&, B>, a + " += " + b + " or -= compiles");
+    rule(!IsEqual<A, B> && !IsLess<A, B>, a + " can be compared with " + b);
+    rule(!Adds<A, double> && !Adds<double, A> && !Subtracts<A, double>, a + " + double compiles");
+    rule(!AddsTo<A&, double>, a + " += double compiles");
+    rule(!IsEqual<A, double> && !IsLess<A, double>, a + " can be compared with a double");
+    rule(!std::is_convertible_v<double, A>, "a double becomes a " + a + " without being asked");
+    rule(!std::is_convertible_v<A, double>, a + " becomes a double without being asked");
+    rule(!std::is_constructible_v<A, B>, a + " can be made from " + b);
+    rule(std::is_constructible_v<A, double> && std::is_default_constructible_v<A>, a + "{5.0} or " + a + "{} doesn't compile");
+    rule(std::same_as<decltype(A(1.0) / A(1.0)), double>, a + " / " + a + " isn't a double");
+    rule(std::same_as<decltype(A(1.0) / B(1.0)), Quotient>, a + " / " + b + " has the wrong unit");
+    rule(std::same_as<decltype(Quotient(1.0) * B(1.0)), A> && std::same_as<decltype(B(1.0) * Quotient(1.0)), A>,
+         "the quotient * " + b + " isn't a " + a);
+    rule(std::same_as<std::remove_cvref_t<decltype(A(1.0) + A(1.0))>, A> && std::same_as<std::remove_cvref_t<decltype(2.0 * A(1.0))>, A>,
+         a + " + " + a + " or 2.0 * " + a + " isn't a " + a);
+    rule(Constant<A> && ConstantQuotient<A, B>, a + " can't be used at compile time");
+}
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) -> gym::Result {
+        if (gym::as<bool>(args[0])) {
+            return gym::timed([&] {
+                std::vector<std::string> broken;
+                check<Distance, Duration, Speed>(broken, "Distance", "Duration");
+                check<Duration, Distance, Amount<Per<Second, Meter>>>(broken, "Duration", "Distance");
+                check<Amount<Euro>, Amount<Kilogram>, Price>(broken, "Amount<Euro>", "Amount<Kilogram>");
+                return broken;
+            });
+        }
+        const Distance d{gym::as<double>(args[1])};
+        const Duration t{gym::as<double>(args[2])};
+        const auto k = gym::as<double>(args[3]);
+        return gym::timed([&] {
+            const auto v = d / t;
+            Distance sum = d;
+            sum += d;
+            sum -= d * k;
+            return std::vector<double>{(d + d * k).value(), (d - k * d).value(), (-d).value(), (d / k).value(),
+                                       d.value() != 0 ? number(d / (d * 2)) : 0.0, number(v), number(v * t), number(t * v), sum.value(),
+                                       Distance{}.value(), double(d < d * k), double(d == d), double(d >= d * k), double(d != d * k)};
+        });
+    });
+}
+```
+
+### Editorial
+`Unit` never appears in the members. It only makes `Amount<Meter>` and `Amount<Second>` two different types. At run time nothing of it is left: the object is a single `double`, and the compiler creates the same instructions as for plain numbers.
+
+Three decisions make the wrong lines impossible. The constructor is `explicit`, so a `double` never becomes an amount by accident. There is no conversion **to** `double`. The starter has both, and so `d + t` compiles there: both sides turn into a `double`. And the operators accept only two amounts with the same unit.
+
+The operators for the same unit are `friend` functions inside the class. There they aren't templates of their own, but normal functions for each `Amount<Unit>`. For the three operators with different units, the compiler has to work out two parameters, so they are templates outside of the class.
+
+`d / d` fits two functions: the `friend` in the class, and the template with `Top = Bottom = Meter`. If both fit equally well, the compiler prefers the function that isn't a template. So the result is a `double`.
+
+`operator<=>` with `= default` compares the member and also gives you `==`. You know the finished form of this idea already: `std::chrono::duration`. It also converts between seconds and minutes. For physics, there are libraries such as mp-units, which are a proposal for a future C++ standard.
+
+# 23 · C++14 to C++23 in practice
 Know which standard you are using, write shorter code with its features, compare objects with one operator, and modernize old code step by step.
 
 ## Which C++ is this?
@@ -31537,7 +33220,7 @@ You copy ten lines from a website, and your compiler rejects them. The code is r
 | C++17 | `std::optional`, `std::variant`, `std::string_view`, files, `if constexpr` | Chapters 13 to 15 |
 | C++20 | Concepts, ranges, coroutines, `std::format`, `<=>` | Chapters 4, 14, 19 and this one |
 | C++23 | `std::print`, `std::expected`, many additions to ranges | Chapter 16 and this one |
-| C++26 | Reflection, contracts | Chapter 23 |
+| C++26 | Reflection, contracts | Chapter 24 |
 
 New standards keep nearly all old code working. So you can switch to a newer one without rewriting the program. Some old things have been removed, for example `std::auto_ptr` in C++17.
 
@@ -32786,7 +34469,7 @@ The sort compares only the versions, not the pairs. Otherwise `1.0.0+a` and `1.0
 
 `std::from_chars` accepts `007`, and also `12x`, where it stops at the `x`. So the characters are checked first. `std::stoull` would also accept spaces and signs.
 
-# 23 · C++26 by experiment
+# 24 · C++26 by experiment
 Try the newest standard on a real compiler: reflection, contracts and safer library types. Decide what your project can already use.
 
 ## Try a new standard
@@ -32795,7 +34478,7 @@ minutes: 8
 summary: Get a compiler for C++26, see what the standard brings, and write a program that also works without it.
 concepts: C++26, pack indexing, feature detection, experiments
 
-**Goal:** run your first C++26 program, with a second way for older compilers. You need the feature macros from chapter 22 and parameter packs from chapter 14.
+**Goal:** run your first C++26 program, with a second way for older compilers. You need the feature macros from chapter 23 and parameter packs from chapter 14.
 
 A new standard starts as a list of promises. The interesting question is a different one: what can you use today, and what happens on a compiler that doesn't know it yet?
 
@@ -33573,7 +35256,7 @@ Four details decide whether it is right:
 
 Nothing here extends the lifetime of the callable. `FunctionRef<int(int)> f = [](int x) { return x; };` compiles, but the lambda no longer exists on the next line. As a parameter it is safe, because the temporary object lives until the call has ended.
 
-# 24 · Project · A limit order book
+# 25 · Project · A limit order book
 Build the heart of an exchange: match buyers and sellers in the right order, cancel in constant time, and prove with random tests that it is correct.
 
 ## Plan the order book

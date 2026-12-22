@@ -146,6 +146,7 @@ const courseStories = {
       cpp_futures: "Use futures, packaged tasks, stop tokens, semaphores and coroutines to build a thread pool, cap concurrent calls and write a lazy generator. Fetch many addresses at once, and stop early when one fails.",
       cpp_bits: "Use bit operations and constexpr to allocate slots from a bitmap and build a CRC-32 table at compile time. Give a request its own memory arena, and compare millions of pairs of customers in seconds.",
       cpp_profiling: "Read a profile and the compiler's assembly, and find out why a loop is slow: gaps in memory, aliases or wrong guesses of the processor. Compare 16 pixels in one step, and blur a large image.",
+      cpp_gtest: "Test with GoogleTest, add libraries with fixed versions, and let clang-tidy and a fuzzer search for mistakes. Then design interfaces: hide members behind one pointer, and calculate with units that can't be mixed up.",
       cpp14: "Use generic lambdas, fold expressions, if constexpr and operator<=> to format CSV rows from any arguments and order endpoints case-insensitively. Tour C++23, and sort release versions from old to new.",
       cpp26_pack: "Run reflection, contracts and new library types on a new compiler, and decide what a project can use today. Build your own function_ref in C++20.",
       book_design: "Use map, list and an id index to match orders by price and time with O(log n) cancels. Test it against a simple version, then add new kinds of orders.",
