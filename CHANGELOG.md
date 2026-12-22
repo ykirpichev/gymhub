@@ -33,6 +33,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- **C++ course:** 12 new labs, each after a new runnable lesson. Six hand you a short program with one real defect (an out-of-bounds write, a dangling reference after `push_back`, a use after move, a missing virtual destructor, a dangling `string_view`, a data race) and the report that finds it. The others copy overlapping tiles with strides, hash a network flow, find a pattern in linear time, write a vector with inline storage, read the last lines of a 16 GB log, and apply settings all or nothing. 71 labs and 81 lessons in total.
 - **C++ course:** the five labs that start threads are now graded under ThreadSanitizer, so a data race fails with the two conflicting lines instead of passing by luck. Bench compares your time with the course solution on the same machine, in the C++ and Rust courses. A timeout says which case was still running.
 - Public course and activity links accept a trailing slash. The PyTorch and NumPy outline links directly to the idioms index and notebook. Sliding windows now checks shared storage, custom log-sum-exp tests the backward method directly, and packed sums accepts and returns tensors.
 

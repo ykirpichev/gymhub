@@ -43,7 +43,7 @@ def test_activities(course):
     lab_counts = {
         "python": 38,
         "rust": 31,
-        "cpp": 59,
+        "cpp": 71,
         "rattle": 58,
     }
     assert len(labs) == lab_counts[course.id]
@@ -179,7 +179,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             [printed] = re.findall(r"prints `([^`]*)`", statement)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 61, checked
+    assert len(checked) == 74, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
