@@ -1,0 +1,30 @@
+mod reader {
+    #[derive(Drop)]
+    pub struct Reader<'a> {
+        rest: &'a [u8],
+    }
+
+    impl<'a> Reader<'a> {
+        pub fn new(data: &'a [u8]) -> Self {
+            Self { rest: data }
+        }
+
+        pub fn take(&mut self, count: usize) -> Option<&[u8]> {
+            let (part, rest) = self.rest.split_at_checked(count)?;
+            self.rest = rest;
+            Some(part)
+        }
+    }
+}
+
+use reader::Reader;
+
+#[unconfined]
+fn main() {
+    let message = [2u8, 1, 7, 7, 9];
+    let mut reader = Reader::new(&message);
+    let kind = reader.take(2);
+    let body = reader.take(3);
+    let more = reader.take(1);
+    println!("{:?} {:?} {:?}", kind, body, more);
+}
