@@ -56,7 +56,8 @@ def solve(pred, target):
 
 def solve(outputs, mass):
     # Each GPU attended to its own share of the tokens.
-    # outputs[g] is its attention output. mass[g] is its sum of exp(score).
+    # outputs[g]: its attention output
+    # mass[g]: its sum of exp(score)
     return outputs.mean(axis=0)`,
       fix: ["outputs.mean(axis=0)", "mass @ outputs / mass.sum()"],
       hint: "One GPU saw twice as much softmax mass as the other. Should both get an equal vote?",
