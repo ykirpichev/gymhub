@@ -44,3 +44,35 @@ def test_help_and_conflicting_or_malformed_snapshots():
                   dict(row, studySeconds=181), dict(row, results={"diagnostic": result(0), "transfer": result(1)})]:
         with pytest.raises(ValueError):
             summarize([row, other])
+
+
+def test_exports_are_prefixes_of_one_history_in_any_order():
+    final = finished("a", 168)
+    partial = dict(enrollment("a"), results={"diagnostic": result(5)})
+    study = dict(partial, studySeconds=35)
+    retry = dict(partial, results={**partial["results"], "retry": result(15)})
+    with_retry = dict(final, results={**final["results"], "retry": result(15)})
+    for snapshots in ([partial, study, final], [partial, retry, with_retry]):
+        expected = summarize([snapshots[-1]])
+        assert summarize(snapshots) == summarize(reversed(snapshots)) == expected
+
+    for first, second in [(study, dict(final, studySeconds=36)), (study, with_retry), (retry, final)]:
+        for pair in ([first, second], [second, first]):
+            with pytest.raises(ValueError, match="Conflicting snapshots"):
+                summarize(pair)
+
+
+def test_missing_follow_up_is_distinct_from_an_unscheduled_check():
+    scheduled = finished("a", 168)
+    del scheduled["results"]["recall"]
+    rows = [scheduled, enrollment("b"), finished("c", 191.99), finished("d", 192)]
+    recall = summarize(rows)["guided"]["seven_day_recall"]
+    assert recall["missing"] == 2
+    assert recall["missing_before_scheduling"] == recall["missing_after_scheduling"] == 1
+    assert recall["without_help"] == recall["outside_window"] == 1
+
+
+@pytest.mark.parametrize("invalid", [None, [], {"diagnostic": None}, {}])
+def test_reject_invalid_study_snapshot(invalid):
+    with pytest.raises(ValueError):
+        summarize([dict(enrollment("a"), studySeconds=0, results=invalid)])

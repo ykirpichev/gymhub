@@ -42,12 +42,20 @@ const flashPilot = (() => {
     return scope + ":flash-pilot";
   }
   function link() {
-    let label = "Try the short learning pilot";
+    // Enrollment is by direct link. Only remind this browser's participant.
     try {
       const run = JSON.parse(localStorage.getItem(key()));
-      if (run) label = run.due <= Date.now() && !run.results.recall ? "Take the delayed check first" : "Resume pilot or export results";
-    } catch {}
-    return `<p><a href="${home}/pilot">${label} →</a></p>`;
+      if (!run?.results) return "";
+      let label = "Resume learning pilot";
+      if (run.results.recall) label = "Review pilot results";
+      else if (run.due) {
+        const elapsed = Date.now() - run.due;
+        if (elapsed < 0) label = "View pilot results and return date";
+        else if (elapsed < day) label = "Take the delayed check before reviewing";
+        else label = "Try the delayed question for practice";
+      }
+      return `<p class="small"><a href="${home}/pilot">${label} →</a></p>`;
+    } catch { return ""; }
   }
 
   function render(paper) {
@@ -90,9 +98,23 @@ const flashPilot = (() => {
     function persist() {
       if (run && run.phase !== "wait") { sample(); save(); }
     }
+    function checkDue() {
+      if (run?.phase !== "wait" || run.results.recall) return;
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const remaining = run.due - Date.now();
+      if (remaining > 0) {
+        timer = setTimeout(checkDue, Math.min(remaining, 7 * day));
+      } else {
+        clock.lap();
+        enter("recall");
+      }
+    }
+    document.addEventListener("visibilitychange", checkDue);
     window.addEventListener("pagehide", persist);
     state.disposers.push(() => {
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkDue);
       window.removeEventListener("pagehide", persist);
       persist();
     });
@@ -161,7 +183,14 @@ const flashPilot = (() => {
 
     function ask(name) {
       const item = items[name];
-      screen(item.title, `<p>${item.prompt}</p>
+      let notice = "";
+      if (name === "recall") {
+        const deadline = run.due + day;
+        notice = Date.now() >= deadline ? "The seven-day window has closed. You can still practice this question."
+          : "Answers submitted from " + new Date(deadline).toLocaleString() + " onward count as practice.";
+      }
+      screen(item.title, `${notice ? `<p>${notice}</p>` : ""}
+        <p>${item.prompt}</p>
         <form><label>Your prediction <input required type="number" step="any"></label>
         <fieldset><legend>Why?</legend>${item.reasons.map((reason, i) =>
           `<label><input type="radio" name="reason" value="${i}" required> ${reason}</label>`).join("")}</fieldset>
@@ -202,6 +231,12 @@ const flashPilot = (() => {
       };
     }
 
+    function attemptLabel(name, result) {
+      if (name === "retry") return "practice";
+      if (name === "recall" && result.delayHours >= 192) return "late practice";
+      return result.help || result.external ? "with help" : "first try without reported help";
+    }
+
     function draw() {
       if (!run) {
         screen("Can you apply the idea a week later?", `<p>Predict a result, spend up to three minutes on guided practice or ordinary reading (assigned at random), then solve two new cases. Return here in seven days before reviewing.</p>
@@ -210,13 +245,12 @@ const flashPilot = (() => {
         find("[data-start]").onclick = begin;
       } else if (["study", "retry"].includes(run.phase)) study();
       else if (run.phase !== "wait") ask(run.phase);
-      else if (!run.results.recall && Date.now() >= run.due) {
-        clock.lap();
-        enter("recall");
-      } else {
+      else {
+        checkDue();
+        if (run?.phase !== "wait") return;
         const intro = run.results.recall ? "Delayed check complete" : "Come back on " + new Date(run.due).toLocaleString();
         const results = Object.entries(run.results).map(([name, r]) => `<p><b>${items[name].title}</b> ·
-          ${r.correct ? "Correct" : "Missed"} · ${name === "retry" ? "practice" : r.help || r.external ? "with help" : "first try without reported help"}
+          ${r.correct ? "Correct" : "Missed"} · ${attemptLabel(name, r)}
           <br>${items[name].why}</p>`).join("");
         screen(intro, `<p>${run.arm === "guided" ? "Guided practice" : "Ordinary reading"} · ${Math.round(run.studySeconds)} s of study</p>
           ${results}<a href="${home}">Revisit ${esc(paper.title)} and the merge lab →</a>`);
