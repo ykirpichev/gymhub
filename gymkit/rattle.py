@@ -176,7 +176,7 @@ def _lines(text: str) -> list[str]:
 
 def _scan(body: str, depth: int, contract: bool, total: bool) -> None:
     """Refuse a body that ends early, or a module that reaches outside its file."""
-    body = re.sub(r"#\[derive\([\w, ]+\)\]", "", body)
+    body = re.sub(r"#\[derive(?:_where)?\([\w, ]+\)\]", "", body)
     if contract:  # a helper here can have a contract of its own
         body = body.replace("#[total]", "")
     elif not depth:  # a module of a practice lab may do IO
