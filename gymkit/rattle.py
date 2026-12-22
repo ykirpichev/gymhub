@@ -115,8 +115,8 @@ def _program(source: str, starter: str, inputs: list[list]) -> str:
     # item can redefine a name in a contract or replace the test driver.
     body = re.sub(r"//[^\n]*", "", source[header.end():])
     body = re.sub(r"#\[derive\([\w, ]+\)\]", "", body)
-    if fixed["total"]:  # a helper here can have a contract of its own
-        body = body.replace("#[total]", "")
+    if fixed["total"]:  # a helper here can have a contract of its own, and each unsafe call is proved
+        body = re.sub(r"#\[total\]|\bunsafe\b", "", body)
     depth = 1
     for token in re.findall(r"\w+|\S", body):
         if not depth or token in ('"', "'", "#", "mod", "extern", "use", "unsafe", "macro_rules"):
