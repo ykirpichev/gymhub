@@ -95,7 +95,7 @@ async function check(browser, width) {
   await page.locator(".goal-list").getByText(/No matches/).waitFor();
   await input.fill("I want to count edges");
   assert(!await page.locator(".goal-results").isVisible());
-  await page.locator(".goal-plan").click();
+  await page.locator(".plan-create").click();
   assert.equal(await page.locator("#plan-form [name=topics]").inputValue(), "count edges");
   await page.locator("#plan-preview").getByText("Count edges", {exact:true}).first().waitFor();
   can_generate_plans = true;
@@ -105,7 +105,7 @@ async function check(browser, width) {
   assert.equal(await page.locator(".learning-preview header a").getAttribute("href"), "#/plans/numpy");
   const sentence = "Help me get better at graph algorithms";
   await input.fill(sentence);
-  await page.locator(".goal-plan").click();
+  await page.locator(".goal-links .goal-plan").click();
   assert.equal(await page.locator("#agent-goal").inputValue(), sentence);
   assert(!page.url().includes("graph"));
   await page.getByRole("link", {name:"My plans"}).click();
@@ -195,7 +195,7 @@ async function check(browser, width) {
   const [left, right] = await page.locator(".review-card").evaluateAll(cards => cards.map(c => c.getBoundingClientRect().toJSON()));
   if (width >= 1200) {
     const daily = await page.locator("[data-today]").boundingBox();
-    assert(daily.y + daily.height <= lesson.y && daily.width > lesson.width);
+    assert(daily.y >= tools.y + tools.height && daily.width > lesson.width); // The plan stays first.
     assert(tools.x > lesson.x + lesson.width && tools.y === lesson.y);
     assert(left.y === right.y && right.right === tools.x + tools.width);
     assert.equal(lesson.x, (await page.locator(".app-header .brand").boundingBox()).x);

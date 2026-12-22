@@ -377,6 +377,12 @@ def test_private_plans_never_submit(live_board):
 
 
 @pytest.mark.parametrize("live_board", ["prep"], indirect=True)
+def test_plan_submission(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_plan_submission.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["prep"], indirect=True)
 def test_scratchpad_runtimes(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_scratch_runtimes.cjs"), base],

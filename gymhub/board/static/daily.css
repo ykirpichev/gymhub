@@ -11,7 +11,7 @@
 .daily li a { font-size:17px; }
 .daily li.daily-done a { text-decoration:line-through; }
 .daily-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr)); gap:16px; margin:16px 0; }
-.daily-fields input,.daily-fields select { display:block; box-sizing:border-box; width:100%; margin-top:5px; min-height:40px; }
+.daily-fields input,.daily-fields select { display:block; box-sizing:border-box; width:100%; margin-top:5px; min-height:40px; padding:6px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--text); font:inherit; }
 .daily button,.daily label { min-height:36px; cursor:pointer; }
 .daily details { margin: 14px 0; }
 .daily fieldset { margin:12px 0; border:1px solid var(--line); border-radius:10px; min-width:0; }

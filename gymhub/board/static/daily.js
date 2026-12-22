@@ -194,8 +194,8 @@ const dailyPractice = (() => {
       const x=read();
       const rows=x ? choices(x,focus,studySkills.read(),reviews) : [];
       const remaining=rows.reduce((n,row)=>n+(row.done?0:row.minutes),0);
-      root.innerHTML = `<div class="daily-top"><div><h2>${x?"Today’s practice":"What are you working toward?"}</h2>
-        <p>${x?esc(paths[x.goal][0])+" · "+remaining+" min left of "+x.minutes+" min"+(x.deadline?" · Target "+esc(x.deadline):""):"Choose a goal and get a short session. No model or setup required."}</p></div>
+      root.innerHTML = `<div class="daily-top"><div><h2>${x?"Today’s practice":"Only a few minutes today?"}</h2>
+        <p>${x?esc(paths[x.goal][0])+" · "+remaining+" min left of "+x.minutes+" min"+(x.deadline?" · Target "+esc(x.deadline):""):"Pick a goal and a time, and get a short session of drills that run in your browser."}</p></div>
         <button type="button" class="${x?"":"primary"}" data-edit>${x?"Edit goal":"Choose a goal"}</button></div>
         ${x ? `<ol>${rows.map(r=>`<li class="${r.done?"daily-done":""}"><div><span>${r.slot} · ${r.minutes} min</span>
           ${x.replaced===r.href && r.done ? "<b>Completed update in place of "+esc(r.title)+"</b>" : `<a href="${esc(r.href)}">${esc(r.title)} →</a><p>${esc(r.why)}</p>`}</div>
@@ -241,7 +241,7 @@ const dailyPractice = (() => {
         <label>Goal<select name="goal">${Object.entries(paths).map(([k,[name]])=>`<option value="${k}" ${prev?.goal===k?"selected":""}>${name}</option>`).join("")}</select></label>
         <label>Minutes today<input type="number" min="5" max="120" required name="minutes" value="${prev?.minutes||20}"></label>
         <label>Target date (optional)<input type="date" name="deadline" value="${esc(prev?.deadline||"")}"></label></div>
-        <label><input type="checkbox" name="browser" ${prev?.browser?"checked":""}> Browser only · no runner required</label>
+        <label><input type="checkbox" name="browser" ${prev?.browser?"checked":""}> Only activities that run in this browser</label>
         <details><summary>Optional placement · two questions</summary><div data-check></div></details>
         <details><summary>Optional technology updates</summary>
           <label><input name="updates" type="checkbox" ${prev?.topic==="attention"?"checked":""}> Attention backends for AI engineering or GPU programming</label>
@@ -292,5 +292,6 @@ const dailyPractice = (() => {
     }
     show();
   }
-  return {mount,choices,clear};
+  const active = () => Boolean(read() || studySkills.dueCheck());
+  return {mount,choices,clear,active};
 })();

@@ -257,6 +257,12 @@ function setRunnerPill(runners) {
   renderRunnerPill();
 }
 
+// What this board grades in the cloud for someone with no worker online (/api/me `cloud`).
+function cloudGrades() {
+  const {python, gpu} = state.me.cloud;
+  return `${python ? gpu ? "Python and GPU" : "Python" : "GPU"} exercises are graded in the cloud, with a daily allowance.`;
+}
+
 function renderRunnerPill() {
   const pill = document.getElementById("runner-pill");
   if (!pill) return;
@@ -274,6 +280,10 @@ function renderRunnerPill() {
     pill.className = "pill on";
     pill.textContent = `${runner.name}${gpu ? ` · ${gpu}` : ""}${runner.busy ? " · busy" : ""}`;
     pill.title = `${online.length} of your machines online, last heartbeat ${ago(runner.heartbeat_at)}`;
+  } else if (state.me?.cloud) {
+    pill.className = "pill on";
+    pill.textContent = "Cloud grading";
+    pill.title = cloudGrades() + " Add a worker on the Compute page to use your own machine or other languages.";
   } else {
     pill.className = "pill off";
     pill.textContent = state.me?.pools ? "runner offline" : "no worker online";

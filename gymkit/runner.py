@@ -86,7 +86,10 @@ def run_functional(gym: Gym, problem: Problem, lang: str, record: bool = True, p
     grading_starter = os.environ.get("GYMKIT_GRADE_STARTER") == "1"
     if starter.is_file() and not grading_starter and same_code(path.read_text(), starter.read_text()):
         print(f"{tag}  not started")
-        print(f"  Edit {path.relative_to(gym.root.parent.parent) if path.is_relative_to(gym.root.parent.parent) else path.name}")
+        if path == gym.solution_path(problem.slug, lang):
+            print(f"  Edit {path.relative_to(gym.root.parent.parent) if path.is_relative_to(gym.root.parent.parent) else path.name}")
+        else:  # code sent from the board
+            print("  This is still the starter code. Change it, then submit again.")
         return False
     if gym.lang(lang).kind in COMPILED or gym.lang(lang).kind == "rattle":
         return _cpp_functional(gym, problem, lang, path, progress, tag, record)

@@ -77,6 +77,18 @@ def test_a_member_without_a_worker_is_graded_on_the_cloud_gpu(gpu_board):
     assert leased["hardware"] == "Tesla T4 (Modal)"  # best times are kept per GPU
 
 
+def test_the_board_tells_a_member_what_the_cloud_grades(gpu_board, monkeypatch):
+    owner, ann = _people(gpu_board)
+    assert "cloud" not in ann.get("/api/me").json()
+    _host(gpu_board, owner)
+    assert ann.get("/api/me").json()["cloud"] == {"python": False, "gpu": True}
+    monkeypatch.setenv("GYMHUB_PYTHON_FALLBACK", "1")
+    gpufallback._hosts_cache.clear()
+    assert ann.get("/api/me").json()["cloud"]["gpu"] is True
+    owner.put("/api/admin/settings", json={"allowed_domains": ["example.com"], "members_can_run": False}, headers=H)
+    assert "cloud" not in ann.get("/api/me").json()
+
+
 def test_their_own_worker_always_comes_first(gpu_board):
     owner, ann = _people(gpu_board)
     host = _host(gpu_board, owner)
