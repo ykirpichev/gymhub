@@ -17,7 +17,7 @@ Learn Rust from ownership and borrowing to sound unsafe code, locks, an async ex
 
 Each lab follows a short lesson with a complete program. Run it, break it the way the lesson suggests and read the compiler's diagnostic before you start the exercise.
 
-**Where to start.** If Rust is your first systems language, begin at chapter 1 and do every lab. If you program in another language, read the lessons of chapters 1 and 2 quickly and slow down at chapter 3, where ownership begins. If you already write Rust, try the last lab of chapters 10 and 22. If both pass without much trouble, start at chapter 23. Parts 1 and 2 take about 23 hours and part 3 about 25.
+**Where to start.** If Rust is your first systems language, begin at chapter 1 and do every lab. If you program in another language, read the lessons of chapters 1 and 2 quickly and slow down at chapter 3, where ownership begins. If you already write Rust, try the last lab of chapters 10 and 22. If both pass without much trouble, start at chapter 23. Parts 1 and 2 take about 25 hours, and part 3 about the same.
 
 - [The Rust Programming Language](https://doc.rust-lang.org/book/): Language concepts and larger examples.
 - [Standard library](https://doc.rust-lang.org/std/): Search for a type or method, such as u8, str or split_once.
