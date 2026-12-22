@@ -1,6 +1,9 @@
 #[total]
 pub fn solve(readings: &[u8], place: u8) -> u8
-    ensures { result ≡ specs.reading_or_zero readings.now place }
+    ensures {
+        (place < length readings.now → specs.HasAt readings.now place result)
+        × (length readings.now ≤ place → result ≡ 0)
+    }
 {
     let place = place as usize;
     if place < readings.len() {
@@ -16,10 +19,11 @@ fn main() {
 }
 
 //@ specs/Lib.antt
-from Prim.Native.Nat use zero, suc, ℕ
-from std.List use List, [], ◌∷◌
+from Prim.Native.Nat use ℕ
+from native.List use get_elem?
+from RattleGenerated.Prelude use Some
+from std.List use List
+from std.Path use ◌≡◌
 
-abbrev pub reading_or_zero : List ℕ → ℕ → ℕ
-reading_or_zero [] _ = 0
-reading_or_zero (first ∷ _) zero = first
-reading_or_zero (_ ∷ rest) (suc place) = reading_or_zero rest place
+abbrev pub HasAt : List ℕ → ℕ → ℕ → Type 0
+HasAt items index x = get_elem? items index ≡ Some x

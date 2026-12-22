@@ -1,5 +1,7 @@
 use std::hint::unreachable_unchecked;
 
+ghost { from native.List use get_elem? };
+
 #[total]
 unsafe fn last(items: &[u8]) -> u8
     requires { 0 < length items.now }
@@ -23,7 +25,6 @@ fn lane(tag: u8) -> char {
     }
 }
 
-ghost { from native.List use get_elem?; };
 
 #[unconfined]
 fn main() {

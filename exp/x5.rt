@@ -1,0 +1,8 @@
+use std::num::MaybeNan;
+
+#[unconfined]
+fn main() {
+    let a: f64 = 0.1;
+    let sum = MaybeNan::new(a) + 0.2;
+    println!("{:?} {}", sum, sum == MaybeNan::new(0.3));
+}
