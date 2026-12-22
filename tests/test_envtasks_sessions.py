@@ -99,7 +99,11 @@ def test_the_task_page_shows_public_parts_only(board, tmp_path):
     assert ann.get("/api/env/tasks/systems/nope", headers=H).status_code == 404
 
 
-def test_a_local_session_from_start_to_a_trusted_verdict(board, tmp_path):
+@pytest.mark.parametrize("staging", [False, True])
+def test_a_local_session_from_start_to_a_trusted_verdict(board, tmp_path, monkeypatch, staging):
+    if staging:
+        monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+        board.store.set("settings", catalog.PUBLISHED_DOC, {"sha": "published"})
     gym, owner, ann, eve = _setup(board, tmp_path)
     started = ann.post("/api/env/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H).json()
     session = started["session"]

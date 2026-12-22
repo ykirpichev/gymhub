@@ -149,9 +149,12 @@ size. What the board does to stay inside it:
 - **Staging release traffic.** Each worker service instance listens to the shared work marker.
   A busy on-demand host can skip repeated empty polls. The service reads the marker directly
   after ten seconds without an event and rescans eligible jobs after 30 seconds even if the
-  marker never changes. Modal skips unrelated course validations. Each lease renewal uses
+  marker never changes. Modal checks all eligible job types in one query, skipping unrelated
+  course validations and counting each matching job once. Each lease renewal uses
   one transaction. The uploads panel only polls when visible. On staging it checks a version
   marker every 15 seconds while validation is pending and reloads the list only on changes.
+  Each staging instance caches the public practice task list for up to five minutes, checking
+  the publication marker on every request. It reads each learner's progress separately.
 - **Idle workers.** In workers-only mode the board validates the machine token on each poll.
   When idle it can return an empty reply without looking up the owner. It checks owner permissions
   before granting work. Submissions and page views wake the owner's machines on this instance.

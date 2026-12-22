@@ -116,6 +116,7 @@ class Watched:
     def __init__(self, inner):
         self.inner = inner
         self._work_lock = threading.Lock()
+        self.task_list_lock = threading.Lock()
         self._work_until = 0.0
         self._work_revision = None
         self.catalog_cache: dict = {"gyms": None, "gyms_at": 0.0, "problems": {}}
@@ -139,6 +140,9 @@ class Watched:
         if collection == "users":
             with self._work_lock:
                 self._work_until = 0.0
+        if collection == "env_tasks":
+            with self.task_list_lock:
+                self.catalog_cache.pop("env_tasks", None)
         if collection not in WATCHED:
             return
         gym_id = doc_id if collection == "gyms" else doc_id.split("__", 1)[0]  # problems/{gym}__{slug}

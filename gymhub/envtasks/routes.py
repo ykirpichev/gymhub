@@ -21,10 +21,14 @@ Nothing here returns task/ files, verifier refs, worker details or other people'
 
 from __future__ import annotations
 
+import os
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from gymhub.board.auth import User, can_run, require_admin
 from gymhub.envtasks import contracts, practice_review, rosters, service, teams
+from gymhub.envtasks.catalog import PUBLISHED_DOC
 from gymhub.envtasks.teams import Principal, principal
 
 router = APIRouter()
@@ -212,11 +216,39 @@ def _practice_passes(store, uid: str, versions: set[str]) -> set[str]:
     return passed
 
 
+TASK_LIST_SECONDS = 300
+
+
+def _task_list(store) -> list[dict]:
+    """Public task pointers only. Look up sessions and passes separately on every request."""
+    def fetch():
+        rows = [doc for _, doc in store.recent("env_tasks", "order", 500)]
+        rows.sort(key=lambda doc: (doc.get("gym", ""), doc.get("order", 0)))
+        return rows
+
+    lock = getattr(store, "task_list_lock", None)
+    if os.environ.get("GYMHUB_STORE_PREFIX") != "staging-" or lock is None:
+        return fetch()
+
+    # Read the publication marker before the list, so a concurrent deploy invalidates
+    # this snapshot. The time bound also covers partial or out-of-band updates.
+    with lock:
+        marker = store.get("settings", PUBLISHED_DOC) or {}
+        cache = store.catalog_cache
+        if not marker.get("sha"):
+            cache.pop("env_tasks", None)
+            return fetch()
+        cached = cache.get("env_tasks")
+        if not cached or cached[0] != marker or time.monotonic() >= cached[1]:
+            cached = (marker, time.monotonic() + TASK_LIST_SECONDS, fetch())
+            cache["env_tasks"] = cached
+        return [dict(row) for row in cached[2]]
+
+
 @router.get("/api/env/tasks")
 def list_tasks(who: Principal = Depends(principal), progress: bool = False):
     store = _store()
-    rows = [doc for _id, doc in store.recent("env_tasks", "order", 500)]
-    rows.sort(key=lambda doc: (doc.get("gym", ""), doc.get("order", 0)))
+    rows = _task_list(store)
     if progress and not who.agent and rows:
         passed = _practice_passes(store, who.user.uid, {row["version"] for row in rows if row.get("version")})
         rows = [{**row, "passed": row.get("version") in passed} for row in rows]
