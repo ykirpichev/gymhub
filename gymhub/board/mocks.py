@@ -101,12 +101,12 @@ VARIANTS = {
     },
     "usaaio-round-2": {
         "b": Mock(
-            5,
+            8,
             (
-                "reward_loophole", "speed_1_3", "threshold_cost", "step_limit", "two_tests",
-                "rank_one_error", "view_stride", "gate_grad", "group_means", "attend_order",
+                "reward_loophole", "hidden_site", "review_band", "data_step_limit", "two_tests",
+                "squeeze_matrix", "view_stride", "gate_grad", "centered_gradient", "attend_order",
                 "reorder_product", "cache_ratio", "bpe_symbols", "top_p", "prompt_loss",
-                "transposed_size", "nms_order", "flip_box", "critic", "snr_level",
+                "uneven_overlap", "nms_order", "chain_box", "critic", "small_image_noise",
             ),
             (
                 "group_folds", "ridge_vector", "norm_rows", "key_weights", "gcn_layer", "bpe_train",
@@ -115,12 +115,12 @@ VARIANTS = {
             (60, 75), 7.5, 1.5, False,
         ),
         "c": Mock(
-            6,
+            9,
             (
-                "private_aggregate", "drill_1_9", "auc_count", "kernel_closure", "mixture_share",
-                "adaboost_weight", "clip_global", "momentum_limit", "silent_detach",
-                "pad_attention", "drill_4_9", "gcn_message", "drill_5_10", "clipped_precision",
-                "preference_odds", "drill_6_9", "average_precision_small", "resize_labels",
+                "private_aggregate", "dig_deeper", "auc_count", "kernel_closure", "mixture_share",
+                "adaboost_weight", "clip_then_coast", "ema_lag", "silent_detach",
+                "pad_attention", "dilated_window", "star_echo", "averaged_models", "stutter_bleu",
+                "preference_chain", "focal_ratio", "average_precision_small", "resize_labels",
                 "vae_path", "combine_beliefs",
             ),
             (
@@ -130,12 +130,12 @@ VARIANTS = {
             (60, 75), 7.5, 1.5, False,
         ),
         "d": Mock(
-            7,
+            10,
             (
-                "group_policy", "paired_test", "peeking", "deep_2", "mle_rate", "tree_invariance",
-                "deep_3", "relu_shrink", "accumulate_match", "kv_cache", "low_rank_scores",
-                "hops_needed", "deep_5", "too_good", "merge_adapters", "drill_6_10",
-                "shift_equivariance", "separable_share", "diff_train", "kl_shift",
+                "group_policy", "fair_coin_models", "peeking", "deep_2", "still_running", "tree_invariance",
+                "deep_3", "relu_shrink", "accumulate_match", "kv_cache", "summed_heads",
+                "tree_leaf", "fair_perplexity", "too_good", "lora_first_step", "drifting_mask",
+                "shift_equivariance", "stride_first", "diff_train", "useful_noise",
             ),
             (
                 "group_thresholds", "kernel_ridge", "softmax_vjp", "relative_mask", "multihead",
