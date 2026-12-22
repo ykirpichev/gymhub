@@ -616,7 +616,7 @@ export default course("Rattle", [
   ["27 · Capstone · A parallel log search tool", [
     {exercises: "line_match search_rows", lesson: "line_match",
       title: "Match within one line",
-      rule: "Guard against an empty query. Slide a window of query length along each line and use any to stop on the first hit.",
+      rule: "Guard against an empty query. Slide a window of query length along each line and use any to stop on the first hit. To prove it, try each position with a small helper and give the loop a measure.",
       trace: "AB in ABAB → two hits\noutput → one line",
       pitfall: "Calling windows with size zero panics."},
     {exercises: "report_design parallel_search", lesson: "report_design",

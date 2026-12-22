@@ -183,8 +183,10 @@ def _program(source: str, starter: str, inputs: list[list], expected=None) -> st
     # Local helpers in practice labs stay inside solve. No extra top-level
     # item can redefine a name in a contract or replace the test driver.
     body = re.sub(r"#\[derive\([\w, ]+\)\]", "", source[header.end():])
-    if _contract(fixed):  # a helper here can have a contract of its own, and each unsafe use is proved
-        body = re.sub(r"#\[total\]|\bunsafe\b", "", body)
+    if _contract(fixed):  # a helper here can have a contract of its own
+        body = body.replace("#[total]", "")
+    if fixed["total"]:  # each unsafe use is proved
+        body = re.sub(r"\bunsafe\b", "", body)
     # Imports and modules with a body stay local to solve, and so do lifetimes and loop
     # labels. `mod name;` would read another file. A quote that is left over is refused.
     body = re.sub(r"""(?:\bb)?'(?:\\(?:x[0-9a-fA-F]{2}|[nrt0'"\\])|[^'\\\n])'""", " 0 ", body)

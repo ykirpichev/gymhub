@@ -17833,6 +17833,7 @@ def cases():
         ([255, 10, 52],),
         ([48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 51],),
         ([55, 10, 98, 97, 100, 10, 51, 10],),
+        ([57, 120, 57, 10, 49],),
     ]]
 
 def build():
@@ -17842,7 +17843,7 @@ def build():
 ```
 
 ### Editorial
-The starter’s first mistake drops a last row that isn’t ended by a line feed. The second lets a later digit repair a damaged row, so `9x9` counts as 99. Few test files contain either.
+The starter’s first mistake drops a last row that isn’t ended by a line feed. The second lets a later digit repair a damaged row, so `9x9` counts as 99. Tests often miss the second one.
 
 The specification is a small machine, and so is the program. That is normal for a parser. The definition still earns its place: it is short, it has no early exits and no vector, and it says in one line what happens to a damaged row. Read it as carefully as you would read a file format.
 
@@ -17973,7 +17974,7 @@ minutes: 22
 summary: Create a binary output file and return an import status.
 concepts: file I/O, binary data, errors
 
-1. Read `input`. Reuse the parser from the previous exercise inside this function. Rows are LF-separated decimal ASCII bytes in 0 through 255. Ignore empty rows. Count every nonempty invalid row once.
+1. Read `input`. Apply the row rules of the previous exercise inside this function. `split` and `parse` are enough here, because this exercise is tested and not proved. Rows are LF-separated decimal ASCII bytes in 0 through 255. Ignore empty rows. Count every nonempty invalid row once.
 2. Write the accepted values to `output` in order, even when the vector is empty. Return the rejected row count. If the read failed, write an empty file and return 255.
 3. The grader reads your output back. It displays `[status, file_bytes]`. For `7\nbad\n3\n` expect `[1,[7,3]]`. For `null` expect `[255,[]]`.
 
@@ -18964,7 +18965,7 @@ true false
 
 | Clause | Meaning |
 |---|---|
-| `total_if { 2 < this-call.lock_limit }` | It ends if its caller may still take locks. The next chapter explains the number. For a `join` without locks, 2 is enough |
+| `total_if { 2 < this-call.lock_limit }` | It ends if its caller may still take locks. Waiting for a thread counts as taking a lock, so the limit has to be above 2 even without locks. The next chapter explains lock levels |
 | `panics_only_if { ⊥ }` | It never panics |
 | `ensures { ... }` | What it returns |
 
@@ -20455,7 +20456,7 @@ The body is right, and its contract says `ensures { ⊤ }`.
 2. Write the contract. The result is a list of two numbers: `min 255 (...) ∷ min 255 (...) ∷ []`.
 3. Write the invariant. It has one fact for each counter.
 
-For each test case, a caller has to prove the answer from your contract alone. One case has 256 readings on the same side.
+For each test case, a caller has to prove the answer from your contract alone. Two cases have 256 readings on one side, one for each counter.
 
 ### Hints
 - `cond (leb limit x) a b` is `a` if `x` has reached the limit, and `b` otherwise.
@@ -20594,7 +20595,7 @@ The definitions count without a limit, and the contract cuts once, at the end. T
 
 The invariant has to survive that loss. After the 256th reading, `low` is one short of the true count. Below `min 255` both sides are still equal.
 
-In the next exercise the same two counters run in threads and send their results through a channel. Its grader only tests the report. What you know from this proof is that each worker’s part is right.
+In the next exercise the same two counters run in threads and send their results through a channel. If you copy this loop unchanged, you know that each worker counts correctly. The channel and the order of the report are only tested.
 
 ```rattle
 #[total]
@@ -22037,11 +22038,11 @@ def schedule(data, budget):
 
 from gymkit.spec import Problem
 
-def reference(data, budget):
-    return schedule(data, budget)
+def reference(delays, budget):
+    return schedule(delays, budget)
 
 def cases():
-    return [dict(zip(['data', 'budget'], values)) for values in [
+    return [dict(zip(['delays', 'budget'], values)) for values in [
         ([2, 0, 1, 4], 3),
         ([0, 0, 1, 0], 0),
         ([], 255),
@@ -22055,7 +22056,7 @@ def cases():
 
 def build():
     return Problem(slug="retry_plan", title="Plan retries before the deadline", difficulty="medium",
-                   summary="Prove that a retry plan stops at the first delay it can’t afford.", params=['data', 'budget'],
+                   summary="Prove that a retry plan stops at the first delay it can’t afford.", params=['delays', 'budget'],
                    reference=reference, functional_cases=cases)
 ```
 
@@ -22066,7 +22067,7 @@ At the early return, the invariant already gives the answer. The rest of the pla
 
 Comparing before subtracting does two jobs. It decides, and it shows that `remaining - delay` can’t fall below 0. The checker needs that fact too.
 
-The plan is a pure function of its input. It needs no clock, no waker and no network. That is why it can be proved, and why the next exercise tests only the machinery that waits.
+The plan is a pure function of its input. It needs no clock, no waker and no network. That makes it easy to prove. The next exercise adds the machinery that waits, and tests both together.
 
 ```rattle
 #[total]
@@ -24155,6 +24156,7 @@ concepts: file I/O, threads, slices, merge
 Review the partition and the two concurrent calls yourself. The grader checks the count and exact file bytes.
 
 ### Hints
+- You can reuse `starts` and `contains` from your proved search. Remove their `#[total]` and contracts, since this exercise is only tested. `windows` and `any` do the same job.
 - Use a local helper inside solve. Iterate with for &line in lines to get each &[u8].
 - Count LF bytes in the joined buffer before returning. The driver supplies the output path.
 
@@ -24163,7 +24165,7 @@ Review the partition and the two concurrent calls yourself. The grader checks th
 #[unconfined]
 pub fn solve(input: &str, output: &str) -> u8 {
     fn select(lines: &[&[u8]], query: &[u8]) -> Vec<u8> {
-        // Adapt your single-threaded filter.
+        // Keep each matching line once, with its line feed.
         Vec::new()
     }
     let data = std::fs::read(input).unwrap_or_default();
