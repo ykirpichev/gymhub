@@ -30,7 +30,7 @@ body.guest-mode .main-nav { display: flex; }
 .guest-footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; padding-top: 12px; }
 .guest-footer p { margin: 6px 0; }
 #guest-clear { color: inherit; padding: 0; text-decoration: underline; border: none; background: transparent; font: inherit; }
-.guest-pad { max-width: 880px; margin: 20px auto; }
+.guest-pad { margin: 20px auto; }
 @media (max-width: 920px) {
   .guest-choices { grid-template-columns: 1fr 1fr; }
   .guest-choices .pair-feature { grid-column: 1/-1; }

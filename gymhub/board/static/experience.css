@@ -6,7 +6,6 @@
 .app-header .pill { font-weight: 550; }
 @media (min-width: 901px) {
   .app-header .brand { font-size: 18px; }
-  .app-header { padding-inline: max(24px, (100% - var(--home-width, 1320px))/2); }
 }
 @media (max-width: 900px) {
   .app-header { gap: 8px; }
@@ -21,7 +20,7 @@
 .studio, .signin.landing-hero, .landing {
   --gutter: clamp(20px, 2.2vw, 30px);
   --wash: color-mix(in srgb, var(--accent) 9%, var(--panel));
-  width: min(1152px, 100%); margin: 18px auto 40px; overflow-wrap: anywhere;
+  margin: 18px auto 40px; overflow-wrap: anywhere;
 }
 .studio [hidden] { display: none; }
 .studio h1, .studio h2, .studio h3, .landing h2 { margin: 0; font-weight: 680; line-height: 1.2; letter-spacing: -.028em; }
@@ -209,11 +208,8 @@
 .home-course-grid .studio-progress progress { flex: 1; }
 .home-courses summary { cursor: pointer; padding: 12px 0; color: var(--good); font-size: 14px; font-weight: 600; }
 
-/* Keep Home aligned with the navigation. Only split the row when a plan has tools. */
+/* Only split the row when a plan has tools. */
 @media (min-width: 1200px) {
-  body:has(#view > .goal-home) { --home-width: 1480px; }
-  #view:has(> .goal-home) { padding-inline: 24px; }
-  .goal-home { width: min(var(--home-width), 100%); }
   .goal-home:has(> .plan-tools) {
     display: grid; grid-template-columns: minmax(0, 1fr) 24%; column-gap: 22px;
   }
@@ -314,9 +310,8 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
   .landing-nav ~ .user:empty { display: none; }
 }
 .learning-preview, .compute-preview, .landing-hero .signin-card { scroll-margin-top: 72px; }
-.signed-out:has(.landing-hero) { --home-width: 1240px; }
 .signed-out:not(.guest-mode) #view > :is(.landing-hero, .learning-preview, .compute-preview, .paper-feature, .landing) {
-  width: min(var(--home-width), 100%); margin-inline: auto; overflow-wrap: anywhere;
+  margin-inline: auto; overflow-wrap: anywhere;
 }
 .signin.landing-hero {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(330px, 34%); gap: 20px; align-items: stretch;
@@ -806,7 +801,9 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
 }
 
 /* Lessons and problems */
-.course-reading { max-width: 900px; overflow-wrap: anywhere; }
+/* The course bar spans the page, as it does above an exercise. The text keeps a readable line length. */
+.course-reading { max-width: none; overflow-wrap: anywhere; }
+.course-reading > :not(.cn-top) { max-width: var(--read-width); margin-inline: auto; }
 .course-reading .panel, .workspace > .left { border-radius: 16px; }
 .course-reading > .q-panel { padding: clamp(20px, 3vw, 32px); gap: 16px; }
 .q-head { flex-wrap: wrap; gap: 8px 12px; }

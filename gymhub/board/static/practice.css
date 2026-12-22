@@ -48,7 +48,6 @@
 #show-tasks:not([hidden]) { display: block; margin: 18px auto 0; font-weight: 550; font-size: 13px; padding: 9px 16px; }
 
 /* A decision and its evidence */
-.agent-drill { max-width: 990px; }
 .agent-drill header .pair-label { margin: 30px 0 10px; }
 .pair-label { color: var(--good); font-weight: 650; font-size: 13px; gap: 8px; }
 .agent-drill header p { color: var(--muted); margin: 10px 0 0; font-size: 16px; }
@@ -116,7 +115,6 @@
 .repo-heading { margin: 16px 0 22px; font-size: 13px; color: var(--muted); }
 .repo-heading a { text-decoration: none; font-weight: 600; color: var(--good); }
 .repo-heading h1 { font-size: clamp(25px, 3vw, 32px); color: var(--text); letter-spacing: -.035em; line-height: 1.15; margin: 10px 0 12px; }
-.repo-setup { max-width: 1220px; margin-inline: auto; }
 .repo-setup > .panel { padding: clamp(16px, 2vw, 28px); border-radius: 16px; min-width: 0; }
 .repo-brief h2:first-child, .task-launch h2 { font-size: 20px; line-height: 1.2; letter-spacing: -.03em; margin: 0 0 12px; }
 .repo-brief .markdown { line-height: 1.65; }
