@@ -46,6 +46,7 @@ solve-block-1-highest = record {
 }
 
 //@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
 from RattleGenerated.Prelude use ℕ, ◌≡◌, max
 from std.List use List, [], ◌∷◌, ◌++◌, take, drop
 from Rattle.dock.specs use peak

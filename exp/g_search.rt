@@ -1,0 +1,122 @@
+#[total]
+pub fn solve(data: &[u8], query: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.matching query.now data.now }
+{
+    #[total]
+    fn starts(line: &[u8], query: &[u8]) -> bool
+        ensures { result ≡ specs.starts query.now line.now }
+    {
+        let mut rest = line;
+        for &q in query {
+            match rest.split_first() {
+                Some((&x, tail)) => {
+                    if x != q {
+                        return false;
+                    }
+                    rest = tail;
+                }
+                None => return false,
+            }
+        }
+        true
+    }
+
+    #[total]
+    fn contains(line: &[u8], query: &[u8]) -> bool
+        ensures { result ≡ specs.contains query.now line.now }
+    {
+        let mut rest = line;
+        while rest.len() > 0 {
+            if starts(rest, query) {
+                return true;
+            }
+            rest = rest.split_at(1).1;
+        }
+        false
+    }
+
+    let mut out = Vec::new();
+    if query.is_empty() {
+        return out;
+    }
+    let mut line = Vec::new();
+    for &x in data {
+        if x == 10 {
+            if contains(&line, query) {
+                out.extend_from_slice(&line);
+                out.push(10);
+            }
+            line = Vec::new();
+        } else {
+            line.push(x);
+        }
+    }
+    if contains(&line, query) {
+        out.extend_from_slice(&line);
+        out.push(10);
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", solve(&[65, 65, 10, 66, 10, 10, 66, 65], &[65]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌, ◌++◌
+
+abbrev pub starts : List ℕ → List ℕ → Bool
+starts [] line = true
+starts (q ∷ query) [] = false
+starts (q ∷ query) (x ∷ line) = cond (eqb x q) (starts query line) false
+
+abbrev pub contains : List ℕ → List ℕ → Bool
+contains query [] = false
+contains query (x ∷ line) = cond (starts query (x ∷ line)) true (contains query line)
+
+abbrev pub kept : List ℕ → List ℕ → List ℕ
+kept query line = cond (contains query line) (line ++ (10 ∷ [])) []
+
+abbrev pub lines : List ℕ → List ℕ → List ℕ → List ℕ
+lines query line [] = kept query line
+lines query line (x ∷ rest) =
+  cond (eqb x 10) (kept query line ++ lines query [] rest) (lines query (line ++ (x ∷ [])) rest)
+
+abbrev pub matching : List ℕ → List ℕ → List ℕ
+matching [] data = []
+matching (q ∷ query) data = lines (q ∷ query) [] data
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from native.List use length
+from std.List use [], ◌++◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-starts-given, solve-block-1-contains-given
+from Rattle.dock.specs use starts, contains, lines, matching
+
+abbrev pub solve-block-1-starts {𝓁} : solve-block-1-starts-given {𝓁, _}
+solve-block-1-starts = record {
+  loop-q = λ now. starts now.q-iterator now.rest.now ≡ starts now.query.now now.line.now;
+}
+
+abbrev pub solve-block-1-contains {𝓁} : solve-block-1-contains-given {𝓁, _}
+solve-block-1-contains = record {
+  loop-rest = λ now. contains now.query.now now.rest.now ≡ contains now.query.now now.line.now;
+  loop-rest-measure = λ now. length now.rest.now;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ lines now.query.now now.line now.x-iterator ≡ matching now.query.now now.data.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
