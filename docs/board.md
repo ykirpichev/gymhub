@@ -367,7 +367,7 @@ An exercise's `problem.json` can set `"kind"` to `answer`, `choice`, `essay` or 
 | checklist | `items: ["…"]` | none; learners tick items off themselves |
 
 How essays are graded depends on whether the board has an Anthropic API key:
-- **With a key:** Claude (`claude-sonnet-5-5`, or `GYMHUB_ESSAY_MODEL`) grades essays against the rubric and gives per-criterion feedback. To set this up, run `deploy/gcp.sh anthropic-key`, then `deploy/gcp.sh deploy`.
+- **With a key:** Claude (`claude-sonnet-5-6`, or `GYMHUB_ESSAY_MODEL`) grades essays against the rubric and gives per-criterion feedback. To set this up, run `deploy/gcp.sh anthropic-key`, then `deploy/gcp.sh deploy`.
 - **Without a key:** after submitting, learners see the rubric and mark the essay done themselves.
 
 `examples/gyms/mixed` has one exercise of every kind.

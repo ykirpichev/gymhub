@@ -51,15 +51,14 @@ FORMS = {
 VARIANTS = {
     "usaaio-round-1": {
         "b": Mock(
-            2,
+            5,
             (
-                "align_math", "extra_2_chain_matrix_shapes", "extra_2_weighted_spread",
-                "extra_2_without_replacement", "extra_3_share_a_list", "extra_3_find_a_reversed_stride",
-                "extra_3_wrap_around", "tune_cut", "extra_4_calculate_specificity",
-                "extra_4_balance_two_classes", "extra_4_reverse_an_f1_score", "extra_5_softmax_symmetry",
-                "extra_5_mean_gradient", "extra_5_gather_one_per_row", "norm_switch",
-                "extra_6_collapse_two_linear_layers", "extra_6_count_a_small_mlp",
-                "extra_7_count_padded_values", "extra_7_set_the_stride", "extra_7_preserve_spatial_size",
+                "escaped_exponent", "outer_sum", "extra_2_weighted_spread", "at_least_one_cat",
+                "extra_3_share_a_list", "extra_3_find_a_reversed_stride", "mask_write",
+                "extra_4_reverse_an_f1_score", "lasso_corner", "majority_vote", "coin_flip_leak",
+                "first_loss", "extra_5_mean_gradient", "extra_5_gather_one_per_row", "init_scale",
+                "extra_6_collapse_two_linear_layers", "tied_weights", "flatten_size",
+                "extra_7_set_the_stride", "extra_7_preserve_spatial_size",
             ),
             (
                 "project_onto", "stride_windows", "median_fill", "threshold_hits", "torch_outer", "leaky_grad",
@@ -68,14 +67,13 @@ VARIANTS = {
             (60, 75), 7.5, 1.5, False,
         ),
         "c": Mock(
-            3,
+            6,
             (
-                "literal_tick", "extra_2_invert_a_test", "extra_2_two_independent_retries",
-                "extra_2_project_a_vector", "extra_3_broadcast_a_batch", "extra_3_unravel_an_index",
-                "extra_3_reduce_two_axes", "unsupervised_scale", "extra_4_split_by_group",
-                "extra_4_update_two_centers", "extra_4_score_a_tree_leaf", "extra_5_expand_a_singleton",
-                "extra_5_detach_a_factor", "extra_5_transpose_before_multiplication", "dead_gate",
-                "extra_6_train_with_dropout", "extra_6_an_inactive_path", "extra_7_count_a_pointwise_layer",
+                "stale_cells", "second_flag", "retry_budget", "extra_2_project_a_vector",
+                "extra_3_broadcast_a_batch", "extra_3_unravel_an_index", "extra_3_reduce_two_axes",
+                "unsupervised_scale", "gini_cut", "kmeans_stuck", "logistic_odds",
+                "extra_5_expand_a_singleton", "extra_5_detach_a_factor", "view_or_transpose", "dead_gate",
+                "double_dropout", "extra_6_an_inactive_path", "extra_7_count_a_pointwise_layer",
                 "extra_7_track_two_filters", "extra_7_dilate_a_filter",
             ),
             (
@@ -85,15 +83,14 @@ VARIANTS = {
             (60, 75), 7.5, 1.5, False,
         ),
         "d": Mock(
-            4,
+            7,
             (
-                "render_formula", "extra_2_scale_a_determinant", "extra_2_trace_a_quadratic",
-                "extra_2_solve_two_constraints", "extra_3_sort_by_two_keys", "extra_3_count_a_join",
-                "extra_3_read_an_accumulator", "knn_split", "extra_4_scale_an_outlier",
-                "extra_4_choose_a_component_count", "extra_4_avoid_a_learning_leak",
-                "extra_5_a_short_last_batch", "extra_5_normalize_over_time", "extra_5_broadcast_a_bias",
-                "skip_flow", "extra_6_a_softmax_ratio", "extra_6_propagate_a_residual",
-                "extra_7_pool_an_odd_edge", "extra_7_global_average_pooling", "extra_7_reverse_a_kernel",
+                "rerun_growth", "extra_2_scale_a_determinant", "tanh_chain", "direction_variance",
+                "extra_3_count_a_join", "extra_3_read_an_accumulator", "order_or_rank", "scaled_neighbor",
+                "extra_4_choose_a_component_count", "extra_4_avoid_a_learning_leak", "auc_squash",
+                "micro_batches", "extra_5_normalize_over_time", "extra_5_broadcast_a_bias", "skip_rescue",
+                "extra_6_a_softmax_ratio", "extra_6_propagate_a_residual", "extra_7_pool_an_odd_edge",
+                "move_the_cat", "extra_7_reverse_a_kernel",
             ),
             (
                 "cov_pair", "merge_streams", "pr_curve", "tree_cut", "torch_cumsum", "weight_grad",

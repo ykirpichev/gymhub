@@ -99,9 +99,14 @@ def showcase():
             "langs": [str(lang.get("label", lang.get("id"))) for lang in doc.get("langs") or [] if isinstance(lang, dict)][:6],
             "order": doc.get("order") if isinstance(doc.get("order"), (int, float)) else 99,
         })
+        # Keep the courses named in the welcome text reachable even beyond the showcase limit.
+        if gym_id in {"rust", "golang", "rattle"} and _guest_version(store, gym_id, doc):
+            gyms[-1]["preview"] = True
+            gyms[-1]["description"] = gyms[-1]["description"].split("\n", 1)[0]
     gyms.sort(key=lambda gym: (gym["order"], gym["title"].lower()))
     reply = {
-        "gyms": [{key: value for key, value in gym.items() if key != "order"} for gym in gyms[:SHOWCASE_GYMS]],
+        "gyms": [{key: value for key, value in gym.items() if key != "order"}
+                 for i, gym in enumerate(gyms) if i < SHOWCASE_GYMS or gym.get("preview")],
         "total_gyms": len(gyms), "total_exercises": sum(gym["problems"] for gym in gyms),
     }
     _showcase_cache.clear()  # one store per process in production; tests make a new one each time

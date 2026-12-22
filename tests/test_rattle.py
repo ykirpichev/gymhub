@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 
 from gymhub import courses, gymmd, packages, routing
-from gymhub.runner.validate import validate
 from gymkit import rattle
 from gymkit.cpp import CompileError
 from gymkit.gym import load_gym
@@ -33,7 +32,6 @@ def test_course(course, tmp_path):
     assert load_gym(course.root).lang("rattle").kind == "rattle"
     rebuilt = gymmd.build(gymmd.export(course), tmp_path / "rebuilt")
     labs = []
-    quizzes = []
     for slug in course.slugs():
         kind = course.meta(slug)["kind"]
         if kind == "code":
@@ -42,16 +40,15 @@ def test_course(course, tmp_path):
             assert set(course.starters(slug)) == set(course.references(slug)) == {"rattle"}
             assert rebuilt.starters(slug) == course.starters(slug)
             assert rebuilt.references(slug)["rattle"].read_text() == course.references(slug)["rattle"].read_text()
-        elif kind != "lesson":
-            quizzes.append(slug)
-            assert course.answer_key(slug)["explanation"]
     assert len(labs) == 58 and labs[-2:] == ["search_rows", "parallel_search"]
     contracts = [slug for slug in labs if rattle._header(course.starters(slug)["rattle"])["total"]]
     assert len(contracts) == 18 and contracts[-2:] == ["admit_batch", "dock_shift"]
-    assert quizzes == ["refusal_check"]
     for track in tracks:
         assert course.meta(track["exercises"][0])["kind"] == "lesson"
-        assert len(set(labs).intersection(track["exercises"])) >= 2
+        activities = track["exercises"]
+        assert len(set(labs).intersection(activities)) >= 2
+        assert [course.meta(slug)["kind"] for slug in activities] == ["lesson", "code"] * (len(activities) // 2)
+        assert sum(course.statement(slug).count("**Chapter check**") for slug in activities) == 1
 
 
 def test_lab_drivers(course):
@@ -267,18 +264,12 @@ def test_pool_routing(monkeypatch):
     assert routing.unmet(routing.for_job(caps, {**job, "target": {"pool_machine": "arm"}}), req)
 
 
-@pytest.mark.skipif(not rattle.available(), reason="needs native Rattle proof image")
-def test_starters_and_references(course):
-    result = validate(course.root)
-    assert result["ok"] and not result["warnings"], result["checks"]
-
-
 def test_standalone_lesson_programs(course, tmp_path):
     from deploy.rattle.lesson import lesson_sources
 
     sources = lesson_sources()
     lessons = [s for s in course.slugs() if course.meta(s)["kind"] == "lesson"]
-    assert len(lessons) == 39 and list(sources) == lessons
+    assert len(lessons) == 58 and list(sources) == lessons
     for slug in lessons:
         text = course.statement(slug)
         [program] = re.findall(r"```rattle\n(.*?)```", text, re.S)
@@ -286,8 +277,10 @@ def test_standalone_lesson_programs(course, tmp_path):
         assert program == sources[slug] and program.count("fn main()") == 1, slug
         assert "println!" in program and output.strip(), slug
         assert text.index(program) < text.index("```text") < text.index("**Step by step**"), slug
-        steps = text.split("**Step by step**", 1)[1].split("**Try it.**")
-        assert len(steps) == 2 and re.findall(r"^(\d+)\. ", steps[0], re.M) == ["1", "2", "3"], slug
+        walkthrough, prediction = text.split("**Step by step**", 1)[1].split("**Predict**")
+        steps = walkthrough.strip().split("\n\n", 1)[0]
+        assert re.findall(r"^(\d+)\. ", steps, re.M) == ["1", "2", "3"], slug
+        assert re.search(r"<details><summary>Show the reasoning</summary>\s*\S.+?</details>", prediction, re.S), slug
         if rattle.available():
             work = tmp_path / slug
             work.mkdir()

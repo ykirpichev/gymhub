@@ -1,0 +1,136 @@
+"""C++ solutions in gymkit gyms: data races fail under ThreadSanitizer, and Bench times the reference too."""
+
+import json
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from gymhub import courses, gymmd, packages
+from gymkit import cpp, runner
+from gymkit.gym import load_gym
+
+pytestmark = pytest.mark.skipif(shutil.which("g++") is None, reason="needs g++")
+
+
+@pytest.fixture(scope="module")
+def course(tmp_path_factory):
+    [source] = courses.courses(only=["cpp"])
+    return packages.unpack(courses._pack(source), tmp_path_factory.mktemp("cpp"))
+
+
+@pytest.fixture
+def grade(course, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cpp, "CACHE", tmp_path / "cache")
+    monkeypatch.setenv("GYMKIT_PROGRESS_FILE", str(tmp_path / "progress.json"))
+    gym = load_gym(course.root)
+
+    def grade(slug, *edits):
+        source = course.references(slug)["cpp"].read_text()
+        for old, new in edits:
+            assert old in source
+            source = source.replace(old, new)
+        path = tmp_path / "solution.cpp"
+        path.write_text(source)
+        ok = runner.run_functional(gym, gym.load(slug), "cpp", record=False, path=path)
+        return ok, capsys.readouterr().out
+
+    return grade
+
+
+# Each edit leaves code that gives the right answers on x86 nearly every time.
+@pytest.mark.parametrize("slug,edits", [
+    ("parallel_histogram", [("local(workers,", "local(1,"), ("local[w]", "local[0]")]),
+    ("blocking_queue", [("        std::scoped_lock lock(m_);\n        return q_.size();", "        return q_.size();")]),
+    ("spsc_ring", [("std::memory_order_release", "std::memory_order_relaxed")]),
+    ("spsc_ring", [("std::memory_order_acquire", "std::memory_order_relaxed")]),
+    ("thread_pool", [("            std::lock_guard lock(m_);\n            stopping_ = true;", "            stopping_ = true;")]),
+])
+def test_data_race_fails(grade, slug, edits):
+    ok, out = grade(slug, *edits)
+    assert not ok
+    assert "data race: two threads used the same memory" in out and "solution.cpp:" in out, out
+
+
+def test_rethrown_exception_is_not_a_race(course, tmp_path):
+    # A future rethrows in one thread and the worker frees the exception: correct, but libstdc++.so hides why.
+    solution = course.references("thread_pool")["cpp"]
+    main = tmp_path / "main.cpp"
+    main.write_text(f'''#include <stdexcept>
+#include <string>
+#include "{solution}"
+int main() {{
+    for (int i = 0; i < 2000; ++i) {{
+        ThreadPool pool(2);
+        auto bad = pool.submit([]() -> int {{ throw std::runtime_error("boom"); }});
+        try {{ bad.get(); }} catch (const std::runtime_error& e) {{ if (std::string(e.what()) != "boom") return 1; }}
+    }}
+}}''')
+    exe = cpp._build(main, solution, cpp.THREAD_FLAGS)
+    for _ in range(cpp.THREAD_STARTS):
+        run = subprocess.run([exe], env={"TSAN_OPTIONS": "halt_on_error=1:exitcode=66"}, capture_output=True, text=True)
+        if cpp.THREAD_NO_START not in run.stderr:
+            break
+    assert run.returncode == 0, run.stderr[:3000]
+
+
+def test_without_thread_sanitizer_the_lab_still_runs(grade, monkeypatch):
+    # A machine whose address layout ThreadSanitizer refuses, on every start.
+    monkeypatch.setattr(cpp, "THREAD_STARTS", 2)
+    once, starts = cpp._run_once, []
+
+    def refuse(exe, payload, *rest):
+        if json.loads(payload)["cases"]:
+            return once(exe, payload, *rest)
+        starts.append(exe)
+        error = cpp.RunError("FATAL: ThreadSanitizer: unexpected memory mapping")
+        error.results, error.no_start = [], True
+        raise error
+
+    monkeypatch.setattr(cpp, "_run_once", refuse)
+    ok, out = grade("throttle")
+    assert ok and len(starts) == 2 and "data races were not checked" in out
+
+
+def test_racy_starter_fails_without_thread_sanitizer(course, tmp_path, monkeypatch, capsys):
+    # A worker whose image or kernel has no ThreadSanitizer must still reject it, or the course can't be published.
+    monkeypatch.setattr(cpp, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(cpp, "THREAD_MARK", re.compile("never matches this"))
+    monkeypatch.setenv("GYMKIT_PROGRESS_FILE", str(tmp_path / "progress.json"))
+    monkeypatch.setenv("GYMKIT_GRADE_STARTER", "1")
+    gym = load_gym(course.root)
+    problem, starter = gym.load("fix_hit_counter"), tmp_path / "solution.cpp"
+    starter.write_text(course.starters("fix_hit_counter")["cpp"])
+    assert not runner.run_functional(gym, problem, "cpp", record=False, path=starter), capsys.readouterr().out
+    solution = course.references("fix_hit_counter")["cpp"]
+    assert runner.run_functional(gym, problem, "cpp", record=False, path=solution), capsys.readouterr().out
+
+
+def test_thread_sanitizer_start_is_retried(monkeypatch):
+    outcomes = [True, True, False]
+
+    def flaky(*_):
+        if outcomes.pop(0):
+            error = cpp.RunError("no start")
+            error.no_start = True
+            raise error
+        return [{"result": 1}]
+
+    monkeypatch.setattr(cpp, "_run_once", flaky)
+    assert cpp.run("main", [[1]], timeout=5) == [{"result": 1}]
+
+
+def test_bench_compares_with_the_course_solution(course, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cpp, "CACHE", tmp_path / "cache")
+    monkeypatch.setenv("GYMKIT_PROGRESS_FILE", str(tmp_path / "progress.json"))
+    gym = load_gym(course.root)
+    slug = "rotate_left"
+    path = course.references(slug)["cpp"]
+    assert path.relative_to(course.problem_dir(slug)).as_posix() == "cpp/reference.cpp"
+    assert runner.run_bench(gym, gym.load(slug), "cpp", runs=1, path=path)
+    assert re.search(r"you are [0-9.]+x (faster|slower) than the C\+\+ reference", capsys.readouterr().out)
+    # The export puts it back under ### Solution, not in ### Files.
+    text = gymmd.export(course)
+    assert "file=cpp/reference.cpp" not in text and text.count("### Solution") == len(
+        [s for s in course.slugs() if course.meta(s)["kind"] == "code"])

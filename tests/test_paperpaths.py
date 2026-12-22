@@ -1,6 +1,7 @@
 """Paper paths drafted from arXiv papers (gymhub/paperpaths.py) and the admin import (gymhub/board/papers.py)."""
 
 import json
+import re
 from types import SimpleNamespace
 
 import httpx
@@ -277,6 +278,11 @@ def test_bundled_paths_are_published_and_valid(board, monkeypatch, tmp_path):
         assert board_papers._shape_ok(path) is None, pid
         assert path["pdf"] == f"https://arxiv.org/pdf/{path['arxiv']}"
         assert path["steps"][-1].get("recall") is True
+        assert path["drafted"]["model"], pid  # readers are told when a model wrote the guide
+        # Text extracted from a PDF can lose its spaces. A quote is there to be read.
+        for step in path["steps"]:
+            for _, _, quote in step.get("claims", []):
+                assert not re.search(r"[A-Za-z]{22}", quote), (pid, quote)
     folder = tmp_path / "paper_paths"
     folder.mkdir()
     one = paperpaths.verify(paper(), raw())[0]

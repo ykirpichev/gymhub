@@ -27,7 +27,7 @@
         [
           "Existing domain-adapted models concentrate mainly on RTL generation or driving EDA tools, leaving much of the workflow's software uncovered.",
           1,
-          "Ex-istingdomain-adaptedmodelsconcentratemainlyonregister-transfer-level (RTL) generation [25, 46, 57] or on driving electronic design automation (EDA) tools [24,51], leaving much of the workflow’s software uncovered."
+          "Existing domain-adapted models concentrate mainly on register-transfer-level (RTL) generation [25, 46, 57] or on driving electronic design automation (EDA) tools [24,51], leaving much of the workflow’s software uncovered."
         ],
         [
           "Distillation gains saturate: the student still fails many tasks even after seeing verified demonstrations for them.",
@@ -116,22 +116,22 @@
         [
           "Random sampling instead of tree-guided node selection costs the most in the task-synthesis ablation.",
           8,
-          "Randomsamplingcoststhemost( −9.04points, including−45.04onPyHDL-Eval),sonodecoveragematters most."
+          "Random sampling costs the most (−9.04 points, including −45.04 on PyHDL-Eval), so node coverage matters most."
         ],
         [
           "More training alone does not help: the two Stage-2 controls change the mean by -0.45 and 0.00.",
           8,
-          "More training alone does not help: the two controls change the mean by−0.45 and 0.00."
+          "More training alone does not help: the two controls change the mean by −0.45 and 0.00."
         ],
         [
           "SiliconCoder uses 8,432 output tokens per problem on average versus 13,423 for its base model.",
           8,
-          "SiliconCoderuses 8,432 output tokens per problem on average, including reasoning, versus 13,423 for its base model (−37.2%)"
+          "SiliconCoder uses 8,432 output tokens per problem on average, including reasoning, versus 13,423 for its base model (−37.2%)"
         ],
         [
           "Of 5,581 benchmark questions, 25 had a chunk-level similarity above 0.85 with a candidate task sample, and the matching samples were removed before the split.",
           11,
-          "Across5,581bench-markquestions,25(0.45%)eachhadatleastonechunk-level cosine similarity strictly greater than 0.85 with a candidate tasksample."
+          "Across 5,581 benchmark questions, 25 (0.45%) each had at least one chunk-level cosine similarity strictly greater than 0.85 with a candidate task sample."
         ]
       ],
       "aid": "On 10 benchmarks (RTL, VHDL, Python HDLs, SPICE netlists, KLayout DRC scripts and others; pass@1, unweighted mean) the model goes from 52.47% (base Qwen3.8-27B) to 70.93%, essentially tied with the teacher Kimi K3 at 70.97%, and above Gemini 3.0 Flash and Claude Sonnet 5.0. GPT-5.6 Sol is still clearly ahead at 76.94%. The biggest jumps are on PyHDL-Eval and Rule2DRC, where the base model scored only 4.90% on Rule2DRC and the knowledge trees cover the exact tools (Amaranth, KLayout). Output tokens drop by 37.2% on average.\n\nAblations: tree-guided sampling, user guides/dev records and verification each matter in a 4,000-example Stage-1 setting, mostly through PyHDL-Eval. Each data round raises the average (62.59, 64.23, 66.38, 67.81). In Stage 2, just training longer does nothing; self-selection and repair add about a point each; the full Stage 2 adds 3.12.\n\nCaveats: single runs, no error bars, so differences of about one point in Table 4 are hard to read. Training data comes from the same open-source tools some benchmarks test; the appendix screens for overlap (embedding similarity and 5-gram coverage) and removes the closest matches, which lowers but cannot rule out leakage. Verification is by an LLM judge, spot-checked by human experts on a sample. One base model only.",
@@ -177,7 +177,7 @@
         [
           "Prior domain models target Verilog, while this work covers software across the semiconductor workflow and trains Stage 2 with SFT.",
           3,
-          "wecoverthesoftwareusedacrossthesemiconductor workflowandtrainStage2withsupervisedfine-tuning(SFT), using ground-truth answers to select verified responses and, as privileged information, to guide repair."
+          "we cover the software used across the semiconductor workflow and train Stage 2 with supervised fine-tuning (SFT), using ground-truth answers to select verified responses and, as privileged information, to guide repair."
         ],
         [
           "SiliconCoder trails Kimi K3 on five benchmarks, most on ChipBench.",
@@ -240,5 +240,8 @@
         ]
       }
     }
-  ]
+  ],
+  "drafted": {
+    "model": "claude"
+  }
 }

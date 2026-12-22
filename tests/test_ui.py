@@ -78,7 +78,8 @@ def _populate(store, tmp_path, request, env):
         store.set("runners", worker_id, {"name": name, "worker_id": worker_id, "gpu": "GPU", "platform": "Linux aarch64",
                                          "gyms": ["algo"], "capabilities": caps, "heartbeat_at": now()})
     built_in = {"flash-week": "flash-attention", "diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
-                "catalog": None, "rattle": "rattle", "kernels": "flash-kernels", "chip-design": "chip-design", "distributed": "distributed-gpu"}
+                "catalog": None, "rattle": "rattle", "rattle-guest": "rattle",
+                "kernels": "flash-kernels", "chip-design": "chip-design", "distributed": "distributed-gpu"}
     if getattr(request, "param", None) in built_in:
         from gymhub import courses
 
@@ -116,6 +117,15 @@ def _populate(store, tmp_path, request, env):
         store.set("invites", "flash-week", {"uses_left": 2, "uses_total": 2, "expires_at": time.time() + 3600})
         store.set("settings", "auth", {"members_can_run": True})
         env.update(GYMHUB_AUTH="local", GYMHUB_SESSION_KEY="t" * 48)
+    if getattr(request, "param", None) == "rattle-guest":
+        from gymhub.gymversions import version_id
+
+        env.update(GYMHUB_AUTH="local", GYMHUB_SESSION_KEY="t" * 48, GYMHUB_OPEN_COURSES="")
+        store.set("gyms", "rattle", {"version": 1, "bundle": {"sha": "a" * 64},
+                                    "problems": len(data["problems"]), "updated_at": now()}, merge=True)
+        store.set("gym_versions", version_id("rattle", 1), {"source": "repo", "status": "published", "sha": "a" * 64})
+        for item in data["problems"]:
+            store.set("problems", problem_id("rattle", item["slug"]), {"version": 1}, merge=True)
     if getattr(request, "param", None) == "kernels":
         for gym, slug, lang in [("flash-attention", "normalized_row", "python"), ("flash-kernels", "fa2", "cuda")]:
             record = {"langs": {lang: {"first_solved": "2026-11-10T12:34:56"}}}
@@ -396,6 +406,12 @@ def test_quick_refresher_pilot(live_board):
 def test_ml_refresher(live_board, gym):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_ml_refresher.cjs"), base, gym], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["rattle-guest"], indirect=True)
+def test_rattle_signed_out(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_rattle_guest.cjs"), base], cwd=REPO, check=True, timeout=60)
 
 
 @pytest.mark.parametrize("live_board", ["rattle"], indirect=True)

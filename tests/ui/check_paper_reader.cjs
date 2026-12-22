@@ -76,6 +76,11 @@ async function check(browser, width) {
   await page.locator(".pr-chart").waitFor();
   assert.match(await page.locator(".pr-summary").innerText(),/1.32×[\s\S]*0.84×[\s\S]*single-GPU/);
   assert.equal(await page.locator(".paper-check").count(),0);
+  // A phone starts with the explanation. The PDF waits for a citation or its button.
+  if (width<600) {
+    assert.equal(await page.locator(".pr-pdf[open]").count(),0);
+    await page.click("[data-open-paper]");
+  }
   await source(4);
   await shot("skim");
   const grip=page.locator(".pw-pdf-grip");
@@ -123,6 +128,16 @@ async function check(browser, width) {
   await page.selectOption(".pw-nav select","problem");
   await page.locator("#step-problem[open]").waitFor();
   await source(4);
+  // Follow the step's passages from the PDF. The matching citation stays marked in the guide.
+  const tour = page.locator(".pr-tour"), marked = page.locator(".pr-guide a[aria-current=true]");
+  assert.match(await tour.innerText(),/1 of 3 · Section 3.1/);
+  assert.equal(await marked.count(),1);
+  await tour.locator("button").last().click();
+  assert.match(await tour.innerText(),/2 of 3/);
+  assert.equal(await marked.count(),1);
+  await tour.locator("button").first().click();
+  await source(4);
+  assert.match(await page.locator(".pw-nav option").first().textContent(),/^1 of 5 · /);
   await page.click("[data-back]");
   await page.waitForSelector("#step-method[open]");
   await page.click("[data-forward]");
@@ -179,6 +194,7 @@ async function check(browser, width) {
   } else await page.click("[data-close]");
   await page.goto(origin + "/#/papers/flash-attention/skim");
   await page.locator(".pr-chart").filter({hasText:"40.3 GB"}).waitFor();
+  if (width<600) await page.click("[data-open-paper]");
   await source(2);
   await page.click('[data-node="1"]');
   await source(5);

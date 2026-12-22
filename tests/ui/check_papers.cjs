@@ -35,7 +35,7 @@ const {chromium} = require("playwright");
     await p.click("#finish");
     const sent = p.waitForRequest(r=>r.method()==="POST" && r.url().endsWith("/mock?paper=b"));
     await p.click("#grade");
-    assert.equal((await sent).postDataJSON().version,2);
+    assert.equal((await sent).postDataJSON().version,gym.endsWith("2") ? 2 : 5);
     await p.getByText("18 blank",{exact:false}).waitFor();
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await p.click("#reset");

@@ -36,6 +36,7 @@ def test_round_one_format_and_answers(tmp_path):
         group = "question" if kind in {"choice", "answer"} else kind
         level = meta["difficulty"]
         counts[level, group] += 1
+        assert "Enter three digits" not in package.statement(slug), slug  # only the timed papers need them
         if kind == "lesson":
             lesson = package.statement(slug)
             assert "<summary>Check your reasoning</summary>" in lesson, slug
@@ -59,21 +60,23 @@ def test_round_one_format_and_answers(tmp_path):
         if kind == "answer":
             [answer] = key["answers"]
             assert len(answer) == 3 and answer.isdigit()
-            wrong_width = str(int(answer)) if answer.startswith("0") else "0" + answer
-            assert not kinds.grade(kind, meta, key, wrong_width)["ok"]
+            assert kinds.grade(kind, meta, key, str(int(answer)))["ok"], slug  # practice takes 7 and 007
+            assert not kinds.grade(kind, meta, key, str(int(answer) + 1))["ok"], slug
         else:
             [answer] = key["correct"]
             assert len(meta["choices"]) == 5 and not meta["multiple"]
             assert {answer} < {choice["id"] for choice in meta["choices"]}
         assert kinds.grade(kind, meta, key, answer)["ok"], slug
     assert counts == {
-        ("easy", "lesson"): 15, ("easy", "question"): 47, ("easy", "code"): 2, ("easy", "checklist"): 6,
-        ("medium", "question"): 95, ("medium", "code"): 32, ("medium", "checklist"): 11,
-        ("hard", "question"): 55, ("hard", "code"): 5, ("hard", "checklist"): 10,
+        ("easy", "lesson"): 16, ("easy", "question"): 14, ("easy", "fill"): 3, ("easy", "code"): 4, ("easy", "checklist"): 1,
+        ("medium", "lesson"): 1, ("medium", "question"): 81, ("medium", "code"): 32,
+        ("hard", "question"): 33, ("hard", "fill"): 2, ("hard", "order"): 1, ("hard", "match"): 1,
+        ("hard", "code"): 17, ("hard", "checklist"): 2,
     }
-    for track in tracks:
-        assert track["exercises"][-1].startswith("finale_")
-        assert len([s for s in track["exercises"] if s.startswith("transfer_")]) == 1
+    # Every topic with code ends its badge on a hard lab, so a learner who knows the topic can start there.
+    bosses = [track.get("boss") for track in tracks]
+    assert bosses[0] is None and all(bosses[1:])
+    assert all(package.meta(slug)["difficulty"] == "hard" for slug in bosses[1:])
     form = mocks.FORMS[ROUND]
     assert sum(package.meta(s)["minutes"] for s in form.questions) == 60
     assert sum(package.meta(s)["minutes"] for s in form.coding) == 75

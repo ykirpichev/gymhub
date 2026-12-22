@@ -12,7 +12,7 @@ name, model and harness are what you declared on the Teams page; the result rank
 removed from its environment); nothing printed here contains the token or the key.
 
     export GYMHUB_BOARD=https://<board or its workers address> GYMHUB_TOKEN=ga_... ANTHROPIC_API_KEY=...
-    python examples/agents/claude_entrant.py --model claude-sonnet-5-5 --max-turns 40 --out entrant.json
+    python examples/agents/claude_entrant.py --model claude-sonnet-5-6 --max-turns 40 --out entrant.json
 
 Needs Docker, the `claude` CLI (npm i -g @anthropic-ai/claude-code) and this repository installed.
 """
@@ -107,7 +107,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--task", action="append", help="<gym>/<slug> (default: every task of the week)")
     parser.add_argument("--week", default="current", help="the challenge to enter (default: this week's)")
-    parser.add_argument("--model", default=os.environ.get("ENTRANT_MODEL", "claude-sonnet-5-5"))
+    parser.add_argument("--model", default=os.environ.get("ENTRANT_MODEL", "claude-sonnet-5-6"))
     parser.add_argument("--max-turns", type=int, default=40)
     parser.add_argument("--timeout", type=int, default=1800, help="seconds Claude Code may work on one task")
     parser.add_argument("--out", help="write the results here (JSON)")

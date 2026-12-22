@@ -1037,6 +1037,15 @@ def _code(exercise: Exercise, sections: dict, fields: dict, where: str, errors: 
 # ---- writing -------------------------------------------------------------------------------------
 
 
+# Where a compiled language's solution goes when the exercise has a benchmark: Bench then also times it
+# on the same machine, so learners see how far off they are (packages.COMPILED_REFERENCES).
+COMPARED = {lang: path for path, lang in packages.COMPILED_REFERENCES.items()}
+
+
+def _benchable(files: dict[str, str]) -> bool:
+    return bool(re.search(r"\bperformance_case=", files.get("problem.py", "")))
+
+
 def write(gym: Gym, root: Path | str) -> packages.Package:
     """The package under `root`, which must be empty or missing."""
     root = Path(root)
@@ -1061,6 +1070,8 @@ def write(gym: Gym, root: Path | str) -> packages.Package:
             if "{" in path:  # starter/{python} -> starter/solution.py
                 folder, lang = path.split("/{")
                 path = f"{folder}/{lang_files.get(lang.rstrip('}'), lang.rstrip('}'))}"
+                if folder == "solution" and _benchable(exercise.files):
+                    path = COMPARED.get(lang.rstrip("}"), path)
             target = directory / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content)
@@ -1347,6 +1358,8 @@ def _export_code(package: packages.Package, slug: str, directory: Path) -> list[
             (starters if top == "starter" else solutions).append(_block(langs[name], content))
         elif top in {"starter", "solution"}:
             (starters if top == "starter" else solutions).append(_block(f" file={name}", content))
+        elif packages.COMPILED_REFERENCES.get(relative) in langs.values() and not (directory / "solution").is_dir():
+            solutions.append(_block(packages.COMPILED_REFERENCES[relative], content))
         else:
             files.append(_block(f"{_fence_lang(relative)} file={relative}", content))
     sections.append(("Starter", "\n\n".join(starters)))

@@ -85,7 +85,7 @@ async function check(browser, width) {
   // Resume after a reload: three steps done, step 4 open.
   await page.reload();
   await page.locator("#step-new[open]").waitFor();
-  assert.match(await page.locator(".paper-head [role=status]").innerText(), /3 of 5 done/);
+  assert.match(await page.locator(".paper-head > [role=status]").innerText(), /3 of 5 done/);
   await page.locator("#step-new input[value='0']").check();
   await page.locator("#step-new button.primary").click();
   await page.locator("#step-new .paper-next").click();
@@ -109,7 +109,7 @@ async function check(browser, width) {
   published = true;
   await page.locator('.pr-modes a[href$="/master"]').click();
   await page.locator('#prove a[href="#/gym/flash-attention/shard_merge_triton"]').waitFor();
-  assert.match(await page.locator(".paper-head [role=status]").innerText(), /All reading steps done/);
+  assert.match(await page.locator(".paper-head > [role=status]").innerText(), /All reading steps done/);
   await page.locator("#step-recall summary").click();
   assert.match(await page.locator("[data-recall]").innerText(), /First prediction missed/);
   await fits();
@@ -137,7 +137,7 @@ async function check(browser, width) {
   await page.locator("#step-problem.done").waitFor();
   uid = "maya";
   await page.goto(origin + "/#/papers/flash-attention");
-  assert.match(await page.locator(".paper-head [role=status]").innerText(), /All reading steps done/);
+  assert.match(await page.locator(".paper-head > [role=status]").innerText(), /All reading steps done/);
   assert.match(await page.locator("[data-recall]").textContent(), /First prediction missed/);
   assert.deepEqual(errors, []);
   await page.close();

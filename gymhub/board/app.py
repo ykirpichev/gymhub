@@ -1868,9 +1868,33 @@ def _own_job(job_id: str, user: User) -> dict:
     return doc
 
 
+# A wake can race the host's final lease poll or fail in transit. Retry
+# while a learner watches a queued Rattle job, at most once per interval
+# across streams and pollers on this board instance.
+_RATTLE_WAKE_INTERVAL = 15
+_rattle_wake_lock = threading.Lock()
+_next_rattle_wake = 0.0
+
+
+def _retry_rattle_wake(doc: dict) -> None:
+    global _next_rattle_wake
+    if (doc.get("status") != "queued" or doc.get("gym") != "rattle"
+            or not gpufallback.wants_rattle(doc) or not gpufallback.enabled()
+            or now() - doc["created_at"] < _RATTLE_WAKE_INTERVAL):
+        return
+    with _rattle_wake_lock:
+        at = time.monotonic()
+        if at < _next_rattle_wake:
+            return
+        _next_rattle_wake = at + _RATTLE_WAKE_INTERVAL
+    # Recheck worker eligibility, routing and allowances. Never enqueue a second job.
+    gpufallback.wake_if_needed(store, doc)
+
+
 @app.get("/api/jobs/{job_id}")
 def job_detail(job_id: str, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
     doc = _own_job(job_id, user)
+    _retry_rattle_wake(doc)
     doc.pop("code", None)
     return {**doc, "id": job_id}
 
@@ -1878,6 +1902,7 @@ def job_detail(job_id: str, user: User = Depends(auth.publisher)):  # also perso
 JOB_FIELDS = ("gym", "slug", "lang", "action", "status", "ok", "created_at", "started_at", "finished_at", "runner", "hardware", "tries",
               "host", "via", "target", "mastery")
 STREAM_SECONDS = 3600
+JOB_KEEPALIVE_SECONDS = 15
 
 
 @app.get("/api/jobs/{job_id}/events")
@@ -1887,12 +1912,13 @@ async def job_events(job_id: str, request: Request, user: User = Depends(current
     Each event is JSON: the job's fields plus either "append" (new output) or "output" (all of it,
     when the output was replaced, e.g. after a retry). A comment line keeps idle connections open.
     """
-    _own_job(job_id, user)
+    initial = _own_job(job_id, user)
     loop = asyncio.get_running_loop()
     updates: asyncio.Queue = asyncio.Queue()
     stop = store.watch_doc("jobs", job_id, lambda doc: loop.call_soon_threadsafe(updates.put_nowait, doc))
 
     async def stream():
+        doc = initial
         sent = ""
         started = time.time()
         try:
@@ -1900,8 +1926,10 @@ async def job_events(job_id: str, request: Request, user: User = Depends(current
                 if await request.is_disconnected():
                     return
                 try:
-                    doc = await asyncio.wait_for(updates.get(), timeout=15)
+                    doc = await asyncio.wait_for(updates.get(), timeout=JOB_KEEPALIVE_SECONDS)
                 except asyncio.TimeoutError:
+                    if doc.get("status") == "queued" and doc.get("gym") == "rattle":
+                        await run_in_threadpool(_retry_rattle_wake, doc)
                     yield ": keep-alive\n\n"
                     continue
                 if doc is None:

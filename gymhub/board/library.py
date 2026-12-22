@@ -99,7 +99,13 @@ def _markdown(text):
     text = text.replace("](#/gym/flash-attention/study/", "](/study/flash-attention#")
     # Never send raw HTML as markup. The app's sanitized renderer enhances diagrams,
     # callouts and math when JS is available. The HTML alone contains the full reading.
-    return f'<div class="markdown">{_md.render(text)}</div>'
+    # Restore only the two fixed self-check labels in the no-JavaScript reader.
+    rendered = _md.render(text)
+    rendered = re.sub(
+        r"<p>&lt;details&gt;&lt;summary&gt;(Show the reasoning|Check your answer)&lt;/summary&gt;</p>(.*?)<p>&lt;/details&gt;</p>",
+        r"<details><summary>\1</summary>\2</details>", rendered, flags=re.S,
+    )
+    return f'<div class="markdown">{rendered}</div>'
 
 
 def _page(path, title, description, content, *, status=200, index=True, **data):

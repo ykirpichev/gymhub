@@ -239,5 +239,8 @@
   ],
   "tags": [
     "rsi"
-  ]
+  ],
+  "drafted": {
+    "model": "claude"
+  }
 }

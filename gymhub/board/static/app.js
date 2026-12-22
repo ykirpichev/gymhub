@@ -217,6 +217,7 @@ function actionLabel(action) {
 function statusBadge(job) {
   if (job.status === "queued") return `<span class="badge wait">queued</span>`;
   if (job.status === "running") return `<span class="badge run">running</span>`;
+  if (job.status === "finishing") return '<span class="badge run">finishing</span>';
   if (job.status === "cancelled") return `<span class="badge">cancelled</span>`;
   if (job.status === "error") return `<span class="badge bad">error</span>`;
   return job.ok ? `<span class="badge good">pass</span>` : `<span class="badge bad">fail</span>`;
@@ -1717,8 +1718,9 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     const elapsed = job.started_at ? ` · ${(((job.finished_at || Date.now() / 1000) - job.started_at)).toFixed(1)} s` : "";
     const mode = job.action === "run" ? " · not recorded" : "";
     $("job-status").innerHTML = `${statusBadge(job)} ${esc(actionLabel(job.action))} · ${esc(job.lang)}${elapsed}${mode}`;
-    const live = job.status === "queued" || job.status === "running";
-    $("btn-cancel").classList.toggle("hidden", !live);
+    const cancellable = job.status === "queued" || job.status === "running";
+    const live = cancellable || job.status === "finishing";
+    $("btn-cancel").classList.toggle("hidden", !cancellable);
     ["btn-run", "btn-test", "btn-bench", "btn-save"].forEach(
       (id) => ($(id).disabled = live || (id === "btn-test" && checkPassed) || (id !== "btn-save" && !state.me?.can_run) || (id === "btn-bench" && !problem.benchable))
     );
@@ -2617,16 +2619,23 @@ async function renderShowcase() {
   if (!slot) return;
   const data = await api("/api/showcase").catch(() => null);
   if (!document.body.contains(slot)) return;
+  for (const name of view.querySelectorAll(".welcome-intro [data-language]")) {
+    if (!data?.gyms?.some(gym => gym.preview && gym.id === name.dataset.language)) continue;
+    const link = document.createElement("a");
+    link.href = "/gyms/" + name.dataset.language;
+    link.textContent = name.textContent;
+    name.replaceWith(link);
+  }
   if (!data || !data.gyms.length) {
     slot.innerHTML = `<p class="muted">Write CUDA and Triton kernels, build attention layers in PyTorch or practice algorithms in Python and C++.</p>`;
     return;
   }
-  const total = data.total_gyms > 1 ? `<p class="muted small landing-total">${data.total_exercises} exercises in ${data.total_gyms} courses.</p>` : "";
+  const total = data.total_gyms > 1 ? `<p class="muted small landing-total">${data.total_exercises} activities in ${data.total_gyms} courses.</p>` : "";
   slot.innerHTML = data.gyms.map((gym) => `
     <div class="landing-gym">
-      <div class="landing-gym-head">${courseMark(gym)}<b>${esc(gym.title)}</b>${gym.gpu ? ` <span class="badge">NVIDIA GPU</span>` : ""}</div>
+      <div class="landing-gym-head">${courseMark(gym)}<b>${gym.preview ? `<a href="/gyms/${encodeURIComponent(gym.id)}">${esc(gym.title)}</a>` : esc(gym.title)}</b>${gym.gpu ? ` <span class="badge">NVIDIA GPU</span>` : ""}</div>
       ${gym.description && !/\bsimulat/i.test(gym.description) ? `<p class="muted small">${esc(gym.description)}</p>` : ""}
-      <p class="small landing-gym-meta">${gym.problems} exercise${gym.problems === 1 ? "" : "s"}${gym.langs.length ? ` · ${gym.langs.map(esc).join(", ")}` : ""}</p>
+      <p class="small landing-gym-meta">${gym.problems} ${gym.problems === 1 ? "activity" : "activities"}${gym.langs.length ? ` · ${gym.langs.map(esc).join(", ")}` : ""}</p>
     </div>`).join("") + total;
 }
 
