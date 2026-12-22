@@ -5,6 +5,7 @@ user's call. Builds are cached by content hash under .cache/gymkit/cpp/.
 
 Tests run under AddressSanitizer and UBSan. A harness with the line `// gymkit: sanitize=thread` (labs
 about threads) runs under ThreadSanitizer instead, so a data race fails the test; the two cannot be combined.
+A harness with the line `// gymkit: check=leaks` also fails when memory is still allocated, and unreachable, at exit.
 """
 
 import hashlib
@@ -28,6 +29,10 @@ TEST_FLAGS = ["-std=c++20", "-O1", "-g", "-fsanitize=address,undefined", "-fno-o
 THREAD_FLAGS = ["-std=c++20", "-O1", "-g", "-fsanitize=thread", "-fno-omit-frame-pointer", "-D_GLIBCXX_ASSERTIONS",
                 "-include", "thread_checks.hpp"]
 THREAD_MARK = re.compile(r"^// gymkit: sanitize=thread$", re.MULTILINE)
+LEAK_MARK = re.compile(r"^// gymkit: check=leaks$", re.MULTILINE)
+# LeakSanitizer stops the program with ptrace to look for pointers. Where that is not allowed it gives up at exit,
+# after every case has printed its result.
+LEAK_NO_CHECK = "LeakSanitizer has encountered a fatal error"
 # ThreadSanitizer reserves fixed address ranges. Under strong address randomization (vm.mmap_rnd_bits above 28)
 # it sometimes aborts at start, before main; another start gets other addresses.
 THREAD_NO_START = "FATAL: ThreadSanitizer:"
@@ -106,25 +111,30 @@ def _trim_compile_errors(text: str, limit: int = 40) -> str:
     return "\n".join(out)
 
 
-def run(exe: Path, cases: list[list], timeout: float, capture_dir: Path | None = None) -> list[dict]:
+def checks_leaks(problem_dir: Path) -> bool:
+    return bool(LEAK_MARK.search(harness_path(problem_dir).read_text()))
+
+
+def run(exe: Path, cases: list[list], timeout: float, capture_dir: Path | None = None, leaks: bool = False) -> list[dict]:
     """Run the harness on argument lists. Raises RunError on crash or timeout, with the results so far.
 
     With `capture_dir`, case i's printed output is also kept in <capture_dir>/case-<i>.txt, so it
-    can be shown even when that case crashes the program.
+    can be shown even when that case crashes the program. With `leaks`, memory that was never freed is an error
+    too; its `results` hold every case, because leaks are only looked for once the program ends.
     """
     payload = json.dumps({"cases": cases})
     deadline = time.monotonic() + timeout
     for attempt in range(1, THREAD_STARTS + 1):
         try:
-            return _run_once(exe, payload, max(0.1, deadline - time.monotonic()), timeout, capture_dir)
+            return _run_once(exe, payload, max(0.1, deadline - time.monotonic()), timeout, capture_dir, leaks)
         except RunError as exc:
             if attempt == THREAD_STARTS or not getattr(exc, "no_start", False):
                 raise
     raise AssertionError("unreachable")
 
 
-def _run_once(exe: Path, payload: str, timeout: float, total: float, capture_dir: Path | None) -> list[dict]:
-    env = {**os.environ, "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=0:handle_abort=1:symbolize=1", "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1",
+def _run_once(exe: Path, payload: str, timeout: float, total: float, capture_dir: Path | None, leaks: bool = False) -> list[dict]:
+    env = {**os.environ, "ASAN_OPTIONS": f"detect_leaks={int(leaks)}:abort_on_error=0:handle_abort=1:symbolize=1", "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1",
            "TSAN_OPTIONS": "halt_on_error=1:exitcode=66"}
     if capture_dir is not None:
         env["GYMKIT_CAPTURE_DIR"] = str(capture_dir)
@@ -142,12 +152,17 @@ def _run_once(exe: Path, payload: str, timeout: float, total: float, capture_dir
         error.timed_out = True
         raise error
     results = _parse(stdout)
+    if process.returncode != 0 and leaks and LEAK_NO_CHECK in stderr:
+        print("  note: LeakSanitizer does not run on this machine, so memory leaks were not checked")
+        return results
     if process.returncode != 0:
         code = process.returncode
         found = re.search(r"WARNING: ThreadSanitizer: ([^(\n]+)", stderr)
         if found and "data race" in found.group(1):
             error = RunError("data race: two threads used the same memory without synchronization, and at least one wrote it\n"
                              + _trim_race(stderr))
+        elif "ERROR: LeakSanitizer: detected memory leaks" in stderr:
+            error = RunError("memory leak: the program ended without freeing memory it allocated\n" + _trim_leaks(stderr))
         elif found:
             error = RunError(f"ThreadSanitizer: {found.group(1).strip()}\n" + _trim_race(stderr))
         else:
@@ -181,6 +196,20 @@ def _trim_race(stderr: str, limit: int = 25) -> str:
         if "solution.cpp" in line or re.match(r"  \S.*\b(by (main )?thread|created by|acquired)\b", line):
             keep.append(line)
     return "\n".join(keep[:limit])
+
+
+def _trim_leaks(stderr: str, limit: int = 3) -> str:
+    """The total, then for the first few leaks their size and the learner's lines that allocated them."""
+    keep, leaks = [], 0
+    for line in stderr.splitlines():
+        if re.match(r"(Direct|Indirect) leak of", line):
+            leaks += 1
+            if leaks <= limit:
+                keep.append("  " + line.split(" allocated from:")[0] + ", allocated at:")
+        elif "/solution.cpp" in line and 0 < leaks <= limit:
+            keep.append("  " + re.sub(r"\S*/solution\.cpp", "solution.cpp", line))
+    total = re.search(r"SUMMARY: \w+: (.*)", stderr)
+    return "\n".join(([f"  {total[1]}"] if total else []) + keep[:25])
 
 
 def _trim_runtime_errors(stderr: str, limit: int = 25) -> str:
