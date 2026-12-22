@@ -645,7 +645,7 @@ function goalMatches(goal, gyms, visitor, lab, discoveries = []) {
     else add(title, "Adaptive drill", href, id, library);
   }
   for (const item of practiceItems()) {
-    if (!["Interactive lab", "Skill round"].includes(item.format)) continue;
+    if (item.format !== "Interactive lab") continue;
     if (item.href === "#/plans/numpy" && (lab || drills.length)) continue;
     add(item.title, item.format + " · " + item.topic, base + item.href, item.topic, item.format, item.minutes);
   }

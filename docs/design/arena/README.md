@@ -10,12 +10,12 @@ Maintain reliability in #125, the shared grading bridge in #129, budget and tear
 
 | Surface | Custodian and data | Compatibility during retirement |
 | --- | --- | --- |
-| `#/arena`, `#/challenge`, `#/tasks/benchmarks` | Learner browser, per-user or guest benchmark seeds in local storage. Maintainers own the published `static/agent-runs.jsonl` recordings. | Keep deep links, completion markers and replay pages working. These local seeds are outside account exports. Provide local download before removing the reader. |
+| `#/challenge` | Members with workspace access. | Learn no longer links to it. The page works until the hosted runs below are drained and removed. |
 | Scored sessions and teams | Account owners can use **Your data**. `envtasks/accountdata.py` exports sessions, results, submissions, replay shares, owned standings rows, team boards, logs and remote attempt costs. | Retain authenticated access checks and existing private links. Operator-only records and other members' data stay restricted. |
 | Hosted runs and experiments | Operators own the worker leases, sandboxes, reservations and provider ledger in `hosted_runs.py`. Admin edition previews live in `benchmark_routes.py`. | Preserve cancellation, reconciliation, worker heartbeats, expiry and teardown while any attempt or charge remains outstanding. |
-| Shared practice and grading | Instructors own course packages. Learners keep grades, tutor access, plans and kernel timings. | Preserve the paper reader, practice simulations, GPU runners and performance comparisons independently of competition admission. |
+| Shared practice and grading | Instructors own course packages. Learners keep grades, tutor access, plans and kernel timings. | Preserve the paper reader, GPU runners and performance comparisons independently of competition admission. |
 
-1. Keep promotions off the front page. Point old bookmarks to the existing legacy view and offer a route back to study plans.
+1. Done in December 2026. The browser pages are removed: Arena (`#/arena`), agent benchmarks, Last 100 Seats, the AI Engineering Gym, skill rounds, visual labs and the other simulations. Old links open Learn. The `arena_scores`, `review_attempts`, `boxoffice_entries` and `boxoffice_cases` records stay in the store. The first three are still part of account export and deletion.
 2. Before turning off competition starts, inventory active sessions, submitted work, leases, provisional spend and unsettled provider charges for each deployment. Obtain operator sign-off. Keep the previous admission configuration for rollback.
 3. Drain existing jobs and compare ledger totals with provider usage. Require zero unowned jobs and unresolved costs before removing services. Preserve shared workers. Restore the previous admission configuration if practice or exports regress.
 4. Verify account export, historical replays, lesson grades, GPU exercises and access control with the corresponding test suites before any redirect. Keep existing deep links until equivalent read-only views are verified. No data deletion or service shutdown occurs in this change.

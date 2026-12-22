@@ -75,13 +75,6 @@ async function check(browser, width) {
     assert.equal(await hunt.locator('[data-bug="loss"].done').count(), 1);
   }
   await shot("home");
-  // The simulations stay reachable by link even though the front door no longer promotes them.
-  await page.goto(new URL("/guest#/tasks/boxoffice/1/team", base).href);
-  await page.locator(".bo h1").filter({hasText:"Last 100 Seats"}).waitFor();
-  if (process.env.GYMHUB_GUEST_PYTHON && width>800) {
-    await page.locator(".bo-work").waitFor({timeout:95000});
-    assert.equal(await page.locator('.bo nav[aria-label="Mode"] [aria-current="page"]').innerText(), "Team lead");
-  }
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
   await page.evaluate(() => localStorage.setItem("gymhub:skills:v1:member", "keep"));
@@ -159,55 +152,14 @@ async function check(browser, width) {
   await page.getByLabel("Prediction").waitFor();
   await page.locator("#user a").first().click();
   await page.locator('.guest-heading a[href="#/papers"]').waitFor();
-  await page.goto(new URL("/guest#/arena", base).href);
-  await page.locator(".arena-row").first().waitFor();
-  assert.equal(await page.locator(".arena-row").count(), 2);
-  await shot("arena");
-  if (process.env.GYMHUB_GUEST_PYTHON && width>800) {
-    await page.locator("[data-setup] button").click();
-    await page.locator("#bench-action").waitFor({timeout:60000});
-    await page.locator("#bench-action").fill("submit order B");
-    await page.locator("#bench-action").press("Enter");
-    await page.locator(".arena-row").filter({hasText:"Your trial"}).waitFor();
-    assert.equal(await page.locator("[data-enter]").count(), 0);
+  // Old links to simulations and Arena open the course list.
+  for (const old of ["#/arena", "#/tasks/drill/double-charge", "#/tasks"]) {
+    await page.goto(new URL("/guest" + old, base).href);
+    await page.waitForURL(new URL("/gyms", base).href);
   }
-  await page.locator('.open-arena header a[href="#/"]').click();
-  await page.goto(new URL("/guest#/tasks", base).href);
-  await nav.locator('[href="#/gyms"][aria-current="page"]').waitFor();
-  await page.locator('a[href="#/tasks/benchmarks/reward"]').click();
-  assert.equal(await page.locator("#bench-live").count(),0);
-  if (process.env.GYMHUB_GUEST_PYTHON && width>800) {
-    await page.locator("#bench-human [data-setup] button").click();
-    await page.locator("#bench-action").waitFor({timeout:60000});
-    for (const cmd of ["test old ENSW","test B ENSW","test B WSNE","submit order B"]) {
-      await page.locator("#bench-action").fill(cmd);
-      await page.locator("#bench-action").press("Enter");
-      await page.locator(".bench-history code").filter({hasText:cmd}).waitFor();
-    }
-    assert.match(await page.locator("#bench-human .bench-score").innerText(),/100%/);
-  }
-  await page.locator('.bench header a[href="#/tasks"]').click();
-  await page.locator('a[href="#/tasks/lab/abyss"]').click();
-  await page.locator(".visual-lab").waitFor();
-  assert.equal(await page.locator(".lab-tutor .study-chat").count(), 0);
-  await page.locator("[data-run]").click();
-  await page.locator("[data-run]:enabled").waitFor();
-  assert.equal(await page.locator(".lab-editor [role=alert]").innerText(), "");
-  await page.locator(".visual-lab > a").click();
-  await page.locator('a[href="#/tasks/lab/abyss"]').getByText(/Best/).waitFor();
-  await page.locator('a[href="#/tasks/drill/double-charge"]').click();
-  for (const n of [1,0,1]) {
-    await page.locator('[data-choice="'+n+'"]').click();
-    await page.locator("#drill-turn .primary").click();
-  }
-  await page.getByText("Personal best · 3/3").waitFor();
-  await page.locator(".agent-drill header a").click();
-  await shot("simulations");
-  await page.locator('[href*="try.html"]').click();
-  await page.locator("#budget").fill("5");
-  await page.locator("#verdict.solved a").click();
-  await page.getByText("✓ Recovered").waitFor();
-  await page.locator(".guest-back").click();
+  await page.goto(new URL("/static/try.html", base).href);
+  assert.equal(page.url(), new URL("/gyms", base).href);
+  await page.goto(new URL("/guest", base).href);
   await page.locator('.guest-tools [href="#/plans/map"]').click();
   await page.locator(".skill-focus .button.primary").click();
   await page.locator("#skill-answer").fill("999,999");

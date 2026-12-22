@@ -4,10 +4,6 @@
 // to exercises and repository versions actually published to this account.
 const practiceTopics = {
   "Paper reading": ["book", "purple"],
-  "Agent reasoning": ["bot", "blue"],
-  "Team leadership": ["network", "purple"],
-  "Computer vision": ["target", "blue"],
-  "Reinforcement learning": ["nodes", "green"],
   "Reliability": ["pulse", "orange"],
   "LLM serving": ["nodes", "purple"],
   "ML & data": ["layers", "blue"],
@@ -35,56 +31,15 @@ function practiceItems(rows = []) {
     ...task, summary: practicePitch(task.gym, task.slug) || task.summary, workspace: true, topic: practiceTopic(task), format: task.team || task.gym === "teams" ? "Team workspace" : "Repository",
     href: "#/task/" + encodeURIComponent(task.gym) + "/" + encodeURIComponent(task.slug),
   }));
-  const drills = agentDrills.map(drill => ({
-    ...drill, format: "Agent simulation", href: "#/tasks/drill/" + drill.id, best: drillBest(drill),
-  }));
-  const items = visualLabs.items();
-  const rounds = skillRounds.map(round => ({...round, format:"Skill round", href:"#/tasks/drill/"+round.id, best:drillBest(round)}));
-  items.unshift({title:"NumPy lab", topic:"ML & data", format:"Interactive lab", href:"#/plans/numpy",
-    summary:"Visualize broadcasting, fix a silent bug, race a Python loop or build a neural classifier."});
-  items.unshift({title:"Last 100 Seats", topic:"Team leadership", format:"Collaboration benchmark",
-    href:"#/tasks/boxoffice", summary:"Run two ticket drops in 15 decisions. Challenge three agents’ advice, test the checkout and compete in the weekly cup."});
-  const benchmarks = Object.entries(agentTasks.tasks).map(([id, task]) => ({
-    ...task, topic: task.paper ? "Paper reading" : "Agent reasoning", format: "Agent benchmark",
-    solved: typeof agentBench !== "undefined" && agentBench.progress(id) >= 2,
-    href: "#/tasks/benchmarks/" + id,
-  }));
-  const missions = typeof engineeringGym === "undefined" ? [] : engineeringGym.items();
-  const teams = repositories.filter(item => item.format === "Team workspace");
-  const single = repositories.filter(item => item.format === "Repository");
-  // Give each format a place in the first rows, even on a large board.
-  for (let i = 0; i < Math.max(missions.length, benchmarks.length, drills.length, rounds.length, teams.length, single.length); i++) {
-    for (const item of [missions[i], benchmarks[i], drills[i], rounds[i], teams[i], single[i]]) if (item) items.push(item);
-  }
-  return items;
-}
-
-// Guests have their own browser-only library and no signed-in catalog.
-function activityCrumb() {
-  return state.guest ? ["Simulations", "#/tasks"] : ["Learn", "#/gyms"];
-}
-
-function activityBack() {
-  const [label, href] = activityCrumb();
-  return `<a href="${href}">← ${label}</a>`;
+  return [{title:"NumPy lab", topic:"ML & data", format:"Interactive lab", href:"#/plans/numpy",
+    summary:"Visualize broadcasting, fix a silent bug, race a Python loop or build a neural classifier."}, ...repositories];
 }
 
 // Link directly to short exercises from their corresponding course outlines.
 function relatedActivities(gymId) {
-  const links = {
-    "flash-attention": [["Debug an attention kernel", "#/tasks/benchmarks/flash"]],
-    "flash-kernels": [["Debug an attention kernel", "#/tasks/benchmarks/flash"]],
-    "pytorch-numpy": [["Trace gradients across batches", "#/tasks/drill/torch-grad"], ["Open the NumPy lab", "#/plans/numpy"]],
-    "ml-fundamentals": [["Spot a data leak", "#/tasks/drill/leak"]],
-    "ml-coding": [["Set an alert threshold", "#/tasks/drill/ml-threshold"]],
-    "gpu-interview": [["Trace a CUDA warp", "#/tasks/drill/gpu-layout"], ["Rescue a training run", "#/tasks/drill/gpu"]],
-    "llm-fundamentals": [["Debug a cache mix-up", "#/tasks/drill/cache"], ["Check attention scaling", "#/tasks/benchmarks/scale"]],
-    algo: [["Search a sorted log", "#/tasks/drill/algo-bound"]],
-    slo: [["Stop the retry storm", "/static/try.html"], ["Stop a double charge", "#/tasks/drill/double-charge"]],
-  }[gymId];
-  if (!Array.isArray(links)) return "";
+  if (gymId !== "pytorch-numpy") return "";
   return `<nav class="practice-links course-practice" aria-label="Related practice"><b>Related practice</b>
-    ${links.map(([title, href]) => `<a href="${href}">${title} →</a>`).join("")}</nav>`;
+    <a href="#/plans/numpy">Open the NumPy lab →</a></nav>`;
 }
 
 function practiceCard(item) {
@@ -98,7 +53,7 @@ function practiceCard(item) {
       <span class="spacer"></span>${progress ? `<strong>✓ ${progress}</strong>` : ""}${studioIcon("arrow")}</div>
     <h3>${esc(item.title)}</h3>
     <p>${item.paper ? `<b>${esc(item.paper)}</b> · ` : ""}${esc(summary || item.gym_title || item.gym)}</p>
-    <div class="task-meta"><span>${item.format === "Agent simulation" ? studioIcon("bot") : ""}${item.format}</span>
+    <div class="task-meta"><span>${item.format}</span>
       ${item.difficulty ? `<span class="task-level">${level ? `<i class="bars bars-${level}" aria-hidden="true"><i></i><i></i><i></i></i>` : ""}${esc(item.difficulty)}</span>` : ""}
       ${item.minutes ? `<span>${studioIcon("clock")}${Number(item.minutes)} min</span>` : ""}</div>
   </a>`;

@@ -44,7 +44,7 @@ async function check(browser, base, width) {
         {done:true}].map(x => JSON.stringify(x)+"\n").join("")});
   });
 
-  await page.goto(base + "/#/tasks/drill/double-charge");
+  await page.goto(base + "/#/plans/debug/votes");
   const panels = page.locator(".excerpt-panel");
   const panel = page.locator(".excerpt-panel.front");
   const library = page.getByRole("dialog", {name:"Tutor history"});
@@ -53,7 +53,7 @@ async function check(browser, base, width) {
   const button = page.locator(".selection-tutor");
   const question = panel.locator("textarea");
   const quote = panel.locator("blockquote");
-  const line = page.locator(".drill-code pre span").nth(2);
+  const line = page.locator(".case-source pre span").nth(2);
   const selected = await line.innerText();
   await line.evaluate(el => getSelection().selectAllChildren(el));
   const before = await page.evaluate(() => scrollY);
@@ -72,7 +72,7 @@ async function check(browser, base, width) {
   await panel.getByText("Thinking…").waitFor();
   // A second live selection gets its own composer. Closing it leaves the first request alone.
   await panel.getByText("New selection").click();
-  const nextLine = page.locator(".drill-code pre span").first();
+  const nextLine = page.locator(".case-source pre span").first();
   const nextBounds = await nextLine.boundingBox();
   await page.mouse.move(nextBounds.x, nextBounds.y);
   await page.mouse.down();
@@ -88,9 +88,10 @@ async function check(browser, base, width) {
   assert.equal(await quote.innerText(), selected);
   await panel.getByText("Thinking…").waitFor();
   await panel.getByLabel("Minimize tutor").click();
-  await page.locator("[data-choice='1']").click();
-  await page.locator("#drill-turn .primary").click();
-  await page.getByText("Decision 2 of 3").waitFor();
+  await page.locator(".case-guess").fill("2");
+  await page.locator(".case-actions .primary").click();
+  await page.locator("[data-next]").click();
+  await page.getByText("What causes this result?").waitFor();
   release();
   await page.getByLabel("Reply ready").click();
   await panel.getByText(answer).waitFor();
@@ -125,7 +126,7 @@ async function check(browser, base, width) {
   await panel.getByText(answer).waitFor();
   assert.deepEqual(requests[3].history, []);
   assert.equal(requests[3].context, await quote.innerText());
-  assert.equal(await page.locator(".drill-choice:disabled").count(), 0);
+  assert.equal(await page.locator(".case-stage fieldset:disabled").count(), 0);
 
   // Revisit the first exploration, then make a sibling of "Why?".
   const history = panel.getByRole("button", {name:"History", exact:true});

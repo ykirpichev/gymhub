@@ -12,19 +12,7 @@ async function check(browser, base, width) {
   const shot = async name => {
     if (process.env.GYMHUB_PRACTICE_SHOTS) await page.screenshot({path: process.env.GYMHUB_PRACTICE_SHOTS + "/" + name + "-" + width + ".png"});
   };
-  await page.goto(base + "/static/try.html");
-  const review = page.locator("#policy-review");
-  assert(await review.isHidden());
-  await page.locator("#budget").press("Home");
-  await page.locator("#budget").press("ArrowRight");
-  await review.locator("summary").click();
-  assert.match(await review.innerText(), /ChatGPT/);
-  assert.match(await review.innerText(), /316 ms/);
-  assert.match(await review.innerText(), /200 ms lower/);
-  await fit();
-  await page.locator("#reset-policy").click();
-  assert(await review.isHidden());
-  await page.locator("#verdict a").click();
+  await page.goto(base + "/#/gyms");
   await page.locator('a[href="#/skills"]').first().click();
   await page.locator(".skill-grid").first().waitFor();
   assert.equal(await page.locator("#skill-download").count(), 0);

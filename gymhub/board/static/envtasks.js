@@ -2445,7 +2445,6 @@ async function renderEnvTask(gym, slug) {
     <header class="repo-heading">
       <a href="#/gyms">← Learn</a> · ${task.team?.parts?.length ? "Team workspace" : "Repository"}
       <h1>${esc(task.title)}</h1><div>${facts}</div>
-      ${page === "teams/prefix_cache_serving" && !current ? '<a href="#/tasks/engineering/prefix">Try the guided cache exercise →</a>' : ""}
       ${setup ? '<button class="jump-setup">Choose how to play ↓</button>' : ""}
     </header>
     ${guided ? checkoutGuide(data, current, shown) : ""}
@@ -2794,7 +2793,7 @@ function envRank(rank) {
 function envContestHeader(teams = false) {
   return `<header class="contest-head">
     <h1>${teams ? "Teams and agents" : "Leaderboard"} <span class="badge">Preview</span></h1>
-    <a href="${teams ? "#/challenge" : "#/teams"}">${teams ? envIcon("cup") + " Leaderboard" : envIcon("team") + " Teams and agents"}</a>
+    ${teams ? "" : `<a href="#/teams">${envIcon("team")} Teams and agents</a>`}
   </header>`;
 }
 
@@ -2954,7 +2953,7 @@ function envStandings(board, competition) {
   const ranking = rows.length ? `<div class="contest-results ${season || cost ? "has-extra" : ""}"><div class="contest-line contest-labels">
     <span>Rank</span><span>Entrant</span><span>${season ? "Points" : "Reward"}</span><span class="contest-extra">Time</span>
     ${season || cost ? `<span class="contest-extra">${season ? "Solved" : "Cost"}</span>` : ""}</div>
-    ${body}</div>${more}` : empty + '<p class="contest-note"><a href="#/arena">Play against recorded agents in Arena →</a></p>';
+    ${body}</div>${more}` : empty;
   return `${ranking}<details class="contest-rules"><summary>How rankings work</summary>${rules}</details>`;
 }
 
@@ -3029,17 +3028,16 @@ async function renderEnvChallenge(id = "current") {
   } catch (error) {
     if (location.hash !== here) return;
     if (error.status !== 404) throw error;
-    setCrumbs([["Arena", null]]);
+    setCrumbs([["Learn", "#/gyms"], ["Weekly challenge", null]]);
     view.innerHTML = `<div class="contest">${envContestHeader()}<section class="panel">
       ${envEmpty("No challenge available", error.message)}
-      <p><a href="#/arena">Play against recorded agents in Arena →</a></p>
       <p class="contest-note"><a href="${id === "current" ? "#/gyms" : "#/challenge"}">${id === "current" ? "Browse activities" : "Current week"} →</a></p></section></div>`;
     return;
   }
   if (location.hash !== here) return;
   const competition = data.competition;
   const cid = competition.competition_id;
-  setCrumbs([["Arena", "#/challenge"], [competition.title, null]]);
+  setCrumbs([["Learn", "#/gyms"], [competition.title, null]]);
   const sessions = data.sessions || [];
   const remote = Boolean(data.remote?.available);
   const teams = data.open && state.me?.can_run ? ((await api("/api/env/entrants").catch(() => ({}))).entrants || [])
@@ -3080,7 +3078,7 @@ async function renderEnvChallenge(id = "current") {
   const tabs = [["week", "Weekly"], ["season", "Season"], ["agents", "Agent setups"]];
   if (data.standings.brackets?.tasks?.length) tabs.push(["compare", "Compare"]);
   view.innerHTML = `<div class="contest">${envContestHeader()}
-    <p class="contest-note"><a href="#/arena">← Arena</a> · Weekly repository challenge</p>
+    <p class="contest-note"><a href="#/gyms">← Learn</a> · Weekly repository challenge</p>
     <div class="contest-layout">
       <aside>
         <details class="panel contest-challenge" ${matchMedia("(min-width: 901px)").matches ? "open" : ""}>
@@ -3244,7 +3242,7 @@ function envNewTeam() {
 
 async function renderEnvTeams(selected, openTokens = false) {
   const here = location.hash;
-  setCrumbs([["Arena", "#/challenge"], ["Teams and agents", null]]);
+  setCrumbs([["Learn", "#/gyms"], ["Teams and agents", null]]);
   const teams = (await api("/api/env/entrants")).entrants || [];
   if (location.hash !== here) return;
   const options = [...teams.filter(t => !t.solo), ...teams.filter(t => t.solo)];
@@ -3350,7 +3348,7 @@ async function renderEnvTeams(selected, openTokens = false) {
 }
 
 async function renderEnvTeamJoin(code) {
-  setCrumbs([["Arena", "#/challenge"], ["Teams and agents", "#/teams"], ["Join", null]]);
+  setCrumbs([["Learn", "#/gyms"], ["Teams and agents", "#/teams"], ["Join", null]]);
   view.innerHTML = `<section class="panel"><h2>Join a team</h2>
     <p>You were invited to a team. Joining shows your display name to its other members, and the team's name (not yours)
       in standings.</p><p><button class="primary" id="env-join">Join</button></p><div id="env-join-result"></div></section>`;

@@ -17,17 +17,13 @@ See the [learning roadmap](https://github.com/ykirpichev/gymhub/issues/347) for 
 ## Ways to practice
 
 - **[GymHub ML 100](http://localhost:8080/#/ml100)** takes you from NumPy to production inference in 100 graded exercises. Start with a [placement check](http://localhost:8080/#/ml100/check) or open any of the [ten modules](docs/board.md#gymhub-ml-100).
-- **[Learn](http://localhost:8080/#/gyms)** brings courses, papers, exercises, labs and benchmarks together. Search by topic or choose a format.
-
-Agent competitions are deprecated. The [legacy benchmark guide](docs/agent-benchmarks.md) remains available for existing users. GPU kernel benchmarks remain part of the learning path.
+- **[Learn](http://localhost:8080/#/gyms)** brings courses, papers and exercises together. Search by topic or choose a format.
 
 Run the board locally, host it for a group or use the command-line graders. The [board guide](docs/board.md) covers the learning experience and the [pilot guide](docs/design/stateful-tasks/pilot.md) covers workspace access.
 
 **Preparing for an ML interview?** [Create a plan](http://localhost:8080/#/plans/new) on your local board. With the [AI planner](docs/agents.md#creating-a-private-study-plan) configured, describe your goal and choose **Generate plan**. Resume from [Plans](http://localhost:8080/#/plans). On macOS, double-click `Interview Prep.command` after setup. For graded submissions and a timed mock, use [ML interview prep](http://localhost:8080/#/prep).
 
 ![An exercise on the board: the statement on the left, the editor and a benchmark result on the right](docs/images/board-exercise.png)
-
-**Try it locally** by opening [Stop the retry storm](gymhub/board/static/try.html) in a browser. The two-minute simulation runs without installing GymHub. On a running board, open `/static/try.html` to continue directly into Learn.
 
 ## What's inside
 

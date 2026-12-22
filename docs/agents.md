@@ -52,10 +52,6 @@ For new material, return a JSON document that the learner can paste into Plans. 
 
 Plans support up to 30 days and 12 steps a day. A day may include a short `goal` and an optional `ask` and `check` pair for spoken practice. Agents with a URL encoder can also put the percent-encoded JSON after `#/plans/open/`. Plan links contain the plan itself, so keep personal details out of URLs. Opening a link previews the plan. Saving it creates a browser-local copy. An identical plan reopens with its existing progress.
 
-## Agent benchmarks
-
-[Read a paper with an agent or run a controlled comparison](agent-benchmarks.md) in **Learn → Agent benchmarks**. Run the same seed twice, first solo and again with your experimental suggestion. Compare the commands, observations and checks.
-
 ## Team chat
 
 Drag the divider beside the team graph to resize it. Double-click to reset the split. On small screens, open **Team graph** to see the roster. Select a teammate to open their conversation, or choose **Team** to address everyone. The lead and relevant sponsors can also see direct messages.
