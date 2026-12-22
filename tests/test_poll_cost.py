@@ -563,7 +563,82 @@ def test_staging_busy_host_skips_unchanged_backlog_but_sees_new_work(board, monk
     stamp = time.monotonic() + workers.STAGING_RESCAN_SECONDS + 1
     monkeypatch.setattr(time, "monotonic", lambda: stamp)
     assert _lease(machine) is None
-    assert counter.reads - before >= 16
+    # The recovery scan covers supported actions, independent of the validation backlog.
+    assert 1 <= counter.reads - before <= 8
+
+
+@pytest.mark.workers_only
+def test_staging_marker_listener_bounds_poll_cost_and_recovers_missed_notifications(board, monkeypatch):
+    from gymhub.board import workers
+    from tests.test_gpu_fallback import WAKE, _machine
+
+    owner = client(board)
+    sign_in(owner, "owner")
+    machine = _machine(board, owner, "modal", {"wake_url": WAKE, "task_host": True, "rattle_fallback": True})
+    for i in range(100):
+        board.store.set("jobs", f"old{i}", {**JOB, "action": "validate", "uid": "g_1", "status": "queued"})
+    subscriptions = []
+
+    def watch(collection, key, callback):
+        assert (collection, key) == ("board_cache", "work")
+        subscriptions.append(callback)
+        return subscriptions.clear
+
+    monkeypatch.setattr(board.store.inner.inner, "watch_doc", watch)
+    monkeypatch.setenv("GYMHUB_SURFACE", "workers")
+    workers.watch_staging_work()
+    assert not subscriptions  # production
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    workers.watch_staging_work()
+    workers.watch_staging_work()
+    try:
+        notify, = subscriptions
+        before = board.fuse.pending["reads"]
+        notify({"rev": "initial"})
+        assert board.fuse.pending["reads"] == before + 1
+        counter = _counting(board, monkeypatch)
+        assert _lease(machine) is None
+        assert counter.reads < 16
+        before = counter.reads
+        for _ in range(20):
+            assert _lease(machine) is None
+        assert counter.reads == before
+
+        for key in ("announced", "missed"):
+            board.store.set("jobs", key, {**JOB, "action": "verify_env", "uid": "g_1", "status": "queued"})
+            if key == "announced":
+                notify({"rev": "next"})
+            else:
+                stamp = time.monotonic() + workers.STAGING_MARKER_SECONDS + 1
+                monkeypatch.setattr(time, "monotonic", lambda: stamp)
+            assert _lease(machine)["id"] == key
+            assert _lease(machine) is None
+    finally:
+        workers.stop_staging_watch()
+    assert not subscriptions
+
+
+@pytest.mark.workers_only
+def test_staging_uploads_poll_checks_one_marker_then_reloads_on_change(board, monkeypatch):
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    owner = client(board)
+    sign_in(owner, "owner")
+    assert owner.get("/api/me").json()["runner_poll_ms"] == 120_000
+    for i in range(50):
+        board.store.set("gym_versions", str(i), {"gym": "algo", "created_at": i, "version": i, "status": "validating"})
+    counter = _counting(board, monkeypatch)
+    page = owner.get("/api/gym-versions").json()
+    assert len(page["versions"]) == 50
+    query = {"since": page["revision"]}
+    before = counter.reads
+    assert owner.get("/api/gym-versions", params=query).json() == {"unchanged": True}
+    assert counter.reads == before + 1
+    board.store.set("gym_versions", "49", {"status": "published"}, merge=True)
+    updated = owner.get("/api/gym-versions", params=query).json()
+    assert updated["versions"][0]["status"] == "published"
+    assert updated["revision"] != page["revision"]
+    board.store.set("gyms", "algo", {"version": 49}, merge=True)
+    assert owner.get("/api/gym-versions", params={"since": updated["revision"]}).json()["versions"][0]["live"]
 
 
 def test_work_and_guest_markers_are_scoped_and_heartbeats_do_not_wake(tmp_path):

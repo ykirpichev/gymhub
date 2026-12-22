@@ -144,7 +144,14 @@ size. What the board does to stay inside it:
   live exercises. Learner progress and course-specific test changes are fetched separately.
 - **A member's pages read only their own things**: their jobs (a composite index on `jobs`
   (uid, created_at desc), which `deploy/gcp.sh deploy` and `deploy/gcp.sh indexes` create), their
-  progress and their machines. Open pages refresh the runner status through `/api/runners`, one read.
+  progress and their machines. Open pages refresh the runner status through `/api/runners` every
+  30 seconds in production and every two minutes on staging.
+- **Staging release traffic.** Each worker service instance listens to the shared work marker.
+  A busy on-demand host can skip repeated empty polls. The service reads the marker directly
+  after ten seconds without an event and rescans eligible jobs after 30 seconds even if the
+  marker never changes. Modal skips unrelated course validations. Each lease renewal uses
+  one transaction. The uploads panel only polls when visible. On staging it checks a version
+  marker every 15 seconds while validation is pending and reloads the list only on changes.
 - **Idle workers.** In workers-only mode the board validates the machine token on each poll.
   When idle it can return an empty reply without looking up the owner. It checks owner permissions
   before granting work. Submissions and page views wake the owner's machines on this instance.
@@ -169,7 +176,10 @@ admin workers. Cold starts, additional instances and workers, guest visits, jobs
 traffic add reads. The first guest request after a gym or version write builds a shared
 summary from validated public repository activities. Later requests read one document.
 Activity detail always rechecks live visibility and publication. A completed course seeding
-pass is reused for the same revision, manifest and admin set.
+pass is reused for the same revision, manifest and admin set. Staging also reuses live course
+hashes across revisions while the catalog marker is unchanged. Deploys check only matching
+bundle attempts when deciding whether validation should be retried. Staging skips publication
+of unchanged environment bundles across revisions unless their publisher changes.
 
 The daily usage report includes request counts and mean reads per request under `by_route`.
 Only resolved route templates are recorded. The average includes requests with zero reads
