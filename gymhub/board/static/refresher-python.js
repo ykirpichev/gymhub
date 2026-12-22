@@ -209,7 +209,7 @@ export default course("Python", [
       rule: "Threads for blocking I/O, processes for CPU. Hand work to a fixed set of threads through a queue.Queue.",
       trace: "while (item := todo.get()) is not None:\n    handle(item)",
       pitfall: "counter += 1 from two threads loses updates without a Lock."},
-    {exercises: "py_asyncio gather_limited py_async_queue async_crawl py_cancel first_ok", lesson: "py_asyncio",
+    {exercises: "py_asyncio gather_limited py_async_queue async_crawl py_async_iter stream_pages py_cancel first_ok", lesson: "py_asyncio",
       title: "Coroutines and tasks",
       rule: "Bound concurrency with a Semaphore or worker tasks on an asyncio.Queue. Cancel what you no longer need, then await it.",
       trace: "async with sem:\n    return await job()",

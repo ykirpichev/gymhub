@@ -18599,6 +18599,269 @@ async def crawl(start, fetch, workers):
     return sorted(ok)
 ```
 
+## Async streams
+id: py_async_iter
+minutes: 10
+summary: Hand out values one at a time while waiting for more, with async for and async generators.
+concepts: async for, async generators, aclosing, streaming
+
+A chat server sends you messages, one every few seconds, for hours. You want to show each one when it arrives. A coroutine can't do that, because it returns **once**:
+
+```text
+messages = await read_messages(chat)      # returns after hours, with everything at once
+for message in messages:
+    show(message)
+```
+
+You met the same problem in chapter 8. There a generator handed out lines one by one, instead of a full list. But an ordinary generator can't use `await`, so while it waits for the next message, the whole event loop would stand still.
+
+You need both: `yield` to hand out a value, and `await` to let others work while you wait. A function with `async def` **and** `yield` is an **async generator**, and `async for` reads from it:
+
+```pycon
+>>> import asyncio
+>>> async def messages():
+...     for text in ["hi", "are you there?"]:
+...         await asyncio.sleep(0.01)      # stands for waiting on the network
+...         yield text
+>>> async def main():
+...     async for text in messages():
+...         print("got", text)
+>>> asyncio.run(main())
+got hi
+got are you there?
+```
+
+Everything you know about loops has an async partner:
+
+| Ordinary | Async | Difference |
+|---|---|---|
+| `def` with `yield` | `async def` with `yield` | may use `await` between two values |
+| `for x in xs` | `async for x in xs` | others can run while the next value is on its way |
+| `[f(x) for x in xs]` | `[f(x) async for x in xs]` | collects a whole stream into a list |
+| `next(it)` | `await anext(it)` | one value |
+| `with` | `async with` | entering and leaving may wait |
+
+`async for` does **not** process several items at once. It's an ordinary loop, one item after the other. What runs in the meantime are your *other* tasks.
+
+**Leaving early.** You often stop before the stream ends. The generator may hold a connection, and its `finally` has to close it. After a `break`, the generator is paused in the middle, and Python cleans it up at some later moment. If you want it closed *now*, wrap it in `contextlib.aclosing`:
+
+```python
+import asyncio
+from contextlib import aclosing
+
+
+async def readings(log):
+    log.append("open")
+    try:
+        for value in [18, 19, 42, 20]:
+            await asyncio.sleep(0.001)          # waiting for the sensor
+            yield value
+    finally:
+        log.append("close")                     # runs at the end, or when we're closed
+
+
+async def first_above(limit, log):
+    async with aclosing(readings(log)) as stream:
+        async for value in stream:
+            if value > limit:
+                return value                    # leaves the loop and the async with
+    return None
+
+
+async def main():
+    log = []
+    assert await first_above(40, log) == 42
+    assert log == ["open", "close"]             # closed before first_above returned
+    assert await first_above(99, log) is None
+
+    doubled = [value * 2 async for value in readings(log)]
+    print(doubled, log.count("open"), log.count("close"))
+
+
+asyncio.run(main())
+```
+
+The program prints `[36, 38, 84, 40] 3 3`.
+
+When a generator is closed, its `yield` raises a special exception, `GeneratorExit`, right where it was paused. That's why the `finally` runs. So put everything that must be cleaned up into a `try` **around** the `yield`, including tasks that the generator has started.
+
+A stream also slows the producer down by itself. The code after `yield` runs only when the reader asks for the next value. That's good for memory, but it can waste time: while the reader works on one value, nobody fetches the next. The next lab fixes that.
+
+## Read a paged API as a stream
+id: stream_pages
+difficulty: hard
+minutes: 30
+concepts: async generators, tasks, prefetching, cleanup
+
+An API returns a long list of orders in pages. Each page takes a while to arrive, and your program also needs some time for each order. If you load a page only when it's needed, the two waiting times add up. So load the next page in the background, while the current one is being processed.
+
+Write the async generator `stream(fetch_page)`, which yields the items of all pages, one at a time and in order.
+
+- `await fetch_page(token)` returns a pair `(items, next_token)`. Call it with `None` for the first page, and then with the `next_token` of the page before.
+- A `next_token` of `None` means that this was the last page. Any other value is a real token, even `0` or `""`.
+- `items` may be empty, also in the middle.
+- When a page has arrived, start loading the next one **before** you yield its first item. Never be more than one page ahead.
+- If loading a page fails, let the exception through, but only after all items of the pages before it were yielded.
+- If the reader closes the stream early, cancel the page that is still loading, and wait until it has really stopped.
+
+```text
+reader            order 1   order 2   order 3   order 4
+page 1   ▒▒▒▒▒▒▒▒
+page 2           ▒▒▒▒▒▒▒▒                                  loads while orders 1 and 2 are processed
+page 3                                ▒▒▒▒▒▒▒▒
+```
+
+The grader notes which pages have been requested at each item, and what is still loading when the stream has been closed.
+
+### Hints
+- What starts a coroutine in the background and lets you wait for its result later? You need one variable for it.
+- `asyncio.create_task(fetch_page(token))` starts loading. `await task` gives you the pair, or raises what went wrong. When you have the pair, start the next task first, then yield the items.
+- A closed generator raises at its `yield`. Put the loop into `try`, and in `finally` cancel the task if there is one. `await asyncio.gather(task, return_exceptions=True)` waits for its end without raising.
+
+### Starter
+```python
+import asyncio
+
+
+async def stream(fetch_page):
+    items, next_token = await fetch_page(None)
+    for item in items:
+        yield item
+```
+
+### Solution
+```python
+import asyncio
+
+
+async def stream(fetch_page):
+    task = asyncio.create_task(fetch_page(None))
+    try:
+        while task is not None:
+            items, token = await task
+            task = None if token is None else asyncio.create_task(fetch_page(token))
+            for item in items:
+                yield item
+    finally:
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+```
+
+### Files
+```python file=problem.py
+import asyncio
+from contextlib import aclosing
+
+from gymkit.spec import Problem
+
+SLOW = 0.5
+
+
+def reference(pages, tokens, take, broken):
+    out = []
+    for i, items in enumerate(pages):
+        if i == broken:
+            return {"items": out, "error": "ConnectionError", "cancelled": [], "still loading": []}
+        for item in items:
+            requested = min(i + 2, len(pages))
+            out.append([item, requested])
+            if len(out) == take:
+                ahead = [i + 1] if i + 1 < len(pages) else []
+                return {"items": out, "error": None, "cancelled": ahead, "still loading": []}
+    return {"items": out, "error": None, "cancelled": [], "still loading": []}
+
+
+def call(module, args):
+    pages, tokens, take, broken = args
+    requested, loading, cancelled = [], set(), []
+
+    async def fetch_page(token):
+        i = 0 if token is None else tokens.index(token) + 1
+        requested.append(i)
+        loading.add(i)
+        try:
+            # With `take`, only the pages the reader needs arrive soon; the one after them is slow.
+            await asyncio.sleep(SLOW if take and sum(map(len, pages[:i])) >= take else 0.001)
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.005)          # closing the connection takes a moment
+            cancelled.append(i)
+            raise
+        finally:
+            loading.discard(i)
+        if i == broken:
+            raise ConnectionError(f"page {i}")
+        return list(pages[i]), tokens[i] if i < len(tokens) else None
+
+    async def main():
+        out, error = [], None
+        try:
+            async with aclosing(module.stream(fetch_page)) as items:
+                async for item in items:
+                    await asyncio.sleep(0.004)  # the reader works on the item
+                    out.append([item, len(requested)])
+                    if len(out) == take or len(out) > 100:
+                        break
+        except ConnectionError as e:
+            error = type(e).__name__
+        return {"items": out, "error": error, "cancelled": list(cancelled), "still loading": sorted(loading)}
+
+    return asyncio.run(asyncio.wait_for(main(), 5))
+
+
+def cases():
+    rows = [
+        ([["a", "b"], ["c"], ["d", "e"]], ["p2", "p3"], None, None, "three pages"),
+        ([["a"]], [], None, None, "one page"),
+        ([[]], [], None, None, "nothing at all"),
+        ([["a"], [], [], ["b"]], ["x", "y", "z"], None, None, "empty pages in the middle"),
+        ([["a"], ["b"], ["c"]], [0, ""], None, None, "tokens 0 and empty text"),
+        ([["a", "b", "c"], ["d"], ["e"]], ["p2", "p3"], 2, None, "reader stops on the first page"),
+        ([["a"], ["b", "c"], ["d"]], ["p2", "p3"], 2, None, "reader stops on the second page"),
+        ([["a"], ["b", "c"]], ["p2"], 2, None, "reader stops on the last page"),
+        ([["a", "b"], ["c"], ["d"]], ["p2", "p3"], None, 1, "second page fails"),
+        ([["a"], ["b"]], ["p2"], None, 0, "first page fails"),
+        ([[None, 0], [False]], ["p2"], None, None, "falsy items"),
+    ]
+    return [{"pages": p, "tokens": t, "take": n, "broken": b, "_name": name} for p, t, n, b, name in rows]
+
+
+def build():
+    return Problem(slug="stream_pages", title="Read a paged API as a stream", difficulty="hard",
+                   summary="async generators, tasks, prefetching, cleanup",
+                   params=["pages", "tokens", "take", "broken"],
+                   reference=reference, functional_cases=cases, call=call)
+```
+
+### Editorial
+One variable holds the whole state: the page that is loading, or `None` after the last one. The order of the lines inside the loop does the rest. First wait for the page, then start the next, then yield. If you start the next task after the `for` loop, the result is the same, but nothing overlaps.
+
+The generator is suspended at `yield` while the reader works, and the background task goes on without it. It can't get further ahead than one page, because the next task is started only when the generator runs again.
+
+A failed page needs no code of its own. The exception stays in the task until `await task` raises it, and by then all items of the page before have been handed out.
+
+The `finally` covers three endings: the normal one, where `task` is `None`; a failed page, where the task has already ended and `cancel()` does nothing; and a reader who left, where the task is still loading. `cancel()` is only a request, so the `gather` waits for its effect.
+
+`if token` instead of `if token is None` would stop at a token of `0` or `""`. Only `None` means "no more pages".
+
+```python
+import asyncio
+
+
+async def stream(fetch_page):
+    task = asyncio.create_task(fetch_page(None))
+    try:
+        while task is not None:
+            items, token = await task
+            task = None if token is None else asyncio.create_task(fetch_page(token))
+            for item in items:
+                yield item
+    finally:
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+```
+
 ## Timeouts and cancellation
 id: py_cancel
 minutes: 11
