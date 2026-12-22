@@ -7,13 +7,13 @@ gpu: false
 order: 2.35
 ---
 
-Learn to write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 89 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
+Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 89 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
 
 Chapters 1–2 show the problem that Rattle solves and your first verified functions. Chapter 3 is a quick Rust refresher with links into the [full Rust course](https://gymhub.dev/gyms/rust).
 
 Chapters 4–10 cover the language: numbers and casts, slices, ownership, text, data types, traits, closures and collections. A reference card for each one says what it is for, how to write it and what you have to prove.
 
-Chapters 11–17 are the heart of the course. Learn AnTT, the language of the proofs. Find loop invariants, prove lemmas by induction, give types a rule and a meaning, and write specifications that say enough. Then use linear types as protocols and make code fast without changing its contract.
+Chapters 11–17 are the heart of the course. Find loop invariants, learn AnTT, Rattle’s language for definitions and proofs, and prove lemmas by induction. Then give types a rule and a meaning, write specifications that say enough, use linear types as protocols and make code fast without changing its contract.
 
 Chapters 18–25 build systems with files, sockets, threads and futures, up to a parallel log search tool. Most of these exercises are checked by tests, since shared state and IO are hard to prove with today’s tools.
 
@@ -80,11 +80,11 @@ fn main() {
 **Step by step**
 
 1. `requires` says what every caller must provide: the ends are in order. That makes `high - low` safe.
-2. `ensures` says what the function promises: the exact midpoint, rounded down. Inside the braces numbers have no upper limit, so `low + high` means the real sum there.
+2. `ensures` says what the function promises: the exact midpoint, rounded down. The sign `≡` means “equals”. Inside the braces numbers have no upper limit, so `low + high` means the real sum there.
 3. The body never computes the large sum. It moves half the distance up from `low`.
-4. Before anything runs, the compiler proves the promise for every pair of bytes in order. There are 32,896 such pairs, and the proof doesn’t try them one at a time.
+4. Before anything runs, the compiler proves the promise for every pair of bytes in order. There are 32,896 such pairs, and the proof doesn’t try them one at a time. `#[total]` adds that the function always ends and never panics. `main` prints, so it carries `#[unconfined]` instead.
 
-**See the bug get caught.** Replace the body with `(low + high) / 2` and run it. You get no wrong answer, because there is no program to run. The checker reports the step that can fail and an input that makes it fail:
+**See the bug get caught.** Replace the body with `(low + high) / 2` and run it. You get no wrong answer, because there is no program to run. The checker reports a **goal**, a single fact that it has to establish, and an input for which it is false:
 
 ```
 goal overflow_add-result, line 6 : (args.low + args.high) < (2 ^ 8)
@@ -97,9 +97,9 @@ That is the exchange in one picture. A test asks “is the answer right for this
 |---|---|---|
 | Tests | The inputs you thought of | Every other input |
 | Rust’s compiler | Memory safety and data races in safe code | Wrong answers, overflow, a bad index at run time |
-| Rattle | Those too, no overflow in `+`, and any promise you write down | A promise that says the wrong thing |
+| Rattle | Those too, no overflow in `+`, and any promise you write down | A promise that says the wrong thing, or a program that runs out of stack or memory |
 
-**Why now?** Proofs used to cost more than most programs were worth. Two things have changed that. Tactics close many small goals on their own, as they did here. And a growing share of code is written by AI models, faster than people can review it. With a checked contract you review the promise, which is short, and leave the body to the checker.
+**Why now?** Proofs used to cost more than most programs were worth. Two things have changed that. Many small goals are now proved by **tactics**, programs that search for a proof, as happened here. And a growing share of code is written by AI models, faster than people can review it. With a checked contract you review the promise, which is short, and leave the body to the checker.
 
 **Where Rattle fits.** Several tools prove programs correct:
 
@@ -108,11 +108,11 @@ That is the exchange in one picture. A test asks “is the answer right for this
 | Dafny | Write in Dafny’s own language. A solver answers most goals, and the program is translated to C#, Go and others |
 | Verus | Annotate a subset of Rust. A solver answers the goals, and the Rust compiler makes the executable |
 | Lean | A general proof assistant and functional language, used for mathematics as well as programs |
-| Rattle | Write in a language much like Rust, with proofs in AnTT. A small proof checker accepts or rejects them, and the proof reaches down to the machine code |
+| Rattle | Write in a language much like Rust, with proofs in AnTT. A small proof checker accepts or rejects them. The step from the compiler’s intermediate code to the machine code is proved too |
 
 **What it costs.** You write contracts, and sometimes a proof takes longer than the code. Rattle is also a research preview: it runs on x86-64 Linux only, isn’t maintained, and hasn’t had a security audit. Its proofs assume that its front end, its proof checker and its model of the processor are right. Learn it for the way of thinking, which carries over to the other tools, and don’t ship it to production.
 
-**In the signed-in coding exercises**, edit the body of `solve` and keep its signature. The grader supplies `main`. Use **Run** to inspect examples and **Submit** to record a solution. Practice exercises check safety and compare results on test cases. Exercises marked `#[total]` also require a proof that the function ends without a panic and returns what the contract says, for every allowed input. The tactic does most of that work for you until chapter 11.
+**In the signed-in coding exercises**, edit the body of `solve` and keep its signature. The grader supplies `main`. Use **Run** to inspect examples and **Submit** to record a solution. Practice exercises check safety and compare results on test cases. Exercises marked `#[total]` also require a proof that the function ends without a panic and returns what the contract says, for every allowed input. The tactic does most of that work for you until chapter 11. Sometimes a shortcut passes as well, for example a body that skips a helper you were asked to repair. The statement says what the exercise is about, and the checker only knows the contract.
 
 **Predict** · Would testing `midpoint` with 1,000 random pairs of bytes find the overflow?
 
@@ -280,7 +280,7 @@ The contract. The checker has already compared the body with it and checked the 
 id: exploit_contract
 difficulty: easy
 minutes: 6
-summary: Meet a contract with a body that nobody would want.
+summary: Satisfy a contract with a body that nobody would want.
 concepts: specification, conjunction, counterexamples
 
 A pull request adds a function called “pick the higher bid”. Its contract says that the result is at least `first` and at least `second`. You are the reviewer, and you suspect that the contract is too weak.
@@ -331,7 +331,7 @@ def cases():
 
 def build():
     return Problem(slug="exploit_contract", title='Attack a weak contract', difficulty="easy",
-                   summary='Meet a contract with a body that nobody would want.',
+                   summary='Satisfy a contract with a body that nobody would want.',
                    params=['first', 'second'], reference=reference, functional_cases=cases)
 ```
 
@@ -523,11 +523,11 @@ fn main() {
 2. Inside `receive` the same assumption guarantees that adding one fits in a byte. The final expression returns that sum.
 3. Check the postcondition on the example. The mathematical sum is 255, exactly the byte that the program prints.
 
-**Who has to prove what?** At a call, the caller must establish `requires`. Inside `receive`, the function can assume that fact. Here the largest legal input is 254, so adding one is safe. The function must then prove `ensures`, which promises the caller the exact sum. The `#[total]` attribute also rules out panic and requires termination under the language’s scheduling assumptions.
+**Who has to prove what?** At a call, the caller must establish `requires`. Inside `receive`, the function can assume that fact. Here the largest legal input is 254, so adding one is safe. The function must then prove `ensures`, which promises the caller the exact sum. The `#[total]` attribute also rules out a panic and requires that the function ends.
 
 Inside the contract you are writing **AnTT**, Rattle’s proof language. Here `≡` means equality. The sum in the specification is a mathematical natural number. The sum inside the body must fit in eight bits. A precondition introduces a proof obligation at the call site. It never inserts an input check.
 
-**In a contract exercise**, keep the signature and clauses in `solution.rt`. Write a single function and use `//` for comments. The worker checks the proof before it runs the test cases. If a goal remains open, read the assumptions for that branch and try stating an intermediate fact with `prove! { ... };`.
+**In a contract exercise**, keep the signature and clauses in `solution.rt`. Write a single function and use `//` for comments. The checker proves the function before it runs the test cases. If a goal stays open, read the facts that the checker lists for that branch.
 
 **Reference card · Functions and contracts**
 
@@ -539,6 +539,20 @@ Inside the contract you are writing **AnTT**, Rattle’s proof language. Here `�
 | What does a contract see? | The parameters by name, and `result`. A caller’s proof sees the contract and never the body |
 | What differs from Rust? | Rust has no clauses. `#[total]` promises an end without a panic, `#[never_panics]` allows an endless loop, and a function with neither mark may panic or run forever |
 | What goes wrong first? | The body is right, and the clause doesn’t say enough for the caller’s proof |
+
+**Signs in a contract.** Come back to this table when you meet a new one.
+
+| Sign | Read it as |
+|---|---|
+| `a ≡ b`, `a ≢ b`, `a ≤ b`, `a < b` | Equal, not equal, at most, less than |
+| `P × Q`, `P ⊎ Q`, `P → Q` | And, or, if … then |
+| `⊤`, `⊥` | Always true, never true |
+| `(n : ℕ) → P n`, `(n : ℕ) × P n` | For every `n`, for some `n` |
+| `x.now`, `x.old`, `x.new` | What a reference points to: now, before the call, when the borrow ends |
+| `leb a b`, `ltb a b`, `eqb a b` | The tests `a ≤ b`, `a < b` and `a = b` as a `bool` |
+| `cond t a b` | `a` if the `bool` `t` is true, otherwise `b` |
+| `max a b`, `f x y` | Calls, without parentheses or commas |
+| `types.LIMIT`, `specs.total` | A constant or variant of your program, a definition from `specs/Lib.antt` |
 
 **Predict** · Compare `receive(12)` and `receive(255)`. Which call can you justify?
 
@@ -569,7 +583,7 @@ concepts: preconditions, subtraction
 
 Return the number of free slots. The caller has checked that the occupied count never exceeds capacity. A dock with 12 slots and 5 occupied should report 7. A full dock should report 0.
 
-Keep the supplied contract and replace the last expression. Before running the code, try an empty dock with capacity 255.
+Keep the contract and replace the last expression. First work out by hand what an empty dock with capacity 255 returns.
 
 ### Hints
 - Read the postcondition as an equation with one unknown.
@@ -743,7 +757,7 @@ minutes: 12
 summary: Diagnose a failed proof by finding an input that contradicts the claim.
 concepts: AnTT, proofs, counterexamples, tactics
 
-Start with a complete version of the empty slots calculation. The worker first builds a theorem for your Rattle source, then checks the verdict that produces the executable. Finally it runs the examples. The proof covers every input admitted by the contract under the [toolchain’s trust assumptions](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md).
+Start with a complete version of the empty slots calculation. The checker first proves your function, and only then builds the program and runs the examples. The proof covers every input that the contract allows, as long as the [parts of Rattle that you have to trust](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md) are right.
 
 ```rattle
 #[total]
@@ -777,7 +791,7 @@ The `prove!` directive adds a goal and makes the fact available to later steps. 
 
 **Test the postcondition.** In a copy of the program, remove the directive and change the final expression to `capacity`. For a dock with one crate, the postcondition now demands `capacity + 1 ≡ capacity`. That contradiction blocks verification even if every test case happens to use an empty dock. Reset the example before trying the next change.
 
-An unclosed goal can mean a bug, a missing assumption or a fact that the default tactic cannot derive. The worker supplies this tactic in `proofs/Lib.antt`. From chapter 11 on you write definitions in `specs/Lib.antt` and proofs of your own. Code with raw pointers needs [proofs in separation logic](https://github.com/anthropics/rattle/blob/main/rattle/docs/BY_HAND.md). The board never uses `--unproved`.
+An unclosed goal can mean a bug, a missing assumption or a fact that the default tactic cannot derive. The course supplies this tactic in a file called `proofs/Lib.antt`. From chapter 11 on you write definitions in `specs/Lib.antt` and proofs of your own. Code with raw pointers needs [proofs in separation logic](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/BY_HAND.md).
 
 **Predict** · Replace the proof goal with `used < capacity`. Which call provides a counterexample?
 
@@ -910,6 +924,8 @@ fn main() {
 
 **Try changing the order.** A wildcard at the top would catch every code. A broad range before a special case can hide that case just as effectively.
 
+**More practice:** [Branches and match](https://gymhub.dev/gyms/rust/rust_branches) in the Rust course.
+
 **Predict** · Which arm of `classify` wins for codes 8, 13 and 201 with an open dock?
 
 <details><summary>Show the reasoning</summary>
@@ -922,7 +938,7 @@ fn main() {
 id: route_code
 difficulty: easy
 minutes: 7
-summary: Dispatch a code with a global closed override.
+summary: Route a code, unless the dock is closed.
 concepts: match, patterns, early return
 
 Return 0 whenever `open` is zero. When open, route codes 1 and 2 to lane 1, codes 3 through 5 to lane 2, and all others to 0. Treat any nonzero open flag as true. Try `(5, 1) → 2` and `(5, 0) → 0`.
@@ -978,7 +994,7 @@ def cases():
 
 def build():
     return Problem(slug="route_code", title="Route a scanner event", difficulty="easy",
-                   summary="Dispatch a code with a global closed override.", params=['code', 'open'],
+                   summary="Route a code, unless the dock is closed.", params=['code', 'open'],
                    reference=reference, functional_cases=cases)
 ```
 
@@ -1049,10 +1065,12 @@ A `break` ends the nearest loop and control resumes after it. A `return` leaves 
 |---|---|
 | What is it for? | Repeat work. `for` visits items, `while` repeats as long as a test holds, and `loop` runs until a `break` |
 | How do you write it? | `for &x in items { .. }`, `for i in 0..n { .. }`, `while left > 0 { .. }`, `let v = loop { break 7; };` |
-| What must you prove? | In a contract exercise, an invariant for each loop, and in total code a measure for `while` and `loop`. Chapters 12 and 13 show how |
-| What does a contract see? | Nothing of the loop itself. What you know afterward is the invariant, and that the test failed |
+| What must you prove? | In a contract exercise, an **invariant**, a fact that every pass keeps, and for `while` and `loop` a **measure**, a number that shrinks. Chapters 11 and 13 show how |
+| What does a contract see? | Nothing of the loop itself. What you know afterward is the invariant, and that the test failed. After a `break`, you know what held at the `break` |
 | What differs from Rust? | The same syntax. `0..n` stops before `n`, and `0..=n` includes it |
 | What goes wrong first? | A `continue` that skips the line which makes progress, so the loop never ends |
+
+**More practice:** [Loops](https://gymhub.dev/gyms/rust/rust_loops) in the Rust course.
 
 **Predict** · Replace the slice with `&[]`. What gets printed?
 
@@ -1075,7 +1093,7 @@ for reading in [0u8, 6, 0, 4, 9, 8] {
 
 <details><summary>Check your answer</summary>
 
-Both zeros skip the increment. The readings 6 and 4 each add one. The 9 ends the loop before the increment, so the 8 is never visited.
+Both zeros skip the increment. The readings 6 and 4 each add one. The 9 ends the loop before the increment, so the 8 is never visited. `seen` ends at 2.
 
 </details>
 
@@ -1141,7 +1159,7 @@ def build():
 ```
 
 ### Editorial
-The accumulator represents exactly the processed prefix before the terminator. Zero leaves it unchanged. The scan takes linear time in the visited prefix and constant additional space.
+The running sum always equals the sum of the bytes seen so far. A zero leaves it unchanged. The scan visits each byte at most once and stores a single number.
 
 ```rattle
 pub fn solve(data: &[u8]) -> u8 {
@@ -1193,6 +1211,8 @@ true
 2. The next call finds a zero. The loop gives `true` to `found`.
 3. The loop ends without inspecting 7. Both exits supply a Boolean.
 
+**More practice:** [Iterators](https://gymhub.dev/gyms/rust/rust_iterators) in the Rust course.
+
 **Predict** · Replace 0 with 5. Which arm ends the loop?
 
 <details><summary>Show the reasoning</summary>
@@ -1205,7 +1225,7 @@ After 3, 5 and 7, the iterator returns `None`. The last arm breaks with `false`.
 id: first_alarm
 difficulty: medium
 minutes: 10
-summary: Pull values until you find the first strict exceedance.
+summary: Pull values until you find the first reading above the limit.
 concepts: loop, next, guards, Option
 
 Return the first reading strictly above `limit` or 0 if there is none. For `[4, 8, 6, 10]` and limit 6, return 8. Use a mutable iterator and a `loop` expression. `next()` returns `Some(&byte)` or `None`.
@@ -1259,7 +1279,7 @@ def cases():
 
 def build():
     return Problem(slug="first_alarm", title="Break with the first alarm value", difficulty="medium",
-                   summary="Pull values until you find the first strict exceedance.", params=['data', 'limit'],
+                   summary="Pull values until you find the first reading above the limit.", params=['data', 'limit'],
                    reference=reference, functional_cases=cases)
 ```
 
@@ -1320,7 +1340,9 @@ For 208, the pairs `(n, digits)` are `(208, 1)`, `(20, 2)` and `(2, 3)`. The ori
 
 **Recursion** uses another function call to process the smaller input. Give the function a base case that returns directly and a recursive case that moves toward it. For byte digits, each unfinished call holds at most one more digit to combine when its child returns. The iteration keeps that state in locals instead. For large inputs, call depth matters because each pending call can occupy stack space.
 
-**Two kinds of proof.** A practice function can pass the checker without proving it terminates. Chapters 12 and 13 put the invariant and the measure into a proof that the checker accepts. In the labs on loops and recursion in this chapter, write down a measure before you press Run. A timeout is evidence that a run took too long, never a proof of nontermination.
+**Two kinds of proof.** A practice function can pass the checker without proving it terminates. Chapters 11 and 13 put the invariant and the measure into a proof that the checker accepts. In the labs on loops and recursion in this chapter, write down a measure before you press Run. A timeout is evidence that a run took too long, never a proof of nontermination.
+
+**More practice:** [Loops](https://gymhub.dev/gyms/rust/rust_loops) in the Rust course.
 
 **Predict** · Why does 100 take one more iteration than 99?
 
@@ -1541,7 +1563,11 @@ Every value has one owner. When you pass a value to a function, you choose betwe
 
 ```rattle
 fn total(items: &[u8]) -> u8 {
-    items.iter().fold(0, |sum, &n| u8::saturating_add(sum, n))
+    let mut sum: u8 = 0;
+    for &n in items {
+        sum = sum.saturating_add(n);
+    }
+    sum
 }
 
 fn add_label(items: &mut Vec<u8>, label: u8) {
@@ -1773,7 +1799,7 @@ fn main() {
 **Step by step**
 
 1. A `Vehicle` is exactly one of three things. Only `Car` carries a number, so no code can ask for the hours of a bike.
-2. `match` takes the value apart. Each arm names what it needs, such as `hours`.
+2. `match` takes the value apart. `self` is a reference, so `*self` is the vehicle behind it. Each arm names what it needs, such as `hours`.
 3. `Season` is a different type with the same ability. `dearer` accepts any two types that have `Priced`.
 
 | To say | Write | Watch out for |
@@ -1783,6 +1809,8 @@ fn main() {
 | “Belongs to this type” | `impl S { fn f(&self) { .. } }` | `&self` reads, `&mut self` changes, `self` uses up |
 | “Can do this” | `trait T { fn f(&self); }` | Each type needs its own `impl T for S` |
 | “Any type that can” | `fn g<A: T>(a: &A)` | The body may use only what `T` offers |
+
+**What does derive do?** `#[derive(Clone, Copy)]` asks the compiler to write the code that copies a value, field by field.
 
 **One difference from Rust.** These types derive `Copy`, so nothing has to be cleaned up. In Rust you could leave every derive out. Rattle refuses to lose a value silently unless its type says that this is fine. Chapter 16 turns that rule into a tool.
 
@@ -1985,7 +2013,7 @@ Err(TooBig(12))
 | An iterator | Only some items | `.filter(\|x\| ..)` |
 | An iterator | A list | `.collect::<Vec<_>>()` |
 
-A closure such as `|&v| v > limit` is a function that can also use the variables around it. By default it borrows them. With `move` in front it takes them.
+A closure such as `|&v| v > limit` is a function that can also use the variables around it. It borrows them if that is enough for its body. With `move` in front it always takes them.
 
 **When you need a proof, prefer a loop.** Chains are fine in the practice exercises, which need no invariant. In the proof chapters you will mostly write `for` loops, because it is easier to say what is true between two passes of a loop than inside a chain of closures.
 
@@ -2018,7 +2046,7 @@ A message starts with a version byte and a length byte. The payload follows. Ret
 The outer function is ready. Complete `open`, which returns a `Result`, and use `?` where a step can fail. Don’t index with `[ ]` where the index may be missing.
 
 ### Hints
-- `message.get(0)` gives an `Option<&u8>`. What turns it into a `Result` with the error 250?
+- `message.get(0)` gives an `Option<&u8>`, a reference that may be missing. `ok_or(250u8)?` leaves the reference, and the `*` in front reads the byte behind it.
 - `message.get(2..)` gives the rest as an optional slice. It is `None` only when fewer than two bytes exist.
 - A slice’s `len()` is a `usize`, so compare it with `length as usize`.
 - The largest item is `payload.iter().copied().max()`, which is `None` for an empty payload.
@@ -2292,9 +2320,10 @@ Err(TryFromIntError(PosOverflow)) 44
 | You write | You prove | If you can’t, consider |
 |---|---|---|
 | `a + b`, `a * b` | The result fits in the type | A wider type, `checked_add`, `saturating_add`, `wrapping_add` |
-| `a - b` | It isn’t below the type’s minimum | Test `b <= a` first, `saturating_sub`, `abs_diff` |
-| `a / b`, `a % b` | `b` isn’t 0 | Test it, or ask for it in `requires` |
-| `a << n`, `a >> n` | `n` is less than the number of bits | |
+| `a - b` | The result fits. For unsigned types that means `b ≤ a` | Test `b <= a` first, `saturating_sub`, `abs_diff` |
+| `a / b`, `a % b` | `b` isn’t 0. For signed types the quotient has to fit too, and `-128i8 / -1` doesn’t | Test it, or ask for it in `requires` |
+| `-a` | The result fits, and `-(-128i8)` doesn’t | A wider type |
+| `a << n`, `a >> n` | `n` isn’t negative and is less than the number of bits | Test it |
 | `n as u8` | `n` fits in a `u8` | `n % 256` first, or `u8::try_from(n)` |
 
 **What does a contract see?** A mathematical number without a limit.
@@ -2333,7 +2362,7 @@ A thermometer’s reading needs two corrections: add `up`, then subtract `down`.
 
 The starter limits every step, so it returns 225 for that reading. Compute the exact sum in a type that can hold it, then limit it once.
 
-In the contract, `base + up - down` already stops at 0 because it is a natural number.
+In the contract, `base + up - down` is a natural number, so it already stops at 0.
 
 ### Hints
 - What are the smallest and largest values that `base + up - down` can take? Pick a signed type that holds both.
@@ -3170,16 +3199,18 @@ fn main() {
 
 1. `1 << 1` is `0000_0010`. `|` keeps every bit that is set on either side, so switch 1 goes on and switches 0 and 2 stay on.
 2. `&` keeps only bits that are set on both sides. With the mask, the answer is 0 or the mask itself.
-3. `!` flips all eight bits, and `count_ones` counts the switches that are on.
+3. In a contract, `ltb a b` is the test `a < b` as a `bool`, so `is_on` promises `true` exactly when the masked number is above 0.
+4. `!` flips all eight bits, and `count_ones` counts the switches that are on.
 
 | To do this to bit `k` | Write | In a contract |
 |---|---|---|
 | Turn it on | `x \| (1 << k)` | `bit_or x (2 ^ k)` |
-| Turn it off | `x & !(1 << k)` | `bit_and x (255 - 2 ^ k)` for a byte |
 | Flip it | `x ^ (1 << k)` | `bit_xor x (2 ^ k)` |
-| Test it | `x & (1 << k) != 0` | `bit_and x (2 ^ k)` |
+| Test it | `x & (1 << k) != 0` | `0 < bit_and x (2 ^ k)` |
 
-**Three signs change their meaning in a contract.** There `^` is a power, as in `2 ^ place`, and there is no `<<`. A shift left is a multiplication by a power of two, and a shift right is a division by one. The bitwise operators are the functions `bit_and`, `bit_or` and `bit_xor`.
+Turning a bit off is your exercise.
+
+**Three signs change their meaning in a contract.** There `^` is a power, as in `2 ^ place`, and there is no `<<`. A shift left multiplies by a power of two and drops the bits that don’t fit: `x * 2 ^ k % 256` for a byte. A shift right divides by a power of two. The bitwise operators are the functions `bit_and`, `bit_or` and `bit_xor`.
 
 **What must you prove?** Only that the shift is less than 8 for a byte. That is why both functions ask for `place < 8`. The operators `&`, `|`, `^` and `!` never overflow, so they need nothing.
 
@@ -3187,7 +3218,7 @@ fn main() {
 
 <details><summary>Show the reasoning</summary>
 
-If the switch is already on, the addition carries into the next bit: `0b0101 + 0b0001` is `0b0110`. Switch 0 goes off and switch 1 goes on. For switch 7 the sum may not even fit, and there the checker stops you.
+If the switch is already on, the addition carries into the next bit: `0b0101 + 0b0001` is `0b0110`. Switch 0 goes off and switch 1 goes on. If the carry runs past switch 7, the sum doesn’t fit, and there the checker stops you.
 
 </details>
 
@@ -3465,7 +3496,7 @@ fn main() {
 
 The invariant is that `best` equals the maximum of the prefix already processed. It holds for one value. Combining the current best with the next value preserves it. For `n` nonempty readings this takes `n - 1` comparisons, linear time and constant extra space. An API for arbitrary slices must also decide what an empty slice means. Returning `None` avoids inventing a reading.
 
-This contract lab fixes the length at three. Write out the two updates explicitly. Chapter 12 proves the same maximum with a loop, for a slice of any length.
+This contract lab fixes the length at three. Write out the two updates explicitly. Chapter 11 proves the same maximum with a loop, for a slice of any length.
 
 **Predict** · Replace the last reading with 12. What are the three snapshots?
 
@@ -4701,6 +4732,16 @@ false
 
 **What does `λ` mean?** `λ x. e` in a contract is like the closure `|x| e` in code. `elim` is like `match`, and `↦` stands where Rust has `=>`. `ltb a b` is the test `a < b` as a `bool`, while `a < b` alone is a claim.
 
+**Reference card · Traits and generics**
+
+| Question | Answer |
+|---|---|
+| What is it for? | One function that works for every type with a certain ability |
+| How do you write it? | `trait T { fn f(&self) -> u8; }`, `impl T for S { .. }`, `fn g<A: T>(a: &A)`, or `a: &impl T` for short |
+| What must you prove? | In each `impl`, the trait’s clauses. In the generic function, everything, for a type that you know nothing else about |
+| What does a contract see? | The ghost members, as `A-T.name` |
+| What differs from Rust? | A type parameter is linear. Write `A: T + Drop` if the function lets one go out of scope |
+
 **What goes wrong first?** You write an `ensures` on a method in an `impl`. Rattle refuses it, because generic callers only ever see the trait. If one type has more to promise, add another method or ghost member to the trait.
 
 **Predict** · Someone changes `Slot::Empty => 0` to `Slot::Empty => 1` in the body only. Which part fails to check, `weight` or `is_heavier`?
@@ -5204,66 +5245,76 @@ In `main`. `on_both` was proved for every closure and is still right. `main` has
 
 </details>
 
-## Total two priced items
-id: priced_items
-difficulty: medium
-minutes: 14
-summary: State what a higher-order helper needs from its closure and what it gives back.
-concepts: Fn, pre, post, closures
+## Apply a price rule twice
+id: apply_twice
+difficulty: hard
+minutes: 20
+summary: State what it takes to call a closure on its own result.
+concepts: Fn, pre, post, quantifiers, closures
 
-Two items are sold by weight, below 100 units each. A closure turns a weight into a price, one more than the weight. The helper `price_both` calls it for both weights, and `solve` adds the prices.
+A shop raises a price by one, twice in a row. The helper `twice` applies any rule to a number and then to the result. Complete its contract, so that `solve` can use it. Keep both bodies.
 
-The starter’s helper calls the closure without the right to do so, and it promises nothing about the prices. Complete its contract. Keep the bodies of `price_both` and the closure as they are.
+This is harder than calling the closure on two numbers that the caller knows. The second call gets a number that only the closure can produce. So `twice` needs a promise about every number that the first call may return.
+
+You need two sentences about a number in the middle. Here are their shapes:
+
+| To say | Write |
+|---|---|
+| For every number `mid`: if `P mid`, then `Q mid` | `(mid : ℕ) → P mid → Q mid` |
+| There is a number `mid` with `P mid` and `Q mid` | `(mid : ℕ) × P mid × Q mid` |
 
 ### Hints
-- Run the starter. It has an open goal for each call inside `price_both`. Who can answer them?
-- Ask for `F-Fn.pre price a` and `F-Fn.pre price b` in a `requires` clause.
-- `solve` needs to know both prices. Give `price_both` an `ensures` clause with `F-Fn.post` for each part of the result.
+- What does the first call `rule(x)` need? That is the first half of the `requires` clause.
+- For the second call: whatever `mid` the first call may return, the rule has to accept it. “May return” is `F-Fn.post rule x mid`.
+- For the `ensures` clause: there was a `mid` that the first call returned, and `result` is what the second call returned for it.
 
 ### Starter
 ```rattle
 #[total]
-pub fn solve(first: u8, second: u8) -> u8
-    requires { (first < 100) × (second < 100) }
-    ensures { result ≡ first + second + 2 }
+pub fn solve(price: u8) -> u8
+    requires { price < 100 }
+    ensures { result ≡ price + 2 }
 {
     #[total]
-    fn price_both<F: Fn(u8) -> u8 + Drop>(a: u8, b: u8, price: F) -> (u8, u8) {
-        (price(a), price(b))
+    fn twice<F: Fn(u8) -> u8 + Drop>(rule: F, x: u8) -> u8
+        requires { F-Fn.pre rule x }
+    {
+        let mid = rule(x);
+        rule(mid)
     }
 
-    let price = |weight: u8| -> u8
-        requires { weight < 100 }
-        ensures { result ≡ weight + 1 }
-    { weight + 1 };
+    let raise = |n: u8| -> u8
+        requires { n < 200 }
+        ensures { result ≡ n + 1 }
+    { n + 1 };
 
-    let (x, y) = price_both(first, second, price);
-    x + y
+    twice(raise, price)
 }
 ```
 
 ### Solution
 ```rattle
 #[total]
-pub fn solve(first: u8, second: u8) -> u8
-    requires { (first < 100) × (second < 100) }
-    ensures { result ≡ first + second + 2 }
+pub fn solve(price: u8) -> u8
+    requires { price < 100 }
+    ensures { result ≡ price + 2 }
 {
     #[total]
-    fn price_both<F: Fn(u8) -> u8 + Drop>(a: u8, b: u8, price: F) -> (u8, u8)
-        requires { (F-Fn.pre price a) × (F-Fn.pre price b) }
-        ensures { (F-Fn.post price a result.0) × (F-Fn.post price b result.1) }
+    fn twice<F: Fn(u8) -> u8 + Drop>(rule: F, x: u8) -> u8
+        requires first { F-Fn.pre rule x }
+        requires second { (mid : ℕ) → F-Fn.post rule x mid → F-Fn.pre rule mid }
+        ensures { (mid : ℕ) × F-Fn.post rule x mid × F-Fn.post rule mid result }
     {
-        (price(a), price(b))
+        let mid = rule(x);
+        rule(mid)
     }
 
-    let price = |weight: u8| -> u8
-        requires { weight < 100 }
-        ensures { result ≡ weight + 1 }
-    { weight + 1 };
+    let raise = |n: u8| -> u8
+        requires { n < 200 }
+        ensures { result ≡ n + 1 }
+    { n + 1 };
 
-    let (x, y) = price_both(first, second, price);
-    x + y
+    twice(raise, price)
 }
 ```
 
@@ -5271,54 +5322,55 @@ pub fn solve(first: u8, second: u8) -> u8
 ```python file=problem.py
 from gymkit.spec import Problem
 
-def reference(first, second):
-    if first >= 100 or second >= 100:
-        raise ValueError("requires both weights below 100")
-    return first + second + 2
+def reference(price):
+    if price >= 100:
+        raise ValueError("requires price < 100")
+    return price + 2
 
 def cases():
-    return [dict(zip(['first', 'second'], values)) for values in [
-        (3, 8),
-        (0, 0),
-        (99, 99),
-        (99, 0),
-        (1, 50),
+    return [dict(zip(['price'], values)) for values in [
+        (3,),
+        (0,),
+        (98,),
+        (99,),
+        (50,),
     ]]
 
 def build():
-    return Problem(slug="priced_items", title='Total two priced items', difficulty="medium",
-                   summary='State what a higher-order helper needs from its closure and what it gives back.',
-                   params=['first', 'second'], reference=reference, functional_cases=cases)
+    return Problem(slug="apply_twice", title='Apply a price rule twice', difficulty="hard",
+                   summary='State what it takes to call a closure on its own result.',
+                   params=['price'], reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-The clause `pre` moves the question to the place that can answer it. `price_both` can’t know which weights a closure accepts, and `solve` can: both are below 100.
+Writing `x < 199` into `twice` wouldn’t help. The helper is proved for every closure `F`, and another closure might refuse 50. Only `F-Fn.pre` speaks about the closure that was passed.
 
-The clause `post` brings the answer back. Without it, `solve` would know only that `x` and `y` are bytes, so even `x + y` might overflow. With it, the sum is at most 200.
+The second precondition covers every number that the first call may return, because a contract can allow several results. `solve` then has to show: if `mid ≡ price + 1`, then `mid < 200`.
 
-Writing `weight < 100` into `price_both` itself would also satisfy the first goal, for this one closure. The generic form works with any closure and says exactly why the call is allowed.
+The `ensures` clause names the number in the middle without saying which one it is. `solve` takes it apart: some `mid` equals `price + 1`, and `result` equals `mid + 1`. You will see the same two shapes for any function that runs other functions in a row.
 
 ```rattle
 #[total]
-pub fn solve(first: u8, second: u8) -> u8
-    requires { (first < 100) × (second < 100) }
-    ensures { result ≡ first + second + 2 }
+pub fn solve(price: u8) -> u8
+    requires { price < 100 }
+    ensures { result ≡ price + 2 }
 {
     #[total]
-    fn price_both<F: Fn(u8) -> u8 + Drop>(a: u8, b: u8, price: F) -> (u8, u8)
-        requires { (F-Fn.pre price a) × (F-Fn.pre price b) }
-        ensures { (F-Fn.post price a result.0) × (F-Fn.post price b result.1) }
+    fn twice<F: Fn(u8) -> u8 + Drop>(rule: F, x: u8) -> u8
+        requires first { F-Fn.pre rule x }
+        requires second { (mid : ℕ) → F-Fn.post rule x mid → F-Fn.pre rule mid }
+        ensures { (mid : ℕ) × F-Fn.post rule x mid × F-Fn.post rule mid result }
     {
-        (price(a), price(b))
+        let mid = rule(x);
+        rule(mid)
     }
 
-    let price = |weight: u8| -> u8
-        requires { weight < 100 }
-        ensures { result ≡ weight + 1 }
-    { weight + 1 };
+    let raise = |n: u8| -> u8
+        requires { n < 200 }
+        ensures { result ≡ n + 1 }
+    { n + 1 };
 
-    let (x, y) = price_both(first, second, price);
-    x + y
+    twice(raise, price)
 }
 ```
 
@@ -6351,551 +6403,7 @@ pub fn solve(data: &[u8], rank: u8) -> u8 {
 }
 ```
 
-# 11 · Just enough AnTT
-Learn what a claim is, what counts as a proof and how to prove something about every list.
-
-## Claims and what counts as a proof
-id: antt_claims
-minutes: 16
-summary: Read a claim as a shape and build a proof that fits it.
-concepts: AnTT, propositions, pairs, alternatives, implication, tactics
-
-So far the default tactic proved your goals. Tactics give up on harder ones, and then you need the language underneath. AnTT has one idea to learn: **a claim is a type, and a proof is a value of that type.** A proof is checked the way a program’s types are.
-
-The shape of the claim tells you what the proof looks like.
-
-| Claim | Read it as | A proof is | You use it by |
-|---|---|---|---|
-| `P × Q` | `P` and `Q` | A pair, `(p, q)` | `h.0` and `h.1` |
-| `P ⊎ Q` | `P` or `Q` | `inl p` or `inr q` | `elim h [ inl p ↦ .. \| inr q ↦ .. ]` |
-| `P → Q` | If `P` then `Q` | A function, `λ p. ..` | Calling it: `h p` |
-| `(n : ℕ) → P n` | `P` holds for every `n` | A function of `n` | Calling it: `h 7` |
-| `(n : ℕ) × P n` | Some `n` has `P` | The number and its proof, `(7, p)` | `h.0` and `h.1` |
-| `a ≡ b` | They are equal | `refl`, if both sides compute to the same value | Rewriting, or a tactic |
-| `⊥` | False | Nothing | `absurd h` proves anything |
-
-The table is the whole logic. In the next program the last part, below `//@ proofs/Lib.antt`, is a file of AnTT.
-
-```rattle
-#[total]
-fn split_even(total: u8) -> (u8, u8)
-    ensures all { result.0 + result.1 ≡ total }
-    ensures close { (result.0 ≡ result.1) ⊎ (result.0 ≡ result.1 + 1) }
-{
-    let small = total / 2;
-    (total - small, small)
-}
-
-#[unconfined]
-fn main() {
-    println!("{:?} {:?}", split_even(9), split_even(4));
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr, refl
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-
--- "And": give both halves.
-both : (a : ℕ) → a ≤ 3 → (a < 4) × (a ≤ 10)
-both a small = (omega, omega)
-
--- "Or": choose a side and prove it.
-either : (a : ℕ) → (a ≡ a) ⊎ (a ≡ 7)
-either a = inl refl
-
--- "If": take the proof apart and build a new one.
-swap : (a b : ℕ) → (a ≡ b) ⊎ (a < b) → (a < b) ⊎ (a ≡ b)
-swap a b known = elim known [ inl same ↦ inr same | inr less ↦ inl less ]
-
--- "For some": name the number.
-halfway : (a : ℕ) → a ≤ 8 → (b : ℕ) × (a + b ≡ 8)
-halfway a small = (8 - a, omega)
-```
-
-**Expected output**
-
-```text
-(5, 4) (2, 2)
-```
-
-**Step by step**
-
-1. `both a small` takes a number and a proof that it is at most 3. The result is a pair, and the tactic `omega` proves each half by arithmetic.
-2. `either` picks the left side with `inl`. The left claim `a ≡ a` has the same thing on both sides, so `refl` proves it.
-3. `swap` gets a proof of an “or” and doesn’t know which side holds. `elim` covers both, like a `match`.
-4. `halfway` proves that a number exists by giving it, `8 - a`, with a proof that it fits.
-
-None of these four lemmas is needed for `split_even`. They are there to read and to change. The checker rejects the file if any of them is wrong.
-
-**How to write AnTT.** Comments start with `--`. A function call has no parentheses or commas: `swap a b known`. Put spaces around every operator, since `a+b` is one name. Each name you use must be imported, even `ℕ` and `≡`.
-
-**Two tactics to begin with.** `omega` proves facts about adding, subtracting and comparing numbers, and about division by a constant. `grind` also combines equations, cases and lemmas that you list, as in `grind (swap a b h)`. A `?` in place of a proof stops the checker and prints what is wanted there.
-
-**Predict** · Which proof fits `(3 < 5) × ((2 ≡ 2) ⊎ (2 ≡ 3))`: `(omega, refl)` or `(omega, inl refl)`?
-
-<details><summary>Show the reasoning</summary>
-
-The second. The right half is an “or”, so its proof has to say which side it proves. A bare `refl` proves an equation and isn’t a proof of an “or”.
-
-</details>
-
-## Prove a fair split
-id: fair_split_proof
-difficulty: medium
-minutes: 16
-summary: Build the proof of an “and” that contains an “or”.
-concepts: pairs, inl, inr, elim, omega
-
-Split `total` crates between two trucks as evenly as possible, and return the smaller load. For 9 return 4.
-
-The body is done. The contract says two things: the result isn’t larger than the total, and the rest is the same load or one more. Here no default tactic covers `solve`. Replace the `?` with a proof.
-
-`known.args.total` is the total inside the proof. Decide first whether it is even or odd:
-
-```
-let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in ..
-```
-
-Then finish each case with a pair.
-
-### Hints
-- What is the outermost shape of the contract? Your proof starts with the same shape in both cases.
-- After the `let`, write `elim cases [ inl even ↦ ? | inr odd ↦ ? ]` and run it to see both goals.
-- The right half of the pair is an “or”. Choose `inl omega` for one case and `inr omega` for the other.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(total: u8) -> u8
-    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
-{
-    total / 2
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
-use Rattle.dock.crate.needs as needs
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known. ?;
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(total: u8) -> u8
-    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
-{
-    total / 2
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
-use Rattle.dock.crate.needs as needs
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known.
-    let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in
-    elim cases [
-      | inl even ↦ (omega, inl omega)
-      | inr odd ↦ (omega, inr omega)
-    ];
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(total):
-    return total // 2
-
-def cases():
-    return [dict(zip(['total'], values)) for values in [
-        (9,),
-        (8,),
-        (0,),
-        (1,),
-        (255,),
-        (254,),
-    ]]
-
-def build():
-    return Problem(slug="fair_split_proof", title='Prove a fair split', difficulty="medium",
-                   summary='Build the proof of an “and” that contains an “or”.',
-                   params=['total'], reference=reference, functional_cases=cases)
-```
-
-### Editorial
-The proof follows the claim. Outside is a pair, and inside its second half you choose a side. You can’t choose before you know whether the total is even, so the case split comes first.
-
-`grind` can prove the whole goal in one step. Try it after you have your own proof. The proof by hand shows what such a tactic has to find, and you will need these shapes when it doesn’t find them.
-
-```rattle
-#[total]
-pub fn solve(total: u8) -> u8
-    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
-{
-    total / 2
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
-use Rattle.dock.crate.needs as needs
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known.
-    let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in
-    elim cases [
-      | inl even ↦ (omega, inl omega)
-      | inr odd ↦ (omega, inr omega)
-    ];
-}
-```
-
-## Prove a fact about every list
-id: antt_induction
-minutes: 18
-summary: Write a recursive lemma and hand it to the tactic.
-concepts: AnTT, recursion, induction, lemmas, rule sets
-
-Tactics are good at arithmetic and at trying cases. They never do one thing: **induction**, the argument that a fact holds for every list because it holds for the empty list and survives one more item. You write that part, and it looks like a recursive function.
-
-Here `both_shelves` adds two sums. Its contract speaks about one list made of the two. Nothing the tactic knows says that the total of a joined list is the sum of the totals, so the file proves it.
-
-```rattle
-#[total]
-fn sum(items: &[u8]) -> u8
-    requires { specs.total items.now < 256 }
-    ensures { result ≡ specs.total items.now }
-{
-    let mut sum = 0;
-    for &item in items {
-        sum += item;
-    }
-    sum
-}
-
-#[total]
-fn both_shelves(left: &[u8], right: &[u8]) -> u8
-    requires { specs.total (left.now ++ right.now) < 256 }
-    ensures { result ≡ specs.total (left.now ++ right.now) }
-{
-    sum(left) + sum(right)
-}
-
-#[unconfined]
-fn main() {
-    println!("{}", both_shelves(&[1, 2, 3], &[10, 20]));
-}
-
-//@ specs/Lib.antt
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
-
-abbrev pub total : List ℕ → ℕ
-total [] = 0
-total (x ∷ rest) = x + total rest
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ◌+◌, ◌≡◌
-from Rattle.dock.crate.given use sum-given
-from Rattle.dock.specs use total
-
-abbrev pub sum {𝓁} : sum-given {𝓁, _}
-sum = record {
-  loop-item = λ now. now.sum + total now.item-iterator ≡ total now.items.now;
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
-from Rattle.dock.specs use total
-from Rattle.core.specs.Lemmas.Auto use auto
-
-pub total-append : (xs ys : List ℕ) → total (xs ++ ys) ≡ total xs + total ys
-total-append [] ys = omega
-total-append (x ∷ xs) ys = omega (total-append xs ys)
-
-pub ruleset default_tactic = (auto, total-append)
-```
-
-**Expected output**
-
-```text
-36
-```
-
-**Step by step**
-
-1. `specs/Lib.antt` defines `total`, the words that the contracts use. `[]` is the empty list, and `x ∷ rest` is a list whose first item is `x`. `xs ++ ys` joins two lists.
-2. `proofs/Invariants.antt` says what stays true in the loop of `sum`: what is added so far, plus the total of the items left, is the total of all. The next chapter is about finding such facts.
-3. `proofs/Lib.antt` proves `total-append`. Its last line adds the lemma to the default tactic, so every goal may use it.
-
-**The lemma, case by case**
-
-1. The first line is the claim, for any two lists.
-2. For the empty list, `total ([] ++ ys)` computes to `total ys`, and `total []` to 0. `omega` finishes the arithmetic.
-3. For `x ∷ xs`, both sides start with `x +`. What is left is the same claim for the shorter list `xs`. `total-append xs ys` is a call of the lemma itself, and `omega` may use what it proves.
-
-Isn’t a proof that uses itself circular? No, because each call has a shorter list, so it ends at `[]`. The checker refuses a recursive proof whose argument doesn’t get smaller.
-
-| When you see | Do this |
-|---|---|
-| The goal has `f (xs ++ ys)`, `f (take i xs)` or `f (reverse xs)` with your own `f` | Prove how `f` treats `++`, `take` or `reverse` |
-| “The goal does not follow”, and the values shown look impossible | A lemma is missing. State the fact that rules the values out |
-| Your recursive case fails | Compare the goal for `x ∷ xs` with the lemma for `xs`. If they don’t line up, claim something more general |
-
-**Predict** · Would the lemma still hold if `total` also added 1 for the empty list, so `total [] = 1`?
-
-<details><summary>Show the reasoning</summary>
-
-No. A joined list ends once and would get a single 1, while the right side adds two. The case for `[]` fails: it would need `total ys ≡ 1 + total ys`.
-
-</details>
-
-**Chapter check** · A goal reads `P → (Q ⊎ R)`. You have `r : R`, a proof that doesn’t need `P`. Which term proves the goal?
-
-- `(r, r)`
-- `λ p. inr r`
-- `inr (λ p. r)`
-
-<details><summary>Check your answer</summary>
-
-`λ p. inr r`. The outer shape is an implication, so the proof is a function. Inside it, `inr` chooses the right side of the “or”.
-
-</details>
-
-## Count free bays in two halls
-id: free_bays_proof
-difficulty: hard
-minutes: 22
-summary: Prove by induction that a count over a joined list adds up.
-concepts: induction, list append, lemmas
-
-Each byte describes a bay, and 0 means free. Two halls are scanned one after the other. Return the number of free bays in both. For `[0, 3, 0]` and `[7, 0]` return 3.
-
-The contract counts the zeros of the joined list. The body and the invariants are done. What’s missing is the lemma that connects the joined list with the two loops.
-
-State and prove `free-append` in `proofs/Lib.antt`, then use it in `default_tactic`. The definition of `free` uses `cond`: `cond (eqb x 0) 1 0` is 1 if `x` is 0, and otherwise 0.
-
-### Hints
-- Copy the shape of `total-append` and replace `total` with `free`.
-- The case for `[]` is arithmetic. In the case for `x ∷ xs`, both sides start with the same `cond`.
-- If `omega` doesn’t finish the second case, `grind (free-append xs ys)` does.
-- Don’t forget the last line: `pub ruleset default_tactic = (auto, free-append)`.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(left: &[u8], right: &[u8]) -> u8
-    requires { specs.free (left.now ++ right.now) < 256 }
-    ensures { result ≡ specs.free (left.now ++ right.now) }
-{
-    let mut count = 0;
-    for &a in left {
-        if a == 0 {
-            count += 1;
-        }
-    }
-    for &b in right {
-        if b == 0 {
-            count += 1;
-        }
-    }
-    count
-}
-
-//@ specs/Lib.antt
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, cond, eqb
-
-abbrev pub free : List ℕ → ℕ
-free [] = 0
-free (x ∷ rest) = cond (eqb x 0) 1 0 + free rest
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ◌+◌, ◌≡◌
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use free
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-a = λ now. now.count + free now.a-iterator ≡ free now.left.now;
-  loop-b = λ now. now.count + free now.b-iterator ≡ free now.left.now + free now.right.now;
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
-from Rattle.dock.specs use free
-from Rattle.core.specs.Lemmas.Auto use auto
-
-pub ruleset default_tactic = (auto)
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(left: &[u8], right: &[u8]) -> u8
-    requires { specs.free (left.now ++ right.now) < 256 }
-    ensures { result ≡ specs.free (left.now ++ right.now) }
-{
-    let mut count = 0;
-    for &a in left {
-        if a == 0 {
-            count += 1;
-        }
-    }
-    for &b in right {
-        if b == 0 {
-            count += 1;
-        }
-    }
-    count
-}
-
-//@ specs/Lib.antt
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, cond, eqb
-
-abbrev pub free : List ℕ → ℕ
-free [] = 0
-free (x ∷ rest) = cond (eqb x 0) 1 0 + free rest
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ◌+◌, ◌≡◌
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use free
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-a = λ now. now.count + free now.a-iterator ≡ free now.left.now;
-  loop-b = λ now. now.count + free now.b-iterator ≡ free now.left.now + free now.right.now;
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
-from Rattle.dock.specs use free
-from Rattle.core.specs.Lemmas.Auto use auto
-
-pub free-append : (xs ys : List ℕ) → free (xs ++ ys) ≡ free xs + free ys
-free-append [] ys = omega
-free-append (x ∷ xs) ys = grind (free-append xs ys)
-
-pub ruleset default_tactic = (auto, free-append)
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(left, right):
-    count = left.count(0) + right.count(0)
-    if count > 255:
-        raise ValueError("requires fewer than 256 free bays")
-    return count
-
-def cases():
-    return [dict(zip(['left', 'right'], values)) for values in [
-        ([0, 3, 0], [7, 0]),
-        ([], []),
-        ([0], []),
-        ([], [0]),
-        ([1, 2], [3]),
-        ([0, 0, 0], [0, 0]),
-    ]]
-
-def build():
-    return Problem(slug="free_bays_proof", title='Count free bays in two halls', difficulty="hard",
-                   summary='Prove by induction that a count over a joined list adds up.',
-                   params=['left', 'right'], reference=reference, functional_cases=cases)
-```
-
-### Editorial
-Each loop ends with a fact about its own list. The contract is about the joined list. `free-append` is the bridge, and no tactic builds it, because it needs induction.
-
-Why does the lemma speak about any two lists `xs` and `ys`, and not about `left` and `right`? The recursive call needs the claim for the rest of the list. A claim about the two halls alone would say nothing about a hall with its first bay removed. Proving more than you need is often easier, because the recursive call gives you more too.
-
-You will write such a lemma for nearly every function that you define on lists: how it treats `++`. Keep the pattern.
-
-```rattle
-#[total]
-pub fn solve(left: &[u8], right: &[u8]) -> u8
-    requires { specs.free (left.now ++ right.now) < 256 }
-    ensures { result ≡ specs.free (left.now ++ right.now) }
-{
-    let mut count = 0;
-    for &a in left {
-        if a == 0 {
-            count += 1;
-        }
-    }
-    for &b in right {
-        if b == 0 {
-            count += 1;
-        }
-    }
-    count
-}
-
-//@ specs/Lib.antt
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, cond, eqb
-
-abbrev pub free : List ℕ → ℕ
-free [] = 0
-free (x ∷ rest) = cond (eqb x 0) 1 0 + free rest
-
-//@ proofs/Invariants.antt
-from RattleGenerated.Prelude use ThisTarget
-mod invariants ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ◌+◌, ◌≡◌
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use free
-
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
-  loop-a = λ now. now.count + free now.a-iterator ≡ free now.left.now;
-  loop-b = λ now. now.count + free now.b-iterator ≡ free now.left.now + free now.right.now;
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
-from Rattle.dock.specs use free
-from Rattle.core.specs.Lemmas.Auto use auto
-
-pub free-append : (xs ys : List ℕ) → free (xs ++ ys) ≡ free xs + free ys
-free-append [] ys = omega
-free-append (x ∷ xs) ys = grind (free-append xs ys)
-
-pub ruleset default_tactic = (auto, free-append)
-```
-
-# 12 · Loop invariants
+# 11 · Loop invariants
 Prove what a loop computes for every input, including slices of any length.
 
 ## Say what stays true in a loop
@@ -7811,8 +7319,758 @@ solve = record {
 }
 ```
 
-# 13 · Termination, lemmas and proofs by hand
-Prove that work ends, find the fact a failed goal is missing and answer a goal yourself.
+# 12 · Just enough AnTT
+Answer a goal yourself, learn what counts as a proof and prove something about every list.
+
+## Finish a proof by hand
+id: hand_proof
+minutes: 12
+summary: Answer a goal yourself by splitting on the branch that ran.
+concepts: needs, known, elim, grind_qf, holes
+
+In most labs a default tactic answers every goal. When it can’t, you write the answer in `proofs/Lib.antt`. Start with a function that the tactic could prove, so you can see all of the parts.
+
+```rattle
+#[total]
+fn larger(x: u8, y: u8) -> u8
+    ensures { result ≡ max x y }
+{
+    if x < y { y } else { x }
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", larger(4, 8), larger(8, 4));
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.dock.crate.needs as needs
+from std.Logic use inl, inr
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub larger {𝓁} : needs.larger-needs {𝓁}
+larger = record {
+  returns = λ known. elim known.if-x-y.branch [
+    | inl less ↦ grind_qf
+    | inr rest ↦ grind_qf
+  ];
+}
+```
+
+**Expected output**
+
+```text
+8 8
+```
+
+**Step by step**
+
+1. `needs.larger-needs` is a record with one field for each goal. `larger` has a single goal, `returns`: the result meets the `ensures` clause.
+2. `known` holds the facts at that point. `known.if-x-y.branch` says which way the `if` on `x` and `y` went.
+3. `elim` handles each way like a `match`. In the `inl` arm the checker knows `x < y`, and in the `inr` arm `y ≤ x`. The tactic `grind_qf` finishes each arm with equalities and arithmetic.
+
+**Work with a hole.** Replace the first `grind_qf` with `?` and run the program. The checker prints the open goal, `known.if-x-y.value ≡ max known.args.x known.args.y`, and the facts you may use, including `less`. Then put the tactic back.
+
+**Anatomy of a proof file**
+
+| Name | What it is |
+|---|---|
+| `specs/Lib.antt` | Definitions that contracts use, written as `specs.NAME` in a clause |
+| `proofs/Invariants.antt` | The invariants and measures of your loops |
+| `proofs/Lib.antt` | Answers to goals, lemmas, and the default tactic |
+| `ThisTarget` and the first two lines | Fixed setup. Copy it |
+| `needs.f-needs` | A record with one field for each goal of the function `f` |
+| `known` | The facts at that goal: `known.args.x` for an argument, `known.requires` for the precondition |
+| `λ known. ..` | A function that takes those facts and gives a proof |
+
+You can import a name from the module where it is defined or from `RattleGenerated.Prelude`, which collects the common ones. Both give the same thing.
+
+**Four ways to finish a goal**
+
+| Write | It handles |
+|---|---|
+| `omega` | Sums, differences, comparisons, and division by a constant |
+| `grind_qf` | Those, and equations and cases, with the facts at hand |
+| `grind` | Those, and lemmas about every number or list, which it fills in for you. It can take longer |
+| `λ known. known.prove` | A goal that an earlier `prove!` already established |
+
+The line that ends in `main-default_tactic` keeps the default tactic for `main`, so you only answer goals of `larger`.
+
+**Predict** · You swap the two results in the program and leave the proof alone. What does the checker report?
+
+<details><summary>Show the reasoning</summary>
+
+It stops at the first arm. There it knows `x < y` and would have to show `x ≡ max x y`. It also prints a counterexample, `x = 0` and `y = 1`. The proof describes the program that you wrote, so a wrong program has no proof.
+
+</details>
+
+## Prove a clamp by hand
+id: clamp_proof
+difficulty: medium
+minutes: 12
+summary: Write the function and answer its goal for every branch.
+concepts: elim, branches, requires
+
+Return the value in `low..=high` that is closest to `x`. Below the range return `low`, above it return `high`. Write the function with `if` expressions, then finish the proof in `proofs/Lib.antt`. No default tactic covers `solve` here.
+
+Test `x < low` first. The first split is then named `known.if-x-low.branch`.
+
+### Hints
+- Use one `if` with an `else if`. The three outcomes are `low`, `high` and `x`.
+- Split on the first test as in the lesson. One call to `grind_qf` can handle the nested `if` inside the second arm.
+- To see what an arm still needs, put `?` there and run it.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(x: u8, low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { result ≡ max low (min x high) }
+{
+    if x < low { low } else { x }
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.dock.crate.needs as needs
+from std.Logic use inl, inr
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known. ?;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(x: u8, low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { result ≡ max low (min x high) }
+{
+    if x < low { low } else if x > high { high } else { x }
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.dock.crate.needs as needs
+from std.Logic use inl, inr
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known. elim known.if-x-low.branch [
+    | inl below ↦ grind_qf
+    | inr rest ↦ grind_qf
+  ];
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(x, low, high):
+    if low > high:
+        raise ValueError("requires low ≤ high")
+    return max(low, min(x, high))
+
+def cases():
+    return [dict(zip(['x', 'low', 'high'], values)) for values in [
+        (5, 2, 8),
+        (1, 2, 8),
+        (9, 2, 8),
+        (2, 2, 8),
+        (8, 2, 8),
+        (0, 0, 0),
+        (255, 0, 255),
+        (200, 7, 7),
+    ]]
+
+def build():
+    return Problem(slug="clamp_proof", title="Prove a clamp by hand", difficulty="medium",
+                   summary="Write the function and answer its goal for every branch.", params=['x', 'low', 'high'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+In the first arm the checker knows `x < low`. With `low ≤ high` that makes `min x high` equal to `x`, and the maximum is `low`. The second arm still contains the nested `if`, and `grind_qf` splits that one itself.
+
+The precondition is needed. With `low = 9` and `high = 3`, no value lies in the range, and the two orders of clamping give different answers.
+
+```rattle
+#[total]
+pub fn solve(x: u8, low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { result ≡ max low (min x high) }
+{
+    if x < low { low } else if x > high { high } else { x }
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.dock.crate.needs as needs
+from std.Logic use inl, inr
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known. elim known.if-x-low.branch [
+    | inl below ↦ grind_qf
+    | inr rest ↦ grind_qf
+  ];
+}
+```
+
+## Claims and what counts as a proof
+id: antt_claims
+minutes: 16
+summary: Read a claim as a shape and build a proof that fits it.
+concepts: AnTT, propositions, pairs, alternatives, implication, tactics
+
+In the last lesson you answered a goal with `elim` and a tactic. This page explains what such an answer is made of. AnTT has one idea to learn: **a claim is a type, and a proof is a value of that type.** A proof is checked the way a program’s types are.
+
+The shape of the claim tells you what the proof looks like.
+
+| Claim | Read it as | A proof is | You use it by |
+|---|---|---|---|
+| `P × Q` | `P` and `Q` | A pair, `(p, q)` | `h.0` and `h.1` |
+| `P ⊎ Q` | `P` or `Q` | `inl p` or `inr q` | `elim h [ inl p ↦ .. \| inr q ↦ .. ]` |
+| `P → Q` | If `P` then `Q` | A function, `λ p. ..` | Calling it: `h p` |
+| `(n : ℕ) → P n` | `P` holds for every `n` | A function of `n` | Calling it: `h 7` |
+| `(n : ℕ) × P n` | Some `n` has `P` | The number and its proof, `(7, p)` | `h.0` and `h.1` |
+| `a ≡ b` | They are equal | `refl`, if both sides compute to the same value | Rewriting, or a tactic |
+| `⊥` | False | Nothing | `absurd h` proves anything |
+
+The table is the whole logic. In the next program the last part, below `//@ proofs/Lib.antt`, is a file of AnTT.
+
+```rattle
+#[total]
+fn split_even(total: u8) -> (u8, u8)
+    ensures all { result.0 + result.1 ≡ total }
+    ensures close { (result.0 ≡ result.1) ⊎ (result.0 ≡ result.1 + 1) }
+{
+    let small = total / 2;
+    (total - small, small)
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?} {:?}", split_even(9), split_even(4));
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr, refl
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- "And": give both halves.
+both : (a : ℕ) → a ≤ 3 → (a < 4) × (a ≤ 10)
+both a small = (omega, omega)
+
+-- "Or": choose a side and prove it.
+either : (a : ℕ) → (a ≡ a) ⊎ (a ≡ 7)
+either a = inl refl
+
+-- "If": take the proof apart and build a new one.
+swap : (a b : ℕ) → (a ≡ b) ⊎ (a < b) → (a < b) ⊎ (a ≡ b)
+swap a b known = elim known [ inl same ↦ inr same | inr less ↦ inl less ]
+
+-- "For some": name the number.
+halfway : (a : ℕ) → a ≤ 8 → (b : ℕ) × (a + b ≡ 8)
+halfway a small = (8 - a, omega)
+```
+
+**Expected output**
+
+```text
+(5, 4) (2, 2)
+```
+
+**Step by step**
+
+1. `both a small` takes a number and a proof that it is at most 3. The result is a pair, and the tactic `omega` proves each half by arithmetic.
+2. `either` picks the left side with `inl`. The left claim `a ≡ a` has the same thing on both sides, so `refl` proves it.
+3. `swap` gets a proof of an “or” and doesn’t know which side holds. `elim` covers both, like a `match`.
+4. `halfway` proves that a number exists by giving it, `8 - a`, with a proof that it fits.
+
+None of these four lemmas is needed for `split_even`. They are there to read and to change. The checker rejects the file if any of them is wrong.
+
+**How to write AnTT.** Comments start with `--`. A function call has no parentheses or commas: `swap a b known`. Put spaces around every operator, since `a+b` is one name. Each name you use must be imported, even `ℕ` and `≡`.
+
+**Two tactics to begin with.** `omega` proves facts about adding, subtracting and comparing numbers, and about division by a constant. `grind` also combines equations, cases and lemmas that you list, as in `grind (swap a b h)`. A `?` in place of a proof stops the checker and prints what is wanted there.
+
+**Predict** · Which proof fits `(3 < 5) × ((2 ≡ 2) ⊎ (2 ≡ 3))`: `(omega, refl)` or `(omega, inl refl)`?
+
+<details><summary>Show the reasoning</summary>
+
+The second. The right half is an “or”, so its proof has to say which side it proves. A bare `refl` proves an equation and isn’t a proof of an “or”.
+
+</details>
+
+## Prove a fair split
+id: fair_split_proof
+difficulty: medium
+minutes: 16
+summary: Build the proof of an “and” that contains an “or”.
+concepts: pairs, inl, inr, elim, omega
+
+Split `total` crates between two trucks as evenly as possible, and return the smaller load. For 9 return 4.
+
+The body is done. The contract says two things: the result isn’t larger than the total, and the rest is the same load or one more. As in the last exercise, no default tactic covers `solve`. Replace the `?` with a proof.
+
+`known.args.total` is the total inside the proof. Decide first whether it is even or odd:
+
+```
+let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in ..
+```
+
+Then finish each case with a pair.
+
+### Hints
+- What is the outermost shape of the contract? Your proof starts with the same shape in both cases.
+- After the `let`, write `elim cases [ inl even ↦ ? | inr odd ↦ ? ]` and run it to see both goals.
+- The right half of the pair is an “or”. Choose `inl omega` for one case and `inr omega` for the other.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(total: u8) -> u8
+    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
+{
+    total / 2
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
+use Rattle.dock.crate.needs as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known. ?;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(total: u8) -> u8
+    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
+{
+    total / 2
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
+use Rattle.dock.crate.needs as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known.
+    let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in
+    elim cases [
+      | inl even ↦ (omega, inl omega)
+      | inr odd ↦ (omega, inr omega)
+    ];
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(total):
+    return total // 2
+
+def cases():
+    return [dict(zip(['total'], values)) for values in [
+        (9,),
+        (8,),
+        (0,),
+        (1,),
+        (255,),
+        (254,),
+    ]]
+
+def build():
+    return Problem(slug="fair_split_proof", title='Prove a fair split', difficulty="medium",
+                   summary='Build the proof of an “and” that contains an “or”.',
+                   params=['total'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The proof follows the claim. Outside is a pair, and inside its second half you choose a side. You can’t choose before you know whether the total is even, so the case split comes first.
+
+`grind` can prove the whole goal in one step. Try it after you have your own proof. The proof by hand shows what such a tactic has to find, and you will need these shapes when it doesn’t find them.
+
+```rattle
+#[total]
+pub fn solve(total: u8) -> u8
+    ensures { (result ≤ total) × ((total ≡ result + result) ⊎ (total ≡ result + result + 1)) }
+{
+    total / 2
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌%◌, ◌≡◌, ◌⊎◌, inl, inr, refl
+use Rattle.dock.crate.needs as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known.
+    let cases : (known.args.total % 2 ≡ 0) ⊎ (known.args.total % 2 ≡ 1) = omega in
+    elim cases [
+      | inl even ↦ (omega, inl omega)
+      | inr odd ↦ (omega, inr omega)
+    ];
+}
+```
+
+## Prove a fact about every list
+id: antt_induction
+minutes: 18
+summary: Write a recursive lemma and hand it to the tactic.
+concepts: AnTT, recursion, induction, lemmas, rule sets
+
+Tactics are good at arithmetic and at trying cases. They never do one thing: **induction**, the argument that a fact holds for every list because it holds for the empty list and survives one more item. You write that part, and it looks like a recursive function.
+
+Here `both_shelves` adds two sums. Its contract speaks about one list made of the two. Nothing the tactic knows says that the total of a joined list is the sum of the totals, so the file proves it.
+
+```rattle
+#[total]
+fn sum(items: &[u8]) -> u8
+    requires { specs.total items.now < 256 }
+    ensures { result ≡ specs.total items.now }
+{
+    let mut sum = 0;
+    for &item in items {
+        sum += item;
+    }
+    sum
+}
+
+#[total]
+fn both_shelves(left: &[u8], right: &[u8]) -> u8
+    requires { specs.total (left.now ++ right.now) < 256 }
+    ensures { result ≡ specs.total (left.now ++ right.now) }
+{
+    sum(left) + sum(right)
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", both_shelves(&[1, 2, 3], &[10, 20]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use sum-given
+from Rattle.dock.specs use total
+
+abbrev pub sum {𝓁} : sum-given {𝓁, _}
+sum = record {
+  loop-item = λ now. now.sum + total now.item-iterator ≡ total now.items.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
+from Rattle.dock.specs use total
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub total-append : (xs ys : List ℕ) → total (xs ++ ys) ≡ total xs + total ys
+total-append [] ys = omega
+total-append (x ∷ xs) ys = omega (total-append xs ys)
+
+pub ruleset default_tactic = (auto, total-append)
+```
+
+**Expected output**
+
+```text
+36
+```
+
+**Step by step**
+
+1. `specs/Lib.antt` defines `total`, the words that the contracts use. `[]` is the empty list, and `x ∷ rest` is a list whose first item is `x`. `xs ++ ys` joins two lists.
+2. `proofs/Invariants.antt` says what stays true in the loop of `sum`: what is added so far, plus the total of the items left, is the total of all. That is the kind of invariant you wrote in the last chapter.
+3. `proofs/Lib.antt` proves `total-append`. Its last line adds the lemma to the default tactic, so every goal may use it.
+
+**The lemma, case by case**
+
+1. The first line is the claim, for any two lists.
+2. For the empty list, `total ([] ++ ys)` computes to `total ys`, and `total []` to 0. `omega` finishes the arithmetic.
+3. For `x ∷ xs`, both sides start with `x +`. What is left is the same claim for the shorter list `xs`. `total-append xs ys` is a call of the lemma itself, and `omega` may use what it proves.
+
+Isn’t a proof that uses itself circular? No, because each call has a shorter list, so it ends at `[]`. The checker refuses a recursive proof whose argument doesn’t get smaller.
+
+| When you see | Do this |
+|---|---|
+| The goal has `f (xs ++ ys)`, `f (take i xs)` or `f (reverse xs)` with your own `f` | Prove how `f` treats `++`, `take` or `reverse` |
+| “The goal does not follow”, and the values shown look impossible | A lemma is missing. State the fact that rules the values out |
+| Your recursive case fails | Compare the goal for `x ∷ xs` with the lemma for `xs`. If they don’t line up, claim something more general |
+
+**Predict** · Would the lemma still hold if `total` also added 1 for the empty list, so `total [] = 1`?
+
+<details><summary>Show the reasoning</summary>
+
+No. A joined list ends once and would get a single 1, while the right side adds two. The case for `[]` fails: it would need `total ys ≡ 1 + total ys`.
+
+</details>
+
+**Chapter check** · A goal reads `P → (Q ⊎ R)`. You have `r : R`, a proof that doesn’t need `P`. Which term proves the goal?
+
+- `(r, r)`
+- `λ p. inr r`
+- `inr (λ p. r)`
+
+<details><summary>Check your answer</summary>
+
+`λ p. inr r`. The outer shape is an implication, so the proof is a function. Inside it, `inr` chooses the right side of the “or”.
+
+</details>
+
+## Count free bays in two halls
+id: free_bays_proof
+difficulty: medium
+minutes: 20
+summary: Prove by induction that a count over a joined list adds up.
+concepts: induction, list append, lemmas
+
+Each byte describes a bay, and 0 means free. Two halls are scanned one after the other. Return the number of free bays in both. For `[0, 3, 0]` and `[7, 0]` return 3.
+
+The contract counts the zeros of the joined list. The body and the invariants are done. What’s missing is the lemma that connects the joined list with the two loops.
+
+State and prove `free-append` in `proofs/Lib.antt`, then use it in `default_tactic`. The definition of `free` uses `cond`: `cond (eqb x 0) 1 0` is 1 if `x` is 0, and otherwise 0.
+
+### Hints
+- What does `free (xs ++ ys)` equal, for any two lists? Write that as the type of the lemma.
+- The case for `[]` is arithmetic. In the case for `x ∷ xs`, both sides start with the same `cond`.
+- If `omega` doesn’t finish the second case, `grind (free-append xs ys)` does.
+- Don’t forget the last line: `pub ruleset default_tactic = (auto, free-append)`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(left: &[u8], right: &[u8]) -> u8
+    requires { specs.free (left.now ++ right.now) < 256 }
+    ensures { result ≡ specs.free (left.now ++ right.now) }
+{
+    let mut count = 0;
+    for &a in left {
+        if a == 0 {
+            count += 1;
+        }
+    }
+    for &b in right {
+        if b == 0 {
+            count += 1;
+        }
+    }
+    count
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, cond, eqb
+
+abbrev pub free : List ℕ → ℕ
+free [] = 0
+free (x ∷ rest) = cond (eqb x 0) 1 0 + free rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use free
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-a = λ now. now.count + free now.a-iterator ≡ free now.left.now;
+  loop-b = λ now. now.count + free now.b-iterator ≡ free now.left.now + free now.right.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
+from Rattle.dock.specs use free
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(left: &[u8], right: &[u8]) -> u8
+    requires { specs.free (left.now ++ right.now) < 256 }
+    ensures { result ≡ specs.free (left.now ++ right.now) }
+{
+    let mut count = 0;
+    for &a in left {
+        if a == 0 {
+            count += 1;
+        }
+    }
+    for &b in right {
+        if b == 0 {
+            count += 1;
+        }
+    }
+    count
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, cond, eqb
+
+abbrev pub free : List ℕ → ℕ
+free [] = 0
+free (x ∷ rest) = cond (eqb x 0) 1 0 + free rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use free
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-a = λ now. now.count + free now.a-iterator ≡ free now.left.now;
+  loop-b = λ now. now.count + free now.b-iterator ≡ free now.left.now + free now.right.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
+from Rattle.dock.specs use free
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub free-append : (xs ys : List ℕ) → free (xs ++ ys) ≡ free xs + free ys
+free-append [] ys = omega
+free-append (x ∷ xs) ys = grind (free-append xs ys)
+
+pub ruleset default_tactic = (auto, free-append)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(left, right):
+    count = left.count(0) + right.count(0)
+    if count > 255:
+        raise ValueError("requires fewer than 256 free bays")
+    return count
+
+def cases():
+    return [dict(zip(['left', 'right'], values)) for values in [
+        ([0, 3, 0], [7, 0]),
+        ([], []),
+        ([0], []),
+        ([], [0]),
+        ([1, 2], [3]),
+        ([0, 0, 0], [0, 0]),
+    ]]
+
+def build():
+    return Problem(slug="free_bays_proof", title='Count free bays in two halls', difficulty="medium",
+                   summary='Prove by induction that a count over a joined list adds up.',
+                   params=['left', 'right'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Each loop ends with a fact about its own list. The contract is about the joined list. `free-append` is the bridge, and no tactic builds it, because it needs induction.
+
+Why does the lemma speak about any two lists `xs` and `ys`, and not about `left` and `right`? The recursive call needs the claim for the rest of the list. A claim about the two halls alone would say nothing about a hall with its first bay removed. Proving more than you need is often easier, because the recursive call gives you more too.
+
+You will write such a lemma for nearly every function that you define on lists: how it treats `++`. Keep the pattern.
+
+```rattle
+#[total]
+pub fn solve(left: &[u8], right: &[u8]) -> u8
+    requires { specs.free (left.now ++ right.now) < 256 }
+    ensures { result ≡ specs.free (left.now ++ right.now) }
+{
+    let mut count = 0;
+    for &a in left {
+        if a == 0 {
+            count += 1;
+        }
+    }
+    for &b in right {
+        if b == 0 {
+            count += 1;
+        }
+    }
+    count
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, cond, eqb
+
+abbrev pub free : List ℕ → ℕ
+free [] = 0
+free (x ∷ rest) = cond (eqb x 0) 1 0 + free rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use free
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-a = λ now. now.count + free now.a-iterator ≡ free now.left.now;
+  loop-b = λ now. now.count + free now.b-iterator ≡ free now.left.now + free now.right.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌++◌, ◌≡◌
+from Rattle.dock.specs use free
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub free-append : (xs ys : List ℕ) → free (xs ++ ys) ≡ free xs + free ys
+free-append [] ys = omega
+free-append (x ∷ xs) ys = grind (free-append xs ys)
+
+pub ruleset default_tactic = (auto, free-append)
+```
+
+# 13 · Termination and lemmas
+Prove that work ends, and find the fact that a failed goal is missing.
 
 ## Prove that a while loop ends
 id: while_measure
@@ -8434,191 +8692,6 @@ from std.List use append-nil, append_assoc
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 ```
 
-## Finish a proof by hand
-id: hand_proof
-minutes: 12
-summary: Answer a goal yourself by splitting on the branch that ran.
-concepts: needs, known, elim, grind_qf, holes
-
-In most labs a default tactic answers every goal. When it can’t, you write the answer in `proofs/Lib.antt`. Start with a function that the tactic could prove, so you can see all of the parts.
-
-```rattle
-#[total]
-fn larger(x: u8, y: u8) -> u8
-    ensures { result ≡ max x y }
-{
-    if x < y { y } else { x }
-}
-
-#[unconfined]
-fn main() {
-    println!("{} {}", larger(4, 8), larger(8, 4));
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-use Rattle.dock.crate.needs as needs
-from std.Logic use inl, inr
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub larger {𝓁} : needs.larger-needs {𝓁}
-larger = record {
-  returns = λ known. elim known.if-x-y.branch [
-    | inl less ↦ grind_qf
-    | inr rest ↦ grind_qf
-  ];
-}
-```
-
-**Expected output**
-
-```text
-8 8
-```
-
-**Step by step**
-
-1. `needs.larger-needs` is a record with one field for each goal. `larger` has a single goal, `returns`: the result meets the `ensures` clause.
-2. `known` holds the facts at that point. `known.if-x-y.branch` says which way the `if` on `x` and `y` went.
-3. `elim` handles each way like a `match`. In the `inl` arm the checker knows `x < y`, and in the `inr` arm `y ≤ x`. The tactic `grind_qf` finishes each arm with equalities and arithmetic.
-
-**Work with a hole.** Replace the first `grind_qf` with `?` and run the program. The checker prints the open goal, `known.if-x-y.value ≡ max known.args.x known.args.y`, and the facts you may use, including `less`. Then put the tactic back.
-
-Two more tactics are useful. `omega` proves facts about sums, differences and comparisons. `λ known. known.prove` answers a goal with a fact that an earlier `prove!` established.
-
-The line that ends in `main-default_tactic` keeps the default tactic for `main`, so you only answer goals of `larger`.
-
-**Predict** · You swap the two results in the program and leave the proof alone. What does the checker report?
-
-<details><summary>Show the reasoning</summary>
-
-It stops at the first arm. There it knows `x < y` and would have to show `x ≡ max x y`. It also prints a counterexample, `x = 0` and `y = 1`. The proof describes the program that you wrote, so a wrong program has no proof.
-
-</details>
-
-## Prove a clamp by hand
-id: clamp_proof
-difficulty: medium
-minutes: 12
-summary: Write the function and answer its goal for every branch.
-concepts: elim, branches, requires
-
-Return the value in `low..=high` that is closest to `x`. Below the range return `low`, above it return `high`. Write the function with `if` expressions, then finish the proof in `proofs/Lib.antt`. No default tactic covers `solve` here.
-
-Test `x < low` first. The first split is then named `known.if-x-low.branch`.
-
-### Hints
-- Use one `if` with an `else if`. The three outcomes are `low`, `high` and `x`.
-- Split on the first test as in the lesson. One call to `grind_qf` can handle the nested `if` inside the second arm.
-- To see what an arm still needs, put `?` there and run it.
-
-### Starter
-```rattle
-#[total]
-pub fn solve(x: u8, low: u8, high: u8) -> u8
-    requires { low ≤ high }
-    ensures { result ≡ max low (min x high) }
-{
-    if x < low { low } else { x }
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-use Rattle.dock.crate.needs as needs
-from std.Logic use inl, inr
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known. ?;
-}
-```
-
-### Solution
-```rattle
-#[total]
-pub fn solve(x: u8, low: u8, high: u8) -> u8
-    requires { low ≤ high }
-    ensures { result ≡ max low (min x high) }
-{
-    if x < low { low } else if x > high { high } else { x }
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-use Rattle.dock.crate.needs as needs
-from std.Logic use inl, inr
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known. elim known.if-x-low.branch [
-    | inl below ↦ grind_qf
-    | inr rest ↦ grind_qf
-  ];
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-def reference(x, low, high):
-    if low > high:
-        raise ValueError("requires low ≤ high")
-    return max(low, min(x, high))
-
-def cases():
-    return [dict(zip(['x', 'low', 'high'], values)) for values in [
-        (5, 2, 8),
-        (1, 2, 8),
-        (9, 2, 8),
-        (2, 2, 8),
-        (8, 2, 8),
-        (0, 0, 0),
-        (255, 0, 255),
-        (200, 7, 7),
-    ]]
-
-def build():
-    return Problem(slug="clamp_proof", title="Prove a clamp by hand", difficulty="medium",
-                   summary="Write the function and answer its goal for every branch.", params=['x', 'low', 'high'],
-                   reference=reference, functional_cases=cases)
-```
-
-### Editorial
-In the first arm the checker knows `x < low`. With `low ≤ high` that makes `min x high` equal to `x`, and the maximum is `low`. The second arm still contains the nested `if`, and `grind_qf` splits that one itself.
-
-The precondition is needed. With `low = 9` and `high = 3`, no value lies in the range, and the two orders of clamping give different answers.
-
-```rattle
-#[total]
-pub fn solve(x: u8, low: u8, high: u8) -> u8
-    requires { low ≤ high }
-    ensures { result ≡ max low (min x high) }
-{
-    if x < low { low } else if x > high { high } else { x }
-}
-
-//@ proofs/Lib.antt
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-use Rattle.dock.crate.needs as needs
-from std.Logic use inl, inr
-pub from Rattle.core.specs.Lemmas.Auto use auto as main-default_tactic
-
-pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record {
-  returns = λ known. elim known.if-x-low.branch [
-    | inl below ↦ grind_qf
-    | inr rest ↦ grind_qf
-  ];
-}
-```
-
 ## Give a loop the lemma it needs
 id: countdown_lemma
 minutes: 16
@@ -8626,6 +8699,8 @@ summary: Find the missing fact behind a failed loop goal and prove it once.
 concepts: lemmas, measures, rule sets, reading goals
 
 Your invariant is right, the code is right, and the checker still says no. Often one small fact is missing. This page shows how to find it.
+
+The definition uses the two shapes of a natural number: `zero`, and `suc n`, which is one more than `n`. It says that no rows need no cans, and that row `n + 1` adds `n + 1` cans.
 
 The program counts the cans in a triangular stack from the bottom row up. The recursive definition peels off the largest row, `suc n`. The loop peels off the row `left`.
 
@@ -8701,6 +8776,8 @@ pub ruleset default_tactic = (auto, peel)
 3. Write that sentence down as a lemma: for `n` above 0, `triangle n` is `n + triangle (n - 1)`.
 4. Prove it by cases. For `zero` the assumption `0 < 0` is impossible, so `absurd` closes the case. For `suc n` the only work is that `suc n - 1` is `n`.
 
+**Current and original values.** In an invariant, `now.left` is the variable’s value at the start of a pass, and `now.args.rows` is the argument as the caller passed it.
+
 **Two new words.** `ap f p` turns a proof of `a ≡ b` into a proof of `f a ≡ f b`. `sym p` turns `a ≡ b` around. With `λ m. suc n + triangle m` as `f`, the equation about numbers becomes the equation about stacks.
 
 **A method for a stuck goal**
@@ -8716,7 +8793,7 @@ pub ruleset default_tactic = (auto, peel)
 
 <details><summary>Show the reasoning</summary>
 
-Probably not in this form. Its invariant is `sum ≡ triangle row`, and the next row is `row + 1`, which `grind` matches with `suc row`. The lemma you need depends on the direction in which your loop and your definition walk. When you can choose, let them walk the same way.
+Not `peel`, but another one. The invariant `sum ≡ triangle row` survives a pass by the definition. The addition could still overflow, though, unless you know that `triangle` never decreases, so that `triangle (row + 1) ≤ triangle rows`. The direction of the loop decides which lemma you need.
 
 </details>
 
@@ -8738,7 +8815,7 @@ The loop is ready and runs from the bottom layer to the top. Three parts of the 
 ### Hints
 - What is `boxes` plus the pyramid that is still to be counted?
 - The measure is the number of layers left, as in the lesson.
-- For `suc n` the lesson’s `ap` works with another function: `λ m. suc n * suc n + pyramid m`.
+- In the case for `suc n`, only the argument of `pyramid` differs between the two sides. Which function do you pass to `ap`?
 
 ### Starter
 ```rattle
@@ -10336,7 +10413,7 @@ Some(77) Some(10)
 **Step by step**
 
 1. **A name in a pattern.** `looks_strict` seems to promise `Some(10)`, and it returns `Some(77)`. In a pattern, a name that isn’t a constructor makes a new variable. So `Some LIMIT` matches every `Some`, and calls what is inside `LIMIT`. `⊤` is the claim that is always true. Write an equation instead, `result ≡ Some types.LIMIT`, or bind a fresh name and compare: `Some k ↦ k ≡ types.LIMIT`.
-2. **A precondition that nobody can meet.** No number is below 5 and above 9. From an impossible assumption everything follows, even that a byte is 1000. The function is proved, and no proved code can ever call it. The defense is to call it: write one small caller with ordinary values.
+2. **A precondition that nobody can meet.** No number is below 5 and above 9. From an impossible assumption everything follows, even that a byte is 1000. The function is proved, and no proved code that really runs can call it. The defense is to call it: write one small caller with ordinary values.
 3. **Arithmetic that stops at zero.** `result ≡ a - b` looks like “the difference”. For `a < b` it says 0, because a contract’s `-` on natural numbers stops there. If the two may come in either order, say what you want in each.
 
 | Looks like | Says | Write |
@@ -10344,12 +10421,12 @@ Some(77) Some(10)
 | `Some LIMIT ↦ ⊤` | Any `Some` | `result ≡ Some types.LIMIT` |
 | `requires { P }`, with `P` impossible | Nothing at all | A caller that proves `P` for real values |
 | `result ≡ a - b` | 0 if `a < b` | `result + b ≡ a`, with `requires { b ≤ a }` |
-| `a / b ≡ 3` | 0 on the left if `b` is 0 | Add `0 < b` |
+| `result ≡ a / b` | `result ≡ 0` if `b` is 0 | Add `requires { 0 < b }` |
 
 **How to audit a contract.** Work through these four questions:
 
 1. Which body would I hate, and does the clause reject it?
-2. Is every name in a pattern a constructor? Is every constant written as `types.NAME`?
+2. Is every name in a pattern a constructor, or a variable that you meant to be new? Is every constant written as `types.NAME`?
 3. Does some real caller meet the precondition?
 4. If I break the body on purpose, does the build fail?
 
@@ -10572,7 +10649,7 @@ A shop reserves items before it asks the customer to pay. If the payment works, 
 
 `paid` is 0 if the payment failed. For a stock of 9, an order of 4 and a failed payment, return 9. If the order is larger than the stock, nothing is reserved and the stock stays as it is.
 
-The starter forgets the reservation when the payment fails. Read the error, then deal with the `Hold` on every path. Use the methods and leave them unchanged.
+The starter forgets the reservation when the payment fails. Read the error, then deal with the `Hold` on every path. Use the methods and leave them unchanged. Their contracts make sure that you can’t commit an unpaid order.
 
 ### Hints
 - On which path does the starter lose `hold`?
@@ -10588,31 +10665,33 @@ pub fn solve(stock: u8, order: u8, paid: u8) -> u8
     struct Hold {
         left: u8,
         taken: u8,
+        paid: bool,
     }
 
     impl Hold {
         #[total]
-        fn reserve(stock: u8, count: u8) -> Hold
+        fn reserve(stock: u8, count: u8, paid: bool) -> Hold
             requires { count ≤ stock }
-            ensures { (result.left + result.taken ≡ stock) × (result.taken ≡ count) }
+            ensures { (result.left + result.taken ≡ stock) × (result.taken ≡ count) × (result.paid ≡ paid) }
         {
-            Hold { left: stock - count, taken: count }
+            Hold { left: stock - count, taken: count, paid }
         }
 
         #[total]
         fn commit(self) -> u8
+            requires { self.paid ≡ true }
             ensures { result ≡ self.left }
         {
-            let Hold { left, taken: _ } = self;
+            let Hold { left, taken: _, paid: _ } = self;
             left
         }
 
         #[total]
         fn cancel(self) -> u8
-            requires { self.left + self.taken < 256 }
+            requires { (self.paid ≡ false) × (self.left + self.taken < 256) }
             ensures { result ≡ self.left + self.taken }
         {
-            let Hold { left, taken } = self;
+            let Hold { left, taken, paid: _ } = self;
             left + taken
         }
     }
@@ -10620,7 +10699,7 @@ pub fn solve(stock: u8, order: u8, paid: u8) -> u8
     if order > stock {
         return stock;
     }
-    let hold = Hold::reserve(stock, order);
+    let hold = Hold::reserve(stock, order, paid != 0);
     if paid == 0 {
         return stock;
     }
@@ -10637,31 +10716,33 @@ pub fn solve(stock: u8, order: u8, paid: u8) -> u8
     struct Hold {
         left: u8,
         taken: u8,
+        paid: bool,
     }
 
     impl Hold {
         #[total]
-        fn reserve(stock: u8, count: u8) -> Hold
+        fn reserve(stock: u8, count: u8, paid: bool) -> Hold
             requires { count ≤ stock }
-            ensures { (result.left + result.taken ≡ stock) × (result.taken ≡ count) }
+            ensures { (result.left + result.taken ≡ stock) × (result.taken ≡ count) × (result.paid ≡ paid) }
         {
-            Hold { left: stock - count, taken: count }
+            Hold { left: stock - count, taken: count, paid }
         }
 
         #[total]
         fn commit(self) -> u8
+            requires { self.paid ≡ true }
             ensures { result ≡ self.left }
         {
-            let Hold { left, taken: _ } = self;
+            let Hold { left, taken: _, paid: _ } = self;
             left
         }
 
         #[total]
         fn cancel(self) -> u8
-            requires { self.left + self.taken < 256 }
+            requires { (self.paid ≡ false) × (self.left + self.taken < 256) }
             ensures { result ≡ self.left + self.taken }
         {
-            let Hold { left, taken } = self;
+            let Hold { left, taken, paid: _ } = self;
             left + taken
         }
     }
@@ -10669,7 +10750,7 @@ pub fn solve(stock: u8, order: u8, paid: u8) -> u8
     if order > stock {
         return stock;
     }
-    let hold = Hold::reserve(stock, order);
+    let hold = Hold::reserve(stock, order, paid != 0);
     if paid == 0 {
         return hold.cancel();
     }
@@ -10704,7 +10785,7 @@ def build():
 ### Editorial
 The starter returns the right number on the failed path, and it is still wrong. A real shop would have sent the reservation to a database, and those four items would stay blocked forever. A test that looks only at the result wouldn’t notice.
 
-The type notices because `Hold` can’t be dropped. The two ways to end one are `commit` and `cancel`, so each path has to pick one.
+The type notices because `Hold` can’t be dropped. The methods that end one are `commit` and `cancel`, and their preconditions decide which of them fits. In one file, a pattern could also take a `Hold` apart. Put the type in a module of its own with private fields, and only its methods can.
 
 The contracts do the arithmetic. `reserve` promises that the two parts add up to the stock. So `cancel` returns exactly the old stock, and the sum fits in a byte.
 
@@ -10716,31 +10797,33 @@ pub fn solve(stock: u8, order: u8, paid: u8) -> u8
     struct Hold {
         left: u8,
         taken: u8,
+        paid: bool,
     }
 
     impl Hold {
         #[total]
-        fn reserve(stock: u8, count: u8) -> Hold
+        fn reserve(stock: u8, count: u8, paid: bool) -> Hold
             requires { count ≤ stock }
-            ensures { (result.left + result.taken ≡ stock) × (result.taken ≡ count) }
+            ensures { (result.left + result.taken ≡ stock) × (result.taken ≡ count) × (result.paid ≡ paid) }
         {
-            Hold { left: stock - count, taken: count }
+            Hold { left: stock - count, taken: count, paid }
         }
 
         #[total]
         fn commit(self) -> u8
+            requires { self.paid ≡ true }
             ensures { result ≡ self.left }
         {
-            let Hold { left, taken: _ } = self;
+            let Hold { left, taken: _, paid: _ } = self;
             left
         }
 
         #[total]
         fn cancel(self) -> u8
-            requires { self.left + self.taken < 256 }
+            requires { (self.paid ≡ false) × (self.left + self.taken < 256) }
             ensures { result ≡ self.left + self.taken }
         {
-            let Hold { left, taken } = self;
+            let Hold { left, taken, paid: _ } = self;
             left + taken
         }
     }
@@ -10748,7 +10831,7 @@ pub fn solve(stock: u8, order: u8, paid: u8) -> u8
     if order > stock {
         return stock;
     }
-    let hold = Hold::reserve(stock, order);
+    let hold = Hold::reserve(stock, order, paid != 0);
     if paid == 0 {
         return hold.cancel();
     }
@@ -11000,7 +11083,7 @@ def build():
 ### Editorial
 Follow the purses. `money` becomes `payment` and `change`. `payment` and `shop` become one purse, and that one is deposited. `change` goes back to the buyer. On the other path `money` goes back whole. Each name is used exactly once on each path, which is what the compiler checks.
 
-`merge` needs `till + price < 256`. That follows from `price ≤ purse` and the contract of `solve`, but only once `split` says that the payment is exactly `price`.
+`merge` needs the sum to fit. Even the old clause gives that, since the payment is at most `purse`. What it can’t give is the result: `solve` promises `till + price`, so `split` has to say that the payment is exactly `price`.
 
 `solve` itself promises only the till. A stronger contract would return the change as well and say that the two add up to `purse + till`. That sentence, the total before equals the total after, is the one to look for when you review code that moves things around.
 
@@ -11116,10 +11199,10 @@ cans-cast-result-3 known = grind (doubled known.args.rows)
 
 **Step by step**
 
-1. `triangle` is written for people. `zero` and `suc n` are the two shapes of a natural number: 0, and one more than `n`. The definition says “no rows need no cans, and row `n + 1` adds `n + 1` cans”.
+1. `triangle` is the definition from chapter 13, where you met it with a loop. It is written for people.
 2. The body is written for the machine: one multiplication, whatever the number of rows.
 3. `doubled` connects them. Its proof is an induction on numbers, just like the one on lists. The claim is about `2 * triangle n`, so no division gets in the way.
-4. The last two answers use the lemma for this call’s `rows`: once for the result, and once to show that the quotient fits in a byte.
+4. The last two answers use the lemma for this call’s `rows`: once for the result, and once to show that the quotient fits in a byte. The names, such as `cans-cast-result-3-goal`, come from the checker’s message: the function, a dash, the name of the open goal, and `-goal`.
 
 **A specification isn’t a slow program.** `triangle` never runs. Choose the definition that a reader can check at a glance, and let the proof deal with the distance to the fast body.
 
@@ -11151,7 +11234,7 @@ A theater has 1 seat in the first row, 3 in the second, 5 in the third, and so o
 
 For 3 rows return 9.
 
-Work out the first few sums and guess the formula. Then prove it as the lemma `formula` in `proofs/Lib.antt`. The two answers at the end of the file already use the lemma. At most 15 rows are allowed, so the result fits in a byte.
+Work out the first few sums and guess the formula. Then prove it as the lemma `formula` in `proofs/Lib.antt`. The answer at the end of the file already uses the lemma. A loop would pass the checker too, with an invariant. Do it without one. At most 15 rows are allowed, so the result fits in a byte.
 
 ### Hints
 - The sums are 0, 1, 4, 9, 16. What are they?
@@ -11330,7 +11413,7 @@ fn main() {
 2. The body multiplies in `u32`, where the largest product, 52,275, fits easily.
 3. The checker proves that the two agree for every byte. A shift right by 11 is a division by `2 ^ 11` in the logic, so the goal is about products and quotients by constants, which tactics handle.
 
-**Find the limit.** Change the parameter to `u16` and keep 205. The checker gives you a number for which the trick fails. The smallest one is 1,029: the formula gives 103 and the right answer is 102.
+**Find the limit.** Change the parameter, the result and the final cast to `u16`, and keep 205. The checker now refuses the function. The smallest number for which the trick fails is 1,029: the formula gives 103 and the right answer is 102.
 
 **How to find a magic number.** To divide by `d` with a shift by `k`, start with `2^k / d`, rounded up. A larger `k` makes the error smaller and the product larger. Then prove it, or find out from the counterexample that `k` was too small.
 
@@ -11356,29 +11439,31 @@ The speed. The proof covers the results, and callers depend only on the contract
 
 </details>
 
-## Repair a magic number
-id: magic_thirds
-difficulty: medium
-minutes: 12
-summary: Read a counterexample and find the constant that divides every byte by three.
+## Find a magic number for weeks
+id: magic_sevenths
+difficulty: hard
+minutes: 18
+summary: Choose a multiplier and a shift that divide every byte by seven.
 concepts: multiply and shift, counterexamples, rounding
 
-A colleague sped up `n / 3` with a multiplication and a shift by 9. It is wrong for many inputs, and the checker says so.
+A calendar turns days into full weeks millions of times. A colleague replaced `n / 7` with `(n * 37) >> 8`. It is right for every number of days up to 89 and passed all the tests. The checker rejects it.
 
-Find the constant that makes it right for every byte. Keep the shift by 9 and the `u32`, and don’t use `/` in the body.
+Find a multiplier **and** a shift that work for every byte. Keep the `u32` and the form of the expression.
+
+The checker would accept `n / 7` as well. The point of the exercise is to do without it.
 
 ### Hints
-- Run the starter and read the value of `n` in the message. Is the result too small or too large there?
-- `512 / 3` isn’t a whole number. Which way did your colleague round it?
-- Round up. Then ask the checker whether the error stays small enough up to 255.
+- Which way does the error go: is the starter’s result too small or too large at the number in the message?
+- For a shift by `k`, the multiplier is `2^k / 7`, rounded up. What is it for `k = 8`?
+- The multiplier is too large by less than 1, and the error grows with `n`. A larger shift makes that error smaller. Try the next ones and let the checker judge.
 
 ### Starter
 ```rattle
 #[total]
 pub fn solve(n: u8) -> u8
-    ensures { result ≡ n / 3 }
+    ensures { result ≡ n / 7 }
 {
-    ((n as u32 * 170) >> 9) as u8
+    ((n as u32 * 37) >> 8) as u8
 }
 ```
 
@@ -11386,9 +11471,9 @@ pub fn solve(n: u8) -> u8
 ```rattle
 #[total]
 pub fn solve(n: u8) -> u8
-    ensures { result ≡ n / 3 }
+    ensures { result ≡ n / 7 }
 {
-    ((n as u32 * 171) >> 9) as u8
+    ((n as u32 * 293) >> 11) as u8
 }
 ```
 
@@ -11397,36 +11482,38 @@ pub fn solve(n: u8) -> u8
 from gymkit.spec import Problem
 
 def reference(n):
-    return n // 3
+    return n // 7
 
 def cases():
     return [dict(zip(['n'], values)) for values in [
-        (3,),
+        (7,),
         (0,),
-        (2,),
         (6,),
-        (127,),
-        (254,),
+        (89,),
+        (90,),
+        (209,),
         (255,),
     ]]
 
 def build():
-    return Problem(slug="magic_thirds", title='Repair a magic number', difficulty="medium",
-                   summary='Read a counterexample and find the constant that divides every byte by three.',
+    return Problem(slug="magic_sevenths", title='Find a magic number for weeks', difficulty="hard",
+                   summary='Choose a multiplier and a shift that divide every byte by seven.',
                    params=['n'], reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-`512 / 3` is 170.67. With 170 every exact multiple of 3 falls just short, so 3 gives 0. With 171 the product is slightly too large, by at most a third of `n`. For a byte that is less than 85 out of 512, and a step to the next whole number needs at least 170. So the extra never reaches the next answer.
+The rounded multipliers are 37 for a shift by 8, 74 for 9, 147 for 10 and 293 for 11. The first two fail from 90 on. With 147 the first failure is at 209, where the formula gives 30 and the answer is 29. Only 293 covers every byte.
 
-The argument has a limit. For `n = 512` the product is 87,552 and the shifted value 171, while `512 / 3` is 170. A proof for `u8` says nothing about `u16`, and the checker won’t let you forget it.
+Why does it work? 293 / 2048 is larger than a seventh by 3 / 14336. For 255 the extra adds up to about 0.053. The fraction of `n / 7` is at most 6/7, so the next whole number is always at least 0.14 away. The extra never reaches it.
+
+The proof holds for a byte and no further. For `n = 685` this version is wrong too. If you widen the parameter one day, the checker makes you choose again.
 
 ```rattle
 #[total]
 pub fn solve(n: u8) -> u8
-    ensures { result ≡ n / 3 }
+    ensures { result ≡ n / 7 }
 {
-    ((n as u32 * 171) >> 9) as u8
+    ((n as u32 * 293) >> 11) as u8
 }
 ```
 
@@ -13616,7 +13703,7 @@ The lab uses a no-op waker because its input is immediately ready. That would lo
 |---|---|
 | What is it for? | Work that can wait without blocking a thread |
 | How do you write it? | `async fn f() -> u8 { .. }`, `f().await` inside another `async fn`, `future.poll(&mut context)` to drive it by hand |
-| What must you prove? | With `#[total]`, that each poll ends. With a `canceled` clause, what holds at each `await` |
+| What must you prove? | With `#[total]`, that each poll ends. With a `canceled` clause, what holds at each `await` and before the first poll |
 | What does a contract see? | `ensures` when it is ready, and `canceled` when it is dropped before that |
 | What differs from Rust? | Pinning is part of the language, so a poll takes `&pin mut self` |
 | What goes wrong first? | Half-finished changes when a future is dropped at an `await` |
@@ -13899,7 +13986,7 @@ minutes: 14
 summary: Prove what holds when a future is dropped halfway.
 concepts: async, cancellation, canceled clause, atomic update
 
-Dropping a future cancels it. Its code stops at the `await` where it was waiting, and nothing after that line runs. A timeout does this all the time. If the task had changed half of its data, that half stays.
+Dropping a future cancels it. Its code stops at the `await` where it was waiting, and nothing after that line runs. If it was never polled, none of its code ran. A timeout does this all the time. If the task had changed half of its data, that half stays.
 
 An `async` function can promise what holds in that case, with a `canceled` clause.
 
@@ -13979,7 +14066,7 @@ The three clauses cover the three things a caller can meet:
 | `ensures` | The future became ready |
 | `canceled` | The future was dropped before that |
 
-**Break it.** Move `*from -= 1;` above the `await`. The program prints `(2, 0)` for one poll, and one item has vanished. The checker refuses that version, because the `canceled` clause is false at the `await`.
+**Break it.** Move `*from -= 1;` above the `await`. Without the checker, one poll would give `(2, 0)`, and one item would have vanished. The checker refuses that version, because the `canceled` clause is false at the `await`.
 
 **Three ways to be safe**
 
@@ -13995,28 +14082,28 @@ Yes. At the `await` the sum would be one too small. This clause is weaker than t
 
 </details>
 
-## Make a refill cancel-safe
-id: cancel_refill
+## Make a transfer cancel-safe
+id: cancel_transfer
 difficulty: hard
 minutes: 18
-summary: Reorder an async body until a canceled call changes nothing.
-concepts: async, canceled, ordering
+summary: Reorder an async transfer until a canceled job changes neither tank.
+concepts: async, canceled, ordering, atomic update
 
-A pump refills a tank: it waits for a valve, then adds `amount`. Here the caller changes its mind and drops the job before it is polled, so the tank must still have its old level. Return the level at the end, which is `level`.
+A job pours `amount` from one tank into another. It waits for the outlet valve and for the inlet valve. Here the operator changes their mind and drops the job, so both tanks must keep their old levels. `solve` returns the higher of the two.
 
-`refill` promises in its `canceled` clause that a dropped job changes nothing. The starter’s body breaks that promise, because it adds before it waits. Reorder the body, and leave the clauses as they are.
+`pour` promises in its `canceled` clause that a dropped job changes nothing. The starter’s body breaks that promise. Reorder it, wait for both valves, and leave the clauses as they are.
 
 ### Hints
-- At which line can the job stop forever?
-- What must be true of `tank` at that line, by the `canceled` clause?
-- Move the change below the last `await`.
+- At which two lines can the job stop forever?
+- What must be true of both tanks at each of these lines, by the `canceled` clause?
+- Do both changes after the last `await`.
 
 ### Starter
 ```rattle
 #[total]
-pub fn solve(level: u8, amount: u8) -> u8
-    requires { level + amount < 256 }
-    ensures { result ≡ level }
+pub fn solve(from: u8, to: u8, amount: u8) -> u8
+    requires { (amount ≤ from) × (to + amount < 256) }
+    ensures { result ≡ max from to }
 {
     #[derive(Drop)]
     struct Valve {
@@ -14040,28 +14127,32 @@ pub fn solve(level: u8, amount: u8) -> u8
     }
 
     #[total]
-    async fn refill(tank: &mut u8, amount: u8, valve: Valve)
-        requires { tank.old + amount < 256 }
-        ensures { tank.new ≡ tank.old + amount }
-        canceled { tank.new ≡ tank.old }
+    async fn pour(from: &mut u8, to: &mut u8, amount: u8, outlet: Valve, inlet: Valve)
+        requires { (amount ≤ from.old) × (to.old + amount < 256) }
+        ensures { (from.new + amount ≡ from.old) × (to.new ≡ to.old + amount) }
+        canceled { (from.new ≡ from.old) × (to.new ≡ to.old) }
     {
-        *tank += amount;
-        valve.await;
+        outlet.await;
+        *from -= amount;
+        inlet.await;
+        *to += amount;
     }
 
-    let mut tank = level;
-    let job = refill(&mut tank, amount, Valve { open: false });
-    drop(job);
-    tank
+    let mut a = from;
+    let mut b = to;
+    {
+        let _job = pour(&mut a, &mut b, amount, Valve { open: false }, Valve { open: false });
+    }
+    if a < b { b } else { a }
 }
 ```
 
 ### Solution
 ```rattle
 #[total]
-pub fn solve(level: u8, amount: u8) -> u8
-    requires { level + amount < 256 }
-    ensures { result ≡ level }
+pub fn solve(from: u8, to: u8, amount: u8) -> u8
+    requires { (amount ≤ from) × (to + amount < 256) }
+    ensures { result ≡ max from to }
 {
     #[derive(Drop)]
     struct Valve {
@@ -14085,19 +14176,23 @@ pub fn solve(level: u8, amount: u8) -> u8
     }
 
     #[total]
-    async fn refill(tank: &mut u8, amount: u8, valve: Valve)
-        requires { tank.old + amount < 256 }
-        ensures { tank.new ≡ tank.old + amount }
-        canceled { tank.new ≡ tank.old }
+    async fn pour(from: &mut u8, to: &mut u8, amount: u8, outlet: Valve, inlet: Valve)
+        requires { (amount ≤ from.old) × (to.old + amount < 256) }
+        ensures { (from.new + amount ≡ from.old) × (to.new ≡ to.old + amount) }
+        canceled { (from.new ≡ from.old) × (to.new ≡ to.old) }
     {
-        valve.await;
-        *tank += amount;
+        outlet.await;
+        inlet.await;
+        *from -= amount;
+        *to += amount;
     }
 
-    let mut tank = level;
-    let job = refill(&mut tank, amount, Valve { open: false });
-    drop(job);
-    tank
+    let mut a = from;
+    let mut b = to;
+    {
+        let _job = pour(&mut a, &mut b, amount, Valve { open: false }, Valve { open: false });
+    }
+    if a < b { b } else { a }
 }
 ```
 
@@ -14105,38 +14200,40 @@ pub fn solve(level: u8, amount: u8) -> u8
 ```python file=problem.py
 from gymkit.spec import Problem
 
-def reference(level, amount):
-    if level + amount > 255:
-        raise ValueError("requires level + amount < 256")
-    return level
+def reference(source, to, amount):
+    if amount > source or to + amount > 255:
+        raise ValueError("requires amount ≤ from and to + amount < 256")
+    return max(source, to)
 
 def cases():
-    return [dict(zip(['level', 'amount'], values)) for values in [
-        (7, 5),
-        (0, 0),
-        (0, 255),
-        (255, 0),
-        (100, 155),
+    return [dict(zip(['from', 'to', 'amount'], values)) for values in [
+        (9, 4, 5),
+        (4, 9, 4),
+        (0, 0, 0),
+        (255, 0, 255),
+        (100, 155, 100),
     ]]
 
 def build():
-    return Problem(slug="cancel_refill", title='Make a refill cancel-safe', difficulty="hard",
-                   summary='Reorder an async body until a canceled call changes nothing.',
-                   params=['level', 'amount'], reference=reference, functional_cases=cases)
+    return Problem(slug="cancel_transfer", title='Make a transfer cancel-safe', difficulty="hard",
+                   summary='Reorder an async transfer until a canceled job changes neither tank.',
+                   params=['from', 'to', 'amount'], reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-Every `await` is a place where the function may end without returning. So read each one as a hidden exit, and ask whether the state there is one you would hand to a caller.
+Every `await` is a place where the function may end without returning. Read each one as a hidden exit, and ask whether the state there is one you would hand to a caller.
 
-The valve isn’t ready the first time, so a job that has been polled once stops exactly there. A test that always waits for the job to finish would never see the bug.
+The starter is right as long as nobody cancels. If the inlet valve is slow and a timeout drops the job, the water has left one tank and never reached the other. A test that waits for the job to finish wouldn’t show it.
 
-`solve` proves its result from the `canceled` clause alone. It never looks at the body of `refill`.
+You could also delete both `await`s, and the checker would agree, since a body that never waits can’t be stopped halfway. The clauses say nothing about the valves. That is one more thing a full contract would have to mention.
+
+`solve` proves its result from the `canceled` clause alone. It never looks at the body of `pour`.
 
 ```rattle
 #[total]
-pub fn solve(level: u8, amount: u8) -> u8
-    requires { level + amount < 256 }
-    ensures { result ≡ level }
+pub fn solve(from: u8, to: u8, amount: u8) -> u8
+    requires { (amount ≤ from) × (to + amount < 256) }
+    ensures { result ≡ max from to }
 {
     #[derive(Drop)]
     struct Valve {
@@ -14160,19 +14257,23 @@ pub fn solve(level: u8, amount: u8) -> u8
     }
 
     #[total]
-    async fn refill(tank: &mut u8, amount: u8, valve: Valve)
-        requires { tank.old + amount < 256 }
-        ensures { tank.new ≡ tank.old + amount }
-        canceled { tank.new ≡ tank.old }
+    async fn pour(from: &mut u8, to: &mut u8, amount: u8, outlet: Valve, inlet: Valve)
+        requires { (amount ≤ from.old) × (to.old + amount < 256) }
+        ensures { (from.new + amount ≡ from.old) × (to.new ≡ to.old + amount) }
+        canceled { (from.new ≡ from.old) × (to.new ≡ to.old) }
     {
-        valve.await;
-        *tank += amount;
+        outlet.await;
+        inlet.await;
+        *from -= amount;
+        *to += amount;
     }
 
-    let mut tank = level;
-    let job = refill(&mut tank, amount, Valve { open: false });
-    drop(job);
-    tank
+    let mut a = from;
+    let mut b = to;
+    {
+        let _job = pour(&mut a, &mut b, amount, Valve { open: false }, Valve { open: false });
+    }
+    if a < b { b } else { a }
 }
 ```
 

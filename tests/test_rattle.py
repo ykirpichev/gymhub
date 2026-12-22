@@ -42,7 +42,7 @@ def test_course(course, tmp_path):
             assert rebuilt.references(slug)["rattle"].read_text() == course.references(slug)["rattle"].read_text()
     assert len(labs) == 89 and labs[-2:] == ["search_rows", "parallel_search"]
     contracts = [slug for slug in labs if rattle._header(course.starters(slug)["rattle"])["total"]]
-    assert len(contracts) == 46 and contracts[-2:] == ["magic_thirds", "cancel_refill"]
+    assert len(contracts) == 46 and contracts[-2:] == ["magic_sevenths", "cancel_transfer"]
     for track in tracks:
         assert course.meta(track["exercises"][0])["kind"] == "lesson"
         activities = track["exercises"]

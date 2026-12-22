@@ -63,8 +63,8 @@ def test_activities(course):
                        "run_tasks", "join_limit", "inline_vec", "request_head", "station_stats",
                        "replay_log", "kv_store", "compact_segments", "kv_cli"],
               "rattle": ["why_proofs", "battery_gauge", "first_program", "syntax_units", "dock_contract", "space_left", "native_proof",
-                         "undo_log", "thermometer", "dock_borrow", "dequeue", "fair_split_proof", "loop_invariant", "peak_proof", "clamp_proof",
-                         "pyramid_proof", "admit_batch", "dock_shift", "withdrawal_contract", "settle_hold", "magic_thirds", "journal_export",
+                         "undo_log", "thermometer", "dock_borrow", "dequeue", "loop_invariant", "peak_proof", "clamp_proof", "fair_split_proof",
+                         "pyramid_proof", "admit_batch", "dock_shift", "withdrawal_contract", "settle_hold", "magic_sevenths", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
               "cpp": ["cpp_program", "page_count", "cpp_basics", "catch_bugs", "cpp_strings", "cpp_pointers", "cpp_classes",
                       "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "kv_store", "price_levels", "order_book"]}[course.id]

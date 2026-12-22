@@ -14,7 +14,7 @@ The board and worker must both support lesson runs. Restart both after upgrading
 
 ### Optional command line
 
-The last part of the lesson URL selects the example. For instance, the first lesson ends in `/rattle/first_program`. From the GymHub checkout, use your project Python environment to print the source without contacting a worker.
+The last part of the lesson URL selects the example. For instance, the lesson “Your first Rattle program” ends in `/rattle/first_program`. From the GymHub checkout, use your project Python environment to print the source without contacting a worker.
 
 ```sh
 python -m deploy.rattle.lesson first_program
