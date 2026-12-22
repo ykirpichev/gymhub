@@ -31260,17 +31260,53 @@ The sort compares only the versions, not the pairs. Otherwise `1.0.0+a` and `1.0
 `std::from_chars` accepts `007`, and also `12x`, where it stops at the `x`. So the characters are checked first. `std::stoull` would also accept spaces and signs.
 
 # 22 · C++26 by experiment
-Packs, reflection and contracts, tried on a new compiler.
+Try the newest standard on a real compiler: reflection, contracts and safer library types. Decide what your project can already use.
 
-## Select a field at compile time
+## Try a new standard
 id: cpp26_pack
 minutes: 8
-summary: Run a C++26 pack-indexing example with a C++20 fallback.
-concepts: C++26, pack indexing, feature detection
+summary: Get a compiler for C++26, see what the standard brings, and write a program that also works without it.
+concepts: C++26, pack indexing, feature detection, experiments
 
-A parameter pack is a list of arguments of possibly different types. C++26 indexes it directly: `xs...[1]` is the second argument and `Ts...[1]` its type. Before C++26 you went through `std::tuple`.
+**Goal:** run your first C++26 program, with a second way for older compilers. You need the feature macros from chapter 21 and parameter packs from chapter 14.
 
-**Local experiment** · Save as `field.cpp`. Compile with `c++ -std=c++20 field.cpp -o field && ./field`, then with `-std=c++26` (some compilers spell it `-std=c++2c`). The output says which path ran.
+A new standard starts as a list of promises. The interesting question is a different one: what can you use today, and what happens on a compiler that doesn't know it yet?
+
+### What C++26 brings
+
+The committee finished the technical work in 2026. The largest parts:
+
+| Part | What it is for | Lesson |
+|---|---|---|
+| **Reflection** | A program can ask for the members of a struct and generate code from them | The next one |
+| **Contracts** | Conditions become part of a function | The one after that |
+| Safer defaults | Some undefined behavior is gone, and the library checks more | "Safer by default" |
+| New library types | `std::inplace_vector`, `std::function_ref`, `std::optional<T&>` | "Safer by default" |
+| `std::execution` | A common basis for asynchronous work | Not in this course |
+| Small language changes | For example pack indexing | Below |
+
+### Get a compiler
+
+| Way | How |
+|---|---|
+| Without installation | [Compiler Explorer](https://godbolt.org): choose the newest GCC and write `-std=c++26` into the options |
+| On your computer | GCC 16 or newer. It knows reflection and contracts. Clang and Visual Studio know other parts |
+
+GymHub compiles your solutions with C++20. So the programs of this chapter are **experiments** that you run yourself.
+
+### A small example: pack indexing
+
+`xs...` stands for any number of arguments. Before C++26, there was no direct way to get the second one. People put all of them into a tuple first:
+
+| Write | Standard | Meaning |
+|---|---|---|
+| `std::get<1>(std::tie(xs...))` | C++11 | The second argument, through a tuple |
+| `xs...[1]` | C++26 | The second argument |
+| `Ts...[1]` | C++26 | Its type |
+
+### The complete program
+
+It contains both ways. The macro decides which one is compiled:
 
 ```cpp
 #include <cassert>
@@ -31299,34 +31335,716 @@ int main() {
 }
 ```
 
-The preprocessor checks both the language mode and the feature-test macro: some compilers implement pack indexing as an extension in older modes, where `-pedantic-errors` rejects it. Change `field<1>` to `field<3>` and the `requires` clause rejects the call before either body is instantiated.
+Save it as `field.cpp` and compile it twice:
 
-## Reflection and contracts
-id: cpp26_contracts
-minutes: 7
-summary: Compile-time reflection versus runtime preconditions.
-concepts: C++26, reflection, contracts
-
-**Static reflection** lets code inspect declarations at compile time. `^^Reading` yields a `std::meta::info` describing the type, and a splice `[: info :]` turns it back into code. The practical use is generating serializers, comparison operators and schema checks from a struct's members, instead of maintaining them by hand next to every struct.
-
-```cpp
-#include <meta>
-struct Reading { int channel; int value; };
-constexpr auto info = ^^Reading;
-using SameReading = [:info:];
+```sh
+g++ -std=c++20 field.cpp -o field && ./field
+g++ -std=c++26 field.cpp -o field && ./field
 ```
 
-**Contracts** state conditions on calls:
+The first run writes `tuple fallback`. The second one writes `pack indexing`, if your compiler knows the feature. Clang and older versions of GCC may need the name `-std=c++2c`.
+
+The condition also checks `__cplusplus`. Some compilers accept pack indexing in older modes, but only as an extension. With `-pedantic-errors` they reject it.
+
+### Practice
+
+1. Change `field<1>` to `field<3>`. Which part of the program rejects it? (The `requires` clause, before the body is compiled. So the message is short.) Undo it.
+2. Write a function `last(xs...)` that returns the last argument, with `sizeof...(xs) - 1` as the index.
+3. Look at the C++26 table on [Compiler support](https://en.cppreference.com/w/cpp/compiler_support). Which feature does your own compiler have already?
+
+**Further reading:** [C++26](https://en.cppreference.com/w/cpp/26), [Pack indexing](https://en.cppreference.com/w/cpp/language/pack_indexing), [C++ support in GCC](https://gcc.gnu.org/projects/cxx-status.html)
+
+## Reflection: let the program read its own types
+id: cpp26_reflection
+minutes: 11
+summary: Go through the members of a struct and the names of an enum while compiling, instead of writing them twice.
+concepts: C++26, reflection, std::meta, template for, code generation
+
+**Goal:** understand what reflection does, and read a function that prints any struct. You need templates and `if constexpr` from chapter 14.
+
+You have a struct with 20 members, and you want to write it to a log. So you write a function with 20 lines, one for each member. Later somebody adds member 21 and forgets the function. The program still compiles, and the log is incomplete.
+
+The compiler knows all members. Until now, you couldn't ask it.
+
+### Two directions
+
+**Reflection** connects the program with the knowledge of the compiler:
+
+| Write | Name | Meaning |
+|---|---|---|
+| `^^Reading` | Reflect | From the code to a value that describes it. The type of this value is `std::meta::info` |
+| `[: info :]` | Splice | From this value back to code |
+
+So `[: ^^Reading :]` is `Reading` again. Between the two steps, you can calculate with the value. All of this happens while compiling. The finished program contains only the result.
+
+### Ask questions
+
+The header `<meta>` contains functions for such values:
+
+| Write | Answer |
+|---|---|
+| `std::meta::identifier_of(m)` | The name, for example `"channel"` |
+| `std::meta::nonstatic_data_members_of(^^T, access)` | All data members of a class, as a vector |
+| `std::meta::enumerators_of(^^E)` | All values of an enum |
+| `std::meta::type_of(m)` | The type of a member |
+
+`access` says whether private members are included.
+
+### A loop over different types
+
+The members of a struct have different types, so a normal loop doesn't work. `template for` copies its body once for each element, and compiles each copy separately. If a struct has three members, the result is the same as if you had written three lines.
+
+The list must exist while compiling. `std::define_static_array` turns the vector into such a list.
+
+### The complete program
+
+**Local experiment** · Save it as `reflect.cpp` and run `g++ -std=c++26 -freflection reflect.cpp -o reflect && ./reflect` with GCC 16 or newer.
 
 ```cpp
-double mean(double sum, int count)
-    pre (count > 0)
-{
-    return sum / count;
+#include <iostream>
+#include <meta>
+#include <string>
+#include <string_view>
+
+struct Reading {
+    int channel = 0;
+    double value = 0;
+    bool valid = false;
+};
+
+enum class Color { red, green, blue };
+
+template <class T>
+std::string describe(const T& object) {                       // works for every simple struct
+    constexpr auto access = std::meta::access_context::current();
+    std::string out;
+    template for (constexpr auto member :
+                  std::define_static_array(std::meta::nonstatic_data_members_of(^^T, access))) {
+        if (!out.empty()) out += ", ";
+        out += std::meta::identifier_of(member);              // the name
+        out += '=';
+        out += std::to_string(object.[:member:]);             // the value in this object
+    }
+    return out;
+}
+
+template <class E>
+constexpr std::string_view name(E value) {                    // works for every enum
+    template for (constexpr auto e : std::define_static_array(std::meta::enumerators_of(^^E))) {
+        if (value == [:e:]) return std::meta::identifier_of(e);
+    }
+    return "unknown";
+}
+
+int main() {
+    static_assert(name(Color::green) == "green");             // even while compiling
+    std::cout << describe(Reading{3, 1.5, true}) << ", " << name(Color::blue) << '\n';
 }
 ```
 
-A build chooses an evaluation semantic per contract: **ignore** (not checked), **observe** (report, then continue), **enforce** or **quick-enforce** (terminate). Because a contract may not be evaluated at all, it can't replace validation of external input, and its predicate must have no side effects the program relies on.
+This program prints `channel=3, value=1.5, valid=1, blue`.
+
+### What it is good for
+
+| Task | Today | With reflection |
+|---|---|---|
+| Name of an enum value | A `switch` that must be kept up to date | One function for all enums |
+| JSON, databases, logs | A list of members, a macro, or a generator before the compiler | One function for all structs |
+| Options of a program from a struct | A library with macros | A library without macros |
+
+You will rarely write such functions yourself. Libraries will contain them. For you, it is enough to call `describe(reading)`.
+
+### Practice
+
+1. Add a member `int unit = 7;` to `Reading`. Which lines of `describe` must you change? (None.)
+2. Add a member `std::string text;`. What does the compiler say? (There is no `std::to_string` for a string.) Repair it with `if constexpr`.
+3. Without reflection: write `name(Color)` with a `switch`. What happens when somebody adds a color? (Nothing, or a warning with `-Wall`. The name is missing.)
+
+**Further reading:** [Reflection for C++26 (the proposal)](https://wg21.link/p2996), [Compiler Explorer](https://godbolt.org)
+
+## Contracts: conditions that belong to a function
+id: cpp26_contracts
+minutes: 10
+summary: State what a function expects and promises, and choose what happens when somebody breaks it.
+concepts: C++26, contracts, preconditions, postconditions, evaluation semantics
+
+**Goal:** know what contracts check, and what they can't replace. You need `assert` from chapter 3 and the decision between errors and mistakes from chapter 16.
+
+`mean(values)` divides by the number of values. For an empty vector, that is a mistake of the **caller**. Where do you write that? In a comment, nobody checks it. With an `assert` in the body, the caller can't see it, and the message points into your function.
+
+### Three kinds of conditions
+
+```cpp
+double mean(const std::vector<double>& values)
+    pre (!values.empty());                       // part of the declaration, in the header
+```
+
+| Write | Checked | Says |
+|---|---|---|
+| `pre (condition)` | Before the body | What the caller must guarantee |
+| `post (r: condition)` | After the body. `r` is a name for the result | What the function promises |
+| `contract_assert(condition);` | At this place in the body | What you believe to be true here |
+
+A broken contract always means that there is a mistake in the program. If `pre` is false, the caller is wrong. If `post` is false, the function is wrong.
+
+### What happens then?
+
+That isn't written in the code. You choose it when you build the program:
+
+| Semantics | Is it checked? | If the condition is false |
+|---|---|---|
+| ignore | No | The program continues, as if nothing were there |
+| observe | Yes | A report, then the program continues |
+| enforce | Yes | A report, then the program ends |
+| quick-enforce | Yes | The program ends at once |
+
+So you can start with **observe** in an old program and collect the reports. When there are no more, change to **enforce**.
+
+### What contracts can't do
+
+| Don't use them for | Why | Use |
+|---|---|---|
+| Input from users, files or the network | Wrong input isn't a mistake in the program. And with **ignore**, there is no check at all | `if`, then `std::expected` or an exception (chapter 16) |
+| Work that the program needs | The condition may be checked never, once or several times | A normal statement |
+
+So `pre (++calls > 0)` is a bad idea. Conditions should only look, never change anything.
+
+### Until you have C++26
+
+Use `assert` at the beginning of the function, and write the condition as a comment into the header. If you move to contracts later, you can turn both into `pre`.
+
+### The complete program
+
+**Local experiment** · Save it as `mean.cpp` and run `g++ -std=c++26 -fcontracts mean.cpp -o mean && ./mean` with GCC 16 or newer.
+
+```cpp
+#include <algorithm>
+#include <iostream>
+#include <vector>
+
+double mean(const std::vector<double>& values)
+    pre (!values.empty())
+{
+    double sum = 0;
+    for (double v : values) sum += v;
+    return sum / static_cast<double>(values.size());
+}
+
+int clamp_percent(int value)
+    post (r: r >= 0 && r <= 100)
+{
+    return std::min(std::max(value, 0), 100);
+}
+
+int main(int argc, char**) {
+    std::cout << mean({1, 2, 6}) << ' ' << clamp_percent(130) << std::endl;
+    if (argc > 1) std::cout << mean({}) << '\n';              // breaks the contract
+}
+```
+
+This program prints `3 100`. Now run `./mean x`. The second call breaks the contract, and GCC writes a report before the program ends:
+
+```text
+contract violation in function double mean(const std::vector<double>&) at mean.cpp:6: !values.empty()
+[assertion_kind: pre, semantic: enforce, mode: predicate_false, terminating: yes]
+```
+
+### Practice
+
+1. Compile with `-fcontract-evaluation-semantic=observe` in addition and run `./mean x`. What is different? (The report comes, the program continues, and the result is NaN.)
+2. Do the same with `ignore`. Which part of the output is missing? (The report.)
+3. Change `clamp_percent` so that it returns 130 for 130. Who is to blame according to the report? (The function: `assertion_kind: post`.) Undo it.
+
+**Further reading:** [Contract assertions](https://en.cppreference.com/w/cpp/language/contracts), [Contracts for C++ (the proposal)](https://wg21.link/p2900)
+
+## Safer by default, and new library types
+id: cpp26_library
+minutes: 11
+summary: Switch on the checks of the standard library today, and meet the types that replace common workarounds.
+concepts: C++26, hardened library, erroneous behavior, std::optional references, std::inplace_vector, std::function_ref
+
+**Goal:** make an existing program safer without changing its code, and know the new small types. You need sanitizers from chapter 3 and `std::function` from chapter 12.
+
+`v[10]` on a vector with three elements reads foreign memory. With a sanitizer you find it in a test. But in the program that your customers use, there is no sanitizer, because it is too slow. Many security holes in C++ programs begin exactly like this.
+
+### Checks in the finished program
+
+A **hardened** standard library checks the cheap conditions always: the index of `[]`, `front()` of an empty vector, `*` of an empty optional. If one is wrong, the program ends instead of continuing with foreign memory. C++26 describes this mode in the standard. The libraries have had it for longer, so you can use it now, with C++20 too:
+
+| Compiler | Option |
+|---|---|
+| GCC | `-D_GLIBCXX_ASSERTIONS`, or `-fhardened` for more protection (from GCC 14, on Linux) |
+| Clang with libc++ | `-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST` |
+| Visual Studio | `/D_MSVC_STL_HARDENING=1` in new versions |
+
+The cost is usually small. Measure it in your own program. The checks can't find everything: a dangling reference or a data race stays undetected.
+
+### A variable without a value
+
+```cpp
+int count;
+std::cout << count;          // forgot to initialize it
+```
+
+Until C++23, this is undefined behavior, and the compiler may do anything. In C++26 it is **erroneous behavior**: still a mistake, but the variable has some fixed value, and nothing worse can follow from it. The compiler may report it or end the program. Your rule stays the same: always initialize.
+
+### New types
+
+| Type | What it is | Before |
+|---|---|---|
+| `std::optional<T&>` | A reference, or nothing. The caller can change the original | A pointer that can be `nullptr` |
+| `std::inplace_vector<T, N>` | A vector with space for `N` elements in the object itself. No heap | An array and a counter |
+| `std::function_ref<int(int)>` | Borrows a callable. It is small and never uses the heap | A template, or `std::function` |
+| `std::indirect<T>` | An object on the heap that is copied with its owner | A `unique_ptr` and your own copy constructor |
+| `std::saturating_add(a, b)` | Stays at the largest value instead of overflowing | An `if` before the addition |
+
+### Own or borrow a callable
+
+`std::function` **owns** its callable: it keeps a copy, and for a large lambda it needs the heap. That is right if you store it for later. But a function such as `count_if` calls it only until it returns. For that, borrowing is enough:
+
+| | `std::function` | `std::function_ref` |
+|---|---|---|
+| Contains | A copy of the callable | A pointer to it, and a pointer to a function that knows its type |
+| Lambdas that can't be copied | No | Yes |
+| May live longer than the callable | Yes | No, like `std::string_view` |
+| Use it for | A member that stores a callback | A parameter |
+
+The second pointer is the trick. For each type of callable, the compiler creates a small function that turns the first pointer back into the right type and calls it. After that, `function_ref` itself no longer needs to know the type.
+
+### The complete program
+
+**Local experiment** · Save it as `types.cpp` and run `g++ -std=c++26 types.cpp -o types && ./types` with GCC 16 or newer.
+
+```cpp
+#include <cassert>
+#include <cstdint>
+#include <functional>
+#include <inplace_vector>
+#include <iostream>
+#include <map>
+#include <numeric>
+#include <optional>
+#include <string>
+
+std::map<std::string, int> stock{{"pen", 3}, {"book", 5}};
+
+std::optional<int&> find(const std::string& name) {           // the value itself, not a copy
+    const auto it = stock.find(name);
+    if (it == stock.end()) return std::nullopt;
+    return it->second;
+}
+
+int count_if_true(std::function_ref<bool(int)> condition) {   // borrows any callable
+    int n = 0;
+    for (const auto& [name, amount] : stock) n += condition(amount);
+    return n;
+}
+
+int main() {
+    if (auto pens = find("pen")) *pens += 10;
+    assert(stock["pen"] == 13 && !find("ink"));
+
+    const int limit = 4;
+    assert(count_if_true([&](int amount) { return amount > limit; }) == 2);
+
+    std::inplace_vector<int, 3> last;                         // at most 3, never on the heap
+    for (int n : {7, 8, 9, 10}) {
+        if (last.size() == last.capacity()) last.erase(last.begin());
+        last.push_back(n);
+    }
+    assert(last.front() == 8);
+
+    const auto loud = std::saturating_add(std::uint8_t{250}, std::uint8_t{20});
+    std::cout << stock["pen"] << ' ' << last.back() << ' ' << int{loud} << '\n';
+}
+```
+
+This program prints `13 10 255`.
+
+### Practice
+
+1. Take a program from an earlier chapter, read `v[v.size()]` in it, and compile it with `-O2`, once without and once with `-D_GLIBCXX_ASSERTIONS`. What happens each time? (Without the option, often nothing that you notice. With it, the program ends with a message.)
+2. Remove the `if` with `erase` in the loop. What happens at the fourth `push_back`? (`std::bad_alloc`: there is no space, and an `inplace_vector` never grows.)
+3. Return a `std::function_ref` to a lambda that is a local variable of the function. Why is that a mistake? (The lambda no longer exists when somebody calls it.)
+
+**Further reading:** [`std::inplace_vector`](https://en.cppreference.com/w/cpp/container/inplace_vector), [`std::function_ref`](https://en.cppreference.com/w/cpp/utility/functional/function_ref), [Hardening in libc++](https://libcxx.llvm.org/Hardening.html)
+
+## Review: use it now or wait?
+id: cpp26_review
+minutes: 5
+summary: Decide feature by feature what a real project can take over today.
+concepts: review, C++26, project decisions
+
+**Goal:** give a reasoned answer when somebody asks "can we use C++26?".
+
+### Feature by feature
+
+| Feature | Today | Without it |
+|---|---|---|
+| Hardened library | Yes. Existing options, no change in the code | Sanitizers in tests, as before |
+| Pack indexing | Only if all your compilers know it | A tuple |
+| Reflection | For experiments and internal tools | A `switch`, or a list of members |
+| Contracts | Try them out. Observe the reports | `assert`, and the condition in a comment |
+| New types such as `function_ref` | If your library has them | A small class of your own, or a library such as Boost |
+
+### Three questions before you switch
+
+| Question | Why |
+|---|---|
+| Do **all** compilers of the project know it? | The slowest one decides. Often it is the one on the server that builds the releases |
+| What do we do if it changes? | New features sometimes get other names or options in the first years |
+| What does it save us, and where? | "New" alone isn't a reason |
+
+A good way: use a small type of your own with the same functions as the standard one. When all compilers have the original, replace your class with one line, `using std::function_ref;`. The rest of the program stays the same.
+
+### Often forgotten
+
+| Area | Case |
+|---|---|
+| Contracts | A condition that changes something |
+| Contracts | Checking user input with `pre` |
+| Borrowing types | The original is destroyed first |
+| Templates that accept everything | They also accept the class itself, and win against the copy constructor |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. A contract with the semantics **ignore** protects from nothing.
+2. `template for` isn't a loop in the finished program.
+3. `std::function_ref` is good as a parameter and dangerous as a member.
+
+The next lab builds something from C++26 with the tools of C++20.
+
+**Further reading:** [C++26 features by compiler](https://en.cppreference.com/w/cpp/compiler_support/26)
+
+## Borrow any callable
+id: borrow_callable
+difficulty: hard
+minutes: 40
+summary: Write a small type that can call any function or lambda without copying it and without the heap.
+concepts: mixed practice
+
+A library function calls a callback for each row of a table. As a template it would have to be in a header. With `std::function`, each call copies the lambda and may need the heap. C++26 has `std::function_ref` for this. Your project uses C++20, so write your own:
+
+```cpp
+template <class Signature>
+class FunctionRef;
+
+template <class R, class... Args>
+class FunctionRef<R(Args...)> {
+public:
+    template <class F>
+    FunctionRef(F&& callable);
+
+    R operator()(Args... args) const;
+};
+```
+
+With `int apply(FunctionRef<int(int)> f)`, the calls `apply([&](int x) { return x + offset; })` and `apply(twice)` for a normal function `int twice(int)` both work.
+
+- **It borrows.** It doesn't copy or move the callable. If a lambda changes its own state, the original changes. A callable that can be neither copied nor moved works too. The caller makes sure that the callable lives long enough.
+- **It is small.** It never uses the heap, and `sizeof(FunctionRef<…>)` is at most the size of two pointers.
+- **It passes arguments on.** A `std::unique_ptr` as a parameter arrives without a copy. A `std::string` that is moved in is not copied. If `R` is a reference, the caller gets a reference to the same object.
+- **It accepts** lambdas, function objects, `const` function objects with a `const` call operator, and normal functions. The types only have to be convertible: a lambda that returns `int` works for `FunctionRef<double(int)>`. For `FunctionRef<void(int)>`, any result is thrown away.
+- **It rejects everything else** without a compile error in the class: `std::is_constructible_v<FunctionRef<int(int)>, std::string>` is `false`.
+- **Copies are equal.** A copy of a `FunctionRef` calls the same original callable. It also works when the first `FunctionRef` no longer exists.
+
+### Hints
+- You need two pointers: one to the object, without its type, and one to a function that knows the type. Who can create this function for each type of callable?
+- A constructor template that accepts everything also accepts a `FunctionRef&`. Is it then still a copy?
+- A pointer to a function isn't a pointer to an object. `reinterpret_cast` can store it in a `void*` on the usual systems, or you use a `union`.
+
+### Starter
+```cpp
+template <class Signature>
+class FunctionRef;
+
+template <class R, class... Args>
+class FunctionRef<R(Args...)> {
+public:
+    template <class F>
+    FunctionRef(F&& callable) {}
+
+    R operator()(Args... args) const { throw 0; }
+};
+```
+
+### Solution
+```cpp
+#include <functional>
+#include <memory>
+#include <type_traits>
+#include <utility>
+
+template <class Signature>
+class FunctionRef;
+
+template <class R, class... Args>
+class FunctionRef<R(Args...)> {
+public:
+    // Not for FunctionRef itself: that is the job of the copy constructor.
+    template <class F>
+        requires(!std::is_same_v<std::remove_cvref_t<F>, FunctionRef> &&
+                 std::is_invocable_r_v<R, std::remove_reference_t<F>&, Args...>)
+    FunctionRef(F&& callable) {
+        using T = std::remove_reference_t<F>;                 // may be const, or a function
+        if constexpr (std::is_function_v<T>) {
+            target_.function = reinterpret_cast<void (*)()>(&callable);
+            call_ = [](Target t, Args... args) -> R {
+                return invoke(*reinterpret_cast<T*>(t.function), std::forward<Args>(args)...);
+            };
+        } else {
+            target_.object = const_cast<void*>(static_cast<const void*>(std::addressof(callable)));
+            call_ = [](Target t, Args... args) -> R {
+                return invoke(*static_cast<T*>(t.object), std::forward<Args>(args)...);
+            };
+        }
+    }
+
+    R operator()(Args... args) const { return call_(target_, std::forward<Args>(args)...); }
+
+private:
+    union Target {
+        void* object;
+        void (*function)();
+    };
+
+    template <class F>
+    static R invoke(F& f, Args... args) {
+        if constexpr (std::is_void_v<R>) {
+            std::invoke(f, std::forward<Args>(args)...);      // throw the result away
+        } else {
+            return std::invoke(f, std::forward<Args>(args)...);
+        }
+    }
+
+    Target target_{};
+    R (*call_)(Target, Args...) = nullptr;
+};
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(check, numbers):
+    n = numbers
+    match check:
+        case "lambda":
+            return [x + n[0] for x in n[1:]]
+        case "function":
+            return [2 * x for x in n]
+        case "changes the original":
+            out = []
+            total = 0
+            for x in n:
+                total += x
+                out.append(total)
+            return out + [total]
+        case "copies":
+            total, out = 0, []
+            for x in n:
+                out += [total + x, total + 2 * x]
+                total += 2 * x
+            return out + [total]
+        case "const object":
+            return [x * 3 for x in n]
+        case "void":
+            return [sum(n), 0]
+        case "converts":
+            return [x + 1 for x in n]
+        case "unique_ptr":
+            return [x - 1 for x in n]
+        case "string":
+            return [len(n) and 100 * len(n), 0]
+        case "reference":
+            return [x + 5 for x in n]
+        case "size and heap":
+            return [1, 0] + [x * x for x in n]
+        case "what it accepts":
+            return [1, 1, 1, 1, 1, 0, 0, 0, 0]
+        case "two arguments":
+            return [10 * a + b for a, b in zip(n, n[1:])]
+
+
+def cases():
+    def case(check, *numbers):
+        return {"check": check, "numbers": list(numbers), "_name": check}
+
+    return [
+        case("lambda", 10, 1, 2, 3),
+        case("function", 1, -4, 21),
+        case("changes the original", 5, 6, 7),
+        case("copies", 1, 2, 3),
+        case("const object", 2, 4),
+        case("void", 1, 2, 3, 4),
+        case("converts", 1, 2),
+        case("unique_ptr", 8, 9),
+        case("string", 1, 2, 3),
+        case("reference", 1, 2, 3),
+        case("size and heap", 3, 4, 5),
+        case("two arguments", 1, 2, 3, 4),
+        case("what it accepts"),
+    ]
+
+
+def build():
+    return Problem(slug="borrow_callable", title="Borrow any callable", difficulty="hard",
+                   summary="mixed practice", params=["check", "numbers"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <array>
+#include <cstdlib>
+#include <memory>
+#include <new>
+#include <string>
+#include <type_traits>
+#include <vector>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+long long heap_calls = 0;
+
+void* operator new(std::size_t n) {
+    ++heap_calls;
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+
+int twice(int x) { return 2 * x; }
+
+struct Total {                                    // can be neither copied nor moved
+    int sum = 0;
+    Total() = default;
+    Total(const Total&) = delete;
+    Total& operator=(const Total&) = delete;
+    int operator()(int x) { return sum += x; }
+};
+
+struct Triple {
+    int operator()(int x) const { return 3 * x; }
+    int operator()(int) { return -1; }            // the wrong one for a const object
+};
+
+struct Text {                                     // counts its copies
+    std::string text;
+    int* copies;
+    Text(std::string t, int* c) : text(std::move(t)), copies(c) {}
+    Text(const Text& other) : text(other.text), copies(other.copies) { ++*copies; }
+    Text(Text&&) = default;
+};
+
+int apply(FunctionRef<int(int)> f, int x) { return f(x); }
+
+template <class Signature, class F>
+int accepts() { return std::is_constructible_v<FunctionRef<Signature>, F> ? 1 : 0; }
+
+std::vector<int> run(const std::string& check, const std::vector<int>& n) {
+    std::vector<int> out;
+    if (check == "lambda") {
+        const int offset = n[0];
+        for (std::size_t i = 1; i < n.size(); ++i) out.push_back(apply([&](int x) { return x + offset; }, n[i]));
+    } else if (check == "function") {
+        FunctionRef<int(int)> f = twice;
+        for (int x : n) out.push_back(f(x) == apply(&twice, x) ? f(x) : -1);
+    } else if (check == "changes the original") {
+        Total total;
+        FunctionRef<int(int)> f = total;
+        for (int x : n) out.push_back(f(x));
+        out.push_back(total.sum);
+    } else if (check == "copies") {
+        Total total;
+        auto first = std::make_unique<FunctionRef<int(int)>>(total);
+        FunctionRef<int(int)> second = *first;     // from an lvalue that isn't const
+        FunctionRef<int(int)> third = twice;
+        third = second;
+        first.reset();
+        for (int x : n) {
+            out.push_back(second(x));
+            out.push_back(third(x));
+        }
+        out.push_back(total.sum);
+    } else if (check == "const object") {
+        const Triple triple;
+        for (int x : n) out.push_back(apply(triple, x));
+    } else if (check == "void") {
+        int sum = 0;
+        auto add = [&](int x) { return sum += x; };
+        FunctionRef<void(int)> f = add;
+        for (int x : n) f(x);
+        out = {sum, std::is_void_v<decltype(f(1))> ? 0 : 1};
+    } else if (check == "converts") {
+        auto next = [](long x) { return static_cast<int>(x + 1); };
+        FunctionRef<double(int)> f = next;
+        for (int x : n) out.push_back(static_cast<int>(f(x)));
+    } else if (check == "unique_ptr") {
+        auto take = [](std::unique_ptr<int> p) { return *p - 1; };
+        FunctionRef<int(std::unique_ptr<int>)> f = take;
+        for (int x : n) out.push_back(f(std::make_unique<int>(x)));
+    } else if (check == "string") {
+        int copies = 0, length = 0;
+        auto measure = [&](Text t) { length += static_cast<int>(t.text.size()); };
+        FunctionRef<void(Text)> f = measure;
+        for (std::size_t i = 0; i < n.size(); ++i) f(Text(std::string(100, 'x'), &copies));
+        out = {length, copies};
+    } else if (check == "reference") {
+        std::vector<int> values = n;
+        auto at = [&](int i) -> int& { return values[static_cast<std::size_t>(i)]; };
+        FunctionRef<int&(int)> f = at;
+        for (std::size_t i = 0; i < n.size(); ++i) f(static_cast<int>(i)) += 5;
+        out = values;
+    } else if (check == "size and heap") {
+        std::array<long long, 64> large{};         // too large for the small space in std::function
+        large[63] = 1;
+        auto square = [large](int x) { return x * x * static_cast<int>(large[63]); };
+        std::array<int, 16> results{};
+        const long long before = heap_calls;
+        for (std::size_t i = 0; i < n.size(); ++i) results[i] = apply(square, n[i]);
+        const long long calls = heap_calls - before;
+        out = {sizeof(FunctionRef<int(int)>) <= 2 * sizeof(void*) ? 1 : 0, static_cast<int>(calls)};
+        out.insert(out.end(), results.begin(), results.begin() + static_cast<std::ptrdiff_t>(n.size()));
+    } else if (check == "two arguments") {
+        auto join = [](int a, const int& b) { return 10 * a + b; };
+        FunctionRef<int(int, const int&)> f = join;
+        for (std::size_t i = 0; i + 1 < n.size(); ++i) out.push_back(f(n[i], n[i + 1]));
+    } else {
+        auto by_value = [](int x) { return x; };
+        auto no_arguments = [] { return 1; };
+        out = {accepts<int(int), decltype(by_value)&>(), accepts<int(int), const Triple&>(), accepts<int(int), int (&)(int)>(),
+               accepts<void(int), Total&>(), accepts<int(int), FunctionRef<int(int)>&>(),
+               accepts<int(int), std::string>(), accepts<int(int), decltype(no_arguments)&>(),
+               accepts<int(int), const Total&>(), accepts<std::string(int), decltype(by_value)&>()};
+    }
+    return out;
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto check = gym::as<std::string>(args[0]);
+        const auto numbers = gym::as<std::vector<int>>(args[1]);
+        return gym::timed([&] { return run(check, numbers); });
+    });
+}
+```
+
+### Editorial
+The class has to forget the type of the callable, but it must still call it correctly. This technique is called **type erasure**. The constructor is a template, so it knows the type `T`. It creates a function without captures that turns the pointer back into a `T*` and calls the object. All these functions have the same type, so one member can store any of them. `std::function` works in the same way, but in addition it owns the object.
+
+Four details decide whether it is right:
+
+- **The copy.** A template that takes `F&&` fits a `FunctionRef&` better than the copy constructor with its `const FunctionRef&`. Without the first condition in `requires`, a copy would point to the first `FunctionRef` instead of to the callable. If the first one is destroyed, the copy calls into nothing.
+- **`const`.** `T` keeps the `const` of the callable. So a `const` object calls its `const` operator. The `const_cast` only removes it for the storage as `void*`, and `static_cast<T*>` adds it again.
+- **The arguments.** `std::forward<Args>` passes each parameter on in the kind that the signature says: `std::unique_ptr<int>` is moved, `const int&` stays a reference.
+- **Functions.** A pointer to a function doesn't belong in a `void*` by the standard, so the `union` has a second member for it. The size stays the same.
+
+`requires` with `std::is_invocable_r_v` rejects what can't be called. Without it, the constructor would seem to accept every type, and the error would only appear inside the class. Overloads and `std::is_constructible` would then get the wrong answer.
+
+Nothing here extends the lifetime of the callable. `FunctionRef<int(int)> f = [](int x) { return x; };` compiles, but the lambda no longer exists on the next line. As a parameter it is safe, because the temporary object lives until the call has ended.
 
 # 23 · Project · A limit order book
 Price-time priority matching with O(log n) cancels.
