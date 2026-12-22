@@ -47,6 +47,7 @@ const courseStories = {
       async_control: "Trace a countdown across suspensions and prove what a canceled task leaves behind.",
       retry_policy: "Fit retries into a time budget and resume a waiting task when its waker signals.",
       round_trip: "Prove a codec, a cache and a worker pool, each against the promise that matters most.",
+      crate_modules: "Split a program into files that rely on each other’s contracts, limit what each may do and count exactly across threads.",
       line_match: "Search a file on two threads and preserve the order of the matching lines.",
     },
   },

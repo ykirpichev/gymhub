@@ -20,6 +20,10 @@ def course(tmp_path_factory):
     return packages.unpack(courses._pack(source), tmp_path_factory.mktemp("rattle"))
 
 
+def header(starter):
+    return rattle._header(rattle._plain(rattle._split(starter)[0]))
+
+
 def test_course(course, tmp_path):
     assert packages.validate_upload(course) == []
     assert packages.requirements(course) == routing.requirements("rattle", None, "rattle") == {
@@ -41,7 +45,7 @@ def test_course(course, tmp_path):
             assert rebuilt.starters(slug) == course.starters(slug)
             assert rebuilt.references(slug)["rattle"].read_text() == course.references(slug)["rattle"].read_text()
     assert len(labs) == 120 and labs[-2:] == ["search_rows", "parallel_search"]
-    contracts = [slug for slug in labs if rattle._contract(rattle._header(course.starters(slug)["rattle"]))]
+    contracts = [slug for slug in labs if rattle._contract(header(course.starters(slug)["rattle"]))]
     assert len(contracts) == 75 and contracts[-2:] == ["exact_visits", "search_rows"]
     for track in tracks:
         assert course.meta(track["exercises"][0])["kind"] == "lesson"
@@ -64,7 +68,7 @@ def test_lab_drivers(course):
         assert inputs and starter != solution
         rattle._program(starter, starter, inputs)
         rattle._program(solution, starter, inputs)
-        _, mode = rattle._interface(rattle._header(starter))
+        _, mode = rattle._interface(header(starter))
         for row in inputs:
             expected = problem.reference(*row)
             output = " ".join(map(str, expected)) if mode == "mutable" else json.dumps(expected)
@@ -305,7 +309,7 @@ def test_labs_with_several_source_files(course, tmp_path, monkeypatch):
         (solution + "unsafe extern fn more() {}\n", "a module can have"),
         (solution + "#[path(more)] fn more() {}\n", "a module can have"),
         (solution + "#[unconfined] fn more() {}\n", "a module can have"),
-        (solution + "}\n", "a module can have"),
+        (solution + "}\n", "the braces of each module"),
         (solution + "fn more() {\n", "the braces of each module"),
         (solution + 'fn more() { print("{") }\n', "strings"),
     ]:
