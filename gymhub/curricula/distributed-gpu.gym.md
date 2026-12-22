@@ -1271,7 +1271,7 @@ Three ranks have finished reduce-scatter using the schedule above. Rank 2 holds 
 - Rank 1 holds the completed chunk just before chunk 0 in cyclic order.
 
 ### Explanation
-Rank 1 sends chunk 2 to rank 2, which passes chunk 0 to rank 0. The incoming sum already includes rank 2's contribution. Addition would count it twice. Posting both requests lets every edge make progress before any rank waits.
+Rank 1 sends chunk 2 to rank 2, which passes chunk 0 to rank 0. The incoming sum already includes rank 2's contribution. Addition would count it twice. Posting both requests before waiting lets every edge make progress. Between two GPUs with NCCL the order of the two posts matters as well. One rank must post its receive first.
 
 ## Build a ring all-reduce with point-to-point messages
 id: dist_ring
@@ -1288,7 +1288,7 @@ Split x into P chunks. Run P − 1 rounds of reduce-scatter and P − 1 rounds o
 distributed-gpu mode=ring
 ```
 
-Post both operations before waiting. Wait for both requests before reusing buffers. For `[1, 2]` and `[10, 20]`, both ranks must end with `[11, 22]`.
+Post both operations before waiting. Wait for both requests before reusing buffers. The grader accepts either order of the two posts. If you want to run your ring on GPUs later, use the [even and odd rule](#/gym/distributed-gpu/dist_post_study). For `[1, 2]` and `[10, 20]`, both ranks must end with `[11, 22]`.
 
 **Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
 
@@ -4719,7 +4719,7 @@ Send to the next rank and receive from the previous one, wrapping from 2 to 0. E
 
 On its own tile a worker uses the lower triangle including the diagonal. Every key from an earlier block is visible. A later block contributes nothing. **Skip** means skip the arithmetic. Rank 0 must still forward tile 2 to rank 1 on hop 2 because rank 1 posts a matching receive.
 
-For P ranks, after h hops the owner is `(rank - h) % P`. Process P tiles with just P − 1 exchanges. For each exchange post both nonblocking operations before waiting. Keep the outgoing buffer unchanged until its send completes, and read the incoming buffer only after its receive completes.
+For P ranks, after h hops the owner is `(rank - h) % P`. Process P tiles with just P − 1 exchanges. For each exchange post both nonblocking operations before waiting, in the [order that also works on GPUs](#/gym/distributed-gpu/dist_post_study). Keep the outgoing buffer unchanged until its send completes, and read the incoming buffer only after its receive completes.
 
 #### Change the scale without losing the earlier tiles
 
@@ -8209,10 +8209,12 @@ Use this in benchmarks only. In a training loop it removes the overlap you worke
 
 A mismatch on a GPU can look like a job that does nothing. The default timeout is 10 minutes for NCCL and 30 minutes for the other backends. Collect evidence in this order.
 
-1. **Reproduce it small.** Use two ranks and a short timeout, with Gloo if you can.
+1. **Reproduce it small.** Use two ranks and a short timeout, with Gloo if you can. If it hangs only with NCCL, look at your point-to-point calls first. Two ranks that both post a send before a receive pass with Gloo and [hang with NCCL](#/gym/distributed-gpu/dist_post_study).
 2. **Turn on call checks.** With `TORCH_DISTRIBUTED_DEBUG=DETAIL`, PyTorch compares each collective across ranks before running it. Turn it off again when you measure speed.
 3. **Record the last calls.** PyTorch's flight recorder keeps recent collectives in memory. Set `TORCH_NCCL_TRACE_BUFFER_SIZE=2000` and `TORCH_NCCL_DUMP_ON_TIMEOUT=true` to write one file per rank when a call times out. Then compare the files with the `torchfrtrace` tool. The [flight recorder tutorial](https://docs.pytorch.org/tutorials/unstable/flight_recorder_tutorial.html) shows the details.
 4. **Check the setup.** `NCCL_DEBUG=INFO` prints which devices and network interfaces NCCL selected.
+
+When one rank fails, the others can stay blocked in a collective, and closing the process group can block too. Print the error and end the failed process with `os._exit(1)` instead of cleaning up. `torchrun` then stops the remaining processes on that host.
 
 Save this deliberately broken program as `mismatch.py`. Rank 0 sends eight numbers and rank 1 sends four.
 
@@ -8542,7 +8544,7 @@ The launcher sets `LOCAL_RANK` to select a device on this host. The process grou
 
 #### Measure your own link
 
-After `measure` passes, the script times real all-reduces from 4 KiB to 16 MiB. It fits the [startup and rate](#/gym/distributed-gpu/dist_link_study) to the smallest and largest size, then predicts the sizes in between. This is a sample from two CPU processes. Yours will differ.
+After `measure` passes, the script times real all-reduces from 4 KiB to 16 MiB. It fits the [startup and rate](#/gym/distributed-gpu/dist_link_study) to the smallest and largest size, then predicts the sizes in between. This is a sample from two CPU processes. Yours will differ. On two NVIDIA T4 GPUs with NCCL, the same script measured a startup of 75 µs and a rate of 4.0 GB/s.
 
 ```text
 All-reduce on 2 ranks (gloo), startup 403 us, 1.64 GB/s

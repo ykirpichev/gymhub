@@ -1,7 +1,7 @@
 name: Modal distributed labs
 # The Distributed GPU course in Modal sandboxes (examples/modal-distributed/check.py): its PyTorch labs as learners'
 # runs are graded, its scripts on two T4s, or the labs through NCCL on four. Started by hand, because it costs money:
-# about $0.05 to $0.45, and at most $1.10 a run.
+# about $0.05 to $0.45, and at most $1.25 a run.
 # Needs MODAL_TOKEN_ID / MODAL_TOKEN_SECRET; skips without them.
 on:
   workflow_dispatch:
