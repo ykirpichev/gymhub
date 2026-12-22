@@ -269,5 +269,8 @@
         "hint": "Check the sign of d_t and whether the rollout succeeded on a gated task."
       }
     }
-  ]
+  ],
+  "drafted": {
+    "model": "claude"
+  }
 }

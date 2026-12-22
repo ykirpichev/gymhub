@@ -255,5 +255,8 @@
         ]
       }
     }
-  ]
+  ],
+  "drafted": {
+    "model": "claude"
+  }
 }

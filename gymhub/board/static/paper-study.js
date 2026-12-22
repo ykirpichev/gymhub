@@ -58,7 +58,6 @@ const paperStudy = (() => {
     return `<div class="ps-tools">
       <button data-notebook>Notebook</button>
       <button data-bookmark>Save for later</button>
-      <small class="muted">Select guide or PDF text to highlight, add a note or ask a question.</small>
       <span role="status" class="small muted"></span>
     </div>
     <dialog class="ps-dialog" aria-labelledby="ps-title">
