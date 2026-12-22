@@ -1,4 +1,5 @@
 // Check the original pilot's opening states and exercise every Algo route in the current catalog.
+const {openRefresher} = require("./learner_controls.cjs");
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 const base = process.argv[2];
@@ -40,10 +41,10 @@ async function check(browser, width, ide = false) {
   const drawer = page.getByRole("dialog", {name:"Quick refresher"});
   const search = drawer.getByRole("searchbox");
   const heading = drawer.locator("h2");
-  const button = page.getByRole("button", {name:"Quick refresher",exact:true});
+  const button = page.locator("[data-quick-refresher]");
   const go = async key => {
     await page.goto(base + "/#/gym/" + key);
-    await page.locator('[data-quick-refresher="' + key + '"]').waitFor();
+    await page.locator('[data-quick-refresher="' + key + '"]').waitFor({state:"attached"});
     assert.equal(await button.count(), 1);
   };
   const shot = async label => {
@@ -70,16 +71,16 @@ async function check(browser, width, ide = false) {
     await page.keyboard.press("Escape");
     await page.locator("#ide-side-problems").click();
     await page.locator('.ide-node.file[data-slug="grid_shortest_path"][data-lang="cpp"]').click();
-    await page.locator('[data-language="cpp"][data-quick-refresher]').waitFor();
-    await button.click();
+    await page.locator('[data-language="cpp"][data-quick-refresher]').waitFor({state:"attached"});
+    await openRefresher(page);
     await drawer.locator(".syntax code").filter({hasText:"q.front"}).waitFor();
     await shot("cpp");
     await page.keyboard.press("Escape");
     await page.locator('.ide-tree-track[data-track="Deep dive: string indexes"]').click();
     await page.locator('.ide-node.exercise[data-slug="prompt_suffix_trie"]').click();
-    await page.locator('[data-quick-refresher="algo/prompt_suffix_trie"]').waitFor();
+    await page.locator('[data-quick-refresher="algo/prompt_suffix_trie"]').waitFor({state:"attached"});
     await page.locator('.ide-node.file[data-slug="grid_shortest_path"][data-kind="problem"]').click();
-    await button.click();
+    await openRefresher(page);
     await heading.filter({hasText:"Suffix trie"}).waitFor();
     await page.locator('.ide-tab[data-tab="grid_shortest_path/python"]').click();
     await heading.filter({hasText:"Breadth-first"}).waitFor();
@@ -115,7 +116,7 @@ async function check(browser, width, ide = false) {
   await search.fill("dijkstra");
   await page.keyboard.press("Escape");
   await drawer.waitFor({state:"hidden"});
-  await button.click();
+  await openRefresher(page);
   assert.equal(await search.inputValue(), "dijkstra");
   assert.equal(await page.evaluate(() => state.editor.getValue()), "# my draft");
   await page.goto(base + "/#/review/algo/grid_shortest_path");
@@ -124,7 +125,7 @@ async function check(browser, width, ide = false) {
   assert.equal(await button.count(), 0);
   assert.equal(await drawer.count(), 0);
   await go("algo/repeated_tokens_mo");
-  await button.click();
+  await openRefresher(page);
   await heading.filter({hasText:"Maintaining a range count"}).waitFor();
   assert.doesNotMatch(await drawer.locator("article").innerText(), /Mo’s algorithm/);
   await drawer.getByRole("button", {name:/Show suggested method/}).click();
@@ -150,7 +151,7 @@ async function check(browser, width, ide = false) {
   assert.equal(await answer.inputValue(), "0.123");
 
   if (width > 900) {
-    await button.click();
+    await openRefresher(page);
     const [lesson] = await Promise.all([
       page.waitForEvent("popup"),
       drawer.getByRole("link", {name:/lesson/}).click()
@@ -166,7 +167,7 @@ async function check(browser, width, ide = false) {
     for (const [gym, tasks] of Object.entries({...pilot, algo})) {
       for (const [slug, [first, deeper]] of Object.entries(tasks)) {
         await go(gym + "/" + slug);
-        await button.click();
+        await openRefresher(page);
         await search.waitFor();
         assert.equal(await search.inputValue(), "", slug);
         const lessonLink = drawer.locator('a[target="_blank"]:visible');
@@ -205,7 +206,7 @@ async function check(browser, width, ide = false) {
     await page.locator("#editor textarea").waitFor();
     assert.equal(await button.count(), 0);
     await go("pytorch-numpy/pairwise_sq_dists");
-    await button.click();
+    await openRefresher(page);
     await drawer.getByText("Inspect shape",{exact:true}).waitFor();
   }
   assert.deepEqual(errors, []);
@@ -219,7 +220,7 @@ async function checkRecovery(browser) {
   // Keep the failed URL unavailable, as in browsers that cache a failed module load.
   await page.route("**/refresher-algo.js", route => route.abort());
   await page.goto(base + "/#/gym/algo/prefix_suggestions");
-  await page.getByRole("button", {name:"Quick refresher", exact:true}).click();
+  await openRefresher(page);
   await page.getByText("Course basics").waitFor();
   await page.getByRole("button", {name:"Retry", exact:true}).click();
   await page.getByRole("heading", {name:"Prefix lookup", exact:true}).waitFor();

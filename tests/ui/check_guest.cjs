@@ -152,7 +152,7 @@ async function check(browser, width) {
   await page.locator("#learning-goal").fill("double");
   await page.locator(".goal-form button").click();
   await page.locator('.goal-list a[href="/gyms/basics/double"]').waitFor();
-  await page.locator(".goal-plan").click();
+  await page.locator(".plan-create").click();
   assert.equal(await page.locator("#plan-form [name=topics]").inputValue(), "double");
   await nav.locator('[href="#/"]').click();
   await page.locator('.guest-library a[href="#/plans/numpy"]').click();
@@ -224,6 +224,7 @@ async function check(browser, width) {
   }
   await page.locator("#btn-test").click();
   assert.equal(await page.locator("#banner a").getAttribute("href"),base+"/?signin=1#/gym/basics/double");
+  await page.getByRole("button", {name:"Help", exact:true}).click();
   await page.locator('[data-tab="tutor"]').click();
   await page.locator('#tab-tutor a').waitFor();
   await page.locator('[data-tab="hints"]').click();

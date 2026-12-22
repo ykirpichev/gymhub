@@ -658,6 +658,26 @@ def _complete(backend, job: dict, final: dict, live) -> None:
         _acknowledge(live, key, job["sandbox_id"])
 
 
+def _keep_lease(backend, job_id, finished, coalesce):
+    delay = 30
+    while not finished.wait(delay):
+        delay = 30
+        if coalesce:
+            if backend.stopped:
+                return
+            renewed = backend.renewed_at
+            if renewed is not None:
+                remaining = 30 - (time.monotonic() - renewed)
+                if remaining > 0:
+                    delay = remaining
+                    continue
+        try:
+            if backend.update(job_id, None if coalesce else "working...\n") and coalesce:
+                return
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float = 50, log=print,
           live=None, wake_url: str = "", workers: int = WORKERS, tool_url: str = "") -> int:
     """Lease verify_env (and, with ttyd, session_*) jobs and run them, up to `workers` at once, until
@@ -678,30 +698,23 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
     running: set = set()
     lock = threading.Lock()
 
-    def handle(job: dict) -> None:
+    def handle(job: dict, handler, coalesce: bool) -> None:
         log(f"job {job['id']}: {job.get('action')} {job.get('gym')}/{job.get('slug')}")
         finished = threading.Event()
 
-        def keep_lease() -> None:
-            while not finished.wait(30):
-                try:
-                    backend.update(job["id"], "working...\n")
-                except Exception:  # noqa: BLE001
-                    pass
-
-        threading.Thread(target=keep_lease, daemon=True).start()
+        threading.Thread(target=_keep_lease, args=(handler, job["id"], finished, coalesce), daemon=True).start()
         try:
-            final = _run(job, backend, gyms_dir, live, log)
+            final = _run(job, handler, gyms_dir, live, log)
         except Exception as exc:  # noqa: BLE001
             final = {"status": "error", "ok": False, "output": f"task host error: {type(exc).__name__}: {exc}\n"}
         finally:
             finished.set()
         try:
-            _complete(backend, job, final, live)
+            _complete(handler, job, final, live)
         finally:
             log(f"job {job['id']}: {final.get('status')} {(final.get('result') or {}).get('status') or ''}")
             with lock:  # a job given back (not ours) does not count
-                running.discard(job["id"])  # release even if capability validation below fails
+                running.discard((job["id"], job.get("lease_id")))  # release even if capability validation below fails
                 counter["done"] += job.get("action") == "verify_env" or (
                     str(job.get("action", "")).startswith("session_") and sessions_enabled()) or (
                     job.get("action") in ("run", "test", "bench") and modalgpu.enabled()) or (
@@ -729,8 +742,10 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
                 continue
             empty_polls = 0
             with lock:
-                running.add(job["id"])
-            pool.submit(handle, job)
+                running.add((job["id"], job.get("lease_id")))
+            coalesce = (os.environ.get("GYMHUB_MODAL_APP") == "gymhub-taskhost-staging"
+                        and bool(job.get("lease_id")) and hasattr(backend, "for_lease"))
+            pool.submit(handle, job, backend.for_lease(job) if coalesce else backend, coalesce)
             idle_since = time.monotonic()
     watch(backend, live, log)
     return counter["done"]

@@ -460,12 +460,13 @@ def publisher(tmp_path, monkeypatch):
     class Publisher:
         store = raw
 
-        def __call__(self, number, rows, keys=None, enrich=None, store=None):
+        def __call__(self, number, rows, keys=None, enrich=None, store=None, source=None):
             sha = f"{number:064x}"
             blobs.put(gymversions.catalog_key("quiz", sha), json.dumps({"gym": {"title": "Quiz"}, "problems": rows}).encode())
             blobs.put(gymversions.keys_key("quiz", sha), json.dumps(keys or {}).encode())
             doc_id = gymversions.version_id("quiz", number)
-            raw.set("gym_versions", doc_id, {"gym": "quiz", "version": number, "sha": sha, "status": "validating", "uid": "u"})
+            raw.set("gym_versions", doc_id, {"gym": "quiz", "version": number, "sha": sha, "status": "validating", "uid": "u",
+                                                "source": source})
             before = meter.pending["writes"]
             final = {"ok": True, "result": {"ok": True, "enrich": enrich or {}, "checks": [{"slug": "0", "ok": True}]}}
             gymversions.finish(store or guard.Metered(raw, meter), blobs, {"version_doc": doc_id}, final)
@@ -539,6 +540,20 @@ def test_a_publish_repairs_a_missing_row(publisher, collection):
     publisher.store.delete(collection, "quiz__7")
     publisher(2, _questions())
     assert set(publisher.versions(collection).values()) == {2} and len(publisher.versions(collection)) == 20
+
+
+def test_a_staging_publish_writes_only_what_changed_and_needs_no_key_rows(publisher, monkeypatch):
+    rows = _questions()
+    publisher(1, rows, source="repo")
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    publisher(2, rows, source="repo")  # the keys move into the bundle: everything is written once more
+    assert set(publisher.versions().values()) == {2}
+    assert publisher(3, rows, keys={"5": {"answer": 1}}, source="repo") <= 10  # as above, and the publish lock
+    assert {slug for slug, v in publisher.versions().items() if v == 3} == {"5"}
+    monkeypatch.delenv("GYMHUB_STORE_PREFIX")
+    publisher(4, rows, keys={"5": {"answer": 1}}, source="repo")  # and back into rows
+    assert set(publisher.versions().values()) == set(publisher.versions("answer_keys").values()) == {4}
+    assert publisher.store.get("answer_keys", "quiz__5")["key"] == {"answer": 1}
 
 
 def test_an_exercise_row_is_live_up_to_the_published_version():

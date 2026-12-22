@@ -4,10 +4,6 @@
 const learnerReports = (() => {
   const categories = {unclear: "Confusing explanation", solution: "Incorrect solution",
     grader: "Grader problem", too_easy: "Too easy", too_hard: "Too hard"};
-  const button = document.createElement("button");
-  button.className = "content-comment-launch";
-  button.textContent = "Report";
-  button.title = "Report a problem or view private reports";
   const dialog = document.createElement("dialog");
   dialog.className = "content-comment learner-reports";
   dialog.setAttribute("aria-label", "Private reports");
@@ -103,7 +99,7 @@ const learnerReports = (() => {
     };
   }
 
-  button.onclick = () => {
+  function open() {
     const ref = reference();
     const steps = state.selectionScope?.reportOptions?.();
     dialog.innerHTML = `<header><strong>Private reports</strong><button aria-label="Close">×</button></header>
@@ -119,8 +115,8 @@ const learnerReports = (() => {
       compose(ref, {}, steps);
     } else list(false);
     dialog.showModal();
-  };
+  }
   dialog.onclose = () => dialog.replaceChildren();
   window.addEventListener("hashchange", () => dialog.close());
-  return {button};
+  return {open};
 })();

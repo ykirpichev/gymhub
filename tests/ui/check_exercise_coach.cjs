@@ -191,7 +191,11 @@ async function check(browser, base, ide) {
     }
     await coach.locator("[data-hints]").click();
     await page.locator(ide ? "#ide-preview .hint" : "#tab-hints .hint").first().waitFor();
-    if (!ide) await toggle.click();
+    if (!ide) {
+      assert(await page.getByRole("button", {name:"Help", exact:true}).isVisible());
+      await toggle.click();
+      assert(await coach.isVisible());
+    }
     if (ide) {
       await page.locator("#ide-side-problems").click();
       await page.locator('.exercise[data-slug="gpu_busy_time"]').click();
@@ -239,7 +243,10 @@ async function check(browser, base, ide) {
     const chat = banner.getByRole("button", {name:"Chat with Coach"});
     if (!ide) assert.equal((await chat.boundingBox()).y, (await next.boundingBox()).y);
     assert(await page.locator('[data-tab="tutor"]').isVisible());
-    if (ide) await page.getByRole("button", {name:"Toggle problem pane"}).click();
+    if (ide) {
+      await page.locator("#more-menu summary").click();
+      await page.getByRole("button", {name:"Toggle problem pane"}).click();
+    }
     await chat.click();
     assert(await question.evaluate(el => el === document.activeElement));
     assert.equal(await coach.locator(".coach-check").isVisible(), false);

@@ -257,6 +257,12 @@ function setRunnerPill(runners) {
   renderRunnerPill();
 }
 
+// What this board grades in the cloud for someone with no worker online (/api/me `cloud`).
+function cloudGrades() {
+  const {python, gpu} = state.me.cloud;
+  return `${python ? gpu ? "Python and GPU" : "Python" : "GPU"} exercises are graded in the cloud, with a daily allowance.`;
+}
+
 function renderRunnerPill() {
   const pill = document.getElementById("runner-pill");
   if (!pill) return;
@@ -274,6 +280,10 @@ function renderRunnerPill() {
     pill.className = "pill on";
     pill.textContent = `${runner.name}${gpu ? ` · ${gpu}` : ""}${runner.busy ? " · busy" : ""}`;
     pill.title = `${online.length} of your machines online, last heartbeat ${ago(runner.heartbeat_at)}`;
+  } else if (state.me?.cloud) {
+    pill.className = "pill on";
+    pill.textContent = "Cloud grading";
+    pill.title = cloudGrades() + " Add a worker on the Compute page to use your own machine or other languages.";
   } else {
     pill.className = "pill off";
     pill.textContent = state.me?.pools ? "runner offline" : "no worker online";
@@ -330,10 +340,16 @@ function activityLabel(gym, problem) {
     ${showLevel ? `<span class="level ${esc(level)}">${esc(levelLabel(gym, level))}</span>` : ""}`;
 }
 
+// Markdown courses supply their own title. Older exercises sometimes omit it.
+function activityStatement(problem) {
+  const body = md(problem.statement);
+  const time = problem.minutes ? `<span class="ex-duration">${studioIcon("clock")}${Number(problem.minutes)} min</span>` : "";
+  if (/^\s*<h1[ >]/i.test(body)) return body.replace(/<\/h1>/i, closing => closing + time);
+  return `<h1>${esc(problem.title)}</h1>${time}${body}`;
+}
+
 function exerciseMeta(problem) {
-  const parts = [];
-  if (problem.minutes) parts.push(`<span class="ex-duration">${studioIcon("clock")}${Number(problem.minutes)} min</span>`);
-  for (const concept of problem.concepts || []) parts.push(`<span class="concept">${esc(concept)}</span>`);
+  const parts = (problem.concepts || []).map(concept => `<span class="concept">${esc(concept)}</span>`);
   return parts.length ? `<span class="ex-meta">${parts.join("")}</span>` : "";
 }
 
@@ -554,7 +570,7 @@ async function renderGym(gymId) {
   const medalOf = (problem) => (gym.medals && (!problem.kind || problem.kind === "code") ? (data.medals?.[problem.slug]?.medal || (problem.status.solved ? "bronze" : "")) : "");
   const tracks = [...new Set(problems.map((problem) => problem.track || ""))];
   const levels = ["easy", "medium", "hard"].filter((level) => problems.some((problem) => problem.difficulty === level));
-  const filters = { track: "", level: gym.levels ? levels[0] : "", unsolved: false, ...readGymFilters(gym.id) };
+  const filters = { track: "", level: "", unsolved: false, ...readGymFilters(gym.id) };
   if (!gym.levels || !["questions", "coding"].includes(filters.activity)) filters.activity = "";
   if (!tracks.includes(filters.track)) filters.track = "";
   if (!levels.includes(filters.level)) filters.level = "";
@@ -571,8 +587,10 @@ async function renderGym(gymId) {
   const leaveButton = gym.role !== "owner" && gym.visibility !== "public" ? `<button class="small-button ghost" id="leave-gym">Leave</button>` : "";
   const reportButton = !state.guest && !manages ? `<button class="small-button ghost" id="report-gym" title="Tell this board's admins something is wrong with this gym">Report</button>` : "";
   const description = (gym.description || "").trim();
-  const intro = story?.hook || (description.length <= 180 ? description : description.split(/(?<=[.!?])\s+|\n/)[0]);
+  const hook = story?.hook || description.split(/(?<=[.!?])\s+|\n/)[0];
+  const intro = hook.length > 110 ? hook.slice(0, 109).replace(/\s+\S*$/, "") + "…" : hook;
   const details = [
+    story ? `<p>${esc(story.journey)}</p>` : "",
     description && description !== intro ? `<p>${esc(description)}</p>` : "",
     gymPathLine(data.path), sourcesList(gym.sources),
     gym.forked_from ? `<p class="muted small">Forked from ${esc(gym.forked_from.gym)} v${esc(gym.forked_from.version)}</p>` : "",
@@ -602,7 +620,6 @@ async function renderGym(gymId) {
         <div class="course-stats">${studioIcon("book")} <span>${stats.map(part => part.replaceAll(" ", "&nbsp;")).join(" · ") || "Course"}</span></div>
         ${state.guest && gym.public_heading ? `<h1>${esc(gym.public_heading)}</h1>` : `<h2>${esc(gym.title)}</h2>`}
         ${intro ? `<p>${esc(intro)}</p>` : ""}
-        ${story ? `<p>${esc(story.journey)}</p>` : ""}
         ${gym.preview ? `<p>Try the sample activities below. <a href="/?signin=1#/gym/${esc(gymId)}">Create a free account</a> to unlock the full course.</p>` : ""}
         <div class="studio-actions">
           <span id="gym-next"></span>
@@ -631,8 +648,8 @@ async function renderGym(gymId) {
     ${gymId === "quantum-computing" ? quantumSyllabus(path) : ""}
     ${relatedActivities(gymId)}
     <div class="studio-head catalog-count"><h2>Course outline</h2><span id="f-count" role="status"></span>
-      <button id="clear-course" hidden>Clear filters</button></div>
-    <div class="gym-filters" role="group" aria-label="Filter exercises">
+      <button id="toggle-filters" aria-expanded="false" aria-controls="course-filters">Filter</button></div>
+    <div id="course-filters" class="gym-filters" hidden role="group" aria-label="Filter exercises">
       ${tracks.length > 1 ? `<select id="f-track" aria-label="Track"><option value="">All tracks</option>${tracks.map((track) => `<option value="${esc(track)}">${esc(track)}</option>`).join("")}</select>` : ""}
       <div class="chips">${["", ...levels].map((level) => `<button class="tag" data-level="${level}">${esc(levelLabel(gym, level) || "All levels")}</button>`).join("")}</div>
       ${gym.levels ? `<select id="f-activity" aria-label="Activity type">
@@ -640,6 +657,7 @@ async function renderGym(gymId) {
       </select><button class="small-button" id="random-challenge" title="Try a random unsolved exercise in this selection">${studioIcon("shuffle")} Surprise me</button>` : ""}
       <label class="check"><input type="checkbox" id="f-unsolved"> Unsolved only</label>
       ${offerPhone ? `<label class="check" title="Questions to answer, choose, order, match or fill in, and short code exercises: little typing"><input type="checkbox" id="f-phone"> Good on a phone</label>` : ""}
+      <button class="small-button ghost" id="clear-course" hidden>Clear filters</button>
     </div>
     ${gym.levels ? '<p id="level-progress" class="muted small" aria-live="polite"></p>' : ""}
     <div class="ex-list" id="ex-list"></div>
@@ -664,7 +682,10 @@ async function renderGym(gymId) {
     if ($("f-track")) $("f-track").value = filters.track;
     if ($("f-activity")) $("f-activity").value = filters.activity;
     $("f-unsolved").checked = filters.unsolved;
-    $("clear-course").hidden = !(filters.track || filters.level || filters.activity || filters.unsolved || filters.phone);
+    const filtered = Boolean(filters.track || filters.level || filters.activity || filters.unsolved || filters.phone);
+    $("clear-course").hidden = !filtered;
+    $("toggle-filters").classList.toggle("on", filtered);
+    $("toggle-filters").textContent = filtered ? "Filter · On" : "Filter";
     view.querySelectorAll("[data-level]").forEach((chip) => {
       const selected = chip.dataset.level === filters.level;
       chip.classList.toggle("on", selected);
@@ -679,9 +700,9 @@ async function renderGym(gymId) {
         (!filters.phone || goodOnPhone(problem))
     );
     const levelPractice = gym.levels && filters.level ? practice.filter(p => p.difficulty === filters.level) : practice;
-    const target = gym.levels ? shown.find(p => !p.warmup && !p.status.solved) : next;
+    const target = shown.find(p => !p.warmup && !p.status.solved);
     const label = gym.levels && filters.level ? levelLabel(gym, filters.level) : "";
-    const started = gym.levels ? shown.some(p => p.status.solved) : gymId === distributedLab ? path.some(p => p.status.solved) : solved;
+    const started = path.some(p => p.status.solved);
     const samples = Object.entries(gym.sample_sections || {});
     $("gym-next").innerHTML = samples.length
       ? `<span class="sample-sections">${samples.map(([name, slug]) =>
@@ -716,23 +737,31 @@ async function renderGym(gymId) {
       const bossLine = boss ? (beaten
         ? `<span class="track-badge" title="You beat this track's boss">🏆 badge earned</span>`
         : `<a class="muted small" href="${href(boss)}" title="Already know this? Solve the boss and the whole track counts as done">Know it already? Try the boss →</a>`) : "";
-      return `<header class="track-head">
-        <span class="path-step"><span class="visually-hidden">Track </span>${tracks.indexOf(track) + 1}</span>
-        <div><h3>${esc(track)}</h3>${summaries[track] ? `<p class="track-summary">${esc(summaries[track])}</p>` : ""}${bossLine}
-          ${labLinksHtml(data.labLinks, track)}</div>
+      return `<summary class="track-head">
+        <h3>${esc(track || "Activities")}</h3>
         ${counted.length ? `<span class="studio-progress"><progress aria-label="Track progress" value="${done}" max="${counted.length}"></progress>
-          ${done} / ${counted.length}</span>` : ""}</header>`;
+          ${done} / ${counted.length} solved</span>` : ""}
+        ${studioIcon("chevron")}</summary>
+        <div class="track-info">${summaries[track] ? `<p class="track-summary">${esc(summaries[track])}</p>` : ""}${bossLine}${labLinksHtml(data.labLinks, track)}</div>`;
     };
-    $("ex-list").innerHTML =
-      groups
-        .filter(([, items]) => items.length)
-        .map(([track, items]) => `<section class="panel course-track">${track ? trackHead(track) : ""}${courseRows(items, row, story)}</section>`)
-        .join("") || `<p class="panel muted">${problems.length ? "No activities match these filters." : "No exercises."}</p>`;
+    $("ex-list").innerHTML = groups.filter(([, items]) => items.length)
+      .map(([track, items]) => {
+        const rows = courseRows(items, row, story);
+        if (!track && tracks.length === 1) return `<section class="panel course-track">${rows}</section>`;
+        return `<details class="course-track" ${filtered || items.includes(target) ? "open" : ""}>
+          ${trackHead(track)}${rows}</details>`;
+      })
+      .join("") || `<p class="panel muted">${problems.length ? "No activities match these filters." : "No exercises."}</p>`;
     const minutes = shown.reduce((sum, p) => sum + (Number(p.minutes) || 0), 0);
     const count = shown.length === problems.length ? shown.length : `${shown.length} of ${problems.length}`;
     $("f-count").textContent = `${count} ${problems.length === 1 ? "activity" : "activities"}${gym.levels && minutes ? " · ~" + minutes + " min" : ""}`;
   }
   showList();
+  $("toggle-filters").onclick = () => {
+    const panel = $("course-filters");
+    panel.hidden = !panel.hidden;
+    $("toggle-filters").setAttribute("aria-expanded", String(!panel.hidden));
+  };
   $("clear-course").onclick = () => {
     if (filters.phone) writePhoneFilter(false);
     Object.assign(filters, {track:"", level:"", activity:"", unsolved:false, phone:false});
@@ -1149,16 +1178,19 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     <div class="workspace${plain ? " plain" : ""}">
       <section class="left panel" id="problem-pane">
         <div class="tabs" id="tabs">
-          <button data-tab="statement" class="active">Problem</button>
-          ${review ? "" : `<button data-tab="tutor">Coach</button>
-          <button data-tab="hints">Hints <span class="muted">${problem.hints?.length || 0}</span></button>
-          ${problem.editorial || problem.editorial_locked ? `<button data-tab="editorial">Editorial</button>` : ""}
-          <button data-tab="history">Runs</button>`}
-          ${!review && gym.leaderboard && problem.benchable ? `<button data-tab="leaderboard">Leaderboard</button>` : ""}
+          <button data-tab="statement" class="active" aria-pressed="true">Problem</button>
+          ${review ? "" : '<button data-tab="hints" aria-pressed="false" aria-controls="tab-hints">Help</button>'}
         </div>
-        <div id="tab-statement" class="tab markdown"><div id="ladder-host"></div>
-          <div class="q-head">${activityLabel(gym, problem)}${exerciseMeta(problem)}</div>${md(problem.statement)}</div>
-        <div id="tab-hints" class="tab hidden"></div>
+        <div id="tab-statement" class="tab markdown">${activityStatement(problem)}
+          <div id="ladder-host"></div>
+          <div class="q-head">${activityLabel(gym, problem)}${exerciseMeta(problem)}</div></div>
+        <div id="tab-hints" class="tab hidden">
+          <div id="hint-list"></div>
+          ${review ? "" : `<div class="help-actions">
+            <button data-tab="tutor">Coach</button>
+            ${problem.editorial || problem.editorial_locked ? '<button data-tab="editorial">Editorial</button>' : ""}
+          </div>`}
+        </div>
         <div id="tab-editorial" class="tab hidden"></div>
         <div id="tab-history" class="tab hidden"></div>
         <div id="tab-tutor" class="tab hidden"></div>
@@ -1167,18 +1199,20 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       <div class="pane-grip" id="problem-grip"></div>
       <section class="right">
         <div class="toolbar">
-          <select id="lang" aria-label="Programming language">${problem.langs.map((id) => `<option value="${esc(id)}">${esc(langMeta[id]?.label || id)}</option>`).join("")}</select>
-          ${review ? "" : quickRefresher.button(gymId + "/" + slug, lang)}
+          <select id="lang" aria-label="Programming language" ${problem.langs.length > 1 ? "" : "hidden"}>${problem.langs.map((id) => `<option value="${esc(id)}">${esc(langMeta[id]?.label || id)}</option>`).join("")}</select>
           <span id="lang-status" class="muted small"></span>
           <div class="spacer"></div>
           <select id="run-on" class="run-on hidden" aria-label="Run on"></select>
           <button id="btn-run" title="Ctrl/Cmd+Enter: run every case on the code in the editor and show each output. Nothing is saved or recorded.">${studioIcon("play")}Run</button>
-          <button id="btn-try" class="hidden">${smallScreen() ? "Try" : "Try in browser"}</button>
           ${raced ? `<label class="bet" title="Optional: before you bench, guess your speed as a multiple of the baseline's (1 = as fast). The result shows your guess beside the measurement."><span>bet</span><input id="bet" type="number" inputmode="decimal" min="0.01" max="100" step="0.05" placeholder="0.8"><span>x</span></label>
           <button id="btn-bench" title="Time your kernel against ${esc(data.medals.mine?.baseline || "the baseline")} on the same machine: silver and gold medals">Bench</button>` : ""}
           <button id="btn-test" class="primary" title="Ctrl/Cmd+Shift+Enter: save the file, run the full tests, record progress">Submit ${studioIcon("arrow")}</button>
           <details class="menu" id="more-menu"><summary title="More actions" aria-label="More actions">⋯</summary><div>
-            ${raced ? "" : `<button id="btn-bench" ${problem.benchable ? "" : "disabled"} title="Time the solution against the reference">Bench</button>`}
+            ${!review && !state.guest ? '<button data-tab="history">Runs</button>' : ""}
+            ${!review && gym.leaderboard && problem.benchable ? '<button data-tab="leaderboard">Leaderboard</button>' : ""}
+            ${review ? "" : quickRefresher.button(gymId + "/" + slug, lang)}
+            <button id="btn-try" class="hidden">Try examples in browser</button>
+            ${raced ? "" : `<button id="btn-bench" ${problem.benchable ? "" : 'class="hidden" disabled'} title="Time the solution against the reference">Bench</button>`}
             ${gym.runtime === "gpu_gym" && problem.benchable ? `<label class="profile-toggle menu-check" title="After the benchmark, profile one call with Nsight Compute: occupancy, memory and SM load, the main warp stall. Slow."><input type="checkbox" id="bench-profile"> Profile the bench with Nsight Compute</label>` : ""}
             <button id="btn-save" title="Ctrl/Cmd+S: write the file on your machine without running it">Save <span class="muted small">Ctrl/Cmd+S</span></button>
             <button id="btn-cases" title="Your own test cases for Run">Custom cases <span id="cases-count" class="muted"></span></button>
@@ -1233,7 +1267,6 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     for (const id of ["btn-cases", "btn-machine", "btn-ide", "bench-profile"])
       $(id)?.closest("button, label")?.classList.add("hidden");
     $("btn-save").title = "Save this draft in this browser";
-    $("tabs").querySelector('[data-tab="history"]').hidden = true;
     $("btn-test").title = "Sign in to submit for full testing";
     $("tab-tutor").innerHTML = publicLibrary.gate("use Coach");
   } else if (!state.me?.can_run) {
@@ -1251,20 +1284,17 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
 
   // Tabs
   if (!review && gym.levels) studyPlans.problemChat($("tab-statement"), problem, gymId);
-  $("tabs").addEventListener("click", (event) => {
-    const button = event.target.closest("button");
-    if (!button) return;
-    $("tabs").querySelectorAll("button").forEach((b) => b.classList.toggle("active", b === button));
-    ["statement", "hints", "editorial", "history", "tutor", "leaderboard"].forEach((tab) => $(`tab-${tab}`)?.classList.toggle("hidden", tab !== button.dataset.tab));
-    if (button.dataset.tab === "tutor") refreshCoach?.();
-    if (button.dataset.tab === "leaderboard") renderLeaderboard();
-    if (button.dataset.tab === "editorial") refreshEditorial($("tab-editorial"), gymId, slug, problem);
-  });
+  for (const host of [$("tabs"), $("tab-hints").querySelector(".help-actions"), $("more-menu")]) {
+    host?.addEventListener("click", event => {
+      const button = event.target.closest("button[data-tab]");
+      if (button) showTab(button.dataset.tab);
+    });
+  }
 
   function renderHints() {
     const hints = problem.hints || [];
     if (!hints.length) {
-      $("tab-hints").innerHTML = `<p class="muted">This exercise has no hints.</p>`;
+      $("hint-list").innerHTML = `<p class="muted">This exercise has no hints.</p>`;
       return;
     }
     const shown = hints
@@ -1274,9 +1304,8 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     const more =
       hintsShown < hints.length
         ? `<button id="btn-hint">Reveal hint ${hintsShown + 1}</button>`
-        : `<p class="muted">That was the last hint.</p>${gym.tutor ? `<button id="btn-tutor-hint">Open Coach for another hint</button>` : ""}`;
-    $("tab-hints").innerHTML = shown + more;
-    $("btn-tutor-hint")?.addEventListener("click", () => showTab("tutor"));
+        : `<p class="muted">That was the last hint.</p>`;
+    $("hint-list").innerHTML = shown + more;
     const button = $("btn-hint");
     if (button)
       button.addEventListener("click", () => {
@@ -1325,7 +1354,19 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       document.querySelector('.workspace.editor-focus [data-layout="focus"]')?.click();
       if ($("problem-pane").classList.contains("hidden")) document.querySelector('[data-layout="problem"]')?.click();
     }
-    $("tabs").querySelector(`[data-tab="${tab}"]`)?.click();
+    for (const button of $("tabs").querySelectorAll("[data-tab]")) {
+      const active = button.dataset.tab === tab;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    const panel = $(`tab-${tab}`);
+    $("problem-pane").querySelectorAll(":scope > .tab").forEach(node => node.classList.toggle("hidden", node !== panel));
+    $("problem-pane").scrollTop = 0;
+    if (tab === "tutor") refreshCoach?.();
+    if (tab === "leaderboard") renderLeaderboard();
+    if (tab === "editorial") refreshEditorial(panel, gymId, slug, problem);
+    panel.tabIndex = -1;
+    panel.focus({preventScroll:true});
   }
 
   function renderHistory(jobs) {
@@ -1821,8 +1862,20 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     renderJob(job);
   }
 
-  // The ⋯ menu closes once one of its actions is chosen.
-  $("more-menu").addEventListener("click", (event) => {
+  // Keep the menu dismissible even when the list needs to scroll.
+  const more = $("more-menu");
+  function dismissMenu(event) {
+    if (!more.contains(event.target)) more.open = false;
+  }
+  document.addEventListener("pointerdown", dismissMenu);
+  state.disposers.push(() => document.removeEventListener("pointerdown", dismissMenu));
+  more.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      more.open = false;
+      more.querySelector("summary").focus();
+    }
+  });
+  more.addEventListener("click", (event) => {
     if (event.target.closest("button")) event.currentTarget.removeAttribute("open");
   });
   $("btn-editor-kind").addEventListener("click", () => {
@@ -2282,7 +2335,6 @@ async function route() {
     renderSignIn();
     return;
   }
-  const previousSlug = state.selectionScope?.reading?.slug;
   clearTimers();
   const scope = state.selectionScope = {};
   // Plan links can contain agent-written text. Let the importer validate their encoding.
@@ -2304,7 +2356,7 @@ async function route() {
     }
     const guided = pathFor(state.practicePaths, location.hash);
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
-    if (guided || parts[0] === "gyms" || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
+    if (guided || ["gym", "gyms", "tasks"].includes(parts[0]) || !parts.length) window.scrollTo(0, 0);
     const section = guided ? "gyms" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "arena", "scenarios", "scenario", "skills", "replay", "workspace"].includes(parts[0]) ? "gyms" : "home";
     highlightNav(section);
     if (parts[0] === "admin") await renderAdmin();
@@ -2356,7 +2408,7 @@ async function route() {
       // A superseded lesson may finish loading after the next exercise has rendered.
       if (state.selectionScope !== scope) return;
       if (!document.body.classList.contains("ide-mode")) view.insertAdjacentHTML("afterbegin", practiceNext(location.hash));
-      await mountCourseNav(scope.labParent || parts[1], parts[2], previousSlug);
+      await mountCourseNav(scope.labParent || parts[1], parts[2]);
     }
     else await renderHome();
     const independentCheck = parts[1] === "retention" || (parts[0] === "papers" && parts[2] === "pilot");
@@ -2683,11 +2735,13 @@ function userAvatar(user) {
 function renderUserMenu(me) {
   const user = me.user;
   const slot = document.getElementById("user");
-  slot.innerHTML = `<details class="menu user-menu"><summary title="${esc(user.email)}" aria-label="Account menu">${userAvatar(user)}</summary><div>
+  slot.innerHTML = `<button class="small-button ghost" data-open-feedback>Feedback</button>
+    <details class="menu user-menu"><summary title="${esc(user.email)}" aria-label="Account menu">${userAvatar(user)}</summary><div>
       <div class="user-who"><b>${esc(user.name || user.email)}</b><span class="muted small">${esc(user.email)} · ${esc(user.role)}</span>${usageLine()}</div>
       <a href="#/profile">${studioIcon("user")} Profile</a>
       ${guestTransfer.available(user.uid) ? '<button id="keep-guest">Keep guest work…</button>' : ""}
       <a href="#/settings">${studioIcon("settings")} Settings</a>
+      <button data-open-feedback>${studioIcon("book")} Feedback</button>
       <a href="#/compute">${studioIcon("chip")} Compute</a>
       ${user.is_admin ? `<a href="#/admin">${studioIcon("shield")} Admin</a>` : ""}
       ${me.auth === "app" || me.auth === "local" ? `<button id="sign-out">${studioIcon("logout")} Sign out</button>` : ""}

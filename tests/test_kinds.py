@@ -336,3 +336,84 @@ def test_editorials_open_after_an_attempt(board, people):
                                         "uid": UIDS["ann"], "isolated": True, "status": "done", "ok": False, "created_at": 1})
     assert "running total" in ann.get(path).json()["problem"]["editorial"]  # a submission opens it
     assert eve.post("/api/gyms/mixed/problems/capital/editorial", json={}, headers=H).status_code == 404
+
+
+def test_staging_repo_keys_follow_the_validated_bundle(board, people, monkeypatch, tmp_path):
+    import shutil
+
+    from gymhub import gymversions
+    from gymhub.blobs import open_blobs
+    from gymhub.board import mocks
+
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    owner, eve = people["owner"], people["eve"]
+    worker = _worker(board, owner)
+    store = board.store
+    root = tmp_path / "mixed"
+    shutil.copytree(MIXED, root)
+    base = "/api/gyms/mixed/problems/capital"
+    guest = client(board)
+
+    def upload(answer):
+        (root / "problems/capital/answer.json").write_text(json.dumps({"answers": [answer]}))
+        assert owner.post("/api/gym-versions", content=packages.pack(root), headers=GZ).status_code == 200
+        job = worker.post("/v1/worker/lease", json={"gyms": []}).json()["job"]
+        store.set("gym_versions", job["version_doc"], {"source": "repo", "initial_visibility": "public"}, merge=True)
+        return job
+
+    def check(answer):
+        return eve.post(base + "/check", json={"response": answer}, headers=H)
+
+    one = upload("Paris")
+    assert complete_validation(worker, one).status_code == 200
+    assert store.where("answer_keys", "gym", "mixed") == []
+    assert "Paris" not in eve.get(base).text
+    assert check("Paris").json()["ok"]
+    path = "/api/guest/courses/mixed/capital/check"
+    assert guest.post(path, json={"response": "Paris"}, headers=H).json()["ok"]
+    assert not eve.post(base + "/answer", json={"response": "Lyon"}, headers=H).json()["ok"]
+    assert eve.post(base + "/reveal", headers=H).json()["answer"] == "`Paris`"
+    doc = store.get("gyms", "mixed")
+    problem = store.get("problems", "mixed__capital")
+    items = {"primes": store.get("problems", "mixed__primes")}
+    assert mocks._check(store, "mixed", doc, items, {"primes": ["n2", "n11", "n17"]})[0] == {"primes": True}
+    store.set("answer_keys", "mixed__capital", {"version": 1, "key": {"answers": ["Paris"]}})
+    two = upload("London")
+    shutil.copytree(root / "problems/capital", root / "problems/new_city")
+    shutil.rmtree(root / "problems/binary_search_cost")
+    manifest = root / "gym.json"
+    manifest.write_text(manifest.read_text().replace("binary_search_cost", "new_city"))
+    three = upload("Tokyo")
+    assert complete_validation(worker, three).status_code == 200
+    assert complete_validation(worker, two).status_code == 200
+    assert store.get("gym_versions", two["version_doc"])["status"] == "failed"
+    assert check("Tokyo").json()["ok"] and not check("Paris").json()["ok"]
+    assert store.get("problems", "mixed__binary_search_cost") is None
+    assert eve.post("/api/gyms/mixed/problems/new_city/check", json={"response": "London"}, headers=H).json()["ok"]
+    live = store.get("gyms", "mixed")
+    current = store.get("problems", "mixed__capital")
+    assert not gymversions.answer_key(store, "mixed", "capital", live, problem)
+    unchanged = store.get("problems", "mixed__primes")
+    assert unchanged["version"] == 1 < live["version"]
+    assert gymversions.answer_key(store, "mixed", "primes", live, unchanged)["version"] == 1
+    assert not gymversions.answer_key(store, "mixed", "capital", doc, current)
+    assert not gymversions.answer_key(store, "mixed", "capital", live, {**current, "kind": "choice"})
+    # Roll back the exercise and its binding together, including after a cache hit.
+    assert gymversions.answer_key(store, "mixed", "capital", doc, problem)["key"]["answers"] == ["Paris"]
+    with gymversions._publication(store, {"gym": "mixed", "source": "repo"}) as acquired:
+        assert acquired
+        overlap = upload("Overlap")
+        assert complete_validation(worker, overlap).status_code == 200
+        assert "Another version" in store.get("gym_versions", overlap["version_doc"])["errors"][0]
+        assert check("Tokyo").json()["ok"]
+    bad = upload("Bad")
+    blobs = open_blobs()
+    blobs.put(gymversions.keys_key("mixed", bad["bundle"]["sha"]), b"{}")
+    assert complete_validation(worker, bad).status_code == 200
+    assert store.get("gym_versions", bad["version_doc"])["status"] == "failed"
+    assert check("Tokyo").json()["ok"]
+    gymversions._private_keys.cache_clear()
+    blobs.delete(gymversions.keys_key("mixed", live["bundle"]["sha"]))
+    assert check("Paris").status_code == 503
+    assert eve.post(base + "/reveal", headers=H).status_code == 503
+    assert guest.post(path, json={"response": "Paris"}, headers=H).status_code == 404

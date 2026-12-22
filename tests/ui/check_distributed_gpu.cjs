@@ -7,6 +7,10 @@ async function check(browser, width) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  async function expand(track) {
+    await track.locator("summary").waitFor();
+    if (!await track.evaluate(el => el.open)) await track.locator("summary").click();
+  }
   const lab = "#/gym/distributed-gpu";
   await page.goto(process.argv[2] + "/#/gyms");
   const totals = {};
@@ -17,15 +21,18 @@ async function check(browser, width) {
   await page.locator("#gym-search").fill("All-reduce an uneven batch");
   assert.equal(await page.locator('#gym-lists a[href*="/dist_gradient"]').count(), 1);
   await page.goto(process.argv[2] + "/#/gym/cuda");
-  await page.locator(`.track-head a[href="${lab}"]`).waitFor();
+  await expand(page.locator(`.course-track:has(.track-info a[href="${lab}"])`));
+  await page.locator(`.track-info a[href="${lab}"]`).waitFor();
   await page.goto(process.argv[2] + "/#/gym/llm-fundamentals");
   for (const slug of ["sharded_sgd", "row_parallel", "vocab_softmax", "expert_exchange"]) {
-    await page.locator(`.track-head a[href="${lab}/${slug}"]`).waitFor();
+    await expand(page.locator(`.course-track:has(.track-info a[href="${lab}/${slug}"])`));
+    await page.locator(`.track-info a[href="${lab}/${slug}"]`).waitFor();
   }
   await fits();
   for (const [course, anchor, count] of [["pytorch-numpy", "ddp_lesson", 106], ["gpu-interview", "parallelism_lesson", 117]]) {
     await page.goto(process.argv[2] + "/#/gym/" + course);
     const track = page.locator(`.course-track:has(a[href="#/gym/${course}/${anchor}"]) + .course-track`);
+    await expand(track);
     const gradient = track.locator(`.ex-row[href="${lab}/dist_gradient/in/${course}"]`);
     await track.locator(`.ex-row[href="${lab}/dist_transformer_recover/in/${course}"]`).waitFor();
     await gradient.locator(".mark.good").waitFor();
@@ -42,6 +49,7 @@ async function check(browser, width) {
     await page.locator(".toc-track[open] .lab-chapter").filter({hasText: "Study · Ranks"}).waitFor();
     assert.equal(await page.locator(".toc-gym").getAttribute("href"), "#/gym/" + course);
     await page.locator(".toc-gym").click();
+    await expand(track);
     await track.locator(`a[href="${lab}"]`).waitFor();
     if (course === "gpu-interview") await track.locator(`a[href="${lab}"]`).click();
   }
@@ -49,6 +57,7 @@ async function check(browser, width) {
   assert.equal(await page.locator(".ex-row").count(), 117);
   assert.match(totals["distributed-gpu"], /^1 of 78 /);
   await fits();
+  await expand(page.locator(`.course-track:has(.ex-row[href="${lab}/dist_gradient"])`));
   await page.locator(`.ex-row[href="${lab}/dist_gradient"] .mark.good`).waitFor();
   const shot = async (node, name) => {
     if (process.env.GYMHUB_UI_SCREENSHOTS) await node.screenshot({path: `${process.env.GYMHUB_UI_SCREENSHOTS}/${name}-${width}.png`});
@@ -107,6 +116,7 @@ async function check(browser, width) {
     await page.locator(`.cn-bottom .cn-next[href="${lab}/rank_groups"]`).click();
     await page.locator(".dg-mesh").waitFor();
     await page.goto(process.argv[2] + "/" + lab);
+    await expand(page.locator(`.course-track:has(.ex-row[href="${lab}/dist_groups_quiz"])`));
     await page.locator(`.ex-row[href="${lab}/dist_groups_quiz"] .mark.good`).waitFor();
     assert.match(await page.locator(".gym-intro .studio-progress").innerText(), /2 of 78/);
   }
@@ -234,6 +244,7 @@ async function check(browser, width) {
   await page.locator('.widget[data-widget="flash-attention"]').waitFor();
   await fits();
   await page.goto(process.argv[2] + "/" + lab);
+  await expand(page.locator(`.course-track:has(.ex-row[href="${lab}/dist_layout"])`));
   await page.locator(`.ex-row[href="${lab}/dist_layout"]`).click();
   await page.getByText("Choose what crosses the network", {exact:true}).filter({visible:true}).first().waitFor();
   await page.getByText(/Gathering all float32 logits/).first().waitFor();
@@ -270,6 +281,7 @@ async function check(browser, width) {
     await page.goto(process.argv[2] + "/" + lab);
     await cover.waitFor();
   }
+  await expand(page.locator(`.course-track:has(.ex-row[href="${lab}/torchrun_lab"])`));
   await page.locator(`.ex-row[href="${lab}/torchrun_lab"]`).click();
   const starter = page.locator('a[href="/static/distributed_gpu.py"]');
   await starter.waitFor();

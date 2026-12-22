@@ -36,8 +36,6 @@ async function renderIde(gymId, slug) {
   state.cleanup = () => {
     ide.disposed = true;
     document.body.classList.remove("ide-mode");
-    const feedback = document.querySelector(".ide-status .feedback-launch");
-    if (feedback) document.body.append(feedback);
     document.removeEventListener("pointerdown", closeCourses);
     window.removeEventListener("keydown", onKey, true);
     state.editor?.setModel(null);
@@ -147,6 +145,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
         <span id="st-runner"></span>
         <span id="st-job"></span>
         <div class="spacer"></div>
+        <button data-open-feedback>Feedback</button>
         <span id="st-pos"></span>
         <span id="st-lang"></span>
         <span id="st-solved"></span>
@@ -159,9 +158,6 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     </div>`;
 
   const $ = (id) => document.getElementById(id);
-  // Comment and Report float over other pages; here they would cover the side panel.
-  const feedback = document.querySelector(".feedback-launch");
-  if (feedback) $("st-pos").before(feedback);
   function closeCourses(event) {
     if (!event.target.closest("#ide-course")) $("ide-course")?.removeAttribute("open");
   }
@@ -863,8 +859,10 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     $("st-gym").textContent = `⎇ ${ide.gym.id}`;
     const runners = state.runners || [];
     const runner = runners.find((r) => r.online);
-    $("st-runner").innerHTML = runner ? `● ${esc(runner.name)}${gpuLabel(runner) ? ` · ${esc(gpuLabel(runner))}` : ""}${runner.busy ? " · busy" : ""}` : `<span class="warn">● ${state.me?.pools ? "runner offline" : "no worker online"}</span>`;
-    $("ide-runner").innerHTML = runner ? `<span class="good">●</span> ${esc(runner.name)}` : `<span class="bad">●</span> ${state.me?.pools ? "runner offline" : "no worker online"}`;
+    const idle = state.me?.cloud ? "cloud grading" : state.me?.pools ? "runner offline" : "no worker online";
+    const mark = state.me?.cloud ? "good" : "bad";
+    $("st-runner").innerHTML = runner ? `● ${esc(runner.name)}${gpuLabel(runner) ? ` · ${esc(gpuLabel(runner))}` : ""}${runner.busy ? " · busy" : ""}` : state.me?.cloud ? `● ${idle}` : `<span class="warn">● ${idle}</span>`;
+    $("ide-runner").innerHTML = runner ? `<span class="good">●</span> ${esc(runner.name)}` : `<span class="${mark}">●</span> ${idle}`;
     if (tab) {
       const position = editor.getPosition();
       $("st-pos").textContent = position ? `Ln ${position.lineNumber}, Col ${position.column}` : "";

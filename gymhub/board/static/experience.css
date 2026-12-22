@@ -214,14 +214,15 @@
     display: grid; grid-template-columns: minmax(0, 1fr) 24%; column-gap: 22px;
   }
   .goal-home > * { grid-column: 1 / -1; }
-  .goal-home:has(> .plan-tools) > .daily { margin-top: 0; }
+  .goal-home:has(> .plan-tools) > .daily:has(+ .goal-start) { margin-top: 0; }
   .goal-home > .goal-start { grid-column: 1; display: flex; flex-direction: column; }
   .goal-home .plan-focus { flex: 1; display: flex; flex-direction: column; justify-content: center; }
   .goal-home .plan-focus::after { right: 6%; width: min(30%, 270px); }
   .goal-home > .plan-tools {
-    grid-area: 3 / 2; margin: 0; padding: 20px 24px;
+    grid-area: 2 / 2; margin: 0; padding: 20px 24px;
     display: flex; flex-direction: column;
   }
+  .goal-home > .daily + .goal-start ~ .plan-tools { grid-row: 3; } /* today's session is above the plan */
   .goal-home > .plan-tools > div { flex: 1; grid-template-columns: 1fr; gap: 4px; }
   .goal-home > .plan-tools a { padding-block: 5px; }
   .goal-home:has(.other-goal[open]) > .plan-tools { align-self: start; }
@@ -693,12 +694,28 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
 .gym-filters .check { font-size: 13px; font-weight: 500; cursor: pointer; min-height: 36px; }
 .gym-filters input, .q-choice input { accent-color: var(--good); width: 16px; height: 16px; flex: none; margin: 0; }
 #level-progress { margin: -6px 0 16px; }
+#toggle-filters { border: 1px solid var(--line); padding: 7px 14px; }
+#toggle-filters[aria-expanded="true"], #toggle-filters.on { background: var(--wash); }
+.ex-list:has(details.course-track) { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
 .course-track { padding: 0; }
-.track-head { display: flex; gap: 14px; align-items: flex-start; padding: 20px 22px; }
-.track-head .path-step { flex: none; width: 32px; height: 32px; margin: 0; }
-.track-head h3 { font-size: 18px; margin: 5px 0; }
-.track-head .studio-progress { margin: 6px 0 0 auto; flex: none; gap: 9px; white-space: nowrap; }
+.course-track + .course-track { border-top: 1px solid var(--line); }
+.track-head { display: flex; align-items: center; gap: 12px; padding: 8px 18px; list-style: none; cursor: pointer; }
+.track-head::-webkit-details-marker { display: none; }
+.track-head h3 { font-size: 15px; line-height: 1.45; margin: 0 auto 0 0; overflow-wrap: anywhere; }
+.track-head:hover h3, .course-track[open] .track-head h3 { color: var(--good); }
+.track-head > svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.course-track[open] .track-head > svg { transform: rotate(180deg); }
+.track-head .studio-progress { font-size: 12px; flex: none; gap: 9px; white-space: nowrap; }
 .track-head progress { width: 84px; }
+.track-info:not(:empty) { padding: 0 18px 10px; }
+/* Long outlines use the available width. Open chapters always get a full row. */
+@media (min-width: 1120px) {
+  .ex-list:has(details:nth-child(12)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .course-track[open] { grid-column: 1 / -1; }
+}
+@media (min-width: 901px) {
+  .course-track .ex-row { min-height: 40px; padding-block: 5px; }
+}
 .ex-row {
   display: grid; grid-template-columns: 32px minmax(0, 1fr) 115px 76px minmax(78px, auto) 18px;
   align-items: center; gap: 14px; padding: 11px 22px; text-decoration: none; min-height: 50px;
@@ -729,9 +746,7 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
   .ex-row .ex-title { grid-column: 2 / 5; }
   .ex-row :is(.ex-kind, .ex-duration, .level) { font-size: 12px; }
   .ex-row .level { grid-column: 4; }
-  .track-head { gap: 10px; padding: 16px; }
-  .track-head .path-step { width: 28px; height: 28px; }
-  .track-head h3 { font-size: 16px; }
+  .track-head { gap: 8px; padding: 12px; }
 }
 @media (max-width: 560px) {
   .course-info .coach-summary { margin-left: 0; }
@@ -743,10 +758,6 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
   .gym-filters .tag { font-size: 12px; flex: auto; padding: 6px; }
   .course-info { margin-top: 6px; }
   .course-info .coach-summary { padding: 0; }
-  .track-head { display: grid; grid-template-columns: 28px minmax(0,1fr) auto; gap: 6px 10px; padding: 14px; }
-  .track-head > div { display: contents; }
-  .track-head .studio-progress { grid-area: 1 / 3; font-size: 12px; }
-  .track-head :is(p, a, .track-badge) { grid-column: 1 / -1; }
   .ex-row { padding: 10px 12px; grid-template-columns: 24px auto minmax(0,1fr) auto; }
   .ex-row > svg { display: none; }
   .ex-row .ex-kind { max-width: 26vw; }
@@ -811,7 +822,12 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
 .activity-type svg { width: 17px; }
 .q-head .ex-meta { gap: 6px; }
 .q-head .concept { background: var(--code-bg); border: none; font-size: 12px; padding: 3px 8px; }
-.q-head .ex-duration { margin-right: 4px; }
+.course-reading.lesson-page #q-submit { color: var(--good); background: var(--panel); border: 1px solid var(--line); }
+.lesson-page .cn-bottom .cn-next {
+  max-width: 100%; font-size: 15px; background: var(--good); color: var(--panel); text-align: left;
+}
+.lesson-page .cn-bottom .cn-next:hover { filter: brightness(1.1); }
+:is(.q-statement, #tab-statement) > .ex-duration { margin-bottom: 16px; }
 .course-reading .q-statement, .workspace .tab.markdown { font-size: 15px; line-height: 1.65; }
 :is(.q-statement, #tab-statement) > h1 { font-size: clamp(22px, 2.3vw, 28px); letter-spacing: -.035em; line-height: 1.22; }
 :is(.q-statement, #tab-statement) > h2 { font-size: 18px; letter-spacing: -.02em; margin-top: 24px; }
@@ -844,7 +860,7 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
 .workspace .tabs { padding-block: 6px 12px; margin-bottom: 16px; gap: 3px; }
 .workspace .tabs button { font-weight: 550; font-size: 13px; padding: 7px 11px; }
 .workspace .tabs button:is(.active, :hover) { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); color: var(--good); }
-.workspace .q-head { margin-bottom: 12px; }
+.workspace .q-head { margin-top: 20px; }
 .workspace #tab-statement { overflow-wrap: anywhere; }
 .workspace #tab-statement table { overflow-wrap: normal; }
 .workspace #tab-statement td code { white-space: nowrap; font-size: 12px; }

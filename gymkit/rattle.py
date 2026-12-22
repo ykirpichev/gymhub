@@ -19,22 +19,29 @@ ROOT = Path("/opt/gym/rattle")
 # A starter fixes either a contract or a practice function. Practice functions
 # still go through theorem and verdict, with behavior checked by cases. A contract
 # is `#[total]`, or for a function that joins threads, which can't be total, the
-# four clauses spelled out: it ends while its caller may still take a lock.
+# clauses spelled out: it ends while its caller may still take a lock. Without
+# `total_if` the postcondition only holds if the function returns. A crate of
+# several files names its modules first.
 _HEADER = re.compile(
-    r"\s*(?:(?P<total>#\[total\])|#\[unconfined\]|#!\[dialect\(Rust\)\])?\s*"
+    r"\s*(?P<crate>(?:mod\s+[a-z]\w*\s*;\s*)+(?:use\s+[\w:]+(?:\{[\w\s,]*\})?\s*;\s*)*)?"
+    r"(?:(?P<total>#\[total\])|#\[unconfined\]|#!\[dialect\(Rust\)\])?\s*"
     r"pub\s+fn\s+solve\s*\((?P<args>[^(){}]*)\)\s*->\s*(?P<result>u8|Vec<u8>)\s*"
     r"(?(total)(?P<contract>(?:requires\s*\{[^{}]+\}\s*)?ensures\s*\{[^{}]+\}\s*)"
-    r"|(?P<joins>(?:requires\s*\{[^{}]+\}\s*)?total_if\s*\{[^{}]+\}\s*"
-    r"panics_only_if\s*\{\s*⊥\s*\}\s*ensures\s*\{[^{}]+\}\s*)?)\{"
+    r"|(?P<joins>(?:requires\s*\{[^{}]+\}\s*)?(?:total_if\s*\{[^{}]+\}\s*"
+    r"panics_only_if\s*\{\s*⊥\s*\}\s*)?ensures\s*\{[^{}]+\}\s*)?)\{"
 )
 # A starter that promises only this leaves the contract to the learner. A caller
 # for each case then has to prove the expected answer from that contract alone.
 _OPEN = re.compile(r"ensures\s*\{\s*⊤\s*\}\s*")
 MAX_SLICE = 256
-# A solution can carry the crate's AnTT files after its Rattle source, each
-# below a line such as `//@ proofs/Invariants.antt`.
+# A solution can carry the crate's other files after its root, src/main.rt, each
+# below a line such as `//@ src/queue.rt` or `//@ proofs/Invariants.antt`.
 _SECTION = re.compile(r"^//@[ \t]*(.*?)[ \t]*\r?$", re.M)
-ANTT_FILES = ("specs/Lib.antt", "proofs/Invariants.antt", "proofs/Lib.antt")
+ANTT_FILES = ("specs/Lib.antt", "specs/Allows.antt", "proofs/Invariants.antt", "proofs/Lib.antt")
+_MODULE = re.compile(r"src/(?!main\.|lib\.)[a-z][a-z0-9_]*\.rt")
+# A starter's source file that begins with this belongs to somebody else. The learner
+# works against it, so it has to come back unchanged.
+_GIVEN = "// Given"
 
 # The client half-closes after a single request. The solution owns the
 # accepted socket, so returning from it normally ends the response.
@@ -63,16 +70,16 @@ def available() -> bool:
 
 
 def _split(source: str) -> tuple[str, dict[str, str]]:
-    """The Rattle source and the AnTT files that follow it, by path."""
+    """The root of the crate and the files that follow it, by path."""
     code, *rest = _SECTION.split(source)
     files = dict(zip(rest[::2], rest[1::2]))
-    if len(files) != len(rest) // 2 or not files.keys() <= set(ANTT_FILES):
+    if len(files) != len(rest) // 2 or not all(name in ANTT_FILES or _MODULE.fullmatch(name) for name in files):
         raise CompileError("solution.rt: write each of these lines at most once, followed by that file: "
-                           + ", ".join(f"//@ {name}" for name in ANTT_FILES))
+                           + ", ".join(f"//@ {name}" for name in ("src/NAME.rt", *ANTT_FILES)))
     return code, files
 
 
-def _plain(source: str) -> str:
+def _plain(source: str, name: str = "solution.rt") -> str:
     """The program with its comments blanked, refusing what Rattle and AnTT read differently.
 
     A clause is AnTT inside Rattle, and each has its own comments and quotes. The checks on a
@@ -81,7 +88,7 @@ def _plain(source: str) -> str:
     """
     source = re.sub(r"//[^\n]*", lambda m: " " * len(m[0]), source)
     if re.search(r"""--|\{-|-\}|/\*|[«»"]|'\\?[{}]'""", source):
-        raise CompileError("solution.rt: write comments with //, put a space between a minus sign and a brace or "
+        raise CompileError(f"{name}: write comments with //, put a space between a minus sign and a brace or "
                            "another minus sign, and leave out strings and quoted braces.")
     return source
 
@@ -163,42 +170,71 @@ def _contract_hint(detail: str, inputs: list[list]) -> str:
     return f"The contract doesn’t settle case {i}: solve({given}). {reason}\n\n{error}"
 
 
+def _lines(text: str) -> list[str]:
+    return [line.rstrip() for line in text.strip().split("\n")]  # where the compiler ends a line
+
+
+def _scan(body: str, name: str, contract: bool, total: bool) -> None:
+    """Refuse a body that ends early, or a module that reaches outside its file."""
+    module = name != "solution.rt"
+    depth = 0 if module else 1
+    body = re.sub(r"#\[derive(?:_where)?\([\w, ]+\)\]", "", body)
+    if contract:  # a helper here can have a contract of its own
+        body = body.replace("#[total]", "")
+    elif module:  # a module of a practice lab may do IO
+        body = re.sub(r"#\[(?:total|unconfined)\]", "", body)
+    if total:  # each unsafe use is proved
+        body = re.sub(r"\bunsafe\b", "", body)
+    if module:  # a type's invariant can cite a bound's ghost members
+        body = re.sub(r"#\[(?:keyed_by\([\w, ]+\)|never_panics)\]", "", body)
+    # Imports and modules with a body stay local, and so do lifetimes and loop labels.
+    # `mod name;` would read another file. A quote that is left over is refused.
+    body = re.sub(r"""(?:\bb)?'(?:\\(?:x[0-9a-fA-F]{2}|[nrt0'"\\])|[^'\\\n])'""", " 0 ", body)
+    body = re.sub(r"'[A-Za-z_]\w*", " ", body)
+    body = re.sub(r"\bmod\s+\w+\s*(?=\{)", " ", body)
+    for token in _tokens(body):
+        if depth < 0:
+            break
+        if (not depth and not module) or token in ('"', "'", "#", "mod", "extern", "unsafe", "macro_rules"):
+            raise CompileError(f"{name}: a module can have functions, types, traits and imports. Leave out other modules, macros, "
+                               "extern, unsafe and other attributes, and use // comments." if module
+                               else "solution.rt: submit only the body of the supplied function, using // comments.")
+        depth += (token == "{") - (token == "}")
+    if depth:
+        raise CompileError(f"{name}: check the braces of this module." if module
+                           else "solution.rt: check the braces of solve and use // comments.")
+
+
 def _program(source: str, starter: str, inputs: list[list], expected=None) -> str:
     source, files = _split(source)
     starter, given = _split(starter)
+    fixed_files = [name for name, text in given.items() if name.startswith("src/") and text.lstrip().startswith(_GIVEN)]
+    if starter.lstrip().startswith(_GIVEN) and _lines(source) != _lines(starter):
+        raise CompileError("solution.rt: restore the first file, src/main.rt. It is given, so work in the files below it.")
     source, starter = _plain(source), _plain(starter)
     # The contract is stated with the definitions in specs, so only proofs may change. In a lab
     # with an open contract, the definitions are the learner's too, and the callers test both.
     if files.keys() != given.keys():
         raise CompileError("solution.rt: keep the starter’s //@ lines.")
-    spec = "specs/Lib.antt"
-    lines = [[line.rstrip() for line in part.get(spec, "").strip().splitlines()] for part in (files, given)]
-    if lines[0] != lines[1] and not _open(_header(starter)):
-        raise CompileError(f"solution.rt: restore the starter’s {spec}. Edit the function and the proofs.")
+    for name in ("specs/Lib.antt", "specs/Allows.antt", *fixed_files):
+        if _lines(files.get(name, "")) != _lines(given.get(name, "")) and (
+                name != "specs/Lib.antt" or not _open(_header(starter))):
+            raise CompileError(f"solution.rt: restore the starter’s {name}. " + (
+                "It is given, so work in the other files." if name in fixed_files else "Edit the function and the proofs."))
     header, fixed = _header(source), _header(starter)
     end = "contract" if _open(fixed) else 0  # an open contract is the learner's to write
     kept = [_tokens(h.string[h.start():h.start(end) if end else h.end()]) for h in (header, fixed)]
     if kept[0] != kept[1]:
+        if header["crate"] != fixed["crate"] and _tokens(header["crate"] or "") != _tokens(fixed["crate"] or ""):
+            raise CompileError("solution.rt: keep the starter’s mod and use lines above solve. Write your own use lines inside solve.")
         raise CompileError("solution.rt: restore the starter’s signature and contract.")
     # Local helpers in practice labs stay inside solve. No extra top-level
     # item can redefine a name in a contract or replace the test driver.
-    body = re.sub(r"#\[derive\([\w, ]+\)\]", "", source[header.end():])
-    if _contract(fixed):  # a helper here can have a contract of its own
-        body = body.replace("#[total]", "")
-    if fixed["total"]:  # each unsafe use is proved
-        body = re.sub(r"\bunsafe\b", "", body)
-    # Imports and modules with a body stay local to solve, and so do lifetimes and loop
-    # labels. `mod name;` would read another file. A quote that is left over is refused.
-    body = re.sub(r"""(?:\bb)?'(?:\\(?:x[0-9a-fA-F]{2}|[nrt0'"\\])|[^'\\\n])'""", " 0 ", body)
-    body = re.sub(r"'[A-Za-z_]\w*", " ", body)
-    body = re.sub(r"\bmod\s+\w+\s*(?=\{)", " ", body)
-    depth = 1
-    for token in _tokens(body):
-        if not depth or token in ('"', "'", "#", "mod", "extern", "unsafe", "macro_rules"):
-            raise CompileError("solution.rt: submit only the body of the supplied function, using // comments.")
-        depth += (token == "{") - (token == "}")
-    if depth:
-        raise CompileError("solution.rt: check the braces of solve and use // comments.")
+    _scan(source[header.end():], "solution.rt", _contract(fixed), bool(fixed["total"]))
+    for name in files:
+        if name.startswith("src/"):
+            files[name] = _plain(files[name], name)
+            _scan(files[name], name, _contract(fixed), bool(fixed["total"]))
     kinds, mode = _interface(fixed)
     lines = [source]
     if mode == "tcp":
@@ -269,7 +305,7 @@ def _invoke(command: list[str], work: Path, timeout: int) -> str:
         raise CompileError(f"Rattle worker failed: {exc}") from exc
     if done.returncode:
         phase = command[1] if len(command) > 1 else "execution"
-        detail = re.sub(r"\blab/(?=proofs/|specs/)", "", (done.stdout + done.stderr).replace("lab/src/main.rt", "solution.rt"))
+        detail = re.sub(r"\blab/(?=proofs/|specs/|src/)", "", (done.stdout + done.stderr).replace("lab/src/main.rt", "solution.rt"))
         # The compiler puts the first mistake first. A program that fails says why at the end.
         detail = detail[:12000] if phase in ("theorem", "verdict") else detail[-12000:]
         raise CompileError(f"Rattle {phase} failed ({done.returncode})\n{detail}")
@@ -277,13 +313,13 @@ def _invoke(command: list[str], work: Path, timeout: int) -> str:
 
 
 def _locate(detail: str, source: str) -> str:
-    """Add the line in the submitted source after each place in one of its AnTT files."""
+    """Add the line in the submitted source after each place in one of the files that follow the root."""
     first = {}
     for part in _SECTION.finditer(source):
         text = source[part.end():]
         blank = text[:len(text) - len(text.lstrip("\r\n"))].count("\n")
         first[part[1]] = source.count("\n", 0, part.end()) + blank
-    return re.sub(r"\b((?:specs|proofs)/\w+\.antt):(\d+):(\d+)", lambda m: (
+    return re.sub(r"\b((?:specs|proofs)/\w+\.antt|src/\w+\.rt):(\d+):(\d+)", lambda m: (
         f"{m[0]} (solution.rt:{first[m[1]] + int(m[2])}:{m[3]})" if m[1] in first else m[0]), detail)
 
 
@@ -296,6 +332,9 @@ def _verify(program: str, work: Path, source: str | None = None) -> Path:
     program, files = _split(program)
     (work / "lab/src").mkdir(parents=True)
     (work / "lab/src/main.rt").write_text(program)
+    for name in [name for name in files if name.startswith("src/")]:
+        # The same number of lines as in the editor, so that a place can be found again.
+        (work / "lab" / name).write_text(files.pop(name).lstrip("\r\n"))
     options = []
     if files:
         shutil.copytree(ROOT / "proofs", work / "lab/proofs")

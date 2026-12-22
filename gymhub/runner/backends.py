@@ -17,6 +17,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from copy import copy
 
 from gymhub import jobqueue, routing
 from gymhub.routing import trusts_jobs
@@ -132,6 +133,7 @@ class DirectBackend:
 
 class ApiBackend:
     push = False
+    _bound = None
     can_publish = True  # set by the board on each heartbeat
 
     def __init__(self, base_url: str, token: str):
@@ -244,9 +246,31 @@ class ApiBackend:
                 raise TokenRevoked(f"The board refused this worker's token ({exc.code})") from exc
             raise
 
+    def for_lease(self, job: dict):
+        """Move a lease to its own handler. A retry of this job can never change its token."""
+        if not job.get("lease_id") or self.leases.get(job["id"]) != job["lease_id"]:
+            raise ValueError("Lease changed before dispatch")
+        bound = copy(self)
+        bound.leases = {job["id"]: self.leases.pop(job["id"])}
+        bound._bound = (job["id"], job["lease_id"])
+        bound.renewed_at = None
+        bound.stopped = False
+        return bound
+
     def update(self, job_id: str, output: str | None, host: str | None = None) -> bool:
-        body = {"output": output, "lease_id": self.leases.get(job_id), **({"host": host} if host else {})}
+        lease = self.leases.get(job_id)
+        if self._bound and (self.stopped or self._bound != (job_id, lease)):
+            return True
+        body = {"output": output, "lease_id": lease, **({"host": host} if host else {})}
+        started = time.monotonic()
         reply = self._call(f"jobs/{job_id}/update", body) or {}
+        if self._bound:
+            if reply.get("stop"):
+                self.stopped = True
+            elif reply.get("stop") is False:
+                # Count from send, never from a delayed response. A lost reply earns no delay.
+                self.renewed_at = started
+            return self.stopped
         return bool(reply.get("stop"))
 
     def complete(self, job_id: str, final: dict, user_progress: dict | None = None) -> bool:

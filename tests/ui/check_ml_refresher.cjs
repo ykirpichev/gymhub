@@ -1,4 +1,5 @@
 // Verify the course inventory from the board. A search-only fallback is insufficient for a catalog item.
+const {openRefresher} = require("./learner_controls.cjs");
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 const [base, gym] = process.argv.slice(2);
@@ -17,13 +18,13 @@ async function check(browser, width, ide = false) {
     requests.push(r.url());
     if (r.url().includes("/api/jobs") && r.method() === "POST") errors.push(r.url());
   });
-  const button = page.getByRole("button",{name:"Quick refresher", exact:true});
+  const button = page.locator("[data-quick-refresher]");
   const drawer = page.getByRole("dialog", {name:"Quick refresher"});
   const heading = drawer.locator("article h2");
   const input = drawer.getByRole("searchbox");
   const go = async slug => {
     await page.goto(base + "/#/gym/" + gym + "/" + slug);
-    await page.locator('[data-quick-refresher="' + gym + '/' + slug + '"]').waitFor();
+    await page.locator('[data-quick-refresher="' + gym + '/' + slug + '"]').waitFor({state:"attached"});
     assert.equal(await button.count(), 1, slug);
   };
   const shot = async label => {
@@ -54,7 +55,7 @@ async function check(browser, width, ide = false) {
     await drawer.getByText("Add an axis",{exact:true}).waitFor();
     await page.keyboard.press("Escape");
     await drawer.waitFor({state:"hidden"});
-    await button.click();
+    await openRefresher(page);
     assert.equal(await input.inputValue(), "unsqueeze");
     await drawer.getByRole("button",{name:/← ML Coding/}).click();
     await heading.filter({hasText:"Stable softmax"}).waitFor();
@@ -67,8 +68,8 @@ async function check(browser, width, ide = false) {
       await page.keyboard.press("Escape");
       await page.locator("#ide-side-problems").click();
       await page.locator('.ide-node.exercise[data-slug="pca"]').click();
-      await page.locator('[data-quick-refresher="ml-coding/pca"]').waitFor();
-      await button.click();
+      await page.locator('[data-quick-refresher="ml-coding/pca"]').waitFor({state:"attached"});
+      await openRefresher(page);
       await heading.filter({hasText:"Principal component"}).waitFor();
       await page.locator('.ide-tab[data-tab="softmax_cross_entropy/python"]').click();
       await heading.filter({hasText:"Stable softmax"}).waitFor();
@@ -91,7 +92,7 @@ async function check(browser, width, ide = false) {
     await drawer.waitFor({state:"hidden"});
     assert.equal(await field.inputValue(), "0.123");
     await go("debug_overfitting");
-    await button.click();
+    await openRefresher(page);
     await heading.waitFor();
     await shot("diagnosis");
   }
@@ -104,7 +105,7 @@ async function check(browser, width, ide = false) {
     // check_catalog_refresher.cjs matches the ML Fundamentals cards to its catalog.
     for (const {slug, track, kind} of coding ? problems : []) {
       await go(slug);
-      await button.click();
+      await openRefresher(page);
       await heading.waitFor();
       assert.equal(await input.inputValue(), "", slug);
       const link = drawer.locator('article a[target="_blank"]');

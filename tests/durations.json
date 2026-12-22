@@ -298,6 +298,7 @@
 "tests/test_gymkit_cpp.py::test_data_race_fails[spsc_ring-edits3]": 2.9,
 "tests/test_gymkit_cpp.py::test_data_race_fails[thread_pool-edits4]": 4.5,
 "tests/test_gymkit_cpp.py::test_memory_leak_fails": 6.7,
+"tests/test_gymkit_cpp.py::test_known_mistake_is_named": 9,
 "tests/test_gymkit_cpp.py::test_racy_starter_fails_without_thread_sanitizer": 10.0,
 "tests/test_gymkit_cpp.py::test_rethrown_exception_is_not_a_race": 1.8,
 "tests/test_gymkit_cpp.py::test_run_reports_a_leak": 6.9,
@@ -654,5 +655,11 @@
 "tests/test_cpp_course_mutants.py::test_rejects[resp_parser]": 125.0,
 "tests/test_cpp_course_mutants.py::test_rejects[test_database]": 68.0,
 "tests/test_cpp_course_mutants.py::test_rejects[wait_for_work]": 110.0,
-"tests/test_language_courses.py::test_cpp_server_project[cpp]": 12.0
+"tests/test_language_courses.py::test_cpp_server_project[cpp]": 12.0,
+"tests/test_cpp_course_mutants.py::test_rejects[autograd]": 150.0,
+"tests/test_cpp_course_mutants.py::test_rejects[broadcast_ops]": 70.0,
+"tests/test_cpp_course_mutants.py::test_rejects[einsum]": 95.0,
+"tests/test_cpp_course_mutants.py::test_rejects[fast_matmul]": 75.0,
+"tests/test_cpp_course_mutants.py::test_rejects[tensor_views]": 120.0,
+"tests/test_language_courses.py::test_cpp_tensor_project[cpp]": 15.0
 }

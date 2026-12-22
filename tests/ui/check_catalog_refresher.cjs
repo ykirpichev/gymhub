@@ -1,5 +1,6 @@
 // Check the new topic libraries against public catalog data, including multi-lesson tracks.
 // GYMHUB_REFRESHER_ALL=1 also visits every route instead of one per course and all task briefs.
+const {openRefresher} = require("./learner_controls.cjs");
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 const base = process.argv[2];
@@ -60,9 +61,9 @@ async function check(browser) {
       const route = (env.length ? "task/" : "gym/") + key;
       await page.goto(base + "/#/" + route);
       const button = page.locator('[data-quick-refresher="' + key + '"]');
-      await button.waitFor();
+      await button.waitFor({state:"attached"});
       assert.equal(await page.locator("[data-quick-refresher]").count(), 1, key);
-      await button.evaluate(b => b.click());
+      await openRefresher(page);
       assert.equal(await heading.innerText(), title, key);
       if (goal) assert.equal(await drawer.locator("tbody td:first-child").innerText(), goal, key);
       if (lesson) assert.equal(await drawer.locator('a[target="_blank"]:visible').getAttribute("href"), "#/gym/" + gym + "/" + lesson, key);
@@ -118,15 +119,15 @@ async function check(browser) {
   await page.getByRole("link", {name:"Gather, sort and search", exact:true}).first().click();
   await page.waitForURL("**/#/gym/pytorch-numpy/idiom_select");
   await page.locator('#course-toc .current[href="#/gym/pytorch-numpy/idiom_select"]').waitFor({state:"attached"});
-  // A fresh visit shows context. Navigating within a chapter intentionally omits it.
+  // A fresh visit keeps the chapter context in Contents.
   await page.goto("about:blank");
   await page.goto(base + "/#/gym/pytorch-numpy/packed_sums");
-  await page.locator('[data-quick-refresher="pytorch-numpy/packed_sums"]').waitFor();
+  await page.locator('[data-quick-refresher="pytorch-numpy/packed_sums"]').waitFor({state:"attached"});
   await page.locator(".cn-top").waitFor();
-  assert.match(await page.locator(".chapter-opening").innerText(), /sequence boundaries/);
+  assert.match(await page.locator(".toc-track[open] .track-summary").first().textContent(), /sequence boundaries/);
   assert.match(await page.locator("#tab-statement").innerText(), /second sequence end/);
   await page.goto(base + "/#/gym/usaaio-round-2/shifted_boundary");
-  await page.locator('[data-quick-refresher="usaaio-round-2/shifted_boundary"]').click();
+  await openRefresher(page);
   assert.match(await heading.innerText(), /odds/);
   await drawer.getByRole("button",{name:"NumPy & PyTorch"}).click();
   await drawer.getByRole("button",{name:"← USAAIO Round 2"}).click();
@@ -136,7 +137,7 @@ async function check(browser) {
 
   // No session or workspace is created.
   await page.goto(base + "/#/task/terminal/log_report");
-  await page.locator('[data-quick-refresher="terminal/log_report"]').waitFor();
+  await page.locator('[data-quick-refresher="terminal/log_report"]').waitFor({state:"attached"});
   await page.keyboard.press("Alt+Shift+r");
   assert.match(await heading.innerText(), /Log aggregation/);
   await page.keyboard.press("Escape");

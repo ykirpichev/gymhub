@@ -219,6 +219,7 @@ pre { font-family: var(--mono); }
 .eyebrow { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
 .notice { border: 1px solid var(--warn); color: var(--warn); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; display: flex; gap: 12px; justify-content: space-between; }
 .notice a { font-weight: 600; }
+.notice.info { border-color: var(--line); color: var(--text); display: block; }
 .button { display: inline-block; border-radius: 8px; padding: 7px 14px; font-weight: 600; border: 1px solid var(--line); }
 .button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .link { color: var(--accent); font-weight: 600; font-size: 13px; }
@@ -1143,6 +1144,20 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .diagnostic summary { cursor: pointer; }
 .diagnostic [role=alert] { color: var(--bad); }
 
+/* Actions in the simple editor share one scrollable menu. */
+.help-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+#more-menu > div { max-height: min(68dvh, 560px); overflow-y: auto; }
+#more-menu > div button { align-items: center; min-height: 34px; }
+#more-menu > div button:hover { background: var(--code-bg); }
+#more-menu [data-quick-refresher], #more-menu .editor-layout button {
+  justify-content: flex-start; padding: 5px 12px; color: var(--text); font: inherit; gap: 8px;
+}
+#more-menu [data-quick-refresher] svg { width: 16px; height: 16px; }
+#more-menu .editor-layout { flex-direction: column; border: 0; padding: 0; }
+@media (max-width: 900px) {
+  #more-menu > div button { min-height: 44px; }
+}
+
 /* Desktop editor pane controls */
 .editor-layout { display: inline-flex; flex: none; gap: 1px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .editor-layout button {
@@ -1444,18 +1459,16 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .code-suggestions [aria-selected=true] { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
 .code-suggestions small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 
-/* "Comment on this page" (content-feedback.js): bottom left, away from the tutor launcher on the right. */
-.feedback-launch {
-  position: fixed; left: 12px; bottom: 32px; z-index: 10; display: flex; gap: 5px; max-width: calc(100vw - 85px);
+/* Feedback shares the header with the account menu, including in the paper reader. */
+.user:has(.user-menu) { display: flex; gap: 12px; align-items: center; }
+@media (min-width: 901px) {
+  .user .user-menu button[data-open-feedback] { display: none; }
 }
-.feedback-launch[hidden] { display: none; }
-.content-comment-launch {
-  display: inline-flex; align-items: center; gap: 6px;
-  font-size: 13px; font-weight: 600; padding: 7px 11px; border-radius: 18px; background: var(--panel);
-  color: var(--muted); border: 1px solid var(--line); box-shadow: 0 2px 8px #0001; cursor: pointer;
+@media (max-width: 900px) {
+  .user > button[data-open-feedback] { display: none; }
 }
-.content-comment-launch:hover, .content-comment-launch.has-selection { color: var(--accent-ink); background: var(--accent); border-color: transparent; }
-.content-comment-launch[hidden] { display: none; }
+.feedback-choice form > button { text-align: left; font-weight: 600; padding: 12px; }
+.feedback-choice [data-report] { margin-top: 8px; }
 dialog.content-comment {
   width: min(560px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 10px;
   background: var(--panel); color: var(--text);
@@ -1816,8 +1829,4 @@ button[data-quick-refresher] svg { width: 16px; height: 16px; }
 .refresher-panel::backdrop { background: #10182855; }
 @media (min-width: 901px) {
   .refresher-panel.over-problem { inset: 0 auto 0 0; width: min(520px, var(--pane-width)); }
-}
-@media (max-width: 640px) {
-  .workspace .toolbar button[data-quick-refresher] span { display: none; }
-  .workspace .toolbar button[data-quick-refresher] svg { display: block; }
 }
