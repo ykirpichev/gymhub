@@ -17,6 +17,7 @@
 "tests/test_courses.py::test_ml_coding_passes_machine_validation": 15.6,
 "tests/test_cpp_course_mutants.py::test_rejects[alert_rules]": 31.9,
 "tests/test_cpp_course_mutants.py::test_rejects[alerts]": 21.1,
+"tests/test_cpp_course_mutants.py::test_rejects[append_levels]": 28.0,
 "tests/test_cpp_course_mutants.py::test_rejects[arena_words]": 31.7,
 "tests/test_cpp_course_mutants.py::test_rejects[atomic_settings]": 56.0,
 "tests/test_cpp_course_mutants.py::test_rejects[batches]": 29.9,

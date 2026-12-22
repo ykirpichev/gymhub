@@ -51,6 +51,15 @@ MUTANTS = {
         "int overflows on long input": ("s.empty() || s.size() > 5 ||", "s.empty() ||", "long long value", "int value"),
         "stops at the first bad character": ("if (c < '0' || c > '9') return -1;", "if (c < '0' || c > '9') break;"),
     },
+    "append_levels": {
+        "keeps the levels before a bad part": ("added.push_back(level);", "added.push_back(level);\n        levels.push_back(level);",
+                                               "for (int level : added) levels.push_back(level);", ""),
+        "loses the last level": ("i <= line.size()", "i < line.size()"),
+        "skips empty parts": ("int level = parse_level(part);", "if (part.empty()) continue;\n        int level = parse_level(part);"),
+        "accepts a leading zero": ("if (s.size() > 1 && s[0] == '0') return -1;", ""),
+        "a long number overflows": ("s.empty() || s.size() > 3", "s.empty()"),
+        "accepts 101": ("value <= 100", "value <= 101"),
+    },
     "catch_bugs": {
         "only tests the examples": ("""        {",", ',', {"", ""}},
 """, "", """        {",x", ',', {"", "x"}},

@@ -1131,82 +1131,229 @@ Integer division from the paging lab makes the range test short: `code / 100 == 
 Starting a new scan at every index also gives the right answers, but an outage that covers all 200,000 checks then takes about 20 billion steps. One pass takes 200,000.
 
 # 2 · Functions and references
-Pass and return values, split a program into files and build it.
+Write functions, share data through references and reject bad input.
 
-## Functions and references
-id: cpp_basics
-minutes: 10
-summary: Declarations, overloads, default arguments, references and how to pass and return values.
-concepts: functions, declarations, overloading, default arguments, references, const&
+## Write functions
+id: cpp_functions
+minutes: 8
+summary: Split work into functions, declare them before use, and use default arguments and overloads.
+concepts: functions, declarations, definitions, default arguments, overloading, void
+
+**Goal:** split a program into functions that are easy to call, check and change. You need the functions, strings and vectors from chapter 1.
+
+A shop calculates a price with tax on the product page, in the cart and on the invoice. The rule changes, someone updates two of the three places, and customers see two prices. Put the rule in one function and every caller gets the same answer. You can also check it with a few `assert` lines, without starting the shop.
+
+### The parts of a function
+
+```cpp
+int total_cents(int price_cents, int quantity) {
+    return price_cents * quantity;
+}
+```
+
+| Part | Here | Rule |
+|---|---|---|
+| Return type | `int` | Write `void` if the function returns nothing |
+| Name | `total_cents` | Say what it returns or does |
+| Parameters | `int price_cents, int quantity` | Each one has its own type |
+| Body | `return ...;` | Every path must return a value, unless the type is `void`. `-Wall` warns about a missing `return`. |
+
+The values you pass in a call are its **arguments**. In `total_cents(250, 3)`, `price_cents` starts as 250 and `quantity` as 3. Two `int` parameters are easy to swap without an error, so choose names that show the order.
+
+### Declare before use
+
+The compiler reads a file from top to bottom. A call works only if the function's name and types are already known. You can put the whole function first, or announce it with a **declaration**, which ends in `;` and has no body:
+
+```cpp
+int total_cents(int price_cents, int quantity);   // declaration: enough to call it
+```
+
+The function with its body is the **definition**. A program needs exactly one definition of each function, anywhere in its files. Chapter 3 uses this to split a program into several files.
+
+### Default arguments and overloads
+
+| Feature | Write it | Use it when | Common mistake |
+|---|---|---|---|
+| Default argument | `std::string label(std::string host, int port = 5432);` | Most callers want the same value | Giving a default to a parameter and none to the ones after it |
+| Overloads: several functions with one name | `double average(int a, int b);` and `double average(std::vector<int> v);` | They do the same thing for different types | Using one name for different jobs |
+
+The compiler picks an overload from the types of the arguments. The return type plays no part in the choice. If two overloads fit equally well, the call doesn't compile.
+
+### The complete program
+
+`std::to_string` from `<string>` turns a number into text, and `+` joins strings.
 
 ```cpp
 #include <cassert>
 #include <iostream>
 #include <string>
-#include <utility>
 #include <vector>
 
-int clamp_to(int x, int lo, int hi);            // declaration: name and types only
+int total_cents(int price_cents, int quantity);   // defined after main
 
-std::string label(const std::string& host, int port = 5432) {   // read-only, no copy
+std::string label(std::string host, int port = 5432) {
     return host + ":" + std::to_string(port);
 }
 
-double average(int a, int b) { return (a + b) / 2.0; }           // overloads: same name,
-double average(const std::vector<int>& v) {                      // different parameters
-    long long sum = 0;
-    for (int x : v) sum += x;
-    return v.empty() ? 0.0 : static_cast<double>(sum) / v.size();
+double average(int a, int b) {
+    return (a + b) / 2.0;
 }
 
-void bump(int& x) { ++x; }                       // a reference parameter edits the caller's variable
+double average(std::vector<int> v) {
+    if (v.empty()) return 0.0;
+    long long sum = 0;
+    for (int x : v) sum += x;
+    return static_cast<double>(sum) / static_cast<double>(v.size());
+}
 
-std::pair<int, int> min_max(const std::vector<int>& v) {          // return two values
+int main() {
+    assert(total_cents(250, 3) == 750);
+
+    assert(label("db") == "db:5432");             // uses the default port
+    assert(label("cache", 6379) == "cache:6379");
+
+    assert(average(3, 4) == 3.5);
+    std::vector<int> scores{1, 2, 3, 4};
+    assert(average(scores) == 2.5);
+
+    std::cout << label("db") << ' ' << total_cents(199, 2) << '\n';
+}
+
+int total_cents(int price_cents, int quantity) {
+    return price_cents * quantity;
+}
+```
+
+This program prints `db:5432 398`.
+
+Each call to `average(scores)` copies the whole vector into `v`. That is harmless for four values and slow for four million. The next lesson fixes it.
+
+### Practice
+
+1. Delete the declaration of `total_cents` above `main`. The compiler reports that `total_cents` isn't declared where `main` calls it. Undo it.
+2. Write `bool is_even(int n)` and `int count_even(std::vector<int> v)`, which calls it. Check them with an empty vector, `{1, 3}` and `{2, 3, -4}`.
+
+**Further reading:** [Default arguments](https://en.cppreference.com/w/cpp/language/default_arguments), [A function should perform a single logical operation](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rf-logical)
+
+## Copies and references
+id: cpp_basics
+minutes: 10
+summary: Pass large values without copying them, change the caller's variable on purpose, and return results.
+concepts: references, const&, pass by value, return values, structured bindings
+
+**Goal:** decide whether a function gets a copy or works on the caller's variable. You need functions from the previous lesson.
+
+You write a function that caps every value in a list at 100. It runs without an error, and the list is unchanged. In Python or JavaScript, a function that changes a list changes the caller's list. In C++ a plain parameter is a **copy**: the function changed its own list, which disappeared when it returned.
+
+<figure class="diagram">
+<svg role="img" aria-label="A plain parameter x is a second box holding a copy of hits; a reference parameter x is a second name for the same box" viewBox="0 0 480 140" width="480" style="max-width:100%" text-anchor="middle">
+<text x="115" y="18" class="d-text d-bold">int x: a copy</text>
+<rect x="20" y="42" width="80" height="40" rx="4" class="d-a"/><text x="60" y="67" class="d-text">1</text><text x="60" y="102" class="d-muted">hits</text>
+<rect x="130" y="42" width="80" height="40" rx="4" class="d-c"/><text x="170" y="67" class="d-text">1</text><text x="170" y="102" class="d-muted">x</text>
+<text x="115" y="128" class="d-muted">++x leaves hits at 1</text>
+<text x="355" y="18" class="d-text d-bold">int&amp; x: a reference</text>
+<rect x="315" y="42" width="80" height="40" rx="4" class="d-a"/><text x="355" y="67" class="d-text">1</text><text x="355" y="102" class="d-muted">hits and x</text>
+<text x="355" y="128" class="d-muted">++x makes hits 2</text>
+</svg>
+<figcaption>A copy is a second variable. A reference is a second name for the same variable.</figcaption>
+</figure>
+
+### A second name for a variable
+
+Put `&` after the type to make a **reference**:
+
+```cpp
+int a = 10;
+int& r = a;   // r is another name for a
+r = 20;       // a is now 20
+```
+
+A reference must be given its variable when it is created, and it stays with that variable. `r = b;` later copies the value of `b` into `a`. It doesn't make `r` refer to `b`.
+
+The same `&` works for parameters and in a range-for:
+
+| Write | `x` is | Use it when |
+|---|---|---|
+| `for (int x : v)` | A copy of each element | You only read small values |
+| `for (int& x : v)` | The element itself | You want to change the elements |
+| `for (const std::string& x : v)` | The element, which you can't change | You read values that are expensive to copy |
+
+### Choose the parameter type
+
+| The function needs to | Write | Example |
+|---|---|---|
+| Read a small value, such as `int`, `double`, `bool` or `char` | `T` | `int port` |
+| Read a string, a vector or another large value | `const T&` | `const std::string& host` |
+| Change the caller's variable | `T&` | `std::vector<int>& readings` |
+
+`const T&` avoids the copy, and the compiler rejects any attempt to change the value. A reader who sees `T&` knows that the function may change what they pass.
+
+### Return results
+
+Return results by value, including strings and vectors. The compiler builds the result directly in the caller or moves it there cheaply, so you don't need a reference parameter to save a copy.
+
+For two results, return a `std::pair`. **Structured bindings** give its parts names in one step:
+
+```cpp
+auto [lo, hi] = min_max(v);
+```
+
+Never return a reference to a variable created inside the function. That variable no longer exists after the return, so using the reference is undefined behavior. The compiler warns: `reference to local variable`.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <utility>
+#include <vector>
+
+void bump(int& x) {
+    ++x;
+}
+
+// Raises every value below the limit to the limit.
+void raise_to(std::vector<int>& v, int limit) {
+    for (int& x : v) {
+        if (x < limit) x = limit;
+    }
+}
+
+// Smallest and largest value. v must not be empty.
+std::pair<int, int> min_max(const std::vector<int>& v) {
     int lo = v[0], hi = v[0];
-    for (int x : v) { if (x < lo) lo = x; if (x > hi) hi = x; }
+    for (int x : v) {
+        if (x < lo) lo = x;
+        if (x > hi) hi = x;
+    }
     return {lo, hi};
 }
 
 int main() {
-    assert(label("db") == "db:5432" && label("db", 6432) == "db:6432");
-    assert(average(3, 4) == 3.5 && average(std::vector<int>{1, 2, 3, 4}) == 2.5);
-
     int hits = 1;
     bump(hits);
     assert(hits == 2);
 
-    int a = 10;
-    int& r = a;          // r is another name for a; it must be initialized and can't be re-seated
-    r = 20;
-    assert(a == 20);
+    std::vector<int> levels{4, -2, 9};
+    raise_to(levels, 0);
+    assert(levels[1] == 0);
 
-    auto [lo, hi] = min_max({4, -2, 9});         // structured binding unpacks the pair
-    assert(lo == -2 && hi == 9);
-    assert(clamp_to(150, 0, 100) == 100);
-    std::cout << label("cache", 6379) << ' ' << lo << ' ' << hi << '\n';
-}
-
-int clamp_to(int x, int lo, int hi) {            // definition after use: the declaration above made the call legal
-    return x < lo ? lo : (x > hi ? hi : x);
+    auto [lo, hi] = min_max(levels);
+    assert(lo == 0);
+    assert(hi == 9);
+    std::cout << lo << " to " << hi << '\n';
 }
 ```
 
-The program prints `cache:6379 -2 9`.
+This program prints `0 to 9`. The comment above `min_max` states what the caller must guarantee, because `v[0]` doesn't exist in an empty vector.
 
-How to pass arguments:
+### Practice
 
-| You need | Parameter | Example |
-|---|---|---|
-| a cheap value (`int`, `double`, small struct) | `T` | `int port` |
-| to read something large | `const T&` | `const std::string& host` |
-| to change the caller's object | `T&` | `int& x` |
-| to keep your own copy (store it in a member) | `T`, then `std::move` it | `std::string name` |
+1. In `raise_to`, change `int& x` to `int x`. The program compiles, and the check on `levels[1]` fails, because only the copy changed. Undo it.
+2. Change the parameter of `min_max` to `std::vector<int>&` and call `min_max({4, -2, 9})`. The compiler refuses: a plain reference needs a variable that it may change. With `const` the call works. Undo it.
+3. Write `void swap_values(int& a, int& b)`, which exchanges two variables. Check it with two different values and with two equal ones.
 
-Return results by value, including vectors and strings: the compiler constructs them directly in the caller (copy elision) or moves them. Use a `std::pair`, a `struct` or a `std::tuple` for several results rather than output parameters.
-
-A **reference** is an alias, not a copy. It can't be null and can't be pointed at another object later. A **default argument** goes in the declaration that callers see, once. **Overloads** are chosen by the argument types at compile time; if two fit equally well, the call is ambiguous and doesn't compile.
-
-Never return a reference to a local variable: the local is destroyed when the function returns. The compiler warns (`-Wreturn-local-addr`); treat that warning as an error.
+**Further reading:** [References](https://en.cppreference.com/w/cpp/language/reference), [How to pass information to functions](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rf-conventional)
 
 ## Clamp sensor readings in place
 id: clamp_all
@@ -1304,51 +1451,106 @@ The grader checks both the return value and the vector after the call, so a solu
 
 ## Validate input by hand
 id: cpp_validation
-minutes: 6
-summary: Accept only the exact format, bound the length before you accumulate, and why std::stoi is too forgiving.
-concepts: input validation, overflow, std::stoi, sentinel values
+minutes: 8
+summary: Accept only the exact format, and limit the length before you calculate.
+concepts: input validation, overflow, std::stoi, early return, sentinel values
+
+**Goal:** turn text into a number only when every character is acceptable. You need digits and strings from chapter 1 and `const T&` from the previous lesson.
+
+A settings file says `volume = 50O`, with the letter O instead of a zero. A forgiving parser reads 50 and starts the program with a setting nobody chose. A strict one rejects the line and says so. Text from users, files and networks should be treated as wrong until you have checked it.
+
+### Say what you accept
+
+Write the rule before the code. For a percentage: *one to three digits, no other characters, no leading zero except `0` itself, and a value of at most 100.* Everything else is rejected, including input you didn't think of.
+
+Check in this order, because each step makes the next one safe:
+
+<figure class="diagram">
+<svg role="img" aria-label="Check the length, then each character, then the value; any failure returns -1" viewBox="0 0 480 126" width="480" style="max-width:100%" text-anchor="middle">
+<rect x="4" y="10" width="118" height="46" rx="7" class="d-a"/><text x="63" y="30" class="d-text d-bold">1 · Length</text><text x="63" y="47" class="d-muted">1 to 3 characters</text>
+<path class="d-line" d="M126 33L174 33" marker-end="url(#d-arrow)"/>
+<rect x="181" y="10" width="118" height="46" rx="7" class="d-a"/><text x="240" y="30" class="d-text d-bold">2 · Characters</text><text x="240" y="47" class="d-muted">digits only</text>
+<path class="d-line" d="M303 33L351 33" marker-end="url(#d-arrow)"/>
+<rect x="358" y="10" width="118" height="46" rx="7" class="d-a"/><text x="417" y="30" class="d-text d-bold">3 · Value</text><text x="417" y="47" class="d-muted">at most 100</text>
+<path class="d-line" d="M63 60L63 88" marker-end="url(#d-arrow)"/><path class="d-line" d="M240 60L240 88" marker-end="url(#d-arrow)"/><path class="d-line" d="M417 60L417 88" marker-end="url(#d-arrow)"/>
+<rect x="4" y="94" width="472" height="28" rx="7" class="d-c"/><text x="240" y="113" class="d-text">any failure: return -1 at once</text>
+</svg>
+<figcaption>A failed check returns immediately, so later steps can rely on the earlier ones.</figcaption>
+</figure>
+
+### Build the number
+
+Read the digits from left to right. For each one, multiply the value so far by 10 and add the digit. For `"427"` the value goes from 4 to 42 to 427:
+
+```cpp
+value = value * 10 + (c - '0');
+```
+
+After about ten digits this overflows an `int`, which is undefined behavior. Checking the length first prevents it: three digits can't exceed 999.
+
+### Report a failure
+
+The function returns `-1` for bad input. A value like this, which can't be a real answer, is called a **sentinel**. Mention it in a comment, because a caller who forgets to check it will use -1 as a percentage. Chapter 13 introduces `std::optional`, which makes "no value" part of the type.
+
+### Why not `std::stoi`?
+
+`std::stoi` from `<string>` converts text to an `int`, but it is built to be forgiving:
+
+| Input | `std::stoi` | A strict check |
+|---|---|---|
+| `"42"` | 42 | 42 |
+| `" 42"` | 42: skips spaces in front | Rejected |
+| `"+42"` | 42: accepts a sign | Rejected |
+| `"42abc"` | 42: stops at the first other character | Rejected |
+| `""`, `"abc"`, `"99999999999"` | Throws an exception, which ends the program unless it is handled. Chapter 16 explains how. | Rejected |
+
+Use it for text your own program wrote, not to decide whether input is valid.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <iostream>
-#include <stdexcept>
 #include <string>
 
-// "0" to "100", digits only, no leading zeros; -1 for anything else
+// The value of "0" to "100", or -1 if s is anything else.
 int parse_percent(const std::string& s) {
-    if (s.empty() || s.size() > 3) return -1;      // bound the length before accumulating
-    if (s.size() > 1 && s[0] == '0') return -1;
+    if (s.empty() || s.size() > 3) return -1;
+    if (s.size() > 1 && s[0] == '0') return -1;   // "07" is rejected, "0" is not
     int value = 0;
     for (char c : s) {
         if (c < '0' || c > '9') return -1;
         value = value * 10 + (c - '0');
     }
-    return value <= 100 ? value : -1;
+    if (value > 100) return -1;
+    return value;
 }
 
 int main() {
-    assert(parse_percent("0") == 0 && parse_percent("42") == 42 && parse_percent("100") == 100);
-    assert(parse_percent("101") == -1 && parse_percent("07") == -1);
-    assert(parse_percent("-5") == -1 && parse_percent("4 2") == -1 && parse_percent("") == -1);
+    assert(parse_percent("0") == 0);
+    assert(parse_percent("42") == 42);
+    assert(parse_percent("100") == 100);
 
-    std::size_t used = 0;
-    int loose = std::stoi(" +42abc", &used);       // skips spaces, takes a sign, stops at 'a'
-    assert(loose == 42 && used == 4);
-    try {
-        [[maybe_unused]] int big = std::stoi("99999999999");
-    } catch (const std::out_of_range&) {
-        std::cout << "out of range\n";
-    }
+    assert(parse_percent("101") == -1);
+    assert(parse_percent("07") == -1);
+    assert(parse_percent("-5") == -1);
+    assert(parse_percent("4 2") == -1);
+    assert(parse_percent("") == -1);
+    assert(parse_percent("99999999999") == -1);
+
+    assert(std::stoi(" +42abc") == 42);           // too forgiving for a check
+    std::cout << parse_percent("50") << ' ' << parse_percent("50O") << '\n';
 }
 ```
 
-The program prints `out of range`.
+This program prints `50 -1`. More checks reject input than accept it, because there are more ways to be wrong.
 
-Validation code says what it accepts and rejects everything else. Check the length, then every character, then the value. Reject early with a return. A sentinel such as `-1` works when it can't be a valid answer. Otherwise return `std::optional<int>`, covered in chapter 13.
+### Practice
 
-`value * 10 + digit` overflows `int` after about ten digits, and signed overflow is undefined behavior. Limit the length first, as `parse_percent` does, or check `value > (limit - digit) / 10` before each step.
+1. Remove `|| s.size() > 3` and run with the sanitizer flags. The check with eleven digits now reports a `signed integer overflow`. Undo it.
+2. Write `int parse_hour(const std::string& s)`, which accepts exactly two digits from `"00"` to `"23"` and returns -1 otherwise. A leading zero is required this time. Check `"00"`, `"09"`, `"23"`, `"24"`, `"9"` and `"1a"`.
 
-`std::stoi` is meant for trusted input. It skips leading whitespace, accepts `+` and `-`, stops at the first non-digit and reports through `used` how far it got. It throws `std::invalid_argument` when there are no digits and `std::out_of_range` when the value doesn't fit. Use it to read your own config, not to decide whether a string is valid.
+**Further reading:** [`std::stoi`](https://en.cppreference.com/w/cpp/string/basic_string/stol)
 
 ## Validate a port number
 id: parse_port
@@ -1443,6 +1645,196 @@ int main() {
 
 ### Editorial
 `std::stoi` would accept `" 80"`, `"+80"` and `"80a"` (it skips spaces and stops at garbage) and throws on overflow. A hand-written loop states exactly what is allowed. Checking the length first bounds the value, so the accumulator can't overflow. The last case is a non-ASCII digit: comparing with `'0'` and `'9'` rejects it, whereas `std::isdigit` on a negative `char` is undefined behavior.
+
+## Chapter 2 review
+id: cpp_functions_review
+minutes: 5
+summary: Parameters, results and validation on one page, and how to split a problem into functions.
+concepts: review, choosing parameters, splitting a problem, all or nothing
+
+**Goal:** design a function's inputs and outputs yourself. The next lab combines this chapter with chapter 1.
+
+### Choose the tool
+
+| You need to | Use | Check |
+|---|---|---|
+| Read a small value | `int x` | |
+| Read a string or vector | `const std::string& s` | Does the function promise not to change it? |
+| Change the caller's variable | `std::vector<int>& v` | Is that clear from the function's name? |
+| Change each element | `for (int& x : v)` | Is the `&` there? |
+| Return two results | `std::pair` and `auto [a, b] = ...` | Is the order documented? |
+| Report bad input | A sentinel such as -1 | Can it ever be a valid answer? |
+| Turn digits into a number | `value = value * 10 + (c - '0')` | Is the length limited first? |
+
+### Split the problem
+
+1. **Find a part you can name,** such as "read one percentage". If you can say what goes in and what comes out, it can be a function.
+2. **Check that part alone** with `assert` before you use it.
+3. **Write the main function** in terms of the parts. It should read like your description of the task.
+
+### All or nothing
+
+A function that changes the caller's data and then fails halfway leaves the data half changed. The caller can't tell which part to trust. When a task says "leave it unchanged if anything is wrong", do the risky work on your own variables first. Change the caller's data only when nothing can fail any more. Later chapters rely on this habit for files and databases.
+
+## Add levels from a settings line
+id: append_levels
+difficulty: medium
+minutes: 18
+summary: Read a line of percentages and add them to a list, or change nothing if any part is wrong.
+concepts: mixed practice
+
+A lighting controller keeps a list of brightness levels. A settings line adds more of them, separated by commas, such as `10,0,100`.
+
+Write `int solve(std::vector<int>& levels, const std::string& line)`:
+
+- If every part of `line` is a valid level, add the levels to the end of `levels` in order and return how many you added.
+- If any part is invalid, return `-1` and leave `levels` exactly as it was.
+
+A valid level is a whole number from 0 to 100 written with digits only. A sign, a space, an empty part or an extra leading zero makes it invalid. So does an empty line.
+
+| `levels` before | `line` | Returns | `levels` after |
+|---|---|---|---|
+| `{5}` | `"10,0,100"` | 3 | `{5, 10, 0, 100}` |
+| `{5}` | `"10,,3"` | -1 | `{5}` |
+| `{}` | `"7,101"` | -1 | `{}` |
+| `{}` | `"08"` | -1 | `{}` |
+
+A part can have any number of digits.
+
+### Hints
+- Which piece of this task could be a function of its own, with one string going in and one number coming out?
+- Collect characters in a string until you reach a comma. Then handle the finished part and start a new one. The last part has no comma after it.
+- `"10,,3"` must not leave the 10 behind. Keep the new levels in your own vector until the whole line has passed.
+
+### Starter
+```cpp
+#include <string>
+#include <vector>
+
+int solve(std::vector<int>& levels, const std::string& line) {
+    return 0;
+}
+```
+
+### Solution
+```cpp
+#include <string>
+#include <vector>
+
+// The value of "0" to "100", or -1 if s is anything else.
+int parse_level(const std::string& s) {
+    if (s.empty() || s.size() > 3) return -1;
+    if (s.size() > 1 && s[0] == '0') return -1;
+    int value = 0;
+    for (char c : s) {
+        if (c < '0' || c > '9') return -1;
+        value = value * 10 + (c - '0');
+    }
+    return value <= 100 ? value : -1;
+}
+
+int solve(std::vector<int>& levels, const std::string& line) {
+    std::vector<int> added;
+    std::string part;
+    for (std::size_t i = 0; i <= line.size(); ++i) {
+        if (i < line.size() && line[i] != ',') {
+            part += line[i];
+            continue;
+        }
+        int level = parse_level(part);   // a comma or the end of the line
+        if (level == -1) return -1;
+        added.push_back(level);
+        part = "";
+    }
+    for (int level : added) levels.push_back(level);
+    return static_cast<int>(added.size());
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def level(part):
+    if not part or len(part) > 3 or any(c not in "0123456789" for c in part):
+        return None
+    if len(part) > 1 and part[0] == "0":
+        return None
+    return int(part) if int(part) <= 100 else None
+
+
+def reference(levels, line):
+    added = [level(part) for part in line.split(",")]
+    if None in added:
+        return [-1, levels]
+    return [len(added), levels + added]
+
+
+CASES = [
+    [[5], "10,0,100"],
+    [[5], "10,,3"],
+    [[], "7,101"],
+    [[], "08"],
+    [[], ""],
+    [[1, 2], "0"],
+    [[], "100"],
+    [[3], "7,"],
+    [[3], ",7"],
+    [[3], ","],
+    [[3], "1,2,00"],
+    [[3], "1,2,-4"],
+    [[3], "1,+2"],
+    [[3], "1, 2"],
+    [[3], "1,2x"],
+    [[3], "50,99999999999999999999"],
+    [[3], "4294967297"],
+    [[101, -7], "9,9,9"],
+]
+
+
+def cases():
+    rng = random.Random(5)
+    out = [{"levels": levels, "line": line} for levels, line in CASES]
+    for _ in range(30):
+        parts = [str(rng.randrange(0, 101)) for _ in range(rng.randrange(1, 12))]
+        if rng.random() < 0.4:
+            parts[rng.randrange(len(parts))] = rng.choice(["", "101", "05", "7a", "-1", "999", " 3"])
+        out.append({"levels": [rng.randrange(0, 101) for _ in range(rng.randrange(0, 5))], "line": ",".join(parts)})
+    return out
+
+
+def build():
+    return Problem(slug='append_levels', title='Add levels from a settings line', difficulty='medium',
+                   summary='mixed practice', params=['levels', 'line'], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto levels = gym::as<std::vector<int>>(args[0]);
+        auto line = gym::as<std::string>(args[1]);
+        return gym::timed([&] {
+            int added = solve(levels, line);
+            return std::make_pair(added, levels);
+        });
+    });
+}
+```
+
+### Editorial
+The task splits into two jobs. `parse_level` decides whether one part is a valid level, exactly like the percentage in the lesson. `solve` finds the parts and decides what to do with them. You can check each one without the other.
+
+The loop runs one step past the last character, so the end of the line finishes a part just as a comma does. Without that extra step, the last level is lost. It also handles the empty cases without special code: `""`, `"7,"` and `","` all contain an empty part, which `parse_level` rejects.
+
+The new levels go into `added` first. Adding them directly to `levels` works for every valid line, but `"10,,3"` would leave the 10 behind. Writing to the caller's vector only after the last check gives the all-or-nothing result.
+
+Limiting a part to three characters rejects `99999999999999999999` before the calculation, so the value can't overflow.
 
 # 3 · Build, test and debug
 Split a program into files, build and test it with CMake, write tests that find bugs and use a debugger.
