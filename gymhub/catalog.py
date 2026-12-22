@@ -104,9 +104,9 @@ def browse(store, gym_id, doc, *, published_only=False):
                 return [dict(row) for row in rows]
     if published_only:
         # The live collection can contain rows from a publish still in progress.
-        # Unlike the immutable catalogs above it must be filtered by version.
+        # Unlike the immutable catalogs above it must be filtered by version (gymversions.is_live).
         return browse_rows(p for _, p in store.where("problems", "gym", gym_id)
-                           if p.get("version") == doc["version"])
+                           if gymversions.is_live(p, doc["version"]))
     return browse_rows(p for _, p in problems(store, gym_id))
 
 

@@ -20,6 +20,7 @@ queued before a new version is published still runs against the version the lear
 Shared by the board (uploads, worker API) and runners in direct mode (completing jobs).
 """
 
+import hashlib
 import json
 import re
 import tempfile
@@ -188,15 +189,58 @@ def finish(store: Store, blobs, job: dict, final: dict) -> None:
     except Exception:  # versions uploaded before non-code kinds existed have none
         keys = {}
     previous = _previous_catalog(blobs, gym_id, live)
-    published = _publish(store, gym_id, version, catalog, enrich, previous)
+    before = _begin_publish(store, gym_id, live)
+    published, digests, changed = _publish(store, gym_id, version, catalog, enrich, previous, keys, before)
     if version.get("source") == "repo":
         # Build after validation so code without runnable examples stays out. Leave room
         # for Firestore field overhead and fall back to live reads for oversized versions.
         summary = json.dumps(guest_steps(published, version["version"]), separators=(",", ":"))
         if len(summary) + len(json.dumps({**version, **fields}, default=str)) < 800_000:
             fields["guest_steps"] = summary
-    _publish_keys(store, gym_id, version, catalog, keys, previous)
+    _publish_keys(store, gym_id, version, catalog, keys, previous, changed)
+    store.set(PUBLISHED_ROWS, gym_id, {"gym": gym_id, "version": version["version"], "sha": version["sha"],
+                                       "keys": sum(p.get("kind", "code") != "code" for p in published),
+                                       "digests": json.dumps(digests, separators=(",", ":"))})
     store.set("gym_versions", doc_id, {**fields, "status": "published"}, merge=True)
+
+
+PUBLISHED_ROWS = "published_rows"  # published_rows/{gym}: version, sha, keys (how many), digests (JSON: slug -> digest)
+
+
+def is_live(row: dict | None, version: int) -> bool:
+    """Whether an exercise row belongs to the published `version` of its gym. A publish leaves unchanged
+    exercises alone, so a row may be from an earlier version. A newer one is from a publish in progress."""
+    number = (row or {}).get("version")
+    return isinstance(number, int) and isinstance(version, int) and 0 < number <= version
+
+
+def _digest(row: dict, key) -> str:
+    """Everything a learner or the grader gets for one exercise, except the version it was written in."""
+    content = {name: value for name, value in row.items() if name not in ("version", "updated_at")}
+    return hashlib.sha256(json.dumps([content, key], sort_keys=True, default=str).encode()).hexdigest()[:32]
+
+
+def _begin_publish(store: Store, gym_id: str, live: dict) -> dict[str, str]:
+    """The digests of the rows now in the store, or {} when they are not known for certain: then every row
+    is written. The record is emptied until this publish ends, so a publish that stops halfway, or runs
+    at the same time as another, makes the next one write everything."""
+    found = {}
+
+    def apply(doc):
+        found.clear()
+        found.update(doc or {})
+        return {"gym": gym_id}
+
+    store.transact(PUBLISHED_ROWS, gym_id, apply)
+    if (not is_bundle_gym(live) or not found.get("sha") or found.get("version") != live.get("version")
+            or found["sha"] != (live.get("bundle") or {}).get("sha")):
+        return {}
+    digests = json.loads(found.get("digests") or "{}")
+    # A row deleted or added by anything else shows in the counts.
+    if (store.count_where("problems", "gym", gym_id) != len(digests)
+            or store.count_where("answer_keys", "gym", gym_id) != found.get("keys")):
+        return {}
+    return digests
 
 
 def _has_empty_key(value) -> bool:
@@ -238,7 +282,7 @@ def prune_gym_rows(store: Store, collection: str, gym_id: str, slugs: set[str],
 
 
 def guest_activity(problem: dict, version: int) -> bool:
-    if problem.get("version") != version or not problem.get("slug"):
+    if not is_live(problem, version) or not problem.get("slug"):
         return False
     kind = problem.get("kind")
     if kind in ("lesson", "checklist"):
@@ -257,8 +301,11 @@ def guest_steps(problems, version: int) -> list[dict]:
     return [{k: p[k] for k in fields if k in p} for p in problems if guest_activity(p, version)]
 
 
-def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: dict, previous=None) -> list[dict]:
-    published = []
+def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: dict, previous=None,
+             keys=None, before=None) -> tuple[list[dict], dict[str, str], set[str]]:
+    """Write the exercises that differ from the digests in `before`. Returns every exercise, the new digests
+    and the slugs written. Their answer keys must be written too: a row and its key carry the same version."""
+    published, digests, changed = [], {}, set()
     bundle = {"sha": version["sha"], "key": bundle_key(gym_id, version["sha"]), "version": version["version"]}
     slugs = set()
     for problem in catalog["problems"]:
@@ -272,7 +319,10 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
             extra.pop("examples")  # a JSON string from gymkit/examples.py; anything else is dropped
         slugs.add(slug)
         row = {**problem, **extra, "gym": gym_id, "version": version["version"], "updated_at": now()}
-        store.set("problems", problem_id(gym_id, slug), row)
+        digests[slug] = _digest(row, (keys or {}).get(slug))
+        if (before or {}).get(slug) != digests[slug]:
+            store.set("problems", problem_id(gym_id, slug), row)
+            changed.add(slug)
         published.append(row)
     prune_gym_rows(store, "problems", gym_id, slugs, previous, version["version"])
     live = store.get("gyms", gym_id)
@@ -291,14 +341,15 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
         if version.get("forked_from"):
             fields["forked_from"] = version["forked_from"]
     store.set("gyms", gym_id, fields, merge=True)  # keep the owner's settings across versions
-    return published
+    return published, digests, changed
 
 
-def _publish_keys(store: Store, gym_id: str, version: dict, catalog: dict, keys: dict, previous=None) -> None:
-    """answer_keys/{gym}__{slug}: kind, key, version. Read only by the board's grader."""
+def _publish_keys(store: Store, gym_id: str, version: dict, catalog: dict, keys: dict, previous=None,
+                  changed=None) -> None:
+    """answer_keys/{gym}__{slug}: kind, key, version. Read only by the board's grader. `changed`: the slugs to write."""
     kinds = {problem["slug"]: problem.get("kind", "code") for problem in catalog["problems"]}
     for slug, kind in kinds.items():
-        if kind != "code":
+        if kind != "code" and (changed is None or slug in changed):
             store.set("answer_keys", problem_id(gym_id, slug),
                       {"gym": gym_id, "slug": slug, "kind": kind, "key": keys.get(slug) or {}, "version": version["version"]})
     prune_gym_rows(store, "answer_keys", gym_id, {slug for slug, kind in kinds.items() if kind != "code"},

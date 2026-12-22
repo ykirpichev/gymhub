@@ -457,7 +457,7 @@ def remove_gym(store, gym: str, doc: dict, deleted_by: str, reserve_for: str | N
     for collection in ("problems", "answer_keys", "gym_invites"):
         for doc_id, _doc in store.where(collection, "gym", gym):
             store.delete(collection, doc_id)
-    for collection in ("gym_drafts", "gym_sources"):
+    for collection in ("gym_drafts", "gym_sources", gymversions.PUBLISHED_ROWS):
         store.delete(collection, gym)
     store.set("gym_tombstones", gym, {"owner_uid": reserve_for,
                                       "title": doc.get("title", gym), "deleted_at": now(), "deleted_by": deleted_by})
