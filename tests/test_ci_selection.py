@@ -127,3 +127,13 @@ def test_arena_runs_only_when_arena_changes(repo, monkeypatch):
     assert ci.for_base("base") == ci.plan(None)
     changed[:] = ["tests/test_other.py"]
     assert not ci.for_base("base")["pytest"]["full"]
+
+
+def test_firestore_workflow_starts_for_every_arena_path():
+    yaml = pytest.importorskip("yaml")
+    from pathlib import Path
+    workflow = Path(ci.__file__).parents[1] / ".github/workflows/benchmark-firestore.yml"
+    paths = yaml.safe_load(workflow.read_text())[True]["pull_request"]["paths"]
+    for prefix in ci.ARENA_PATHS:
+        pattern = prefix + ("**" if prefix.endswith("/") else "" if "." in prefix.rsplit("/", 1)[-1] else "*")
+        assert pattern in paths, pattern
