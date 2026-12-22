@@ -9,7 +9,7 @@ const samples = {
   "memory-systems":"lru", "slo":"retry_amplification", "consensus":"quorum_size", "chip-design":"worst_slack",
   "computer-architecture":"stall_unit", "digital-design":"round_even", "quantum-computing":"reduced_qubit",
   "llm":"rms_norm", "llm-fundamentals":"kv_capacity", "ml-fundamentals":"split_with_missing", "ml-system-design":"point_in_time_join",
-  "usaaio-round-1":"project_onto", "usaaio-round-2":"group_folds", "pytorch-numpy":"ddp_hang",
+  "usaaio-round-1":"remove_direction", "usaaio-round-2":"group_folds", "pytorch-numpy":"ddp_hang",
   "gpu":"vector_add", "cuda":"pixel_of_thread", "triton":"row_softmax", "gpu-interview":"occupancy_calculator",
   "distributed-gpu":"weighted_gradient", "flash-attention":"normalized_row", "flash-kernels":"forward"
 };

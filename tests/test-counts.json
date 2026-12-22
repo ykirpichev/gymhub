@@ -254,7 +254,7 @@
 "tests/test_tutor_eval.py": 2,
 "tests/test_ui.py": 62,
 "tests/test_usaaio.py": 5,
-"tests/test_usaaio_labs.py": 27,
+"tests/test_usaaio_labs.py": 49,
 "tests/test_usaaio_round2.py": 10,
 "tests/test_usaaio_round2_labs.py": 35,
 "tests/test_validation.py": 2,
