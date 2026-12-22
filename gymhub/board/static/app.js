@@ -217,6 +217,7 @@ function actionLabel(action) {
 function statusBadge(job) {
   if (job.status === "queued") return `<span class="badge wait">queued</span>`;
   if (job.status === "running") return `<span class="badge run">running</span>`;
+  if (job.status === "finishing") return '<span class="badge run">finishing</span>';
   if (job.status === "cancelled") return `<span class="badge">cancelled</span>`;
   if (job.status === "error") return `<span class="badge bad">error</span>`;
   return job.ok ? `<span class="badge good">pass</span>` : `<span class="badge bad">fail</span>`;
@@ -1686,8 +1687,9 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     const elapsed = job.started_at ? ` · ${(((job.finished_at || Date.now() / 1000) - job.started_at)).toFixed(1)} s` : "";
     const mode = job.action === "run" ? " · not recorded" : "";
     $("job-status").innerHTML = `${statusBadge(job)} ${esc(actionLabel(job.action))} · ${esc(job.lang)}${elapsed}${mode}`;
-    const live = job.status === "queued" || job.status === "running";
-    $("btn-cancel").classList.toggle("hidden", !live);
+    const cancellable = job.status === "queued" || job.status === "running";
+    const live = cancellable || job.status === "finishing";
+    $("btn-cancel").classList.toggle("hidden", !cancellable);
     ["btn-run", "btn-test", "btn-bench", "btn-save"].forEach(
       (id) => ($(id).disabled = live || (id === "btn-test" && checkPassed) || (id !== "btn-save" && !state.me?.can_run) || (id === "btn-bench" && !problem.benchable))
     );

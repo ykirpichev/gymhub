@@ -168,12 +168,13 @@ def drain() -> int:
         while not stop.wait(5):
             state["alive_at"] = time.time()
 
-    threading.Thread(target=alive, daemon=True).start()
-    if modalhost.sessions_enabled():  # VS Code for browser workspaces (gymhub/envtasks/ide.py)
-        from gymhub.envtasks import ide
-
-        ide.warm(NAME)
+    heartbeat = threading.Thread(target=alive, daemon=True)
+    heartbeat.start()
     try:
+        if modalhost.sessions_enabled():  # VS Code for browser workspaces (gymhub/envtasks/ide.py)
+            from gymhub.envtasks import ide
+
+            ide.warm(NAME)
         count = modalhost.serve(ApiBackend(api, token), Path("/repo/gyms"), name=NAME, idle_s=20, live=live,
                                 wake_url=wake_url, tool_url=tool_url)
         print(f"verified {count} submission(s)")
@@ -183,3 +184,7 @@ def drain() -> int:
         raise
     finally:
         stop.set()
+        # Do not let the last heartbeat suppress a wake for 20 s after the
+        # final lease poll. Only one drain can run at a time.
+        heartbeat.join()
+        state["alive_at"] = 0
