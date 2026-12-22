@@ -139,11 +139,11 @@ const paperStudy = (() => {
       [5,"# Merge two scalar block summaries\nfrom math import exp\n\ndef merge(a, b):\n    M = max(a[0], b[0])\n    w = [mass * exp(m - M) for m, mass, out in (a, b)]\n    return (w[0]*a[2] + w[1]*b[2]) / sum(w)\n\nprint(merge((0, 2, 4), (0, 1, 10)))  # 6.0"]
     ] : [
       [4,paper.guide.idea],
-      [4,"Give A two passes and B five. With two slots, A finishes after wave 2. Waiting for B wastes three slot-steps. If C needs three passes, it can take A’s slot in waves 3–5 once A’s exit and cache updates are committed."],
+      [4,"Give A two passes and B four. With two slots, A finishes after wave 2. Waiting for B wastes two slot-steps. If C needs two passes, it can take A’s slot in waves 3–4 once A’s exit and cache updates are committed."],
       [7,"1. Collect the results of the previous wave.\n2. Commit exits and advance continuing tokens.\n3. Update cache mappings according to the model policy.\n4. Pack the next wave from the ready steps. A slot can now serve a different request."],
       [4,"A looped model can reuse the same weights several times for one token. A wave runs one pass for each occupied slot. The key/value cache holds state for later attention, so the server must know which token and pass produced each entry."],
       [11,paper.guide.limit + " Compare the same exit policy on both schedulers and record the cost of checking exits on different workloads."],
-      [7,"# Toy scheduler with two slots, no cache or host costs\nfrom collections import deque\n\nqueue = deque([2, 5, 3, 1])\nslots = []\nwaves = 0\nwhile queue or slots:\n    while queue and len(slots) < 2:\n        slots.append(queue.popleft())\n    slots = [n - 1 for n in slots if n > 1]\n    waves += 1\nprint(waves)  # 6"]
+      [7,"# Toy scheduler with two slots, no cache or host costs\nfrom collections import deque\n\nqueue = deque([2, 4, 2])\nslots = []\nwaves = 0\nwhile queue or slots:\n    while queue and len(slots) < 2:\n        slots.append(queue.popleft())\n    slots = [n - 1 for n in slots if n > 1]\n    waves += 1\nprint(waves)  # 4"]
     ];
   }
 
@@ -157,11 +157,12 @@ const paperStudy = (() => {
     if (selection?.page) pages.add(selection.page);
     if (selection?.diagramPage) pages.add(selection.diagramPage);
     if (!step) pages.add(g.page);
-    if (worked) pages.add(g.experiment.page);
+    const includeExample = worked && (!selection || selection.topic===1 || selection.unit==="lab-intro");
+    if (includeExample) pages.add(g.experiment.page);
     const context = [paper.full + " · arXiv " + g.version,
-      selection?.quote && "Selected text" + (selection.page ? " on p. " + selection.page : "") + ": " + selection.quote,
+      selection?.quote && (selection.raw ? "Selected text" : "Guide excerpt") + (selection.raw && selection.page ? " on p. " + selection.page : "") + ": " + selection.quote,
       thread.seed && "Prior AI reply for discussion only, not source evidence: "+thread.seed,
-      worked && "GymHub illustration only, related to p. "+g.experiment.page+": "+g.experiment.concept+"\n"+worked.example,
+      includeExample && "GymHub illustration only, related to p. "+g.experiment.page+": "+g.experiment.concept+"\n"+worked.example,
       step ? "GymHub guide, "+step.title+": "+step.aid : "GymHub overview: "+g.idea,
       ...sources, !step && "Reported result, p. "+g.page+": "+g.result,
       !step && "GymHub interpretation: "+g.limit].filter(Boolean).join("\n\n").slice(0,16000);
@@ -169,6 +170,7 @@ const paperStudy = (() => {
     if (step && g.short[step.id]) answers[0] = [step.read?.[0]?.[1] || g.page, g.short[step.id][1]];
 
     if (selection?.diagramPage===g.page) answers[0]=[g.page,g.result+" "+g.limit];
+    if (selection?.local && answers[selection.topic]) answers[selection.topic]=[selection.page,selection.local];
     const title = paper.title+" · "+(selection?.label || step?.title || "Overview");
     return {answers,pages,context,title};
   }
@@ -269,10 +271,11 @@ const paperStudy = (() => {
     const go = n => { if (!wide.matches) close(); viewer.show(n); };
     const lab = find(".ps-lab"), experiment = paper.guide.experiment;
     const gym = state.me?.plan_agent ? undefined : paper.course;
+    const available = !guest() && studyPlans.canAsk(gym);
     const threads = paperThreads.bind({host,paper,space,save:persist,open:()=>open("Reading companion",true),
-      close,go,reveal,signal,material:t=>material(paper,t),available:!guest() && studyPlans.canAsk(gym),gym});
+      close,go,reveal,signal,material:t=>material(paper,t),available,gym});
     function ask(pick,topic,resume=false,pin=false) {
-      if (current()?.recall) {
+      if (current()?.recall && !pick?.review) {
         status.textContent = "Finish recall or open a reading step to ask for help.";
         status.scrollIntoView({block:"nearest"});
         return;
@@ -282,10 +285,11 @@ const paperStudy = (() => {
       threads.start(step,pick,params,topic,resume,pin);
     }
     const workspace = paperWorkspace.bind(root,paper,viewer,space,persist,signal,ask,!parts[3] || parts[3]===space.reading?.step);
+    paperLessons.bind(root,paper,{read,space,persist,ask,available,jump:workspace.jump});
     root.addEventListener("paperjump",e=>workspace.jump(e.detail),{signal});
     if (space.discuss && wide.matches && threads.active() && !current()?.recall && !parts[4]) ask(null,null,true);
     else space.discuss=false;
-    if (lab) paperLabs.bind(lab,experiment);
+    if (lab) paperLabs.bind(lab,experiment,paperLessons.get(paper),find(".pl-scene"));
     if (experiment) find("[data-explain-lab]").onclick = () => ask(undefined,1);
 
     // Only public reading material can be selected. Never include the
@@ -303,6 +307,14 @@ const paperStudy = (() => {
     for (const section of root.querySelectorAll(".paper-step")) {
       if (!paper.steps.find(s=>s.id===section.dataset.id)?.recall) index(section,section.dataset.id);
     }
+    // Keep legacy highlight indices stable. Index only the fixed prose, never
+    // the reader’s explanation, glossary state or live simulation outputs.
+    root.querySelectorAll(".pl-story > p").forEach(el=>{
+      const area = el.closest(".paper-step")?.dataset.id || "overview";
+      const token = area+"-story-"+[...el.parentElement.children].indexOf(el);
+      el.dataset.psUnit=token;
+      units.set(token,el);
+    });
     // The lab introduction is stable. Chart values change with the controls.
     const intro = lab?.querySelector(".ps-experiment > p");
     if (intro) {

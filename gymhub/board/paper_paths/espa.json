@@ -121,9 +121,9 @@
       "aid": "**LUMI** keeps the small dense part (attention, routers, shared experts, about 17 GiB) on the GPU and treats routed experts as a three-tier *inclusive* cache: GPU ⊆ host RAM ⊆ SSD. Inclusive means evicting from the GPU is just a metadata update: the expert is still in RAM, one PCIe copy away. Each layer also reserves one *anchor* slot for its most-used expert so layers do not evict each other's experts.\n\nPer layer, the $K$ needed experts split into $h_1$ GPU hits, $h_2$ host-only hits and $m$ SSD misses (row size $b$). Serial movement costs $mb/B_{ssd} + (h_2+m)b/B_{h2d}$. Host hits do not depend on the SSD read, so LUMI copies them while the SSD read is in flight:\n\n$$t_{move}=\\max\\Big(\\frac{mb}{B_{ssd}},\\frac{h_2b}{B_{h2d}}\\Big)+\\frac{mb}{B_{h2d}}$$\n\nOnly the order changes, so outputs stay bit-exact. Per-layer CUDA graphs then remove kernel-launch overhead.\n\n**Log-Structured Context** keeps each prompt a byte-exact extension of the last one (replies are stored as generated, not re-serialized). When history hits budget $B$ it trims old rounds down to $\\rho B$ ($\\rho=0.6$) once, summarizing them, then leaves the cut fixed. Amortized prefill per turn becomes $\\Delta/(1-\\rho)$ for $\\Delta$ new tokens per turn, instead of about $B$ per turn when trimming a little on every request.\n\n**FusedSearch** does search, parallel page reading and passage selection in one tool call, returning at most 900 characters per page.",
       "check": {
         "kind": "number",
-        "prompt": "For one layer, reading the misses from SSD takes mb/B_ssd = 10 ms, copying the host-only hits takes h2·b/B_h2d = 6 ms, and copying the freshly read misses takes mb/B_h2d = 3 ms. Serial movement takes 19 ms. How many ms does LUMI's overlapped schedule (Equation 2) take? (whole number)",
-        "why": "max(10, 6) + 3 = 13 ms: the host-hit copies hide under the SSD read, but the misses still have to be copied after they arrive.",
-        "answer": 13.0,
+        "prompt": "At the original settings, two misses take 8 ms to read from SSD. The four ready experts take 4 ms to copy and the two new ones take 2 ms to copy. How many milliseconds does the overlapped schedule take?",
+        "why": "max(8, 4) + 2 = 10 ms: the host-hit copies hide under the SSD read, but the misses still have to be copied after they arrive.",
+        "answer": 10.0,
         "tolerance": 0.01,
         "hint": "Only the host-only hit copies overlap with the SSD read; the copy of the misses still comes after it."
       }

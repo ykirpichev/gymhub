@@ -518,6 +518,10 @@ print(revision.get("status", {}).get("imageDigest") or "-", env.get("GYMHUB_COMM
     echo "Staging runs $commit, not $want. Wait for staging to deploy $want, or build: deploy/gcp.sh deploy" >&2
     exit 1
   fi
+  # CI (deploy.yml): staging deploys each push to main before main's full suite has run; production waits for it.
+  if [[ -n "${PROMOTE_REQUIRES_MAIN_TESTS:-}" ]]; then
+    "$(dirname "$0")/main-tests-passed.sh" "$commit"
+  fi
   echo "Promoting staging's $revision (commit $commit) to production, no rebuild"
   echo "  image $image"
   DEPLOY_IMAGE="$image" DEPLOY_COMMIT="$commit" DEPLOY_HAS_PLANNER="$has_planner" cmd_deploy production

@@ -17,9 +17,9 @@ const paperExperiments = {
   },
   // BiSeek
   "2612.20721": {
-    page:3, title:"Which video interval wins?",
+    page:3, intervals:true, title:"Which video interval wins?",
     concept:"A logit is a score before normalization. Two units have start scores [2, S] and end scores [E, 0]. An event must end at or after its start.",
-    inputs:[["s","Start at 2",[1,3,5,7],5],["e","End at 1",[0,2,4,6],4]],
+    inputs:[["s","Start at 2",[1,2,3,5,7],5],["e","End at 1",[0,2,4,6],4]],
     rows:["Unit 1 only","Both units","Unit 2 only"],
     calculate:(s,e)=>[2+e,2,s],
     python:"print(2 + e, 2 + 0, s + 0)",

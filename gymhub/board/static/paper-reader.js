@@ -6,7 +6,7 @@ const paperReader = (() => {
   const flash = {
     version: "2205.14135v2", page: 6, figureStep: "problem",
     short: {
-      problem: [2, "Read Figure 2 from the top down. Rebuilding probabilities raises the arithmetic count from 66.6 to 75.2 GFLOPs. Keeping those probabilities on chip cuts transfers through GPU main memory from 40.3 to 4.4 GB. The GPU spends less time waiting for data, so the extra arithmetic pays off."],
+      problem: [2, "Figure 2 shows why attention can run faster while doing more arithmetic. FlashAttention keeps small blocks of scores and probabilities on chip and recomputes probabilities during the backward pass. Traffic through GPU main memory (HBM) falls from 40.3 to 4.4 GB. On the A100, runtime falls from 41.7 to 7.3 ms even as arithmetic rises from 66.6 to 75.2 GFLOPs."],
       equation: [5, "Suppose a tile averages the values 2 and 6 to get 4. Another tile holds 10. A plain average of 4 and 10 loses track of how much each tile counts. Store the maximum score m and the total weight ℓ alongside each average. At the shared maximum M, a tile weighs ℓ × exp(m − M). In the lab, move the last score and watch when a plain average works."],
       backward: [2, "Consider the first key from the example. Its score was 0. The row ended with maximum ln 4 and total weight 1.5. During training the GPU can reconstruct that key’s probability as exp(0 − ln 4) / 1.5 = 1/6, use it for the gradient and discard it again."],
       new: [2, "Online softmax was already known. FlashAttention combines tiling, fusion and recomputation to reduce memory traffic while keeping dense attention exact up to rounding."],
@@ -201,10 +201,13 @@ const paperReader = (() => {
       <h3>Practical takeaway</h3><p>${esc(g.takeaway)}</p>`;
   }
 
-  function summary(paper) {
+  function summary(paper, prediction = "") {
     const g = paper.guide, skim = paper.mode === "skim";
     const map = paperWorkspace.html(paper);
-    return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${map}${figure(paper)}${findings(paper)}
+    if (!skim && paperLessons.get(paper)) return "";
+    const extra = paperLessons.get(paper)
+      ? paperLessons.opening(paper) + paperLessons.help(paper,"problem") : "";
+    return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${extra}${prediction}${map}${figure(paper)}${findings(paper)}
         <a class="button primary" href="#/papers/${paper.id}/understand/${esc(paperWorkspace.method(paper).id)}">Walk through the method →</a></article>`
       : map;
   }

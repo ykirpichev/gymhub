@@ -133,8 +133,14 @@ def test_deploy_workflow_staging_on_green_main_production_on_tags():
     assert "vars.AUTO_PROMOTE == '1' && github.event.workflow_run.conclusion == 'success'" in job["if"]
     assert "startsWith(github.ref, 'refs/tags/v') && 'production'" in job["env"]["TARGET"]
     assert job["env"]["TARGET"].endswith("|| 'staging' }}")
-    gate = job["steps"][0]
-    assert gate["if"] == "startsWith(github.ref, 'refs/tags/v')" and "tests.yml/runs?head_sha=$SHA&event=push&branch=main" in gate["run"]
+    steps = {step.get("name"): step for step in job["steps"]}
+    # Staging deploys every push at once, so every production path checks the full suite on main first.
+    gate = steps["Tests passed on main for the commit production gets"]
+    assert "refs/tags/v" in gate["if"] and "rebuild" in gate["if"] and "main-tests-passed.sh" in gate["run"]
+    assert steps["Deploy"]["env"]["PROMOTE_REQUIRES_MAIN_TESTS"] == "1"
+    script = (REPO / "deploy" / "main-tests-passed.sh").read_text()
+    assert "tests.yml/runs?head_sha=$sha&event=push&branch=main" in script and '"completed success")' in script
+    assert 'main-tests-passed.sh" "$commit"' in (REPO / "deploy" / "gcp.sh").read_text()
     # The deployer's identity accepts exactly what the workflow deploys from: main and v* tags.
     script = (REPO / "deploy" / "gcp.sh").read_text()
     assert ("assertion.repository == '$repo' && (assertion.ref == 'refs/heads/main' || "
