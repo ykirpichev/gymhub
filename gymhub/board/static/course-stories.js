@@ -50,7 +50,7 @@ const courseStories = {
   },
   python: {
     hook: "Learn Python and its standard library by writing the small tools a backend engineer writes every week.",
-    journey: "Start with your first script, then control flow, collections, functions and classes. Read files, split programs into modules, test and debug them. Add types and pattern matching, generators, the standard library, and data structures and algorithms. Parse text, recover a binary log and query SQLite. Then run work concurrently and make it fast. Finish with a build tool that orders targets, skips what hasn't changed and runs the rest in parallel.",
+    journey: "Start with your first script, then control flow, collections, functions and classes. Read files, split programs into modules, test and debug them. Add types and pattern matching, generators and the standard library, and finish the first part with an expense tracker that runs on your own computer. Then come algorithms, data formats and SQLite, and a log analyzer you can install as a command. Run work concurrently and make it fast. The last project is a build tool that orders targets, skips what hasn't changed, runs the rest in parallel and shows its progress on a web page.",
     reflect: "Which of your solutions would still be correct and fast with a hundred times the input, and which test shows it?",
     chapters: {
       py_first: "See what happens when a program runs, then use functions, conditions and a loop to bill API calls and format byte counts.",
@@ -62,13 +62,15 @@ const courseStories = {
       py_types: "Use type hints, match, dataclass fields and descriptors to decode webhooks, load typed configuration and validate settings.",
       py_generators: "Use generators and itertools to batch input, stop early and merge sorted log streams lazily.",
       py_stdlib: "Use Counter, defaultdict, heapq, bisect and Decimal to count, bucket, sessionize and split a bill exactly.",
+      py_git: "Set up a project with Git, store expenses in a file, report them by month and test the whole command-line program with pytest.",
       py_structures: "Use deque, heapq, bisect, OrderedDict and dynamic programming for sliding maxima, an LRU cache, a running median, routes and spelling suggestions.",
       py_parsing: "Use json, datetime, csv and re to flatten configs, count events across time zones and parse quoted fields and log lines.",
       py_files: "Use temporary files, seek, bytearray and struct to replace a file safely, show its last lines, split a stream and recover a damaged log.",
       py_sql_basics: "Select and change rows, then use parameters, transactions, upserts and joins to count visits and report the last good deploy.",
+      py_http_client: "Download a log safely, import it into SQLite, find the slow pages with one query and package the program with automated checks.",
       py_concurrency: "Use threads, coroutines and futures to run a worker pool, crawl, hedge requests, share one call between many callers and batch requests.",
       py_profiling: "Use a profiler and compact arrays to speed up a slow report and store a time series in little memory.",
-      py_project: "Order a build graph, compute content keys to skip unchanged targets, and run the rest in parallel.",
+      py_project: "Order a build graph, compute content keys to skip unchanged targets, run the rest in parallel, and turn it into an installed tool with a status page.",
     },
   },
   rust: {
