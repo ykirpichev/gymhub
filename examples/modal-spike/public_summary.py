@@ -13,7 +13,7 @@ from pathlib import Path
 MAX_REPORT_BYTES = 1024 * 1024
 MAX_ROWS = 1000
 TIMINGS = ("session_ready_s", "agent-a_workspace_ready_s", "agent-b_workspace_ready_s",
-           "to_main_s", "submit_to_verdict_s")
+           "to_main_s", "submit_to_verdict_s", "sandboxes_closed_s")
 CHECKS = ("agents_worked", "main_passed", "trusted_tier", "agent_landed", "asked_a_person", "fast_lane_used",
           "agent_approved", "cards_done", "sandboxes_closed")  # team_e2e.py; names only, never the details
 STATUSES = {"passed", "failed", "infra_error", "verifier_error", "error", "timeout"}

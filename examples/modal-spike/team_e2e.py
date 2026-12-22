@@ -249,7 +249,11 @@ def main() -> int:
         summary = person.call("GET", f"/api/env/sessions/{sid}/team/summary")["summary"]
         attention = report["attention"] = summary["attention"]
         report["landed"] = {m["id"]: m["landed"] for m in summary["members"]}
-        time.sleep(3)
+        # The host lists a sandbox until its exit is confirmed, and looks again every 20 s (modalhost.serve).
+        closing = time.monotonic()
+        while live and time.monotonic() - closing < 60:
+            time.sleep(1)
+        timings["sandboxes_closed_s"] = round(time.monotonic() - closing, 1)
         checks = {  # public_summary.CHECKS names these in the public log; the details stay in the report
             "agents_worked": (not errors, errors),
             "main_passed": (result.get("status") == "passed" and result.get("reward") == 1, report["result"]),
