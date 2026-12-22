@@ -128,12 +128,15 @@ def _caller(i: int, mode: str, args: list[str], expected) -> str:
     name, call = f"contract_case_{i + 1}", ", ".join(args)
     if mode == "u8":
         return f"#[total]\nfn {name}() -> u8\n    ensures {{ result ≡ {int(expected)} }}\n{{ solve({call}) }}"
+    if mode == "Vec<u8>":
+        items = "".join(f"{int(item)} ∷ " for item in expected) + "[]"
+        return f"#[total]\nfn {name}() -> Vec<u8>\n    ensures {{ result ≡ {items} }}\n{{ solve({call}) }}"
     if mode == "mutable":
         result, new = map(int, expected)
         call = ", ".join(["stock", *args[1:]])
         return (f"#[total]\nfn {name}(stock: &mut u8) -> u8\n    requires {{ stock.old ≡ {args[0]} }}\n"
                 f"    ensures {{ (result ≡ {result}) × (stock.new ≡ {new}) }}\n{{ solve({call}) }}")
-    raise CompileError("A lab with an open contract has to return u8.")
+    raise CompileError("A lab with an open contract has to return u8 or Vec<u8>.")
 
 
 def _contract_hint(detail: str, inputs: list[list]) -> str:
@@ -156,12 +159,13 @@ def _program(source: str, starter: str, inputs: list[list], expected=None) -> st
     source, files = _split(source)
     starter, given = _split(starter)
     source, starter = _plain(source), _plain(starter)
-    # The contract is stated with the definitions in specs, so only proofs may change.
+    # The contract is stated with the definitions in specs, so only proofs may change. In a lab
+    # with an open contract, the definitions are the learner's too, and the callers test both.
     if files.keys() != given.keys():
         raise CompileError("solution.rt: keep the starter’s //@ lines.")
     spec = "specs/Lib.antt"
     lines = [[line.rstrip() for line in part.get(spec, "").strip().splitlines()] for part in (files, given)]
-    if lines[0] != lines[1]:
+    if lines[0] != lines[1] and not _open(_header(starter)):
         raise CompileError(f"solution.rt: restore the starter’s {spec}. Edit the function and the proofs.")
     header, fixed = _header(source), _header(starter)
     end = "contract" if _open(fixed) else 0  # an open contract is the learner's to write
