@@ -332,6 +332,16 @@ MUTANTS = {
         "opens one too many": ("opened_ < limit_", "opened_ <= limit_"),
         "leaves the waiting ones open": ("        for (int id : ids) conn_close(id);\n", ""),
     },
+    "undo_history": {
+        "reverts a group from the front": ("for (std::size_t i = actions_.size(); i-- > 0;) actions_[i]->revert();", "for (std::size_t i = 0; i < actions_.size(); ++i) actions_[i]->revert();"),
+        "keeps the undone steps after a new action": ("        undone_.clear();\n", ""),
+        "forgets the newest step at the limit": ("done_.pop_front()", "done_.pop_back()"),
+        "ignores the limit": ("        if (done_.size() > limit_) done_.pop_front();\n", ""),
+        "an empty group is a step": ("depth_ == 0 && !group_->empty()", "depth_ == 0"),
+        "an inner end closes the group": ("        --depth_;\n", "        depth_ = 0;\n", "if (depth_ == 0 && !group_->empty()) remember", "if (group_ && !group_->empty()) remember"),
+        "an inner begin starts a new group": ("if (depth_ == 0) group_", "group_"),
+        "applies a group only at its end": ("        action->apply();\n", "        if (depth_ == 0) action->apply();\n", "!group_->empty()) remember", "!group_->empty()) group_->apply(), remember"),
+    },
     "owned_slab": {
         "move assignment drops the old buffer": ("            slab_free(p_);\n            p_ =", "            p_ ="),
         "the source keeps its pointer": ("p_(std::exchange(other.p_, nullptr)), n_", "p_(other.p_), n_"),

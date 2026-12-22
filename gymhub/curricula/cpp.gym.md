@@ -14663,11 +14663,73 @@ Returning a connection happens in a destructor and in functions that are `noexce
 # 12 · Polymorphism: interfaces, variants and callbacks
 Three ways to choose behavior at run time: virtual functions, std::variant and stored callables.
 
-## Virtual functions and interfaces
+## One interface, several classes
 id: cpp_inheritance
-minutes: 11
-summary: Inheritance, virtual and override, abstract interfaces, virtual destructors, owning polymorphic objects and slicing.
-concepts: inheritance, virtual, override, pure virtual, abstract class, virtual destructor, slicing, dynamic dispatch
+minutes: 12
+summary: Describe what an object can do in an interface, and let each class decide how it does it.
+concepts: inheritance, interfaces, virtual, override, pure virtual, dynamic dispatch
+
+**Goal:** write code that works with objects of different classes. You need classes, references and `std::unique_ptr`.
+
+A program writes messages: to the screen, to a file, or into memory for a test. The function that writes the messages shouldn't have to know which one it is. With a parameter of the type `FileSink&`, it could only write to files. You would need a copy of the function for each target.
+
+What the function really needs is something that has a `write`. In C++, you can describe exactly this.
+
+### Three steps
+
+| Step | Code | Meaning |
+|---|---|---|
+| 1. Describe | `class Sink { virtual void write(const std::string& line) = 0; … };` | Every sink can write a line. This class doesn't say how |
+| 2. Implement | `class MemorySink : public Sink { void write(…) override; };` | This is how a `MemorySink` does it |
+| 3. Use | `void log_all(Sink& out)` | Works with every sink, also with those that are written later |
+
+`Sink` is the **base class**, and `MemorySink` is **derived** from it. A derived object can be used wherever a reference or a pointer to the base class is expected.
+
+### The words
+
+| Word | Where | Meaning |
+|---|---|---|
+| `virtual` | Base class | Derived classes can replace this function |
+| `= 0` | Base class | They **must** implement it. There is no version here |
+| `override` | Derived class | This function replaces one from the base class. The compiler checks that it exists |
+| `final` | Derived class | Nobody may derive from this class or replace this function |
+
+A class with at least one `= 0` function is **abstract**: you can't create objects of it. An abstract class without data is an **interface**.
+
+Always write `override`. If you forget a `const` or misspell the name, you would otherwise create a new function that nobody calls. With `override`, you get an error.
+
+An interface also needs the line `virtual ~Sink() = default;`. The lesson after next explains why.
+
+### Which function is called?
+
+`out.write("a")` is the same line of code for every sink. The decision is made while the program runs. Each object of a class with virtual functions contains a hidden pointer to a table of the functions of **its** class:
+
+<figure>
+<svg viewBox="0 0 600 170" width="600" role="img" aria-label="The reference out refers to a MemorySink object. The object contains a pointer to the table of MemorySink, and the table leads to MemorySink::write." style="max-width:100%;height:auto">
+<defs><marker id="vt-a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="10" y="50" width="80" height="34"/>
+<path d="M150 50h140v72h-140zM150 84h140"/>
+<path d="M360 50h220v34h-220z"/>
+<path marker-end="url(#vt-a)" d="M90 67H148"/><path marker-end="url(#vt-a)" d="M290 67H358"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="50" y="72">out</text><text x="220" y="72">table</text><text x="220" y="108">lines</text><text x="470" y="72">MemorySink::write</text>
+<text x="50" y="34">Sink&amp;</text><text x="220" y="34">the object</text><text x="470" y="34">the functions of its class</text>
+</g>
+</svg>
+<figcaption>The object knows its own class, whatever type the reference has.</figcaption>
+</figure>
+
+This detour costs a little, and the compiler usually can't insert the function directly at the call. You only notice this in loops that call very small functions many millions of times.
+
+### Many objects of different classes
+
+Such objects can have different sizes, so a vector can't contain them directly. It contains pointers: `std::vector<std::unique_ptr<Sink>>`.
+
+An object can also use another one through its interface. `PrefixSink` in the program adds something to each line and passes it on to **any** other sink. So you can combine small classes like building blocks.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -14677,70 +14739,70 @@ concepts: inheritance, virtual, override, pure virtual, abstract class, virtual 
 #include <utility>
 #include <vector>
 
-class Sink {                                         // an interface: what every sink can do
+class Sink {
 public:
-    virtual ~Sink() = default;                       // required: deleting through a Sink* must reach the derived destructor
-    virtual void write(const std::string& line) = 0; // pure virtual: derived classes must implement it
-    virtual std::string name() const { return "sink"; }   // virtual with a default
-    int written() const { return count_; }           // not virtual: same for everyone
-protected:
-    int count_ = 0;                                  // visible to derived classes only
+    virtual ~Sink() = default;
+    virtual void write(const std::string& line) = 0;
 };
 
 class MemorySink : public Sink {
 public:
-    void write(const std::string& line) override { lines.push_back(line); ++count_; }
-    std::string name() const override { return "memory"; }
+    void write(const std::string& line) override { lines.push_back(line); }
     std::vector<std::string> lines;
 };
 
-class PrefixSink final : public Sink {               // final: no further derivation
+class CountingSink : public Sink {
 public:
-    PrefixSink(std::string prefix, Sink& next) : prefix_(std::move(prefix)), next_(next) {}
-    void write(const std::string& line) override { next_.write(prefix_ + line); ++count_; }
-private:
-    std::string prefix_;
-    Sink& next_;
+    void write(const std::string&) override { ++count; }
+    int count = 0;
 };
 
-void log_all(Sink& out, const std::vector<std::string>& lines) {   // works with any Sink
-    for (const auto& l : lines) out.write(l);
+class PrefixSink : public Sink {                    // passes each line on to another sink
+public:
+    PrefixSink(std::string prefix, Sink& next) : prefix_(std::move(prefix)), next_(next) {}
+    void write(const std::string& line) override { next_.write(prefix_ + line); }
+
+private:
+    std::string prefix_;
+    Sink& next_;                                    // must live longer than this object
+};
+
+void log_all(Sink& out, const std::vector<std::string>& lines) {      // any sink
+    for (const std::string& line : lines) out.write(line);
+}
+
+std::unique_ptr<Sink> make_sink(bool keep) {        // the caller doesn't learn the class
+    if (keep) return std::make_unique<MemorySink>();
+    return std::make_unique<CountingSink>();
 }
 
 int main() {
-    MemorySink mem;
-    PrefixSink warn("WARN ", mem);
-    log_all(warn, {"disk 91%", "fan slow"});
-    assert(mem.lines[1] == "WARN fan slow" && warn.written() == 2 && mem.written() == 2);
+    MemorySink memory;
+    PrefixSink warning("WARN ", memory);
+    log_all(warning, {"disk 91%", "fan slow"});
+    assert(memory.lines.size() == 2);
 
-    std::vector<std::unique_ptr<Sink>> sinks;        // own polymorphic objects through pointers
-    sinks.push_back(std::make_unique<MemorySink>());
-    sinks.push_back(std::make_unique<PrefixSink>("> ", mem));
-    std::string names;
-    for (const auto& s : sinks) names += s->name() + " ";   // dispatch picks the derived override
-    assert(names == "memory sink ");
+    CountingSink counter;
+    log_all(counter, {"a", "b", "c"});
+    assert(counter.count == 3);
 
-    Sink& base = mem;
-    assert(base.name() == "memory");                 // virtual call through a base reference
-    if (auto* m = dynamic_cast<MemorySink*>(&base)) assert(m->lines.size() == 2);   // checked downcast
-
-    std::cout << names << '\n';
-}                                                    // unique_ptrs delete through Sink*: the virtual destructor runs
+    std::vector<std::unique_ptr<Sink>> all;
+    all.push_back(make_sink(true));
+    all.push_back(make_sink(false));
+    for (const std::unique_ptr<Sink>& sink : all) sink->write("hello");
+    std::cout << memory.lines[1] << '\n';
+}
 ```
 
-The program prints `memory sink `.
+This program prints `WARN fan slow`.
 
-A class that **derives** from a base (`class MemorySink : public Sink`) has all its members and can be used wherever a `Sink&` or `Sink*` is expected. A **virtual** function is chosen at run time by the object's real type: `s->name()` calls `MemorySink::name` for a memory sink even though `s` is a `Sink*`. Mark every override `override` so a typo in the signature is a compile error instead of a new, unrelated function.
+### Practice
 
-A class with a pure virtual function (`= 0`) is **abstract**: you can't create one, only derive from it. That is how C++ spells "interface".
+1. In `CountingSink`, write `string` without `const`: `void write(std::string&) override`. Read the error message. Then remove `override` as well. (The first error says that nothing is overridden. Without the word, `CountingSink` is still abstract, and the error appears where an object is created.)
+2. Write an `UpperSink` that passes each line on in capital letters. Combine it with `PrefixSink`. Does the order of the two matter?
+3. Create an object of the type `Sink`. Why isn't this possible? (`write` has no implementation.)
 
-Rules that prevent the classic bugs:
-
-- A base class used polymorphically needs a `virtual` destructor (or a protected non-virtual one). Without it, `delete` through a base pointer skips the derived destructor.
-- Hold polymorphic objects by `unique_ptr<Base>` or reference. Copying a derived object into a `Base` variable **slices** it: only the base part is copied and virtual calls go to the base versions.
-- Don't call virtual functions from a constructor or destructor: during construction the object isn't the derived type yet.
-
-A virtual call costs an indirect jump through the object's vtable and blocks inlining; in hot loops over millions of small objects that matters. When the set of types is fixed and known, `std::variant` (later in this chapter) is often simpler and faster.
+**Further reading:** [Virtual functions](https://en.cppreference.com/w/cpp/language/virtual), [abstract classes](https://en.cppreference.com/w/cpp/language/abstract_class)
 
 ## Build alert rules behind an interface
 id: alert_rules
@@ -14938,55 +15000,201 @@ int main() {
 ### Editorial
 The interface hides five classes behind one virtual call, and the composite rules (`Not`, `Any`) own their children through `unique_ptr<Rule>`, so a rule tree is freed by destroying its root. The parser is recursive descent in its smallest form: each call consumes exactly the tokens of one rule from a shared stream, so `not` and `any` just call it again. Because `Rule` has a virtual destructor, deleting a `Not` through `unique_ptr<Rule>` runs `Not`'s destructor, which destroys the inner rule; without it the inner rules would leak. In `any not any above 5 or below 0 or between 0.25 0.25`, the inner `any` consumes the first `or` while the outer one is still reading its `SPEC1`, so no lookahead is needed.
 
-## Deleting through a base pointer
-id: cpp_virtual_destructors
-minutes: 6
-summary: Why an interface needs a virtual destructor, what is skipped without one, and what it costs.
-concepts: virtual destructor, undefined behavior, interfaces, unique_ptr, final
+## Pitfalls of base classes
+id: cpp_slicing
+minutes: 9
+summary: Avoid cutting off the derived part of an object, and decide whether to derive from a class or to use it as a member.
+concepts: slicing, composition, protected, dynamic_cast, constructors
+
+**Goal:** recognize when an object loses its class, and when inheritance is the wrong tool. You need interfaces and virtual functions.
+
+A shop has a class `Price` and a derived class `SalePrice` that subtracts a discount. Someone stores both in a `std::vector<Price>`. The program compiles, but all discounts are gone.
+
+### Slicing
+
+A variable of the type `Price` has room for a `Price` and nothing else. If you copy a `SalePrice` into it, only the part that belongs to `Price` is copied. The rest is cut off. This is called **slicing**. The result is a real `Price`, also for virtual functions:
+
+| Code | What you get |
+|---|---|
+| `Price p = sale;` | A new `Price`, without the discount |
+| `void show(Price p)` called with `sale` | The same: the parameter is a copy |
+| `std::vector<Price> v; v.push_back(sale);` | The same |
+| `Price& p = sale;` | The whole object, only looked at as a `Price` |
+| `std::unique_ptr<Price> p = std::make_unique<SalePrice>(…);` | The whole object |
+
+So pass and store such objects by reference or pointer, never by value. An abstract base class protects you, because a variable of its type can't exist.
+
+### Derive or use a member?
+
+Inheritance says: a B **is** an A, and everything that works with an A also works with a B. If that isn't true, the class should **have** an A:
+
+| Sentence | Use |
+|---|---|
+| "A memory sink is a sink" | Inheritance |
+| "A car is an engine" | Wrong. A car has an engine: a member |
+| "A stack is a vector" | Wrong. A stack must not allow `insert` in the middle: a member |
+
+If you only want to reuse code, a member is almost always better. The other class stays an internal detail that you can exchange later.
+
+### Three more rules
+
+| Rule | Reason |
+|---|---|
+| Keep data `private`, also in a base class | `protected` data can be changed by every derived class, so nobody guarantees the invariant any more |
+| Don't call virtual functions in constructors and destructors | The derived part doesn't exist yet, or no longer exists. The version of the base class is called |
+| Ask for the class only as an exception | `dynamic_cast<SalePrice*>(p)` returns null if the object is something else. If you need this often, a virtual function is missing |
+
+### The complete program
 
 ```cpp
+#include <cassert>
+#include <iostream>
+#include <memory>
+#include <vector>
+
+class Price {
+public:
+    explicit Price(int cents) : cents_(cents) {}
+    virtual ~Price() = default;
+    virtual int total() const { return cents_; }
+
+private:
+    int cents_;
+};
+
+class SalePrice : public Price {
+public:
+    SalePrice(int cents, int discount) : Price(cents), discount_(discount) {}     // first the base part
+    int total() const override { return Price::total() - discount_; }             // calls the base version
+
+private:
+    int discount_;
+};
+
+int by_value(Price p) { return p.total(); }                 // makes a copy: slicing
+int by_reference(const Price& p) { return p.total(); }
+
+int main() {
+    SalePrice sale(1000, 300);
+    assert(sale.total() == 700);
+    assert(by_reference(sale) == 700);
+
+    std::vector<std::unique_ptr<Price>> cart;
+    cart.push_back(std::make_unique<Price>(500));
+    cart.push_back(std::make_unique<SalePrice>(1000, 300));
+    int sum = 0;
+    for (const std::unique_ptr<Price>& p : cart) sum += p->total();
+    assert(sum == 1200);
+
+    assert(dynamic_cast<SalePrice*>(cart[0].get()) == nullptr);
+    assert(dynamic_cast<SalePrice*>(cart[1].get()) != nullptr);
+    std::cout << by_reference(sale) << ' ' << by_value(sale) << '\n';
+}
+```
+
+This program prints `700 1000`.
+
+`: Price(cents)` calls the constructor of the base class. `Price::total()` calls exactly this version of the function, not the one of the object's class.
+
+### Practice
+
+1. Store the prices in a `std::vector<Price>`. What is the sum? (1500.)
+2. Make `total` in `Price` a function with `= 0`. What does the compiler say about `by_value`? (A parameter can't have an abstract type.) Undo it.
+3. Forbid copies of `Price` with `= delete`. Which line no longer compiles? (The call of `by_value`.)
+
+**Further reading:** [Prefer an abstract class to a base class with state](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rh-abstract), [`dynamic_cast`](https://en.cppreference.com/w/cpp/language/dynamic_cast)
+
+## Destroy an object through its base class
+id: cpp_virtual_destructors
+minutes: 7
+summary: Why an interface needs a virtual destructor, and what is skipped without one.
+concepts: virtual destructor, undefined behavior, interfaces, unique_ptr
+
+**Goal:** make sure that the right destructor runs. You need interfaces and RAII.
+
+A class removes its temporary file in the destructor. The program stores objects of this class in a `std::vector<std::unique_ptr<Task>>`, where `Task` is the interface. After a week, the disk is full of temporary files. No error was ever reported.
+
+### Which destructor?
+
+`std::unique_ptr<Task>` ends by calling `delete` on a `Task*`. The compiler only knows the type `Task` at this place. As with every other function, `virtual` decides what happens:
+
+| Destructor of `Task` | What runs for a `TempFile` object |
+|---|---|
+| `virtual ~Task() = default;` | First `~TempFile`, then the destructors of its members, then `~Task` |
+| No `virtual` | **Undefined behavior**. Usually only `~Task` runs |
+
+In the second case, the file remains, and the members of `TempFile` are never destroyed. If they own memory, it leaks.
+
+`= default` means: the compiler writes the usual destructor. The base class has nothing to clean up itself. Only the word `virtual` matters.
+
+### The rule
+
+A class that others derive from has one of these destructors:
+
+| Destructor | Use it if |
+|---|---|
+| `public` and `virtual` | Objects are destroyed through a pointer to the base class. **This is the usual case** |
+| `protected` and not `virtual` | Nobody may do that. `delete` on a base pointer then doesn't compile |
+
+If a class already has virtual functions, a virtual destructor doesn't make its objects any larger.
+
+A class that isn't meant as a base class doesn't need one. `std::string` and `std::vector` have no virtual destructor, which is one more reason not to derive from them.
+
+### Why does nobody warn?
+
+`-Wall` warns about `delete p;` if the type has virtual functions but no virtual destructor. In a `unique_ptr`, however, the `delete` is inside the standard library, where GCC doesn't report warnings. AddressSanitizer notices the mistake if the two classes have different sizes, and reports `new-delete-type-mismatch`.
+
+With `std::make_shared<TempFile>()`, everything works even without `virtual`, because a `shared_ptr` remembers how its object was created. The mistake then appears when someone switches to `unique_ptr`.
+
+### The complete program
+
+```cpp
+#include <cassert>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-std::string log_text;
+std::string history;                                 // only to observe what happens
 
 class Task {
 public:
-    virtual ~Task() = default;                       // deleting through Task* runs the derived destructor
+    virtual ~Task() = default;
     virtual void run() = 0;
 };
 
-class TempFile final : public Task {
+class TempFile : public Task {
 public:
     explicit TempFile(std::string name) : name_(std::move(name)) {}
-    ~TempFile() override { log_text += "remove " + name_ + "; "; }   // cleanup that must happen
-    void run() override { log_text += "write " + name_ + "; "; }
+    ~TempFile() override { history += "remove " + name_; }
+    void run() override { history += "write " + name_ + ", "; }
 
 private:
-    std::string name_;                               // also needs destroying
+    std::string name_;
 };
 
 int main() {
     std::vector<std::unique_ptr<Task>> tasks;
     tasks.push_back(std::make_unique<TempFile>("a.tmp"));
     tasks[0]->run();
-    tasks.clear();                                   // delete through Task*
-    std::cout << log_text << '\n';
+    assert(history == "write a.tmp, ");
+    tasks.clear();                                   // calls delete on a Task*
+    std::cout << history << '\n';
 }
 ```
 
-The program prints `write a.tmp; remove a.tmp; `.
+This program prints `write a.tmp, remove a.tmp`.
 
-`delete p` runs the destructor of the type the compiler knows, unless that destructor is `virtual`. If `p` is a `Task*` and `~Task` isn't virtual, deleting a `TempFile` through it is undefined behavior. What usually happens is that only `~Task` runs: the file stays, `name_` leaks, and nothing crashes. `std::unique_ptr<Task>` calls `delete` on a `Task*`, so it has the same problem.
+`override` also works for a destructor. If the destructor of the base class isn't virtual, you get an error. So this word finds the mistake that the warnings miss.
 
-`std::shared_ptr<Task>` made by `std::make_shared<TempFile>` remembers how to destroy the original type and works even without `virtual`. That hides the bug until someone switches to `unique_ptr`.
+### Practice
 
-The rule from the Core Guidelines (C.35): a base class destructor is either **public and virtual**, or **protected and non-virtual** (then nobody can delete through the base at all). A class with other virtual functions already has a pointer to its virtual table, so a virtual destructor adds no size.
+1. Remove `virtual` from the destructor of `Task`. What does the compiler say? (`~TempFile` is marked `override` but overrides nothing.)
+2. Now remove `override` from `~TempFile` as well, and run the program with sanitizers. (`new-delete-type-mismatch`. Without sanitizers, the file is written but never removed.) Undo both.
+3. Replace `std::make_unique` and `std::unique_ptr` with the `shared` versions and try again without `virtual`. What happens? (It works, for the reason above.)
 
-Declaring any destructor, even `= default`, stops the compiler from generating move operations. In an interface with no data that doesn't matter; in a base class with members, declare the moves too. `-Wall` turns on `-Wdelete-non-virtual-dtor`, but the `delete` inside `unique_ptr` is in a system header, where GCC keeps quiet.
+**Further reading:** [Destructors of base classes](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rc-dtor-virtual)
 
 ## Fix the bug: the report that never arrives
 id: fix_sinks
@@ -15144,73 +15352,147 @@ Writing `~BufferSink() override` is worth the word: it makes the compiler reject
 
 Real sinks rarely do their only write in a destructor, because a destructor can't report failure: it must not throw. Offer a `flush()` that can, and keep the destructor as the last resort.
 
-## Closed sets of types with std::variant
+## One of several types: std::variant
 id: cpp_variant
-minutes: 9
-summary: Model "one of these types" with std::variant, handle every case with std::visit, and compare it with virtual functions.
-concepts: std::variant, std::visit, std::holds_alternative, std::get_if, overloaded lambdas, enum class
+minutes: 12
+summary: Store a value that has one of a few known types, and let the compiler check that you handle each of them.
+concepts: enum class, std::variant, std::visit, std::holds_alternative, std::get_if, overloaded lambdas
+
+**Goal:** represent "either this or that" without an interface. You need structs and lambdas.
+
+A program receives commands: buy at a limit, buy at the market price, or cancel. Each one contains different data. You could put all the fields into one struct together with a type number. But then a `cancel` has a price that means nothing, and nobody stops you from reading it.
+
+There are only these three kinds, and all of them are known. What changes is what the program does with them.
+
+### A fixed list of values
+
+If the cases carry no data, you don't need a variant. An `enum class` gives names to a few values:
+
+| Code | Meaning |
+|---|---|
+| `enum class Side { buy, sell };` | A new type with exactly these two values |
+| `Side s = Side::buy;` | The name of the type is always part of it, so `buy` can't clash with another `buy` |
+| `if (s == Side::sell)` | Compare |
+| `static_cast<int>(s)` | The number behind it, here 0. It is never converted by accident |
+
+This is much safer than a string or a number: a misspelled name doesn't compile.
+
+### A box for one of the types
+
+| Code | Meaning |
+|---|---|
+| `using Command = std::variant<Limit, Market, Cancel>;` | A `Command` contains exactly one of the three |
+| `Command c = Cancel{42};` | Now it contains a `Cancel` |
+| `c = Market{Side::buy, 3};` | Now a `Market`. The old value is destroyed |
+| `std::holds_alternative<Market>(c)` | Is it a `Market`? |
+| `std::get<Market>(c)` | The `Market`. If it contains something else, it throws an exception |
+| `std::get_if<Market>(&c)` | A pointer to the `Market`, or null |
+
+The value is stored in the variant itself, not on the heap. The variant is as large as its largest type, plus a small number that says which one is active. A `std::vector<Command>` contains all commands side by side.
+
+### Handle every case
+
+`std::visit` calls the function that fits the active type. The functions are often lambdas, one for each type:
+
+```text
+std::visit(overloaded{
+    [](const Limit& l)  { … },
+    [](const Market& m) { … },
+    [](const Cancel& x) { … },
+}, command);
+```
+
+`overloaded` is a small helper that combines several lambdas into one object. It isn't part of the standard library, so you copy this line into your program:
+
+`template <class... F> struct overloaded : F... { using F::operator()...; };`
+
+You don't have to be able to write it. It says: derive from all these lambdas, and use the call operator of each. The three dots mean "any number of types".
+
+The best thing about it: if you add a fourth type to the variant, each `std::visit` that doesn't handle it no longer compiles. The compiler gives you the list of places that need your attention. With a chain of `if`, you would have to find them yourself.
+
+If all types are treated the same way, one lambda with `const auto&` is enough.
+
+### Variant or interface?
+
+| | `std::variant` | Interface with virtual functions |
+|---|---|---|
+| Which types exist? | A fixed list in one place | Anyone can add a class |
+| Easy to add | A new **operation**: another `visit` | A new **type**: another class |
+| Laborious to add | A new type: every `visit` changes | A new operation: every class changes |
+| Storage | The value itself | Usually a pointer to the heap |
+| Typical for | Commands, messages, results | Plug-ins, sinks, devices |
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <iostream>
 #include <string>
-#include <type_traits>
 #include <variant>
 #include <vector>
 
-enum class Side { buy, sell };                         // scoped enum: Side::buy, no implicit int
+enum class Side { buy, sell };
 
-struct Limit  { Side side; long long price; int qty; };
-struct Market { Side side; int qty; };
-struct Cancel { long long id; };
-using Command = std::variant<Limit, Market, Cancel>;   // holds exactly one of the three
+struct Limit {
+    Side side;
+    int amount;
+    int price;
+};
+struct Market {
+    Side side;
+    int amount;
+};
+struct Cancel {
+    int id;
+};
+using Command = std::variant<Limit, Market, Cancel>;
 
-template <class... F> struct overloaded : F... { using F::operator()...; };   // one lambda per type
+template <class... F> struct overloaded : F... { using F::operator()...; };
 
-std::string describe(const Command& c) {
+std::string verb(Side side) { return side == Side::buy ? "buy " : "sell "; }
+
+std::string describe(const Command& command) {
     return std::visit(overloaded{
-        [](const Limit& l)  { return "limit " + std::to_string(l.qty) + " @ " + std::to_string(l.price); },
-        [](const Market& m) { return "market " + std::to_string(m.qty); },
-        [](const Cancel& x) { return "cancel " + std::to_string(x.id); },
-    }, c);                                             // forgetting a type is a compile error
+        [](const Limit& l) { return verb(l.side) + std::to_string(l.amount) + " at " + std::to_string(l.price); },
+        [](const Market& m) { return verb(m.side) + std::to_string(m.amount) + " at any price"; },
+        [](const Cancel& c) { return "cancel " + std::to_string(c.id); },
+    }, command);
 }
 
 int main() {
-    std::vector<Command> cmds{Limit{Side::buy, 101, 5}, Market{Side::sell, 3}, Cancel{42}};
-    assert(describe(cmds[0]) == "limit 5 @ 101" && describe(cmds[2]) == "cancel 42");
+    std::vector<Command> commands{Limit{Side::buy, 5, 101}, Market{Side::sell, 3}, Cancel{42}};
+    assert(describe(commands[0]) == "buy 5 at 101");
+    assert(describe(commands[2]) == "cancel 42");
 
-    int shares = 0;
-    for (const auto& c : cmds) {
-        std::visit([&](const auto& x) {                // a generic lambda; branch on the type
-            using T = std::decay_t<decltype(x)>;
-            if constexpr (!std::is_same_v<T, Cancel>) shares += x.qty;
-        }, c);
+    int amount = 0;                                  // a sum over some of the types
+    for (const Command& command : commands) {
+        std::visit(overloaded{
+            [&](const Limit& l) { amount += l.amount; },
+            [&](const Market& m) { amount += m.amount; },
+            [](const Cancel&) {},                    // nothing to do, but it must be here
+        }, command);
     }
-    assert(shares == 8);
+    assert(amount == 8);
 
     Command c = Cancel{7};
-    assert(std::holds_alternative<Cancel>(c) && c.index() == 2);
-    if (auto* m = std::get_if<Market>(&c)) assert(false && m);   // null: c holds a Cancel
-    c = Market{Side::buy, 1};                          // assigning switches the active type
-    assert(std::get<Market>(c).qty == 1);              // std::get throws std::bad_variant_access on a mismatch
+    assert(std::holds_alternative<Cancel>(c));
+    assert(std::get_if<Market>(&c) == nullptr);
+    c = Market{Side::sell, 1};
     std::cout << describe(c) << '\n';
 }
 ```
 
-The program prints `market 1`.
+This program prints `sell 1 at any price`.
 
-A `std::variant<A, B, C>` stores one value of one of the listed types, inline, with no heap allocation, plus a small index saying which. `std::visit` calls the function for whichever type is active; with the `overloaded` helper you write one lambda per type, and the compiler refuses to compile if a type has no handler. That is the main reason to choose a variant for messages, commands, tokens and AST nodes: adding a new type turns every place that must handle it into a compile error.
+All functions in one `std::visit` must return the same type.
 
-**Variant or virtual functions?**
+### Practice
 
-| | `std::variant` | base class + `virtual` |
-|---|---|---|
-| set of types | closed, listed in one place | open: anyone can add a derived class |
-| adding an operation | easy: one new `visit` | every class gets a new virtual function |
-| adding a type | every `visit` must handle it | one new class |
-| storage | by value, contiguous in a vector | usually `unique_ptr` per object |
+1. Add `struct Pause {};` to the variant. How many places does the compiler report? (Both calls of `std::visit`.) Undo it.
+2. Remove the lambda for `Cancel` from the second `visit`. Then replace it with `[](const auto&) {}`. What is the disadvantage of this version? (It also accepts every type that is added later, and the compiler no longer reminds you.)
+3. Call `std::get<Limit>(c)` at the end. What happens? (The exception `std::bad_variant_access` ends the program.)
 
-`enum class` gives scoped, strongly typed constants: `Side::buy` doesn't convert to `int` by accident, and two enums can both have a `none` value without clashing. Use `static_cast<int>(side)` when you really need the number.
+**Further reading:** [`std::variant`](https://en.cppreference.com/w/cpp/utility/variant), [`std::visit`](https://en.cppreference.com/w/cpp/utility/variant/visit2)
 
 ## Apply ledger events with std::visit
 id: ledger_balance
@@ -15380,11 +15662,66 @@ int main() {
 ### Editorial
 `std::visit` with one lambda per alternative makes the replay a direct transcription of the rules, and if someone adds a `Refund` event, this function stops compiling until it handles it. `std::map` gives the sorted output for free and its `operator[]` registers every account the moment it is named. Taking two references into a `std::map` is safe even though the second `operator[]` may insert: map nodes never move. The same code with `std::unordered_map` would also be fine for references (nodes don't move there either), but with a `std::vector` of accounts the second insert could reallocate and leave the first reference dangling.
 
-## Callables, std::function and callbacks
+## Store functions for later
 id: cpp_callables
-minutes: 9
-summary: Function pointers, lambdas, function objects, std::function, std::invoke and the lifetime rules for stored callbacks.
-concepts: lambdas, std::function, function objects, callbacks, std::invoke, mutable
+minutes: 11
+summary: Keep functions in variables and containers with std::function, and capture only what still exists when they are called.
+concepts: std::function, callbacks, function objects, function pointers, capture lifetime
+
+**Goal:** store a function now and call it later. You need lambdas and the lesson on references that outlive their object.
+
+A button doesn't know what should happen when someone clicks on it. The program that uses the button knows. So it gives the button a function, and the button calls it at the right time. Such a function is a **callback**. The same pattern appears in timers, network libraries and tables of commands.
+
+### What can be called?
+
+| Kind | Example |
+|---|---|
+| Function | `int twice(int x) { return 2 * x; }` |
+| Lambda | `[base](int x) { return x + base; }` |
+| Object with a call operator | `struct Scale { int factor; int operator()(int x) const { return factor * x; } };` |
+
+A lambda is a short way to write the third one. The compiler creates a class for it, and the captured variables become its members. So every lambda has its own type, even if two of them look the same.
+
+### One type for all of them
+
+A vector needs one type for all elements. `std::function<int(int)>` can contain anything that can be called with an `int` and returns an `int`:
+
+| Code | Meaning |
+|---|---|
+| `std::function<int(int)> f = twice;` | Contains a function |
+| `f = [base](int x) { return x + base; };` | Now contains a lambda with its captured variable |
+| `f(5)` | Calls it |
+| `if (f)` | Does it contain something? Calling an empty one throws an exception |
+
+This flexibility has a price: a call takes a detour, and large captures need memory from the heap. So use `std::function` where you **store** functions. If a function is only passed on and called immediately, a template is faster:
+
+| Parameter | Use it if |
+|---|---|
+| `template <class F>` with `F f` | It is called right away, as in the standard algorithms |
+| `std::function<void(int)>` | It is stored, or there are different ones in one container |
+| `void (*f)(int)` | A C library requires it. Only works without captures |
+
+### Captures must live long enough
+
+A callback often runs when the function that created it ended long ago. Then this lambda is dangerous:
+
+`button.on_click([&] { ++clicks; });`
+
+`[&]` stores a reference to `clicks`. If `clicks` was a local variable, the reference is dangling. The same applies to `[this]` when the object ends before the callback does.
+
+| Capture | Safe if |
+|---|---|
+| `[clicks]` | Always, it is a copy. Changes don't reach the original |
+| `[&clicks]` | `clicks` certainly lives longer than the callback |
+| `[data = std::move(data)]` | Always. The lambda is the new owner |
+| `[shared]` with a `std::shared_ptr` | Always. The lambda is one of the owners |
+| `[weak]` with a `std::weak_ptr` | Always, if the lambda checks `lock()`. It doesn't keep the object alive |
+
+### Callbacks that change the list
+
+A list of callbacks has another trap. While you go through the list, a callback can add or remove one, for example itself. This changes the vector in the middle of the loop, and its iterators become invalid. So decide what should happen then, and go through a copy of the list if necessary.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -15393,63 +15730,63 @@ concepts: lambdas, std::function, function objects, callbacks, std::invoke, muta
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 int twice(int x) { return 2 * x; }
 
-struct Scale {                                   // a function object: a class with operator()
-    int k;
-    int operator()(int x) const { return k * x; }
+struct Scale {
+    int factor;
+    int operator()(int x) const { return factor * x; }
 };
 
-int apply(const std::function<int(int)>& f, int x) { return f(x); }   // any callable int(int)
+class Button {
+public:
+    void on_click(std::function<void()> f) { callbacks_.push_back(std::move(f)); }
+    void click() const {
+        for (const std::function<void()>& f : callbacks_) f();
+    }
 
-template <class F>
-int apply_fast(F&& f, int x) { return std::invoke(f, x); }            // no type erasure
+private:
+    std::vector<std::function<void()>> callbacks_;
+};
+
+void connect(Button& button, const std::shared_ptr<int>& clicks) {
+    int step = 1;
+    button.on_click([clicks, step] { *clicks += step; });     // step is copied
+}
 
 int main() {
-    int (*fp)(int) = &twice;                     // a plain function pointer
-    auto add = [](int a, int b) { return a + b; };
     int base = 10;
-    auto plus_base = [base](int x) { return x + base; };
-    assert(fp(4) == 8 && add(2, 3) == 5 && plus_base(1) == 11 && Scale{3}(5) == 15);
+    std::vector<std::function<int(int)>> steps{twice, Scale{3}, [base](int x) { return x + base; }};
+    int value = 1;
+    for (const std::function<int(int)>& step : steps) value = step(value);      // 2, 6, 16
+    assert(value == 16);
 
-    std::vector<std::function<int(int)>> steps{twice, Scale{3}, plus_base, [](int x) { return -x; }};
-    int v = 1;
-    for (const auto& f : steps) v = f(v);        // 1 -> 2 -> 6 -> 16 -> -16
-    assert(v == -16 && apply(Scale{2}, 21) == 42 && apply_fast(twice, 5) == 10);
+    std::map<std::string, std::function<int(int, int)>> commands{
+        {"add", [](int a, int b) { return a + b; }},
+        {"max", [](int a, int b) { return a > b ? a : b; }},
+    };
+    assert(commands.at("max")(2, 7) == 7);
 
-    auto counter = [n = 0]() mutable { return ++n; };   // init-capture; mutable lets it change its copy
-    counter(); counter();
-    assert(counter() == 3);
-
-    std::map<std::string, std::function<double(double, double)>> ops{
-        {"+", std::plus<>()}, {"*", std::multiplies<>()}, {"max", [](double a, double b) { return a > b ? a : b; }}};
-    assert(ops["*"](3, 4) == 12 && ops.at("max")(2, 7) == 7);
-
-    std::function<void()> empty;
-    assert(!empty);                              // calling it would throw std::bad_function_call
-
-    auto data = std::make_shared<std::vector<int>>(3, 1);
-    std::function<int()> later = [data] { return static_cast<int>(data->size()); };   // shares ownership
-    data.reset();
-    std::cout << later() << ' ' << v << '\n';    // still safe: the lambda keeps the vector alive
+    auto clicks = std::make_shared<int>(0);
+    Button button;
+    connect(button, clicks);
+    button.click();
+    button.click();
+    std::cout << value << ' ' << *clicks << '\n';
 }
 ```
 
-The program prints `3 -16`.
+This program prints `16 2`.
 
-Everything you can call with `f(args)` is a **callable**: functions, function pointers, lambdas and objects with `operator()`. A lambda is shorthand for a small class whose members are the captures. Each lambda has its own unnamed type, so store one in `auto`, pass it to a template (`F&& f`, as the standard algorithms do), or erase its type with `std::function<R(Args...)>`.
+### Practice
 
-| Use | When |
-|---|---|
-| template parameter `F` | the callable is used right away (algorithms, `apply_fast`): inlined, zero overhead |
-| `std::function<R(Args...)>` | you store callables of different types: callbacks, handlers, a command table |
-| function pointer | C APIs, or functions without captures |
+1. In `connect`, capture `step` by reference: `[clicks, &step]`. Run it with `-fsanitize=address`. What is reported? (`stack-use-after-return` or `stack-use-after-scope`. Some versions need `ASAN_OPTIONS=detect_stack_use_after_return=1`.) Undo it.
+2. Add the command `"sub"` to the map without changing any other line. Then call a command that doesn't exist with `commands["div"](1, 2)`. Why does this fail differently from `at`? (`[]` creates an empty `std::function`, and calling it throws `std::bad_function_call`.)
+3. Write a function `repeat(int n, f)` that calls `f` `n` times. Which kind of parameter fits? (A template: `f` is not stored.)
 
-`std::function` may allocate and calls through an indirection, so keep it out of the innermost loops. `std::invoke(f, args...)` calls anything callable, including member pointers such as `&Fill::price`.
-
-**Stored callbacks outlive the scope that created them.** Capture by value, move ownership in (`[buf = std::move(buf)]`), or capture a `shared_ptr`. A `[&]` or `[this]` capture in a stored callback dangles once the locals or the object are gone. A lambda's by-value captures are `const` unless the lambda is `mutable`.
+**Further reading:** [`std::function`](https://en.cppreference.com/w/cpp/utility/functional/function), [Lambda capture](https://en.cppreference.com/w/cpp/language/lambda)
 
 ## Build an event bus with callbacks
 id: event_bus
@@ -15697,6 +16034,368 @@ int main() {
 
 ### Editorial
 Two structures, two jobs: `subs_` answers "is this id live, and what is its handler" in O(1), and each topic's id vector keeps subscription order. Publishing iterates a **copy** of the id list, because a handler that subscribes would `push_back` into the vector being iterated and could reallocate it under the loop. Checking `subs_` before each call honors unsubscribes made by earlier handlers, and copying the `std::function` before calling it keeps the handler alive even if it unsubscribes itself (erasing it from `subs_` would otherwise destroy the closure while it runs). Lazy compaction keeps `unsubscribe` O(1) on average while bounding the dead ids each publish walks over.
+
+## Chapter 12 review
+id: cpp_polymorphism_review
+minutes: 5
+summary: Choose between an interface, a variant and a stored function, and recognize the usual mistakes.
+concepts: review, polymorphism, class design
+
+**Goal:** choose the right way to let the program decide while it runs. The next lab gives you an interface and asks for the class that uses it.
+
+### Which one?
+
+| Question | If yes, use |
+|---|---|
+| Is the type known when the program is compiled? | A template. Nothing has to be decided later |
+| Is there a fixed list of types, and will operations be added? | `std::variant` |
+| Will others add new types? | An interface |
+| Is it only a single function? | `std::function` |
+| Do several functions and their data belong together? | An interface |
+
+### Common mistakes
+
+| Symptom | Likely cause |
+|---|---|
+| The function of the base class is called | The object was copied into a variable of the base type. Or a constructor calls a virtual function |
+| A new function is never called | Its signature differs, and `override` is missing |
+| Resources of a derived class aren't released | The destructor of the base class isn't virtual |
+| A callback reads nonsense | It captured a reference to something that has ended |
+| A crash while callbacks are running | One of them changed the list |
+
+### Objects that contain others of their kind
+
+A class can implement an interface **and** contain objects with the same interface. From outside, the whole group looks like a single object: whoever calls it doesn't notice the difference. A rule can consist of rules, and a drawing of drawings. This pattern is called **composite**.
+
+It often removes special cases. If you catch yourself writing "if it is one, then …, but if there are several, then …", ask whether several can look like one.
+
+## Undo and redo
+id: undo_history
+difficulty: medium
+minutes: 35
+summary: Write the history of an editor that can undo and redo steps, including groups of actions.
+concepts: mixed practice
+
+An editor lets its users undo what they have done. The history shouldn't know which kinds of actions exist. The grader defines this interface before your code:
+
+```cpp
+struct Action {
+    virtual ~Action() = default;
+    virtual void apply() = 0;     // does it, or does it again
+    virtual void revert() = 0;    // restores the state before apply
+};
+```
+
+Write `class History`:
+
+- `explicit History(std::size_t limit)`: at most `limit` steps can be undone (`limit ≥ 1`). If there are more, the oldest is forgotten.
+- `void run(std::unique_ptr<Action> action)`: applies the action and remembers it as a step. Steps that were undone before can no longer be redone.
+- `bool undo()`: reverts the last step. Returns `false` if there is none.
+- `bool redo()`: applies the step again that was undone last. Returns `false` if there is none.
+- `void begin()` and `void end()`: all actions between them form **one** step. Groups can be nested. Then everything inside the outermost group forms one step. A group without any action is not a step.
+- `std::size_t steps() const`: how many steps can be undone.
+
+Actions inside a group are applied immediately, too. `undo`, `redo` and `steps` are never called while a group is open, and each `begin` has its `end`.
+
+With `append x` as an action that adds `x` to a text:
+
+| Call | Text | Can be undone | Can be redone |
+|---|---|---|---|
+| `run(append a)` | `a` | 1 | 0 |
+| `begin()`, `run(append b)`, `run(append c)`, `end()` | `abc` | 2 | 0 |
+| `undo()` | `a` | 1 | 1 |
+| `redo()` | `abc` | 2 | 0 |
+| `undo()`, `run(append d)` | `ad` | 2 | 0 |
+
+An action can only be reverted if the state is the same as directly after it was applied. The grader also counts the actions that exist. Whatever can neither be undone nor redone must be destroyed immediately.
+
+### Hints
+- How can a whole group become something that the history can treat like a single action?
+- In which order must the actions of a group be reverted?
+- Two containers are enough: one for the steps that can be undone, one for those that can be redone. What moves where during `undo`, `redo` and `run`? The limit removes elements at the other end.
+
+### Starter
+```cpp
+#include <cstddef>
+#include <memory>
+
+class History {
+public:
+    explicit History(std::size_t limit) {}
+    void run(std::unique_ptr<Action> action) {}
+    bool undo() { return false; }
+    bool redo() { return false; }
+    void begin() {}
+    void end() {}
+    std::size_t steps() const { return 0; }
+};
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <deque>
+#include <memory>
+#include <utility>
+#include <vector>
+
+class Group : public Action {
+public:
+    void add(std::unique_ptr<Action> action) { actions_.push_back(std::move(action)); }
+    bool empty() const { return actions_.empty(); }
+
+    void apply() override {
+        for (const std::unique_ptr<Action>& action : actions_) action->apply();
+    }
+    void revert() override {
+        for (std::size_t i = actions_.size(); i-- > 0;) actions_[i]->revert();     // the last one first
+    }
+
+private:
+    std::vector<std::unique_ptr<Action>> actions_;
+};
+
+class History {
+public:
+    explicit History(std::size_t limit) : limit_(limit) {}
+
+    void run(std::unique_ptr<Action> action) {
+        action->apply();
+        undone_.clear();
+        if (depth_ > 0) {
+            group_->add(std::move(action));
+        } else {
+            remember(std::move(action));
+        }
+    }
+
+    bool undo() {
+        if (done_.empty()) return false;
+        done_.back()->revert();
+        undone_.push_back(std::move(done_.back()));
+        done_.pop_back();
+        return true;
+    }
+
+    bool redo() {
+        if (undone_.empty()) return false;
+        undone_.back()->apply();
+        done_.push_back(std::move(undone_.back()));
+        undone_.pop_back();
+        return true;
+    }
+
+    void begin() {
+        if (depth_ == 0) group_ = std::make_unique<Group>();
+        ++depth_;
+    }
+
+    void end() {
+        --depth_;
+        if (depth_ == 0 && !group_->empty()) remember(std::move(group_));
+    }
+
+    std::size_t steps() const { return done_.size(); }
+
+private:
+    void remember(std::unique_ptr<Action> step) {
+        done_.push_back(std::move(step));
+        if (done_.size() > limit_) done_.pop_front();
+    }
+
+    std::size_t limit_;
+    std::deque<std::unique_ptr<Action>> done_;       // the last one can be undone next
+    std::vector<std::unique_ptr<Action>> undone_;    // the last one can be redone next
+    std::unique_ptr<Group> group_;                   // the open group
+    int depth_ = 0;                                  // how many groups are open
+};
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(limit, ops):
+    # A step is a list of (text before, text after); both stacks hold steps.
+    text, done, undone, group, depth, out = "", [], [], [], 0, []
+    for op in ops:
+        name = op[0]
+        if name in ("append", "cut", "reverse"):
+            before = text
+            text = text + op[1] if name == "append" else text[:max(0, len(text) - op[1])] if name == "cut" else text[::-1]
+            undone = []
+            group.append((before, text))
+            if depth == 0:
+                done, group = (done + [group])[-limit:], []
+        elif name == "begin":
+            depth += 1
+        elif name == "end":
+            depth -= 1
+            if depth == 0 and group:
+                done, group = (done + [group])[-limit:], []
+        elif name == "undo":
+            out.append(bool(done))
+            if done:
+                step = done.pop()
+                undone.append(step)
+                text = step[0][0]
+        elif name == "redo":
+            out.append(bool(undone))
+            if undone:
+                step = undone.pop()
+                done.append(step)
+                text = step[-1][1]
+        out.append([text, len(done) if depth == 0 else -1, sum(map(len, done + undone)) + len(group)])
+    return out + [0]
+
+
+FIXED = [
+    [5, [["append", "a"], ["begin"], ["append", "b"], ["append", "c"], ["end"], ["undo"], ["redo"], ["undo"], ["append", "d"],
+         ["redo"], ["undo"], ["undo"], ["undo"]]],
+    [1, [["undo"], ["redo"]]],
+    [2, [["append", "a"], ["append", "b"], ["append", "c"], ["undo"], ["undo"], ["undo"], ["redo"], ["redo"], ["redo"]]],
+    [3, [["begin"], ["end"], ["undo"], ["append", "x"], ["undo"], ["begin"], ["begin"], ["end"], ["end"], ["redo"]]],
+    [3, [["begin"], ["append", "ab"], ["begin"], ["append", "c"], ["end"], ["reverse"], ["cut", 1], ["end"], ["undo"], ["redo"],
+         ["undo"], ["undo"]]],
+    [2, [["append", "abc"], ["cut", 2], ["reverse"], ["undo"], ["undo"], ["redo"], ["append", "z"], ["redo"], ["undo"]]],
+    [1, [["begin"], ["append", "a"], ["append", "b"], ["append", "c"], ["end"], ["append", "d"], ["undo"], ["undo"]]],
+    [4, []],
+]
+
+
+def generated(seed, n):
+    rng = random.Random(seed)
+    ops, depth = [], 0
+    for _ in range(n):
+        r = rng.random()
+        if r < 0.25:
+            ops.append(["append", "".join(rng.choice("abcdef") for _ in range(rng.randint(1, 4)))])
+        elif r < 0.35:
+            ops.append(["cut", rng.randint(1, 6)])
+        elif r < 0.42:
+            ops.append(["reverse"])
+        elif r < 0.52 and depth < 3:
+            ops.append(["begin"])
+            depth += 1
+        elif depth:
+            if r < 0.8:
+                ops.append(["end"])
+                depth -= 1
+        else:
+            ops.append(["undo"] if r < 0.8 else ["redo"])
+    return {"limit": rng.randint(1, 6), "ops": ops + [["end"]] * depth}
+
+
+def cases():
+    return [{"limit": limit, "ops": ops} for limit, ops in FIXED] + [
+        {**generated(s, 250), "_name": f"random {s}"} for s in range(10)]
+
+
+def build():
+    return Problem(slug="undo_history", title="Undo and redo", difficulty="medium", summary="mixed practice",
+                   params=["limit", "ops"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include <algorithm>
+#include <cstddef>
+#include <memory>
+#include <string>
+
+struct Action {
+    virtual ~Action() = default;
+    virtual void apply() = 0;
+    virtual void revert() = 0;
+};
+
+#include "solution.cpp"
+
+namespace grader {
+
+int living = 0;
+
+struct Counted : Action {
+    Counted() { ++living; }
+    Counted(const Counted&) = delete;
+    ~Counted() override { --living; }
+};
+
+struct Append : Counted {
+    std::string& text;
+    std::string add;
+    Append(std::string& t, std::string a) : text(t), add(std::move(a)) {}
+    void apply() override { text += add; }
+    void revert() override { text.resize(text.size() - std::min(text.size(), add.size())); }
+};
+
+struct Cut : Counted {
+    std::string& text;
+    std::size_t count;
+    std::string removed;
+    Cut(std::string& t, std::size_t n) : text(t), count(n) {}
+    void apply() override {
+        const std::size_t keep = text.size() - std::min(text.size(), count);
+        removed = text.substr(keep);
+        text.resize(keep);
+    }
+    void revert() override { text += removed; }
+};
+
+struct Reverse : Counted {
+    std::string& text;
+    explicit Reverse(std::string& t) : text(t) {}
+    void apply() override { std::reverse(text.begin(), text.end()); }
+    void revert() override { apply(); }
+};
+
+}  // namespace grader
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto limit = gym::as<std::size_t>(args[0]);
+        const gym::Json& ops = args[1];
+        return gym::timed([&] {
+            grader::living = 0;
+            std::string out = "[";
+            auto put = [&](const std::string& v) { out += (out.size() > 1 ? "," : "") + v; };
+            {
+                std::string text;
+                History history(limit);
+                int depth = 0;
+                for (const gym::Json& op : ops.items) {
+                    auto name = gym::as<std::string>(op.items[0]);
+                    if (name == "append") history.run(std::make_unique<grader::Append>(text, gym::as<std::string>(op.items[1])));
+                    else if (name == "cut") history.run(std::make_unique<grader::Cut>(text, gym::as<std::size_t>(op.items[1])));
+                    else if (name == "reverse") history.run(std::make_unique<grader::Reverse>(text));
+                    else if (name == "begin") { history.begin(); ++depth; }
+                    else if (name == "end") { history.end(); --depth; }
+                    else if (name == "undo") put(gym::dump(history.undo()));
+                    else if (name == "redo") put(gym::dump(history.redo()));
+                    const long long steps = depth == 0 ? static_cast<long long>(history.steps()) : -1;
+                    put("[" + gym::dump(text) + "," + gym::dump(steps) + "," + gym::dump(grader::living) + "]");
+                }
+            }
+            put(gym::dump(grader::living));
+            return gym::Raw{out + "]"};
+        });
+    });
+}
+```
+
+### Editorial
+The interface leaves only one question open: what is a group? If `Group` implements `Action` itself, the history has nothing to distinguish. It stores steps, and each step can be applied and reverted. Whether it consists of one action or of twenty doesn't matter. This is the composite pattern from the review.
+
+A group is reverted from the last action to the first. Each action expects the state that it left behind itself, and only this order restores it. When the group is applied again, the order is the original one.
+
+Nested groups need no nested objects here. Only the outermost group forms a step, so a counter is enough: `begin` increases it, and `end` finishes the group when it returns to 0.
+
+`undo` moves a step from one container to the other, and `redo` moves it back. The step isn't created again, so it still has what it remembered, such as the text that was cut. `run` empties the second container: after a new action, the old steps no longer fit the state. The `unique_ptr` destroys whatever is removed, through the virtual destructor of `Action`.
+
+The steps that can be undone are in a `std::deque`, because the limit removes the oldest one at the front. With a vector, all others would have to move up.
 
 # 13 · Vocabulary types and zero-copy text
 `optional`, `variant` and `string_view` say what a function returns without extra allocations.
