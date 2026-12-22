@@ -6,7 +6,7 @@ cost and how long it took (seconds to the end, seconds to the first visible toke
 Built in, each offered only when its key is set in the board's environment (deployment secrets, never
 the store, never a request):
 
-    claude   Anthropic Messages API        ANTHROPIC_API_KEY   GYMHUB_TUTOR_MODEL (default claude-sonnet-5-5)
+    claude   Anthropic Messages API        ANTHROPIC_API_KEY   GYMHUB_TUTOR_MODEL (default claude-sonnet-5-6)
     openai   OpenAI Chat Completions       OPENAI_API_KEY      GYMHUB_OPENAI_MODEL (default gpt-6.2-sol); also openai-astra (gpt-6.3-astra), openai-luna (gpt-6-luna) and any other GPT-6+ the key lists
 
     qwen4    Qwen4-35B-A3B on Modal        Modal token (below)  GYMHUB_QWEN4_ENDPOINT (default the shared gymhub-qwen4 endpoint)
@@ -42,7 +42,10 @@ from pathlib import Path
 
 import httpx
 
+# platform.claude.com pricing, December 2026 (5-minute cache writes).
 ANTHROPIC_PRICES = {
+    "claude-sonnet-5-6": {"input": 2.0, "output": 10.0, "cache_read": 0.10, "cache_write": 2.50},
+    "claude-opus-5-6": {"input": 4.0, "output": 20.0, "cache_read": 0.20, "cache_write": 5.0},
     "claude-haiku-5-5": {"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125},
     "claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "cache_read": 0.10, "cache_write": 2.50},
     "claude-sonnet-5": {"input": 2.0, "output": 10.0, "cache_read": 0.20, "cache_write": 2.50},
@@ -200,7 +203,8 @@ class Reply:
 
 
 ALL_EFFORTS = tuple(EFFORTS)
-CLAUDE_NAMES = {"claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-opus-5-5": "Claude Opus 5.5", "claude-haiku-5-5": "Claude Haiku 5.5",
+CLAUDE_NAMES = {"claude-sonnet-5-6": "Claude Sonnet 5.6", "claude-opus-5-6": "Claude Opus 5.6",
+                "claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-opus-5-5": "Claude Opus 5.5", "claude-haiku-5-5": "Claude Haiku 5.5",
                 "claude-fable-5-2": "Claude Fable 5.2"}
 
 
@@ -220,8 +224,8 @@ def builtin() -> list[Provider]:
     """One key can serve several models: with ANTHROPIC_API_KEY set, the picker offers Sonnet (the default tutor),
     Opus and Haiku; GYMHUB_TUTOR_MODEL changes the first one's model."""
     return [
-        _claude("claude", os.environ.get("GYMHUB_TUTOR_MODEL", "claude-sonnet-5-5")),
-        _claude("claude-opus", "claude-opus-5-5"),
+        _claude("claude", os.environ.get("GYMHUB_TUTOR_MODEL", "claude-sonnet-5-6")),
+        _claude("claude-opus", "claude-opus-5-6"),
         _claude("claude-haiku", "claude-haiku-5-5"),
         _gpt("openai", os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol")),
         _gpt("openai-astra", "gpt-6.3-astra"),

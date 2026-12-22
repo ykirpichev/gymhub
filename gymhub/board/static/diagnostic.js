@@ -19,11 +19,13 @@ const courseDiagnostic = (() => {
     return `<div class="diagnostic-entry">
       <a class="button" href="${url}${report ? "results" : "start"}">${report ? "My diagnostic results" : "Find my starting point"} →</a>
       ${report ? `<a href="${url}start">Retake</a>` : `<span class="muted small">${count} questions · Untimed · Optional</span>`}
+      ${mock ? `<a class="button" href="${url}mock">Timed mock papers →</a>` : ""}
       ${labs ? `<a href="${url}labs">Interactive experiments</a>` : ""}
-      ${sharing ? `<a href="${url}share">Share progress</a>` : ""}
-      <a href="${url}readiness">Readiness &amp; daily drill</a>
-      ${mock ? `<a class="button" href="${url}mock">Timed mock papers →</a><a href="${url}plan">My mock study plan</a>
-        <a href="${url}quiz">10-minute quiz</a>` : ""}
+      <details class="diagnostic-more"><summary>More practice tools</summary>
+        ${mock ? `<a href="${url}plan">My mock study plan</a> <a href="${url}quiz">10-minute quiz</a>` : ""}
+        <a href="${url}readiness">Readiness &amp; daily drill</a>
+        ${sharing ? `<a href="${url}share">Share progress</a>` : ""}
+      </details>
     </div>`;
   }
 

@@ -69,12 +69,14 @@ async function check(browser, width, ide = false) {
   if (ide) {
     // Cover the preview with the reference while keeping the active code editor usable.
     await page.keyboard.press("Escape");
+    await page.locator("#ide-side-problems").click();
     await page.locator('.ide-node.file[data-slug="grid_shortest_path"][data-lang="cpp"]').click();
     await page.locator('[data-language="cpp"][data-quick-refresher]').waitFor();
     await button.click();
     await drawer.locator(".syntax code").filter({hasText:"q.front"}).waitFor();
     await shot("cpp");
     await page.keyboard.press("Escape");
+    await page.locator('.ide-tree-track[data-track="Deep dive: string indexes"]').click();
     await page.locator('.ide-node.exercise[data-slug="prompt_suffix_trie"]').click();
     await page.locator('[data-quick-refresher="algo/prompt_suffix_trie"]').waitFor();
     await page.locator('.ide-node.file[data-slug="grid_shortest_path"][data-kind="problem"]').click();

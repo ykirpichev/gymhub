@@ -369,7 +369,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   }
 
   async function list() {
-    if (typeof setCrumbs === "function") setCrumbs([["Papers", null]]);
+    if (typeof setCrumbs === "function") setCrumbs([]);
     document.title = "Papers · GymHub";
     view.innerHTML = `<div class="studio papers">
       <header class="studio-head">

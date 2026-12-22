@@ -1,9 +1,11 @@
 """Each language has a standalone course, editor, grader and reader."""
 
+import ast
 import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -26,7 +28,7 @@ def test_activities(course):
     assert [lang["id"] for lang in course.langs] == [course.id]
     tracks = {
         "python": 16,
-        "rust": 22,
+        "rust": 28,
         "cpp": 23,
         "rattle": 22,
     }
@@ -42,7 +44,7 @@ def test_activities(course):
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
         "python": 57,
-        "rust": 31,
+        "rust": 45,
         "cpp": 77,
         "rattle": 58,
     }
@@ -56,7 +58,10 @@ def test_activities(course):
                        "rust_reader", "text_stats", "rust_cli",
                        "borrow_or_own", "drop_guard", "slice_runs", "smallest_positions", "sensor_order",
                        "parse_version", "rotate_array", "all_macro", "decode_records", "retry_delays",
-                       "endpoint_list", "ordered_messages", "countdown_poll", "stream_search", "search_cli"],
+                       "endpoint_list", "ordered_messages", "countdown_poll", "stream_search", "search_cli",
+                       "lru_bytes", "route_match", "first_fit", "job_queue", "parallel_map", "single_flight",
+                       "run_tasks", "join_limit", "inline_vec", "request_head", "station_stats",
+                       "replay_log", "kv_store", "compact_segments", "kv_cli"],
               "rattle": ["first_program", "syntax_units", "dock_contract", "space_left", "native_proof",
                          "dock_borrow", "dequeue", "admit_batch", "dock_shift", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
@@ -68,6 +73,26 @@ def test_activities(course):
     kinds = [course.meta(slug).get("kind", "code") for slug in slugs]
     assert set(kinds) == {"lesson", "code"}
     assert all(kinds[i - 1] == "lesson" for i, kind in enumerate(kinds) if kind == "code")
+
+
+def python_310_errors(source):
+    """Syntax Python 3.10 rejects: the Jetson worker still runs it."""
+    try:
+        tree = ast.parse(source, feature_version=(3, 10))
+    except SyntaxError as error:
+        return [f"line {error.lineno}: {error.msg}"]
+    # Newer parsers accept these f-strings whatever feature_version says.
+    return [f"line {node.lineno}: backslash inside an f-string expression"
+            for node in ast.walk(tree) if isinstance(node, ast.FormattedValue)
+            and "\\" in (ast.get_source_segment(source, node.value) or "")]
+
+
+def test_graders_parse_on_python_310(course):
+    assert python_310_errors('f"{header.strip(b\' \\t\')}"') or sys.version_info < (3, 12)
+    assert python_310_errors('f"{header}\\n"') == []
+    errors = {str(path.relative_to(course.root)): found for path in course.root.rglob("*.py")
+              if (found := python_310_errors(path.read_text()))}
+    assert errors == {}
 
 
 def test_language_graders(course):
@@ -105,6 +130,15 @@ def test_rust_lesson_examples(course, tmp_path):
             path.write_bytes("tea\ncafé\r\ntea tea".encode())
             assert subprocess.check_output([binary, "tea", path], text=True) == "1:tea\n3:tea tea\n"
             assert subprocess.check_output([binary, "fé"], input=sample, text=True) == "1:café au\n"
+        if slug == "kv_cli":
+            path = tmp_path / "shop.log"
+            def kv(*args):
+                return subprocess.check_output([binary, path, *args], text=True)
+            kv("put", "tea", "green")
+            kv("put", "milk", "oat")
+            path.write_bytes(path.read_bytes()[:-3])
+            assert (kv("get", "tea"), kv("get", "milk"), path.stat().st_size) == ("green\n", "not found\n", 18)
+            assert (kv("delete", "tea"), kv("get", "tea")) == ("true\n", "not found\n")
         if "#[test]" in source:
             subprocess.run([*compiler, "--test"], input=source, text=True, check=True)
             subprocess.run([binary], cwd=tmp_path, check=True)
@@ -127,6 +161,10 @@ def test_rust_lesson_examples(course, tmp_path):
     ("take_replace", "mem::take(&mut self.lines)", "self.lines", "E0507"),
     ("typed_state", "let signed = draft.sign", "draft.render();\n    let signed = draft.sign", "E0599"),
     ("typed_state", "assert_eq!(signed.render()", "draft.len();\n    assert_eq!(signed.render()", "E0382"),
+    ("segment_tree", "at = match self.nodes[at].children.get(part) {",
+     "self.nodes[at].children.entry(part.to_owned()).or_insert_with(|| { self.nodes.push(Node::default()); 0 });\n            at = match self.nodes[at].children.get(part) {", "E0500"),
+    ("merge_neighbors", "while let Some((&s, &e)) = done.range(start..=end).next() {\n        done.remove(&s);\n        end = end.max(e);",
+     "while let Some((s, e)) = done.range(start..=end).next() {\n        done.remove(s);\n        end = end.max(*e);", "E0502"),
 ])
 def test_rust_compiler_diagnostics(course, tmp_path, slug, old, new, code):
     # Make the edit described in the lesson. Check the code, since wording varies by release.
