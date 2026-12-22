@@ -66,7 +66,24 @@ export default course("Python", [
       trace: "try: yield\nexcept BaseException:\n    undo_back_to(mark)\n    raise",
       pitfall: "Catching without raise swallows the error, and the program goes on."},
   ]],
-  ["6 · Types and pattern matching", [
+  ["6 · Files, modules, tests and debugging", [
+    {exercises: "py_text_files error_messages", lesson: "py_text_files",
+      title: "Text files",
+      rule: "Open with a with block and encoding=\"utf-8\". Loop over the file for one line at a time, and strip the line end.",
+      trace: "with open(path, encoding=\"utf-8\") as f:\n    for line in f: ...",
+      pitfall: "Mode \"w\" empties the file at once, before anything is written."},
+    {exercises: "py_testing py_cli py_mutants catch_bugs", lesson: "py_mutants",
+      title: "Tests that catch bugs",
+      rule: "One venv per project. Test the edges of the spec: empty input, size one, exact multiples, the error case and input mutation.",
+      trace: "with pytest.raises(ValueError):\n    chunk([1], 0)",
+      pitfall: "A test that only repeats the happy path passes on most broken versions."},
+    {exercises: "py_debugging fix_usage_report", lesson: "py_debugging",
+      title: "The usual suspects",
+      rule: "Read the traceback from the bottom. Call the function twice. Look for shared defaults, late binding and in-place methods.",
+      trace: "lambda x, n=n: x + n",
+      pitfall: "xs = xs.sort() sets xs to None."},
+  ]],
+  ["7 · Types and pattern matching", [
     {exercises: "py_types py_match match_events", lesson: "py_match",
       title: "Match the shape",
       rule: "A dict pattern needs at least its keys; a list pattern fixes the length unless it has *rest. Specific cases go first.",
@@ -83,7 +100,7 @@ export default course("Python", [
       trace: "obj.__dict__[self.name] = value",
       pitfall: "self.value on the descriptor is shared by all instances."},
   ]],
-  ["7 · Iterators and generators", [
+  ["8 · Iterators and generators", [
     {exercises: "py_generators py_yield batch_scans py_lazy first_errors", lesson: "py_generators",
       title: "Lazy pipelines",
       rule: "A generator runs until the next yield. Chain them and stop early with islice or a break.",
@@ -95,7 +112,7 @@ export default course("Python", [
       trace: "heapq.heappush(h, (ts, i, j))",
       pitfall: "Reading every stream into a list first defeats the point of a merge."},
   ]],
-  ["8 · The standard library toolbox", [
+  ["9 · The standard library toolbox", [
     {exercises: "py_stdlib py_counter top_words py_bisect bucket_latency py_groupby sessionize", lesson: "py_stdlib",
       title: "Reach for the module",
       rule: "Counter counts, defaultdict groups, heapq keeps the top k, bisect finds a position in a sorted list.",
@@ -107,7 +124,7 @@ export default course("Python", [
       trace: "nearest rank = (p * n + 99) // 100",
       pitfall: "0.1 + 0.2 != 0.3, and math.ceil(0.07 * 100) is 8."},
   ]],
-  ["9 · Data structures and algorithms", [
+  ["10 · Data structures and algorithms", [
     {exercises: "py_structures py_bfs py_monotonic window_max py_sorted_queries range_counts py_ordered_dict lru_cache", lesson: "py_structures",
       title: "Pick the structure",
       rule: "deque for queues and windows, sorted list + bisect for range queries, OrderedDict for recency order.",
@@ -124,7 +141,7 @@ export default course("Python", [
       trace: "min(up + 1, left + 1, diagonal + (x != y))",
       pitfall: "The first column of an edit distance is i, not 0."},
   ]],
-  ["10 · Text and data formats", [
+  ["11 · Text and data formats", [
     {exercises: "py_parsing py_validate clean_orders py_recursion flatten_json py_datetime utc_window", lesson: "py_parsing",
       title: "Parse with the library",
       rule: "json.loads, datetime.fromisoformat and csv each define what valid input is. Validate what they return.",
@@ -136,7 +153,7 @@ export default course("Python", [
       trace: "'a,\"b,c\",\"\"\"\"' → ['a', 'b,c', '\"']",
       pitfall: "split(',') breaks quoted commas; re.match ignores trailing garbage."},
   ]],
-  ["11 · Files, bytes and binary formats", [
+  ["12 · Files, bytes and binary formats", [
     {exercises: "py_files safe_write py_seek tail_lines", lesson: "py_files",
       title: "Files",
       rule: "Write a temporary file next to the target, then os.replace. To read the end, seek there and read blocks backwards.",
@@ -148,7 +165,7 @@ export default course("Python", [
       trace: "size, crc = struct.unpack_from(\">II\", data, pos)",
       pitfall: "data = data[n:] copies the rest every time: quadratic."},
   ]],
-  ["12 · SQL with sqlite3", [
+  ["13 · SQL with sqlite3", [
     {exercises: "py_sql_basics py_sqlite count_visits", lesson: "py_sqlite",
       title: "Write in a transaction",
       rule: "Pass values with ?. Put one batch in one with db: block. Use an upsert instead of SELECT, then INSERT.",
@@ -160,7 +177,7 @@ export default course("Python", [
       trace: "COUNT(CASE WHEN x > 4 THEN 1 END)",
       pitfall: "A query per row (N+1) is fast on a laptop and slow across a network."},
   ]],
-  ["13 · Concurrency", [
+  ["14 · Concurrency", [
     {exercises: "py_concurrency py_locks worker_pool py_pools", lesson: "py_concurrency",
       title: "Threads and worker pools",
       rule: "Threads for blocking I/O, processes for CPU. Hand work to a fixed set of threads through a queue.Queue.",
@@ -176,18 +193,6 @@ export default course("Python", [
       rule: "Many callers can await one task through shield. A future lets one batch answer many callers.",
       trace: "fut = loop.create_future()\npending.append((item, fut))\nreturn await fut",
       pitfall: "Cancel the timer when a batch leaves early, or it cuts the next one short."},
-  ]],
-  ["14 · Modules, tests and debugging", [
-    {exercises: "py_testing py_cli py_mutants catch_bugs", lesson: "py_mutants",
-      title: "Tests that catch bugs",
-      rule: "One venv per project. Test the edges of the spec: empty input, size one, exact multiples, the error case and input mutation.",
-      trace: "with pytest.raises(ValueError):\n    chunk([1], 0)",
-      pitfall: "A test that only repeats the happy path passes on most broken versions."},
-    {exercises: "py_debugging fix_usage_report", lesson: "py_debugging",
-      title: "The usual suspects",
-      rule: "Read the traceback from the bottom. Call the function twice. Look for shared defaults, late binding and in-place methods.",
-      trace: "lambda x, n=n: x + n",
-      pitfall: "xs = xs.sort() sets xs to None."},
   ]],
   ["15 · Performance and memory", [
     {exercises: "py_profiling speed_up_report", lesson: "py_profiling",

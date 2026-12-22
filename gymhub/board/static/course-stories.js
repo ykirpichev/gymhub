@@ -50,7 +50,7 @@ const courseStories = {
   },
   python: {
     hook: "Learn Python and its standard library by writing the small tools a backend engineer writes every week.",
-    journey: "Start with your first script, then control flow, collections, functions and classes. Add types and pattern matching, generators, the standard library, and data structures and algorithms. Parse text, recover a binary log and query SQLite. Then run work concurrently, test and debug it, and make it fast. Finish with a build tool that orders targets, skips what hasn't changed and runs the rest in parallel.",
+    journey: "Start with your first script, then control flow, collections, functions and classes. Read files, split programs into modules, test and debug them. Add types and pattern matching, generators, the standard library, and data structures and algorithms. Parse text, recover a binary log and query SQLite. Then run work concurrently and make it fast. Finish with a build tool that orders targets, skips what hasn't changed and runs the rest in parallel.",
     reflect: "Which of your solutions would still be correct and fast with a hundred times the input, and which test shows it?",
     chapters: {
       py_first: "See what happens when a program runs, then use functions, conditions and a loop to bill API calls and format byte counts.",
@@ -58,6 +58,7 @@ const courseStories = {
       py_collections: "Use lists, dicts, sets and sort keys to index documents, rank results and merge outage windows.",
       py_functions: "Use closures, dispatch tables and decorators to build a transform pipeline, retry failed calls and cache results for a while.",
       py_classes: "Use classes, ordering methods and context managers to sort versions, build a rate limiter and roll back failed transactions.",
+      py_text_files: "Read a log file, split code into modules, and use tests and a debugger to catch five broken implementations and fix five bugs in one report.",
       py_types: "Use type hints, match, dataclass fields and descriptors to decode webhooks, load typed configuration and validate settings.",
       py_generators: "Use generators and itertools to batch input, stop early and merge sorted log streams lazily.",
       py_stdlib: "Use Counter, defaultdict, heapq, bisect and Decimal to count, bucket, sessionize and split a bill exactly.",
@@ -66,7 +67,6 @@ const courseStories = {
       py_files: "Use temporary files, seek, bytearray and struct to replace a file safely, show its last lines, split a stream and recover a damaged log.",
       py_sql_basics: "Select and change rows, then use parameters, transactions, upserts and joins to count visits and report the last good deploy.",
       py_concurrency: "Use threads, coroutines and futures to run a worker pool, crawl, hedge requests, share one call between many callers and batch requests.",
-      py_testing: "Use modules, assert-based tests and a debugger to catch five broken implementations and fix five bugs in one report.",
       py_profiling: "Use a profiler and compact arrays to speed up a slow report and store a time series in little memory.",
       py_project: "Order a build graph, compute content keys to skip unchanged targets, and run the rest in parallel.",
     },
