@@ -78,6 +78,12 @@ EDITS = [
     ("edge_strength", [("(image[r + 1][c] - image[r - 1][c]) ** 2", "0")], "FAIL"),
     ("max_unpool", [("[(r, c), (r, c + 1), (r + 1, c), (r + 1, c + 1)]", "[(r + 1, c + 1), (r + 1, c), (r, c + 1), (r, c)]")], "FAIL"),
     ("channel_conv", [("[b + sum(w * row", "[sum(b + w * row")], "FAIL"),
+    ("pool_statistics", [("(v + (m - mean) ** 2)", "v")], "FAIL"),
+    ("pool_statistics", [("(n * m).sum(axis=0) / n.sum()", "m.mean(axis=0)")], "FAIL"),
+    ("masked_blocks", [("(h // size, size, w // size, size)", "(h // size, w // size, size, size)"), ("(1, 3)", "(2, 3)")], "FAIL"),
+    ("masked_blocks", [("np.maximum(count, 1)", "size ** 2")], "FAIL"),
+    ("pick_temperature", [("F.cross_entropy(z / t, y)", "-(z / t).softmax(1)[range(len(y)), y].log().mean()")], "FAIL"),
+    ("pick_temperature", [("range(len(losses))", "reversed(range(len(losses)))")], "FAIL"),
 ]
 
 

@@ -109,14 +109,14 @@ def test_round_two_mock(board, people, course):
     prompts = who.get(path).json()
     assert len(prompts["questions"]) == 20 and len(prompts["coding"]) == 8
     assert not any({"answer", "hints", "editorial"} & p.keys() for p in prompts["questions"] + prompts["coding"])
-    keys = "010 c 002 d 080 020 099 036 078 289 018 011 240 b 050 287 060 010 014 256".split()
+    keys = "080 b 020 d 080 020 324 017 088 040 075 015 025 875 160 100 075 012 011 024".split()
 
     def grade(answers):
-        return who.post(path, headers=H, json={"version": 1, "answers": answers})
+        return who.post(path, headers=H, json={"version": form.version, "answers": answers})
 
     assert grade({}).json()["points"] == 30
     assert grade(dict(zip(form.questions, keys))).json()["points"] == 150
-    assert grade({"speed_1_1": "10"}).json()["points"] == 28.5
+    assert grade({"two_stage_screen": "80"}).json()["points"] == 28.5
     assert grade({"colab_loss": "A"}).status_code == 409
 
 
@@ -128,7 +128,7 @@ def test_round_two_timed_browser(live_board):
 
 def test_round_two_shape(course):
     kinds_seen = Counter(course.meta(s)["kind"] for s in course.slugs())
-    assert kinds_seen == {"lesson": 14, "answer": 145, "choice": 30, "code": 47, "order": 3, "match": 2, "fill": 2, "essay": 2}
+    assert kinds_seen == {"lesson": 14, "answer": 146, "choice": 29, "code": 47, "order": 3, "match": 2, "fill": 2, "essay": 2}
     assert len(course.slugs()) == 245
     for track in course.manifest["tracks"]:
         boss = course.meta(track["boss"])
