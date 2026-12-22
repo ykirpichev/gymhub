@@ -26659,130 +26659,371 @@ The pages in `size` are counted separately. `pages_.size()` would include those 
 This technique is called **single flight**. The next chapter has a tool that shortens it: a `std::shared_future` is a result that many threads can wait for, with its exception.
 
 # 19 · Modern concurrency: futures, stop tokens, semaphores and coroutines
-Results and errors across threads, cooperative cancellation, C++20 coordination types, and coroutines.
+Bring results and errors back from other threads, stop work that nobody needs any more, limit how much runs at once, and write functions that can pause.
 
-## Futures, promises and async
+## Get a result from another thread
 id: cpp_futures
-minutes: 8
-summary: Get a result, or an exception, back from another thread with std::async, std::promise and std::packaged_task.
-concepts: std::future, std::async, std::promise, std::packaged_task, exceptions
+minutes: 9
+summary: Start a function with std::async, and receive its result or its exception through a future.
+concepts: std::future, std::async, launch policy, exceptions, wait_for
+
+**Goal:** run a function in the background and use its return value. You need threads from chapter 18 and exceptions from chapter 16.
+
+A travel page asks for flights and for hotels. Each request takes a second. One after the other, the user waits two seconds. With a `std::jthread` both can run at the same time, but a thread has no return value. You need a variable for the result, and an exception would end the program.
+
+### Future
+
+A **future** is a ticket for a result that comes later. `std::async` runs a function in another thread and gives you the ticket:
+
+```cpp
+std::future<int> flights = std::async(std::launch::async, find_flights, "Rome");
+int hotels = find_hotels("Rome");              // meanwhile, in this thread
+int total = flights.get() + hotels;            // waits if necessary
+```
+
+| Write | Meaning |
+|---|---|
+| `f.get()` | Waits for the result and returns it. If the function threw an exception, `get` throws it here. **Only once** per future |
+| `f.wait()` | Waits, without taking the result |
+| `f.wait_for(100ms)` | Waits at most this long. Returns `std::future_status::ready` or `timeout` |
+| `f.valid()` | Is there still a result to get? `false` after `get` |
+
+So an error in the other thread isn't lost, and you handle it where you use the result.
+
+### Three traps
+
+| Trap | What happens | Do this |
+|---|---|---|
+| `std::async(f)` without `std::launch::async` | The library may run `f` only when you call `get`, in your own thread | Always write the policy |
+| `std::async(std::launch::async, f);` without keeping the future | The destructor of the future waits until `f` has finished. Nothing runs at the same time | Store the future in a variable |
+| Arguments | They are copied. For references, that doesn't compile, or the change is made to a copy | Pass `std::cref(v)` or `std::ref(v)`, or use a lambda. The object must live long enough |
+
+### When to use it
+
+`std::async` usually starts a new thread for each call. That is fine for a few large tasks. For thousands of small ones, you build a thread pool later in this chapter.
+
+### The complete program
 
 ```cpp
 #include <cassert>
+#include <chrono>
 #include <future>
 #include <iostream>
-#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <thread>
-#include <utility>
-#include <vector>
 
-long long sum_range(const std::vector<int>& v, std::size_t from, std::size_t to) {
-    return std::accumulate(v.begin() + from, v.begin() + to, 0LL);
+using namespace std::chrono_literals;
+
+int find_offers(const std::string& kind, const std::string& city) {      // stands for a slow request
+    std::this_thread::sleep_for(20ms);
+    if (city.empty()) throw std::invalid_argument("no city for " + kind);
+    return static_cast<int>(kind.size() + city.size());
 }
 
 int main() {
-    std::vector<int> v(1'000'000, 3);
+    // Two requests at the same time.
+    std::future<int> flights = std::async(std::launch::async, find_offers, "flights", "Rome");
+    const int hotels = find_offers("hotels", "Rome");
+    const int total = flights.get() + hotels;
+    assert(total == 21);
+    assert(!flights.valid());                                 // the result has been taken
 
-    // async: run a function on another thread and keep a future for its result
-    auto left = std::async(std::launch::async, sum_range, std::cref(v), 0, v.size() / 2);
-    long long right = sum_range(v, v.size() / 2, v.size());   // meanwhile, work here
-    assert(left.get() + right == 3'000'000);                  // get() waits, once
-
-    // promise: a thread that is already running sets the value later
-    std::promise<std::string> config;
-    std::future<std::string> ready = config.get_future();
-    std::jthread loader([&config] { config.set_value("timeout=30"); });
-    assert(ready.get() == "timeout=30");
-
-    // packaged_task: wrap a callable now, run it wherever, read the future
-    std::packaged_task<int(int)> square([](int x) {
-        if (x < 0) throw std::invalid_argument("negative");
-        return x * x;
-    });
-    std::future<int> bad = square.get_future();
-    std::jthread worker(std::move(square), -4);
-    std::string error;
+    // The exception arrives at get().
+    std::future<int> broken = std::async(std::launch::async, find_offers, "flights", "");
+    std::string message;
     try {
-        bad.get();                                  // the exception crossed the thread
+        broken.get();
+        assert(false);
     } catch (const std::invalid_argument& e) {
-        error = e.what();
+        message = e.what();
     }
-    std::cout << error << '\n';
+
+    // Look whether the result is there, without waiting long.
+    std::promise<void> open;
+    std::future<int> slow = std::async(std::launch::async, [&] {
+        open.get_future().wait();                             // until main says so
+        return 7;
+    });
+    assert(slow.wait_for(1ms) == std::future_status::timeout);
+    open.set_value();
+    assert(slow.get() == 7);
+
+    std::cout << total << " offers, then: " << message << '\n';
 }
 ```
 
-The program prints `negative`.
+This program prints `21 offers, then: no city for flights`. The next lesson explains `std::promise`.
 
-A `std::future<T>` is the receiving end of a one-shot channel: `get()` blocks until the value is there and returns it (once; a second `get()` is an error). `wait_for(duration)` waits with a timeout and reports `std::future_status::ready` or `timeout`. A `std::promise<T>` is the sending end: `set_value` or `set_exception`, exactly once.
+### Practice
 
-`std::async(std::launch::async, f, args...)` starts `f` on a new thread and returns its future. Pass the policy explicitly: the default may run `f` lazily on the thread that calls `get()`. The future returned by `std::async` also blocks in its destructor until the task finishes, so `std::async(...);` without keeping the result runs synchronously. Arguments are copied; pass `std::cref(v)` to share a large vector.
+1. Call `flights.get()` a second time. What happens? (With GCC, it throws `std::future_error` with the text "No associated state". The standard doesn't promise that, so never rely on it.) Undo it.
+2. Measure the time for both requests with `steady_clock`. Then replace `std::launch::async` with `std::launch::deferred`. What changes? (About 20 ms become about 40 ms: the first request starts only at `get`.) Undo it.
+3. Start ten requests in a loop, store the futures in a `std::vector`, and add up the results in a second loop. Why do you need two loops? (With `get` in the first loop, each request would wait for the one before it.)
 
-`std::packaged_task<R(Args...)>` wraps a callable together with a promise. Calling it, on any thread, stores the result or the exception in its future. Thread pools queue packaged tasks: the caller keeps the future, a worker runs the task. An exception thrown by the task is not lost: `get()` rethrows it in the caller.
+**Further reading:** [`std::async`](https://en.cppreference.com/w/cpp/thread/async), [`std::future`](https://en.cppreference.com/w/cpp/thread/future)
 
-## Cooperative cancellation with stop tokens
-id: cpp_stop_tokens
-minutes: 7
-summary: jthread passes a stop_token; workers check it, condition_variable_any wakes on it, and the destructor requests stop and joins.
-concepts: std::jthread, std::stop_token, std::stop_callback, condition_variable_any
+## Deliver a result yourself
+id: cpp_promises
+minutes: 9
+summary: Fill a future with a promise or a packaged task, and share one result between many threads.
+concepts: std::promise, std::packaged_task, std::shared_future, move-only callables
+
+**Goal:** use futures with your own threads and queues. You need futures from the previous lesson and `std::function` from chapter 12.
+
+`std::async` decides itself where the function runs. In a server you often want something else: a thread that already runs should do the work, or the result comes from a callback. You need the other end of the future.
+
+### Two ends
+
+| End | Type | Who has it |
+|---|---|---|
+| Write the result, once | `std::promise<T>` | The thread that does the work |
+| Read the result, once | `std::future<T>` | The thread that waits |
+
+```cpp
+std::promise<std::string> promise;
+std::future<std::string> future = promise.get_future();
+// in the other thread:
+promise.set_value("ready");                              // or set_exception(…)
+```
+
+If the promise is destroyed without a value, `get` throws `std::future_error` with the reason "broken promise". So the reader never waits forever.
+
+### `std::packaged_task`: a function with a future
+
+With a promise you have to write the `try` and the `catch` yourself. A **packaged task** does that. It wraps a function. When somebody calls it, it puts the return value or the exception into its future:
+
+```cpp
+std::packaged_task<int()> task([] { return 6 * 7; });
+std::future<int> answer = task.get_future();
+std::jthread worker(std::move(task));                    // any thread can call it
+```
+
+This is what thread pools use: the caller keeps the future, and the task goes into a queue.
+
+A packaged task can be moved but not copied. A `std::function` needs something that can be copied. So for a queue of `std::function<void()>`, put the task behind a `std::shared_ptr`:
+
+```cpp
+auto task = std::make_shared<std::packaged_task<int()>>(work);
+queue.push([task] { (*task)(); });
+```
+
+### Many readers
+
+`future.share()` gives a `std::shared_future`. It can be copied, and each copy can call `get` as often as it wants. All of them get the same value or the same exception. With this, a cache can store a result that is still being calculated.
+
+### Which one?
+
+| You want | Use |
+|---|---|
+| One function in the background | `std::async` |
+| A function that a thread of yours calls later | `std::packaged_task` |
+| A result from a callback or from the middle of a function | `std::promise` |
+| Many threads wait for one result | `std::shared_future` |
+| Many values, one after the other | None of them: a queue with a condition variable (chapter 18) |
+
+### The complete program
 
 ```cpp
 #include <cassert>
+#include <functional>
+#include <future>
+#include <iostream>
+#include <memory>
+#include <queue>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+int main() {
+    // A promise: the thread delivers in the middle of its work.
+    std::promise<std::string> promise;
+    std::future<std::string> settings = promise.get_future();
+    std::jthread loader([&promise] {
+        promise.set_value("timeout=30");
+        // … more work after that
+    });
+    assert(settings.get() == "timeout=30");
+
+    // Packaged tasks in a queue. Here main itself calls them.
+    std::queue<std::function<void()>> queue;
+    std::vector<std::future<int>> results;
+    for (int number : {4, -1}) {
+        auto task = std::make_shared<std::packaged_task<int()>>([number] {
+            if (number < 0) throw std::invalid_argument("negative number");
+            return number * number;
+        });
+        results.push_back(task->get_future());
+        queue.push([task] { (*task)(); });
+    }
+    for (; !queue.empty(); queue.pop()) queue.front()();      // no exception comes out here
+    const int square = results[0].get();
+    assert(square == 16);
+    std::string error;
+    try {
+        results[1].get();                                     // it comes out here
+    } catch (const std::invalid_argument& e) {
+        error = e.what();
+    }
+
+    // One result for several threads.
+    std::promise<int> price;
+    std::shared_future<int> shared = price.get_future().share();
+    std::vector<int> seen(3);
+    {
+        std::vector<std::jthread> threads;
+        for (std::size_t i = 0; i < seen.size(); ++i) {
+            threads.emplace_back([shared, &seen, i] { seen[i] = shared.get(); });
+        }
+        price.set_value(99);
+    }
+    assert((seen == std::vector<int>{99, 99, 99}));
+
+    std::cout << square << ", " << error << '\n';
+}
+```
+
+This program prints `16, negative number`.
+
+### Practice
+
+1. Remove `promise.set_value("timeout=30");`. Does the program hang? (Yes: the promise belongs to `main` and still exists, so `get` waits.) Now move the promise into the lambda with `[promise = std::move(promise)]() mutable`. What happens now? (`get` throws "broken promise" when the thread has finished.) Undo it.
+2. Call `set_value` twice for the same promise. What happens? (The second call throws `std::future_error`. In a thread, that ends the program.) Undo it.
+3. Write `queue.push([task = std::move(packaged)]() mutable { task(); });` with a `std::packaged_task` that isn't behind a `shared_ptr`. Why does this not compile? (The lambda can't be copied, but `std::function` needs that. C++23 has `std::move_only_function`.)
+
+**Further reading:** [`std::promise`](https://en.cppreference.com/w/cpp/thread/promise), [`std::packaged_task`](https://en.cppreference.com/w/cpp/thread/packaged_task), [`std::shared_future`](https://en.cppreference.com/w/cpp/thread/shared_future)
+
+## Ask a thread to stop
+id: cpp_stop_tokens
+minutes: 9
+summary: Request a stop, notice it in a loop or while waiting, and let jthread do this at the end of a scope.
+concepts: std::jthread, std::stop_token, std::stop_source, std::stop_callback, condition_variable_any
+
+**Goal:** end a thread early and cleanly. You need condition variables from chapter 18.
+
+A user starts a search in 10 million documents, and closes the window after a second. The search continues for a minute, for nobody.
+
+C++ has no function that ends a thread from outside, and that is a good thing. The thread might hold a lock at this moment, or have half a file written. Instead, somebody **asks** it to stop, and the thread looks at good moments whether it was asked.
+
+### The parts
+
+| Type | Task |
+|---|---|
+| `std::stop_source` | Requests the stop: `source.request_stop()` |
+| `std::stop_token` | Asks whether there was a request: `token.stop_requested()`. Can be copied cheaply |
+| `std::stop_callback` | Calls a function as soon as there is a request |
+
+A `std::jthread` contains a source. If its function has a `std::stop_token` as its first parameter, it gets a token for it:
+
+```cpp
+std::jthread search([](std::stop_token stop) {
+    for (const Document& d : documents) {
+        if (stop.stop_requested()) return;               // a good moment to stop
+        examine(d);
+    }
+});
+search.request_stop();                                   // from any thread
+```
+
+The destructor of `std::jthread` calls `request_stop()` **and** `join()`. So at the end of the scope, the thread is asked to stop, and then the destructor waits for it.
+
+### A thread that sleeps
+
+A thread that waits on a condition variable can't look at a token. `std::condition_variable_any` can wait for both:
+
+```cpp
+if (!ready.wait(lock, stop, [&] { return !jobs.empty(); })) return;
+```
+
+| Situation | `wait` returns |
+|---|---|
+| The condition is true | `true`, also after a stop request |
+| Stop was requested, and the condition is false | `false` |
+
+So this thread still does all jobs that are in the queue, and only then ends. If it should end at once, ask `stop.stop_requested()` in addition.
+
+For everything else that blocks, such as a network connection, use a `std::stop_callback` that closes the connection.
+
+### Rules
+
+| Rule | Otherwise |
+|---|---|
+| Check often enough, about every few milliseconds | The program hangs at the end until the thread notices |
+| Leave the data in order before you return | Others see half of a result |
+| Keep the callback short, without locks that the caller could hold | It runs **inside** `request_stop()`, in the thread that calls it |
+
+### The complete program
+
+```cpp
+#include <atomic>
+#include <cassert>
 #include <condition_variable>
-#include <deque>
 #include <iostream>
 #include <mutex>
+#include <queue>
 #include <stop_token>
 #include <thread>
 #include <vector>
 
 int main() {
-    std::mutex m;
-    std::condition_variable_any work_ready;
-    std::deque<int> jobs;
-    std::vector<int> done;
+    // A loop that looks at its token.
+    std::atomic<long long> examined{0};
+    std::jthread search([&](std::stop_token stop) {
+        while (!stop.stop_requested()) ++examined;            // would never end by itself
+    });
+    while (examined == 0) std::this_thread::yield();
+    search.request_stop();
+    search.join();
 
+    // A worker that sleeps while there is nothing to do.
+    std::mutex mutex;
+    std::condition_variable_any ready;
+    std::queue<int> jobs;
+    std::vector<int> done;                                    // only the worker uses it until join
     {
-        std::jthread worker([&](std::stop_token stop) {   // jthread passes its token first
-            std::unique_lock lock(m);
+        std::jthread worker([&](std::stop_token stop) {
             while (true) {
-                // waits for a job or a stop request; after a stop it still returns
-                // true while jobs remain, so the queue drains before the thread exits
-                if (!work_ready.wait(lock, stop, [&] { return !jobs.empty(); })) return;
-                int job = jobs.front();
-                jobs.pop_front();
-                lock.unlock();
-                done.push_back(job * 10);           // only this thread touches done until join
-                lock.lock();
+                int job = 0;
+                {
+                    std::unique_lock lock(mutex);
+                    if (!ready.wait(lock, stop, [&] { return !jobs.empty(); })) return;
+                    job = jobs.front();
+                    jobs.pop();
+                }
+                done.push_back(job * 10);                     // without the lock
             }
         });
-        for (int j = 1; j <= 3; ++j) {
+        for (int job : {1, 2, 3}) {
             {
-                std::lock_guard g(m);
-                jobs.push_back(j);
+                std::scoped_lock lock(mutex);
+                jobs.push(job);
             }
-            work_ready.notify_one();
+            ready.notify_one();
         }
-    }                                               // ~jthread: request_stop(), then join()
-    assert((done == std::vector<int>{10, 20, 30}));
+    }                                                         // request_stop, then join
+    assert((done == std::vector<int>{10, 20, 30}));           // all jobs were still done
 
+    // A callback for the moment of the request.
     std::stop_source source;
-    int callbacks = 0;
-    std::stop_callback on_stop(source.get_token(), [&] { ++callbacks; });   // runs on request_stop
+    bool closed = false;
+    std::stop_callback on_stop(source.get_token(), [&] { closed = true; });
+    assert(!closed);
     source.request_stop();
-    assert(callbacks == 1 && source.stop_requested());
-    std::cout << done.size() << ' ' << callbacks << '\n';
+    assert(closed);
+    std::cout << done.size() << " jobs done, connection closed\n";
 }
 ```
 
-The program prints `3 1`.
+This program prints `3 jobs done, connection closed`.
 
-C++ has no way to kill a thread safely: it would leave locks held and objects half-built. Cancellation is **cooperative**: someone requests a stop, and the thread checks for it at points where stopping is safe.
+### Practice
 
-`std::jthread` (C++20) owns a `std::stop_source`. If the thread function takes a `std::stop_token` as its first parameter, it receives one. `t.request_stop()` sets it, and the destructor calls `request_stop()` and then `join()`, so a forgotten `join` can't crash the program with `std::terminate` as it does for `std::thread`.
+1. Write `while (true)` in `search`. Where does the program hang? (At `search.join()`. A request has no effect if nobody looks.) Undo it.
+2. Let the worker end at once after a request, even with jobs in the queue. Which line do you add? (After `wait`: `if (stop.stop_requested()) return;`.) Which assert can fail now?
+3. Use `std::condition_variable` instead of `std::condition_variable_any`. What does the compiler say? (An error: its `wait` has no version with a token.)
 
-A loop checks `stop.stop_requested()`. A thread blocked on a condition variable must also be woken: `std::condition_variable_any::wait(lock, stop, pred)` returns when `pred` is true or a stop is requested, and returns `pred()`. So after the stop the worker above keeps taking jobs until the queue is empty, then returns: leaving the block drains the queue, every time, with no sleep. A plain `std::condition_variable` doesn't know about tokens. `std::stop_callback` runs a function when stop is requested, for example to close a socket another thread is blocked on.
+**Further reading:** [`std::stop_token`](https://en.cppreference.com/w/cpp/thread/stop_token), [`std::condition_variable_any::wait`](https://en.cppreference.com/w/cpp/thread/condition_variable_any/wait)
 
 ## Build a thread pool with futures
 id: thread_pool
@@ -27054,80 +27295,143 @@ The pool is a blocking queue of type-erased jobs plus workers that loop over it.
 
 ## Latches, barriers and semaphores
 id: cpp_sync_primitives
-minutes: 8
-summary: C++20's coordination types: wait for N events with a latch, run phases in lockstep with a barrier, cap concurrency with a semaphore.
+minutes: 9
+summary: Wait for several threads once, let threads work in rounds, and limit how many do something at the same time.
 concepts: std::latch, std::barrier, std::counting_semaphore, RAII guards
 
+**Goal:** solve three common tasks without writing a condition variable. You need threads and mutexes from chapter 18.
+
+A server may accept its first request only when four threads have loaded their data. You can build that with a mutex, a counter and a condition variable, in about ten lines. C++20 has a type for it, and two more for similar tasks.
+
+### Three types
+
+| Type | Question | Typical use |
+|---|---|---|
+| `std::latch` | Have `n` things happened? Works once | Start when all are ready |
+| `std::barrier` | Has everybody finished this round? Works again and again | Simulations that calculate step by step |
+| `std::counting_semaphore` | Is one of `n` places free? | At most 10 database connections |
+
+### Latch
+
 ```cpp
-#include <atomic>
+std::latch loaded(4);
+loaded.count_down();          // in each of the four threads
+loaded.wait();                // in the thread that waits for all of them
+```
+
+`arrive_and_wait()` does both. It is useful in tests: all threads start at the same moment.
+
+### Barrier
+
+Each thread calls `arrive_and_wait()` at the end of its round. When the last one has arrived, the barrier calls a function once, if you gave it one. Then all threads continue with the next round. The function must be `noexcept`. During this time nobody else is working, so it can use the data of all threads without a lock.
+
+### Semaphore
+
+A **semaphore** contains a number of free places:
+
+| Write | Meaning |
+|---|---|
+| `std::counting_semaphore<64> places(10);` | 10 free places now, and never more than 64 |
+| `places.acquire()` | Takes a place, or waits for one |
+| `places.release()` | Gives a place back |
+| `places.try_acquire_for(1s)` | Takes a place, or returns `false` after this time |
+
+Unlike a mutex, a semaphore doesn't belong to a thread. Any thread may call `release`. That is why nothing reminds you if you forget it, for example because an exception came in between. The place is then lost forever. So let a destructor do it:
+
+```cpp
+struct Place {
+    explicit Place(std::counting_semaphore<64>& s) : semaphore(s) { semaphore.acquire(); }
+    ~Place() { semaphore.release(); }
+    std::counting_semaphore<64>& semaphore;
+};
+```
+
+### The complete program
+
+```cpp
+#include <algorithm>
 #include <barrier>
 #include <cassert>
 #include <iostream>
 #include <latch>
+#include <mutex>
 #include <semaphore>
 #include <thread>
 #include <vector>
 
-int main() {
-    // latch: the main thread waits until 4 workers have loaded their shard
-    std::latch loaded(4);
-    std::vector<int> shard(4, 0);
-    {
-        std::vector<std::jthread> workers;
-        for (int i = 0; i < 4; ++i) {
-            workers.emplace_back([&, i] {
-                shard[i] = (i + 1) * 100;           // each thread writes its own slot
-                loaded.count_down();                // one-shot: a latch never resets
-            });
-        }
-        loaded.wait();                              // all four counted down
-        assert(shard[0] + shard[3] == 500);
-    }
+using Places = std::counting_semaphore<64>;
 
-    // barrier: 3 threads do 2 phases in lockstep; the completion step runs once per phase
-    int phases_done = 0;
-    std::barrier sync(3, [&]() noexcept { ++phases_done; });
+struct Place {
+    explicit Place(Places& p) : places(p) { places.acquire(); }
+    ~Place() { places.release(); }
+    Place(const Place&) = delete;
+    Place& operator=(const Place&) = delete;
+    Places& places;
+};
+
+int main() {
+    // Latch: wait until four threads have loaded their part.
+    std::latch loaded(4);
+    std::vector<int> parts(4);
+    std::vector<std::jthread> loaders;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        loaders.emplace_back([&, i] {
+            parts[i] = 100;
+            loaded.count_down();
+        });
+    }
+    loaded.wait();
+    assert(std::count(parts.begin(), parts.end(), 100) == 4);
+
+    // Barrier: three runners, two rounds. Between the rounds, one function looks at all of them.
+    std::vector<int> position(3);
+    std::vector<int> best;
+    std::barrier round(3, [&]() noexcept { best.push_back(*std::max_element(position.begin(), position.end())); });
     {
-        std::vector<std::jthread> team;
-        for (int t = 0; t < 3; ++t) {
-            team.emplace_back([&] {
-                for (int phase = 0; phase < 2; ++phase) {
-                    // ... work on this thread's part of the phase ...
-                    sync.arrive_and_wait();         // nobody starts phase 2 until all finish phase 1
+        std::vector<std::jthread> runners;
+        for (std::size_t r = 0; r < position.size(); ++r) {
+            runners.emplace_back([&, r] {
+                for (int i = 0; i < 2; ++i) {
+                    position[r] += static_cast<int>(r) + 1;
+                    round.arrive_and_wait();
                 }
             });
         }
     }
-    assert(phases_done == 2);
+    assert((best == std::vector<int>{3, 6}));
 
-    // semaphore: at most 2 of 6 threads inside the guarded section at once
-    std::counting_semaphore<2> slots(2);
-    std::atomic<int> inside{0}, peak{0};
+    // Semaphore: six clients, two places.
+    Places places(2);
+    std::mutex mutex;
+    int inside = 0, most = 0;
     {
         std::vector<std::jthread> clients;
         for (int c = 0; c < 6; ++c) {
             clients.emplace_back([&] {
-                slots.acquire();                    // blocks while both slots are taken
-                int now = ++inside;
-                int seen = peak.load();
-                while (now > seen && !peak.compare_exchange_weak(seen, now)) {}
+                Place place(places);
+                {
+                    std::scoped_lock lock(mutex);
+                    most = std::max(most, ++inside);
+                }
+                std::scoped_lock lock(mutex);
                 --inside;
-                slots.release();                    // always pair with acquire
             });
         }
     }
-    assert(peak.load() <= 2);
-    std::cout << phases_done << ' ' << (peak.load() <= 2) << '\n';
+    assert(most <= 2 && inside == 0);
+    std::cout << best.size() << " rounds, never more than 2 clients\n";
 }
 ```
 
-The program prints `2 1`.
+This program prints `2 rounds, never more than 2 clients`.
 
-C++20 added three coordination types to `<latch>`, `<barrier>` and `<semaphore>`, each simpler than a mutex plus a condition variable for its job.
+### Practice
 
-A **`std::latch`** counts down from N once: `count_down()` from any thread, `wait()` blocks until zero, `arrive_and_wait()` does both. Use it to wait for N workers to be ready or done. A **`std::barrier`** is reusable: each phase, N threads call `arrive_and_wait()`, the optional completion function runs once (on one of them), and then all continue. It fits simulations and parallel algorithms that must finish one step everywhere before the next. The completion function must be `noexcept`.
+1. Create the latch with 5 instead of 4. What happens? (`wait` never returns, because only four threads count down.) Undo it.
+2. Remove the destructor of `Place`. What happens? (The first two clients take the places, and the other four wait forever.) Undo it.
+3. Replace the semaphore with a mutex. Which number do you get for `most`, and what is the disadvantage? (1. The program is right, but only one client works at a time.)
 
-A **`std::counting_semaphore<Max>`** holds a count of free slots: `acquire()` takes one or blocks, `release()` returns one, and `try_acquire_for(duration)` gives up after a timeout. It caps how many threads use a resource at once: database connections, GPU streams, outgoing requests. A semaphore has no owner, so an exception between `acquire` and `release` leaks a slot forever. Release it from a destructor: a small RAII guard whose constructor acquires and whose destructor releases.
+**Further reading:** [`std::latch`](https://en.cppreference.com/w/cpp/thread/latch), [`std::barrier`](https://en.cppreference.com/w/cpp/thread/barrier), [`std::counting_semaphore`](https://en.cppreference.com/w/cpp/thread/counting_semaphore)
 
 ## Cap concurrent calls with a semaphore
 id: throttle
@@ -27298,78 +27602,156 @@ A semaphore is the right shape for "at most N at once": unlike a mutex it has no
 
 ## Coroutines: functions that pause
 id: cpp_coroutines
-minutes: 10
-summary: What co_yield compiles into: a coroutine frame, a promise_type that decides what the function returns, and a handle that resumes it.
+minutes: 13
+summary: Deliver values one at a time with co_yield, and see which parts make a coroutine work.
 concepts: coroutines, co_yield, promise_type, coroutine_handle, lazy sequences
+
+**Goal:** understand what happens when a function pauses, so that you can write a generator. You need move-only classes that own a resource, from chapter 11.
+
+A function should deliver the lines of a large file, but the caller often needs only the first ten. If it returns a `std::vector`, it reads the whole file. If you write a class with a function `next()`, every local variable becomes a member, and the loop is turned inside out.
+
+A **coroutine** is a function that can pause and continue later at the same place:
+
+```cpp
+Counter evens(int limit) {
+    for (int i = 0; i < limit; i += 2) {
+        co_yield i;                    // deliver i and pause here
+    }
+}
+```
+
+A function is a coroutine if it contains `co_yield`, `co_await` or `co_return`. No thread is involved: it runs only when somebody continues it.
+
+### What happens at the call
+
+<figure>
+<svg viewBox="0 0 600 190" width="600" role="img" aria-label="The caller has a Counter object with a handle. The handle points to the frame on the heap. The frame contains the promise with the current value, the parameters, the local variables and the place where it paused." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M10 60h170v60H10zM300 20h280v150H300zM300 58h280M300 96h280M300 132h280"/>
+<path stroke-width="2.5" d="M180 90h112m-10-6l10 6-10 6"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none">
+<text x="24" y="46">caller</text><text x="24" y="86">Counter c</text><text x="24" y="107">  handle</text>
+<text x="314" y="13">coroutine frame, on the heap</text>
+<text x="314" y="44">promise: current = 4</text><text x="314" y="82">parameter: limit = 7</text>
+<text x="314" y="119">local variable: i = 4</text><text x="314" y="156">paused at: co_yield</text>
+</g>
+</svg>
+<figcaption>The variables of a coroutine don't live on the stack, but in a frame of their own. That is why they survive a pause.</figcaption>
+</figure>
+
+| Part | Task | Who writes it |
+|---|---|---|
+| The **frame** | Holds parameters, local variables and the place of the pause | The compiler |
+| The **promise** (`promise_type`) | Decides what happens at the start, at `co_yield` and at the end | The author of the return type |
+| The **handle** (`std::coroutine_handle`) | Continues the frame or destroys it | The library |
+| The return type, here `Counter` | Owns the handle, and gives the caller simple functions | The author of the return type |
+
+You write such a type once, or take it from a library. The coroutines themselves stay as short as `evens`. This promise has nothing to do with `std::promise`.
+
+### The functions of the promise
+
+The compiler calls them at fixed points:
+
+| Function | When | Usual answer for a generator |
+|---|---|---|
+| `get_return_object()` | At the call | The object for the caller, with the handle |
+| `initial_suspend()` | Before the first line | `std::suspend_always`: pause at once, so nothing runs before somebody asks |
+| `yield_value(v)` | At `co_yield v` | Store `v`, then `std::suspend_always` |
+| `return_void()` | At the end of the function | Nothing |
+| `unhandled_exception()` | If an exception leaves the function | Store it for the caller |
+| `final_suspend()` | At the very end | `std::suspend_always`: keep the frame, so that the caller can ask `done()` |
+
+### The functions of the handle
+
+| Write | Meaning |
+|---|---|
+| `h.resume()` | Continues until the next pause or the end |
+| `h.done()` | Has it reached the end? |
+| `h.promise()` | The promise, with the stored value |
+| `h.destroy()` | Destroys the frame and all local variables in it |
+
+The handle is like a raw pointer: nobody calls `destroy` for you. So the return type owns it, like a `unique_ptr`. It can only be moved, and its destructor destroys the frame. That works during a pause, too, so the caller can stop at any time.
+
+### One trap
+
+Parameters are copied into the frame, but a **reference** stays a reference. With `Counter words(const std::string& text)` and the call `words("a b")`, the string is destroyed after the call. The coroutine reads it later, when it no longer exists. Take parameters by value.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <coroutine>
+#include <exception>
 #include <iostream>
 #include <utility>
 
-// the smallest useful coroutine type: resume it by hand, read the last yielded value
 class Counter {
 public:
     struct promise_type {
         int current = 0;
+
         Counter get_return_object() {
-            return Counter{std::coroutine_handle<promise_type>::from_promise(*this)};
+            return Counter(std::coroutine_handle<promise_type>::from_promise(*this));
         }
-        std::suspend_always initial_suspend() noexcept { return {}; }   // lazy: run nothing yet
-        std::suspend_always final_suspend() noexcept { return {}; }     // keep the frame to read done()
-        std::suspend_always yield_value(int v) noexcept {               // co_yield v lands here
-            current = v;
-            return {};                                                   // ...and pauses
+        std::suspend_always initial_suspend() noexcept { return {}; }
+        std::suspend_always yield_value(int value) noexcept {
+            current = value;
+            return {};
         }
         void return_void() noexcept {}
-        void unhandled_exception() { throw; }
+        void unhandled_exception() { std::terminate(); }      // the next lab does this better
+        std::suspend_always final_suspend() noexcept { return {}; }
     };
 
-    explicit Counter(std::coroutine_handle<promise_type> h) : h_(h) {}
-    Counter(Counter&& o) noexcept : h_(std::exchange(o.h_, {})) {}
-    Counter(const Counter&) = delete;
-    ~Counter() { if (h_) h_.destroy(); }                                // frees the frame
+    Counter(Counter&& other) noexcept : handle_(std::exchange(other.handle_, {})) {}
+    Counter& operator=(Counter&&) = delete;
+    ~Counter() { if (handle_) handle_.destroy(); }
 
-    bool next() {                                   // run until the next co_yield or the end
-        h_.resume();
-        return !h_.done();
+    bool next() {                                             // false at the end
+        handle_.resume();
+        return !handle_.done();
     }
-    int value() const { return h_.promise().current; }
+    int value() const { return handle_.promise().current; }
 
 private:
-    std::coroutine_handle<promise_type> h_;
+    explicit Counter(std::coroutine_handle<promise_type> handle) : handle_(handle) {}
+    std::coroutine_handle<promise_type> handle_;
 };
 
-Counter evens(int limit, int& steps) {              // a coroutine: it contains co_yield
+Counter evens(int limit, int& steps) {
     for (int i = 0; i < limit; i += 2) {
         ++steps;
-        co_yield i;                                 // pause here; locals survive in the frame
+        co_yield i;
     }
 }
 
 int main() {
-    int steps = 0;
-    Counter c = evens(7, steps);
-    assert(steps == 0);                             // lazy: the body hasn't started
+    int steps = 0;                                            // lives longer than both coroutines
+    Counter all = evens(7, steps);
+    assert(steps == 0);                                       // nothing has run yet
+
     int sum = 0;
-    while (c.next()) sum += c.value();
+    while (all.next()) sum += all.value();
     assert(sum == 0 + 2 + 4 + 6 && steps == 4);
 
-    Counter partial = evens(1000, steps);
-    partial.next();
-    partial.next();                                 // stop after two values
-    std::cout << sum << ' ' << partial.value() << '\n';
-}                                                   // ~Counter destroys the paused frame
+    Counter some = evens(1'000'000, steps);
+    some.next();
+    some.next();
+    assert(steps == 6);                                       // only two more steps
+    std::cout << sum << ", " << some.value() << '\n';
+}                                                             // the destructor frees the paused frame
 ```
 
-The program prints `12 2`.
+This program prints `12, 2`.
 
-A function that uses `co_yield`, `co_await` or `co_return` is a **coroutine**. Calling it allocates a **frame** holding its parameters and locals, creates the `promise_type` declared inside the return type, and returns `get_return_object()` to the caller. Where the body runs is decided by the promise's answers: `initial_suspend` returning `std::suspend_always` makes the coroutine lazy, `yield_value` receives each `co_yield` value and suspends, `final_suspend` decides whether the frame survives the end of the body.
+### Practice
 
-A `std::coroutine_handle<promise_type>` points at the frame: `resume()` runs to the next suspension point, `done()` says whether the body finished, `promise()` reaches the promise, and `destroy()` frees the frame. The return type owns the handle, like a `unique_ptr`: move-only, and its destructor calls `destroy()`. Destroying a paused frame runs the destructors of the locals that are alive, so abandoning `partial` after two values leaks nothing.
+1. Return `std::suspend_never` from `initial_suspend`. Which assert fails? (`steps == 0`: the function now runs to the first `co_yield` at the call.) Undo it.
+2. Remove the destructor and compile with `-fsanitize=address`. What is reported on Linux? (A leak: both frames.) Undo it.
+3. Write a coroutine `Counter countdown(int from)` that delivers `from`, …, 1. How many lines does it need?
 
-An exception inside the body goes to `unhandled_exception()`. Rethrowing there sends it out of `resume()`; storing `std::current_exception()` lets the caller rethrow it later. C++23 adds `std::generator<T>` with all of this built in; GCC 14 ships it, so on older compilers you write it yourself.
+**Further reading:** [Coroutines](https://en.cppreference.com/w/cpp/language/coroutines), [`std::generator` in C++23](https://en.cppreference.com/w/cpp/coroutine/generator)
 
 ## Write a lazy generator type
 id: generator
@@ -27663,6 +28045,475 @@ int main() {
 
 ### Editorial
 The generator is three small pieces. The promise stores the last yielded value and any exception, and suspends at the start, at each `co_yield` and at the end. The iterator only resumes the handle and asks `done()`. The `Generator` owns the handle like a `unique_ptr`: move-only, destroy in the destructor, steal in the move. Destroying a suspended frame runs the destructors of its live locals, which is why `fib`'s probe count drops back to 0 when the loop breaks out of an infinite sequence. Storing the exception and rethrowing it after `resume()` puts it where the caller expects, at `begin()` or `++`. One lifetime trap remains outside your type: a coroutine that takes `std::string_view` or `const std::string&` keeps a reference to the caller's argument, which may be a temporary that dies before the body runs. `words` takes its text by value for that reason. C++23's `std::generator` follows the same design.
+
+## Wait inside a coroutine
+id: cpp_co_await
+minutes: 11
+summary: Let thousands of tasks wait in one thread with co_await, and see the three functions behind it.
+concepts: co_await, awaiter, await_suspend, event loops, asynchronous code
+
+**Goal:** read asynchronous code with `co_await`, and know what it does. You need coroutines from this chapter.
+
+A chat server has 50 000 connections. Nearly all of them wait for the next message. With one thread per connection you would need 50 000 threads, and each has its own stack and costs time when the system switches between them. With callbacks, one thread is enough, but the conversation with a user is cut into many small functions.
+
+With coroutines, the code looks like it waits, but the thread does something else in the meantime:
+
+```cpp
+Job serve(Mailbox& box) {
+    const std::string name = co_await box.receive();     // pauses until there is a message
+    const std::string text = co_await box.receive();
+    print(name + " says " + text);
+}
+```
+
+### What `co_await` does
+
+`co_await x` asks the object `x` three questions. Such an object is called an **awaiter**:
+
+| Function | Question | In the mailbox |
+|---|---|---|
+| `await_ready()` | Is the result already there? Then don't pause | Is there a message? |
+| `await_suspend(handle)` | We are paused. Who will continue us? | Remember the handle |
+| `await_resume()` | We continue. What is the value of `co_await x`? | Take the message out |
+
+The most important line is somewhere else: in `send`, the mailbox calls `handle.resume()`. **Somebody** always has to continue the coroutine. In real programs this is an **event loop**: it asks the operating system which connections have received data, and continues their coroutines.
+
+### Threads or coroutines?
+
+| | Thread | Coroutine |
+|---|---|---|
+| Who switches? | The operating system, at any moment | The code itself, only at `co_await` or `co_yield` |
+| Memory for each | A stack, often 8 MB reserved | A frame, often 100 to 500 bytes |
+| Use several cores? | Yes | Not by itself. Somebody has to continue it in another thread |
+| Good for | Calculations | Waiting for many things |
+
+Because a coroutine pauses only at `co_await`, coroutines in **one** thread need no mutex. But one long calculation holds up all the others.
+
+### Three traps
+
+| Trap | Why |
+|---|---|
+| A `std::scoped_lock` that lives across a `co_await` | The lock stays held during the pause. If the coroutine continues in another thread, the wrong thread unlocks it |
+| Parameters as references | The object must live until the coroutine has ended |
+| A lambda with captures as a coroutine | The captures belong to the lambda object, not to the frame. Pass them as parameters |
+
+C++20 contains only the language part. For networks and timers, use a library such as Asio. C++26 adds a common basis with `std::execution`.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <coroutine>
+#include <exception>
+#include <iostream>
+#include <queue>
+#include <string>
+#include <utility>
+#include <vector>
+
+class Job {                                                   // owns the frame of one conversation
+public:
+    struct promise_type {
+        Job get_return_object() { return Job(std::coroutine_handle<promise_type>::from_promise(*this)); }
+        std::suspend_never initial_suspend() noexcept { return {}; }      // start at once
+        std::suspend_always final_suspend() noexcept { return {}; }
+        void return_void() noexcept {}
+        void unhandled_exception() { std::terminate(); }
+    };
+    Job(Job&& other) noexcept : handle_(std::exchange(other.handle_, {})) {}
+    Job& operator=(Job&&) = delete;
+    ~Job() { if (handle_) handle_.destroy(); }
+    bool done() const { return handle_.done(); }
+
+private:
+    explicit Job(std::coroutine_handle<promise_type> handle) : handle_(handle) {}
+    std::coroutine_handle<promise_type> handle_;
+};
+
+class Mailbox {                                               // for one coroutine that receives
+public:
+    struct Receive {                                          // the awaiter
+        Mailbox& box;
+        bool await_ready() const { return !box.messages_.empty(); }
+        void await_suspend(std::coroutine_handle<> handle) { box.waiting_ = handle; }
+        std::string await_resume() {
+            std::string message = std::move(box.messages_.front());
+            box.messages_.pop();
+            return message;
+        }
+    };
+    Receive receive() { return Receive{*this}; }
+
+    void send(std::string message) {
+        messages_.push(std::move(message));
+        if (waiting_) std::exchange(waiting_, {}).resume();   // runs until the next co_await
+    }
+
+private:
+    std::queue<std::string> messages_;
+    std::coroutine_handle<> waiting_;
+};
+
+Job serve(Mailbox& box, std::vector<std::string>& log) {
+    const std::string name = co_await box.receive();
+    while (true) {
+        const std::string text = co_await box.receive();
+        if (text == "bye") break;
+        log.push_back(name + ": " + text);
+    }
+    log.push_back(name + " left");
+}
+
+int main() {
+    std::vector<std::string> log;
+    Mailbox first, second;
+    Job ada = serve(first, log);                              // runs to the first co_await
+    Job ben = serve(second, log);
+    assert(log.empty());
+
+    first.send("Ada");                                        // two conversations, one thread
+    second.send("Ben");
+    second.send("hello");
+    first.send("hi");
+    first.send("bye");
+    assert(ada.done() && !ben.done());
+    assert((log == std::vector<std::string>{"Ben: hello", "Ada: hi", "Ada left"}));
+
+    std::cout << log.size() << " lines, Ben is still here\n";
+}
+```
+
+This program prints `3 lines, Ben is still here`.
+
+### Practice
+
+1. Send two messages to a new `Mailbox` before you call `serve`. Does the coroutine pause? (Not for these two: `await_ready` returns `true`.)
+2. Remove the `resume()` in `send` and only store the message. What does the program do? (The first assert about `ada` fails. Nobody continues the coroutines.) Undo it.
+3. Start 100 000 conversations in a `std::vector<Job>`, each with its own mailbox, and measure the time. (On our machine, sending three messages to each took about 20 ms in total. Most systems refuse to start 100 000 threads.)
+
+**Further reading:** [`co_await`](https://en.cppreference.com/w/cpp/language/coroutines#co_await), [Coroutines in the C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#SScp-coro), [Asio](https://think-async.com/Asio/)
+
+## Review: results, stopping and limits
+id: cpp_async_review
+minutes: 6
+summary: The tools of this chapter on one page, and the questions that every concurrent function must answer.
+concepts: review, futures, stop tokens, semaphores, coroutines
+
+**Goal:** choose the right tool, and decide what happens when something goes wrong in the middle.
+
+### Decide
+
+| You want | Use |
+|---|---|
+| The result of one function in the background | `std::async` with `std::launch::async` |
+| Many small tasks on a few threads | A thread pool with `std::packaged_task` |
+| One result for many readers | `std::shared_future` |
+| To end work early | `std::stop_token` |
+| To wait until `n` things have happened | `std::latch` |
+| At most `n` at the same time | `std::counting_semaphore` with a guard, or just `n` threads |
+| Values one at a time, in the same thread | A generator with `co_yield` |
+| To wait for thousands of connections | Coroutines with `co_await` and a library |
+
+### Four questions
+
+| Question | A weak answer | A good answer |
+|---|---|---|
+| What happens to an exception in the other thread? | The program ends | It reaches the caller |
+| What do the others do after a failure? | They continue for nobody | They are asked to stop |
+| When is everything finished? | "Soon" | When the function returns, no thread is left |
+| How much runs at once? | One thread per item | A fixed limit |
+
+A function that gives all four good answers can be used like a normal function. The caller doesn't notice that threads are involved. This style is called **structured concurrency**.
+
+### Often forgotten
+
+| Area | Case |
+|---|---|
+| Order | Tasks finish in any order. Store each result at the place of its input |
+| Errors | A second error can come while you handle the first one |
+| Nothing to do | An empty list of tasks |
+| Few tasks | More threads than tasks |
+| Lifetime | A thread or a coroutine still has a reference when the object is gone |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. `std::async(std::launch::async, f);` on a line of its own runs nothing at the same time.
+2. A stop request alone doesn't end a thread.
+3. A coroutine that takes `const std::string&` can read destroyed memory.
+
+The next lab combines these ideas and doesn't say which ones it needs.
+
+**Further reading:** [Thread support library](https://en.cppreference.com/w/cpp/thread), [Notes on structured concurrency](https://vorpus.org/blog/notes-on-structured-concurrency-or-go-statement-considered-harmful/)
+
+## Fetch everything or stop early
+id: fetch_all
+difficulty: hard
+minutes: 40
+summary: Fetch many addresses at the same time, with a limit, and end quickly if one of them fails.
+concepts: mixed practice
+
+A report needs data from 200 addresses. One after the other, this takes minutes. All at once, the server blocks you. And if one address fails, the report is impossible, so the program should not spend another minute on the rest. Write:
+
+```cpp
+using Fetch = std::function<std::string(
+    const std::string& url, std::stop_token stop)>;
+
+std::vector<std::string> fetch_all(
+    const std::vector<std::string>& urls,
+    int limit, const Fetch& fetch);
+```
+
+`fetch` gets one address and returns its content, or throws. It takes long. It ends early if a stop is requested through the token that you pass, usually with an exception. Several threads may call it at the same time.
+
+**If everything works:** call `fetch` once for each address, start the calls in the order of `urls`, and return the contents **in the order of `urls`**. At any time, at most `limit` calls run. As long as there is enough to do, exactly `limit` calls run. `limit` is at least 1 and can be larger than the number of addresses.
+
+**If a call throws:**
+
+- Request a stop, so that the calls that are running can end early.
+- Don't start any further calls.
+- Wait until all running calls have ended.
+- Then throw the exception of the call that failed **first**, unchanged. Exceptions of calls that end because of the stop request don't matter. An exception can have any type.
+
+When `fetch_all` returns or throws, no call is running any more.
+
+For example, with a limit of 3, the first call succeeds, two others are running, and then the fourth throws `std::runtime_error("404")`. The two running calls get the stop request. `fetch_all` waits for them and throws the 404 error. The fifth address is never fetched.
+
+### Hints
+- How many threads do you need at most, and what does each one do when its call has ended?
+- How does a thread learn which address is next, without two threads getting the same one?
+- In which order do you store the error and request the stop? Think of a second thread that fails because of your request.
+
+### Starter
+```cpp
+#include <functional>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+using Fetch = std::function<std::string(const std::string& url, std::stop_token stop)>;
+
+std::vector<std::string> fetch_all(const std::vector<std::string>& urls, int limit, const Fetch& fetch) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <exception>
+#include <functional>
+#include <mutex>
+#include <stop_token>
+#include <string>
+#include <thread>
+#include <vector>
+
+using Fetch = std::function<std::string(const std::string& url, std::stop_token stop)>;
+
+std::vector<std::string> fetch_all(const std::vector<std::string>& urls, int limit, const Fetch& fetch) {
+    std::vector<std::string> contents(urls.size());           // each thread writes its own elements
+    std::atomic<std::size_t> next{0};
+    std::stop_source stop;
+    std::mutex mutex;
+    std::exception_ptr first_error;                           // protected by mutex
+
+    auto work = [&] {
+        while (!stop.stop_requested()) {
+            const std::size_t i = next++;
+            if (i >= urls.size()) return;
+            try {
+                contents[i] = fetch(urls[i], stop.get_token());
+            } catch (...) {
+                std::scoped_lock lock(mutex);
+                if (!first_error) first_error = std::current_exception();
+                stop.request_stop();                          // after the error has been stored
+            }
+        }
+    };
+
+    {
+        std::vector<std::jthread> threads;
+        const std::size_t count = std::min(urls.size(), static_cast<std::size_t>(limit));
+        for (std::size_t t = 0; t < count; ++t) threads.emplace_back(work);
+    }                                                         // all calls have ended here
+    if (first_error) std::rethrow_exception(first_error);
+    return contents;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+# What fetch does with an address: "ok" returns, "wait" runs until the stop request, then throws "stopped",
+# "polite" runs until the stop request, then returns, "fail" and "int" throw as soon as the calls before them run.
+
+
+def reference(urls, limit, hold):
+    if hold:
+        return [[f"<{u}>" for u in urls], min(limit, len(urls)), "each address once"]
+    first = next(i for i, u in enumerate(urls) if u.startswith(("fail", "int")))
+    message = "a number: 42" if urls[first].startswith("int") else "out of range: 404"
+    waiting = sum(u.startswith(("wait", "polite")) for u in urls[:first])
+    return [message, first + 1, waiting, "nothing is running"]
+
+
+def case(name, urls, limit, hold=False):
+    return {"urls": urls, "limit": limit, "hold": hold, "_name": name}
+
+
+def cases():
+    ok = [f"ok {i}" for i in range(60)]
+    return [
+        case("no addresses", [], 4, True),
+        case("one address", ok[:1], 1, True),
+        case("one after the other", ok[:5], 1, True),
+        case("limit 3", ok[:20], 3, True),
+        case("limit 8", ok, 8, True),
+        case("more threads than addresses", ok[:3], 50, True),
+        case("one fails, limit 1", ["ok 0", "ok 1", "fail", "ok 2", "ok 3"], 1),
+        case("the example", ["ok 0", "wait 1", "wait 2", "fail", "ok 4", "ok 5"], 3),
+        case("the first one fails", ["fail", *ok], 1),
+        case("the last one fails", [*ok[:9], "wait", "fail"], 2),
+        case("a call returns after the stop request", ["polite", "wait", "polite", "fail", *ok[:10]], 4),
+        case("something else is thrown", ["wait", "int", *ok[:10]], 2),
+        case("many are waiting", [*ok[:10], *[f"wait {i}" for i in range(7)], "fail", *ok], 8),
+    ]
+
+
+def build():
+    return Problem(slug="fetch_all", title="Fetch everything or stop early", difficulty="hard", summary="mixed practice",
+                   params=["urls", "limit", "hold"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: sanitize=thread
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <thread>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+using namespace std::chrono_literals;
+
+// Waits until the condition is true, but not forever.
+template <class Condition>
+bool soon(Condition condition) {
+    const auto end = std::chrono::steady_clock::now() + 5s;
+    while (!condition()) {
+        if (std::chrono::steady_clock::now() > end) return false;
+        std::this_thread::yield();
+    }
+    return true;
+}
+
+gym::Raw list(const std::vector<std::string>& parts) {
+    std::string out = "[";
+    for (const std::string& part : parts) out += (out.size() > 1 ? "," : "") + part;
+    return gym::Raw{out + "]"};
+}
+
+gym::Raw all_work(const std::vector<std::string>& urls, int limit) {
+    const int full = std::min(limit, static_cast<int>(urls.size()));
+    std::atomic<int> inside{0}, most{0};
+    std::atomic<bool> gave_up{false};
+    std::mutex mutex;
+    std::map<std::string, int> calls;
+    const auto contents = fetch_all(urls, limit, [&](const std::string& url, std::stop_token) {
+        {
+            std::scoped_lock lock(mutex);
+            ++calls[url];
+        }
+        const int now = ++inside;
+        int seen = most;
+        while (now > seen && !most.compare_exchange_weak(seen, now)) {}
+        // The first calls wait until `limit` of them run, and stay a little, so that one too many shows up.
+        if (!gave_up && !soon([&] { return most >= full || gave_up; })) gave_up = true;
+        std::this_thread::sleep_for(3ms);
+        --inside;
+        return "<" + url + ">";
+    });
+    const bool once = calls.size() == urls.size() && std::all_of(calls.begin(), calls.end(), [](const auto& c) { return c.second == 1; });
+    return list({gym::dump(contents), gym::dump(most.load()), gym::dump(std::string(once ? "each address once" : "wrong number of calls"))});
+}
+
+gym::Raw one_fails(const std::vector<std::string>& urls, int limit) {
+    std::atomic<int> started{0}, inside{0}, stopped{0};
+    const auto first = std::find_if(urls.begin(), urls.end(), [](const std::string& u) { return u.starts_with("fail") || u.starts_with("int"); });
+    const int before = static_cast<int>(first - urls.begin());
+    std::string message = "no exception";
+    // Holds up request_stop for a moment, so that a stopped call can end before it returns.
+    const auto pause = [] { std::this_thread::sleep_for(10ms); };
+    std::mutex mutex;
+    std::optional<std::stop_callback<decltype(pause)>> slow_request;
+    struct Leave {
+        std::atomic<int>& inside;
+        ~Leave() { --inside; }
+    };
+    try {
+        fetch_all(urls, limit, [&](const std::string& url, std::stop_token stop) -> std::string {
+            ++started;
+            ++inside;
+            Leave leave{inside};
+            if (url.starts_with("ok")) return url;
+            if (url.starts_with("wait") || url.starts_with("polite")) {
+                {
+                    std::scoped_lock lock(mutex);
+                    if (!slow_request) slow_request.emplace(stop, pause);
+                }
+                if (soon([&] { return stop.stop_requested(); })) ++stopped;
+                if (url.starts_with("polite")) std::this_thread::sleep_for(20ms);
+                if (url.starts_with("polite")) return url;
+                throw std::runtime_error("stopped");
+            }
+            soon([&] { return started > before; });
+            std::this_thread::sleep_for(5ms);
+            if (url.starts_with("int")) throw 42;
+            throw std::out_of_range("404");
+        });
+    } catch (const std::out_of_range& e) {
+        message = std::string("out of range: ") + e.what();
+    } catch (const std::exception& e) {
+        message = std::string("another exception: ") + e.what();
+    } catch (int number) {
+        message = "a number: " + std::to_string(number);
+    }
+    const bool quiet = inside == 0;
+    soon([&] { return inside == 0; });
+    return list({gym::dump(message), gym::dump(started.load()), gym::dump(stopped.load()),
+                 gym::dump(std::string(quiet ? "nothing is running" : "calls are still running"))});
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto urls = gym::as<std::vector<std::string>>(args[0]);
+        const auto limit = gym::as<int>(args[1]);
+        const auto hold = gym::as<bool>(args[2]);
+        return gym::timed([&] { return hold ? all_work(urls, limit) : one_fails(urls, limit); });
+    });
+}
+```
+
+### Editorial
+The limit doesn't need a semaphore. The solution starts `limit` threads, and each one fetches one address after the other. At any time, each thread is in at most one call. The atomic `next` gives every address to exactly one thread, because `next++` is a single step that returns the old value.
+
+The results need no lock. Each thread writes only the elements whose number it got, and `fetch_all` reads them after all threads have been joined. The order of the results is right automatically, no matter which call finishes first.
+
+After an error, the order of two lines matters. First the error is stored, then the stop is requested. The other way round, a waiting call could throw "stopped" and store this error before the real one. The caller would see a message that explains nothing. `if (!first_error)` ignores everything that comes later.
+
+`catch (...)` with `std::exception_ptr` keeps an exception of any type. If you catch only `std::exception`, any other type ends the program, because it leaves the function of a thread.
+
+The threads live in a block of their own. At its end, `jthread` waits for all of them. Only then may the function return, because the threads use `urls`, `contents` and `mutex`.
+
+A version with `std::async` for each address is also possible. A semaphore then limits the calls: the loop takes a place before it starts the next one. But this starts 200 threads for 200 addresses, where `limit` threads are enough.
 
 # 20 · Bits, compile time and performance
 Bit manipulation with <bit>, work the compiler does before the program runs, and how to measure and speed up code.
