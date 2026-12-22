@@ -27,8 +27,8 @@ def test_course(course, tmp_path):
     }
     tracks = course.manifest["tracks"]
     assert len(tracks) == 25
-    assert tracks[0]["exercises"][:2] == ["first_program", "syntax_units"]
-    assert tracks[1]["exercises"][0] == "route_patterns"
+    assert tracks[0]["exercises"][:2] == ["why_proofs", "battery_gauge"]
+    assert tracks[1]["exercises"][0] == "first_program"
     assert load_gym(course.root).lang("rattle").kind == "rattle"
     rebuilt = gymmd.build(gymmd.export(course), tmp_path / "rebuilt")
     labs = []
@@ -40,9 +40,9 @@ def test_course(course, tmp_path):
             assert set(course.starters(slug)) == set(course.references(slug)) == {"rattle"}
             assert rebuilt.starters(slug) == course.starters(slug)
             assert rebuilt.references(slug)["rattle"].read_text() == course.references(slug)["rattle"].read_text()
-    assert len(labs) == 67 and labs[-2:] == ["search_rows", "parallel_search"]
+    assert len(labs) == 90 and labs[-2:] == ["search_rows", "parallel_search"]
     contracts = [slug for slug in labs if rattle._header(course.starters(slug)["rattle"])["total"]]
-    assert len(contracts) == 27 and contracts[-2:] == ["admit_batch", "dock_shift"]
+    assert len(contracts) == 47 and contracts[-2:] == ["count_up_to", "cancel_transfer"]
     for track in tracks:
         assert course.meta(track["exercises"][0])["kind"] == "lesson"
         activities = track["exercises"]
@@ -327,7 +327,7 @@ def test_standalone_lesson_programs(course, tmp_path):
 
     sources = lesson_sources()
     lessons = [s for s in course.slugs() if course.meta(s)["kind"] == "lesson"]
-    assert len(lessons) == 67 and list(sources) == lessons
+    assert len(lessons) == 90 and list(sources) == lessons
     for slug in lessons:
         text = course.statement(slug)
         [program] = re.findall(r"```rattle\n(.*?)```", text, re.S)
@@ -337,7 +337,8 @@ def test_standalone_lesson_programs(course, tmp_path):
         assert text.index(program) < text.index("```text") < text.index("**Step by step**"), slug
         walkthrough, prediction = text.split("**Step by step**", 1)[1].split("**Predict**")
         steps = walkthrough.strip().split("\n\n", 1)[0]
-        assert re.findall(r"^(\d+)\. ", steps, re.M) == ["1", "2", "3"], slug
+        numbers = re.findall(r"^(\d+)\. ", steps, re.M)
+        assert len(numbers) in (3, 4, 5) and numbers == [str(n + 1) for n in range(len(numbers))], slug
         assert re.search(r"<details><summary>Show the reasoning</summary>\s*\S.+?</details>", prediction, re.S), slug
         if rattle.available():
             work = tmp_path / slug
