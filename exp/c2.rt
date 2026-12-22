@@ -1,27 +1,26 @@
 #[total]
-pub fn solve(items: &[u8], key: u8) -> u8
-    requires short { length items.now ≤ 255 }
-    requires { specs.Sorted items.now }
+fn first_at_least(items: &[u8], key: u8) -> usize
     ensures inside { result ≤ length items.now }
-    ensures before { specs.AllBelow items.now key result }
-    ensures after { specs.AllFrom items.now key result }
+    ensures before { specs.Sorted items.now → specs.AllBelow items.now key result }
+    ensures after { specs.Sorted items.now → specs.AllFrom items.now key result }
 {
     let mut low = 0;
     let mut high = items.len();
     while low < high {
-        let middle = low + (high - low) / 2;
-        if items[middle] <= key {
+        let middle = (low + high) / 2;
+        if items[middle] < key {
             low = middle + 1;
         } else {
             high = middle;
         }
     }
-    low as u8
+    low
 }
 
 #[unconfined]
 fn main() {
-    println!("ok");
+    let bays: &[u8] = &[2, 4, 4, 9];
+    println!("{} {} {}", first_at_least(bays, 4), first_at_least(bays, 5), first_at_least(bays, 10));
 }
 
 //@ specs/Lib.antt
@@ -35,32 +34,32 @@ abbrev pub Sorted : List ℕ → Type 0
 Sorted items = (i j x y : ℕ) → i ≤ j → get_elem? items i ≡ Some x → get_elem? items j ≡ Some y → x ≤ y
 
 abbrev pub AllBelow : List ℕ → ℕ → ℕ → Type 0
-AllBelow items key end = (i x : ℕ) → i < end → get_elem? items i ≡ Some x → x ≤ key
+AllBelow items key end = (i x : ℕ) → i < end → get_elem? items i ≡ Some x → x < key
 
 abbrev pub AllFrom : List ℕ → ℕ → ℕ → Type 0
-AllFrom items key start = (i x : ℕ) → start ≤ i → get_elem? items i ≡ Some x → key < x
+AllFrom items key start = (i x : ℕ) → start ≤ i → get_elem? items i ≡ Some x → key ≤ x
 
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.given use solve-given
-from Rattle.dock.specs use AllBelow, AllFrom
+from Rattle.dock.crate.given use first_at_least-given
+from Rattle.dock.specs use Sorted, AllBelow, AllFrom
 from Prim.Native.Nat use ◌-◌, ◌≤◌
 from native.List use length
 
-abbrev pub solve {𝓁} : solve-given {𝓁, _}
-solve = record {
+abbrev pub first_at_least {𝓁} : first_at_least-given {𝓁, _}
+first_at_least = record {
   loop-low = λ now.
       (now.low ≤ now.high × now.high ≤ length now.items.now)
-      × AllBelow now.items.now now.key now.low
-      × AllFrom now.items.now now.key now.high;
+      × (Sorted now.items.now → AllBelow now.items.now now.key now.low)
+      × (Sorted now.items.now → AllFrom now.items.now now.key now.high);
   loop-low-measure = λ now. now.high - now.low;
 }
 
 //@ proofs/Lib.antt
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Rattle.dock.crate.needs use solve-loop-low-init-goal
+from Rattle.dock.crate.needs use first_at_least-loop-low-init-goal
 from Prim.Native.Nat use zero, suc, ℕ, ◌<◌
 from native.List use get_elem?, length
 from RattleGenerated.Prelude use Some
@@ -73,5 +72,5 @@ in_range [] i x found = grind_qf
 in_range (first ∷ rest) zero x found = omega
 in_range (first ∷ rest) (suc i) x found = grind (in_range rest i x)
 
-pub solve-loop-low-init {𝓁} : solve-loop-low-init-goal {𝓁}
-solve-loop-low-init known = grind in_range
+pub first_at_least-loop-low-init {𝓁} : first_at_least-loop-low-init-goal {𝓁}
+first_at_least-loop-low-init known = grind in_range

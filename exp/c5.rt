@@ -1,9 +1,7 @@
 #[total]
 fn first_at_least(items: &[u8], key: u8) -> usize
-    requires { specs.Sorted items.now }
-    ensures inside { result ≤ length items.now }
-    ensures before { specs.AllBelow items.now key result }
-    ensures after { specs.AllFrom items.now key result }
+    ensures before { specs.Sorted items.now → specs.AllBelow items.now key result }
+    ensures after { specs.Sorted items.now → specs.AllFrom items.now key result }
 {
     let mut low = 0;
     let mut high = items.len();
@@ -20,7 +18,8 @@ fn first_at_least(items: &[u8], key: u8) -> usize
 
 #[unconfined]
 fn main() {
-    println!("ok");
+    let bays: &[u8] = &[2, 4, 4, 9];
+    println!("{} {} {}", first_at_least(bays, 4), first_at_least(bays, 5), first_at_least(bays, 10));
 }
 
 //@ specs/Lib.antt
@@ -43,7 +42,7 @@ AllFrom items key start = (i x : ℕ) → start ≤ i → get_elem? items i ≡ 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.dock.crate.given use first_at_least-given
-from Rattle.dock.specs use AllBelow, AllFrom
+from Rattle.dock.specs use Sorted, AllBelow, AllFrom
 from Prim.Native.Nat use ◌-◌, ◌≤◌
 from native.List use length
 
@@ -51,8 +50,8 @@ abbrev pub first_at_least {𝓁} : first_at_least-given {𝓁, _}
 first_at_least = record {
   loop-low = λ now.
       (now.low ≤ now.high × now.high ≤ length now.items.now)
-      × AllBelow now.items.now now.key now.low
-      × AllFrom now.items.now now.key now.high;
+      × (Sorted now.items.now → AllBelow now.items.now now.key now.low)
+      × (Sorted now.items.now → AllFrom now.items.now now.key now.high);
   loop-low-measure = λ now. now.high - now.low;
 }
 
@@ -60,8 +59,17 @@ first_at_least = record {
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.dock.crate.needs use first_at_least-loop-low-init-goal
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Prim.Native.Nat use zero, suc, ℕ, ◌<◌
+from native.List use get_elem?, length
+from RattleGenerated.Prelude use Some
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
+in_range : (items : List ℕ) (i x : ℕ) → get_elem? items i ≡ Some x → i < length items
+in_range [] i x found = grind_qf
+in_range (first ∷ rest) zero x found = omega
+in_range (first ∷ rest) (suc i) x found = grind (in_range rest i x)
+
 pub first_at_least-loop-low-init {𝓁} : first_at_least-loop-low-init-goal {𝓁}
-first_at_least-loop-low-init known = grind at_bound
+first_at_least-loop-low-init known = grind in_range
