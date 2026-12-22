@@ -23,11 +23,11 @@ def grade(store, job, ok, at):
     key = f"{job['uid']}__{GYM}__{SLUG}"
 
     def record(doc):
-        if not doc or doc.get("check") != job["check"] or doc.get("week_passed_at"):
+        if not doc or doc.get("week_check") != job["check"] or doc.get("week_passed_at"):
             return doc or {}
         result = {**doc, "week_first_ok": doc.get("week_first_ok", ok)}
         if ok:
-            result.update(week_passed_at=at, week_job=job["id"], check=None)
+            result.update(week_passed_at=at, week_job=job["id"], week_check=None)
         return result
 
     saved = store.transact("reviews", key, record)

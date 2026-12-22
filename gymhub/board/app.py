@@ -1630,11 +1630,10 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     isolated = not owner or review or comparison or scratch or lesson
     check = None
     if "check_id" in request.options:
-        check = (store.get("reviews", f"{user.uid}__{request.gym}__{request.slug}") or {}).get("check")
+        check = reviews.active_check(store, user.uid, request.gym, request.slug, request.options["check_id"])
         week = check and check.get("flash_week")
         allowed = review or (week and request.action == "run")
-        if (not allowed or not check or check["id"] != request.options["check_id"]
-                or check["tests_hash"] != problem.get("tests_hash")):
+        if not allowed or not check or check["tests_hash"] != problem.get("tests_hash"):
             raise HTTPException(409, "This check has ended or changed. Start a fresh check from practice.")
         if week:
             if not flashweek.matches(request.gym, request.slug) or request.lang != "python":

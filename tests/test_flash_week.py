@@ -67,12 +67,17 @@ def test_week_boundary_and_grading(board, people, monkeypatch):
     monkeypatch.setattr(board, "now", lambda: due)
     assert bob.post(CHECK, headers=H).status_code == 409
     assert eve.get("/api/home?view=home").json()["reviews"]["flash_week"]["ready"]
+    ordinary_url = CHECK.split("?")[0]
+    ordinary = eve.post(ordinary_url, headers=H).json()["check_id"]
     check = eve.post(CHECK, headers=H).json()
     public = check["problem"]
     assert public["starters"]["python"] == flashweek.STARTER
     assert not {"examples", "hints", "editorial", "current"}.intersection(public)
     assert not check["jobs"] and not check["gym"]["tutor"]
     token = check["check_id"]
+    # A scheduled review in a second tab must not replace this scratch attempt, or vice versa.
+    assert ordinary != token
+    assert eve.post(ordinary_url + "?resume=" + ordinary, headers=H).json()["check_id"] == ordinary
     assert eve.post(CHECK + "&resume=" + token, headers=H).json()["check_id"] == token
 
     def submit(user=eve, action="test"):
@@ -93,12 +98,23 @@ def test_week_boundary_and_grading(board, people, monkeypatch):
         else:
             assert state["week_first_ok"] is False
     assert state["week_passed_at"] and state["stage"] == 2 and state["due_at"] == solved + 50 * reviews.DAY
+    assert state["check"]["id"] == ordinary
     assert submit().status_code == 409
     assert eve.post(CHECK, headers=H).status_code == 409
     assert not eve.get("/api/home?view=home").json()["reviews"]["flash_week"]["ready"]
     assert store.get("user_progress", key) == progress
     assert store.get("workspaces", record + "__python") == saved
     assert not eve.get(f"/api/gyms/{GYM}/problems/{SLUG}").json()["jobs"]
+
+
+def test_guidance_ends_both_open_checks(tmp_path):
+    store = SqliteStore(tmp_path / "board.sqlite")
+    args = (store, "learner", GYM, {"slug": SLUG}, SLUG, False)
+    reviews.begin(*args)
+    reviews.begin(*args, flash_week=True)
+    reviews.assisted(store, "learner", GYM, SLUG)
+    record = store.get("reviews", f"learner__{GYM}__{SLUG}")
+    assert record["check"] is None and record["week_check"] is None
 
 
 @pytest.mark.parametrize("live_board", ["flash-week"], indirect=True)

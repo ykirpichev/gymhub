@@ -109,24 +109,36 @@ def related(problem: dict, problems: list[dict]) -> dict:
 def begin(store, uid: str, gym: str, problem: dict, origin: str, mastery: bool, resume: str = "", *, flash_week: bool = False) -> str:
     slug = problem["slug"]
     binding = {"origin": origin, "mastery": mastery, "tests_hash": problem.get("tests_hash")}
+    slot = "week_check" if flash_week else "check"
     if flash_week:
         binding["flash_week"] = True
     new = new_id()
 
     def start(doc):
-        if resume and (doc or {}).get("check") == {"id": resume, **binding}:
+        if resume and (doc or {}).get(slot) == {"id": resume, **binding}:
             return doc
-        return {**(doc or {}), "uid": uid, "gym": gym, "slug": slug, "check": {"id": new, **binding}}
+        return {**(doc or {}), "uid": uid, "gym": gym, "slug": slug, slot: {"id": new, **binding}}
 
-    return store.transact("reviews", f"{uid}__{gym}__{slug}", start)["check"]["id"]
+    return store.transact("reviews", f"{uid}__{gym}__{slug}", start)[slot]["id"]
+
+
+def active_check(store, uid, gym, slug, check_id):
+    """Match the server-issued attempt, even when two kinds of review are open."""
+    record = store.get("reviews", f"{uid}__{gym}__{slug}") or {}
+    for slot in ("check", "week_check"):
+        check = record.get(slot)
+        if check and check["id"] == check_id:
+            return check
+    return None
 
 
 def assisted(store, uid: str, gym: str, slug: str) -> None:
     """A learner may return to guidance at any time. Keep all earlier achievements."""
     key = f"{uid}__{gym}__{slug}"
-    current = (store.get("reviews", key) or {}).get("check")
-    if current:
-        store.claim("reviews", key, {"check": current}, {"check": None})
+    record = store.get("reviews", key) or {}
+    for slot in ("check", "week_check"):
+        if record.get(slot):
+            store.claim("reviews", key, {slot: record[slot]}, {slot: None})
 
 
 def finish_check(store, job: dict, at: float) -> dict:
