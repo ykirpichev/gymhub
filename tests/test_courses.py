@@ -24,6 +24,27 @@ def test_there_are_five_courses():
     assert COURSE_IDS == ["consensus", "cuda", "gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals", "ml-system-design", "pytorch-numpy", "slo"]
 
 
+@pytest.mark.parametrize("gym_id", ["flash-attention", "ml-fundamentals", "python"])
+def test_generated_cases_grade_without_bundled_solutions(gym_id, tmp_path, monkeypatch):
+    """Run the reference as learner code against the same stripped package that Modal receives."""
+    from gymhub import courses
+    from gymhub.runner import slices
+    from gymkit.gym import load_gym
+    from gymkit.runner import run_functional
+
+    [course] = courses.courses(only=[gym_id])
+    package = packages.unpack(courses._pack(course), tmp_path / gym_id)
+    monkeypatch.setattr(slices, "SLICES", tmp_path / "slices")
+    isolated = load_gym(slices.gym_slice(package.root))
+    graders = list(isolated.root.glob("problems/*/grader.json"))
+    assert graders
+    for grader in graders:
+        assert not (grader.parent / "solution").exists()
+        slug = grader.parent.name
+        submission = package.references(slug)["python"]
+        assert run_functional(isolated, isolated.load(slug), "python", record=False, path=submission), slug
+
+
 # A new course may start small: few, deep exercises (slo and consensus grade whole policies or nodes in a simulation).
 MIN_EXERCISES = {"slo": 12, "consensus": 14}
 
