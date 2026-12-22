@@ -322,6 +322,16 @@ MUTANTS = {
         "slow: compares at every position": ("    const std::size_t m = pattern.size();\n", "    const std::size_t m = pattern.size();\n    if (m) { std::vector<std::size_t> out; for (std::size_t i = 0; i + m <= text.size(); ++i) { std::size_t j = 0; while (j < m && text[i + j] == pattern[j]) ++j; if (j == m) out.push_back(i); } return out; }\n"),
         "returns where a match ends": ("i + 1 - m", "i"),
     },
+    "connection_pool": {
+        "a lease keeps the waiting connections open": ("Lease(std::weak_ptr<Waiting> home", "Lease(std::shared_ptr<Waiting> home", "std::weak_ptr<Waiting> home_;", "std::shared_ptr<Waiting> home_;", "std::shared_ptr<Waiting> waiting = home_.lock()", "std::shared_ptr<Waiting> waiting = home_"),
+        "forgets the connection when the pool is gone": ("            conn_close(id);                       // the pool is gone\n", ""),
+        "lends the one returned first": ("id = waiting_->ids.back();\n            waiting_->ids.pop_back();", "id = waiting_->ids.front();\n            waiting_->ids.erase(waiting_->ids.begin());"),
+        "the source still returns it": (": home_(std::move(other.home_)), id_(std::exchange(other.id_, 0)) {}", ": home_(other.home_), id_(other.id_) {}"),
+        "a move forgets the target's connection": ("        if (this != &other) {\n            give_back();\n", "        if (this != &other) {\n"),
+        "a move to itself returns the connection": ("if (this != &other) {", "if (true) {"),
+        "opens one too many": ("opened_ < limit_", "opened_ <= limit_"),
+        "leaves the waiting ones open": ("        for (int id : ids) conn_close(id);\n", ""),
+    },
     "owned_slab": {
         "move assignment drops the old buffer": ("            slab_free(p_);\n            p_ =", "            p_ ="),
         "the source keeps its pointer": ("p_(std::exchange(other.p_, nullptr)), n_", "p_(other.p_), n_"),

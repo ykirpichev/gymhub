@@ -11880,11 +11880,52 @@ A recursive solution that follows the pairs is correct too, but a chain of 100 0
 # 11 · Ownership, RAII and move semantics
 Who owns each object, when it dies, and what a move leaves behind.
 
-## Where references dangle
+## References that outlive their object
 id: cpp_lifetimes
 minutes: 9
-summary: Parameter passing, and four ways a reference outlives its object.
-concepts: references, lifetimes, iterator invalidation, lambdas
+summary: Choose how to pass parameters, and recognize the four places where a reference outlives its object.
+concepts: references, lifetimes, temporaries, iterator invalidation, lambdas
+
+**Goal:** see from the code whether a reference is still valid when it is used. You need references, `std::string_view` and lambdas, and the lesson on lifetime from chapter 5.
+
+A function returns the name of a server as a `std::string`. The caller stores it in a `std::string_view`, to avoid a copy. The program prints the right name on your machine and garbage in production. The string existed only until the end of that one statement, and the view still points to where it was.
+
+This chapter is about one question: **who is responsible for an object, and how long does it live?** This lesson starts with those who are not responsible: references, pointers, iterators and views. They only look at an object. They never keep it alive.
+
+### How to pass a parameter
+
+| The function | Parameter | Example |
+|---|---|---|
+| reads a small value | by value | `int`, `double`, `std::string_view` |
+| reads a large object | `const T&` | `const std::vector<Order>&` |
+| changes the caller's object | `T&` | `std::string&` |
+| keeps the object | by value, then `std::move` into its place | `Session(std::string user)` |
+
+A reference parameter is safe, because the caller's object exists for the whole call. It becomes dangerous only when the function **stores** the reference and uses it later.
+
+### Four places where it goes wrong
+
+| Mistake | Example | Instead |
+|---|---|---|
+| A reference to a local variable is returned | `const std::string& f() { std::string s = "a"; return s; }` | Return the string by value |
+| A view of a temporary object | `std::string_view v = make_name();` | `std::string s = make_name();` |
+| A reference to an element of a vector that grows | `Order& best = book[0]; book.push_back(o);` | Keep the index |
+| A lambda that is called later and has captured by reference | `return [&n] { return ++n; };` | Capture by value: `[n]` |
+
+GCC warns about the first one. The others usually compile without a warning.
+
+### Temporary objects
+
+The result of `make_name()` has no name of its own. It is a **temporary object** and lives until the end of the statement, up to the semicolon:
+
+| Code | Valid? |
+|---|---|
+| `print(make_name());` | Yes, the call is part of the statement |
+| `std::string s = make_name();` | Yes, `s` is the object |
+| `const std::string& r = make_name();` | Yes, a local reference bound directly to a temporary object extends its life |
+| `std::string_view v = make_name();` | **No**, a view is not a reference and extends nothing |
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -11896,134 +11937,311 @@ concepts: references, lifetimes, iterator invalidation, lambdas
 #include <vector>
 
 struct Order {
-    int id, qty;
+    int id;
+    int amount;
 };
 
 class Session {
 public:
-    explicit Session(std::string user) : user_(std::move(user)) {}   // one copy or one move, never two
-    const std::string& user() const { return user_; }                // refers to a member: fine while *this lives
+    explicit Session(std::string user) : user_(std::move(user)) {}     // keeps its own string
+    const std::string& user() const { return user_; }                  // valid as long as the session
 
 private:
     std::string user_;
 };
 
-std::string make_symbol() { return "ACME"; }
+std::string make_name() { return "server-7"; }
+
+std::size_t length(std::string_view text) { return text.size(); }
 
 std::function<int()> counter() {
     int n = 0;
-    return [n]() mutable { return ++n; };        // by value: [&n] would refer to a dead local
+    return [n]() mutable { return ++n; };        // a copy of n lives in the lambda
 }
 
 int main() {
-    std::string symbol = make_symbol();          // keep the owner; std::string_view v = make_symbol() dangles
+    std::string name = make_name();              // the object itself, not a view
+    assert(length(make_name()) == 8);            // the temporary lives until the call is over
 
-    std::vector<Order> book = {{101, 5}, {102, 3}};
-    std::size_t best = 0;                        // an index survives reallocation, `Order& best` doesn't
-    book.reserve(book.capacity() + 1);           // always moves the elements to a new block
-    book[best].qty -= 1;
-    assert(book[0].qty == 4);
+    std::vector<Order> book{{101, 5}, {102, 3}};
+    std::size_t best = 0;                        // an index stays valid
+    book.reserve(book.capacity() + 1);           // moves all elements to a new block
+    book[best].amount -= 1;
+    assert(book[0].amount == 4);
 
-    auto next = counter();
+    std::function<int()> next = counter();
     next();
-    std::cout << Session("ana").user() << ' ' << symbol << ' ' << next() << '\n';
+    Session session("ana");
+    std::cout << session.user() << ' ' << name << ' ' << next() << '\n';
 }
 ```
 
-The program prints `ana ACME 2`.
+This program prints `ana server-7 2`.
 
-Pass cheap types (`int`, `double`, small structs, `std::string_view`, `std::span`) by value. Pass large types you only read by `const T&`. Pass by value and `std::move` when the function keeps its own copy, as `Session` does.
+A lambda that changes its own copy needs the word `mutable`. `std::function<int()>` holds anything that can be called without arguments and returns an `int`.
 
-A reference or pointer never extends the life of what it refers to (the one exception, a `const T&` bound directly to a temporary, applies only to that local). `Session("ana").user()` is safe above only because the temporary lives until the end of the full statement. The four common ways to dangle:
+### Practice
 
-1. **Returning a reference to a local.** `const std::string& name() { std::string s = ...; return s; }` Compilers warn; treat the warning as an error.
-2. **A view of a temporary.** `std::string_view v = make_symbol();` The `std::string` dies at the semicolon. Same for `std::span` over a temporary vector.
-3. **Container growth.** `push_back`, `emplace_back`, `insert` and `reserve` may reallocate a `std::vector`. Every pointer, reference and iterator into it is invalid afterwards. `std::deque` keeps references to elements valid on `push_back`/`push_front`, but not iterators. `std::list` and `std::map` never move their elements.
-4. **A lambda that captures by reference and runs later.** `[&]` in a callback stored for later captures locals that are gone by the time it runs. Capture by value or move ownership in with an init-capture (C++14): `[buf = std::move(buf)]`.
+Compile with `-g -fsanitize=address,undefined`.
 
-Replace the index with `Order& best = book.front();` before the `reserve` and `best.qty -= 1` writes into freed memory. Built with `-fsanitize=address,undefined`, the program stops there with `heap-use-after-free`. A single `push_back` reallocates only if the vector happens to be full, and the initial capacity is up to the library, so this bug can hide for a long time.
+1. Replace the index with `Order& best = book[0];` and change `best.amount`. What does the report say? (`heap-use-after-free`, freed in `reserve`.) Undo it.
+2. Return `user_` from a function that creates its own `Session`: `const std::string& f() { Session s("ana"); return s.user(); }`. Does the compiler warn? (Not with `-Wall -Wextra`. It doesn't see that the reference belongs to `s`.)
+3. Look at each `&` and each `std::string_view` in one of your own programs. Which object does it refer to, and what ends that object's life?
 
-## Manage resource lifetimes with RAII
+**Further reading:** [Lifetime](https://en.cppreference.com/w/cpp/language/lifetime), [Parameter passing](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rf-conventional)
+
+## Release resources automatically
 id: cpp_raii
-minutes: 11
-summary: RAII, the rule of zero and the rule of five, move constructors, noexcept moves and moved-from objects.
-concepts: RAII, rule of five, move semantics, noexcept, std::exchange, optional
+minutes: 10
+summary: Tie a resource to an object, so that it is released on every path, and decide what a copy means.
+concepts: RAII, destructors, rule of zero, resources, = delete
+
+**Goal:** write a class that releases a resource exactly once. You need classes, constructors and lifetimes.
+
+A function opens a file, reads it and closes it. Later, someone adds an early `return` for an empty file. On this path, nobody closes the file. After some thousand empty files, the system refuses to open another one, in a different part of the program.
+
+Memory, files, locks and network connections have something in common: whoever gets one has to give it back. They are called **resources**. The more paths lead out of a function, the easier it is to forget one.
+
+### Let the destructor do it
+
+The end of an object's life is the one event that C++ never misses. So put the resource into an object: the constructor gets it, and the destructor gives it back. This is known as **RAII** (resource acquisition is initialization).
+
+| How the block ends | Does the destructor run? |
+|---|---|
+| The last statement is reached | Yes |
+| `return`, `break` or `continue` | Yes |
+| An exception passes through (chapter 16) | Yes, if it is caught somewhere |
+| `std::exit` or a crash | No, not for local variables |
+
+If a block contains several objects, they are destroyed in the opposite order of their creation. A later object can depend on an earlier one, so it has to go first.
+
+You have used such classes from the beginning:
+
+| Class | Resource | Released by the destructor |
+|---|---|---|
+| `std::vector`, `std::string` | Memory | Yes |
+| `std::ifstream`, `std::ofstream` | An open file | Yes |
+| `std::unique_ptr` | An object on the heap | Yes |
+| `std::lock_guard` (chapter 18) | A lock | Yes |
+| `int*`, `FILE*` | None: they only store an address | **No** |
+
+### What should a copy do?
+
+If you write nothing, C++ copies each member. For a pointer, this copies the address. Then two objects believe that they own the same resource, and both release it. So a class that manages a resource has to decide:
+
+| A copy | Example | How to write it |
+|---|---|---|
+| makes no sense | A file, a lock | Forbid it with `= delete` |
+| gets its own resource with the same contents | `std::vector` | Write a copy constructor and a copy assignment |
+| shares the resource | `std::shared_ptr` | Count the owners |
+
+### Usually you write nothing
+
+If each member releases its own resource, your class needs no destructor and no copy functions. The ones that the compiler generates are correct. This is the **rule of zero**. `struct Report { std::string title; std::vector<int> values; };` is complete as it stands.
+
+So write a destructor only in a class whose single job is to manage one resource. All other classes use it as a member.
+
+### The complete program
+
+`std::tmpfile` is a C function. It opens a temporary file that disappears when it is closed with `std::fclose`.
 
 ```cpp
 #include <cassert>
+#include <cstdio>
+#include <iostream>
+#include <string>
+
+int open_files = 0;                               // only to observe what happens
+
+class TempFile {
+public:
+    TempFile() : file_(std::tmpfile()) {
+        if (file_ != nullptr) ++open_files;
+    }
+    ~TempFile() {
+        if (file_ == nullptr) return;             // it was never opened
+        std::fclose(file_);
+        --open_files;
+    }
+    TempFile(const TempFile&) = delete;           // two owners would close it twice
+    TempFile& operator=(const TempFile&) = delete;
+
+    bool ok() const { return file_ != nullptr; }
+    bool write(const std::string& text) { return std::fputs(text.c_str(), file_) >= 0; }
+    long size() { return std::ftell(file_); }
+
+private:
+    std::FILE* file_;
+};
+
+long stored_size(const std::string& text) {
+    TempFile file;
+    if (!file.ok()) return -1;
+    if (text.empty()) return 0;                   // this path closes the file, too
+    if (!file.write(text)) return -1;
+    return file.size();
+}
+
+int main() {
+    assert(stored_size("") == 0);
+    assert(open_files == 0);
+    long size = stored_size("hello");
+    std::cout << size << ' ' << open_files << '\n';
+}
+```
+
+This program prints `5 0`.
+
+### Practice
+
+1. Remove the body of the destructor. What happens? (The assertion about `open_files` fails. Without it, the second number is 2: no file was closed.) Undo it.
+2. In `main`, write `TempFile a; TempFile b = a;`. Read the error message. (The copy constructor is deleted.)
+3. Write a class that prints its name in the constructor and in the destructor. Create three objects in one block. In which order are they destroyed?
+
+**Further reading:** [RAII](https://en.cppreference.com/w/cpp/language/raii), [the rule of zero](https://en.cppreference.com/w/cpp/language/rule_of_three)
+
+## Move instead of copy
+id: cpp_moves
+minutes: 12
+summary: Hand a resource to another object without copying it, and write the five special functions.
+concepts: move semantics, std::move, rule of five, noexcept, std::exchange
+
+**Goal:** give a class a move constructor and a move assignment. You need the last lesson and `new[]` from chapter 5.
+
+A program builds a list of ten million numbers and hands it over to another object. It doesn't need the list itself any more. A copy would allocate a second block, copy everything and then throw the first block away. It would be enough to pass on the address.
+
+<figure>
+<svg viewBox="0 0 600 190" width="600" role="img" aria-label="After a copy, a and b each point to their own block with 7, 8, 9. After a move, only b points to the block, and a points to nothing." style="max-width:100%;height:auto">
+<defs><marker id="mv-a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="20" y="45" width="60" height="34"/><rect x="20" y="125" width="60" height="34"/>
+<path d="M150 45h108v34h-108zM186 45v34M222 45v34M150 125h108v34h-108zM186 125v34M222 125v34"/>
+<path marker-end="url(#mv-a)" d="M66 62H148"/><path marker-end="url(#mv-a)" d="M66 142H148"/>
+<rect x="340" y="45" width="60" height="34"/><rect x="340" y="125" width="60" height="34"/>
+<path d="M470 45h108v34h-108zM506 45v34M542 45v34"/>
+<path marker-end="url(#mv-a)" d="M386 142L468 74"/>
+</g>
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="36" y="67">a</text><text x="36" y="147">b</text><text x="168" y="67">7</text><text x="204" y="67">8</text><text x="240" y="67">9</text><text x="168" y="147">7</text><text x="204" y="147">8</text><text x="240" y="147">9</text>
+<text x="356" y="67">a</text><text x="356" y="147">b</text><text x="488" y="67">7</text><text x="524" y="67">8</text><text x="560" y="67">9</text>
+<text x="139" y="22">b = a</text><text x="459" y="22">b = std::move(a)</text>
+</g>
+</svg>
+<figcaption>A copy creates a second block. A move hands over the only one and leaves a empty.</figcaption>
+</figure>
+
+### When does C++ move?
+
+| Code | What happens |
+|---|---|
+| `T b = a;` | Copy: `a` still has a name and could be used later |
+| `T b = std::move(a);` | Move: you say that you don't need the value of `a` any more |
+| `T b = make();` | The result is created directly in `b`, or moved |
+| `return local;` | The same. Don't write `std::move` here |
+| `f(T(5))` with a parameter `T x` | The temporary object is created directly in `x` |
+
+`std::move` itself moves nothing. It only marks `a` as an object whose contents may be taken. The **move constructor** then does the work. It has a parameter of the type `T&&`, a reference that accepts only temporary objects and objects marked in this way.
+
+If a type has no move constructor, `std::move(a)` leads to a copy. For an `int`, there is nothing to gain from a move.
+
+### The five special functions
+
+A class that manages a resource directly has to consider these five functions. This is the **rule of five**:
+
+| Function | Declaration | Task |
+|---|---|---|
+| Destructor | `~Buffer()` | Release the resource |
+| Copy constructor | `Buffer(const Buffer& other)` | Get a new resource, copy the contents |
+| Copy assignment | `Buffer& operator=(const Buffer& other)` | Release the old one, then the same |
+| Move constructor | `Buffer(Buffer&& other) noexcept` | Take the resource, leave `other` empty |
+| Move assignment | `Buffer& operator=(Buffer&& other) noexcept` | Release the old one, then the same |
+
+You can also forbid functions with `= delete`. A class that can be moved but not copied is **move-only**. It fits resources that exist only once.
+
+Two mistakes are common:
+
+- **The source isn't emptied.** Then both objects release the same block. `std::exchange(other.data_, nullptr)` returns the old value and stores the new one, in one step.
+- **`a = std::move(a)`** releases the block and then takes it from itself. Check `this != &other` first.
+
+### Why `noexcept`?
+
+`noexcept` promises that a function throws no exception. When a `std::vector` grows, it has to bring its elements into a new block. If something went wrong halfway through a series of moves, the old block would already be damaged. So a vector moves its elements only if their move constructor is `noexcept`, and otherwise copies them. If you forget the word, the program is still correct, but slow.
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <iostream>
-#include <optional>
-#include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
-class Buffer {                                   // owns a raw array: the one class that writes all five
+int blocks = 0;                                   // how many blocks were allocated
+
+class Buffer {
 public:
-    explicit Buffer(std::size_t n) : data_(new int[n]{}), n_(n) {}
+    explicit Buffer(std::size_t n) : data_(new int[n]{}), size_(n) { ++blocks; }
     ~Buffer() { delete[] data_; }
 
-    Buffer(const Buffer& o) : data_(new int[o.n_]), n_(o.n_) {        // copy: a deep copy
-        for (std::size_t i = 0; i < n_; ++i) data_[i] = o.data_[i];
+    Buffer(const Buffer& other) : data_(new int[other.size_]), size_(other.size_) {
+        ++blocks;
+        std::copy(other.data_, other.data_ + size_, data_);
     }
-    Buffer& operator=(Buffer o) noexcept {       // copy-and-swap: covers copy and move assignment
-        std::swap(data_, o.data_);
-        std::swap(n_, o.n_);
+    Buffer& operator=(const Buffer& other) {
+        if (this != &other) *this = Buffer(other);        // make a copy, then move it in
         return *this;
     }
-    Buffer(Buffer&& o) noexcept                  // move: steal, leave the source empty
-        : data_(std::exchange(o.data_, nullptr)), n_(std::exchange(o.n_, 0)) {}
+
+    Buffer(Buffer&& other) noexcept
+        : data_(std::exchange(other.data_, nullptr)), size_(std::exchange(other.size_, 0)) {}
+    Buffer& operator=(Buffer&& other) noexcept {
+        if (this != &other) {
+            delete[] data_;
+            data_ = std::exchange(other.data_, nullptr);
+            size_ = std::exchange(other.size_, 0);
+        }
+        return *this;
+    }
 
     int& operator[](std::size_t i) { return data_[i]; }
-    std::size_t size() const { return n_; }
+    std::size_t size() const { return size_; }
 
 private:
     int* data_;
-    std::size_t n_;
-};
-
-struct Order {                                   // rule of zero: every member manages itself
-    std::string id;
-    std::vector<int> fills;
+    std::size_t size_;
 };
 
 int main() {
     Buffer a(3);
     a[0] = 7;
-    Buffer b = a;                                // copy constructor
+    Buffer b = a;                                 // copy: a second block
     b[0] = 9;
-    assert(a[0] == 7 && b[0] == 9);
+    assert(a[0] == 7);
+    assert(blocks == 2);
 
-    Buffer c = std::move(a);                     // move constructor: no allocation
-    assert(c[0] == 7 && a.size() == 0);          // a is valid but empty; only assign to it or destroy it
-    a = Buffer(2);                               // reusing a moved-from object by assigning is fine
+    Buffer c = std::move(a);                      // move: no new block
+    assert(c[0] == 7);
+    assert(a.size() == 0);
+    assert(blocks == 2);
 
-    static_assert(std::is_nothrow_move_constructible_v<Buffer>);
-    static_assert(std::is_nothrow_move_constructible_v<Order>);   // generated, and noexcept
-
-    std::vector<Buffer> v;
-    for (int i = 0; i < 100; ++i) v.emplace_back(1000);           // growth moves, never copies
-
-    std::vector<std::optional<Order>> slots(4);  // fixed slots that may be empty
-    slots[2].emplace(Order{"o-1", {5, 3}});      // construct in place
-    assert(slots[2] && slots[2]->fills.size() == 2 && !slots[0]);
-    slots[2].reset();                            // destroy the Order, keep the slot
-    std::cout << c.size() << ' ' << v.size() << '\n';
+    std::vector<Buffer> many;
+    for (int i = 0; i < 100; ++i) many.push_back(Buffer(10));
+    std::cout << blocks << '\n';
 }
 ```
 
-The program prints `3 100`.
+This program prints `102`.
 
-**RAII** ties a resource to an object's lifetime: the constructor acquires it and the destructor releases it. `std::vector` frees its buffer, `std::unique_ptr` deletes, `std::lock_guard` unlocks, `std::ofstream` closes, all in destructors, which also run during exception unwinding.
+`delete[]` on a null pointer is allowed and does nothing. That is why the destructor needs no check for a buffer that has been moved from.
 
-**Rule of zero.** If every member manages itself (`std::string`, `std::vector`, `std::unique_ptr`, `std::optional`), declare no destructor, copy or move operations, as in `Order`. The compiler-generated ones are correct. **Rule of five:** a class that owns a raw resource, like `Buffer`, writes the destructor, copy constructor, copy assignment, move constructor and move assignment, or deletes the ones that make no sense (`= delete`).
+### Practice
 
-**Move semantics.** `std::move(a)` doesn't move anything; it casts `a` to an rvalue so the move constructor is chosen. The move constructor steals the pointer and leaves the source valid but unspecified (`std::exchange` sets the source and returns the old value in one step). Don't read a moved-from object except to assign to it or destroy it.
+1. Remove `noexcept` from the move constructor. How many blocks are allocated now? (229 with GCC: each time the vector grows, it copies all its elements.) Undo it.
+2. In the move constructor, write `data_(other.data_)`. What does the sanitizer report? (`attempting double-free`.) Undo it.
+3. Move `b` into a vector with `many.push_back(std::move(b))`. Is a block allocated? (No.)
 
-**`noexcept` matters.** When a `std::vector` grows, it moves the old elements only if the move constructor is `noexcept` (or the type can't be copied); otherwise it copies them to keep its strong exception guarantee. A missing `noexcept` on a hand-written move constructor silently turns every reallocation into a deep copy. `static_assert(std::is_nothrow_move_constructible_v<T>)` checks it at compile time.
-
-**Slots that may be empty.** `std::vector<T> v(n)` default-constructs n objects. For slots that may hold nothing, use `std::vector<std::optional<T>>`: `emplace` constructs in place, `reset` destroys.
+**Further reading:** [Move constructors](https://en.cppreference.com/w/cpp/language/move_constructor), [the rule of five](https://en.cppreference.com/w/cpp/language/rule_of_three)
 
 ## Write a move-only buffer
 id: owned_slab
@@ -12288,9 +12506,43 @@ private:
 
 ## What a move leaves behind
 id: cpp_moved_from
-minutes: 6
-summary: A moved-from object is valid but unspecified. Read what you need before the move, and use std::exchange to take and reset in one step.
+minutes: 7
+summary: Know what you may still do with an object after its contents have been moved away.
 concepts: moved-from state, use after move, std::exchange, order of operations
+
+**Goal:** avoid reading an object after it has been moved from. You need the last lesson.
+
+A program puts an upload into a list with `std::move` and then adds its size to a statistic. The statistic shows 0 bytes. Nothing crashes, and no tool reports an error, because the memory is fine. Only the value is gone.
+
+### Valid, but with an unknown value
+
+After `std::move(x)`, the variable `x` still exists, and its destructor still runs at the end of the block. For the types of the standard library, `x` is **valid but unspecified**: it holds some correct value, but you don't know which.
+
+| Operation on a moved-from object | Allowed? |
+|---|---|
+| Destroy it | Yes |
+| Assign a new value: `x = Upload{};` | Yes, after that it is a normal object again |
+| Call a function that sets a known state: `v.clear()` | Yes |
+| Read it: `v.size()` | It works, but the answer means nothing |
+| Rely on contents: `v[0]`, `v.front()` | No, it may be empty |
+
+Some types promise more. A `std::unique_ptr` and a `std::shared_ptr` are null after a move. A number is only copied, so it keeps its value.
+
+In practice, a vector is empty after a move. A short string often is as well, but the standard doesn't promise it. So code that reads one may pass every test and break with another library.
+
+### Three habits
+
+| Habit | Example |
+|---|---|
+| Read what you need **before** the move | `bytes += up.body.size(); sent.push_back(std::move(up));` |
+| Make the move the **last** use of a local variable | Nothing follows that could read it |
+| If a member has to be empty afterwards, say so | `batch = std::exchange(pending, {});` |
+
+`std::exchange(pending, {})` returns the old contents and stores an empty value. After it, `pending` isn't unspecified, but empty.
+
+The compiler and the sanitizers don't find such mistakes. `clang-tidy` does, with the check `bugprone-use-after-move`.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -12309,30 +12561,30 @@ int main() {
     std::size_t bytes = 0;
 
     Upload up{"trace.json", std::vector<char>(1000)};
-    bytes += up.body.size();                         // read first...
-    sent.push_back(std::move(up));                   // ...then give it away
-    up = Upload{"next.json", {}};                    // assigning makes it usable again
+    bytes += up.body.size();                      // read first
+    sent.push_back(std::move(up));                // then give it away
+    up = Upload{"next.json", {}};                 // a new value makes it usable again
     assert(up.name == "next.json");
 
     std::vector<int> pending{1, 2, 3};
-    std::vector<int> batch = std::exchange(pending, {});   // take the contents, leave a known empty vector
+    std::vector<int> batch = std::exchange(pending, {});     // take the contents, leave an empty vector
     pending.push_back(4);
-    assert(batch.size() == 3 && pending.size() == 1);
+    assert(batch.size() == 3);
+    assert(pending.size() == 1);
 
-    int n = 7;
-    int m = std::move(n);                            // no move constructor: a plain copy
-    assert(n == 7 && m == 7);
     std::cout << bytes << ' ' << sent.back().body.size() << '\n';
 }
 ```
 
-The program prints `1000 1000`.
+This program prints `1000 1000`.
 
-`std::move(x)` says "I no longer need the value of `x`". After the move, `x` still exists and will still be destroyed, and for standard library types it is **valid but unspecified**: you may destroy it, assign to it, or call functions with no precondition such as `clear()`. You may ask for its `size()`, but the answer means nothing. In practice a moved-from `std::vector` is empty and a moved-from short `std::string` may or may not be, so code that reads one often passes its tests.
+### Practice
 
-A few types promise more. A moved-from `std::unique_ptr` is null, and so is a `std::shared_ptr`.
+1. Exchange the two lines that read the size and move the upload. What is printed? (`0 1000` with the usual libraries.) Undo it.
+2. Replace `std::exchange(pending, {})` with `pending`. Which assertion fails? (The one about `pending`: it now has 4 elements.)
+3. If you have `clang-tidy`, let it check the program from the first exercise: `clang-tidy --checks=bugprone-use-after-move file.cpp -- -std=c++20`.
 
-Neither the compiler nor AddressSanitizer reports a use after move, since nothing invalid happens to the memory. `clang-tidy` does (`bugprone-use-after-move`). The habits that prevent it: make the move the **last** use of the variable, and when a member has to be emptied and reused, take its contents with `std::exchange(member, {})`, which says what is left behind.
+**Further reading:** [`std::move`](https://en.cppreference.com/w/cpp/utility/move), [`std::exchange`](https://en.cppreference.com/w/cpp/utility/exchange)
 
 ## Fix the bug: count what was sent
 id: fix_batcher
@@ -12493,11 +12745,539 @@ int main() {
 
 Moving the two counter lines above the `push_back` is the whole fix. `std::exchange(pending_, {})` adds a guarantee the original lacked: the class goes on using `pending_`, and the standard says only that a moved-from vector is valid, not that it is empty. Marking the last use of a value with `std::move`, and never reading it below that line, makes the order visible to the next reader.
 
+## One owner: unique_ptr
+id: cpp_smart_pointers
+minutes: 11
+summary: Own an object on the heap with unique_ptr, build a tree from it, and pass objects without passing ownership.
+concepts: unique_ptr, make_unique, ownership, raw pointers as observers, trees
+
+**Goal:** create objects on the heap that are freed automatically. You need RAII and moves.
+
+Folders contain folders, which contain more folders. Each one is an object that exists as long as its parent. A folder can't simply contain another folder as a member, because then its size would be infinite. It needs a pointer to an object on the heap. And someone has to free that object.
+
+### A pointer that frees its object
+
+A `std::unique_ptr<T>` manages one object on the heap. It **owns** it: when the pointer ends, so does the object.
+
+| What | How |
+|---|---|
+| Create an object | `auto p = std::make_unique<Folder>("etc");` |
+| Use it | `p->name`, `*p` |
+| Check whether there is one | `if (p)`, `p == nullptr` |
+| Hand it over | `auto q = std::move(p);`, after which `p` is null |
+| Look at it without owning it | `p.get()` for a pointer, `*p` for a reference |
+| End it early | `p.reset();` |
+
+It can't be copied, because then there would be two owners. In memory, it is as large as an ordinary pointer, and using it costs nothing extra.
+
+### Who owns, and who only looks?
+
+With `std::unique_ptr`, the types answer this question. An ordinary pointer or reference then only means "I look at it":
+
+| Parameter | Meaning |
+|---|---|
+| `const Folder&` or `Folder&` | The function uses the folder. **This is the usual case** |
+| `const Folder*` | The same, but there may be no folder |
+| `std::unique_ptr<Folder>` | The function becomes the owner |
+
+A function that only prints a folder should not ask for a `unique_ptr`. How the caller stores the folder is none of its business.
+
+### Trees
+
+In a tree, each node owns its children, and may have an ordinary pointer to its parent. If you remove a node, everything below it goes as well, without a single `delete`.
+
+A **trie** is a tree for words. Each step down stands for one letter, so words with the same beginning share a path:
+
+<figure>
+<svg viewBox="0 0 520 250" width="520" role="img" aria-label="A trie with the words car, cart and cat. From the root, c leads to a, a leads to r and to t, and r leads to t. The nodes contain the counts 3, 3, 3, 2, 1 and 1." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<circle cx="60" cy="110" r="18"/><circle cx="160" cy="110" r="18"/><circle cx="260" cy="110" r="18"/><circle cx="360" cy="60" r="18"/><circle cx="360" cy="170" r="18"/><circle cx="460" cy="60" r="18"/>
+<path d="M78 110H142M178 110H242M276 101L344 69M276 120L344 161M378 60H442"/>
+</g>
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="60" y="115">3</text><text x="160" y="115">3</text><text x="260" y="115">3</text><text x="360" y="65">2</text><text x="360" y="175">1</text><text x="460" y="65">1</text>
+<text x="110" y="102">c</text><text x="210" y="102">a</text><text x="304" y="76">r</text><text x="304" y="158">t</text><text x="410" y="52">t</text>
+<text x="360" y="32">car</text><text x="460" y="32">cart</text><text x="360" y="208">cat</text>
+</g>
+</svg>
+<figcaption>A trie with the words car, cart and cat. Each node stores how many words pass through it.</figcaption>
+</figure>
+
+To count the words that begin with `car`, follow three letters and read the number, no matter how many words there are.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Folder {
+    std::string name;
+    std::vector<std::unique_ptr<Folder>> children;      // owns them
+    Folder* parent = nullptr;                           // only looks at it
+
+    explicit Folder(std::string n) : name(std::move(n)) {}
+
+    Folder& add(std::string child_name) {
+        children.push_back(std::make_unique<Folder>(std::move(child_name)));
+        children.back()->parent = this;
+        return *children.back();
+    }
+};
+
+std::string path_of(const Folder& folder) {             // uses the folder, whoever owns it
+    if (folder.parent == nullptr) return folder.name;
+    return path_of(*folder.parent) + "/" + folder.name;
+}
+
+int count(const Folder& folder) {
+    int n = 1;
+    for (const std::unique_ptr<Folder>& child : folder.children) n += count(*child);
+    return n;
+}
+
+int main() {
+    auto root = std::make_unique<Folder>("root");
+    Folder& etc = root->add("etc");
+    Folder& ssh = etc.add("ssh");
+    root->add("home");
+    assert(count(*root) == 4);
+    std::string path = path_of(ssh);
+
+    std::unique_ptr<Folder> owner = std::move(root);    // the folders themselves don't move
+    assert(root == nullptr);
+    owner->children.erase(owner->children.begin());     // removes etc and ssh
+    std::cout << path << ' ' << count(*owner) << '\n';
+}
+```
+
+This program prints `root/etc/ssh 2`.
+
+The references `etc` and `ssh` remain valid while the vector `children` grows, because the vector moves only the pointers. After the call of `erase`, they are dangling.
+
+### Practice
+
+1. Copy the owner: `auto copy = owner;`. Read the error message. (It mentions a deleted function.)
+2. At the end, print `ssh.name.size()`. What does the sanitizer report? (`heap-use-after-free`.) Undo it.
+3. Write a function that moves a folder with all its children to another parent. What do you have to change besides the vector? (The pointer `parent`.)
+
+If a chain of `unique_ptr` is very long, for example a list with a million nodes, the destructors call each other a million times deep, which can exceed the stack. Such a structure has to be taken apart in a loop.
+
+**Further reading:** [`std::unique_ptr`](https://en.cppreference.com/w/cpp/memory/unique_ptr)
+
+## Count words by prefix with a trie
+id: prefix_counts
+difficulty: medium
+minutes: 22
+concepts: unique_ptr, std::array, tries, ownership
+
+An autocomplete box shows how many known words start with what the user typed. Insert every word of `words` (lowercase `a`–`z`, possibly repeated: count each insertion) into a trie, then return, for each query, how many inserted words start with it. The empty prefix matches every word.
+
+`words = {"car", "cart", "care", "cat", "car"}`, `queries = {"car", "ca", "cb", "", "carts"}` gives `{4, 5, 0, 5, 0}`.
+
+The grader inserts 200 000 words and runs 200 000 queries, so sorting or scanning all words per query is too slow. Own each node with `std::unique_ptr`.
+
+### Hints
+- `struct Node { int count = 0; std::array<std::unique_ptr<Node>, 26> next; };` where `count` is how many words pass through the node.
+- Insert: walk from the root, `if (!n->next[c]) n->next[c] = std::make_unique<Node>();`, increment `count` on every node you visit.
+- Query: walk the prefix through `.get()` pointers; a missing child means 0.
+
+### Starter
+```cpp
+#include <string>
+#include <vector>
+
+std::vector<int> solve(const std::vector<std::string>& words, const std::vector<std::string>& queries) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <array>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Node {
+    int count = 0;
+    std::array<std::unique_ptr<Node>, 26> next;
+};
+
+std::vector<int> solve(const std::vector<std::string>& words, const std::vector<std::string>& queries) {
+    Node root;
+    for (const auto& w : words) {
+        Node* n = &root;
+        ++n->count;
+        for (char ch : w) {
+            auto& child = n->next[ch - 'a'];
+            if (!child) child = std::make_unique<Node>();
+            n = child.get();
+            ++n->count;
+        }
+    }
+    std::vector<int> out;
+    out.reserve(queries.size());
+    for (const auto& q : queries) {
+        const Node* n = &root;
+        for (char ch : q) {
+            n = n->next[ch - 'a'].get();
+            if (!n) break;
+        }
+        out.push_back(n ? n->count : 0);
+    }
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+def reference(words, queries):
+    counts = {}
+    for w in words:
+        for i in range(len(w) + 1):
+            counts[w[:i]] = counts.get(w[:i], 0) + 1
+    return [counts.get(q, 0) for q in queries]
+
+
+def rand_words(rng, n, alpha, lo, hi):
+    return ["".join(rng.choice(alpha) for _ in range(rng.randrange(lo, hi))) for _ in range(n)]
+
+
+def big():
+    rng = random.Random(6)
+    words = rand_words(rng, 200_000, "abcdefgh", 1, 12)
+    queries = [w[:rng.randrange(0, len(w) + 1)] for w in rng.sample(words, 150_000)] + rand_words(rng, 50_000, "abcdefgh", 1, 7)
+    return {"words": words, "queries": queries}
+
+
+def extra():
+    rng = random.Random(1)
+    out = []
+    for _ in range(4):
+        words = rand_words(rng, 30, "abc", 0, 5)
+        out.append({"words": words, "queries": rand_words(rng, 30, "abc", 0, 4)})
+    return out + [{**big(), "_name": "200k words, 200k queries"}]
+
+CASES = [
+        [["car", "cart", "care", "cat", "car"], ["car", "ca", "cb", "", "carts"]],
+        [[], ["", "a"]],
+        [[""], ["", "a"]],
+        [["z" * 50, "zz"], ["z", "z" * 50, "z" * 51]],
+]
+
+
+def cases():
+    return [dict(zip(['words', 'queries'], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug='prefix_counts', title='Count words by prefix with a trie', difficulty='medium',
+                   summary='unique_ptr, std::array, tries, ownership', params=['words', 'queries'],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto words = gym::as<std::vector<std::string>>(args[0]);
+        auto queries = gym::as<std::vector<std::string>>(args[1]);
+        return gym::timed([&] { return solve(words, queries); });
+    });
+}
+```
+
+### Editorial
+Each node owns its children through `unique_ptr`, so destroying the root frees the whole trie with no `delete` anywhere, and the walk uses plain `Node*` observers obtained with `.get()`. Storing a count on every node makes a query O(length of the prefix), independent of how many words share it. `std::array<std::unique_ptr<Node>, 26>` costs 208 bytes per node; for large alphabets or sparse tries use a sorted `std::vector<std::pair<char, std::unique_ptr<Node>>>` or one flat `std::vector<Node>` with integer child indices, which is also kinder to the cache. Words are at most a few dozen letters, so the recursive destruction of the chain of `unique_ptr`s stays shallow.
+
+## Shared owners: shared_ptr and weak_ptr
+id: cpp_shared_ptr
+minutes: 9
+summary: Let several owners share an object, observe it without keeping it alive, and avoid cycles.
+concepts: shared_ptr, weak_ptr, reference counting, cycles
+
+**Goal:** decide when an object needs several owners, and prevent them from keeping each other alive. You need `std::unique_ptr`.
+
+A server loads a configuration. Several requests use it at the same time. Meanwhile, a new version is loaded. The old one must stay until the last request that uses it is done, and nobody knows in advance which one that will be. No single owner can decide when to free it.
+
+### Count the owners
+
+A `std::shared_ptr<T>` can be copied. All copies share one object and a counter:
+
+| Code | Owners of the object |
+|---|---|
+| `auto a = std::make_shared<Config>();` | 1 |
+| `auto b = a;` | 2 |
+| `a.reset();` | 1, the object still exists |
+| `b.reset();` | 0, now it is destroyed |
+
+The counter costs a little: it needs memory, and each copy changes it in a way that is safe for threads. More important, the code no longer shows when the object ends. So begin with `std::unique_ptr`, and use `std::shared_ptr` only if there really is no single owner.
+
+### Look without keeping alive
+
+A `std::weak_ptr<T>` knows an object that is managed by `shared_ptr`, but isn't an owner. You can't use it directly, because the object may be gone. First ask for a `shared_ptr`:
+
+| Code | Result |
+|---|---|
+| `std::weak_ptr<Config> w = a;` | The number of owners doesn't change |
+| `auto p = w.lock();` | An owner if the object still exists, otherwise null |
+| `w.expired()` | Whether the object is gone |
+
+As long as you hold the result of `lock`, the object can't disappear.
+
+### Cycles
+
+Suppose a room has a `shared_ptr` to each of its guests, and each guest has a `shared_ptr` to the room. When the last outside pointer goes, the room is still owned by a guest and the guest by the room. Both counters stay at 1, and the memory is never freed. So one direction has to be a `weak_ptr`.
+
+Which one? The one that answers "whom do I know?" and not "whom do I need to keep?".
+
+### The four kinds of pointers
+
+| Pointer | Owns the object | Use it for |
+|---|---|---|
+| `std::unique_ptr<T>` | Alone | The normal case |
+| `std::shared_ptr<T>` | Together with others | An object whose last user isn't known in advance |
+| `std::weak_ptr<T>` | No, but it notices when the object is gone | Back references, caches |
+| `T*`, `T&` | No, and it notices nothing | Parameters, and objects that certainly live longer |
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Room;
+
+struct Guest {
+    std::string name;
+    std::weak_ptr<Room> room;                     // knows the room, doesn't keep it
+    explicit Guest(std::string n) : name(std::move(n)) {}
+};
+
+struct Room {
+    std::vector<std::shared_ptr<Guest>> guests;
+};
+
+void enter(const std::shared_ptr<Room>& room, const std::shared_ptr<Guest>& guest) {
+    room->guests.push_back(guest);
+    guest->room = room;
+}
+
+std::string company(const Guest& guest) {
+    std::shared_ptr<Room> room = guest.room.lock();       // an owner until the end of this function
+    if (!room) return "alone";
+    return std::to_string(room->guests.size()) + " guests";
+}
+
+int main() {
+    auto room = std::make_shared<Room>();
+    auto ana = std::make_shared<Guest>("ana");
+    enter(room, ana);
+    enter(room, std::make_shared<Guest>("ben"));          // only the room owns ben
+    assert(room.use_count() == 1);
+    assert(ana.use_count() == 2);
+
+    std::string before = company(*ana);
+    room.reset();                                 // the room ends, and ben with it
+    assert(ana.use_count() == 1);
+    std::cout << before << ", then " << company(*ana) << '\n';
+}
+```
+
+This program prints `2 guests, then alone`.
+
+Create such objects with `std::make_shared`, never from an ordinary pointer that already belongs to someone. Two `shared_ptr` that were created separately from the same address have two counters, and both free the object.
+
+### Practice
+
+1. Make `room` in `Guest` a `shared_ptr`, and replace `guest.room.lock()` with `guest.room`. Run it with sanitizers on Linux, without the assertions. What is printed, and what is reported? (`2 guests, then 2 guests`, and a memory leak.) Undo it.
+2. In `main`, store the room in a second variable before `reset`. What is printed now? (`2 guests, then 2 guests`: the room still has an owner.)
+3. Look for a `shared_ptr` in a program that you know. Could a single owner decide when the object ends?
+
+**Further reading:** [`std::shared_ptr`](https://en.cppreference.com/w/cpp/memory/shared_ptr), [`std::weak_ptr`](https://en.cppreference.com/w/cpp/memory/weak_ptr)
+
+## Write a class for any type
+id: cpp_class_templates
+minutes: 8
+summary: Turn a class for one type into a class template, and learn what the compiler does with it.
+concepts: class templates, template parameters, non-type template parameters
+
+**Goal:** write a class like `std::vector<T>` that works with different types. You need classes and moves. The next labs use this, and chapter 14 explains templates in full.
+
+A program remembers the lowest and the highest temperature. Soon you need the same for the shortest and longest time, and for the first and last name in the alphabet. The three classes would differ in a single word, the type.
+
+### From one type to any type
+
+Write the class once and leave the type open. The line before it introduces a name for the missing type:
+
+| For `int` only | For any type `T` |
+|---|---|
+| `class Extremes {` | `template <class T>` and then `class Extremes {` |
+| `int low_;` | `T low_;` |
+| `void add(int value)` | `void add(T value)` |
+| `Extremes e(20);` | `Extremes<int> e(20);` |
+
+This is a **class template**. It isn't a class yet, but a pattern for classes. When you write `Extremes<int>`, the compiler fills in `int` and creates a real class. `Extremes<std::string>` is another one. The two have nothing else in common, and each is as fast as if you had written it by hand.
+
+### What the type must be able to do
+
+The compiler checks the code again for each type that you fill in. Then every operation in it must exist:
+
+| In the template | The type needs |
+|---|---|
+| `value < low_` | The operator `<` |
+| `T copy = low_;` | A copy constructor |
+| `low_ = std::move(value);` | A move or copy assignment |
+| `T value;` or `std::vector<T> v(10);` | A **default constructor**, one without arguments |
+
+If something is missing, the error message appears inside the template and can be long. Look for the first line that mentions your own file.
+
+A template should ask for as little as possible. If you accept values with `void add(T value)` and store them with `std::move`, it also works for types that can't be copied.
+
+### Numbers as parameters
+
+A template can also have a number as a parameter: `template <class T, std::size_t N>`. It has to be known when the program is compiled. `std::array<int, 4>` works like this. The number is part of the type, so `std::array<int, 4>` and `std::array<int, 5>` are different types.
+
+### Where to put the code
+
+The compiler needs the complete template wherever it is used. So the function bodies belong in the header as well, usually directly in the class.
+
+### The complete program
+
+```cpp
+#include <array>
+#include <cassert>
+#include <cstddef>
+#include <iostream>
+#include <string>
+#include <utility>
+
+template <class T>
+class Extremes {
+public:
+    explicit Extremes(T first) : low_(first), high_(std::move(first)) {}
+
+    void add(T value) {
+        if (value < low_) {
+            low_ = std::move(value);
+        } else if (high_ < value) {
+            high_ = std::move(value);
+        }
+    }
+    const T& low() const { return low_; }
+    const T& high() const { return high_; }
+
+private:
+    T low_;
+    T high_;
+};
+
+template <class T, std::size_t N>
+class Board {                                     // N numbered places
+public:
+    T& at(std::size_t i) {
+        assert(i < N);
+        return places_[i];
+    }
+    std::size_t size() const { return N; }
+
+private:
+    std::array<T, N> places_{};
+};
+
+int main() {
+    Extremes<int> degrees(20);
+    degrees.add(25);
+    degrees.add(-3);
+    assert(degrees.low() == -3);
+    assert(degrees.high() == 25);
+
+    Extremes<std::string> names("mia");
+    names.add("zoe");
+    names.add("ben");
+
+    Board<double, 4> board;
+    board.at(3) = 1.5;
+    assert(board.at(0) == 0.0);
+    std::cout << names.low() << ' ' << names.high() << ' ' << board.size() << '\n';
+}
+```
+
+This program prints `ben zoe 4`.
+
+### Practice
+
+1. Create an `Extremes<Point>` with `struct Point { int x; int y; };` and add a point. Which operation is missing? (The operator `<`.)
+2. Create an `Extremes<std::unique_ptr<int>>`. Why does it fail? (The constructor copies `first`, and a `unique_ptr` can't be copied.)
+3. Add a function `bool contains(const T& value) const` that tells whether a value lies between the two. Use only `<`.
+
+**Further reading:** [Class templates](https://en.cppreference.com/w/cpp/language/class_template)
+
 ## Containers of move-only values
 id: cpp_move_only
-minutes: 6
-summary: Store, move out and destroy objects that can't be copied, and return "maybe a value" with optional.
+minutes: 9
+summary: Store objects that can't be copied, take them out again, and return an object or nothing with optional.
 concepts: move-only types, emplace_back, std::move, optional, object lifetime
+
+**Goal:** put move-only objects into a container and take them out without leaving a trace. You need moves, `std::unique_ptr` and vectors.
+
+A connection, a file or a job that must run exactly once has no meaningful copy. Such a type is move-only. A vector can store it, but every operation that would copy no longer compiles. That is an advantage: the compiler shows you each place where a copy would have been made.
+
+### Put in, take out
+
+| Operation | Move-only elements? |
+|---|---|
+| `v.push_back(std::move(x));` | Yes |
+| `v.emplace_back(args);` | Yes, creates the element directly in the vector from these arguments |
+| `v.push_back(x);` | No, it copies `x` |
+| `std::vector<Job> w = v;` | No, it copies every element |
+| `std::vector<Job> w = std::move(v);` | Yes |
+| `for (Job j : v)` | No. Write `for (const Job& j : v)` |
+
+To take out the last element, you need two steps. `pop_back` returns nothing, it only destroys:
+
+1. `Job last = std::move(v.back());` moves the contents out. The vector now contains a moved-from object.
+2. `v.pop_back();` destroys this empty shell.
+
+The order matters. After `pop_back`, the element no longer exists.
+
+### An object or nothing
+
+What should the function return if the vector is empty? `std::optional<T>` contains either a `T` or nothing:
+
+| Code | Meaning |
+|---|---|
+| `return std::nullopt;` | Nothing |
+| `return job;` | An optional that contains the job, moved in |
+| `if (result)` | Does it contain something? |
+| `*result`, `result->name` | Access, only allowed if it contains something |
+| `result.emplace(args);` | Create a new object in it |
+| `result.reset();` | Destroy the contained object. Nothing remains |
+
+The object is stored **inside** the `optional`, not on the heap. So an `optional` is also useful as a place that can be empty: `std::vector<std::optional<Job>> places(8);` creates eight places and not a single `Job`. This works even if `Job` has no default constructor.
+
+`std::move(*result)` takes the contents, but the `optional` still contains the moved-from object. Only `reset` destroys it.
+
+### Count the living objects
+
+A cheap test for a container: count the objects. Each constructor adds one, the destructor subtracts one. After each operation, the number must match what the container should contain. If it is higher, a shell was left behind. If it is lower, something was destroyed twice.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -12509,48 +13289,50 @@ concepts: move-only types, emplace_back, std::move, optional, object lifetime
 #include <vector>
 
 struct Job {
-    static inline int live = 0;                     // how many Jobs exist right now
-    std::unique_ptr<std::string> name;              // makes Job move-only
-    explicit Job(std::string n) : name(std::make_unique<std::string>(std::move(n))) { ++live; }
-    Job(Job&& o) noexcept : name(std::move(o.name)) { ++live; }
-    Job& operator=(Job&&) noexcept = default;
-    ~Job() { --live; }
+    static inline int living = 0;                 // one counter for all jobs
+    std::unique_ptr<std::string> name;            // makes Job move-only
+
+    explicit Job(std::string n) : name(std::make_unique<std::string>(std::move(n))) { ++living; }
+    Job(Job&& other) noexcept : name(std::move(other.name)) { ++living; }
+    Job& operator=(Job&& other) noexcept = default;
+    ~Job() { --living; }
 };
 
 std::optional<Job> take_last(std::vector<Job>& jobs) {
     if (jobs.empty()) return std::nullopt;
-    Job out = std::move(jobs.back());               // move the value out...
-    jobs.pop_back();                                // ...then destroy the moved-from shell
-    return out;
+    Job last = std::move(jobs.back());            // take the contents
+    jobs.pop_back();                              // destroy the shell
+    return last;
 }
 
 int main() {
-    {
-        std::vector<Job> jobs;
-        jobs.reserve(4);
-        jobs.emplace_back("build");                 // constructed in place, no temporary
-        jobs.push_back(Job("test"));                // a temporary, then moved in
-        // jobs.push_back(jobs[0]);                 // error: Job can't be copied
-        assert(Job::live == 2);
+    std::vector<Job> jobs;
+    jobs.emplace_back("build");
+    jobs.push_back(Job("test"));
+    assert(Job::living == 2);
 
-        auto last = take_last(jobs);
-        assert(last && *last->name == "test" && jobs.size() == 1 && Job::live == 2);
-        last.reset();                               // destroys the Job inside
-        assert(Job::live == 1);
-        auto first = take_last(jobs);
-        assert(first && *first->name == "build" && jobs.empty() && !take_last(jobs));
-    }
-    std::cout << Job::live << '\n';
+    std::optional<Job> last = take_last(jobs);
+    assert(last);
+    std::string name = *last->name;
+    assert(Job::living == 2);                     // one in the vector, one in the optional
+    last.reset();
+    assert(Job::living == 1);
+
+    take_last(jobs);                              // the result is destroyed immediately
+    assert(!take_last(jobs));                     // nothing left
+    std::cout << name << ' ' << Job::living << '\n';
 }
 ```
 
-The program prints `0`.
+This program prints `test 0`.
 
-A type with a deleted or missing copy constructor, such as one holding a `std::unique_ptr`, is **move-only**. `std::vector` handles it: `emplace_back(args...)` constructs the element in place, `push_back(std::move(x))` moves it in, and reallocation moves elements because the move constructor is `noexcept`. Anything that would copy, like `push_back(v[0])` or `std::vector<Job> b = a;`, fails to compile.
+### Practice
 
-To take an element out, move it into a local, then `pop_back()` to destroy the moved-from shell. Reading `back()` after `pop_back()` is undefined behavior. `std::optional<T>` returns "a `T` or nothing" without a heap allocation: `return std::nullopt;` for nothing, `return out;` moves the local in. `reset()` destroys the contained object.
+1. Replace `last.reset()` with `Job j = std::move(*last);`. How many jobs are living after this line? (3: one in the vector, `j`, and the shell in the `optional`.) Undo it.
+2. Remove the line `jobs.pop_back();`. Which assertion fails? (The first one after `take_last` that counts the jobs.) Undo it.
+3. Write `for (Job j : jobs) {}`. Read the error message. (It mentions the deleted copy constructor.)
 
-Counting live objects in the constructors and destructor, as `Job::live` does, is a cheap way to test that a container neither leaks nor destroys twice: after every operation the count must match what the container holds.
+**Further reading:** [`std::optional`](https://en.cppreference.com/w/cpp/utility/optional), [`emplace_back`](https://en.cppreference.com/w/cpp/container/vector/emplace_back)
 
 ## Hold move-only orders in a stack
 id: bounded_stack
@@ -12770,27 +13552,58 @@ private:
 };
 ```
 
-## Trace the ring
+## Store the latest values in a ring
 id: ring_trace
-minutes: 5
-summary: Slots, head and size through an eviction and a pop, and the leak a missing reset causes.
-concepts: ring buffers, optional, object lifetime
+minutes: 7
+summary: Keep the newest values in a fixed number of slots, and follow each step in a table.
+concepts: ring buffers, optional, object lifetime, modulo
 
-A ring of capacity 3 stores `std::optional<Order>` slots. `head` is the slot of the oldest order, `size` how many are stored. Element `i` lives in slot `(head + i) % 3`. `·` is an empty slot.
+**Goal:** understand how a ring buffer reuses its slots. You need `std::optional` and the operator `%`.
 
-| Operation | Slots | head | size | live `Order`s | returns |
+A program should always know its last three orders. With a vector, you would remove the first element when a fourth arrives, and all others would have to move up. With a thousand elements, that is a thousand moves for each new order.
+
+A **ring buffer** leaves the elements where they are. It has a fixed number of slots and remembers where the oldest element is. A new element overwrites the oldest one. After the last slot, it continues with the first, as if the slots formed a ring.
+
+### Two numbers describe the state
+
+| Variable | Meaning |
+|---|---|
+| `head` | The slot of the oldest element |
+| `size` | How many elements are stored |
+
+Element number `i`, counted from the oldest, is in slot `(head + i) % capacity`. The operator `%` leads from the end back to the beginning. The next free slot follows from the same formula with `i = size`.
+
+### Step by step
+
+The ring has 3 slots. Each one is a `std::optional<Order>`, so it can be empty (`·`).
+
+| Operation | Slot 0 | Slot 1 | Slot 2 | `head` | `size` | What happens |
+|---|---|---|---|---|---|---|
+| start | · | · | · | 0 | 0 | |
+| push 1 | **1** | · | · | 0 | 1 | slot (0 + 0) % 3 = 0 |
+| push 2 | 1 | **2** | · | 0 | 2 | slot (0 + 1) % 3 = 1 |
+| push 3 | 1 | 2 | **3** | 0 | 3 | slot (0 + 2) % 3 = 2, the ring is full |
+| push 4 | **4** | 2 | 3 | 1 | 3 | 1 is removed, 4 takes its slot |
+| pop | 4 | · | 3 | 2 | 2 | returns 2, the oldest |
+| read element 1 | 4 | · | 3 | 2 | 2 | slot (2 + 1) % 3 = 0, that is 4 |
+
+When the ring is full, the next free slot is the one with the oldest element. So first destroy the oldest, move `head` forward, and then store the new one.
+
+### Empty the slot
+
+`pop` moves the order out of slot 1. After that, the slot contains a moved-from `Order`, and the `optional` isn't empty. If you don't call `reset`, three orders exist although the ring says 2:
+
+| After `pop` | Slot 0 | Slot 1 | Slot 2 | `size` | Living orders |
 |---|---|---|---|---|---|
-| start | `· · ·` | 0 | 0 | 0 | |
-| push 1 | `1 · ·` | 0 | 1 | 1 | false |
-| push 2 | `1 2 ·` | 0 | 2 | 2 | false |
-| push 3 | `1 2 3` | 0 | 3 | 3 | false |
-| push 4 | `4 2 3` | 1 | 3 | 3 | true: 1 evicted |
-| pop | `4 · 3` | 2 | 2 | 2 | 2 |
-| `[1]` | | | | | slot (2 + 1) % 3 = 0, order 4 |
+| with `reset` | 4 | · | 3 | 2 | 2 |
+| without | 4 | moved-from | 3 | 2 | 3 |
 
-On the eviction row the ring first `reset`s slot 0, destroying order 1, then constructs order 4 there.
+The shell may still hold something, such as a buffer or a connection, until its slot is used again. That can take a long time.
 
-**The failure case.** If `pop` moves the order out of slot 1 but doesn't `reset` the slot, the slot still holds a moved-from `Order`: slots `4 ⟨moved⟩ 3`, size 2, but 3 live objects. For an `Order` that owns a socket or a buffer, that moved-from shell may still hold a resource until the slot happens to be reused. The grader's live count catches it.
+### Practice
+
+1. Continue the table with push 5, push 6 and pop. What do the slots contain, and what does `pop` return? (`pop` returns 4. Then slot 1 contains 5 and slot 2 contains 6, `head` is 1 and `size` is 2.)
+2. What changes if you store the slot of the newest element instead of the oldest? How do you find the oldest one?
 
 ## Build a ring buffer for move-only orders
 id: ring_buffer
@@ -13054,54 +13867,113 @@ private:
 };
 ```
 
-## Raw storage and placement new
+## Memory without objects
 id: cpp_placement_new
-minutes: 9
-summary: Reserve aligned memory without creating objects, construct and destroy them by hand, and move them to a bigger block.
-concepts: placement new, std::byte, alignas, std::destroy_at, uninitialized memory
+minutes: 12
+summary: Reserve memory without creating objects in it, and create and destroy them yourself.
+concepts: placement new, std::byte, alignas, std::construct_at, std::destroy_at, uninitialized memory
+
+**Goal:** understand how a container separates memory from objects. You need pointers, moves and class templates. You will rarely write such code yourself, but it explains how `std::vector` works.
+
+`v.reserve(1000)` gives a vector space for 1000 elements, but creates none of them. `new T[1000]` can't do this. It gets the memory **and** creates 1000 objects, which fails if `T` has no default constructor. So a container does the two things separately.
+
+### Four steps instead of two
+
+| Step | `new T` and `delete p` | Separately |
+|---|---|---|
+| Get memory | included | `T* p = std::allocator<T>{}.allocate(n);` |
+| Create an object | included | `std::construct_at(p, args);` |
+| Destroy the object | included | `std::destroy_at(p);` |
+| Free the memory | included | `std::allocator<T>{}.deallocate(p, n);` |
+
+`std::construct_at` is part of C++20. In older code you will see `new (p) T(args)`, which is called **placement new**: it creates an object at an address that already exists.
+
+Between the steps, the memory is there but contains no object:
+
+<figure>
+<svg viewBox="0 0 560 120" width="560" role="img" aria-label="A block with room for six elements. The first three contain objects, the other three are only memory." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M40 40h240v36H40zM120 40v36M200 40v36"/>
+<path stroke-dasharray="5 4" d="M280 40h240v36H280zM360 40v36M440 40v36"/>
+<path d="M40 88v6H278v-6"/>
+</g>
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="80" y="63">alpha</text><text x="160" y="63">beta</text><text x="240" y="63">gamma</text>
+<text x="159" y="112">size = 3</text><text x="280" y="24">capacity = 6</text><text x="400" y="112">only memory</text>
+</g>
+</svg>
+<figcaption>A container destroys only the objects that exist, and frees the whole block.</figcaption>
+</figure>
+
+### Three rules
+
+| Rule | Otherwise |
+|---|---|
+| Don't assign to a place without an object: use `construct_at`, not `*p = value` | The assignment first cleans up an old value that never existed |
+| Destroy each object that you created, exactly once, **including those that were moved from** | A leak, or something is released twice |
+| Free the memory only after all objects in it are destroyed | The same |
+
+### Several objects at once
+
+| Function | Task |
+|---|---|
+| `std::uninitialized_move(first, last, target)` | Creates objects in raw memory by moving from a range |
+| `std::uninitialized_copy(first, last, target)` | The same by copying |
+| `std::destroy(first, last)` | Destroys a range of objects |
+
+When a vector grows, it uses exactly these: get a larger block, move the elements there, destroy the old ones, free the old block.
+
+### Memory inside an object
+
+You can also reserve the memory inside an object, without the heap. An array of `std::byte` contains only bytes. `alignas(T)` makes sure that it starts at an address that is allowed for a `T`. Many types need an address that is divisible by 4, 8 or 16:
+
+`alignas(std::string) std::byte room[3 * sizeof(std::string)];`
+
+A container that stores its first elements inside itself saves the allocation in the most common case. `std::string` often does this for short texts. The price appears when it is moved. A block on the heap is handed over by its address, but elements inside the object have to be moved one by one, because their place belongs to the old object. The generated move constructor would copy the pointer, which would then lead into the **old** object.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <cstddef>
 #include <iostream>
 #include <memory>
-#include <new>
 #include <string>
-#include <utility>
 
 int main() {
-    // Room for 3 strings inside this scope. No string exists yet.
-    alignas(std::string) std::byte room[3 * sizeof(std::string)];
-    std::string* slots = reinterpret_cast<std::string*>(room);
+    // Room for 2 strings in this function. There is no string yet.
+    alignas(std::string) std::byte room[2 * sizeof(std::string)];
+    std::string* small = reinterpret_cast<std::string*>(room);
+    std::construct_at(small, "alpha");
+    std::construct_at(small + 1, 20, 'b');            // the arguments of a string constructor
+    assert(small[1].size() == 20);
 
-    std::construct_at(slots + 0, "alpha");           // C++20's name for: new (slots + 0) std::string("alpha")
-    std::construct_at(slots + 1, 20, 'x');
-    assert(slots[1].size() == 20);
+    // A larger block on the heap, also without any objects.
+    std::allocator<std::string> memory;
+    std::string* large = memory.allocate(6);
+    std::uninitialized_move(small, small + 2, large);
+    std::destroy(small, small + 2);                   // the moved-from strings still exist
+    std::construct_at(large + 2, "gamma");
 
-    // A bigger block from the heap, also without objects in it.
-    std::allocator<std::string> alloc;
-    std::string* bigger = alloc.allocate(6);
-    std::uninitialized_move(slots, slots + 2, bigger);   // move-construct into raw memory
-    std::destroy(slots, slots + 2);                  // the moved-from strings still need destroying
-    std::construct_at(bigger + 2, "gamma");
-
-    std::string all;
-    for (int i = 0; i < 3; ++i) all += bigger[i][0];
-    std::destroy(bigger, bigger + 3);                // destroy exactly what was constructed...
-    alloc.deallocate(bigger, 6);                     // ...then free the memory
-    std::cout << all << '\n';
+    std::string first_letters;
+    for (int i = 0; i < 3; ++i) first_letters += large[i][0];
+    std::destroy(large, large + 3);                   // 3 objects
+    memory.deallocate(large, 6);                      // room for 6
+    std::cout << first_letters << '\n';
 }
 ```
 
-The program prints `axg`.
+This program prints `abg`.
 
-`new T[n]` does two things: it gets memory and default-constructs `n` objects. Containers need them apart, because capacity is memory without objects. That's how `std::vector` can hold a type with no default constructor, and why `reserve(1000)` constructs nothing.
+`reinterpret_cast` says: treat this address as an address of strings. The compiler can't check whether that is true.
 
-- **Get raw memory.** Inside an object: an array of `std::byte` with `alignas(T)`. On the heap: `std::allocator<T>::allocate(n)`, which handles alignment. Memory from a plain `new std::byte[n]` isn't aligned enough for a type declared `alignas(64)`.
-- **Create an object in it.** `std::construct_at(p, args...)`, or placement new, `new (p) T(args...)`. Assigning (`*p = value`) is wrong here: assignment expects an object to exist already.
-- **Destroy it.** `std::destroy_at(p)` or `std::destroy(first, last)`. The memory is never destroyed for you: whoever constructed the objects destroys exactly those, once, including moved-from ones.
+### Practice
 
-A container that keeps a few elements **inside itself** and goes to the heap only when it outgrows them saves an allocation in the common case. `std::string` does this for short strings; LLVM's `SmallVector` and Abseil's `InlinedVector` do it for any type. The price is that moving such a container has two cases: a heap block is handed over, but inline elements must be moved one by one, since they live inside the source.
+1. Remove the line `std::destroy(large, large + 3);`. What does the sanitizer report on Linux? (A leak: the block of the string with 20 characters.) Undo it.
+2. Destroy 4 objects instead of 3. What may happen? (Anything. There is no fourth string, so its destructor reads random memory.) Undo it.
+3. Create the third string with `large[2] = "gamma";` instead. It may even seem to work. Why is it wrong?
+
+**Further reading:** [`std::construct_at`](https://en.cppreference.com/w/cpp/memory/construct_at), [`std::uninitialized_move`](https://en.cppreference.com/w/cpp/memory/uninitialized_move)
 
 ## Write a vector with inline storage
 id: small_vector
@@ -13409,148 +14281,196 @@ The compiler-generated copy or move would be badly wrong here: it would copy `da
 
 Copy assignment builds the copy first and swaps it in, so a throwing copy leaves the target as it was. One thing is left out: if a copy constructor throws halfway through `SmallVector(const SmallVector&)`, its destructor never runs and the elements built so far leak. `std::uninitialized_copy` cleans up its own part, and a real implementation also frees the block.
 
-## unique_ptr, shared_ptr and weak_ptr
-id: cpp_smart_pointers
-minutes: 10
-summary: Own heap objects with unique_ptr, share them with shared_ptr, break cycles with weak_ptr, and pass them correctly.
-concepts: unique_ptr, make_unique, shared_ptr, weak_ptr, ownership, raw pointers as observers
+## Chapter 11 review
+id: cpp_ownership_review
+minutes: 6
+summary: Questions that lead to the right owner, and the symptoms of the usual mistakes.
+concepts: review, ownership, RAII
 
-```cpp
-#include <cassert>
-#include <iostream>
-#include <memory>
-#include <string>
-#include <utility>
-#include <vector>
+**Goal:** design who owns what before you write a class. The next lab needs several ideas from this chapter at once.
 
-struct Node {
-    std::string name;
-    std::vector<std::unique_ptr<Node>> children;   // a node owns its children
-    Node* parent = nullptr;                        // a raw pointer observes, never owns
-    explicit Node(std::string n) : name(std::move(n)) {}
+### Who is the owner?
 
-    Node& add(std::string n) {
-        children.push_back(std::make_unique<Node>(std::move(n)));
-        children.back()->parent = this;
-        return *children.back();
-    }
-};
+| Situation | Use |
+|---|---|
+| The object is a part of another one | A member |
+| Many objects of one type | `std::vector` |
+| There may be an object or not | `std::optional` |
+| It must be on the heap, and there is one owner | `std::unique_ptr` |
+| Nobody knows who the last user is | `std::shared_ptr` |
+| Someone wants to know whether it still exists | `std::weak_ptr` |
+| Someone uses it only during a call | `T&` or `const T&` |
+| It isn't memory but something else that must be given back | A class of your own with a destructor |
 
-int depth(const Node& n) {                         // takes a reference: doesn't care who owns it
-    int d = 0;
-    for (const Node* p = n.parent; p != nullptr; p = p->parent) ++d;
-    return d;
-}
+### Does the class need its own functions?
 
-struct Session;
-struct Server { std::vector<std::shared_ptr<Session>> sessions; };
-struct Session { std::weak_ptr<Server> server; };   // weak: doesn't keep the server alive
+| The members | Destructor, copy, move |
+|---|---|
+| all release themselves | Write none of them (rule of zero) |
+| include a resource that the class has to release | Consider all five (rule of five). Often copying is deleted |
 
-int main() {
-    auto root = std::make_unique<Node>("/");       // unique_ptr<Node>: one owner
-    Node& etc = root->add("etc");
-    Node& hosts = etc.add("hosts");
-    assert(depth(hosts) == 2 && hosts.parent->name == "etc");
+### Symptoms
 
-    std::unique_ptr<Node> moved = std::move(root);  // ownership moves; copying doesn't compile
-    assert(root == nullptr && moved->children.size() == 1);
-    moved->children.clear();                        // destroys etc and hosts, recursively
+| Symptom | Likely cause |
+|---|---|
+| `attempting double-free` | A generated copy, or a move that didn't empty its source |
+| `heap-use-after-free` | A reference into a vector that has grown, or a view of an object that is gone |
+| A leak with `shared_ptr` | A cycle: one direction should be a `weak_ptr` |
+| A resource is released too late | A moved-from object still exists: `reset` or `pop_back` is missing |
+| A resource is never released | The move assignment didn't release the old one |
+| Everything is correct, but slow | The move constructor isn't `noexcept` |
 
-    auto server = std::make_shared<Server>();       // shared_ptr: counted owners
-    auto s = std::make_shared<Session>();
-    s->server = server;
-    server->sessions.push_back(s);
-    assert(server.use_count() == 1 && s.use_count() == 2);
+### Which one ends first?
 
-    if (auto srv = s->server.lock()) {              // weak -> shared, if still alive
-        assert(srv->sessions.size() == 1);
-    }
-    server.reset();                                 // the last owner goes: Server is destroyed
-    assert(s->server.expired() && s.use_count() == 1);
-    std::cout << moved->name << '\n';
-}
-```
+If two objects know each other, ask for both orders: what happens if A ends before B, and what if B ends before A? If one of the orders would lead to a dangling pointer, you have two options. Either you make it impossible, because one owns the other. Or the one that remains can find out that the other one is gone, and does something sensible.
 
-The program prints `/`.
+## Lend out connections
+id: connection_pool
+difficulty: hard
+minutes: 45
+summary: Write a pool that lends connections and gets each one back, whatever happens to the pool in the meantime.
+concepts: mixed practice
 
-| Pointer | Owns | Copy | Use for |
+Opening a connection to a database takes time. A **pool** therefore keeps connections open and lends them out. Whoever borrows a connection gets a `Lease`, an object that stands for the loan. When the lease ends, the connection goes back to the pool.
+
+The grader defines two functions before your code:
+
+- `int conn_open()` opens a new connection and returns its number, which is positive.
+- `void conn_close(int id)` closes a connection.
+
+Write two classes.
+
+`class Lease`:
+
+- `int id() const` returns the number of the connection.
+- A lease can be moved, but not copied. Both moves are `noexcept`. A lease that was moved from holds nothing.
+- When a lease ends, its connection goes back to the pool. This also applies when another lease is move-assigned to it. `a = std::move(a)` changes nothing.
+
+`class Pool`:
+
+- `explicit Pool(std::size_t limit)`: at most `limit` connections of this pool are open at the same time (`limit ≥ 1`). None is opened yet.
+- `std::optional<Lease> borrow()`: lends the connection that was **returned last**. If none is waiting, it opens a new one. If that would exceed the limit, it returns `std::nullopt`.
+- `std::size_t idle() const`: how many connections are waiting in the pool.
+- When the pool ends, it closes the waiting connections **immediately**. Leases can live longer than their pool. They stay usable, and each one closes its connection when it ends.
+
+A pool with the limit 2:
+
+| Step | Result | Waiting | Open |
 |---|---|---|---|
-| `std::unique_ptr<T>` | exclusively | no, only move | the default owner of a heap object: tree nodes, polymorphic objects, pimpl |
-| `std::shared_ptr<T>` | jointly, reference counted | yes (atomic count) | an object whose lifetime no single owner decides: a cache entry handed to several requests |
-| `std::weak_ptr<T>` | no | yes | a back-reference that must not keep its target alive; break `shared_ptr` cycles |
-| `T*` or `T&` | no | yes | observing an object someone else owns |
+| `auto a = pool.borrow();` | connection 1 | none | 1 |
+| `auto b = pool.borrow();` | connection 2 | none | 1, 2 |
+| `pool.borrow()` | `std::nullopt` | none | 1, 2 |
+| `a` ends | | 1 | 1, 2 |
+| the pool ends | closes 1 | | 2 |
+| `b` ends | closes 2 | | none |
 
-Create them with `std::make_unique` and `std::make_shared`, never with a bare `new`. The owner's destructor frees the object, on every path, including exceptions.
-
-**Cycles leak.** If `Session` held a `shared_ptr<Server>` while the server holds the session, neither count reaches zero and both live forever. One side of every cycle must be `weak_ptr`, or a raw pointer when the lifetime is obvious, like the `parent` pointer in a tree whose parents own their children.
-
-**Passing them.** A function that only uses the object takes `T&` or `const T&` (or `T*` if it may be null), not a smart pointer. Take `std::unique_ptr<T>` by value only to take ownership, and `const std::shared_ptr<T>&` only when the function might copy it. Copying a `shared_ptr` costs an atomic increment and decrement.
-
-Destroying a long chain of `unique_ptr` (a 10⁶-node linked list) recurses once per node and can overflow the stack; tear such structures down with a loop.
-
-## Count words by prefix with a trie
-id: prefix_counts
-difficulty: medium
-minutes: 22
-concepts: unique_ptr, std::array, tries, ownership
-
-An autocomplete box shows how many known words start with what the user typed. Insert every word of `words` (lowercase `a`–`z`, possibly repeated: count each insertion) into a trie, then return, for each query, how many inserted words start with it. The empty prefix matches every word.
-
-`words = {"car", "cart", "care", "cat", "car"}`, `queries = {"car", "ca", "cb", "", "carts"}` gives `{4, 5, 0, 5, 0}`.
-
-The grader inserts 200 000 words and runs 200 000 queries, so sorting or scanning all words per query is too slow. Own each node with `std::unique_ptr`.
+The grader counts the open connections, and each call of `conn_close` for a connection that isn't open. Pools are neither copied nor moved.
 
 ### Hints
-- `struct Node { int count = 0; std::array<std::unique_ptr<Node>, 26> next; };` where `count` is how many words pass through the node.
-- Insert: walk from the root, `if (!n->next[c]) n->next[c] = std::make_unique<Node>();`, increment `count` on every node you visit.
-- Query: walk the prefix through `.get()` pointers; a missing child means 0.
+- What does a lease have to do when it ends if the pool still exists, and what if it doesn't? How can it find out which is the case?
+- The pool object itself may be gone. Put what both sides need (the waiting connections) into a separate object that the pool owns through a `std::shared_ptr`.
+- If the leases own this object as well, it lives too long. Which kind of pointer knows an object without keeping it alive?
+- `std::exchange(id_, 0)` helps in both moves: 0 can mean "holds nothing".
 
 ### Starter
 ```cpp
-#include <string>
-#include <vector>
+#include <cstddef>
+#include <optional>
 
-std::vector<int> solve(const std::vector<std::string>& words, const std::vector<std::string>& queries) {
-    return {};
-}
+class Lease {
+public:
+    Lease() = default;
+    Lease(Lease&&) noexcept = default;
+    Lease& operator=(Lease&&) noexcept = default;
+    int id() const { return 0; }
+};
+
+class Pool {
+public:
+    explicit Pool(std::size_t limit) {}
+    std::optional<Lease> borrow() { return std::nullopt; }
+    std::size_t idle() const { return 0; }
+};
 ```
 
 ### Solution
 ```cpp
-#include <array>
+#include <cstddef>
 #include <memory>
-#include <string>
+#include <optional>
+#include <utility>
 #include <vector>
 
-struct Node {
-    int count = 0;
-    std::array<std::unique_ptr<Node>, 26> next;
+struct Waiting {                                  // owned by the pool, observed by the leases
+    std::vector<int> ids;
+
+    Waiting() = default;
+    Waiting(const Waiting&) = delete;
+    Waiting& operator=(const Waiting&) = delete;
+    ~Waiting() {
+        for (int id : ids) conn_close(id);
+    }
 };
 
-std::vector<int> solve(const std::vector<std::string>& words, const std::vector<std::string>& queries) {
-    Node root;
-    for (const auto& w : words) {
-        Node* n = &root;
-        ++n->count;
-        for (char ch : w) {
-            auto& child = n->next[ch - 'a'];
-            if (!child) child = std::make_unique<Node>();
-            n = child.get();
-            ++n->count;
+class Lease {
+public:
+    Lease(std::weak_ptr<Waiting> home, int id) : home_(std::move(home)), id_(id) {}
+    ~Lease() { give_back(); }
+
+    Lease(Lease&& other) noexcept : home_(std::move(other.home_)), id_(std::exchange(other.id_, 0)) {}
+    Lease& operator=(Lease&& other) noexcept {
+        if (this != &other) {
+            give_back();
+            home_ = std::move(other.home_);
+            id_ = std::exchange(other.id_, 0);
+        }
+        return *this;
+    }
+
+    int id() const { return id_; }
+
+private:
+    void give_back() {
+        const int id = std::exchange(id_, 0);
+        if (id == 0) return;                      // moved from
+        if (std::shared_ptr<Waiting> waiting = home_.lock()) {
+            waiting->ids.push_back(id);
+        } else {
+            conn_close(id);                       // the pool is gone
         }
     }
-    std::vector<int> out;
-    out.reserve(queries.size());
-    for (const auto& q : queries) {
-        const Node* n = &root;
-        for (char ch : q) {
-            n = n->next[ch - 'a'].get();
-            if (!n) break;
-        }
-        out.push_back(n ? n->count : 0);
+
+    std::weak_ptr<Waiting> home_;
+    int id_;                                      // 0: holds nothing
+};
+
+class Pool {
+public:
+    explicit Pool(std::size_t limit) : waiting_(std::make_shared<Waiting>()), limit_(limit) {
+        waiting_->ids.reserve(limit);             // so that returning one never needs memory
     }
-    return out;
-}
+
+    std::optional<Lease> borrow() {
+        int id = 0;
+        if (!waiting_->ids.empty()) {
+            id = waiting_->ids.back();
+            waiting_->ids.pop_back();
+        } else if (opened_ < limit_) {
+            id = conn_open();
+            ++opened_;
+        } else {
+            return std::nullopt;
+        }
+        return Lease(waiting_, id);
+    }
+
+    std::size_t idle() const { return waiting_->ids.size(); }
+
+private:
+    std::shared_ptr<Waiting> waiting_;
+    std::size_t limit_;
+    std::size_t opened_ = 0;
+};
 ```
 
 ### Files
@@ -13559,66 +14479,186 @@ import random
 
 from gymkit.spec import Problem
 
-def reference(words, queries):
-    counts = {}
-    for w in words:
-        for i in range(len(w) + 1):
-            counts[w[:i]] = counts.get(w[:i], 0) + 1
-    return [counts.get(q, 0) for q in queries]
+
+def reference(ops):
+    # A pool is [limit, waiting ids, opened, exists]; a slot holds [id, pool] or None.
+    out, live, last, pool, slots = [], set(), 0, None, [None] * 4
+
+    def close_waiting(p):
+        live.difference_update(p[1])
+        p[3] = False
+
+    def end(slot):
+        if slot is None:
+            return
+        cid, home = slot
+        if home[3]:
+            home[1].append(cid)
+        else:
+            live.discard(cid)
+
+    for op in ops:
+        name = op[0]
+        if name == "pool":
+            if pool:
+                close_waiting(pool)
+            pool = [op[1], [], 0, True]
+        elif name == "drop_pool":
+            if pool:
+                close_waiting(pool)
+            pool = None
+        elif name == "borrow" and pool:
+            got = None
+            if pool[1]:
+                got = [pool[1].pop(), pool]
+            elif pool[2] < pool[0]:
+                last += 1
+                live.add(last)
+                pool[2] += 1
+                got = [last, pool]
+            old, slots[op[1]] = slots[op[1]], got
+            end(old)
+            out.append(got[0] if got else 0)
+        elif name == "move" and slots[op[2]]:
+            if op[1] != op[2]:
+                old, slots[op[1]], slots[op[2]] = slots[op[1]], slots[op[2]], None
+                end(old)
+        elif name == "end":
+            old, slots[op[1]] = slots[op[1]], None
+            end(old)
+        elif name == "id":
+            out.append(slots[op[1]][0] if slots[op[1]] else 0)
+        elif name == "idle":
+            out.append(len(pool[1]) if pool else -1)
+        elif name == "open":
+            out.append(len(live))
+    return out + [0, 0]
 
 
-def rand_words(rng, n, alpha, lo, hi):
-    return ["".join(rng.choice(alpha) for _ in range(rng.randrange(lo, hi))) for _ in range(n)]
-
-
-def big():
-    rng = random.Random(6)
-    words = rand_words(rng, 200_000, "abcdefgh", 1, 12)
-    queries = [w[:rng.randrange(0, len(w) + 1)] for w in rng.sample(words, 150_000)] + rand_words(rng, 50_000, "abcdefgh", 1, 7)
-    return {"words": words, "queries": queries}
-
-
-def extra():
-    rng = random.Random(1)
-    out = []
-    for _ in range(4):
-        words = rand_words(rng, 30, "abc", 0, 5)
-        out.append({"words": words, "queries": rand_words(rng, 30, "abc", 0, 4)})
-    return out + [{**big(), "_name": "200k words, 200k queries"}]
-
-CASES = [
-        [["car", "cart", "care", "cat", "car"], ["car", "ca", "cb", "", "carts"]],
-        [[], ["", "a"]],
-        [[""], ["", "a"]],
-        [["z" * 50, "zz"], ["z", "z" * 50, "z" * 51]],
+FIXED = [
+    [["pool", 2], ["borrow", 0], ["borrow", 1], ["borrow", 2], ["end", 0], ["idle"], ["open"], ["drop_pool"], ["open"],
+     ["id", 1], ["end", 1], ["open"]],
+    [["pool", 1], ["idle"], ["open"]],
+    [["pool", 3], ["borrow", 0], ["borrow", 1], ["borrow", 2], ["end", 1], ["end", 0], ["end", 2], ["borrow", 0], ["borrow", 1],
+     ["borrow", 2], ["idle"], ["open"]],
+    [["pool", 2], ["borrow", 0], ["move", 1, 0], ["id", 1], ["idle"], ["open"], ["end", 1], ["idle"], ["open"]],
+    [["pool", 2], ["borrow", 0], ["borrow", 1], ["move", 0, 1], ["id", 0], ["idle"], ["open"], ["borrow", 1]],
+    [["pool", 2], ["borrow", 0], ["move", 0, 0], ["id", 0], ["idle"], ["open"], ["end", 0], ["idle"]],
+    [["pool", 1], ["borrow", 0], ["borrow", 0], ["idle"], ["borrow", 0], ["idle"], ["open"]],
+    [["pool", 2], ["borrow", 0], ["pool", 2], ["borrow", 1], ["end", 0], ["idle"], ["open"], ["end", 1], ["idle"], ["open"]],
+    [["pool", 2], ["borrow", 0], ["borrow", 1], ["drop_pool"], ["move", 0, 1], ["open"], ["id", 0], ["end", 0], ["open"]],
+    [],
 ]
 
 
+def generated(seed, n):
+    rng = random.Random(seed)
+    ops = [["pool", rng.randint(1, 4)]]
+    kinds = ["borrow"] * 7 + ["end"] * 5 + ["move"] * 3 + ["id"] * 2 + ["idle"] * 2 + ["open"] * 2
+    for _ in range(n):
+        if rng.random() < 0.04:
+            ops.append(["pool", rng.randint(1, 4)] if rng.random() < 0.7 else ["drop_pool"])
+            continue
+        kind = rng.choice(kinds)
+        ops.append([kind] + [rng.randrange(4) for _ in range({"idle": 0, "open": 0, "move": 2}.get(kind, 1))])
+    return ops
+
+
 def cases():
-    return [dict(zip(['words', 'queries'], c)) for c in CASES] + extra()
+    return [{"ops": ops} for ops in FIXED] + [{"ops": generated(s, 300), "_name": f"random {s}"} for s in range(8)]
 
 
 def build():
-    return Problem(slug='prefix_counts', title='Count words by prefix with a trie', difficulty='medium',
-                   summary='unique_ptr, std::array, tries, ownership', params=['words', 'queries'],
-                   reference=reference, functional_cases=cases, performance_case=big)
+    return Problem(slug="connection_pool", title="Lend out connections", difficulty="hard", summary="mixed practice",
+                   params=["ops"], reference=reference, functional_cases=cases)
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
+#include <cstddef>
+#include <optional>
+#include <set>
+
+static std::set<int> g_open;
+static int g_last = 0;
+static long long g_bad_closes = 0;
+
+int conn_open() {
+    g_open.insert(++g_last);
+    return g_last;
+}
+
+void conn_close(int id) {
+    if (g_open.erase(id) == 0) ++g_bad_closes;  // closed twice, or never opened
+}
+
 #include "solution.cpp"
+
+#include <type_traits>
+
+static_assert(!std::is_copy_constructible_v<Lease>, "Lease must not be copy-constructible");
+static_assert(!std::is_copy_assignable_v<Lease>, "Lease must not be copy-assignable");
+static_assert(std::is_nothrow_move_constructible_v<Lease>, "Lease's move constructor must be noexcept");
+static_assert(std::is_nothrow_move_assignable_v<Lease>, "Lease's move assignment must be noexcept");
 
 int main() {
     return gym::serve([](const gym::Json& args) {
-        auto words = gym::as<std::vector<std::string>>(args[0]);
-        auto queries = gym::as<std::vector<std::string>>(args[1]);
-        return gym::timed([&] { return solve(words, queries); });
+        const gym::Json& ops = args[0];
+        return gym::timed([&] {
+            std::vector<long long> out;
+            g_open.clear();
+            g_last = 0;
+            g_bad_closes = 0;
+            {
+                std::optional<Lease> slots[4];
+                std::optional<Pool> pool;  // ends before the leases
+                for (const gym::Json& op : ops.items) {
+                    auto name = gym::as<std::string>(op.items[0]);
+                    std::size_t i = op.items.size() > 1 ? gym::as<std::size_t>(op.items[1]) : 0;
+                    if (name == "pool") {
+                        pool.reset();
+                        pool.emplace(i);
+                    } else if (name == "drop_pool") {
+                        pool.reset();
+                    } else if (name == "borrow") {
+                        if (!pool) continue;
+                        std::optional<Lease> got = pool->borrow();
+                        out.push_back(got ? got->id() : 0);
+                        slots[i] = std::move(got);
+                    } else if (name == "move") {
+                        auto j = gym::as<std::size_t>(op.items[2]);
+                        if (!slots[j]) continue;
+                        if (slots[i]) *slots[i] = std::move(*slots[j]); else slots[i].emplace(std::move(*slots[j]));
+                        if (i != j) slots[j].reset();
+                    } else if (name == "end") {
+                        slots[i].reset();
+                    } else if (name == "id") {
+                        out.push_back(slots[i] ? slots[i]->id() : 0);
+                    } else if (name == "idle") {
+                        out.push_back(pool ? static_cast<long long>(pool->idle()) : -1);
+                    } else if (name == "open") {
+                        out.push_back(static_cast<long long>(g_open.size()));
+                    }
+                }
+            }
+            out.push_back(static_cast<long long>(g_open.size()));
+            out.push_back(g_bad_closes);
+            return out;
+        });
     });
 }
 ```
 
 ### Editorial
-Each node owns its children through `unique_ptr`, so destroying the root frees the whole trie with no `delete` anywhere, and the walk uses plain `Node*` observers obtained with `.get()`. Storing a count on every node makes a query O(length of the prefix), independent of how many words share it. `std::array<std::unique_ptr<Node>, 26>` costs 208 bytes per node; for large alphabets or sparse tries use a sorted `std::vector<std::pair<char, std::unique_ptr<Node>>>` or one flat `std::vector<Node>` with integer child indices, which is also kinder to the cache. Words are at most a few dozen letters, so the recursive destruction of the chain of `unique_ptr`s stays shallow.
+The difficult part is that both orders are possible: a lease can end before its pool or after it. A pointer from the lease to the pool would be dangling in the second case.
+
+So the waiting connections are in an object of their own, `Waiting`. The pool owns it through a `shared_ptr`, and each lease has a `weak_ptr` to it. When a lease ends, `lock` answers the question whether the pool still exists. If it does, the connection goes back. If not, the lease closes it.
+
+If the leases had a `shared_ptr` as well, nothing would dangle, and it would look right in most tests. But the waiting connections would stay open until the last lease ends, although the pool is long gone.
+
+The rest is the rule of five. The lease holds a resource, so it needs a destructor and both moves, and `std::exchange` makes sure that a moved-from lease returns nothing. The move assignment must first give back its own connection. `Pool` needs none of these functions, because its members do the work. `Waiting` closes its connections in the destructor.
+
+Returning a connection happens in a destructor and in functions that are `noexcept`. An exception there would end the program. `push_back` could throw if it needed new memory, so the pool reserves enough for all connections at the beginning.
 
 # 12 · Polymorphism: interfaces, variants and callbacks
 Three ways to choose behavior at run time: virtual functions, std::variant and stored callables.

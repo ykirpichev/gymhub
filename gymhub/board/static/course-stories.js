@@ -135,7 +135,7 @@ const courseStories = {
       cpp_algorithms: "Use standard algorithms, binary search, prefix sums and lambdas to filter, merge, rank, summarize and report on an account.",
       cpp_graphs: "Use adjacency lists, BFS, union-find and Fenwick trees to count hops through a service mesh, track replica groups, sum counters that change and follow a failing network.",
       cpp_dijkstra: "Use Dijkstra, topological sort, dynamic programming and binary search on the answer to route backups, plan deploys, price diffs, split a model into stages and find the tasks that hold up a project. Find a pattern in a log in linear time.",
-      cpp_lifetimes: "Use RAII, smart pointers and move semantics to build a trie, own buffers, keep move-only orders in a ring buffer and write a vector with inline storage.",
+      cpp_lifetimes: "Use RAII, smart pointers and move semantics to build a trie, own buffers, keep move-only orders in a ring buffer, write a vector with inline storage and lend out connections from a pool.",
       cpp_inheritance: "Use virtual functions, std::variant and std::function to evaluate alert rules, replay a ledger and build an event bus. Fix a missing virtual destructor.",
       cpp17_views: "Use optional, string_view and from_chars to parse integers and FIX messages without copying, and know when a view dangles.",
       cpp_templates: "Use templates, concepts, ranges and your own iterators to write a generic summary and max_by, turn any value into JSON, compute a rolling VWAP and batch rows.",

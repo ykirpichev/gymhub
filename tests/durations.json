@@ -27,6 +27,7 @@
 "tests/test_cpp_course_mutants.py::test_rejects[catch_bugs]": 24.6,
 "tests/test_cpp_course_mutants.py::test_rejects[cheapest_route]": 43.3,
 "tests/test_cpp_course_mutants.py::test_rejects[clamp_all]": 20.2,
+"tests/test_cpp_course_mutants.py::test_rejects[connection_pool]": 50.0,
 "tests/test_cpp_course_mutants.py::test_rejects[copy_tile]": 17.4,
 "tests/test_cpp_course_mutants.py::test_rejects[crc_table]": 9.0,
 "tests/test_cpp_course_mutants.py::test_rejects[csv_report]": 50.8,
