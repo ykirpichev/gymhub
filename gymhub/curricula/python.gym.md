@@ -16475,7 +16475,7 @@ server.shutdown()
 server.server_close()
 ```
 
-The program prints `-3 status 404`.
+The program prints `-3 status 404`. Run it with Python on your computer, because a browser page can't start a server.
 
 `urlopen` raises an `HTTPError` for a status of 400 and more. If there is no answer at all, you get a `URLError` or a `TimeoutError`. All three are kinds of `OSError`.
 
@@ -21234,7 +21234,7 @@ server.shutdown()
 server.server_close()
 ```
 
-The program prints `running`.
+The program prints `running`. Run it with Python on your computer, because a browser page can't start a server.
 
 | Part | Meaning |
 |---|---|
