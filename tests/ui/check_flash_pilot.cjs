@@ -35,7 +35,9 @@ async function check(browser, guided) {
     return JSON.parse(await fs.readFile(await (await event).path(), "utf8"));
   };
   await page.goto(origin + "/#/papers/flash-attention");
-  await page.getByText("Try the short learning pilot").click();
+  await page.waitForSelector(".fa-reader");
+  assert.equal(await page.getByText("Try the short learning pilot").count(),0);
+  await page.goto(origin+"/#/papers/flash-attention/pilot");
   await click("[data-start]");
   const first = await download();
   assert.equal(first.arm, guided ? "guided" : "reading");

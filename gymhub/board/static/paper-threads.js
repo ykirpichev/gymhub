@@ -14,6 +14,7 @@ const paperThreads = (() => {
   const actions = ["Explain simply","Numerical example","Derive step by step","Prerequisites","Challenge the claim","Show code"];
   function bind({host,paper,space,save,open,close,go,reveal,signal,material,available,gym}) {
     const threads = space.threads ??= [];
+    let tools=false;
     const find = s=>host.querySelector(s);
     const lookup = id=>threads.find(t=>t.id===id);
     const active = ()=>lookup(space.active);
@@ -31,13 +32,15 @@ const paperThreads = (() => {
     function show(t) {
       space.active = t.id;
       space.discuss = true;
-      open();
+      open(tools);
       render(t);
       save();
     }
-    function start(step,pick,params,topic,resume,pin) {
+    function start(step,pick,params,topic,resume,pin,fromNotebook=false) {
+      tools=fromNotebook;
       const last = active();
-      if (resume && last) return show(last);
+      if (resume && last && (tools || !paper.singlePath ||
+          (last.step===step?.id && JSON.stringify(last.params)===JSON.stringify(params)))) return show(last);
       const match = threads.find(t=>!t.parent && t.step===step?.id &&
         t.pick?.prompt===pick?.prompt && t.pick?.quote===pick?.quote && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
         JSON.stringify(t.params)===JSON.stringify(params));
@@ -57,12 +60,14 @@ const paperThreads = (() => {
     }
     function draw(t) {
       const {answers,context,pages,title} = material(t);
-      const c = channel(t,t.role);
+      const simple=paper.singlePath && !tools;
+      const role=simple?0:t.role;
+      const c = channel(t,role);
       const parent = lookup(t.parent);
       const branchName = item=>(item.pinned ? "★ " : "")+(item.parent?"↳ ":"")+key(item).slice(0,68);
       const options = (index,skip)=>roles.map(([name],i)=>i===skip?"":
         `<option value="${i}" ${index===i?"selected":""}>${name}${t.channels[i]?.turns.length?" ("+t.channels[i].turns.length+")":""}</option>`).join("");
-      const compare = t.compare!=null;
+      const compare = !simple && t.compare!=null;
       host.innerHTML = `<div class="pt-row">
         <select data-threads aria-label="Saved discussions">${[...threads].reverse().sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)).map(item=>
         `<option value="${esc(item.id)}" ${item===t?"selected":""}>${esc(branchName(item))}</option>`).join("")}</select>
@@ -93,7 +98,7 @@ const paperThreads = (() => {
         link.onclick = e=>{e.preventDefault(); go(+link.dataset.source);};
       }
       const input = find("textarea"), log = find(".ps-log");
-      const selected = compare ? [t.role,t.compare] : [t.role];
+      const selected = compare ? [role,t.compare] : [role];
       const question = i=>t.seed?"Explain the reasoning in this reply and check it against the source.":
         compare?"How should I interpret this passage?":t.role===5?"Quiz me on this passage.":
         t.role===4?"How does this contribution relate to earlier approaches?":actions[i]+" for "+(t.pick?"the selected passage.":"this section.");
@@ -129,7 +134,7 @@ const paperThreads = (() => {
       };
       // A selected sentence is the question's context. Show prepared examples
       // only when the reader chooses a topic or has no access to live answers.
-      if (!t.pick?.raw || !available) examples();
+      if (!available || (!paper.singlePath && !t.pick?.raw)) examples();
       function refresh() { render(t); save(); }
       find("[data-threads]").onchange=e=>show(lookup(e.target.value));
       find("[data-role]").onchange=e=>{ t.role=+e.target.value; if(t.role===t.compare) delete t.compare; refresh(); };
@@ -148,6 +153,11 @@ const paperThreads = (() => {
       if(t.pick?.raw) find("[data-locate]").onclick=()=>reveal(t.pick);
       const fork = seed=>create(paper.steps.find(s=>s.id===t.step),t.pick,t.params,null,t,seed);
       find("[data-fork]").onclick=()=>fork(c.turns.at(-1)?.answer.slice(0,2000) || t.seed);
+      if (simple) {
+        // Keep multi-assistant tools and saved thread management in the notebook.
+        for (const el of host.querySelectorAll(":scope > .pt-row")) el.remove();
+        if (available) find(".ps-actions").remove();
+      }
       function row(role,turn,group=log) {
         const article = document.createElement("article");
         article.innerHTML = `<b>${esc(turn.question)}</b><p class="paper-tag">${roles[role][0]} · AI response</p><div></div>`;
@@ -156,6 +166,7 @@ const paperThreads = (() => {
         if (turn.answer) {
           renderSelectionAnswer(reply,turn.answer,true);
           for (const n of pages) cite(article,n);
+          if (simple) return reply;
           const branch = document.createElement("button");
           branch.textContent = "Explore this reply";
           branch.onclick = ()=>{
@@ -181,7 +192,8 @@ const paperThreads = (() => {
           row(role,turn,groups.get(turn.pair));
         });
       if (!available) return;
-      input.value = c.draft ?? (c.turns.length?"":question(c.topic));
+      input.value = c.draft ?? (simple || c.turns.length?"":question(c.topic));
+      if (simple) input.placeholder="What would you like to understand?";
       input.oninput = ()=>{ c.draft=input.value; save(); };
       const send = find("form button"), status = find("form [role=status]");
       send.disabled = busy.has(t);

@@ -73,7 +73,23 @@ const paperScroll = (() => {
       top = Math.min(top,y - item.height * viewport.scale);
       bottom = Math.max(bottom,y + item.height * viewport.scale * .25);
     }
-    return [left/viewport.width,top/viewport.height,right/viewport.width,bottom/viewport.height];
+    const bounds=[left/viewport.width,top/viewport.height,right/viewport.width,bottom/viewport.height];
+    // A short heading can be much narrower than the paragraph below it.
+    // Keep the highlight exact, but frame the surrounding text column.
+    const lines=new Map();
+    for (const {item} of spans) {
+      const [x,y]=viewport.convertToViewportPoint(item.transform[4],item.transform[5]);
+      if (y<top-60 || y>bottom+190) continue;
+      const row=Math.round(y/3);
+      const line=lines.get(row) || [];
+      line.push([x/viewport.width,(x+item.width*viewport.scale)/viewport.width]);
+      lines.set(row,line);
+    }
+    const across=[...lines.values()].filter(line=>line.some(([l,r])=>l<.51 && r>.49));
+    const column=lines.size>=4 && across.length<lines.size/4;
+    const frame=column && bounds[2]<=.5 ? [.05,.5] :
+      column && bounds[0]>=.5 ? [.5,.95] : [.07,.93];
+    return {bounds,frame:[Math.min(frame[0],bounds[0]),Math.max(frame[1],bounds[2])]};
   }
 
   // Remove only empty print margins. Keep the complete page coordinate
@@ -119,7 +135,16 @@ const paperScroll = (() => {
     // On phones, a narrow two-column citation is readable at column width.
     const zoomed = () => position.zoom ?? (pages.clientWidth<480 && Array.isArray(position.box) &&
       (position.box[2]-position.box[0])/612<.48);
-    function setZoom(on) {
+    function setZoom(on,regionWidth) {
+      // For reviewed guides fit the cited region, with a gutter
+      // for context. An explicit Fit or Zoom takes priority over automatic fit.
+      if (paper.singlePath && position.zoom==null && (regionWidth || Array.isArray(position.box))) {
+        const width=regionWidth || position.box[2]-position.box[0];
+        const scale=Math.max(1,Math.min(2.5,612/(width+32)));
+        roll.style.width=scale*100+"%";
+        find("[data-zoom]").textContent="Fit";
+        return;
+      }
       roll.style.width = on ? "190%" : "100%";
       find("[data-zoom]").textContent = on ? "Fit" : "Zoom";
     }
@@ -162,8 +187,8 @@ const paperScroll = (() => {
     }
     function restore() {
       const el = sheet(position.page);
-      pages.scrollTo(position.center*roll.offsetWidth-pages.clientWidth/2,
-        Math.max(start(el)+1,el.offsetTop+position.top*el.offsetHeight)-inset());
+      pages.scrollTo({left:position.center*roll.offsetWidth-pages.clientWidth/2,
+        top:Math.max(start(el)+1,el.offsetTop+position.top*el.offsetHeight)-inset(),behavior:"instant"});
     }
     function unmount(n) {
       mounted.get(n).render?.cancel?.();
@@ -194,7 +219,9 @@ const paperScroll = (() => {
         if (stale()) return;
         entry.render = null;
         el.prepend(canvas);
-        if (!el.style.clipPath) {
+        // FlashAttention uses fixed letter-size pages. Keep their geometry
+        // stable while jumping across unrendered pages at different zooms.
+        if (!paper.singlePath && !el.style.clipPath) {
           if (ready) capture();
           trimMargins(el,canvas);
           if (ready) restore();
@@ -273,17 +300,24 @@ const paperScroll = (() => {
         status.textContent="";
         const el = sheet(n);
         el.style.aspectRatio=viewport.width+" / "+viewport.height;
-        const bounds = typeof box==="string" ? await locate(source,viewport,box).catch(()=>null)
-          : box?.map((v,i)=>v/(i%2 ? 792 : 612));
+        const excerpt=typeof box==="string" && await locate(source,viewport,box).catch(()=>null);
+        const bounds=Array.isArray(box) ? box.map((v,i)=>v/(i%2 ? 792 : 612)) : excerpt?.bounds;
         if (stale()) return;
+        let mark;
         if (bounds) {
           const [x,y,right,bottom] = bounds;
-          const mark = document.createElement("mark");
+          mark = document.createElement("mark");
           mark.style.cssText = `left:${x*100}%;top:${y*100}%;width:${(right-x)*100}%;height:${(bottom-y)*100}%`;
-          el.append(mark);
           position.center=(x+right)/2;
           // An excerpt's width is known only now. Read one column at a time on phones.
-          if (typeof box==="string" && position.zoom==null && pages.clientWidth<480 && right-x<.48) setZoom(true);
+          if (typeof box==="string" && position.zoom==null) {
+            if (paper.singlePath) {
+              const [left,end]=excerpt.frame;
+              position.center=(left+end)/2;
+              setZoom(true,(end-left)*612);
+            }
+            else if (pages.clientWidth<480 && right-x<.48) setZoom(true);
+          }
         }
         if (Number.isFinite(offsets?.top)) {
           position.top=offsets.top;
@@ -294,7 +328,16 @@ const paperScroll = (() => {
             : Math.max(inset()/el.offsetHeight,bounds?.[1] || 0);
           if (offsets) position.center=((offsets.x || 0)+pages.clientWidth/2)/roll.offsetWidth;
         }
+        // A section change can resize the split and reset the scroll offset.
+        // Let layout settle before reading scrollTop back into the bookmark.
+        if (paper.singlePath) {
+          await mount(n);
+          if (stale()) return;
+          await new Promise(requestAnimationFrame);
+          if (stale()) return;
+        }
         restore();
+        if (mark) el.append(mark);
         ready=true;
         refresh();
         if (noteId) {
@@ -344,7 +387,7 @@ const paperScroll = (() => {
       save();
     };
     find("[data-zoom]").onclick=()=>{
-      position.zoom=roll.style.width!=="190%";
+      position.zoom=roll.style.width==="100%";
       const mark=find("mark");
       if (position.zoom && mark) position.center=(mark.offsetLeft+mark.offsetWidth/2)/roll.offsetWidth;
       toolbar();
