@@ -6244,19 +6244,12 @@ int main() {
     for (auto it = prices.lower_bound(540); it != prices.lower_bound(600); ++it) ++changes;
     assert(changes == 2);
 
-    for (const auto& [minute, price] : prices) {
-        std::cout << minute / 60 << 'h' << minute % 60 << ' ' << price << '\n';
-    }
+    for (const auto& [minute, price] : prices) std::cout << minute << '=' << price << ' ';
+    std::cout << '\n';
 }
 ```
 
-This program prints:
-
-```text
-9h0 100
-9h40 103
-10h15 101
-```
+This program prints `540=100 580=103 615=101`, sorted by key.
 
 ### Practice
 
