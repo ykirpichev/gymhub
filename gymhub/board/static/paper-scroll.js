@@ -13,6 +13,9 @@ const paperScroll = (() => {
         <a data-external target="_blank" rel="noopener noreferrer" aria-label="Open on arXiv" title="Open on arXiv">↗</a>
         <button data-close aria-label="Hide PDF" title="Hide PDF">×</button>
       </div>
+      <div class="pr-tour" role="group" aria-label="Passages in this step" hidden>
+        <button aria-label="Previous passage">‹</button><button data-tour-label></button><button aria-label="Next passage">Next ›</button>
+      </div>
       <div class="pr-pages" tabindex="0" aria-label="Continuous PDF">
         <p role="status"></p><div class="pr-roll"></div>
       </div>
@@ -279,6 +282,8 @@ const paperScroll = (() => {
           mark.style.cssText = `left:${x*100}%;top:${y*100}%;width:${(right-x)*100}%;height:${(bottom-y)*100}%`;
           el.append(mark);
           position.center=(x+right)/2;
+          // An excerpt's width is known only now. Read one column at a time on phones.
+          if (typeof box==="string" && position.zoom==null && pages.clientWidth<480 && right-x<.48) setZoom(true);
         }
         if (Number.isFinite(offsets?.top)) {
           position.top=offsets.top;
@@ -382,6 +387,8 @@ const paperScroll = (() => {
         generation++;
         for (const n of mounted.keys()) unmount(n);
       });
+      // A whole page is illegible above the guide on a phone. Wait for a citation or the PDF button.
+      if (!position.page && matchMedia("(max-width: 600px)").matches) position.hidden=true;
       if (isRecall || position.hidden) return;
       if (position.page && (position.locked || (restorePosition && (position.open || Number.isFinite(position.top))))) resume();
       else show(...target(initial));
