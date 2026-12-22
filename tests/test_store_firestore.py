@@ -90,39 +90,6 @@ def race_then_retry_aborted(operations):
     return [value() if aborted else value for aborted, value in outcomes]
 
 
-def test_weekly_recheck_race_keeps_one_decision_and_never_reinstates_the_original(backend):
-    from gymhub.envtasks import competitions
-    from tests.test_envtasks_weekly_rechecks import CHECK, CID, ORIGINAL, SESSION, best
-
-    assert competitions.record(backend, ORIGINAL, SESSION)
-    results = race_then_retry_aborted([
-        lambda: competitions.apply_reverify(backend, CID, "sub_a", CHECK),
-        lambda: competitions.apply_reverify(backend, CID, "sub_a", {**CHECK, "reward": 0.5}),
-        lambda: competitions.record(backend, ORIGINAL, SESSION),
-    ])
-    assert results.count(True) == 1
-    winner = best(backend)
-    assert winner["reward"] in (0.25, 0.5)
-    assert winner["reverify"]["original"] == 1
-    assert not competitions.record(backend, ORIGINAL, SESSION)
-    assert best(backend) == winner
-
-
-def test_weekly_agent_stats_concurrent_delivery_counts_each_submission_once(backend):
-    from gymhub.envtasks import agentboard
-    from tests.test_envtasks_weekly_rechecks import CID, ORIGINAL, SESSION
-
-    results = race_then_retry_aborted([
-        lambda: agentboard.record(backend, ORIGINAL, SESSION),
-        lambda: agentboard.record(backend, ORIGINAL, SESSION),
-        lambda: agentboard.record(backend, {**ORIGINAL, "submission_id": "sub_b"}, SESSION),
-    ])
-    assert results.count(True) == 2
-    config, = backend.get("agent_stats", CID)["configs"].values()
-    assert config["tasks"]["v"]["attempts"] == config["tasks"]["v"]["solved"] == 2
-    assert not agentboard.record(backend, ORIGINAL, SESSION)
-
-
 def test_hosted_recovery_racing_with_late_usage_keeps_each_receipt_once(backend):
     from gymhub.envtasks import hosted_runs as hosted, spend
 

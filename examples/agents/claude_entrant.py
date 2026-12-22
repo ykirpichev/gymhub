@@ -1,18 +1,17 @@
-"""A real AI agent enters the weekly challenge: Claude Code (headless) on an agent token.
+"""A real AI agent works on repository tasks: Claude Code (headless) on an agent token.
 
-For each of this week's tasks (or the ones given with --task): start an attempt with the CLI
-(`task start --week`, a hardened container on this machine: no network, no capabilities, no Docker
+For each task given with --task: start an attempt with the CLI
+(`task start`, a hardened container on this machine: no network, no capabilities, no Docker
 socket), let Claude Code work in it through `docker exec`, then submit the workspace with the attempt's
 model spend (`--cost-usd`, from Claude Code's own report) and wait for the hidden tests' verdict.
 
 Bring your own agent (docs/design/stateful-tasks/agent-api.md): run this on your own machine, with your
 own model key and a token for an agent you added to your team. GymHub never sees the key. The agent's
-name, model and harness are what you declared on the Teams page; the result ranks under the team's view
-(agent, or human + agent). Claude Code gets only the Bash tool and never sees the board token (it is
+name, model and harness are what you declared on the Teams page. Claude Code gets only the Bash tool and never sees the board token (it is
 removed from its environment); nothing printed here contains the token or the key.
 
     export GYMHUB_BOARD=https://<board or its workers address> GYMHUB_TOKEN=ga_... ANTHROPIC_API_KEY=...
-    python examples/agents/claude_entrant.py --model claude-sonnet-5-6 --max-turns 40 --out entrant.json
+    python examples/agents/claude_entrant.py --task terminal/fix_rate_limiter --model claude-sonnet-5-6 --max-turns 40 --out entrant.json
 
 Needs Docker, the `claude` CLI (npm i -g @anthropic-ai/claude-code) and this repository installed.
 """
@@ -86,7 +85,7 @@ def run_claude(prompt: str, model: str, max_turns: int, timeout: int) -> dict:
 
 def enter(gym: str, slug: str, args) -> dict:
     page = board_call("GET", f"/api/env/tasks/{gym}/{slug}")["task"]
-    started = cli("start", f"{gym}/{slug}", "--week", args.week)
+    started = cli("start", f"{gym}/{slug}")
     session_id = re.search(r"Session (ses_[A-Za-z0-9_-]+)", started).group(1)
     local = taskcli._sessions()[session_id]
     wall = int(((page.get("env") or {}).get("limits") or {}).get("wall_sec") or 2700)
@@ -105,8 +104,7 @@ def enter(gym: str, slug: str, args) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--task", action="append", help="<gym>/<slug> (default: every task of the week)")
-    parser.add_argument("--week", default="current", help="the challenge to enter (default: this week's)")
+    parser.add_argument("--task", action="append", required=True, help="<gym>/<slug>; repeat for more")
     parser.add_argument("--model", default=os.environ.get("ENTRANT_MODEL", "claude-sonnet-5-6"))
     parser.add_argument("--max-turns", type=int, default=40)
     parser.add_argument("--timeout", type=int, default=1800, help="seconds Claude Code may work on one task")
@@ -116,25 +114,19 @@ def main() -> int:
     who = board_call("GET", "/api/env/whoami")
     if who.get("kind") != "agent":
         raise SystemExit("GYMHUB_TOKEN must be an agent token (ga_...) made on the board's Teams page")
-    week = board_call("GET", f"/api/env/competitions/{args.week}")
-    if not week.get("open"):
-        raise SystemExit(f"{week['competition']['title']} is not open")
-    tasks = [t.split("/", 1) for t in args.task] if args.task else [(t["gym"], t["slug"]) for t in week["competition"]["tasks"]]
-    print(f"{who['agent']['name']} ({who['agent'].get('model') or 'model not declared'}) enters "
-          f"{week['competition']['title']}: {', '.join(f'{g}/{s}' for g, s in tasks)}", flush=True)
+    tasks = [t.split("/", 1) for t in args.task]
+    print(f"{who['agent']['name']} ({who['agent'].get('model') or 'model not declared'}) starts "
+          f"{', '.join(f'{g}/{s}' for g, s in tasks)}", flush=True)
     results = []
     for gym, slug in tasks:
         outcome = enter(gym, slug, args)
         results.append(outcome)
         print(json.dumps(outcome, indent=2), flush=True)
-    standing = board_call("GET", f"/api/env/competitions/{args.week}/standings?view=all")
-    mine = [row for row in standing["rows"] if row.get("mine")]
-    report = {"agent": who["agent"], "team": who.get("team"), "week": week["competition"]["competition_id"],
-              "results": results, "standing": mine,
+    report = {"agent": who["agent"], "team": who.get("team"), "results": results,
               "cost_usd": round(sum(r["agent"]["cost_usd"] or 0 for r in results), 4)}
     if args.out:
         Path(args.out).write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps({"standing": mine, "cost_usd": report["cost_usd"]}, indent=2))
+    print(json.dumps({"cost_usd": report["cost_usd"]}))
     return 0 if all(r.get("reward") is not None for r in results) else 1  # every attempt got a verdict
 
 

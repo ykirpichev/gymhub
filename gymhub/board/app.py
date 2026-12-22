@@ -59,10 +59,9 @@ def _mount_env_tasks() -> None:
     """Environment tasks (RFC 001, docs/design/stateful-tasks/): only with GYMHUB_ENV_TASKS=1 or pilot."""
     if os.environ.get("GYMHUB_ENV_TASKS", "").strip().lower() not in ("1", "pilot"):  # envtasks.mode()
         return
-    from gymhub.envtasks import competition_routes, routes
+    from gymhub.envtasks import routes
 
     app.include_router(routes.router)
-    app.include_router(competition_routes.router)
 
 
 _mount_env_tasks()

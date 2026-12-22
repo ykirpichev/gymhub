@@ -32,9 +32,9 @@ Every Algo gym practice problem and lesson opens a relevant card. Choose **All t
 
 **Other courses** use the same book and search. In CUDA, try “bank conflicts”. In Consensus, try “quorum”. In a chip design exercise, look up “slack”. A card shows the idea, a small example, a common mistake and a lesson link when the track has one.
 
-**Repository and team practice** puts the book near the task title or beside **Task** in a live workspace. If the task is in a weekly challenge, choose **Practice** to use the reference. The book is outside the terminal. Keyboard shortcuts work when the board has focus.
+**Repository and team practice** puts the book near the task title or beside **Task** in a live workspace. The book is outside the terminal. Keyboard shortcuts work when the board has focus.
 
-Independent checks, timed mocks and active weekly challenges keep the reference closed.
+Independent checks and timed mocks keep the reference closed.
 
 ## GymHub ML 100
 
@@ -195,7 +195,7 @@ On boards with [hosted OpenCode](agents.md#hosted-opencode-in-browser-vs-code), 
 
 [Bring your own agent](agents.md#working-together) to share a single workspace or direct a team through chat.
 
-Team results distinguish the whole task verdict from the checks that passed. **Compare attempts** appears when an earlier scored attempt matches the version, grading tier and competition or practice mode. The comparison prefers a different roster type. Elapsed time includes idle time, and unknown costs stay unknown.
+Team results distinguish the whole task verdict from the checks that passed. **Compare attempts** appears when an earlier scored attempt matches the version, grading tier and mode. The comparison prefers a different roster type. Elapsed time includes idle time, and unknown costs stay unknown.
 
 See the [solo and agent-assisted pilot](practice-pilot.md) for a small group trial.
 

@@ -5,6 +5,9 @@ before M3. Extends [RFC 001](stateful-tasks/README.md) (Drive "GymHub engineerin
 5 Dec 2026); replaces nothing in it. Everything here is behind `GYMHUB_ENV_TASKS=1`, staging only, until
 Yury says otherwise.
 
+The weekly challenge, standings and brackets this document describes were removed in December 2026
+([retirement record](arena/README.md)). Team tasks and their practice attempts stay.
+
 ## The idea in one line
 
 **A team is a small org, and a team task is a job too big for one person or agent.** Teams split the

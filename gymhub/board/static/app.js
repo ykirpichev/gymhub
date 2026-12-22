@@ -2330,7 +2330,6 @@ async function route() {
     else if (parts[0] === "scenarios" && state.me.env_tasks) await renderScenarios();
     else if (parts[0] === "scenario" && parts.length === 2 && state.me.env_tasks) await renderScenario(parts[1]);
     else if (parts[0] === "replay" && parts.length === 2 && state.me.env_tasks) await renderSharedReplay(parts[1]);
-    else if (parts[0] === "challenge" && state.me.env_tasks) await renderEnvChallenge(parts[1] || "current");
     else if (parts[0] === "challenge") location.replace("#/gyms");
     else if (parts[0] === "teams" && state.me.env_tasks) await renderEnvTeams();
     else if (parts[0] === "profile" && state.me.env_tasks) await renderEnvProfile(parts[1] || "");

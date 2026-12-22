@@ -5,8 +5,6 @@ on:
   pull_request:
     paths:
       - gymhub/store.py
-      - gymhub/envtasks/agentboard.py
-      - gymhub/envtasks/competitions.py
       - gymhub/envtasks/hosted_runs.py
       - gymhub/envtasks/spend.py
       - tests/test_store_firestore.py
