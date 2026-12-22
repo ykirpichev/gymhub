@@ -737,7 +737,7 @@ Both calls end with `[4, 8]` in `totals` and return 0.5. The synchronous collect
 #### How the exercises run
 
 - The grader starts the process group, runs your `solve` on two ranks and then three, and closes the group. Use `dist.get_rank()` and `dist.get_world_size()` when you need the rank or group size.
-- The workers communicate with Gloo on CPUs. Floating point inputs use float32. The optional hardware lab later uses NCCL on GPUs.
+- The workers communicate with Gloo on CPUs. Floating point inputs use float32. Four later labs offer an optional **Run** on two cloud GPUs with NCCL, and the hardware lab runs on your own machine.
 - **Run** gives feedback. **Submit** records a pass. Use the requested `torch.distributed` calls directly so the grader can check the messages as well as the result.
 
 #### Read a failure
@@ -867,7 +867,7 @@ def problem(path, sizes=(2, 3)):
 
 
 def cuda():
-    """Course maintainers check the labs on real GPUs with NCCL. Learners' runs use Gloo on the CPU."""
+    """Submissions use Gloo on the CPU. An optional Run on two cloud GPUs, and the course's own checks, use NCCL."""
     return os.environ.get("GYMHUB_RANK_DEVICE") == "cuda"
 
 
@@ -878,7 +878,7 @@ def launch(path, solution, size, extra_env=None):
     with tempfile.TemporaryDirectory(prefix="ranks-") as tmp:
         procs = []
         # Starting CUDA in every process takes extra time.
-        deadline = time.monotonic() + (150 if cuda() else 45)
+        deadline = time.monotonic() + float(os.environ.get("GYMHUB_RANK_SECONDS") or (150 if cuda() else 45))
         try:
             for rank in range(size):
                 cmd = [sys.executable, __file__, path, solution, tmp, str(rank), str(size)]
@@ -889,7 +889,8 @@ def launch(path, solution, size, extra_env=None):
                 if any(results) or all(rc is not None for rc in results):
                     break
                 if time.monotonic() > deadline:
-                    raise AssertionError("Rank timeout. Check collective order, peer indices and waits.")
+                    raise AssertionError("Rank timeout. Check collective order, peer indices and waits."
+                                         + (" With NCCL, two ranks that both post a send first also wait forever." if cuda() else ""))
                 time.sleep(0.05)
             # The failing worker may still be tearing down Gloo when a peer exits.
             failures = []
@@ -1288,9 +1289,13 @@ Split x into P chunks. Run P − 1 rounds of reduce-scatter and P − 1 rounds o
 distributed-gpu mode=ring
 ```
 
-Post both operations before waiting. Wait for both requests before reusing buffers. The grader accepts either order of the two posts. If you want to run your ring on GPUs later, use the [even and odd rule](#/gym/distributed-gpu/dist_post_study). For `[1, 2]` and `[10, 20]`, both ranks must end with `[11, 22]`.
+Post both operations before waiting. Wait for both requests before reusing buffers. The grader accepts either order of the two posts. For `[1, 2]` and `[10, 20]`, both ranks must end with `[11, 22]`.
 
 **Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
+
+#### Optional · Try it on two GPUs
+
+If **Run on** offers **Cloud 2 × T4**, choose it and press **Run**. Two processes then run your code with NCCL, one on each GPU. Post both sends first, then try the [even and odd rule](#/gym/distributed-gpu/dist_post_study). Which version finishes? A run uses about 1 cent of your daily cloud allowance, or up to 3 cents if it hangs, and is not recorded. **Submit** still records a pass on the CPU.
 
 ### Starter
 ```python
@@ -4800,6 +4805,10 @@ The first three-rank check follows the [ring walkthrough](#/gym/distributed-gpu/
 
 The grader also replays a longer ring locally using simulated transfers. For 32 tiles with B = 8, D = E = 64, keep live temporary PyTorch tensor storage within 12 float32 KV tiles (48 KiB). Reuse buffers or release old ones as you go. The replay checks tensor storage, not GPU allocator overhead or execution time.
 
+#### Optional · Try it on two GPUs
+
+If **Run on** offers **Cloud 2 × T4**, choose it and press **Run**. Two processes then run your code with NCCL, one on each GPU. The order of your two posts now matters, as in the [ring lesson](#/gym/distributed-gpu/dist_post_study). A run uses about 1 cent of your daily cloud allowance, or up to 3 cents if it hangs, and is not recorded. **Submit** still records a pass on the CPU.
+
 ### Starter
 ```python
 import torch
@@ -5873,6 +5882,10 @@ Keep parameters, moments and vocabulary columns sharded throughout. No other com
 #### Acceptance test
 
 The grader compares your trajectory with a dense PyTorch model trained by AdamW. It checks the collective sequence, loss, unclipped norm, both moment dictionaries and every updated weight on each rank. The clipping limit changes between steps. Cases include a one-token sequence, ignored labels and an entire vocabulary shard with no selected targets. **Submit** checks two and three Gloo processes.
+
+#### Optional · Try it on two GPUs
+
+If **Run on** offers **Cloud 2 × T4**, choose it and press **Run**. Two processes then run your code with NCCL, one on each GPU. A tensor that you create without a device lands on the CPU and fails there. Create new tensors with `new_tensor`, `zeros_like` or `device=`. A run uses about 1 cent of your daily cloud allowance and is not recorded. **Submit** still records a pass on the CPU.
 
 ### Starter
 ```python
@@ -8305,7 +8318,11 @@ Return `(median, spread)` as Python floats, equal on all ranks.
 
 Suppose rank 0 measures 1, 5 and 2 ms and rank 1 measures 4, 1 and 3 ms. The slowest times are 4, 5 and 3 ms. The median is 4 ms and the spread is 0.5. Both ranks alone would report a smaller median, 2 or 3 ms.
 
-**Submit** checks two and three processes. Then run the same function on real hardware in [the torchrun lab](#/gym/distributed-gpu/torchrun_lab).
+**Submit** checks two and three processes. If you have a machine with PyTorch, run the same function there in [the torchrun lab](#/gym/distributed-gpu/torchrun_lab).
+
+#### Optional · Try it on two GPUs
+
+If **Run on** offers **Cloud 2 × T4**, choose it and press **Run**. Two processes then run your code with NCCL, one on each GPU. After the simulated checks, your function times real all-reduces of 4 KiB, 1 MiB and 64 MiB. Estimate the [startup and rate](#/gym/distributed-gpu/dist_link_study) from the output. A run uses about 1 cent of your daily cloud allowance and is not recorded. **Submit** still records a pass on the CPU.
 
 ### Starter
 ```python
@@ -8345,6 +8362,7 @@ def solve(run, sync, clock, warmup, repeats):
 
 ### Files
 ```python file=problem.py
+import os
 from pathlib import Path
 import runpy
 
@@ -8398,6 +8416,20 @@ def check(solve, rank, p, trace):
         for name, value, want in zip(("median", "spread"), got, (median, (max(slowest) - min(slowest)) / median)):
             assert abs(float(value) - want) <= 1e-8 + 1e-6 * want, (
                 f"{name} with warmup={warmup}, repeats={repeats}: expected {want:.6f}, got {float(value):.6f}")
+    if os.environ.get("GYMHUB_RANK_DEVICE") == "cuda":
+        measure_gpus(solve, rank)
+
+
+def measure_gpus(solve, rank):
+    """Report real all-reduces. Their speed never decides a pass."""
+    import time
+    import torch
+    import torch.distributed as dist
+    for kib in (4, 1024, 65536):
+        buffer = torch.zeros(kib * 256, device="cuda")
+        median, spread = solve(lambda: dist.all_reduce(buffer), torch.cuda.synchronize, time.perf_counter, 5, 11)
+        if rank == 0:
+            print(f"Real all-reduce of {kib:>5} KiB: median {1000 * median:8.3f} ms, spread {100 * spread:.0f}%")
 ```
 
 ### Hints

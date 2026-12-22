@@ -361,8 +361,31 @@ async function check(browser, width) {
   await page.close();
 }
 
+// "Cloud 2 × T4" is for Run. Submit goes to the usual grader, and the choice is not remembered.
+async function twoGpus(browser) {
+  const page = await browser.newPage();
+  const pair = {cloud:"T4:2"}, posts = [];
+  await page.route("**/api/run-targets?*", route => route.fulfill({json:{choices:[
+    {target:pair, name:"Cloud 2 × T4 (Modal)", hardware:"Run only · 90 s limit · up to $0.039", kind:"cloud"}]}}));
+  await page.route("**/api/jobs", route => {
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({status:409, json:{detail:"Fixture stopped before billing"}});
+  });
+  await page.goto(process.argv[2] + "/#/gym/distributed-gpu/dist_ring");
+  await page.waitForFunction(() => state.editor?.getValue?.().includes("def solve"));
+  await page.locator("#run-on").selectOption(JSON.stringify(pair));
+  for (const action of ["run", "test"]) {
+    const sent = page.waitForRequest(req => req.url().endsWith("/api/jobs") && req.method() === "POST");
+    await page.locator("#btn-" + action).click();
+    await sent;
+  }
+  assert.deepEqual(posts.map(job => [job.action, job.target]), [["run", pair], ["test", undefined]]);
+  assert.equal(await page.evaluate(() => localStorage.getItem("gymhub:run-on:distributed-gpu")), null);
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  try { for (const width of [1280, 390]) await check(browser, width); }
+  try { for (const width of [1280, 390]) await check(browser, width); await twoGpus(browser); }
   finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

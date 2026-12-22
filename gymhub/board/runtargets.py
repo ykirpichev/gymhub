@@ -6,6 +6,7 @@ Auto (no target) is the default: any machine that may take the job. A choice is 
     {"pool_machine": <name>}        only a pool bridge that lists that machine leases it, and pins the
                                     pool job there (resources.machine, gymhub/runner/pooled.py)
     {"cloud": "T4" or "CPU"}                 the board's cloud GPU (gymhub/gpufallback.py), within the member's allowance
+    {"cloud": "H100", "B200" or "T4:2"}      GPUs that need this explicit choice (gymhub/flashgpu.py)
 
 The choices are the machines that could lease the job anyway, by the same rules as leasing
 (gymhub/jobqueue.py, gymhub/board/workers.py `_lease_rules`, gymhub/routing.py): whose jobs a
@@ -16,7 +17,7 @@ lease applies every rule as before, plus the target (`routing.misses_target`).
 
 import time
 
-from gymhub import gpufallback, gymaccess, health, routing
+from gymhub import flashgpu, gpufallback, gymaccess, health, routing
 
 ONLINE_SECONDS = health.RUNNER_ONLINE_SECONDS
 MAX_RUNNERS = 50
@@ -133,6 +134,8 @@ def check(store, job: dict) -> str | None:
     if kind == "cloud":
         for option in gpufallback.native_choices(store, job):
             if option["target"] == target:
+                if name == flashgpu.PAIR and not flashgpu.selected(job):
+                    return "Two GPUs are for Run only. Choose Auto in Run on to submit."
                 return option["blocked"] or None
         cloud = gpufallback.choice(store, job)
         if cloud is None or cloud["target"] != target:

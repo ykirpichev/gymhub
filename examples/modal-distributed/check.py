@@ -3,6 +3,8 @@
     cpu       every PyTorch lab graded exactly as the Modal task host grades a learner's run (a fresh CPU
               sandbox each): the reference solution must pass and the starter's code must fail. ~$0.04
     scripts   the downloadable scripts with --cuda on two T4s: NCCL, training, restart, recovery. ~$0.04
+    pair      the optional learner Run on two T4s, exactly as the task host starts it: the four labs that offer
+              it pass, and a ring that sends first on both ranks ends with its hint. ~$0.07, at most $0.20
     labs      every PyTorch lab's reference solution through NCCL on four T4s, one GPU per process. ~$0.45
 
 Every sandbox has no network and a hard time limit, and is terminated when its check ends.
@@ -25,7 +27,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from gymhub import courses, packages
+from gymhub import courses, flashgpu, packages
 from gymhub.envtasks import modalgpu, spend
 
 os.environ.setdefault("GYMHUB_MODAL_APP", "gymhub-distributed-check")
@@ -86,6 +88,29 @@ def cpu(gym, data: bytes, only: list[str]) -> list[dict]:
     first = grade(cases[0])  # alone, so that it unpacks the course once for the others
     with cf.ThreadPoolExecutor(8) as pool:
         return [first, *pool.map(grade, cases[1:])]
+
+
+def pair(gym, data: bytes, only: list[str]) -> list[dict]:
+    """What a learner gets from "Run on: Cloud 2 x T4", including the ring that only hangs on real GPUs."""
+    bundle, rows = {"sha": packages.bundle_hash(data), "key": "local"}, []
+
+    def grade(slug, code, case):
+        job = {"id": f"pair-{slug}", "action": "run", "gym": GYM, "slug": slug, "lang": "python", "code": code, "bundle": bundle,
+               "requires": {"gpu": False, "tools": []}, "target": {"cloud": flashgpu.PAIR}}
+        final = modalgpu.grade(job, Backend(data))
+        out = final.get("output", "")
+        print(out[-3000:], flush=True)
+        good = (final.get("ok") is True and "Collectives on" in out) if case == "reference" else (
+            final.get("status") == "done" and not final.get("ok") and "both post a send first" in out)
+        rows.append({"lab": slug, "case": case, "ok": good, "hardware": final.get("hardware"), **final.get("usage", {}),
+                     "usd": round(spend.price(final["usage"]) or 0, 5) if final.get("usage") else 0})
+
+    for slug in only or flashgpu.PAIR_LABS:
+        grade(slug, gym.references(slug)["python"].read_text(), "reference")
+    ring = gym.references("dist_ring")["python"].read_text()
+    assert ring.count("if r % 2:") == 1
+    grade("dist_ring", ring.replace("if r % 2:", "if False:"), "both send first")
+    return rows
 
 
 def scripts_tar(gym) -> bytes:
@@ -163,15 +188,15 @@ def modalgpu_app() -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("level", choices=["cpu", "scripts", "labs"])
+    parser.add_argument("level", choices=["cpu", "scripts", "pair", "labs"])
     parser.add_argument("--only", nargs="*", default=[], help="Labs to check (cpu and labs)")
     args = parser.parse_args()
     if not modalgpu.image():
         parser.error("Set GYMHUB_GPU_FALLBACK_IMAGE to the grader image.")
     with tempfile.TemporaryDirectory() as tmp:
         gym, data = course(Path(tmp))
-        if args.level == "cpu":
-            rows = cpu(gym, data, args.only)
+        if args.level in ("cpu", "pair"):
+            rows = (cpu if args.level == "cpu" else pair)(gym, data, args.only)
             cost = {"seconds": round(sum(r["seconds"] for r in rows), 1), "usd": round(sum(r["usd"] for r in rows), 4)}
         elif args.level == "labs":
             rows, cost = on_gpus(LABS, labs_tar(gym), ["python3", "-u", "inner.py", "labs", "/work", "--cuda", *(["--only", *args.only] if args.only else [])])
