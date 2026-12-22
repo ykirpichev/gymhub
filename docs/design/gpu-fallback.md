@@ -45,6 +45,10 @@ About 13 s from a fresh sandbox to the result and about $0.0027 per CUDA test. A
 in about 2.5 s. All 35 CUDA lab and 25 Triton exercises pass on a T4. Importing a new grader image into Modal
 takes about 3.6 minutes once per digest, which is why the deploy builds it.
 
+The PyTorch labs of the Distributed GPU course start several processes on the cloud CPU. All 26 pass there
+(22 Dec 2026, 11 to 23 s and about $0.001 each). `examples/modal-distributed/check.py` repeats that check, and
+runs the course through NCCL on two and four T4s. Start it from the "Modal distributed labs" workflow.
+
 ## Not covered
 
 - An admin's own runs that are not isolated (their code lives on their worker): graded, and the solve is

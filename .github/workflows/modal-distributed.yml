@@ -1,0 +1,53 @@
+name: Modal distributed labs
+# The Distributed GPU course in Modal sandboxes (examples/modal-distributed/check.py): its PyTorch labs as learners'
+# runs are graded, its scripts on two T4s, or the labs through NCCL on four. Started by hand, because it costs money:
+# about $0.05 to $0.45, and at most $1.10 a run.
+# Needs MODAL_TOKEN_ID / MODAL_TOKEN_SECRET; skips without them.
+on:
+  workflow_dispatch:
+    inputs:
+      level:
+        description: "What to check"
+        type: choice
+        options: [cpu, scripts, labs]
+        default: cpu
+permissions:
+  contents: read
+concurrency:
+  group: modal-distributed
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      LEVEL: ${{ inputs.level }}
+    steps:
+      - name: Check for a Modal token
+        id: token
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "No Modal token; skipping." | tee -a "$GITHUB_STEP_SUMMARY"; echo "have=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.have == '1'
+      - uses: actions/setup-python@v5
+        if: steps.token.outputs.have == '1'
+        with:
+          python-version: "3.12"
+      - name: Run the check
+        if: steps.token.outputs.have == '1'
+        shell: bash
+        run: |
+          pip install -q "modal==1.7.0"
+          python -m gymhub.gymsfetch
+          ref=ghcr.io/ykirpichev/gymhub/grader:cuda
+          export GYMHUB_GPU_FALLBACK_IMAGE="${ref%:*}@$(docker buildx imagetools inspect "$ref" | awk '/^Digest:/{print $2; exit}')"
+          status=0
+          PYTHONPATH=. python examples/modal-distributed/check.py "$LEVEL" | tee check.log || status=1
+          { echo '```'; sed -n '/^SUMMARY/,$p' check.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
