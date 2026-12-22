@@ -200,7 +200,7 @@ def test_fixed_contract(course):
     src = course.references("space_left")["rattle"].read_text()
     solution = "// note\n" + src.replace("used ≤", "used  ≤").replace("    capacity - used", "    prove! { used ≤ capacity };\n    capacity - used")
     code = rattle._program(solution, src, [[12, 5]])
-    assert code.startswith(solution) and "solve(12, 5)" in code
+    assert code.startswith(solution.replace("// note", " " * 7)) and "solve(12, 5)" in code
     for changed in [src.replace("≤", "<"), src.replace("result", "0"),
                     src.replace("#[total]", ""), src.replace("capacity: u8", "capacity: u32"),
                     src + "fn main() {}", src + "/*"]:
@@ -560,9 +560,29 @@ def test_local_modules_and_lifetimes():
     for body in ("mod m { pub fn f(x: u8) -> u8 { x } } use m::f; f(a)",
                  "fn first<'a>(x: &'a [u8]) -> &'a [u8] { x } a",
                  "'outer: loop { break 'outer; } a",
-                 r"if a == b'}' || a == b'\'' || a == b'\\' || a == b'\x7b' { b } else { a }"):
+                 r"if a == b'#' || a == b'\'' || a == b'\\' || a == b'\x7b' { b } else { a }"):
         assert body in rattle._program(wrap(body), starter, [[1, 2]])
     for body in ("mod m; a", "a } mod m { fn f() {}", "a } use std::fs; fn f() { 'x: loop {}", '"}"; a',
                  "extern { fn f(); } a", "macro_rules! m { () => {} } a", "' a", "b'} a"):
         with pytest.raises(CompileError, match="solution.rt"):
             rattle._program(wrap(body), starter, [[1, 2]])
+
+
+@pytest.mark.parametrize("starter", [_FEE, _FEE.replace("⊤", "result ≡ days - grace"), "pub fn solve(a: u8, b: u8) -> u8 {\n    a\n}\n"])
+def test_scan_agrees_with_the_compiler(starter):
+    """Text that ends a clause or a literal for the compiler, but not for the grader, could leave solve."""
+    head = starter[:starter.rindex("{\n    ")]
+    helper = "{{\n fn h()\n ensures {{\n ⊤ {}\n }}\n {{}}\n 0 }}\nstruct Top;\nfn w() {{ fn z()\n ensures {{\n ⊤ {}\n }}\n {{}} }}\n".format
+    for body in (helper("-- {", "-- }"), helper("{- { -}", "{- } -}"), helper("«{»", "«}»"), helper("x'{'", "x'}'"),
+                 "{\n fn h()\n ensures {\n ⊤ {- } } } // -} } {} 0 } #[cfg(any())]\n",
+                 r"{ stringify!('\\\'{'a); 0 }" + "\nstruct Top;\n" + r"fn w() { stringify!('\\\'}'a); }",
+                 "{ /* } */ 0 }"):
+        with pytest.raises(CompileError, match="solution.rt"):
+            rattle._program(head + body, starter, [[9, 7]], lambda i: 2)
+    # What a comment hides from the grader is hidden from the compiler too.
+    code = rattle._program(head + "{\n    // } \"--\" {\n    0\n}\n", starter, [[9, 7]], lambda i: 2)
+    assert '"--"' not in code and code.count("\n    0\n}") == 1
+    if starter == _FEE:
+        moved = _FEE.replace("{ ⊤ }\n{", "{\n ⊤ -- } { {\n }\n{ 0 }\nstruct Top;\nfn w() {")
+        with pytest.raises(CompileError, match="solution.rt"):
+            rattle._program(moved, _FEE, [[9, 7]], lambda i: 2)
