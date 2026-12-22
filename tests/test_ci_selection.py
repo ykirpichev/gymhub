@@ -44,6 +44,7 @@ def test_transitive_imports_and_edited_tests(repo):
     assert ci.affected(["tests/test_feature.py", "README.md"]) == {"feature", "consumer"}
     assert ci.affected(["tests/test_other.py"]) == {"other"}
     assert ci.affected(["tests/test_other.py", "tests/test_consumer.py"]) == {"other", "consumer"}
+    assert ci.affected(["tests/test_other.py", "tests/test-counts.json", "tests/durations.json"]) == {"other"}
 
 
 def test_route_changes_reach_board_and_browser_without_crossing_the_store_cycle(repo):
