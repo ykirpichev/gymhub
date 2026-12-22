@@ -389,6 +389,18 @@ MUTANTS = {
         "only standard exceptions": ("    } catch (...) {\n        return Failure{\"unknown error\"};\n", ""),
         "calls an empty undo": ("            if (!steps[k].undo) continue;\n", ""),
     },
+    "kv_session": {
+        "an inner commit forgets the changes": ("        if (begins_.empty()) undo_.clear();", "        undo_.clear();"),
+        "commit ends all transactions": ("        begins_.pop_back();                                   // the notes now belong to the outer one\n", "        begins_.clear();\n"),
+        "rollback ends all transactions": ("        while (undo_.size() > begins_.back()) {", "        while (!undo_.empty()) {"),
+        "goes back in the wrong order": ("            auto [key, old] = std::move(undo_.back());\n            undo_.pop_back();", "            auto [key, old] = std::move(undo_[begins_.back()]);\n            undo_.erase(undo_.begin() + static_cast<std::ptrdiff_t>(begins_.back()));"),
+        "rollback forgets the counts": ("            write(key, std::move(old));", "            if (old) data_[key] = *old; else data_.erase(key);"),
+        "rollback leaves new keys": ("            write(key, std::move(old));", "            if (old) write(key, std::move(old));"),
+        "rollback without a transaction is silent": ("session.rollback() ? \"\" : \"no transaction\\n\"", "session.rollback() ? \"\" : \"\""),
+        "extra words are fine": ("name == \"get\" && arguments == 1", "name == \"get\" && arguments >= 1"),
+        "slow: count looks at every key": ("        auto it = keys_with_.find(value);\n        return it == keys_with_.end() ? 0 : it->second;", "        int n = 0;\n        for (const auto& item : data_) n += item.second == value;\n        return n;"),
+        "slow: begin copies the data": ("    void begin() { begins_", "    std::vector<std::unordered_map<std::string, std::string>> copies_;\n    void begin() { copies_.push_back(data_); if (copies_.size() > 1) copies_.erase(copies_.begin()); begins_"),
+    },
     "owned_slab": {
         "move assignment drops the old buffer": ("            slab_free(p_);\n            p_ =", "            p_ ="),
         "the source keeps its pointer": ("p_(std::exchange(other.p_, nullptr)), n_", "p_(other.p_), n_"),

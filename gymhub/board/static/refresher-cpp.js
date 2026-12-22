@@ -484,6 +484,11 @@ export default course("Modern C++", [
       rule: "Append and flush each change. Rewrite through a temporary file in the same folder and rename it over the original.",
       trace: "out.close();\nfs::rename(tmp, path);\nlog_.open(path, std::ios::binary | std::ios::app);",
       pitfall: "A stream opened before the rename still writes to the old file: reopen it."},
+    {exercises: "cpp_power_failure cpp_store_review kv_session", lesson: "cpp_power_failure",
+      title: "Reach the disk",
+      rule: "flush survives a crash of the program, fsync a power failure. Sync a new file before the rename and its folder after it.",
+      trace: "if (::fsync(fd) != 0) throw std::system_error(errno, std::generic_category(), \"fsync\");",
+      pitfall: "write can write less than you asked for: repeat it with the rest."},
   ]],
   ["18 · Concurrency", [
     {exercises: "cpp20_workers parallel_histogram", lesson: "cpp20_workers",
