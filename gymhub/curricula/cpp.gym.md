@@ -7,7 +7,7 @@ gpu: false
 order: 2.4
 ---
 
-Learn C++ from the first line of code to modern, advanced C++. Start with compiling a program, types, control flow, functions and strings. Then pointers and classes, the standard containers and algorithms, data structures and advanced algorithms (graphs, union-find, Fenwick trees, Dijkstra, topological sort, dynamic programming), ownership and move semantics, inheritance and variants, templates and concepts, exceptions, threads and modern concurrency (futures, thread pools, semaphores, coroutines), and what C++14, 17, 20, 23 and 26 changed. The last chapter is a project: a limit order book. Every lab comes right after a short lesson built around a program you can compile and run, and labs are graded on real inputs, including large ones that only efficient code passes.
+Learn C++ from the first line of code to modern, advanced C++. Start with compiling a program, types, control flow, functions and strings. Then pointers and classes, the standard containers and algorithms, data structures and advanced algorithms (graphs, union-find, Fenwick trees, Dijkstra, topological sort, dynamic programming), ownership and move semantics, inheritance and variants, templates and concepts, exceptions, threads and modern concurrency (futures, thread pools, semaphores, coroutines), and what C++14, 17, 20, 23 and 26 changed. Along the way you build with CMake, write tests and use a debugger. Two chapters are projects: a key-value store that survives crashes, and a limit order book. Every lab comes right after a short lesson built around a program you can compile and run, and labs are graded on real inputs, including large ones that only efficient code passes.
 
 The board compiles labs as C++20 with g++. Lessons on C++23 and C++26 include local experiments for newer toolchains.
 
@@ -552,7 +552,7 @@ int main() {
 ### Editorial
 Walking from the right makes "every second digit" a simple parity test on a digit counter. Counting characters instead of digits breaks on spaced input, and walking from the left gets the parity wrong for odd-length numbers. The reverse loop `for (std::size_t i = s.size(); i-- > 0;)` is the idiomatic way to count down with an unsigned index: `for (std::size_t i = s.size() - 1; i >= 0; --i)` never ends, because an unsigned value is always `>= 0`, and starts at a huge index when `s` is empty.
 
-# 2 · Functions, references and headers
+# 2 · Functions and references
 Pass and return values, split a program into files and build it.
 
 ## Functions and references
@@ -765,7 +765,7 @@ int main() {
 
 The program prints `out of range`.
 
-Validation code says what it accepts and rejects everything else. Check the length, then every character, then the value. Reject early with a return. A sentinel such as `-1` works when it can't be a valid answer. Otherwise return `std::optional<int>`, covered in chapter 12.
+Validation code says what it accepts and rejects everything else. Check the length, then every character, then the value. Reject early with a return. A sentinel such as `-1` works when it can't be a valid answer. Otherwise return `std::optional<int>`, covered in chapter 13.
 
 `value * 10 + digit` overflows `int` after about ten digits, and signed overflow is undefined behavior. Limit the length first, as `parse_percent` does, or check `value > (limit - digit) / 10` before each step.
 
@@ -864,11 +864,14 @@ int main() {
 ### Editorial
 `std::stoi` would accept `" 80"`, `"+80"` and `"80a"` (it skips spaces and stops at garbage) and throws on overflow. A hand-written loop states exactly what is allowed. Checking the length first bounds the value, so the accumulator can't overflow. The last case is a non-ASCII digit: comparing with `'0'` and `'9'` rejects it, whereas `std::isdigit` on a negative `char` is undefined behavior.
 
+# 3 · Build, test and debug
+Split a program into files, build and test it with CMake, write tests that find bugs and use a debugger.
+
 ## Headers, namespaces and the build
 id: cpp_headers
 minutes: 8
-summary: Split a program into header and source files, use namespaces, and build it with g++ or CMake.
-concepts: header files, #pragma once, namespaces, translation units, linker, CMake
+summary: Split a program into header and source files, use namespaces, and compile and link it.
+concepts: header files, #pragma once, namespaces, translation units, linker
 
 A real program is several files. Declarations go in a header that others include; definitions go in a `.cpp` file that is compiled once.
 
@@ -927,22 +930,80 @@ Each `.cpp` file with everything it includes is a **translation unit**, compiled
 
 Write `std::` in full, or `using std::string;` inside a function. Never put `using namespace std;` in a header: it leaks into every file that includes it.
 
-For more than a few files, let CMake run the commands. `CMakeLists.txt`:
+## Build and test with CMake
+id: cpp_cmake
+minutes: 8
+summary: A two-target CMake project, debug and sanitizer builds side by side, and tests run by ctest.
+concepts: CMake, targets, build directory, build types, ctest, compile_commands.json
 
-```sh
-cmake_minimum_required(VERSION 3.20)
-project(app CXX)
-set(CMAKE_CXX_STANDARD 20)
-add_executable(app main.cpp stats.cpp)
+**Local experiment** · Put the three files from the previous lesson (`stats.hpp`, `stats.cpp`, `main.cpp`) in a folder and add the two below. You need CMake 3.20 or newer.
+
+`stats_test.cpp`:
+
+```cpp
+#include <iostream>
+#include "stats.hpp"
+
+int main() {
+    if (stats::mean({}) != 0.0 || stats::mean({2.0, 4.0}) != 3.0) {
+        std::cerr << "mean is wrong\n";
+        return 1;                              // ctest counts any non-zero exit code as a failure
+    }
+}
 ```
 
-Then `cmake -B build && cmake --build build` compiles only the files that changed.
+`CMakeLists.txt`:
 
-## Test and debug your code
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(stats CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)          # lets editors find your headers
+
+option(SANITIZE "Build with AddressSanitizer and UBSan" OFF)
+add_compile_options(-Wall -Wextra)
+if(SANITIZE)
+  add_compile_options(-fsanitize=address,undefined)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
+add_library(stats stats.cpp)                   # the code under test, compiled once
+target_include_directories(stats PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE stats)
+
+enable_testing()
+add_executable(stats_test stats_test.cpp)
+target_link_libraries(stats_test PRIVATE stats)
+add_test(NAME stats_test COMMAND stats_test)
+```
+
+Make two builds next to each other, a sanitized one for development and an optimized one:
+
+```sh
+cmake -B build/debug -DCMAKE_BUILD_TYPE=Debug -DSANITIZE=ON
+cmake --build build/debug
+ctest --test-dir build/debug --output-on-failure
+
+cmake -B build/release -DCMAKE_BUILD_TYPE=Release
+cmake --build build/release && ./build/release/app
+```
+
+`ctest` ends with `100% tests passed`, and `app` writes `3`.
+
+CMake doesn't compile anything itself. The first command **configures**: it reads `CMakeLists.txt` and writes build files into the folder after `-B`. The second **builds** what changed. All output stays in that folder, so you can delete it at any time. Keep it out of version control.
+
+Everything hangs off **targets**: libraries and programs. `target_link_libraries(app PRIVATE stats)` links the library and also passes on what `stats` declared `PUBLIC`, here the folder with its header. Putting the code in a library is what makes it testable: the program and the test link the same compiled code, and the test needs no copy of `main`.
+
+`Debug` means `-g` without optimization. `Release` means `-O3 -DNDEBUG`, which also removes every `assert`, so a check with a side effect inside `assert(...)` disappears in release builds. If you set no build type, you get neither debug information nor optimization.
+
+## Test your code
 id: cpp_testing
 minutes: 8
-summary: Write small tests, run sanitizers, use a debugger, and read the first compiler error.
-concepts: testing, assert, sanitizers, gdb, debugging, compiler errors
+summary: Write small tests that report every failure, run them under sanitizers, and read the first compiler error.
+concepts: testing, assert, sanitizers, compiler errors
 
 ```cpp
 #include <iostream>
@@ -990,11 +1051,247 @@ The program prints `all tests passed`.
 | `-fsanitize=undefined` | signed overflow, bad shifts, null dereference, misaligned access |
 | `-fsanitize=thread` | data races (not combinable with address) |
 
-**Debugger.** Build with `-g -O0`, then `gdb ./app` (or `lldb` on macOS): `break trim`, `run`, `next`, `step`, `print s`, `bt` for the call stack where it crashed. A crash in a program built with `-fsanitize=address` already prints that stack.
-
 **Compiler errors.** Read the **first** error; later ones are often consequences. In template errors, look for the line in your own file (`required from here`). Warnings are bugs that haven't happened yet: build with `-Wall -Wextra -Werror` in CI.
 
-# 3 · Strings and text
+## Write tests that catch planted bugs
+id: catch_bugs
+difficulty: medium
+minutes: 18
+concepts: testing, edge cases, function pointers, mutation testing, specifications
+
+This time you write the test, and the grader runs it against good and bad code. The function under test splits a line into fields:
+
+`std::vector<std::string> split(const std::string& line, char sep)`
+
+- It returns the pieces between separators, in order. There is always one more piece than there are separators.
+- Pieces can be empty: `split("a,,b,", ',')` gives `{"a", "", "b", ""}`.
+- `split("", ',')` gives one empty piece.
+- Nothing else is changed: spaces stay, and only `sep` separates.
+
+Write `bool passes(Split split)`, which calls `split` with inputs you choose and returns `true` when every result is right. The grader calls it with a correct version, where it must return `true`, and with eight versions that each have one bug, where it must return `false`. None of them crashes or loops forever.
+
+### Hints
+- For each sentence of the description, ask: what would code look like that ignores it? Add an input on which that code gives a different answer.
+- Compare whole vectors: `split("a,b", ',') == std::vector<std::string>{"a", "b"}`.
+- Try another separator, separators at both ends and in a row, spaces around pieces, and more than two pieces.
+
+### Starter
+```cpp
+#include <string>
+#include <vector>
+
+using Split = std::vector<std::string> (*)(const std::string& line, char sep);   // a pointer to a function
+
+bool passes(Split split) {
+    return split("a,b", ',') == std::vector<std::string>{"a", "b"};
+}
+```
+
+### Solution
+```cpp
+#include <string>
+#include <vector>
+
+using Split = std::vector<std::string> (*)(const std::string& line, char sep);   // a pointer to a function
+
+bool passes(Split split) {
+    struct Case {
+        std::string line;
+        char sep;
+        std::vector<std::string> want;
+    };
+    const std::vector<Case> cases{
+        {"a,b", ',', {"a", "b"}},
+        {"", ',', {""}},
+        {",", ',', {"", ""}},
+        {"a,,b,", ',', {"a", "", "b", ""}},
+        {",x", ',', {"", "x"}},
+        {"one", ',', {"one"}},
+        {"a:b,c:d", ':', {"a", "b,c", "d"}},
+        {" a , b ", ',', {" a ", " b "}},
+        {"x,y,x,y", ',', {"x", "y", "x", "y"}},
+        {"1,2,3,4,5,6,7,8,9,10", ',', {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}},
+    };
+    for (const Case& c : cases) {
+        if (split(c.line, c.sep) != c.want) return false;
+    }
+    return true;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(version):
+    """Version 0 and 9 are correct, 1 to 8 have a bug each."""
+    return "accepted" if version in (0, 9) else "rejected"
+
+
+def cases():
+    return [{"version": v, "_name": "a correct version" if v in (0, 9) else f"planted bug {v}"} for v in range(10)]
+
+
+def build():
+    return Problem(slug="catch_bugs", title="Write tests that catch planted bugs", difficulty="medium",
+                   summary="testing, edge cases, function pointers, mutation testing, specifications",
+                   params=["version"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include <algorithm>
+#include <set>
+#include <sstream>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+using Pieces = std::vector<std::string>;
+
+Pieces good(const std::string& line, char sep) {
+    Pieces out(1);
+    for (char c : line) {
+        if (c == sep) out.emplace_back();
+        else out.back() += c;
+    }
+    return out;
+}
+Pieces good_find(const std::string& line, char sep) {
+    Pieces out;
+    std::size_t from = 0;
+    for (std::size_t at; (at = line.find(sep, from)) != std::string::npos; from = at + 1) out.push_back(line.substr(from, at - from));
+    out.push_back(line.substr(from));
+    return out;
+}
+Pieces drops_last_empty(const std::string& line, char sep) {
+    Pieces out = good(line, sep);
+    if (out.size() > 1 && out.back().empty()) out.pop_back();
+    return out;
+}
+Pieces nothing_for_empty(const std::string& line, char sep) { return line.empty() ? Pieces{} : good(line, sep); }
+Pieces merges_separators(const std::string& line, char sep) {
+    Pieces out;
+    std::string all = good(line, sep).front();
+    out.push_back(all);
+    Pieces rest = good(line, sep);
+    for (std::size_t i = 1; i < rest.size(); ++i)
+        if (!rest[i].empty() || i + 1 == rest.size()) out.push_back(rest[i]);
+    return out;
+}
+Pieces only_commas(const std::string& line, char) { return good(line, ','); }
+Pieces trims(const std::string& line, char sep) {
+    Pieces out = good(line, sep);
+    for (auto& p : out) {
+        while (!p.empty() && p.back() == ' ') p.pop_back();
+        p.erase(0, p.find_first_not_of(' ') == std::string::npos ? 0 : p.find_first_not_of(' '));
+    }
+    return out;
+}
+Pieces first_only(const std::string& line, char sep) {
+    auto at = line.find(sep);
+    if (at == std::string::npos) return {line};
+    return {line.substr(0, at), line.substr(at + 1)};
+}
+Pieces drops_first_empty(const std::string& line, char sep) {
+    Pieces out = good(line, sep);
+    if (out.size() > 1 && out.front().empty()) out.erase(out.begin());
+    return out;
+}
+Pieces no_repeats(const std::string& line, char sep) {
+    Pieces out;
+    std::set<std::string> seen;
+    for (auto& p : good(line, sep)) if (p.empty() || seen.insert(p).second) out.push_back(p);
+    return out;
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const Split versions[] = {good, drops_last_empty, nothing_for_empty, merges_separators, only_commas,
+                                  trims, first_only, drops_first_empty, no_repeats, good_find};
+        auto version = gym::as<std::size_t>(args[0]);
+        return gym::timed([&] { return std::string(passes(versions[version]) ? "accepted" : "rejected"); });
+    });
+}
+```
+
+### Editorial
+A table of cases keeps the test readable: adding an input is one line, and the loop is written once. Each row exists to reject some plausible mistake:
+
+| Planted bug | Caught by |
+|---|---|
+| the empty last piece is dropped (what `std::getline(in, piece, sep)` does) | `"a,,b,"` |
+| an empty line gives no pieces | `""` |
+| separators in a row count as one (what `in >> word` does with spaces) | `"a,,b,"` |
+| `','` is hard-coded | `':'` with a comma inside a piece |
+| pieces are trimmed | `" a , b "` |
+| only the first separator splits | three pieces or more |
+| the empty first piece is dropped | `",x"` |
+| repeated pieces are removed | `"x,y,x,y"` |
+
+Running your tests against deliberately broken code is called **mutation testing**, and it answers a question coverage can't: a test that runs every line but checks little still lets the bugs through. Tools such as Mull make the mutants for you. The cheap version works anywhere: before you trust a new test, break the code on purpose and watch the test fail.
+
+The correct version matters as much. A test that rejects good code, say because it expects `split("", ',')` to be empty, gets ignored or deleted.
+
+## Find a bug with a debugger
+id: cpp_debugger
+minutes: 8
+summary: Stop a program where it goes wrong, look at its variables, and walk the call stack with gdb.
+concepts: gdb, breakpoints, backtrace, watchpoints, unsigned wraparound
+
+**Local experiment** · This function averages the last `window` values. Save it as `avg.cpp`.
+
+```cpp
+#include <iostream>
+#include <vector>
+
+double average(const std::vector<int>& v, std::size_t window) {
+    int sum = 0;
+    for (std::size_t i = v.size() - window; i < v.size(); ++i) sum += v[i];
+    return static_cast<double>(sum) / static_cast<double>(window);
+}
+
+int main() {
+    std::vector<int> latencies{12, 15, 11};
+    std::cout << average(latencies, 2) << '\n';
+    std::cout << average(latencies, 5) << '\n';
+}
+```
+
+The first line it writes is `13`, which is right. The second is `0`, which can't be the average of positive numbers. No sanitizer complains. Build it without optimization, so that variables stay visible, and stop at the interesting call:
+
+```text
+$ g++ -std=c++20 -g -O0 avg.cpp -o avg && gdb ./avg
+(gdb) break average if window > v.size()
+(gdb) run
+Breakpoint 1, average (v=std::vector of length 3, ... window=5) at avg.cpp:5
+(gdb) bt
+#0  average (v=std::vector of length 3, ... window=5) at avg.cpp:5
+#1  main () at avg.cpp:13
+(gdb) next
+6	    for (std::size_t i = v.size() - window; i < v.size(); ++i) sum += v[i];
+(gdb) next
+7	    return static_cast<double>(sum) / static_cast<double>(window);
+(gdb) print v.size() - window
+$1 = 18446744073709551614
+```
+
+The loop at line 6 was left at once: `3 - 5` in an unsigned type wraps around to a huge number, so `i < v.size()` is false from the start. Fix: `if (window > v.size()) window = v.size();`, plus a decision about an empty vector.
+
+| Command | Does |
+|---|---|
+| `break file.cpp:42`, `break f if x > 9` | stop at a line, or in a function when a condition holds |
+| `run`, `continue` | start; go on to the next stop |
+| `next`, `step`, `finish` | run one line; also enter calls; run until this function returns |
+| `print expr`, `info locals` | show a value; show all local variables |
+| `bt`, `up`, `down` | show the call stack; look at the caller's variables |
+| `watch total` | stop whenever the variable changes, and show old and new value |
+
+A program that crashes stops in gdb by itself: `run`, then `bt`. The first frame in **your** code is where to look, then use `up` to see who passed the bad value. With `catch throw` it stops where an exception is thrown, before the stack is unwound.
+
+`lldb` on macOS has the same `run`, `next`, `step`, `finish`, `print`, `bt` and `up`; conditions are written `breakpoint set --name average --condition 'window > 3'`. VS Code and CLion drive the same debuggers with buttons.
+
+A debugger answers "how did it get into this state?". When you can't stop the program (production, timing bugs), log instead. And once you have found the bug, write the test that would have caught it.
+
+# 4 · Strings and text
 Search, slice, split, convert and format text with std::string and streams.
 
 ## std::string, characters and streams
@@ -1062,7 +1359,7 @@ The program prints `p99      12.35 ms`.
 
 A `std::string` owns a growable array of `char` (bytes). `size()` counts bytes, so `"café"` has size 5 in UTF-8; the standard library has no Unicode-aware string operations. Indexing with `[]` is unchecked; `at(i)` throws on a bad index.
 
-`find` returns an index or `std::string::npos`; always compare against `npos` before using the result. `substr(pos, len)` copies; when you only need to look at part of a string without copying, use `std::string_view` (chapter 12).
+`find` returns an index or `std::string::npos`; always compare against `npos` before using the result. `substr(pos, len)` copies; when you only need to look at part of a string without copying, use `std::string_view` (chapter 13).
 
 The `<cctype>` functions (`isdigit`, `isspace`, `toupper`) take an `int` that must be a valid `unsigned char`, so cast a `char` first: passing a negative `char` is undefined behavior.
 
@@ -1209,7 +1506,7 @@ The program prints `db.internal posts`.
 
 `substr(pos, len)` copies at most `len` characters. Without `len` it copies to the end. `pos == size()` gives an empty string, and `pos > size()` throws `std::out_of_range`. For a piece between two indexes `a` (included) and `b` (excluded), the length is `b - a`.
 
-To split, keep a `start`, find the next delimiter from there, take the piece and continue after the delimiter. Decide what an empty piece means: `segments` drops the one between `//`, while a CSV parser must keep it. Chapter 12 does the same with `std::string_view`, which cuts without copying.
+To split, keep a `start`, find the next delimiter from there, take the piece and continue after the delimiter. Decide what an empty piece means: `segments` drops the one between `//`, while a CSV parser must keep it. Chapter 13 does the same with `std::string_view`, which cuts without copying.
 
 ## Read a URL query parameter
 id: query_param
@@ -1505,7 +1802,49 @@ int main() {
 ### Editorial
 Greedy packing is optimal for "fewest lines" and is what terminals and `fmt` do. `in >> w` handles every kind of whitespace and runs of it, so there is no empty-word case to special-case. Moving the finished line into the vector (`std::move(line)`) avoids copying it; the moved-from string is then reassigned, which is always allowed. Comparing `line.size() + 1 + w.size()` with `width` mixes `size_t` and `int`: cast `width` once, or the compiler warns about a signed/unsigned comparison.
 
-# 4 · Arrays, pointers and memory
+## Format text with std::format
+id: cpp_format
+minutes: 7
+summary: Type-safe formatting with placeholders: width, precision, alignment, and checks at compile time.
+concepts: std::format, std::print, format specification, alignment, precision
+
+**Local experiment** · `<format>` is C++20 but arrived late in the libraries: you need GCC 13, Clang 17 or Visual Studio 2019 16.10. The board's oldest graders use GCC 11, so labs can't use it. Build with `g++ -std=c++20 table.cpp -o table`.
+
+```cpp
+#include <cassert>
+#include <format>
+#include <iostream>
+#include <string>
+
+int main() {
+    std::string row = std::format("{:<8}|{:>6}|{:>7.2f}", "api", 1200, 3.14159);
+    assert(row == "api     |  1200|   3.14");       // left, right, two decimals
+
+    assert(std::format("{0}-{1}-{0}", 1, 2) == "1-2-1");      // by position
+    assert(std::format("{:04d} {:#x} {:b}", 42, 255, 5) == "0042 0xff 101");
+    assert(std::format("{:*^9}", "mid") == "***mid***");      // fill, centre, width
+    assert(std::format("{:.{}f}", 2.5, 3) == "2.500");        // precision from an argument
+    assert(std::format("{{}}") == "{}");                      // doubled braces are literal
+
+    std::cout << row << '\n';
+}
+```
+
+The program prints `api     |  1200|   3.14`.
+
+A placeholder is `{index:spec}`, and both parts are optional. The spec reads, in order: fill and alignment (`<` left, `>` right, `^` centre), sign, `#` for the alternate form, `0` padding, width, `.precision`, type. Numbers align right by default and text aligns left. It is the same mini-language as Python's `format`.
+
+The format string is checked **while compiling**. `std::format("{:d}", "text")` and a missing argument are compile errors, where `printf` would read garbage. That is why the string must be a constant; for one built at run time use `std::vformat`.
+
+Next to the alternatives you already know:
+
+- `std::cout << std::setw(8) << ...` spreads the format over the statement, and `std::fixed` or `std::hex` stay switched on for everything printed later.
+- `std::to_string(3.14159)` always gives six decimals.
+- `std::ostringstream` with manipulators does the same job on every compiler. The labs use it.
+
+C++23 adds `std::print` and `std::println`, which write directly: `std::println("{:>6} ms", t);`. You can teach `format` your own type by specializing `std::formatter<T>`.
+
+# 5 · Arrays, pointers and memory
 Addresses, pointer arithmetic, the stack and the heap: what the containers hide.
 
 ## Arrays, pointers and the free store
@@ -1577,7 +1916,7 @@ A built-in array decays to a pointer to its first element when passed to a funct
 
 Pointer arithmetic moves by whole elements: `p + 1` is the next `int`, 4 bytes on. You may form the pointer one past the end of an array but not read through it; going further, or reading uninitialized or freed memory, is **undefined behavior**. AddressSanitizer catches most of it.
 
-**Stack and heap.** Local variables live on the stack and are destroyed at the end of their scope, automatically. `new` allocates on the heap and the object lives until `delete`. Manual `new`/`delete` is the main source of leaks and double frees in old code. In modern C++ you almost never write them: containers own their elements and `std::unique_ptr` owns a single heap object (chapter 10).
+**Stack and heap.** Local variables live on the stack and are destroyed at the end of their scope, automatically. `new` allocates on the heap and the object lives until `delete`. Manual `new`/`delete` is the main source of leaks and double frees in old code. In modern C++ you almost never write them: containers own their elements and `std::unique_ptr` owns a single heap object (chapter 11).
 
 ## Rotate a buffer in place
 id: rotate_left
@@ -2025,7 +2364,7 @@ The loop assumes there is a free slot at `data[n]`. That holds until the array f
 
 The fix is to establish the assumption rather than patch the write. When the array is full, either `x` is not among the lowest and nothing happens, or the largest value leaves and `n` really is smaller than `cap`. Wrapping the write in `if (i < cap)` would also silence the report, but the loop would still read and shift one element too many. `cap == 0` needs its own check: `data[cap - 1]` would index with a huge unsigned number.
 
-# 5 · Classes and operators
+# 6 · Classes and operators
 Your own types: constructors, invariants, const members, operators and comparisons.
 
 ## Structs, classes and invariants
@@ -2101,11 +2440,11 @@ The program prints `bob 50`.
 
 `struct` and `class` are the same thing except for the default access: use a `struct` for plain data whose members can take any values, and a `class` with private members when there is an **invariant** to protect, like "the balance is never negative". Every public member function must keep the invariant true.
 
-**Constructors** set up the invariant. Initialize members in the initializer list (`: owner_(...)`), in declaration order; assigning in the body first default-constructs them. Mark one-argument constructors `explicit` so an `int` doesn't silently turn into an `Account`. A constructor that can't establish the invariant throws (chapter 15).
+**Constructors** set up the invariant. Initialize members in the initializer list (`: owner_(...)`), in declaration order; assigning in the body first default-constructs them. Mark one-argument constructors `explicit` so an `int` doesn't silently turn into an `Account`. A constructor that can't establish the invariant throws (chapter 16).
 
 **`const` member functions** can be called on `const` objects and `const&` parameters; mark every member function that doesn't modify the object `const`. Name private members with a trailing `_` (or `m_`), and keep getters cheap.
 
-The **destructor** runs automatically when an object goes out of scope, is erased from a container, or is deleted. That is the basis of resource management in C++ (chapter 10). `static` members belong to the class: one copy shared by every object.
+The **destructor** runs automatically when an object goes out of scope, is erased from a container, or is deleted. That is the basis of resource management in C++ (chapter 11). `static` members belong to the class: one copy shared by every object.
 
 ## Build a token bucket rate limiter
 id: token_bucket
@@ -2508,7 +2847,7 @@ int main() {
 ### Editorial
 Comparing version strings as text puts `1.10.0` before `1.9.0`, which is the bug this format exists to prevent. Parsing into numbers and identifier lists once makes the comparison a field-by-field walk, and a hand-written `operator<=>` keeps all the rules in one function. Deriving `==` from `<=>` keeps the two consistent: a defaulted `==` here would compare the identifier strings, where `"1.0.0+a"` and `"1.0.0+b"` are equal only because the build was dropped while parsing. Python's `sorted` is stable like `std::stable_sort`, so equal versions keep their input order in both.
 
-# 6 · Standard containers
+# 7 · Standard containers
 `vector` by default; hash maps, sets, heaps and lists when the access pattern asks for them.
 
 ## Choosing a container
@@ -3654,7 +3993,7 @@ Copying the name is the fix. `order[i].job` written out in the `push_back` would
 
 `order.reserve(...)` would only hide the crash until a project outgrows the guess. The vector doubles as the breadth-first queue: everything before `i` is done, everything after it is waiting.
 
-# 7 · Algorithms, iterators and lambdas
+# 8 · Algorithms, iterators and lambdas
 Prefer a named algorithm to a raw loop, and know what it costs.
 
 ## Algorithms and lambdas
@@ -3722,7 +4061,7 @@ int main() {
 
 The program prints `21`.
 
-Algorithms work on a half-open range `[first, last)` of iterators, so they apply to vectors, arrays, deques and plain pointers alike. The `std::ranges::` versions (`std::ranges::sort(v)`) take the container directly (chapter 13).
+Algorithms work on a half-open range `[first, last)` of iterators, so they apply to vectors, arrays, deques and plain pointers alike. The `std::ranges::` versions (`std::ranges::sort(v)`) take the container directly (chapter 14).
 
 **Binary search** needs a sorted range. `lower_bound` returns the first element not less than the value and `upper_bound` the first greater one; their difference counts equal elements. **Prefix sums** turn "sum of a range" into one subtraction after an O(n) pass.
 
@@ -4654,7 +4993,7 @@ int main() {
 ### Editorial
 `nth_element` partitions around the requested position: everything before it is not larger, everything after not smaller. That is all a percentile needs, in O(n) average time. The integer rank formula avoids the floating-point error in `ceil(p / 100.0 * n)`.
 
-# 8 · Data structures: graphs, union-find and Fenwick trees
+# 9 · Data structures: graphs, union-find and Fenwick trees
 Represent graphs, group items while links arrive, and keep sums that change, each in O(log n) or better.
 
 ## Graphs: adjacency lists and breadth-first search
@@ -5265,7 +5604,7 @@ int main() {
 ### Editorial
 With one array of counts, an update is O(1) and a query O(n); with a prefix array, a query is O(1) and an update O(n). Either way 125 000 operations of the slow kind cost about 10¹⁰ steps. The Fenwick tree makes both O(log n), about 18 steps each for 200 000 seconds. The second fixed case adds 3 × 10⁹ to one second: 32-bit nodes overflow there. Corrections are just negative updates, since a Fenwick tree only needs addition and subtraction.
 
-# 9 · Advanced algorithms
+# 10 · Advanced algorithms
 Weighted shortest paths, dependency orders, dynamic programming and binary search on the answer.
 
 ## Shortest paths with Dijkstra
@@ -6258,7 +6597,7 @@ Two details decide correctness. After a full match, continue from `border[m - 1]
 
 An equivalent route is the Z-function of `pattern + separator + text`, which needs a separator that occurs in neither. A rolling hash (Rabin-Karp) is also linear on average, but equal hashes must be verified, and verifying a million overlapping matches is quadratic again. For everyday searches on ordinary text, `std::string::find` or `std::boyer_moore_searcher` is faster than KMP, because it skips ahead on early mismatches.
 
-# 10 · Ownership, RAII and move semantics
+# 11 · Ownership, RAII and move semantics
 Who owns each object, when it dies, and what a move leaves behind.
 
 ## Where references dangle
@@ -7992,7 +8331,7 @@ int main() {
 ### Editorial
 Each node owns its children through `unique_ptr`, so destroying the root frees the whole trie with no `delete` anywhere, and the walk uses plain `Node*` observers obtained with `.get()`. Storing a count on every node makes a query O(length of the prefix), independent of how many words share it. `std::array<std::unique_ptr<Node>, 26>` costs 208 bytes per node; for large alphabets or sparse tries use a sorted `std::vector<std::pair<char, std::unique_ptr<Node>>>` or one flat `std::vector<Node>` with integer child indices, which is also kinder to the cache. Words are at most a few dozen letters, so the recursive destruction of the chain of `unique_ptr`s stays shallow.
 
-# 11 · Polymorphism: interfaces, variants and callbacks
+# 12 · Polymorphism: interfaces, variants and callbacks
 Three ways to choose behavior at run time: virtual functions, std::variant and stored callables.
 
 ## Virtual functions and interfaces
@@ -9022,7 +9361,7 @@ int main() {
 ### Editorial
 Two structures, two jobs: `subs_` answers "is this id live, and what is its handler" in O(1), and each topic's id vector keeps subscription order. Publishing iterates a **copy** of the id list, because a handler that subscribes would `push_back` into the vector being iterated and could reallocate it under the loop. Checking `subs_` before each call honors unsubscribes made by earlier handlers, and copying the `std::function` before calling it keeps the handler alive even if it unsubscribes itself (erasing it from `subs_` would otherwise destroy the closure while it runs). Lazy compaction keeps `unsubscribe` O(1) on average while bounding the dead ids each publish walks over.
 
-# 12 · Vocabulary types and zero-copy text
+# 13 · Vocabulary types and zero-copy text
 `optional`, `variant` and `string_view` say what a function returns without extra allocations.
 
 ## Describe results with types
@@ -9839,7 +10178,7 @@ std::variant<Fields, ParseError> parse_fix(std::string_view msg) {
 }
 ```
 
-# 13 · Templates, concepts, ranges and iterators
+# 14 · Templates, concepts, ranges and iterators
 Write one function or class for many types, compose lazy pipelines and make your own ranges.
 
 ## Function and class templates
@@ -10045,6 +10384,253 @@ int main() {
 
 ### Editorial
 One template serves three metric types, and `if constexpr` plus a `requires` clause keep the arithmetic parts out of `Summary<std::string>`: without them, `sum_ += x` would fail to compile for strings. Keeping the sum in `long double` (or `double`) avoids the overflow of three `LLONG_MAX` values, at the cost of exactness for huge sums. `std::optional<T>` expresses "no minimum yet" without inventing a sentinel like `INT_MAX`, which doesn't exist for strings. The strict `<` comparisons keep the first of equal values, which matters for `-0.0` and `0.0`: they compare equal, but print differently.
+
+## Ask questions about a type
+id: cpp_type_traits
+minutes: 9
+summary: Choose code per type with if constexpr, type traits and small concepts, and give several classes shared behavior with CRTP.
+concepts: type traits, concepts, requires expression, if constexpr, CRTP, static polymorphism
+
+```cpp
+#include <iostream>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+template <class T>
+concept Sized = requires(const T& x) { x.size(); };  // true when x.size() compiles
+
+template <class T>
+std::string describe(const T& x) {
+    if constexpr (std::is_same_v<T, bool>) return x ? "yes" : "no";   // before is_integral: bool is integral too
+    else if constexpr (std::is_integral_v<T>) return "int " + std::to_string(x);
+    else if constexpr (Sized<T>) return "size " + std::to_string(x.size());
+    else static_assert(!sizeof(T), "describe: unsupported type");     // only fails if this branch is compiled
+}
+
+// CRTP: the base is a template that receives the derived class, so it can call it without virtual.
+template <class Derived>
+struct Printable {
+    std::string line() const { return "[" + static_cast<const Derived&>(*this).text() + "]"; }
+};
+struct Host : Printable<Host> {
+    std::string name = "db-1";
+    std::string text() const { return name; }
+};
+
+int main() {
+    static_assert(Sized<std::vector<int>> && !Sized<double>);
+    static_assert(std::is_same_v<std::remove_cvref_t<const int&>, int>);
+    std::cout << describe(true) << ", " << describe(7L) << ", " << describe(std::vector{1, 2}) << ' '
+              << Host{}.line() << '\n';
+}
+```
+
+The program prints `yes, int 7, size 2 [db-1]`.
+
+**Type traits** (`<type_traits>`) are questions about types, answered by the compiler: `is_same_v`, `is_integral_v`, `is_arithmetic_v`. Others compute a type: `remove_cvref_t<const T&>` is `T`, and `std::ranges::range_value_t<R>` is the element type of a range.
+
+**A concept with a `requires` expression** asks whether some code would compile. `Sized` is true for every type with a `size()` member, including ones you haven't heard of. Before C++20 this took `std::void_t` and template specializations, which you will meet in older code.
+
+`if constexpr` picks the branch while compiling, and in a template the branches not taken aren't compiled for that type. The **order** of the tests matters, from most specific to most general: `bool` and `char` are integral types, and `std::string` is also a range of `char`.
+
+A plain `static_assert(false)` in the last branch is an error on older compilers even when the branch isn't used. Making the condition depend on `T`, as in `!sizeof(T)`, delays the check until someone calls the template with that type.
+
+**CRTP** (the curiously recurring template pattern) gives several classes shared functions without a virtual call: `Printable<Host>` knows that it is part of a `Host` and casts itself. There is no common base type, so you can't keep a `Host` and a `Disk` in one vector this way; use a virtual interface or `std::variant` when you need that. C++23 can write the same base without a template parameter, as `std::string line(this const auto& self)`.
+
+## Turn any value into JSON
+id: to_json
+difficulty: hard
+minutes: 25
+concepts: if constexpr, concepts, type traits, recursion on types, ranges
+
+A telemetry library sends values of many types as JSON. Write `template <class T> std::string to_json(const T& value)`. The format depends on the type, chosen at compile time:
+
+| `T` | Output |
+|---|---|
+| `bool` | `true` or `false` |
+| other integers | the number |
+| `std::string`, `std::string_view`, string literals | a string in double quotes, with `"` and `\` preceded by `\`, and a newline written as `\n` |
+| `std::optional<U>` | `null`, or the value |
+| a map (a range with a `mapped_type`) with string keys | `{"key":value,...}` in iteration order |
+| any other range | `[value,...]` |
+| a class with a `const` member function `to_json()` returning `std::string` | whatever that returns |
+
+There are no spaces outside strings. Types nest in any way: a map of vectors of optionals works. A class with its own `to_json()` uses it even if it is also a range. Any other type (a `double`, for example) must fail to compile.
+
+### Hints
+- Test in this order: own `to_json()`, `bool`, integer, string, optional, map, range.
+- `std::convertible_to<const T&, std::string_view>` is true for all the string types, including `char[6]`.
+- `requires { typename T::mapped_type; }` detects maps. For `optional`, write a small trait: a template variable that is `false`, specialized to `true` for `std::optional<U>`.
+- Loop over a range with `for (const auto& item : value)` and call `to_json(item)`. For a `std::vector<bool>`, `item` is a proxy, not a `bool`: name the element type with `std::ranges::range_value_t<T>`.
+
+### Starter
+```cpp
+#include <string>
+
+template <class T>
+std::string to_json(const T& value) {
+    return "";
+}
+```
+
+### Solution
+```cpp
+#include <concepts>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <type_traits>
+
+template <class T>
+concept HasToJson = requires(const T& x) { { x.to_json() } -> std::convertible_to<std::string>; };
+
+template <class T>
+concept MapLike = std::ranges::range<const T> && requires { typename T::mapped_type; };
+
+template <class T> inline constexpr bool is_optional = false;
+template <class T> inline constexpr bool is_optional<std::optional<T>> = true;
+
+inline std::string json_string(std::string_view text) {
+    std::string out = "\"";
+    for (char c : text) {
+        if (c == '\n') out += "\\n";
+        else {
+            if (c == '"' || c == '\\') out += '\\';
+            out += c;
+        }
+    }
+    return out + '"';
+}
+
+template <class T>
+std::string to_json(const T& value) {
+    if constexpr (HasToJson<T>) return value.to_json();
+    else if constexpr (std::is_same_v<T, bool>) return value ? "true" : "false";
+    else if constexpr (std::is_integral_v<T>) return std::to_string(value);
+    else if constexpr (std::convertible_to<const T&, std::string_view>) return json_string(value);
+    else if constexpr (is_optional<T>) return value ? to_json(*value) : "null";
+    else if constexpr (MapLike<T>) {
+        std::string out = "{";
+        for (const auto& [key, item] : value) {
+            if (out.size() > 1) out += ',';
+            out += json_string(key) + ':' + to_json(item);
+        }
+        return out + '}';
+    } else if constexpr (std::ranges::range<const T>) {
+        std::string out = "[";
+        for (const std::ranges::range_value_t<const T>& item : value) {   // names bool for vector<bool>'s proxies
+            if (out.size() > 1) out += ',';
+            out += to_json(item);
+        }
+        return out + ']';
+    } else {
+        static_assert(!sizeof(T), "to_json: unsupported type");
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+EXPECTED = {
+    "bool": "[true,false]",
+    "integers": "[0,-5,9223372036854775807,255]",
+    "strings": r'["plain","say \"hi\"","C:\\tmp","two\nlines","literal","view",""]',
+    "optional": "[null,7,null,\"x\"]",
+    "vector": "[[1,2,3],[],[[1],[],[2,3]]]",
+    "bits": "[true,false,true]",
+    "map": '[{"a":1,"b":2},{},{"q\\"":[null,3]}]',
+    "custom": '[{"id":7},[{"id":1},{"id":2}],{"x":{"id":3}}]',
+    "custom range": '"3 items"',
+    "array and set": '[[4,5],["a","b"],[1,2,3]]',
+    "look-alike types": "[true,true,false,false]",
+}
+
+
+def reference(kind):
+    return EXPECTED[kind]
+
+
+def cases():
+    return [{"kind": k} for k in EXPECTED]
+
+
+def build():
+    return Problem(slug="to_json", title="Turn any value into JSON", difficulty="hard",
+                   summary="if constexpr, concepts, type traits, recursion on types, ranges", params=["kind"],
+                   reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include <array>
+#include <climits>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string_view>
+#include <unordered_map>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+struct Id {
+    int id;
+    std::string to_json() const { return "{\"id\":" + std::to_string(id) + "}"; }
+};
+struct Bag : std::vector<int> {                      // a range with its own format
+    using std::vector<int>::vector;
+    std::string to_json() const { return "\"" + std::to_string(size()) + " items\""; }
+};
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto kind = gym::as<std::string>(args[0]);
+        return gym::timed([&]() -> std::string {
+            std::string out = "[";
+            auto put = [&](const auto& value) { out += (out.size() > 1 ? "," : "") + to_json(value); };
+            if (kind == "bool") { put(true); put(false); }
+            else if (kind == "integers") { put(0); put(-5); put(LLONG_MAX); put(std::uint8_t{255}); }
+            else if (kind == "strings") {
+                put(std::string("plain")); put(std::string("say \"hi\"")); put(std::string("C:\\tmp"));
+                put(std::string("two\nlines")); put("literal"); put(std::string_view("view")); put(std::string());
+            } else if (kind == "optional") {
+                put(std::optional<int>{}); put(std::optional<int>{7});
+                put(std::optional<std::string>{}); put(std::optional<std::string>{"x"});
+            } else if (kind == "vector") {
+                put(std::vector<int>{1, 2, 3}); put(std::vector<std::string>{});
+                put(std::vector<std::vector<int>>{{1}, {}, {2, 3}});
+            } else if (kind == "bits") return to_json(std::vector<bool>{true, false, true});
+            else if (kind == "map") {
+                put(std::map<std::string, int>{{"b", 2}, {"a", 1}}); put(std::unordered_map<std::string, bool>{});
+                put(std::map<std::string, std::vector<std::optional<int>>>{{"q\"", {std::nullopt, 3}}});
+            } else if (kind == "custom") {
+                put(Id{7}); put(std::vector<Id>{{1}, {2}}); put(std::map<std::string, Id>{{"x", Id{3}}});
+            } else if (kind == "custom range") return to_json(Bag{1, 2, 3});
+            else if (kind == "array and set") {
+                int raw[] = {1, 2, 3};
+                put(std::array<int, 2>{4, 5}); put(std::set<std::string>{"b", "a"}); put(std::span<const int>(raw));
+            } else {
+                // A char is an integer here, and an optional empty string is not an empty optional.
+                put(to_json('A') == "65"); put(to_json(std::optional<std::string>{""}) == "\"\"");
+                put(to_json(false) == "0"); put(to_json(std::string("1")) == "1");
+            }
+            return out + "]";
+        });
+    });
+}
+```
+
+### Editorial
+The function is one chain of `if constexpr`, and most of the work is its order. `bool` is integral, so it comes before the integers. `std::string` is a range of `char`, so strings come before ranges, or `"ab"` becomes `[97,98]`. A map is a range of pairs, so it comes before the plain range. A type's own `to_json()` comes first of all, because the author of a type knows best.
+
+Each test asks what the type **can do** instead of naming types: anything convertible to `string_view` is text, anything with a `mapped_type` that can be iterated is a map. So `std::unordered_map`, `std::set` and `std::span` work without being mentioned. `std::optional` is named explicitly, since "can be dereferenced and tested" would also match raw pointers.
+
+`std::vector<bool>` returns proxy objects from its iterators. Deducing `T` from one gives a library-internal type that isn't `bool`. Binding it to `const std::ranges::range_value_t<const T>&` converts it to a real `bool`.
+
+The recursion is on types: `to_json<map<string, vector<optional<int>>>>` instantiates `to_json` for the vector, the optional and the `int`, each compiled once and with no run-time dispatch. Concatenating strings copies nested parts repeatedly; a production serializer appends to one output buffer passed by reference.
 
 ## Constrain, borrow, compose
 id: cpp20_concepts
@@ -10871,7 +11457,7 @@ int main() {
 ### Editorial
 The range stores two pointers and a size, so building it copies nothing, and each `*it` is a `std::span`, a view into the caller's vector. The only arithmetic is the step `min(n, end - cur)`: using a plain `cur + n` would step past the end on the last partial batch, forming an out-of-range pointer (undefined even if never read) and never comparing equal to `end()`. Equality compares only the position, which is what `==` must mean for iterators over the same range. C++23's `std::views::chunk(rows, n)` does exactly this; writing it once shows what the concept requirements are for.
 
-# 14 · Files, streams and time
+# 15 · Files, streams and time
 Read and write files, process any stream, and handle durations and dates with chrono.
 
 ## Files, streams and the filesystem
@@ -11571,7 +12157,7 @@ int main() {
 ### Editorial
 The loop is a one-pass scan, and chrono does the unit work: `t - out.back().end` is a `milliseconds` duration and comparing it with `minutes` converts exactly, so there is no `* 60000` to get wrong. Keeping `Ms` (milliseconds since 1970 in UTC) in the struct instead of a raw `long long` means a caller can't mix it up with seconds or with a steady-clock reading. The trap is in the reporting: an event at `-1500` ms is on 1969-12-31, and `duration_cast<days>` truncates toward zero to 1970-01-01. `floor<days>` gives the right day, the same rule as Python's `//`.
 
-# 15 · Errors and exceptions
+# 16 · Errors and exceptions
 Throw, catch and unwind; or return the reason as a value.
 
 ## Exceptions and error handling
@@ -11648,7 +12234,7 @@ The program prints `line 2: number too large`.
 
 **Throw by value, catch by `const&`.** Catching by value copies and slices a derived exception. Order `catch` clauses from most derived to most general. Derive your own errors from `std::runtime_error` (failures the program can't prevent: bad input, I/O) or `std::logic_error` (bugs), so a top-level `catch (const std::exception& e)` sees them all. If nothing catches an exception, the program calls `std::terminate`.
 
-**`noexcept`** promises a function never throws; if it does anyway, the program terminates. Mark destructors (they are by default), move constructors and swap functions `noexcept`: containers rely on it (chapter 10).
+**`noexcept`** promises a function never throws; if it does anyway, the program terminates. Mark destructors (they are by default), move constructors and swap functions `noexcept`: containers rely on it (chapter 11).
 
 **When to use what.** Exceptions suit errors that are rare and handled far from where they happen: a corrupt config at startup, a lost connection deep in a call stack. They cost nothing when not thrown, but a throw takes microseconds. For failures that are a normal outcome handled by the immediate caller (one malformed message in a stream), return `std::optional` or `std::expected` (next lesson). Some codebases (games, embedded, Google's style guide) build with exceptions disabled and use return values throughout.
 
@@ -12099,7 +12685,1067 @@ Check before you dereference: `*bad` on an error is undefined, and `error()` on 
 
 Exceptions or `expected`? Use exceptions for failures that unwind far (a corrupt config at startup). Use `expected` when failure is a normal outcome the immediate caller handles, such as one malformed message out of millions, where a throw per message costs microseconds.
 
-# 16 · Concurrency
+# 17 · Project · A key-value store
+Build a small database in three steps: parse commands, decode a log that may be damaged, and keep the data in a file that survives crashes.
+
+## Turn a command line into a typed value
+id: cpp_scanner
+minutes: 8
+summary: Scan text with one position that only moves forward, and return either a typed command or an error.
+concepts: scanners, std::variant, string_view, error values, parsing
+
+This project is a store you could put behind a socket: `set`, `get` and `erase` on string keys, kept in a file. This chapter builds its three parts. First, the text the user types becomes a typed command.
+
+```cpp
+#include <cctype>
+#include <charconv>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+
+class Scanner {
+public:
+    explicit Scanner(std::string_view text) : text_(text) {}
+
+    bool take(char c) {                              // consume c if it is next
+        skip_spaces();
+        if (at_ == text_.size() || text_[at_] != c) return false;
+        ++at_;
+        return true;
+    }
+    std::optional<std::string_view> name() {
+        skip_spaces();
+        const std::size_t start = at_;
+        while (at_ < text_.size() && std::isalpha(static_cast<unsigned char>(text_[at_]))) ++at_;
+        if (at_ == start) return std::nullopt;
+        return text_.substr(start, at_ - start);
+    }
+    std::optional<int> number() {
+        skip_spaces();
+        int value = 0;
+        auto [end, error] = std::from_chars(text_.data() + at_, text_.data() + text_.size(), value);
+        if (error != std::errc{}) return std::nullopt;
+        at_ = static_cast<std::size_t>(end - text_.data());
+        return value;
+    }
+    bool done() { skip_spaces(); return at_ == text_.size(); }
+
+private:
+    void skip_spaces() { while (at_ < text_.size() && text_[at_] == ' ') ++at_; }
+    std::string_view text_;
+    std::size_t at_ = 0;                             // everything before it has been understood
+};
+
+struct Assign { std::string name; int value; };
+struct Print { std::string name; };
+struct Bad { std::string reason; };
+using Statement = std::variant<Assign, Print, Bad>;
+
+Statement parse(std::string_view line) {             // name = number   or   name ?
+    Scanner in(line);
+    auto name = in.name();
+    if (!name) return Bad{"expected a name"};
+    if (in.take('?')) return in.done() ? Statement(Print{std::string(*name)}) : Bad{"text after ?"};
+    if (!in.take('=')) return Bad{"expected = or ?"};
+    auto value = in.number();
+    if (!value) return Bad{"expected a number"};
+    if (!in.done()) return Bad{"text after the number"};
+    return Assign{std::string(*name), *value};
+}
+
+int main() {
+    std::cout << std::get<Assign>(parse("  retries = 5")).value << ", "
+              << std::get<Print>(parse("retries ?")).name << ", "
+              << std::get<Bad>(parse("retries = 5x")).reason << '\n';
+}
+```
+
+The program prints `5, retries, text after the number`.
+
+A **scanner** holds the text and one position. Each function reads one kind of thing: it either consumes it and moves the position, or leaves the position alone and says no. The grammar in `parse` then reads from top to bottom, one line per rule.
+
+**Splitting on spaces first doesn't work** once values may be quoted: in `set note "two words"` the space inside the quotes is data. What a character means depends on where you are, and the position in the code (inside or outside the quoted loop) is that state.
+
+**The result is a variant.** Code that runs commands calls `std::visit` and gets a compile error when someone adds a statement and forgets a case. An error is an ordinary alternative, since typing errors are expected.
+
+Three habits avoid most parser bugs: compare the position with the size before every read; decide what each function leaves unread; and check at the end that nothing is left over, or `5x` passes as 5.
+
+## Parse the store's commands
+id: kv_parse
+difficulty: medium
+minutes: 25
+concepts: scanners, escapes, std::variant, error handling, parsing
+
+Write `Command parse_command(std::string_view line)` for the store's three commands: `set <key> <value>`, `get <key>` and `erase <key>`.
+
+**Words** are separated by one or more spaces, and spaces at both ends are ignored.
+
+- A **bare word** is a run of characters other than spaces and `"`.
+- A **quoted word** starts and ends with `"` and may contain spaces or be empty. Inside it `\"`, `\\` and `\n` stand for a quote, a backslash and a newline. A backslash in a bare word is an ordinary character.
+
+**Errors.** Read all words from left to right and return `Invalid` with the first problem you meet:
+
+| Reason | When |
+|---|---|
+| `bad quote` | a `"` inside or right after a bare word, or anything but a space right after a closing `"` |
+| `bad escape` | inside quotes, a backslash followed by any other character |
+| `unterminated quote` | the line ends inside quotes, also right after a backslash |
+
+If all words are fine, check the command in this order: `empty line` (no words), `unknown command`, `wrong number of arguments`, `empty key`. The command name is lower case, and an empty value is allowed.
+
+### Hints
+- Write `next_word` as a member of a small scanner, or as a loop in one function that fills a `std::vector<std::string>`.
+- After a closing quote and after a bare word the rule is the same: the next character must be a space or the end.
+- Inside quotes, test for the end of the line in two places: before reading a character, and after a backslash.
+
+### Starter
+```cpp
+#include <string>
+#include <string_view>
+#include <variant>
+
+struct Set { std::string key, value; };
+struct Get { std::string key; };
+struct Erase { std::string key; };
+struct Invalid { std::string reason; };
+using Command = std::variant<Set, Get, Erase, Invalid>;
+
+Command parse_command(std::string_view line) {
+    return Invalid{"not written yet"};
+}
+```
+
+### Solution
+```cpp
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+struct Set { std::string key, value; };
+struct Get { std::string key; };
+struct Erase { std::string key; };
+struct Invalid { std::string reason; };
+using Command = std::variant<Set, Get, Erase, Invalid>;
+
+Command parse_command(std::string_view line) {
+    std::vector<std::string> words;
+    std::size_t at = 0;
+    while (true) {
+        while (at < line.size() && line[at] == ' ') ++at;
+        if (at == line.size()) break;
+        std::string& word = words.emplace_back();
+        if (line[at] == '"') {
+            ++at;
+            while (true) {
+                if (at == line.size()) return Invalid{"unterminated quote"};
+                char c = line[at++];
+                if (c == '"') break;
+                if (c == '\\') {
+                    if (at == line.size()) return Invalid{"unterminated quote"};
+                    c = line[at++];
+                    if (c == 'n') c = '\n';
+                    else if (c != '"' && c != '\\') return Invalid{"bad escape"};
+                }
+                word += c;
+            }
+        } else {
+            while (at < line.size() && line[at] != ' ' && line[at] != '"') word += line[at++];
+        }
+        if (at < line.size() && line[at] != ' ') return Invalid{"bad quote"};
+    }
+
+    if (words.empty()) return Invalid{"empty line"};
+    const std::string& name = words[0];
+    if (name != "set" && name != "get" && name != "erase") return Invalid{"unknown command"};
+    if (words.size() != (name == "set" ? 3u : 2u)) return Invalid{"wrong number of arguments"};
+    if (words[1].empty()) return Invalid{"empty key"};
+    if (name == "set") return Set{std::move(words[1]), std::move(words[2])};
+    if (name == "get") return Get{std::move(words[1])};
+    return Erase{std::move(words[1])};
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+ESCAPES = {"n": "\n", '"': '"', "\\": "\\"}
+
+
+def reference(line):
+    words, i, n = [], 0, len(line)
+    while True:
+        while i < n and line[i] == " ":
+            i += 1
+        if i == n:
+            break
+        word = ""
+        if line[i] == '"':
+            i += 1
+            while True:
+                if i >= n:
+                    return ["invalid", "unterminated quote"]
+                if line[i] == '"':
+                    i += 1
+                    break
+                if line[i] == "\\":
+                    if i + 1 >= n:
+                        return ["invalid", "unterminated quote"]
+                    if line[i + 1] not in ESCAPES:
+                        return ["invalid", "bad escape"]
+                    word += ESCAPES[line[i + 1]]
+                    i += 2
+                else:
+                    word += line[i]
+                    i += 1
+        else:
+            while i < n and line[i] not in ' "':
+                word += line[i]
+                i += 1
+        if i < n and line[i] != " ":
+            return ["invalid", "bad quote"]
+        words.append(word)
+    if not words:
+        return ["invalid", "empty line"]
+    counts = {"set": 3, "get": 2, "erase": 2}
+    if words[0] not in counts:
+        return ["invalid", "unknown command"]
+    if len(words) != counts[words[0]]:
+        return ["invalid", "wrong number of arguments"]
+    if not words[1]:
+        return ["invalid", "empty key"]
+    return words
+
+
+CASES = [
+    "set color blue",
+    "get color",
+    "  erase   color  ",
+    'set note "two words"',
+    r'set note "say \"hi\" to C:\\ and\nleave"',
+    r"set path C:\new",
+    'set color ""',
+    'get ""',
+    "",
+    "    ",
+    "GET color",
+    "drop table",
+    "set color",
+    "set color dark blue",
+    "get",
+    'set note "never closed',
+    'set note "ends in a backslash\\',
+    r'set note "a\tb"',
+    'set no"te x',
+    'set "a"b x',
+    'set "a""b"',
+    '"get" color',
+    'wrong "never closed',
+    r'set "\q" "open',
+    'get "a b"  ',
+    '"',
+]
+
+
+def cases():
+    return [{"line": line} for line in CASES]
+
+
+def build():
+    return Problem(slug="kv_parse", title="Parse the store's commands", difficulty="medium",
+                   summary="scanners, escapes, std::variant, error handling, parsing", params=["line"],
+                   reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+struct Fields {
+    std::vector<std::string> operator()(const Set& c) const { return {"set", c.key, c.value}; }
+    std::vector<std::string> operator()(const Get& c) const { return {"get", c.key}; }
+    std::vector<std::string> operator()(const Erase& c) const { return {"erase", c.key}; }
+    std::vector<std::string> operator()(const Invalid& c) const { return {"invalid", c.reason}; }
+};
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto line = gym::as<std::string>(args[0]);
+        return gym::timed([&] { return std::visit(Fields{}, parse_command(std::string_view(line))); });
+    });
+}
+```
+
+### Editorial
+The work splits into two layers that don't know about each other. The first turns characters into words and is the only place that knows about quotes. The second looks at finished words, where a quoted `"get"` and a bare `get` are the same thing. Mixing them, for example by searching for `set ` with `find` and handling quotes only in the value, is where the edge cases multiply.
+
+Both kinds of word end with the same check: the next character must be a space or the end. That one line rejects `no"te`, `"a"b` and `"a""b"`.
+
+A word is built in a `std::string`, not cut out as a `string_view`, because escapes make the text differ from the input. The error is returned as a value with a reason, so the caller can show it, and no half-filled command ever leaves the function.
+
+## Records in a binary log
+id: cpp_binary_log
+minutes: 9
+summary: Write integers in a fixed byte order, frame records with lengths, and detect damage with a checksum.
+concepts: binary formats, little endian, framing, checksums, torn writes
+
+The store's file is a **log**: every change is appended as a record, and reading the log from the start rebuilds the data. Appending never touches old bytes, so a crash can only damage the end.
+
+```cpp
+#include <cstdint>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <string_view>
+
+void put_u32(std::string& out, std::uint32_t x) {    // least significant byte first, on every machine
+    for (int shift = 0; shift < 32; shift += 8) out += static_cast<char>(x >> shift);
+}
+std::uint32_t get_u32(std::string_view in) {
+    std::uint32_t x = 0;
+    for (int i = 0; i < 4; ++i) x |= std::uint32_t{static_cast<unsigned char>(in[i])} << (8 * i);
+    return x;
+}
+std::uint32_t checksum(std::string_view bytes) {     // FNV-1a
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : bytes) h = (h ^ c) * 16777619u;
+    return h;
+}
+
+std::string frame(std::string_view text) {           // [checksum][length][text]
+    std::string body;
+    put_u32(body, static_cast<std::uint32_t>(text.size()));
+    body += text;
+    std::string out;
+    put_u32(out, checksum(body));                    // covers the length too
+    return out + body;
+}
+
+std::optional<std::string_view> unframe(std::string_view in) {
+    if (in.size() < 8) return std::nullopt;          // the header is cut off
+    const std::uint32_t length = get_u32(in.substr(4));
+    if (length > in.size() - 8) return std::nullopt; // the text is cut off, or the length is garbage
+    if (checksum(in.substr(4, 4 + std::size_t{length})) != get_u32(in)) return std::nullopt;
+    return in.substr(8, length);
+}
+
+int main() {
+    std::string record = frame("color=blue");
+    std::string torn = record.substr(0, record.size() - 3);
+    std::string flipped = record;
+    flipped[10] ^= 1;                                // one bit
+    std::cout << *unframe(record) << ' ' << record.size() << ' '
+              << unframe(torn).has_value() << unframe(flipped).has_value() << '\n';
+}
+```
+
+The program prints `color=blue 18 00`.
+
+**Why lengths?** Values may contain any byte, so no separator is safe. With the length first, the reader knows how much to take and can jump to the next record.
+
+**Byte order.** Writing the `std::uint32_t` with `memcpy` stores it in the machine's order, and a struct also brings padding. Shifts define the order in the file, whatever machine reads it. Convert each byte through `unsigned char`: a plain `char` may be negative, and the sign bits would spill into the rest.
+
+**Torn writes.** When the power fails in the middle of an append, the file ends with part of a record, or with the right length and unwritten bytes in it. The length check finds the first kind, the checksum the second. FNV-1a is short and good at catching accidents; storage systems use CRC-32C, which has hardware support. Neither stops someone who changes the file on purpose.
+
+**Never trust a length you read.** `std::string text(length, '\0')` with a damaged length asks for up to 4 GB before anything has been checked. Compare with the bytes that are really there, and write it so that it can't overflow: `length > in.size() - 8` after checking `in.size() >= 8`, not `length + 8 > in.size()`, which wraps when both sides are 32 bits wide.
+
+## Rebuild the data from a damaged log
+id: kv_replay
+difficulty: hard
+minutes: 25
+concepts: binary parsing, framing, checksums, overflow, crash recovery
+
+After a crash, the store reads its log. Every record is laid out like this, all integers 32-bit little endian:
+
+| Bytes | Content |
+|---|---|
+| 4 | checksum: FNV-1a of everything after it in this record |
+| 4 | key length |
+| 4 | value length, or `0xFFFFFFFF` for an erase record, which has no value |
+| … | key, then value |
+
+Write `Replay replay(std::string_view log)`:
+
+- Apply the records in order: a set record adds or replaces the key, an erase record removes it if it is there.
+- Stop at the first record that is cut off or whose checksum is wrong. Nothing after it can be trusted.
+- Return the data and `valid`, the number of bytes up to the end of the last good record. The store will cut the file there.
+
+`get_u32` and `checksum` are given. Lengths in a damaged record can be anything, and keys and values can contain any byte.
+
+### Hints
+- Keep a `std::size_t at` and work on `log.substr(at)`, which copies nothing.
+- Check that 12 bytes are left, then the lengths against what is left after the header, then the checksum. Only then create strings.
+- Two 32-bit lengths can add up to more than 32 bits. Convert to `std::uint64_t` before adding.
+
+### Starter
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <string_view>
+
+struct Replay {
+    std::map<std::string, std::string> data;
+    std::size_t valid = 0;
+};
+
+inline std::uint32_t get_u32(std::string_view in) {
+    std::uint32_t x = 0;
+    for (int i = 0; i < 4; ++i) x |= std::uint32_t{static_cast<unsigned char>(in[i])} << (8 * i);
+    return x;
+}
+inline std::uint32_t checksum(std::string_view bytes) {
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : bytes) h = (h ^ c) * 16777619u;
+    return h;
+}
+
+Replay replay(std::string_view log) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <string_view>
+
+struct Replay {
+    std::map<std::string, std::string> data;
+    std::size_t valid = 0;
+};
+
+inline std::uint32_t get_u32(std::string_view in) {
+    std::uint32_t x = 0;
+    for (int i = 0; i < 4; ++i) x |= std::uint32_t{static_cast<unsigned char>(in[i])} << (8 * i);
+    return x;
+}
+inline std::uint32_t checksum(std::string_view bytes) {
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : bytes) h = (h ^ c) * 16777619u;
+    return h;
+}
+
+Replay replay(std::string_view log) {
+    constexpr std::uint32_t kErase = 0xFFFFFFFF;
+    constexpr std::size_t kHeader = 12;
+    Replay out;
+    while (true) {
+        const std::string_view rest = log.substr(out.valid);
+        if (rest.size() < kHeader) return out;
+        const std::uint32_t key_size = get_u32(rest.substr(4)), value_size = get_u32(rest.substr(8));
+        const bool erase = value_size == kErase;
+        const std::uint64_t body = std::uint64_t{key_size} + (erase ? 0 : value_size);
+        if (body > rest.size() - kHeader) return out;
+        const std::size_t size = kHeader + static_cast<std::size_t>(body);
+        if (checksum(rest.substr(4, size - 4)) != get_u32(rest)) return out;
+
+        std::string key(rest.substr(kHeader, key_size));
+        if (erase) out.data.erase(key);
+        else out.data.insert_or_assign(std::move(key), std::string(rest.substr(kHeader + key_size, value_size)));
+        out.valid += size;
+    }
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def fnv(data):
+    h = 2166136261
+    for b in data:
+        h = (h ^ b) * 16777619 & 0xFFFFFFFF
+    return h
+
+
+def framed(key_size, value_size, body):
+    rest = key_size.to_bytes(4, "little") + value_size.to_bytes(4, "little") + body
+    return fnv(rest).to_bytes(4, "little") + rest
+
+
+def put(key, value):
+    return framed(len(key), len(value), key + value)
+
+
+def drop(key):
+    return framed(len(key), 0xFFFFFFFF, key)
+
+
+def reference(log):
+    data, at, log = {}, 0, bytes.fromhex(log)
+    while len(log) - at >= 12:
+        key_size, value_size = (int.from_bytes(log[at + i:at + i + 4], "little") for i in (4, 8))
+        erase = value_size == 0xFFFFFFFF
+        end = at + 12 + key_size + (0 if erase else value_size)
+        if end > len(log) or fnv(log[at + 4:end]) != int.from_bytes(log[at:at + 4], "little"):
+            break
+        key = log[at + 12:at + 12 + key_size]
+        if erase:
+            data.pop(key, None)
+        else:
+            data[key] = log[at + 12 + key_size:end]
+        at = end
+    return {"data": [[k.hex(), data[k].hex()] for k in sorted(data)], "valid": at}
+
+
+def cases():
+    a, b, c = put(b"color", b"blue"), put(b"size", b"10"), put(b"color", b"red")
+    flipped = bytearray(b)
+    flipped[-1] ^= 1
+    length = bytearray(b)
+    length[7] = 0x7F                                  # a key length of 2 GB
+    rng = random.Random(5)
+    many = b"".join(
+        drop(b"k%d" % rng.randrange(300)) if rng.random() < 0.2 else put(b"k%d" % rng.randrange(300), rng.randbytes(rng.randrange(40)))
+        for _ in range(20_000))
+    logs = [
+        ("two keys", a + b),
+        ("a later set replaces the value", a + b + c),
+        ("an erase record", a + b + drop(b"color")),
+        ("erasing a missing key", a + drop(b"nope") + b),
+        ("an empty log", b""),
+        ("empty key and empty value", put(b"", b"x") + put(b"y", b"")),
+        ("binary keys and values", put(b"\x00\xff\n", b"\x80\x00\x81") + put(b"\x00", b"\xff" * 200)),
+        ("the header is cut off", a + b[:7]),
+        ("the value is cut off", a + b[:-1]),
+        ("a flipped bit in the middle", a + bytes(flipped) + c),
+        ("a wrong checksum in the first record", b"\0" + a[1:] + b),
+        ("a damaged length", a + bytes(length) + c),
+        ("lengths that add up to 16 in 32 bits", a + framed(0xFFFFFFF0, 0x20, b"x" * 16) + c),
+        ("a length just past the end", a + framed(4, 13, b"size" + b"10" * 6)),
+        ("zeros at the end", a + b + bytes(64)),
+        ("20 000 records", many + b[:-1]),
+    ]
+    return [{"log": log.hex(), "_name": name} for name, log in logs]
+
+
+def build():
+    return Problem(slug="kv_replay", title="Rebuild the data from a damaged log", difficulty="hard",
+                   summary="binary parsing, framing, checksums, overflow, crash recovery", params=["log"],
+                   reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include <memory>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+std::string from_hex(const std::string& hex) {
+    std::string out(hex.size() / 2, '\0');
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = static_cast<char>(std::stoi(hex.substr(2 * i, 2), nullptr, 16));
+    return out;
+}
+std::string to_hex(const std::string& bytes) {
+    std::string out;
+    for (unsigned char c : bytes) (out += "0123456789abcdef"[c >> 4]) += "0123456789abcdef"[c & 15];
+    return out;
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const std::string log = from_hex(gym::as<std::string>(args[0]));
+        std::unique_ptr<char[]> exact(new char[log.size()]);       // so AddressSanitizer sees any read past the end
+        std::copy(log.begin(), log.end(), exact.get());
+        Replay out;
+        auto result = gym::timed([&] {
+            out = replay(std::string_view(exact.get(), log.size()));
+            return 0;
+        });
+        std::vector<std::pair<std::string, std::string>> data;
+        for (const auto& [key, value] : out.data) data.emplace_back(to_hex(key), to_hex(value));
+        result.json = "{\"data\":" + gym::dump(data) + ",\"valid\":" + gym::dump(out.valid) + "}";
+        return result;
+    });
+}
+```
+
+### Editorial
+The checks come in the order in which they make the next one safe: enough bytes for the header, then enough bytes for the lengths it claims, then the checksum over exactly those bytes. Only after the third does the code believe anything it read and allocate memory.
+
+The overflow case is worth a second look. With `std::uint32_t` arithmetic, the lengths `0xFFFFFFF0` and `0x20` add up to `0x10`, the size check passes, and the checksum of those 16 bytes is even correct. The next step then uses a key length of 4 GB. Attackers build such inputs deliberately, and widening one operand before the addition is the whole fix.
+
+A run of zeros at the end is common after a crash, because file systems may extend a file before its data is written. A record of twelve zero bytes has plausible lengths of 0 and 0, and is rejected only because the FNV-1a hash of zeros isn't 0. A checksum that maps zeros to zero, such as a plain sum, would accept it as an empty key.
+
+Why stop at the first bad record instead of searching for the next good one? Later records may depend on the lost one, such as an erase after it, and data that merely looks like a record inside a value could be picked up.
+
+## Keep a file correct through a crash
+id: cpp_durable_files
+minutes: 8
+summary: Append and flush, cut off a damaged tail, and replace a whole file with a temporary file and rename.
+concepts: append mode, flush, fsync, resize_file, atomic rename
+
+```cpp
+#include <cassert>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+
+namespace fs = std::filesystem;
+
+std::string read_all(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+void replace_file(const fs::path& path, const std::string& content) {
+    fs::path tmp = path;
+    tmp += ".tmp";                                   // same folder, so the rename stays on one file system
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    out << content;
+    out.close();                                     // flushes, and sets the state if that fails
+    if (!out) throw std::runtime_error("cannot write " + tmp.string());
+    fs::rename(tmp, path);                           // readers see the old file or the new one
+}
+
+int main() {
+    const fs::path path = fs::temp_directory_path() / "cpp-course-durable.log";
+    std::ofstream(path, std::ios::binary) << "one;two;thr";   // a crash cut the last record
+
+    fs::resize_file(path, 8);                        // keep the good part
+    std::ofstream log(path, std::ios::binary | std::ios::app);
+    log << "three;" << std::flush;                   // in the file now, not only in our buffer
+    assert(read_all(path) == "one;two;three;");
+    log.close();
+
+    replace_file(path, "three;");
+    std::cout << read_all(path) << ' ' << fs::file_size(path) << '\n';
+    fs::remove(path);
+}
+```
+
+The program prints `three; 6`.
+
+**Append and flush.** `std::ios::app` writes at the end of the file every time. An `ofstream` collects small writes in a buffer inside your process, so a crash of the program loses them. `std::flush` hands them to the operating system, after which they survive a crash of the program.
+
+**Power loss is a different failure.** The operating system also keeps written data in memory for a while. To force it to the disk you call `fsync(fd)` (POSIX) or `FlushFileBuffers` (Windows). The standard library has no portable way to do it. An `fsync` takes from about 0.1 ms on a fast SSD to 10 ms on a hard disk, so databases share one among many commits.
+
+**Cut before you append.** Records written after a damaged tail would be unreachable, because replay stops at the damage. So a store first cuts the file with `resize_file`.
+
+**Compaction.** A log grows with every change, even if the same key is set over and over. From time to time the store writes a fresh log with only the live data. Doing that in place is dangerous: a crash halfway leaves neither the old data nor the new. Write a temporary file next to the original and `rename` it. On POSIX systems a rename replaces the target in one step. A leftover `.tmp` file from a crash was never part of the store and is simply overwritten.
+
+After the rename, a stream that was already open still refers to the **old** file, which now has no name. Reopen the log, or everything you append is lost.
+
+## A store that survives crashes
+id: kv_store
+difficulty: hard
+minutes: 40
+concepts: log-structured storage, crash recovery, compaction, atomic rename, amortized cost
+
+Put the parts together. `encode` and `replay` are given (the record format and the function from the previous lab). Write `class Store`:
+
+- `explicit Store(std::filesystem::path path)`: open the store, or start an empty one if the file doesn't exist. Recover from a damaged tail: keep the good records and cut off the rest.
+- `void set(const std::string& key, const std::string& value)`
+- `bool erase(const std::string& key)`: returns whether the key was there. Erasing a missing key writes nothing.
+- `std::optional<std::string> get(const std::string& key) const`
+- `std::size_t size() const`: the number of keys.
+
+**Durability.** When `set` or `erase` returns, the change is in the file. The grader kills stores without running their destructor and opens the file again.
+
+**Compaction.** The file must stay small: after every operation it is at most 4096 bytes plus three times the size of the records needed for the live data alone. Rewrite it through `path` + `.tmp` and a rename. A `.tmp` file left by an earlier crash must be ignored, and none may remain after an operation returns.
+
+One case makes 60 000 changes to a store with thousands of keys, so an operation can't rewrite the file each time or add up the sizes of all records.
+
+### Hints
+- Members: the path, the `std::map`, a `std::ofstream` in append mode, the bytes in the file and the bytes of the live records. A record's size is `12 + key.size() + value.size()`.
+- Update both sizes on every change. A replaced or erased value makes its old record garbage, and an erase record is garbage from the start.
+- Compact when the file is larger than 4096 bytes plus twice the live size. Each rewrite is then paid for by the garbage written since the last one.
+- After the rename, close and reopen the append stream.
+
+### Starter
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+
+inline void put_u32(std::string& out, std::uint32_t x) {
+    for (int shift = 0; shift < 32; shift += 8) out += static_cast<char>(x >> shift);
+}
+inline std::uint32_t get_u32(std::string_view in) {
+    std::uint32_t x = 0;
+    for (int i = 0; i < 4; ++i) x |= std::uint32_t{static_cast<unsigned char>(in[i])} << (8 * i);
+    return x;
+}
+inline std::uint32_t checksum(std::string_view bytes) {
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : bytes) h = (h ^ c) * 16777619u;
+    return h;
+}
+constexpr std::uint32_t kErase = 0xFFFFFFFF;
+
+// A set record, or an erase record when value is nullopt.
+inline std::string encode(const std::string& key, const std::optional<std::string>& value) {
+    std::string body, out;
+    put_u32(body, static_cast<std::uint32_t>(key.size()));
+    put_u32(body, value ? static_cast<std::uint32_t>(value->size()) : kErase);
+    body += key;
+    if (value) body += *value;
+    put_u32(out, checksum(body));
+    return out + body;
+}
+
+struct Replay {
+    std::map<std::string, std::string> data;
+    std::size_t valid = 0;                           // bytes up to the end of the last good record
+};
+inline Replay replay(std::string_view log) {
+    Replay out;
+    while (true) {
+        const std::string_view rest = log.substr(out.valid);
+        if (rest.size() < 12) return out;
+        const std::uint32_t key_size = get_u32(rest.substr(4)), value_size = get_u32(rest.substr(8));
+        const std::uint64_t body = std::uint64_t{key_size} + (value_size == kErase ? 0 : value_size);
+        if (body > rest.size() - 12) return out;
+        const std::size_t size = 12 + static_cast<std::size_t>(body);
+        if (checksum(rest.substr(4, size - 4)) != get_u32(rest)) return out;
+        std::string key(rest.substr(12, key_size));
+        if (value_size == kErase) out.data.erase(key);
+        else out.data.insert_or_assign(std::move(key), std::string(rest.substr(12 + key_size, value_size)));
+        out.valid += size;
+    }
+}
+
+class Store {
+public:
+    explicit Store(std::filesystem::path path) {}
+
+    void set(const std::string& key, const std::string& value) {}
+    bool erase(const std::string& key) { return false; }
+    std::optional<std::string> get(const std::string& key) const { return std::nullopt; }
+    std::size_t size() const { return 0; }
+};
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+
+inline void put_u32(std::string& out, std::uint32_t x) {
+    for (int shift = 0; shift < 32; shift += 8) out += static_cast<char>(x >> shift);
+}
+inline std::uint32_t get_u32(std::string_view in) {
+    std::uint32_t x = 0;
+    for (int i = 0; i < 4; ++i) x |= std::uint32_t{static_cast<unsigned char>(in[i])} << (8 * i);
+    return x;
+}
+inline std::uint32_t checksum(std::string_view bytes) {
+    std::uint32_t h = 2166136261u;
+    for (unsigned char c : bytes) h = (h ^ c) * 16777619u;
+    return h;
+}
+constexpr std::uint32_t kErase = 0xFFFFFFFF;
+
+// A set record, or an erase record when value is nullopt.
+inline std::string encode(const std::string& key, const std::optional<std::string>& value) {
+    std::string body, out;
+    put_u32(body, static_cast<std::uint32_t>(key.size()));
+    put_u32(body, value ? static_cast<std::uint32_t>(value->size()) : kErase);
+    body += key;
+    if (value) body += *value;
+    put_u32(out, checksum(body));
+    return out + body;
+}
+
+struct Replay {
+    std::map<std::string, std::string> data;
+    std::size_t valid = 0;                           // bytes up to the end of the last good record
+};
+inline Replay replay(std::string_view log) {
+    Replay out;
+    while (true) {
+        const std::string_view rest = log.substr(out.valid);
+        if (rest.size() < 12) return out;
+        const std::uint32_t key_size = get_u32(rest.substr(4)), value_size = get_u32(rest.substr(8));
+        const std::uint64_t body = std::uint64_t{key_size} + (value_size == kErase ? 0 : value_size);
+        if (body > rest.size() - 12) return out;
+        const std::size_t size = 12 + static_cast<std::size_t>(body);
+        if (checksum(rest.substr(4, size - 4)) != get_u32(rest)) return out;
+        std::string key(rest.substr(12, key_size));
+        if (value_size == kErase) out.data.erase(key);
+        else out.data.insert_or_assign(std::move(key), std::string(rest.substr(12 + key_size, value_size)));
+        out.valid += size;
+    }
+}
+
+class Store {
+public:
+    explicit Store(std::filesystem::path path) : path_(std::move(path)) {
+        {
+            std::ifstream in(path_, std::ios::binary);
+            const std::string log{std::istreambuf_iterator<char>(in), {}};
+            Replay found = replay(log);
+            data_ = std::move(found.data);
+            file_bytes_ = found.valid;
+            if (found.valid < log.size()) std::filesystem::resize_file(path_, found.valid);
+        }
+        for (const auto& [key, value] : data_) live_bytes_ += record_size(key, value);
+        open_log();
+        compact_if_needed();
+    }
+
+    void set(const std::string& key, const std::string& value) {
+        append(encode(key, value));
+        auto [it, added] = data_.try_emplace(key, value);
+        if (!added) {
+            live_bytes_ -= record_size(key, it->second);
+            it->second = value;
+        }
+        live_bytes_ += record_size(key, value);
+        compact_if_needed();
+    }
+
+    bool erase(const std::string& key) {
+        auto it = data_.find(key);
+        if (it == data_.end()) return false;
+        append(encode(key, std::nullopt));
+        live_bytes_ -= record_size(it->first, it->second);
+        data_.erase(it);
+        compact_if_needed();
+        return true;
+    }
+
+    std::optional<std::string> get(const std::string& key) const {
+        auto it = data_.find(key);
+        if (it == data_.end()) return std::nullopt;
+        return it->second;
+    }
+    std::size_t size() const { return data_.size(); }
+
+private:
+    static std::size_t record_size(const std::string& key, const std::string& value) {
+        return 12 + key.size() + value.size();
+    }
+    void open_log() {
+        log_.open(path_, std::ios::binary | std::ios::app);
+        if (!log_) throw std::runtime_error("cannot open " + path_.string());
+    }
+    void append(const std::string& record) {         // the file first, then memory
+        log_ << record << std::flush;
+        if (!log_) throw std::runtime_error("cannot write " + path_.string());
+        file_bytes_ += record.size();
+    }
+    void compact_if_needed() {
+        if (file_bytes_ <= 4096 + 2 * live_bytes_) return;
+        std::filesystem::path tmp = path_;
+        tmp += ".tmp";
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        for (const auto& [key, value] : data_) out << encode(key, value);
+        out.close();
+        if (!out) throw std::runtime_error("cannot write " + tmp.string());
+        log_.close();
+        std::filesystem::rename(tmp, path_);
+        open_log();                                  // the old stream belonged to the replaced file
+        file_bytes_ = live_bytes_;
+    }
+
+    std::filesystem::path path_;
+    std::map<std::string, std::string> data_;
+    std::ofstream log_;
+    std::size_t file_bytes_ = 0;                     // records in the file, garbage included
+    std::size_t live_bytes_ = 0;                     // what a freshly compacted file would hold
+};
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(ops, churn):
+    data, out = {}, []
+    for op in ops:
+        kind = op[0]
+        if kind == "set":
+            data[op[1]] = op[2]
+        elif kind == "erase":
+            out.append(data.pop(op[1], None) is not None)
+        elif kind == "get":
+            out.append(data.get(op[1]))
+        elif kind == "size":
+            out.append(len(data))
+        # kill, tail, flip and tmp damage only what comes after the last change
+    if churn:
+        out += [5000, "v59999", True]
+    return out
+
+
+KILL = ["kill"]
+CASES = {
+    "set, get and erase": [["set", "a", "1"], ["set", "b", "2"], ["get", "a"], ["get", "c"], ["erase", "a"], ["erase", "a"], ["get", "a"], ["size"]],
+    "replace a value": [["set", "a", "1"], ["set", "a", "22"], ["get", "a"], ["size"], KILL, ["get", "a"], ["size"]],
+    "a killed store is read back": [["set", "a", "1"], ["set", "b", "two words"], ["erase", "a"], KILL, ["get", "a"], ["get", "b"], ["size"]],
+    "empty keys and values": [["set", "", "x"], ["set", "y", ""], KILL, ["get", ""], ["get", "y"], ["size"]],
+    "a torn record at the end": [["set", "a", "1"], ["tail", "0102030405"], KILL, ["get", "a"], ["size"]],
+    "writes after a recovery are kept": [["set", "a", "1"], ["tail", "0102030405060708090a0b0c0d0e"], KILL, ["set", "b", "2"], KILL, ["get", "a"], ["get", "b"], ["size"]],
+    "zeros at the end": [["set", "a", "1"], ["tail", "00" * 40], KILL, ["set", "b", "2"], ["erase", "a"], KILL, ["get", "a"], ["get", "b"]],
+    "a temporary file from an earlier crash": [["set", "a", "1"], ["tmp"], KILL, ["get", "a"], ["size"]],
+    "the file stays small when one key changes": [["set", "k", "x" * 100 + str(i)] for i in range(300)] + [["get", "k"], KILL, ["get", "k"], ["set", "z", "1"], KILL, ["get", "z"], ["size"]],
+    "the file shrinks after erasing": [["set", f"k{i}", "x" * 200] for i in range(100)] + [["erase", f"k{i}"] for i in range(100)] + [["size"], ["set", "a", "1"], KILL, ["get", "a"], ["size"]],
+    "erasing a missing key writes nothing": [["set", "a", "1"]] + [["erase", "nope"]] * 50 + [KILL, ["size"]],
+}
+
+
+def cases():
+    return [{"ops": ops, "churn": False, "_name": name} for name, ops in CASES.items()] + [
+        {"ops": [], "churn": True, "_name": "60 000 changes on 5 000 keys"}]
+
+
+def build():
+    return Problem(slug="kv_store", title="A store that survives crashes", difficulty="hard",
+                   summary="log-structured storage, crash recovery, compaction, atomic rename, amortized cost",
+                   params=["ops", "churn"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <random>
+#include <stdexcept>
+#include <vector>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+namespace fs = std::filesystem;
+
+struct Folder {                                          // a fresh folder, removed at the end
+    fs::path path = fs::temp_directory_path() / ("kv-" + std::to_string(std::random_device{}()) + std::to_string(std::random_device{}()));
+    Folder() { fs::create_directories(path); }
+    ~Folder() { std::error_code ignored; fs::remove_all(path, ignored); }
+};
+
+std::string read_all(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+class Tester {
+public:
+    Tester() : store_(std::make_unique<Store>(file())) {}
+
+    Store& store() { return *store_; }
+    void kill() {                                        // what is in the file now is all that survives
+        const std::string bytes = read_all(file());
+        const bool tmp = fs::exists(tmp_file());
+        const std::string tmp_bytes = tmp ? read_all(tmp_file()) : "";
+        ++generation_;
+        std::ofstream(file(), std::ios::binary) << bytes;
+        if (tmp) std::ofstream(tmp_file(), std::ios::binary) << tmp_bytes;
+        old_.push_back(std::move(store_));               // still open: it is destroyed after the test
+        store_ = std::make_unique<Store>(file());
+    }
+    void tail(const std::string& hex) {
+        std::ofstream out(file(), std::ios::binary | std::ios::app);
+        for (std::size_t i = 0; i < hex.size(); i += 2) out << static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16));
+    }
+    void leave_tmp() { std::ofstream(tmp_file(), std::ios::binary) << "half a rewri"; planted_ = true; }
+    void check_file(std::size_t live) {
+        const auto size = fs::exists(file()) ? fs::file_size(file()) : 0;
+        if (size > 4096 + 3 * live)
+            throw std::runtime_error("the file has " + std::to_string(size) + " bytes; the live records need only " + std::to_string(live));
+        if (!planted_ && fs::exists(tmp_file())) throw std::runtime_error("a .tmp file was left behind");
+    }
+
+private:
+    fs::path file() const { return folder_.path / ("store" + std::to_string(generation_)); }
+    fs::path tmp_file() const { fs::path p = file(); return p += ".tmp"; }
+    Folder folder_;
+    int generation_ = 0;
+    bool planted_ = false;
+    std::vector<std::unique_ptr<Store>> old_;
+    std::unique_ptr<Store> store_;
+};
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto& ops = args[0];
+        const bool churn = gym::as<bool>(args[1]);
+        return gym::timed([&] {
+            Tester tester;
+            std::map<std::string, std::string> model;
+            std::size_t live = 0;
+            auto change = [&](const std::string& key, const std::optional<std::string>& value) {
+                if (auto it = model.find(key); it != model.end()) {
+                    live -= 12 + key.size() + it->second.size();
+                    model.erase(it);
+                }
+                if (value) {
+                    model[key] = *value;
+                    live += 12 + key.size() + value->size();
+                }
+            };
+            std::string out = "[";
+            auto put = [&](const auto& x) { out += (out.size() > 1 ? "," : "") + gym::dump(x); };
+            for (const auto& op : gym::as<std::vector<std::vector<std::string>>>(ops)) {
+                const std::string& kind = op[0];
+                if (kind == "set") { tester.store().set(op[1], op[2]); change(op[1], op[2]); }
+                else if (kind == "erase") { put(tester.store().erase(op[1])); change(op[1], std::nullopt); }
+                else if (kind == "get") put(tester.store().get(op[1]));
+                else if (kind == "size") put(tester.store().size());
+                else if (kind == "kill") tester.kill();
+                else if (kind == "tail") tester.tail(op[1]);
+                else tester.leave_tmp();
+                if (kind != "tail") tester.check_file(live);
+            }
+            if (churn) {
+                for (int i = 0; i < 60'000; ++i) {
+                    const std::string key = "key-" + std::to_string(i % 5000), value = "v" + std::to_string(i);
+                    tester.store().set(key, value);
+                    change(key, value);
+                    if (i % 100 == 0) tester.check_file(live);
+                }
+                tester.kill();
+                put(tester.store().size());
+                put(tester.store().get("key-4999"));
+                bool same = true;
+                for (const auto& [key, value] : model) same = same && tester.store().get(key) == value;
+                put(same);
+            }
+            return gym::Raw{out + "]"};
+        });
+    });
+}
+```
+
+### Editorial
+The file is the truth and the map is a cache of it. Every change goes to the file first, so if the write throws, memory hasn't promised anything the file doesn't hold.
+
+Two counters make compaction cheap. `live_bytes_` is what a fresh file would need and changes by one record per operation; `file_bytes_` also counts garbage. The store rewrites when more than half of a large file is garbage. A rewrite costs `live` bytes, and at least that much garbage was appended since the last one, so each operation pays a constant share: amortized O(1), like the growth of a `std::vector`. The 4096 bytes keep a tiny store from rewriting all the time.
+
+The order in the constructor matters: replay, cut the damaged tail, then open for appending. A store that appends after the damage works until the next restart, and then loses everything written since the last one. That is why the test writes after a recovery and restarts again.
+
+The two classic compaction bugs are writing over the file in place, which loses all data if the process dies halfway, and appending to the old stream after the rename, which writes to a file that no longer has a name.
+
+What a real store adds: `fsync` of the file before the rename and of its folder after it; group commit, so that many writers share one `fsync`; an index of file positions instead of values in memory (Bitcask); and sorted files with merges, so that keys needn't fit in memory (LevelDB, RocksDB). All of them start from this log.
+
+# 18 · Concurrency
 Threads, mutexes, condition variables, atomics and lock-free hand-off.
 
 ## Threads, atomics and stop tokens
@@ -13038,7 +14684,7 @@ int main() {
 ### Editorial
 Each index has exactly one writer, so no compare-exchange is needed: the producer owns `tail_`, the consumer owns `head_`, and each reads the other's index to know how far it may go. The release store of `tail_` publishes the slot write that came before it; the consumer's acquire load of `tail_` guarantees it then reads the new value, not a stale one. The same pair on `head_` tells the producer a slot is free to overwrite. Counting indices up forever (and taking `% cap_`) distinguishes full from empty without wasting a slot; a `size_t` won't wrap in practice. With a mutex this ring is several times slower under contention, and with plain `size_t` indices it is a data race that the optimizer is free to break, even if it passes on x86. Real implementations use a power-of-two capacity so `%` becomes a mask, and cache each other's index locally to touch the shared cache line less often.
 
-# 17 · Modern concurrency: futures, stop tokens, semaphores and coroutines
+# 19 · Modern concurrency: futures, stop tokens, semaphores and coroutines
 Results and errors across threads, cooperative cancellation, C++20 coordination types, and coroutines.
 
 ## Futures, promises and async
@@ -14042,7 +15688,7 @@ int main() {
 ### Editorial
 The generator is three small pieces. The promise stores the last yielded value and any exception, and suspends at the start, at each `co_yield` and at the end. The iterator only resumes the handle and asks `done()`. The `Generator` owns the handle like a `unique_ptr`: move-only, destroy in the destructor, steal in the move. Destroying a suspended frame runs the destructors of its live locals, which is why `fib`'s probe count drops back to 0 when the loop breaks out of an infinite sequence. Storing the exception and rethrowing it after `resume()` puts it where the caller expects, at `begin()` or `++`. One lifetime trap remains outside your type: a coroutine that takes `std::string_view` or `const std::string&` keeps a reference to the caller's argument, which may be a temporary that dies before the body runs. `words` takes its text by value for that reason. C++23's `std::generator` follows the same design.
 
-# 18 · Bits, compile time and performance
+# 20 · Bits, compile time and performance
 Bit manipulation with <bit>, work the compiler does before the program runs, and how to measure and speed up code.
 
 ## Bits, bytes and <bit>
@@ -14474,6 +16120,255 @@ int main() {
 ### Editorial
 The table turns 8 shift-and-xor steps per byte into one lookup, and building it with `constexpr` moves even that setup to the compiler: `kCrcTable` is 1 KB of constants in the binary. Because `crc32` is `constexpr` too, a checksum of a literal (a protocol magic, a test vector) can be checked with `static_assert`. The `unsigned char` conversion matters: a `char` above 127 is negative on x86, and `c ^ ch` would then sign-extend and flip the high 24 bits. Production code processes 4 or 8 bytes per step with larger tables ("slicing-by-8") or uses the CPU's CRC instructions, reaching several GB/s.
 
+## Give containers their memory: std::pmr
+id: cpp_pmr
+minutes: 9
+summary: Make a request's containers allocate from one buffer with a monotonic resource, and see where an allocation still escapes.
+concepts: std::pmr, memory_resource, monotonic_buffer_resource, arena, allocators
+
+```cpp
+#include <array>
+#include <cassert>
+#include <cstddef>
+#include <iostream>
+#include <memory_resource>
+#include <string>
+#include <vector>
+
+class Counting : public std::pmr::memory_resource {  // passes requests on and counts them
+public:
+    int calls = 0;
+
+private:
+    void* do_allocate(std::size_t bytes, std::size_t align) override {
+        ++calls;
+        return std::pmr::new_delete_resource()->allocate(bytes, align);
+    }
+    void do_deallocate(void* p, std::size_t bytes, std::size_t align) override {
+        std::pmr::new_delete_resource()->deallocate(p, bytes, align);
+    }
+    bool do_is_equal(const memory_resource& o) const noexcept override { return this == &o; }
+};
+
+void fill(std::pmr::vector<std::pmr::string>& rows) {
+    for (int i = 0; i < 50; ++i) rows.emplace_back("a row that is too long for the small-string buffer");
+}
+
+int main() {
+    Counting heap;
+    {
+        std::pmr::vector<std::pmr::string> rows(&heap);   // the strings inside use &heap too
+        fill(rows);
+        assert(rows[0].get_allocator().resource() == &heap);
+    }
+    const int direct = heap.calls;                   // one per string, plus the vector's growth
+    heap.calls = 0;
+    {
+        std::array<std::byte, 16 * 1024> buffer;
+        std::pmr::monotonic_buffer_resource arena(buffer.data(), buffer.size(), &heap);
+        std::pmr::vector<std::pmr::string> rows(&arena);
+        fill(rows);                                  // served from the buffer
+    }                                                // everything released at once
+    std::cout << (direct > 50) << ' ' << heap.calls << '\n';
+}
+```
+
+The program prints `1 0`.
+
+A server handles a request, builds maps, strings and vectors, and throws them all away. With the default allocator each of them calls `malloc` and `free`. An **arena** exploits the shared lifetime: allocating means moving a pointer forward in a buffer, and freeing means resetting it once.
+
+`std::pmr` (C++17) makes this a run-time choice. `std::pmr::vector<T>` is `std::vector<T>` with an allocator that holds a pointer to a **memory resource**:
+
+- `monotonic_buffer_resource` is the arena. It never reuses memory until it is destroyed or `release()`d. When its buffer is full it asks its upstream resource for a bigger block.
+- `unsynchronized_pool_resource` keeps free lists by size and reuses blocks. It fits long-lived containers with many insertions and removals on one thread; `synchronized_pool_resource` is the shared version.
+- `null_memory_resource()` throws `std::bad_alloc` on every request. As an upstream it proves that your buffer is big enough.
+
+A pmr container passes its resource on to elements that can use it, so the strings in `std::pmr::vector<std::pmr::string>` live in the arena too. Where allocations escape:
+
+- **Plain element types.** In `std::pmr::vector<std::string>` the characters still come from `malloc`.
+- **Temporaries.** `std::pmr::string(text)` without a resource uses the default one. Pass it: `std::pmr::string(text, memory)`.
+- **Copies.** Copying a pmr container uses the default resource, not the source's. That is deliberate: the copy may outlive the arena.
+
+The arena must outlive every container that uses it, and memory from an arena grows with the number of allocations, not with what is alive: a vector that grows step by step leaves all its old blocks behind. `reserve` first.
+
+## Count words without touching the heap
+id: arena_words
+difficulty: hard
+minutes: 25
+concepts: std::pmr, monotonic_buffer_resource, unordered_map, string_view, allocation counting
+
+A log pipeline finds the most frequent word of each message. It runs on every request, and `malloc` shows up at the top of the profile. Write
+
+`Top top_word(std::string_view text, std::pmr::memory_resource* memory)`
+
+- Words are separated by spaces. Upper and lower case letters (ASCII) are the same: `Error` and `ERROR` are one word.
+- Return the count of the most frequent word and the position in `text` where it first occurs. Ties go to the word that occurs first. If there is no word, return `{0, 0}`.
+- Allocate only from `memory`. The grader counts every call of the global `operator new` during the call and expects none.
+
+`memory` has room for 64 bytes per character of `text` plus 64 KiB, and doesn't reuse what is freed.
+
+### Hints
+- Key: `std::pmr::string` with the lowercased word. Map: `std::pmr::unordered_map<std::pmr::string, Top> words(memory);`.
+- Build the key with the resource, `std::pmr::string key(word, memory);`, then lowercase it in place.
+- `try_emplace(std::move(key), Top{position, 0})` keeps the first position. Track the best entry after the scan, comparing the count first and then the position.
+- Building a new key per word uses the arena up faster than needed. Clearing and refilling one key object, and letting the map copy it only for new words, uses less.
+
+### Starter
+```cpp
+#include <cstddef>
+#include <memory_resource>
+#include <string_view>
+
+struct Top {
+    std::size_t position = 0;
+    int count = 0;
+};
+
+Top top_word(std::string_view text, std::pmr::memory_resource* memory) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <memory_resource>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+
+struct Top {
+    std::size_t position = 0;
+    int count = 0;
+};
+
+Top top_word(std::string_view text, std::pmr::memory_resource* memory) {
+    std::pmr::unordered_map<std::pmr::string, Top> words(memory);
+    std::pmr::string key(memory);                    // reused for every word
+    for (std::size_t at = 0; (at = text.find_first_not_of(' ', at)) != std::string_view::npos;) {
+        const std::string_view word = text.substr(at, text.find(' ', at) - at);
+        key.assign(word);
+        for (char& c : key) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        ++words.try_emplace(key, Top{at, 0}).first->second.count;   // copies key only for a new word
+        at += word.size();
+    }
+    Top best;
+    for (const auto& [word, top] : words) {
+        if (top.count > best.count || (top.count == best.count && top.position < best.position)) best = top;
+    }
+    return best;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(text):
+    first, count, at = {}, {}, 0
+    for piece in text.split(" "):
+        if piece:
+            word = piece.lower()
+            first.setdefault(word, at)
+            count[word] = count.get(word, 0) + 1
+        at += len(piece) + 1
+    if not count:
+        return {"position": 0, "count": 0, "heap_calls": 0}
+    word = min(count, key=lambda w: (-count[w], first[w]))
+    return {"position": first[word], "count": count[word], "heap_calls": 0}
+
+
+def message(n, distinct, seed):
+    rng = random.Random(seed)
+    names = [f"Service-With-A-Long-Name-{i}" for i in range(distinct)]
+    return " ".join(rng.choice([str.upper, str.lower, str])(rng.choice(names)) for _ in range(n))
+
+
+CASES = [
+    "error Warning ERROR",
+    "",
+    "   ",
+    "a b B a",
+    "  leading  and   leading spaces ",
+    "one",
+    "ConnectionResetByPeerException x connectionresetbypeerexception",
+    "b a a b c",
+]
+
+
+def cases():
+    return [{"text": t} for t in CASES] + [
+        {"text": message(2000, 40, 1)}, {"text": message(20_000, 15_000, 2), "_name": "20 000 words, many distinct"}]
+
+
+def big(seed=0):
+    return {"text": message(200_000, 500, seed)}
+
+
+def build():
+    return Problem(slug="arena_words", title="Count words without touching the heap", difficulty="hard",
+                   summary="std::pmr, monotonic_buffer_resource, unordered_map, string_view, allocation counting",
+                   params=["text"], reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+#include <cstdlib>
+#include <new>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+long long heap_calls = 0;
+
+void* counted(std::size_t n, std::size_t align) {
+    ++heap_calls;
+    void* p = align <= alignof(std::max_align_t) ? std::malloc(n ? n : 1) : std::aligned_alloc(align, (n + align - 1) / align * align);
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+void* operator new(std::size_t n) { return counted(n, 1); }
+void* operator new[](std::size_t n) { return counted(n, 1); }
+void* operator new(std::size_t n, std::align_val_t a) { return counted(n, static_cast<std::size_t>(a)); }
+void* operator new[](std::size_t n, std::align_val_t a) { return counted(n, static_cast<std::size_t>(a)); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
+void operator delete(void* p, std::align_val_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto text = gym::as<std::string>(args[0]);
+        std::vector<std::byte> buffer(64 * text.size() + 64 * 1024);
+        std::pmr::monotonic_buffer_resource arena(buffer.data(), buffer.size(), std::pmr::null_memory_resource());
+        Top top;
+        long long calls = 0;
+        auto result = gym::timed([&] {
+            long long before = heap_calls;
+            top = top_word(text, &arena);
+            calls = heap_calls - before;
+            return 0;
+        });
+        result.json = "{\"position\":" + gym::dump(top.position) + ",\"count\":" + gym::dump(top.count) +
+                      ",\"heap_calls\":" + gym::dump(calls) + "}";
+        return result;
+    });
+}
+```
+
+### Editorial
+Both containers get `memory`, and the map hands it on to the keys it stores, so nodes, buckets and characters all come from the arena. The places where the heap sneaks back in are the ones without a resource argument: `std::pmr::string key(word)`, a helper that returns `std::string`, or a `std::string` key in a pmr map.
+
+`try_emplace(key, ...)` with an lvalue copies the key only when the word is new. One reused `key` therefore costs a few allocations in total, however long the text is. Creating a key for every word would leave each one's memory behind in the arena, which never reuses anything.
+
+You could avoid owning strings altogether: a map keyed by `std::string_view` into `text`, with a hash and an equality that ignore case, stores no characters. That needs the custom hash from the containers chapter and is the faster version.
+
+An arena isn't automatically faster than `malloc` for a few allocations. It wins when a request makes hundreds, because it skips the bookkeeping and the frees and keeps the request's data close together. Measure it on Bench before adopting it.
+
 ## Measure and speed up
 id: cpp_performance
 minutes: 10
@@ -14531,7 +16426,7 @@ The program prints `1 6890`; the timings go to standard error and depend on the 
 
 **Complexity first.** No micro-optimization rescues an O(n²) algorithm on a million items; the labs in this course have large cases for exactly that reason. Stop when it's fast enough for the requirement.
 
-# 19 · C++14, C++17 and C++20 in practice
+# 21 · C++14 to C++23 in practice
 What each standard after C++11 added, and how it changes everyday code.
 
 ## What C++14 added
@@ -14635,7 +16530,7 @@ The program prints `3 55`.
 
 **`if constexpr`** chooses a branch at compile time; the discarded branch isn't instantiated, so `std::to_string(x)` is never compiled for a string. It replaces most tag dispatch and `enable_if` tricks. **Fold expressions** apply an operator across a parameter pack: `(xs + ... + 0)` is a sum that also works for zero arguments, and the comma fold `(f(xs), ...)` calls `f` on each argument left to right.
 
-**Class template argument deduction** lets `std::pair p{2, 3.5}` and `std::lock_guard lock(m)` drop the template arguments. **Inline variables** can be defined in a header without breaking the one-definition rule. The library side of C++17 is in chapter 12: `std::optional`, `std::variant`, `std::string_view`, `std::filesystem`, plus `std::any`, `std::apply` and `[[nodiscard]]`.
+**Class template argument deduction** lets `std::pair p{2, 3.5}` and `std::lock_guard lock(m)` drop the template arguments. **Inline variables** can be defined in a header without breaking the one-definition rule. The library side of C++17 is in chapter 13: `std::optional`, `std::variant`, `std::string_view`, `std::filesystem`, plus `std::any`, `std::apply` and `[[nodiscard]]`.
 
 ## Format a CSV row from any arguments
 id: csv_row
@@ -14865,9 +16760,9 @@ The program prints `65536 3f800000`.
 
 **`operator<=>`** (the spaceship) returns how two values compare: `std::strong_ordering` (`less`, `equal`, `greater`), `std::weak_ordering` when equivalent values can differ (case-insensitive text), or `std::partial_ordering` when some values are unordered (floating-point NaN). Defaulting it compares members in declaration order, and the compiler rewrites `<`, `<=`, `>`, `>=` in terms of it. Default `==` too: equality is often cheaper than ordering, so it isn't derived from `<=>`.
 
-**Designated initializers** name the fields of an aggregate, in declaration order; the rest keep their defaults. **`consteval`** functions must be evaluated at compile time, where `constexpr` only may be. **`std::span<const T>`** takes any contiguous range without copying (chapter 13). **`starts_with`**, **`ends_with`** and **`contains`** remove common `find` boilerplate, and **`std::bit_cast`** reinterprets the bytes of a value without undefined behavior.
+**Designated initializers** name the fields of an aggregate, in declaration order; the rest keep their defaults. **`consteval`** functions must be evaluated at compile time, where `constexpr` only may be. **`std::span<const T>`** takes any contiguous range without copying (chapter 14). **`starts_with`**, **`ends_with`** and **`contains`** remove common `find` boilerplate, and **`std::bit_cast`** reinterprets the bytes of a value without undefined behavior.
 
-The four big C++20 features have their own lessons: concepts and ranges in chapter 13, coroutines and `std::jthread` with stop tokens in chapter 17. Modules (`import std;` in C++23) replace headers, but build-system support is still uneven, so this course keeps `#include`. `std::format` is C++20 as well; GCC ships it from version 13.
+The four big C++20 features have their own lessons: concepts and ranges in chapter 14, coroutines and `std::jthread` with stop tokens in chapter 19. Modules (`import std;` in C++23) replace headers, but build-system support is still uneven, so this course keeps `#include`. `std::format` is C++20 as well; GCC ships it from version 13.
 
 ## Order endpoints with operator<=>
 id: sort_records
@@ -15051,7 +16946,68 @@ int main() {
 ### Editorial
 A defaulted `operator<=>` compares members in declaration order and returns the weakest category among them: `Hostname` gives `std::weak_ordering`, `int` and `std::string` give `std::strong_ordering`, so `Endpoint` is weak. That category is the honest answer: `A.io` and `a.io` are equivalent but not identical, so code must not assume that equal-comparing values are interchangeable (the deduplicated list may keep either spelling, which is why the grader prints names lowercased). `operator==` is never generated from a user-written `<=>`, because equality can usually stop early (different lengths); default or write both. `std::sort` and `std::unique` then work through the rewritten `<` and `==`. One trap: `std::tolower` on a negative `char` is undefined behavior, so cast to `unsigned char` first.
 
-# 20 · C++26 by experiment
+## What C++23 added
+id: cpp23_tour
+minutes: 9
+summary: print, ranges::to, zip, enumerate, chunk, deducing this, and monadic optional, in one program for a recent compiler.
+concepts: C++23, std::print, ranges::to, views::zip, views::enumerate, deducing this, if consteval
+
+**Local experiment** · Save as `tour.cpp` and run `g++ -std=c++23 tour.cpp -o tour && ./tour` with GCC 14 or newer. Libraries add these features one by one; the program needs all of them.
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <optional>
+#include <print>
+#include <ranges>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Config {
+    std::string name = "api";
+    template <class Self>
+    auto&& get(this Self&& self) { return std::forward<Self>(self).name; }   // const and non-const in one
+};
+
+int main() {
+    std::vector<std::string> hosts{"db", "web", "cache"};
+    std::vector<int> load{70, 20, 45};
+
+    for (auto [host, l] : std::views::zip(hosts, load)) l += static_cast<int>(host.size());   // walk two ranges together
+    assert(load[0] == 72);
+
+    std::string busiest;
+    for (auto [i, l] : std::views::enumerate(load)) {
+        if (l == std::ranges::max(load)) busiest = hosts[static_cast<std::size_t>(i)];
+    }
+
+    auto names = hosts | std::views::filter([](const auto& h) { return h.size() > 2; })
+                       | std::ranges::to<std::vector>();         // a pipeline ends in a container
+    assert(names.size() == 2);
+
+    std::optional<int> port;
+    int next = port.transform([](int p) { return p + 1; }).value_or(8080);   // no if needed
+
+    Config config;
+    config.get() = "edge";                           // Self is Config&: a mutable reference
+    std::println("{} {} {} {}", busiest, names.size(), next, std::as_const(config).get());
+}
+```
+
+The program prints `db 2 8080 edge`.
+
+- **`std::print` and `std::println`** write formatted text directly.
+- **Ranges are finished off.** `ranges::to<Container>` collects a view, `zip` walks several ranges, `enumerate` adds an index, `chunk(n)` and `slide(n)` group neighbours. The batch iterator you write in the iterators chapter is `views::chunk`.
+- **Deducing `this`.** An explicit object parameter, `this Self&& self`, makes one member function serve const, non-const and rvalue objects. It also lets a lambda call itself: `[](this auto self, int n) -> int { return n < 2 ? n : self(n - 1) + self(n - 2); }`.
+- **`std::optional` and `std::expected`** have `transform`, `and_then` and `or_else`, so a chain of steps that can fail needs no nested `if`s.
+- **`std::flat_map`** keeps keys and values in sorted vectors: slower to insert, much faster to search and iterate. **`std::mdspan`** is a multi-dimensional view of a flat array, the standard form of the tile pointer and stride you used in the pointers chapter. Both need newer libraries than the program above.
+- **`std::move_only_function`** stores callables that can't be copied, which `std::function` rejects.
+- **`import std;`** replaces all standard includes with one module and compiles faster. Compilers and CMake still treat it as experimental.
+
+To write code for several standards, test the feature and not the version: `#ifdef __cpp_lib_print` after `#include <version>`.
+
+# 22 · C++26 by experiment
 Packs, reflection and contracts, tried on a new compiler.
 
 ## Select a field at compile time
@@ -15120,7 +17076,7 @@ double mean(double sum, int count)
 
 A build chooses an evaluation semantic per contract: **ignore** (not checked), **observe** (report, then continue), **enforce** or **quick-enforce** (terminate). Because a contract may not be evaluated at all, it can't replace validation of external input, and its predicate must have no side effects the program relies on.
 
-# 21 · Project · A limit order book
+# 23 · Project · A limit order book
 Price-time priority matching with O(log n) cancels.
 
 ## Design the book
