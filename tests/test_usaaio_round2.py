@@ -128,8 +128,8 @@ def test_round_two_timed_browser(live_board):
 
 def test_round_two_shape(course):
     kinds_seen = Counter(course.meta(s)["kind"] for s in course.slugs())
-    assert kinds_seen == {"lesson": 14, "answer": 146, "choice": 29, "code": 47, "order": 3, "match": 2, "fill": 2, "essay": 2}
-    assert len(course.slugs()) == 245
+    assert kinds_seen == {"lesson": 25, "answer": 146, "choice": 29, "code": 47, "order": 3, "match": 2, "fill": 2, "essay": 2}
+    assert len(course.slugs()) == 256
     for track in course.manifest["tracks"]:
         boss = course.meta(track["boss"])
         assert boss["kind"] == "code" and boss["difficulty"] == "hard" and track["exercises"][-1] == track["boss"]

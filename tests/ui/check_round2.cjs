@@ -34,7 +34,8 @@ const {chromium} = require("playwright");
       assert(await p.evaluate(()=>mistakeBook.entries().every(r=>r.route.includes("usaaio-round-2"))));
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       const lessons = ["audit","repeat","ridge","kernel","backward","batch","attention",
-        "blocks","tokens","adapt","boxes","unet","latent","noise"];
+        "blocks","tokens","adapt","boxes","unet","latent","noise","lead","responsible","evidence","constraints",
+        "optimizers","positions","cheap_attention","pretraining","decoding","pixels","steer"];
       for (const lesson of lessons) {
         await p.goto(root+"/"+lesson);
         await p.waitForURL("**/"+lesson);

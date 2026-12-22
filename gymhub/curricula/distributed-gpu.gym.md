@@ -892,7 +892,7 @@ def launch(path, solution, size, extra_env=None):
                     raise AssertionError("Rank timeout. Check collective order, peer indices and waits."
                                          + (" With NCCL, two ranks that both post a send first also wait forever." if cuda() else ""))
                 time.sleep(0.05)
-            # The failing worker may still be tearing down Gloo when a peer exits.
+            # A failing rank can disconnect a peer before the parent observes its exit.
             failures = []
             for rank, rc in enumerate(results):
                 report = Path(tmp) / f"{rank}.failure"
@@ -1021,19 +1021,23 @@ def worker(path, solution, tmp, rank, size):
             grader["check_stream"](solution)
         if cuda():
             print("Collectives on", " and ".join(sorted(monitor.devices)))
+        else:
+            # Each CPU rank owns a disposable process. Finish every check on every
+            # rank before exiting. Gloo teardown can hang even after the last op.
+            dist.barrier()
     except Exception:
-        # Publish the original exception before destroying the group disconnects peers.
+        # Publish the original exception before disconnecting peers.
         import traceback
         report = Path(tmp) / f"{rank}.failure"
         scratch = report.with_suffix(".tmp")
         scratch.write_text(traceback.format_exc()[-4096:])
         scratch.replace(report)
-        if cuda():
-            os._exit(1)  # closing NCCL can wait for peers that are still in a collective
-        raise
-    finally:
+        os._exit(1)  # cleanup can wait for peers still in a collective
+    if cuda():
         dist.destroy_process_group()
-    print("RANK_OK")
+    print("RANK_OK", flush=True)
+    if not cuda():
+        os._exit(0)  # skip implicit Gloo destruction at interpreter shutdown too
 
 
 if __name__ == "__main__":
