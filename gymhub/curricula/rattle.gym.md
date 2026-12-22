@@ -7,7 +7,7 @@ gpu: false
 order: 2.35
 ---
 
-Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 110 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
+Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 113 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
 
 Chapters 1–2 show the problem that Rattle solves and your first verified functions. Chapter 3 is a quick Rust refresher with links into the [full Rust course](https://gymhub.dev/gyms/rust).
 
@@ -8196,6 +8196,604 @@ solve = record {
 }
 ```
 
+## An invariant that looks ahead
+id: remaining_answer
+minutes: 14
+summary: State an invariant about the work that is left, for loops that answer yes or no.
+concepts: loop invariant, early return, accumulator, specification
+
+Many loops check a rule: is this list in order, is this text well formed? Such a loop often stops early, and what it has seen so far fits in one or two variables. A good invariant for it doesn’t describe the past. It says that the answer for the **rest** of the input, starting from the current variables, is the answer for the whole.
+
+```rattle
+#[total]
+fn never_falls(data: &[u8]) -> bool
+    ensures { result ≡ specs.rising 0 data.now }
+{
+    let mut last = 0;
+    for &x in data {
+        if x < last {
+            return false;
+        }
+        last = x;
+    }
+    true
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", never_falls(&[2, 5, 5]), never_falls(&[2, 5, 4]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub rising : ℕ → List ℕ → Bool
+rising _ [] = true
+rising last (x ∷ rest) = cond (leb last x) (rising x rest) false
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use never_falls-given
+from Rattle.dock.specs use rising
+
+abbrev pub never_falls {𝓁} : never_falls-given {𝓁, _}
+never_falls = record {
+  loop-x = λ now. rising now.last now.x-iterator ≡ rising 0 now.data.now;
+}
+```
+
+**Expected output**
+
+```text
+true false
+```
+
+**Step by step**
+
+1. `rising last xs` asks whether `xs` never falls when `last` was the item just before. The extra argument carries what the rest needs to know about the past.
+2. The invariant says that `rising now.last` of the items left is the answer for all of them. Before the first pass `last` is 0, so both sides are the same.
+3. If the next item is smaller, `rising` of the rest is `false`. By the invariant the whole answer is `false`, so the loop may return at once.
+4. If the loop ends, the rest is `[]`, and `rising last []` is `true`.
+
+**Three styles of invariants**
+
+| Style | Invariant | Fits |
+|---|---|---|
+| Looking back | “`high` is the highest item so far” | Facts about the visited part itself |
+| Combining | “`count` plus the count of the rest is the full count” | Sums, counts, maximum |
+| Looking ahead | “The answer from here is the whole answer” | Checks, parsers, state machines, early exits |
+
+Looking back needs a description of the items already visited, and often a lemma about adding one more. The other two don’t. You have used the second style for totals and peaks in this chapter. Looking ahead is the same idea when the variables carry the whole state.
+
+**Predict** · Suppose the loop forgot the line `last = x`. For which short list would the program give a wrong answer?
+
+<details><summary>Show the reasoning</summary>
+
+`[2, 1]`, for example. `last` stays at 0, so nothing is ever smaller. The invariant fails after the first pass: `rising 0 [1]` is true, and the whole answer is false.
+
+</details>
+
+## Check the brackets
+id: bracket_check
+difficulty: hard
+minutes: 25
+summary: Repair a bracket checker that accepts nonsense and prove it for every text.
+concepts: loop invariant, early return, counting, parsing
+
+Return 1 if the round brackets of a text match, and 0 otherwise. Every closing bracket needs an earlier opening one that is still open, and at the end none may be left open. All other bytes are ignored. `(a(b))` gives 1. `(()`, `)` and `)(` give 0.
+
+The starter only compares how many brackets there are of each kind, so it accepts `)(`.
+
+`specs/Lib.antt` defines `balanced depth text`: are the brackets right if `depth` brackets are already open? Repair the body and write the invariant. It needs two facts: one for the answer, and one that keeps `depth` within a byte.
+
+### Hints
+- What is the right answer when a closing bracket arrives and `depth` is 0? You know it without reading on.
+- With an early return, one counter is enough.
+- For the answer, use the style of the lesson: `balanced` from here is `balanced` from the start.
+- `depth` grows by at most 1 for each byte that is read. The text has at most 255 bytes. So `now.depth + length now.x-iterator` never exceeds 255.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> u8
+    requires { length text.now ≤ 255 }
+    ensures { result ≡ cond (specs.balanced 0 text.now) 1 0 }
+{
+    let mut opened = 0u8;
+    let mut closed = 0u8;
+    for &x in text {
+        if x == b'(' {
+            opened += 1;
+        } else if x == b')' {
+            closed += 1;
+        }
+    }
+    if opened == closed { 1 } else { 0 }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false
+from std.List use List, [], ◌∷◌
+
+-- 40 is an opening bracket, 41 a closing one
+abbrev pub balanced : ℕ → List ℕ → Bool
+balanced depth [] = eqb depth 0
+balanced depth (x ∷ rest) =
+  cond (eqb x 40) (balanced (depth + 1) rest)
+    (cond (eqb x 41) (cond (eqb depth 0) false (balanced (depth - 1) rest))
+      (balanced depth rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use balanced
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.text ≡ now.text;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> u8
+    requires { length text.now ≤ 255 }
+    ensures { result ≡ cond (specs.balanced 0 text.now) 1 0 }
+{
+    let mut depth = 0u8;
+    for &x in text {
+        if x == b'(' {
+            depth += 1;
+        } else if x == b')' {
+            if depth == 0 {
+                return 0;
+            }
+            depth -= 1;
+        }
+    }
+    if depth == 0 { 1 } else { 0 }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false
+from std.List use List, [], ◌∷◌
+
+-- 40 is an opening bracket, 41 a closing one
+abbrev pub balanced : ℕ → List ℕ → Bool
+balanced depth [] = eqb depth 0
+balanced depth (x ∷ rest) =
+  cond (eqb x 40) (balanced (depth + 1) rest)
+    (cond (eqb x 41) (cond (eqb depth 0) false (balanced (depth - 1) rest))
+      (balanced depth rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use balanced
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. (now.depth + length now.x-iterator ≤ 255)
+      × (balanced now.depth now.x-iterator ≡ balanced 0 now.text.now);
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(text):
+    depth = 0
+    for x in text:
+        depth += (x == 40) - (x == 41)
+        if depth < 0:
+            return 0
+    return int(depth == 0)
+
+def cases():
+    return [dict(zip(['text'], values)) for values in [
+        (list(b"(a(b))"),),
+        ([],),
+        (list(b"(()"),),
+        (list(b")"),),
+        (list(b")("),),
+        (list(b"()()"),),
+        (list(b"no brackets"),),
+        (list(b"())("),),
+        (list(b"((((()))))"),),
+    ]]
+
+def build():
+    return Problem(slug="bracket_check", title='Check the brackets', difficulty="hard",
+                   summary='Repair a bracket checker that accepts nonsense and prove it for every text.',
+                   params=['text'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The starter counts, and counting forgets the order. `depth` remembers just enough: how many brackets are open now.
+
+The invariant joins two different kinds of facts. The first looks ahead and gives the result. The second is a bound, and it exists only because the counter is a byte. Leave it out, and the checker reports that `depth += 1` may overflow.
+
+With several kinds of brackets a counter isn’t enough. You need a stack, as in the exercise “Validate nested loading events” in chapter 10. The invariant keeps its shape, with a list in place of the number.
+
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> u8
+    requires { length text.now ≤ 255 }
+    ensures { result ≡ cond (specs.balanced 0 text.now) 1 0 }
+{
+    let mut depth = 0u8;
+    for &x in text {
+        if x == b'(' {
+            depth += 1;
+        } else if x == b')' {
+            if depth == 0 {
+                return 0;
+            }
+            depth -= 1;
+        }
+    }
+    if depth == 0 { 1 } else { 0 }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false
+from std.List use List, [], ◌∷◌
+
+-- 40 is an opening bracket, 41 a closing one
+abbrev pub balanced : ℕ → List ℕ → Bool
+balanced depth [] = eqb depth 0
+balanced depth (x ∷ rest) =
+  cond (eqb x 40) (balanced (depth + 1) rest)
+    (cond (eqb x 41) (cond (eqb depth 0) false (balanced (depth - 1) rest))
+      (balanced depth rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use balanced
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. (now.depth + length now.x-iterator ≤ 255)
+      × (balanced now.depth now.x-iterator ≡ balanced 0 now.text.now);
+}
+```
+
+## Read text without trusting it
+id: untrusted_text
+minutes: 12
+summary: Give a function that reads input a contract for every possible text, valid or not.
+concepts: parsing, validation, specification, early return
+
+Text from a user or a network can hold anything. A parser needs a contract without a `requires` clause, because nobody can promise that the text is well formed. So the definition has to give an answer for every list of bytes, including the ones that nobody expects.
+
+This first example returns the first word of a text, everything before the first space.
+
+```rattle
+#[total]
+fn word_of(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.first_word text.now }
+{
+    let mut out = Vec::new();
+    for &x in text {
+        if x == b' ' {
+            return out;
+        }
+        out.push(x);
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", word_of(b"go on"));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub first_word : List ℕ → List ℕ
+first_word [] = []
+first_word (x ∷ rest) = cond (eqb x 32) [] (x ∷ first_word rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use word_of-given
+from Rattle.dock.specs use first_word
+from std.List use ◌++◌
+
+abbrev pub word_of {𝓁} : word_of-given {𝓁, _}
+word_of = record {
+  loop-x = λ now. now.out ++ first_word now.x-iterator ≡ first_word now.text.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+**Expected output**
+
+```text
+[103, 111]
+```
+
+**Step by step**
+
+1. A text is a list of bytes. A space is the byte 32, which Rust writes as `b' '`. The result holds the bytes of `g` and `o`.
+2. `first_word` covers three cases: no text left, a space, and any other byte. There is no fourth case, so no input is left without an answer.
+3. The loop may return as soon as it sees a space. At that point `first_word` of the rest is `[]`, and the invariant gives the result.
+4. `++` joins two lists. The invariant says that what is in `out`, followed by the first word of the rest, is the first word of the whole text. `proofs/Lib.antt` gives the checker two library facts about `++`. You can copy it for now, and chapter 13 explains it.
+5. The function is total. No text makes it panic or run forever, which is the least you want from code that reads foreign input.
+
+**Say how a failure looks.** A parser that can fail needs a result that means “invalid” and can’t be mistaken for a value. Rust programs return `None` or an error. The next exercise returns an empty list, which works in the same way: the list has one number or none. Returning 0 for “invalid” would be a mistake, since 0 is also a number that people write.
+
+| Input | Question that the definition must settle |
+|---|---|
+| Empty text | Is it valid? |
+| `007` | Are leading zeros allowed? |
+| `256` | What if the value doesn’t fit? |
+| `12a` | Is the part before the mistake used? |
+
+Different answers to such questions in two programs have caused real security holes: one program checks the input, and the other reads it differently. A definition that both can cite prevents that.
+
+**Predict** · What does the function return for a text that starts with a space?
+
+<details><summary>Show the reasoning</summary>
+
+An empty list. The first byte is a space, so the loop returns before it has pushed anything.
+
+</details>
+
+## Parse a byte or refuse
+id: parse_byte
+difficulty: hard
+minutes: 25
+summary: Read a decimal number from untrusted text and prove what happens to every other text.
+concepts: parsing, validation, overflow, specification
+
+Read a number from 0 to 255 written in decimal digits. Return a list with that number, or an empty list if the text is anything else. `255` gives `[255]`, `256` gives `[]`, and so do `12a` and the empty text. Leading zeros are allowed: `007` gives `[7]`.
+
+`specs.parsed` settles all of these questions. The starter does the right thing for a single digit, and it fails in three ways for other texts. Repair it and write the invariant.
+
+### Hints
+- The checker lists the goals that fail. One is about an addition or a multiplication that doesn’t fit in a byte. Compute the next value in `u16`, and compare it with 255 before you convert it.
+- Which bytes that aren’t digits does the test `x < b'0'` let through?
+- What does `parsed` say about the empty text? The loop never runs for it.
+- `after value text` is the answer for the rest of the text when the digits so far gave `value`. Use the invariant that looks ahead.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.parsed text.now }
+{
+    let mut value = 0u8;
+    for &x in text {
+        if x < b'0' {
+            return Vec::new();
+        }
+        value = value * 10 + (x - b'0');
+    }
+    let mut out = Vec::new();
+    out.push(value);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- [] stands for "not a byte", and [ n ] for the number n
+abbrev pub after : ℕ → List ℕ → List ℕ
+after value [] = value ∷ []
+after value (x ∷ rest) =
+  cond (leb 48 x)
+    (cond (leb x 57)
+      (cond (leb (value * 10 + (x - 48)) 255) (after (value * 10 + (x - 48)) rest) [])
+      [])
+    []
+
+abbrev pub parsed : List ℕ → List ℕ
+parsed [] = []
+parsed (x ∷ rest) = after 0 (x ∷ rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, parsed
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.value ≡ now.value;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.parsed text.now }
+{
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut value = 0u8;
+    for &x in text {
+        if x < b'0' || x > b'9' {
+            return Vec::new();
+        }
+        let next = value as u16 * 10 + (x - b'0') as u16;
+        if next > 255 {
+            return Vec::new();
+        }
+        value = next as u8;
+    }
+    let mut out = Vec::new();
+    out.push(value);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- [] stands for "not a byte", and [ n ] for the number n
+abbrev pub after : ℕ → List ℕ → List ℕ
+after value [] = value ∷ []
+after value (x ∷ rest) =
+  cond (leb 48 x)
+    (cond (leb x 57)
+      (cond (leb (value * 10 + (x - 48)) 255) (after (value * 10 + (x - 48)) rest) [])
+      [])
+    []
+
+abbrev pub parsed : List ℕ → List ℕ
+parsed [] = []
+parsed (x ∷ rest) = after 0 (x ∷ rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, parsed
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. after now.value now.x-iterator ≡ parsed now.text.now;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(text):
+    if not text or any(not 48 <= x <= 57 for x in text):
+        return []
+    value = int(bytes(text))
+    return [value] if value <= 255 else []
+
+def cases():
+    return [dict(zip(['text'], values)) for values in [
+        (list(b"255"),),
+        (list(b"256"),),
+        ([],),
+        (list(b"12a"),),
+        (list(b"007"),),
+        (list(b"0"),),
+        (list(b"-1"),),
+        (list(b"99999999999"),),
+        (list(b"0000000000000000255"),),
+        (list(b" 7"),),
+    ]]
+
+def build():
+    return Problem(slug="parse_byte", title='Parse a byte or refuse', difficulty="hard",
+                   summary='Read a decimal number from untrusted text and prove what happens to every other text.',
+                   params=['text'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Each check in the body matches one `cond` in `after`, in the same order. That is why the early returns need no extra argument: the definition is `[]` at the same place.
+
+`next` can’t overflow a `u16`, because `value` is at most 255 and the digit at most 9.
+
+One case deserves a second look: a text with many digits that becomes too large and then continues with a letter. The definition stops at the first problem, and either way the answer is `[]`. So a caller can’t tell which problem came first. If error messages matter, the definition has to say more.
+
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.parsed text.now }
+{
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut value = 0u8;
+    for &x in text {
+        if x < b'0' || x > b'9' {
+            return Vec::new();
+        }
+        let next = value as u16 * 10 + (x - b'0') as u16;
+        if next > 255 {
+            return Vec::new();
+        }
+        value = next as u8;
+    }
+    let mut out = Vec::new();
+    out.push(value);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- [] stands for "not a byte", and [ n ] for the number n
+abbrev pub after : ℕ → List ℕ → List ℕ
+after value [] = value ∷ []
+after value (x ∷ rest) =
+  cond (leb 48 x)
+    (cond (leb x 57)
+      (cond (leb (value * 10 + (x - 48)) 255) (after (value * 10 + (x - 48)) rest) [])
+      [])
+    []
+
+abbrev pub parsed : List ℕ → List ℕ
+parsed [] = []
+parsed (x ∷ rest) = after 0 (x ∷ rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, parsed
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. after now.value now.x-iterator ≡ parsed now.text.now;
+}
+```
+
 # 12 · Just enough AnTT
 Answer a goal yourself, learn what counts as a proof and prove something about every list.
 
@@ -10384,6 +10982,316 @@ insert-count key score [] = grind
 insert-count key score (x ∷ rest) = grind (insert-count key score rest)
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc, insert-under, insert-count)
+```
+
+## Prove arithmetic that wraps around
+id: remainder_law
+minutes: 14
+summary: Compare a small register with the true sum by using remainders.
+concepts: modular arithmetic, checksum, wrapping addition, loop invariant
+
+A checksum is a small number that travels with a message, so that the receiver can notice damage. The simplest one adds all bytes and keeps only the last eight bits. Here the overflow isn’t a mistake. It is part of the definition, and the contract has to say what it means.
+
+```rattle
+#[total]
+fn checksum(data: &[u8]) -> u8
+    ensures { result ≡ specs.total data.now % 256 }
+{
+    let mut sum = 0u8;
+    for &x in data {
+        sum = sum.wrapping_add(x);
+    }
+    sum
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", checksum(&[200, 100, 50]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌%◌
+from Rattle.dock.crate.given use checksum-given
+from Rattle.dock.specs use total
+
+abbrev pub checksum {𝓁} : checksum-given {𝓁, _}
+checksum = record {
+  loop-x = λ now. (now.sum + total now.x-iterator) % 256 ≡ total now.data.now % 256;
+}
+```
+
+**Expected output**
+
+```text
+94
+```
+
+**Step by step**
+
+1. `total` is the true sum, which has no upper limit. The contract says that the result is its **remainder** after dividing by 256.
+2. `wrapping_add` never fails. Its own contract says that it returns the sum modulo 256.
+3. The invariant compares remainders, not numbers: `sum` plus the total of the rest has the same remainder as the total of everything. The two numbers themselves differ as soon as the register has wrapped around.
+4. In the example, 200 + 100 + 50 is 350, and 350 − 256 is 94.
+
+**The law behind it.** You may take the remainder at any time without changing the final remainder: `(a % m + b) % m` equals `(a + b) % m`. The same holds for multiplication. That is why a program with a small register can compute a fact about a number that would never fit into it. Many checksums, check digits and simple hashes rest on this law.
+
+| To prove | Does the tactic manage it? |
+|---|---|
+| `(a % 256 + b) % 256 ≡ (a + b) % 256` | Yes, since 256 is a fixed number |
+| The same with a variable `m` | Not by itself, it needs a lemma |
+| The same below a recursive function | No, it needs a lemma by induction that carries the remainder through |
+
+The exercise is a case of the last row.
+
+**Predict** · Two bytes of a message are swapped on the way. Does this checksum notice?
+
+<details><summary>Show the reasoning</summary>
+
+No. The sum doesn’t depend on the order. The proof says that the program computes the checksum as defined. It doesn’t say that the definition finds every kind of damage.
+
+</details>
+
+## Check a bank account number
+id: long_remainder
+difficulty: hard
+minutes: 30
+summary: Compute the remainder of a number with any number of digits, and prove it with a lemma.
+concepts: modular arithmetic, induction, lemmas, loop invariant
+
+International bank account numbers carry two check digits. To test them, a program turns the account number into one long decimal number and divides it by 97. That number often has more than 20 digits, too many for a `u64`. So the program reads one digit after the other and keeps only the remainder.
+
+`solve` gets the digits, the most significant first, and returns the remainder of the whole number after division by 97. For the digits 1, 0, 0 the number is 100 and the result is 3.
+
+The body is right. Two parts of the proof are missing:
+
+1. The loop invariant.
+2. The second case of the lemma `same-rest`: if two first parts have the same remainder, then the numbers have the same remainder after any further digits.
+
+`number first digits` is the number that you get by writing `digits` after `first`.
+
+### Hints
+- The invariant looks ahead: continuing from `now.rest` with the digits left gives the same remainder as the whole number. Compare remainders, not numbers. Add that `now.rest` is less than 97.
+- In the lemma, both numbers take the same step: `a` becomes `a * 10 + digit`, and `b` becomes `b * 10 + digit`. First prove that these two have the same remainder. `omega same` does that.
+- Give that fact a name with `let step : ... = omega same in`. Then call `same-rest` for the shorter list with the two new first parts and `step`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(digits: &[u8]) -> u8
+    requires { specs.Digits digits.now }
+    ensures { result ≡ specs.number 0 digits.now % 97 }
+{
+    let mut rest = 0u8;
+    for &digit in digits {
+        rest = ((rest as u16 * 10 + digit as u16) % 97) as u8;
+    }
+    rest
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≤◌, ⊤
+from std.List use List, [], ◌∷◌
+
+abbrev pub Digits : List ℕ → Type 0
+Digits [] = ⊤
+Digits (x ∷ rest) = (x ≤ 9) × Digits rest
+
+-- The number that the digits write, after a first part
+abbrev pub number : ℕ → List ℕ → ℕ
+number first [] = first
+number first (digit ∷ rest) = number (first * 10 + digit) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌%◌, ◌<◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use number
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-digit = λ now. now.rest ≡ now.rest;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌%◌, ◌+◌, ◌*◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use number
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Two first parts with the same remainder lead to the same remainder
+pub same-rest : (a b : ℕ) (digits : List ℕ) → a % 97 ≡ b % 97 → number a digits % 97 ≡ number b digits % 97
+same-rest a b [] same = same
+same-rest a b (digit ∷ rest) same = ?
+
+pub reduce : (a digit : ℕ) (rest : List ℕ)
+    → number ((a * 10 + digit) % 97) rest % 97 ≡ number (a * 10 + digit) rest % 97
+reduce a digit rest = same-rest ((a * 10 + digit) % 97) (a * 10 + digit) rest omega
+
+pub ruleset default_tactic = (auto, reduce)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(digits: &[u8]) -> u8
+    requires { specs.Digits digits.now }
+    ensures { result ≡ specs.number 0 digits.now % 97 }
+{
+    let mut rest = 0u8;
+    for &digit in digits {
+        rest = ((rest as u16 * 10 + digit as u16) % 97) as u8;
+    }
+    rest
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≤◌, ⊤
+from std.List use List, [], ◌∷◌
+
+abbrev pub Digits : List ℕ → Type 0
+Digits [] = ⊤
+Digits (x ∷ rest) = (x ≤ 9) × Digits rest
+
+-- The number that the digits write, after a first part
+abbrev pub number : ℕ → List ℕ → ℕ
+number first [] = first
+number first (digit ∷ rest) = number (first * 10 + digit) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌%◌, ◌<◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use number
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-digit = λ now. (now.rest < 97)
+      × (number now.rest now.digit-iterator % 97 ≡ number 0 now.digits.now % 97);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌%◌, ◌+◌, ◌*◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use number
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Two first parts with the same remainder lead to the same remainder
+pub same-rest : (a b : ℕ) (digits : List ℕ) → a % 97 ≡ b % 97 → number a digits % 97 ≡ number b digits % 97
+same-rest a b [] same = same
+same-rest a b (digit ∷ rest) same =
+    let step : (a * 10 + digit) % 97 ≡ (b * 10 + digit) % 97 = omega same in
+    same-rest (a * 10 + digit) (b * 10 + digit) rest step
+
+pub reduce : (a digit : ℕ) (rest : List ℕ)
+    → number ((a * 10 + digit) % 97) rest % 97 ≡ number (a * 10 + digit) rest % 97
+reduce a digit rest = same-rest ((a * 10 + digit) % 97) (a * 10 + digit) rest omega
+
+pub ruleset default_tactic = (auto, reduce)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(digits):
+    if any(d > 9 for d in digits):
+        raise ValueError("requires decimal digits")
+    return int("0" + "".join(map(str, digits))) % 97
+
+def cases():
+    return [dict(zip(['digits'], values)) for values in [
+        ([1, 0, 0],),
+        ([],),
+        ([9, 7],),
+        ([9, 6],),
+        ([0, 0, 5],),
+        ([3, 2, 1, 4, 2, 8, 2, 9, 1, 2, 3, 4, 5, 6, 9, 8, 7, 6, 5, 4, 3, 2, 1, 6, 1, 1, 8, 2],),
+        ([9] * 60,),
+        ([1] + [0] * 96,),
+    ]]
+
+def build():
+    return Problem(slug="long_remainder", title='Check a bank account number', difficulty="hard",
+                   summary='Compute the remainder of a number with any number of digits, and prove it with a lemma.',
+                   params=['digits'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+`number` never sees a small register, and the loop never sees the long number. `same-rest` connects them: replacing the first part by its remainder changes nothing in the end.
+
+The lemma speaks about **any** two first parts. A lemma about only `a` and `a % 97` is awkward to prove. After one more digit the two parts no longer have that form, so you would need the induction hypothesis twice. The general claim needs it once. Making a claim more general so that the induction goes through is one of the most useful moves in proofs. `reduce` then uses the general lemma for the one case that the loop needs.
+
+A valid international account number gives 1. The sixth test case is one, after the usual step of moving the first four characters to the end and writing letters as numbers.
+
+```rattle
+#[total]
+pub fn solve(digits: &[u8]) -> u8
+    requires { specs.Digits digits.now }
+    ensures { result ≡ specs.number 0 digits.now % 97 }
+{
+    let mut rest = 0u8;
+    for &digit in digits {
+        rest = ((rest as u16 * 10 + digit as u16) % 97) as u8;
+    }
+    rest
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≤◌, ⊤
+from std.List use List, [], ◌∷◌
+
+abbrev pub Digits : List ℕ → Type 0
+Digits [] = ⊤
+Digits (x ∷ rest) = (x ≤ 9) × Digits rest
+
+-- The number that the digits write, after a first part
+abbrev pub number : ℕ → List ℕ → ℕ
+number first [] = first
+number first (digit ∷ rest) = number (first * 10 + digit) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌%◌, ◌<◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use number
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-digit = λ now. (now.rest < 97)
+      × (number now.rest now.digit-iterator % 97 ≡ number 0 now.digits.now % 97);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌%◌, ◌+◌, ◌*◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use number
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Two first parts with the same remainder lead to the same remainder
+pub same-rest : (a b : ℕ) (digits : List ℕ) → a % 97 ≡ b % 97 → number a digits % 97 ≡ number b digits % 97
+same-rest a b [] same = same
+same-rest a b (digit ∷ rest) same =
+    let step : (a * 10 + digit) % 97 ≡ (b * 10 + digit) % 97 = omega same in
+    same-rest (a * 10 + digit) (b * 10 + digit) rest step
+
+pub reduce : (a digit : ℕ) (rest : List ℕ)
+    → number ((a * 10 + digit) % 97) rest % 97 ≡ number (a * 10 + digit) rest % 97
+reduce a digit rest = same-rest ((a * 10 + digit) % 97) (a * 10 + digit) rest omega
+
+pub ruleset default_tactic = (auto, reduce)
 ```
 
 # 14 · Invariants and models
