@@ -59,6 +59,24 @@ def test_scripts_and_shared_assets(repo):
     assert ci.affected(["gymhub/board/static/page.js"]) == {"ui"}
 
 
+def test_a_course_change_runs_the_tests_that_name_it(repo):
+    files = {
+        "gymhub/curricula/rust.gym.md": "", "gymhub/curricula/brand-new.gym.md": "",
+        "tests/test_rust_course.py": 'from gymhub import courses\nCOURSE = courses.courses(only=["rust"])',
+        "tests/test_cpp_course.py": 'from gymhub import courses\nCOURSE = courses.courses(only=["cpp"])',
+        "tests/test_langs.py": 'LANGS = ["rust", "cpp"]',  # names "rust" but loads no course
+        "tests/test_course_stories.py": 'ROOT = "gymhub/curricula"',
+    }
+    for name, source in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(source)
+    assert ci.affected(["gymhub/curricula/rust.gym.md"]) == {"rust_course", "course_stories"}
+    assert ci.affected(["gymhub/curricula/brand-new.gym.md"]) == {"course_stories"}
+    # A removed course, or a course beside an uncertain change, still runs everything.
+    assert ci.affected(["gymhub/curricula/gone.gym.md"]) is None
+    assert ci.affected(["gymhub/curricula/rust.gym.md", "pyproject.toml"]) is None
+
+
 def test_unrelated_suites_stay_idle(repo):
     result = ci.plan(ci.affected(["docs/changes.md", "README.md"]))
     assert all(not result[group]["files"] for group in ("pytest", "firestore", "postgres"))

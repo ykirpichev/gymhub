@@ -35,6 +35,9 @@ ARENA_PATHS = (
     "gymhub/envtasks/benchmarks/", "gymhub/envtasks/benchmark_routes.py", "gymhub/board/static/arena.js",
     "tests/benchmark_", "tests/native_", *(f"tests/test_{prefix}" for prefix in ARENA_TESTS),
 )
+# A course (gymhub/curricula/<id>.gym.md) reaches the test modules that name it, plus these checks of every course.
+COURSE = re.compile(r"gymhub/curricula/([a-z0-9][a-z0-9_-]*)\.gym\.md")
+EVERY_COURSE = {"course_stories", "local_board"}
 DOCS = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "CLAUDE.md", "SECURITY.md"}
 
 
@@ -73,6 +76,7 @@ def affected(paths):
     consumers = defaultdict(set)
     browser = set()
     scripts = defaultdict(set)
+    named = defaultdict(set)  # string constants of test modules that load courses: a course's tests name its id
     for module, path in modules.items():
         source = path.read_text()
         tree = ast.parse(source, filename=str(path))
@@ -85,6 +89,10 @@ def affected(paths):
                     for node in ast.walk(fn):
                         if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith(".cjs"):
                             scripts[Path(node.value).name].add(f"{tests[module]}::{fn.name}")
+            if any(key in source for key in ("courses", "curricula", ".gym.md")):
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                        named[node.value.rpartition("/")[2].removesuffix(".gym.md")].add(tests[module])
             if any(key in source for key in (".cjs", "test_ui import", "playwright", "board/static", '"static"')):
                 browser.add(tests[module])
 
@@ -92,7 +100,10 @@ def affected(paths):
     selected = set()
     for change in changes:
         path = Path(change)
-        if change.startswith("tests/ui/") and path.suffix == ".cjs":
+        course = COURSE.fullmatch(change)
+        if course:
+            matches = named[course.group(1)] | (EVERY_COURSE & set(tests.values()))
+        elif change.startswith("tests/ui/") and path.suffix == ".cjs":
             matches = scripts[path.name]
         elif change.startswith("gymhub/board/static/"):
             # All pages share scripts, styles, and dynamically loaded components.
