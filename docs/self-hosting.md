@@ -181,7 +181,7 @@ size. What the board does to stay inside it:
   first pass adds one transaction to a request that already writes; each member is written once a day
   as active (kept in memory, flushed at most once a minute per instance); the dashboard reads about 100
   documents and is cached for 5 minutes. About 2 writes per active member a day.
-- Publishing a course version writes only the exercises that changed, with their answer keys. A digest of each
+- Publishing a course version writes only the exercises that changed, and their answer keys where those are rows. A digest of each
   exercise is kept in `published_rows/{gym}`. Moving a chapter still rewrites every exercise whose position changes.
 
 The daily regression test in `tests/test_poll_cost.py` budgets fewer than 500 reads for one

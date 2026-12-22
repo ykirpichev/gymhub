@@ -542,15 +542,18 @@ def test_a_publish_repairs_a_missing_row(publisher, collection):
     assert set(publisher.versions(collection).values()) == {2} and len(publisher.versions(collection)) == 20
 
 
-def test_a_staging_publish_writes_only_what_changed_and_needs_no_key_rows(publisher, monkeypatch):
+@pytest.mark.parametrize("setting, value", [("GYMHUB_STORE_PREFIX", "staging-"), ("GYMHUB_BUNDLE_GRADING", "1")])
+def test_a_publish_with_bundled_keys_writes_only_what_changed(publisher, monkeypatch, setting, value):
     rows = _questions()
+    monkeypatch.delenv("GYMHUB_STORE_PREFIX", raising=False)
+    monkeypatch.delenv("GYMHUB_BUNDLE_GRADING", raising=False)
     publisher(1, rows, source="repo")
-    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    monkeypatch.setenv(setting, value)
     publisher(2, rows, source="repo")  # the keys move into the bundle: everything is written once more
     assert set(publisher.versions().values()) == {2}
     assert publisher(3, rows, keys={"5": {"answer": 1}}, source="repo") <= 10  # as above, and the publish lock
     assert {slug for slug, v in publisher.versions().items() if v == 3} == {"5"}
-    monkeypatch.delenv("GYMHUB_STORE_PREFIX")
+    monkeypatch.delenv(setting)
     publisher(4, rows, keys={"5": {"answer": 1}}, source="repo")  # and back into rows
     assert set(publisher.versions().values()) == set(publisher.versions("answer_keys").values()) == {4}
     assert publisher.store.get("answer_keys", "quiz__5")["key"] == {"answer": 1}
