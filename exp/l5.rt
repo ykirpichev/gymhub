@@ -1,0 +1,30 @@
+trait Rate {
+    fn charge(&self, weight: u8) -> u16;
+}
+
+#[derive(Drop)]
+struct Flat(u8);
+#[derive(Drop)]
+struct PerKilo(u8);
+
+impl Rate for Flat {
+    fn charge(&self, _weight: u8) -> u16 { self.0 as u16 }
+}
+impl Rate for PerKilo {
+    fn charge(&self, weight: u8) -> u16 { (self.0 as u16).saturating_mul(weight as u16) }
+}
+
+fn total(rates: &[&dyn Rate], weight: u8) -> u16 {
+    let mut sum: u16 = 0;
+    for rate in rates {
+        sum = sum.saturating_add(rate.charge(weight));
+    }
+    sum
+}
+
+#[unconfined]
+fn main() {
+    let flat = Flat(5);
+    let per_kilo = PerKilo(2);
+    println!("{}", total(&[&flat, &per_kilo], 4));
+}

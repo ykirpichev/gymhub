@@ -1,0 +1,39 @@
+use std::sync::{Leveled, Mutex};
+
+fn restock(stock: &Mutex<u8, Leveled>) -> u8
+    total_if { specs.MayLock stock.now this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut guard = stock.lock();
+    *guard = guard.saturating_add(10);
+    let now = *guard;
+    guard.unlock();
+    now
+}
+
+fn twice(stock: &Mutex<u8, Leveled>) -> u8
+    total_if { specs.MayLock stock.now this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    restock(stock);
+    restock(stock)
+}
+
+#[unconfined]
+fn main() {
+    let stock = Mutex::with_level(5);
+    println!("{} {}", restock(&stock), twice(&stock));
+}
+
+//@ specs/Lib.antt
+mod specs {𝓁} where
+pub from Rattle.std.specs use MayLock
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use main-given
+from std.Option use some
+
+abbrev pub main {𝓁} : main-given {𝓁}
+main = record { with_level-stock-ghosts = record { level = some 0 } }
