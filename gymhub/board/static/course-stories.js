@@ -18,7 +18,7 @@ const courseStories = {
   },
   rattle: {
     hook: "Learn Rattle by writing functions, proving contracts and building a log search tool that runs on two threads.",
-    journey: "Each of the 58 coding exercises follows a runnable lesson. Trace the example, check your prediction and try a change. Use AnTT to prove contracts, then build a file importer, a TCP service and an async dispatcher.",
+    journey: "Each of the 67 coding exercises follows a runnable lesson. Trace the example, check your prediction and try a change. Use AnTT to prove contracts, loops and recursive functions, then build a file importer, a TCP service and an async dispatcher.",
     reflect: "If the second worker finishes first, how does your search tool still produce the same file as a single pass over the log?",
     chapters: {
       first_program: "Follow a function call from its arguments to its return value, then unpack two numbers from a byte.",
@@ -30,6 +30,9 @@ const courseStories = {
       text_results: "Decode UTF-8 and handle invalid numbers without losing a legitimate zero.",
       record_types: "Model parcels and commands with structs and enums, then use trait bounds in a generic helper.",
       progress_measure: "Identify what gets smaller in a loop or a recursive call.",
+      loop_invariant: "Write the fact that every pass preserves and prove counts, searches and sums over slices of any length.",
+      while_measure: "Prove that a loop or a recursive function ends by naming the number that shrinks.",
+      proved_vector: "Prove a filter item by item, answer a goal by hand and put a rule inside a struct.",
       trip_math: "Use division and remainder to plan trips and fill the last pallet.",
       iterator_tools: "Compose lazy iterator adapters and compare neighboring readings.",
       ordered_data: "Select a median, search for a boundary and rank a reading in a sorted copy.",

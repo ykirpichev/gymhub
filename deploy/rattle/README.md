@@ -1,8 +1,8 @@
 # Rattle grading
 
-The [Rattle programming labs](../../gymhub/curricula/rattle.gym.md) require native x86-64 Linux with AVX2. The grader fixes the starter’s signature, attributes and any contract. It adds a driver for bytes and borrowed byte slices (JSON arrays of up to 256 bytes), then runs Rattle’s theorem and verdict steps in a fresh directory. Only a successful verdict produces a program to run. GymKit checks the results against the exercise’s Python reference, including the final mutable counter where applicable.
+The [Rattle programming labs](../../gymhub/curricula/rattle.gym.md) require native x86-64 Linux with AVX2. The grader fixes the starter’s signature, attributes and any contract. Some labs and lessons carry proof files below the program in the same source, each after a line such as `//@ proofs/Invariants.antt`. The grader accepts `specs/Lib.antt`, `proofs/Invariants.antt` and `proofs/Lib.antt`, and it also fixes the starter’s `specs/Lib.antt`. A proof that rests on an axiom is rejected. It adds a driver for bytes and borrowed byte slices (JSON arrays of up to 256 bytes), then runs Rattle’s theorem and verdict steps in a fresh directory. Only a successful verdict produces a program to run. GymKit checks the results against the exercise’s Python reference, including the final mutable counter where applicable.
 
-The 18 contract labs require a total function with a proved postcondition. The 40 practice labs allow local helpers and check functional behavior with examples. Those examples cannot establish termination, deadlock freedom or the use of a particular implementation technique. The channel, worker report and async dispatcher exercises use Rattle’s Rust dialect. The starter fixes the dialect for each lab.
+The 27 contract labs require a total function with a proved postcondition. The 40 practice labs allow local helpers and check functional behavior with examples. Those examples cannot establish termination, deadlock freedom or the use of a particular implementation technique. The channel, worker report and async dispatcher exercises use Rattle’s Rust dialect. The starter fixes the dialect for each lab.
 
 ## Run a lesson program
 
@@ -34,7 +34,7 @@ To experiment, save the printed program to a new file, edit it and pass the edit
 python -m deploy.rattle.lesson - --modal < main.rt
 ```
 
-File examples create their own fixtures. The network examples use loopback within the sandbox. These standalone runs leave course progress unchanged. In the board’s graded exercises keep the supplied `solve` function and let the grader provide `main`.
+File examples create their own fixtures. The network examples use loopback within the sandbox. These standalone runs leave course progress unchanged. To use a program with `//@` lines in your own crate, save each part under the path on that line. In the board’s graded exercises keep the supplied `solve` function and let the grader provide `main`.
 
 ## Project drivers
 
@@ -91,3 +91,11 @@ Restart the board and runner with the updated code. Seed a local board with `pyt
 The Modal task host resolves the prebuilt Rattle image independently of the CUDA grader and retains its image ID. Rattle requires no GPU or CUDA image. The shared deployment may also prepare a separate CUDA image for other courses. The board's existing cloud spending switch (`GYMHUB_GPU_FALLBACK`) covers both. Deploy the board and the **Modal task host** workflow from the same tested commit. Production requires the workflow's production target. Its initial drain picks up pending repository validation. For later course updates, wake the host after the board queues validation.
 
 With cloud fallback enabled, **Auto** uses Modal when the learner has no eligible worker. **Run on → Cloud CPU (Modal)** explicitly selects it. Both use the existing member and board allowances. The admin host accepts only repository-seeded Rattle validation jobs, and charges those to the board. Successful proof jobs report **Modal Rattle** and **CPU x86_64 (Modal)**. Each sandbox is tagged with the board job ID.
+
+## Check the course
+
+`.github/workflows/rattle-course.yml` checks every lesson and lab with the real compiler when the course, the grader or this directory changes. It builds the toolchain with `prepare.sh` in the pinned image, caches it and runs `deploy/rattle/check_course.py` in six shards. Each lesson must print its expected output, each solution must pass its proof and cases, and each starter must fail. With a toolchain in `/opt/gym/rattle`, check single items from the repository root:
+
+```bash
+PYTHONPATH=. python deploy/rattle/check_course.py loop_invariant stacked_rows
+```

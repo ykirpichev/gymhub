@@ -350,7 +350,9 @@ The [Rattle labs](curricula/rattle.gym.md) use `langs: rattle` and `rattle` fenc
 Supply a single `#[total] pub fn solve(...) -> u8` with byte arguments, optionally borrowing
 the first with `&mut`. Keep the same signature, optional `requires` and single `ensures` in the
 starter and solution. Use flat clauses and `//` comments. The [native worker](../deploy/rattle/README.md)
-generates a Rattle driver and checks the proof before running the binary. In `problem.py`, reject
+generates a Rattle driver and checks the proof before running the binary. Proof files can follow the program
+in the same fence, each below a line `//@ specs/Lib.antt`, `//@ proofs/Invariants.antt` or
+`//@ proofs/Lib.antt`. Starter and solution need the same lines and the same specs. In `problem.py`, reject
 inputs outside the precondition with `ValueError`. For a mutable argument, return
 `[receipt, final_byte]` from the Python reference.
 

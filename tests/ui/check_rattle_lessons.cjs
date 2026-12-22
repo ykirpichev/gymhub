@@ -33,7 +33,7 @@ async function check(browser, base) {
   });
   const catalog = await page.request.get(base + "/api/gyms/rattle");
   const lessons = (await catalog.json()).problems.filter(item => item.kind === "lesson");
-  assert.equal(lessons.length, 58);
+  assert.equal(lessons.length, 67);
   for (const {slug} of lessons) {
     await page.goto(base + "/#/gym/rattle/" + slug);
     await page.locator(`[data-quick-refresher="rattle/${slug}"]`).waitFor();
@@ -89,6 +89,7 @@ async function check(browser, base) {
       await accept("#[", "unc", "unconfined");
       await accept("fn load(items: u8) { ite", "ite", "items", true);
       await accept("", "ensu", "ensures");
+      await accept("λ now. now.i ", "\\equ", "≡");
       for (const start of ["// ", 'println!("', "/* nested /* proof */ "]) {
         await editor.fill(start);
         await editor.pressSequentially("pri");
