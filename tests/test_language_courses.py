@@ -45,12 +45,12 @@ def test_activities(course):
     lab_counts = {
         "cpp": 115,
         "rust": 79,
-        "python": 101,
+        "python": 106,
         "rattle": 114,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
-    ladder = {"python": ["fence_length", "clock_parts", "bill_shipping", "count_slow", "log_line", "retry_waits", "duration_part", "parse_duration", "sum_lines", "low_stock", "cart_total", "folder_usage", "skip_missing", "disk_quota", "box_office", "rate_limiter", "error_messages", "first_errors", "merge_logs", "expense_storage", "expense_report", "expense_cli", "download_log", "import_log", "run_build", "status_page"],
+    ladder = {"python": ["fence_length", "clock_parts", "bill_shipping", "count_slow", "log_line", "retry_waits", "duration_part", "parse_duration", "sum_lines", "low_stock", "cart_total", "folder_usage", "skip_missing", "disk_quota", "box_office", "rate_limiter", "error_messages", "first_errors", "merge_logs", "expense_storage", "expense_report", "expense_cli", "warehouse_steps", "product_codes", "png_size", "open_invoices", "customer_totals", "download_log", "import_log", "run_build", "status_page"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "split_borrows",
                        "rust_text", "utf8_prefix", "rust_patterns", "stack_machine", "rust_result", "retry_setting", "rust_iterators", "peak_window",
                        "rust_lifetimes", "rust_traits", "rule_objects", "rule_check", "generic_bounds", "key_extremes",
@@ -490,7 +490,7 @@ def test_python_lesson_programs(course, tmp_path):
         assert run.stdout.strip() == printed[1], slug
 
     lessons = [slug for slug in course.slugs() if course.meta(slug)["kind"] == "lesson"]
-    assert len(lessons) == 105
+    assert len(lessons) == 107
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(check, lessons))
     # The short prompt sessions in a lesson show what Python really prints.
@@ -508,6 +508,17 @@ def test_python_lesson_programs(course, tmp_path):
 PYTHON_MUTANTS = [
     ("folder_usage", [("files += inner_files", "files += 1")]),
     ("folder_usage", [("isinstance(value, dict)", "not isinstance(value, int) and value")]),
+    ("warehouse_steps", [("0 <= nr < len(plan) and 0 <= nc < len(plan[0])", "nr < len(plan) and nc < len(plan[0])")]),
+    ("warehouse_steps", [("[(r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)]", "[(r + 1, c), (r, c + 1)]")]),
+    ("product_codes", [("CODE.fullmatch(code)", "CODE.match(code)")]),
+    ("product_codes", [("[0-9]{4}", r"\d{4}")]),
+    ("png_size", [("len(data) < 24", "len(data) < 8")]),
+    ("png_size", [('">II"', '">ii"')]),
+    ("open_invoices", [("paid_on IS NULL", "paid_on = NULL")]),
+    ("open_invoices", [("cents DESC, id", "cents DESC, id DESC")]),
+    ("customer_totals", [("AND o.state = 'paid'", "WHERE o.state = 'paid'")]),
+    ("customer_totals", [("COUNT(o.id)", "COUNT(*)")]),
+    ("customer_totals", [("GROUP BY c.id", "GROUP BY c.name")]),
     ("skip_missing", [("if value is None", "if not value")]),
     ("skip_missing", [("[*args, *kwargs.values()]", "args")]),
     ("disk_quota", [("n < 0 or n > self.free", "n > self.free")]),
