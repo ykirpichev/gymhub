@@ -1,0 +1,56 @@
+#[total]
+fn heavy(zone: &[u8]) -> u8
+    requires { length zone.now ≤ 255 }
+    ensures { result ≡ specs.heavy zone.now }
+{
+    let mut count = 0u8;
+    for &x in zone {
+        if x >= 100 {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn by_zone(data: &[u8]) -> Vec<u8>
+    requires { length data.now ≤ 255 }
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.heavy (take (length data.now / 2) data.now) ∷ specs.heavy (drop (length data.now / 2) data.now) ∷ [] }
+{
+    let (left, right) = data.split_at(data.len() / 2);
+    let (a, b) = std::thread::join(|| heavy(left), || heavy(right));
+    let mut out = Vec::new();
+    out.push(a);
+    out.push(b);
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", by_zone(&[120, 7, 100, 250, 99]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub heavy : List ℕ → ℕ
+heavy [] = 0
+heavy (x ∷ rest) = cond (leb 100 x) (1 + heavy rest) (heavy rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use heavy-given
+from Rattle.dock.specs use heavy as weigh
+
+abbrev pub heavy {𝓁} : heavy-given {𝓁, _}
+heavy = record {
+  loop-x = λ now. (now.count + weigh now.x-iterator ≡ weigh now.zone.now)
+      × (now.count + length now.x-iterator ≤ 255);
+}
