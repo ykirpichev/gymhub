@@ -1,6 +1,6 @@
 .public-library { font-size: 16px; }
-.public-library main { max-width: 1152px; padding: clamp(14px, 4vw, 48px) 16px; }
-.public-library :is(article, footer) { max-width: 860px; margin: auto; }
+.public-library main { padding-block: clamp(14px, 4vw, 48px); }
+.public-library :is(article, footer) { max-width: var(--read-width); margin: auto; }
 .public-library article { padding: clamp(16px, 4vw, 42px); line-height: 1.65; overflow-wrap: anywhere; }
 .public-library h1 { margin: 12px 0 18px; font-size: clamp(26px, 4vw, 38px); line-height: 1.18; letter-spacing: -.025em; }
 .public-library h2 { margin: 32px 0 10px; font-size: 21px; line-height: 1.3; }

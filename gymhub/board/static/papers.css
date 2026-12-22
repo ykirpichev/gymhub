@@ -81,7 +81,7 @@
   .paper-list nav button { min-height: 40px; }
 }
 
-.paper-path { max-width: 860px; }
+.paper-path { max-width: var(--read-width); }
 
 /* Reading modes and page-linked evidence. */
 .pr-bars { margin: 16px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
