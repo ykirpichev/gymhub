@@ -142,7 +142,7 @@ const courseStories = {
       cpp_files: "Read files and streams and use chrono to summarize a CSV log, read the end of a 16 GB log and split activity into sessions. Decide which backups can be deleted.",
       cpp_exceptions: "Throw and catch exceptions to reject a bad config, apply settings all or nothing, and return typed errors with std::expected. Roll out a release and undo it when a step fails.",
       cpp_scanner: "Build a small database: parse quoted commands, decode a damaged binary log, and keep the data in a file that survives crashes and stays small. Add transactions that can be taken back.",
-      cpp20_workers: "Use threads, condition variables and atomics to build a blocking queue, count in parallel and pass ticks through a lock-free ring. Read a race report and fix the race.",
+      cpp20_workers: "Use threads, condition variables and atomics to build a blocking queue, count in parallel and pass ticks through a lock-free ring. Read a race report and fix the race. Load every page only once, however many threads ask for it.",
       cpp_futures: "Use futures, packaged tasks, stop tokens, semaphores and coroutines to build a thread pool, cap concurrent calls and write a lazy generator.",
       cpp_bits: "Use bit operations and constexpr to allocate slots from a bitmap and build a CRC-32 table at compile time. Give a request its own memory arena.",
       cpp14: "Use generic lambdas, fold expressions, if constexpr and operator<=> to format CSV rows from any arguments and order endpoints case-insensitively. Tour C++23.",

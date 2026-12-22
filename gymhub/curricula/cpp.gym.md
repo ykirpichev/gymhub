@@ -24686,84 +24686,120 @@ A copy of all data at each `begin` is the first idea. It is correct, but with 20
 Real databases use the same idea. The difference is that they also write the notes to the disk, so that they can take back an unfinished transaction after a crash.
 
 # 18 · Concurrency
-Threads, mutexes, condition variables, atomics and lock-free hand-off.
+Split work between threads, protect what they share, let them wait for each other, and pass data without a lock.
 
-## Threads, atomics and stop tokens
+## Split work between threads
 id: cpp20_workers
 minutes: 11
-summary: Data races, mutexes, atomics, condition variables, jthread cancellation, async and coroutines.
-concepts: C++20, jthread, atomics, mutex, condition_variable, async, coroutines
+summary: Start threads, give each one its own part of the work, and combine the results after they have finished.
+concepts: threads, jthread, join, partial results, hardware_concurrency
+
+**Goal:** make a calculation faster by using several cores. You need lambdas from chapter 8 and object lifetimes from chapter 11.
+
+Your computer has eight cores. A program adds up 400 million measurements and takes a second, and seven cores do nothing during this time. A program only uses more than one core if you tell it to.
+
+### Start and join
+
+A **thread** runs a function at the same time as the rest of the program:
 
 ```cpp
-#include <atomic>
+std::jthread worker([&] { work(); });     // starts at once
+other_work();                             // runs at the same time
+worker.join();                            // waits until the thread has finished
+```
+
+| Type | At the end of its scope | Use it |
+|---|---|---|
+| `std::jthread` (C++20) | Waits for the thread, as with `join()` | Yes |
+| `std::thread` | Ends the whole program if you forgot `join()` | In old code |
+
+### Rules for the function
+
+| Rule | Otherwise |
+|---|---|
+| Everything that the lambda captures with `&` must live until `join` | The thread uses destroyed objects |
+| Capture the loop variable by value: `[&, t]` | The loop changes `t` while the thread reads it |
+| Handle exceptions inside | An exception that leaves the function ends the program |
+
+### Don't share, split
+
+The threads don't run in any fixed order, and they can be interrupted anywhere. If two threads change the same variable, the result is wrong. The simplest solution is that they don't share anything:
+
+<figure>
+<svg viewBox="0 0 580 170" width="580" role="img" aria-label="The data is split into four parts. Four threads each compute their own sum. After join, the main thread adds the four sums." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M10 20h110v30H10zM150 20h110v30H150zM290 20h110v30H290zM430 20h110v30H430z"/>
+<path d="M65 50v28m-5-8l5 8 5-8M205 50v28m-5-8l5 8 5-8M345 50v28m-5-8l5 8 5-8M485 50v28m-5-8l5 8 5-8"/>
+<path stroke-dasharray="5 4" d="M65 104v14H485v-14M205 104v14M345 104v14M275 118v14"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="65" y="40">part 0</text><text x="205" y="40">part 1</text><text x="345" y="40">part 2</text><text x="485" y="40">part 3</text>
+<text x="65" y="97">sum[0]</text><text x="205" y="97">sum[1]</text><text x="345" y="97">sum[2]</text><text x="485" y="97">sum[3]</text>
+<text x="275" y="150">join, then add</text>
+</g>
+</svg>
+<figcaption>Each thread reads its own part and writes its own result. Only after <code>join</code> does one thread read all of them.</figcaption>
+</figure>
+
+For `n` items and `workers` threads, part `w` reaches from `n * w / workers` to `n * (w + 1) / workers`. These parts have no gaps, also if `n` can't be divided evenly.
+
+### How much faster?
+
+| Limit | Effect |
+|---|---|
+| The number of cores: `std::thread::hardware_concurrency()` | More threads than cores don't make a calculation faster |
+| The part that can't be split | If 10 % must run alone, 8 cores give a factor of 4.7 and not 8 |
+| Starting a thread takes about 10 to 50 µs | Splitting pays off only if each part takes much longer than that |
+| The memory | Threads that only read large arrays wait for the same memory |
+
+So measure with a realistic amount of data before you keep the threads.
+
+### The complete program
+
+```cpp
 #include <cassert>
-#include <chrono>
-#include <condition_variable>
-#include <future>
 #include <iostream>
-#include <mutex>
 #include <numeric>
-#include <queue>
 #include <thread>
 #include <vector>
 
-int main() {
-    std::atomic<long long> hits{0};
-    long long total = 0;
-    std::mutex m;
+long long parallel_sum(const std::vector<int>& data, std::size_t workers) {
+    std::vector<long long> sums(workers);                    // one result per thread
     {
-        std::vector<std::jthread> pool;          // jthread joins in its destructor
-        for (int t = 0; t < 4; ++t) {
-            pool.emplace_back([&, t] {
-                long long local = 0;             // work on private data, publish once
-                for (int i = 0; i < 100000; ++i) { local += t; hits.fetch_add(1, std::memory_order_relaxed); }
-                std::scoped_lock lock(m);        // compound update under a mutex
-                total += local;
+        std::vector<std::jthread> threads;
+        for (std::size_t w = 0; w < workers; ++w) {
+            threads.emplace_back([&, w] {
+                const std::size_t begin = data.size() * w / workers;
+                const std::size_t end = data.size() * (w + 1) / workers;
+                long long sum = 0;                           // a local variable, written once at the end
+                for (std::size_t i = begin; i < end; ++i) sum += data[i];
+                sums[w] = sum;
             });
         }
-    }                                            // all four threads joined here
-    assert(hits == 400000 && total == 600000);
+    }                                                        // all threads have finished here
+    return std::accumulate(sums.begin(), sums.end(), 0LL);
+}
 
-    std::queue<int> q;
-    std::condition_variable cv;
-    std::vector<int> got;
-    std::jthread consumer([&](std::stop_token stop) {
-        std::unique_lock lock(m);
-        while (true) {
-            cv.wait_for(lock, std::chrono::milliseconds(10), [&] { return !q.empty() || stop.stop_requested(); });
-            while (!q.empty()) { got.push_back(q.front()); q.pop(); }
-            if (stop.stop_requested()) return;   // cooperative cancellation
-        }
-    });
-    for (int i = 1; i <= 3; ++i) {
-        { std::scoped_lock lock(m); q.push(i); }
-        cv.notify_one();
-    }
-    consumer.request_stop();
-    consumer.join();
-    assert((got == std::vector<int>{1, 2, 3}));
-
+int main() {
     std::vector<int> data(1000);
-    std::iota(data.begin(), data.end(), 1);
-    auto half = std::async(std::launch::async, [&] { return std::accumulate(data.begin(), data.begin() + 500, 0LL); });
-    long long rest = std::accumulate(data.begin() + 500, data.end(), 0LL);
-    std::cout << half.get() + rest << '\n';      // get() waits and returns the result
+    std::iota(data.begin(), data.end(), 1);                  // 1, 2, …, 1000
+
+    assert(parallel_sum(data, 1) == 500500);
+    assert(parallel_sum(data, 7) == 500500);                 // 1000 can't be divided by 7
+    assert(parallel_sum({}, 4) == 0);
+    std::cout << parallel_sum(data, 4) << '\n';
 }
 ```
 
-The program prints `500500`.
+This program prints `500500`.
 
-Two threads accessing the same memory, at least one writing, without synchronization, is a **data race**, and a data race is undefined behavior: not "a stale value", but anything. Build with `-fsanitize=thread` to find them. Synchronize with one of:
+### Practice
 
-- `std::mutex` with `std::scoped_lock`, for compound state. Keep the critical section short and never call unknown code while holding it.
-- `std::atomic<T>` for a single value. `fetch_add` is one indivisible read-modify-write; `x = x + 1` on an atomic is two separate operations and loses updates. `memory_order_relaxed` is enough for a counter nobody uses to order other data.
-- A queue with a `std::condition_variable`, for handing work between threads. Always wait with a predicate, which handles spurious wakeups.
+1. Print `std::thread::hardware_concurrency()`. Then measure `parallel_sum` with 100 million numbers for 1, 2, 4 and 8 threads. Compile with `-O2`. When does it stop getting faster?
+2. Throw an exception inside the lambda. Does a `try` around the call of `parallel_sum` help? (No, the program ends. The exception has to be caught inside the thread.) Undo it.
+3. Remove the inner `{ }` around the threads. Why is the result wrong? (`accumulate` runs before the threads have finished, and `jthread` waits only at the end of the function.)
 
-The fastest shared state is none: give each thread its own partial result and combine once, as `local` does above.
-
-A `std::thread` that is still joinable when destroyed calls `std::terminate`. C++20's `std::jthread` requests stop and joins in its destructor. Stopping is cooperative: the worker must check its `std::stop_token`, and a worker blocked without a timeout never sees the request. `std::async` runs a function and returns a `std::future`; `get()` waits for the result and rethrows any exception.
-
-A **coroutine** (`co_await`, `co_return`) suspends and resumes a function with its locals intact. It doesn't create a thread: what resumes it, and on which thread, is up to the awaitable and the library you use (C++23 adds `std::generator`).
+**Further reading:** [`std::jthread`](https://en.cppreference.com/w/cpp/thread/jthread), [Amdahl's law](https://en.wikipedia.org/wiki/Amdahl%27s_law)
 
 ## Count with worker threads
 id: parallel_histogram
@@ -24870,13 +24906,191 @@ int main() {
 ### Editorial
 Each thread writes only its own array, so there is nothing to lock, and the join is the synchronization point: after it, every thread's writes are visible. Note `values[i] * buckets` would overflow `int` for values near 2³¹, hence the `long long` cast. `std::jthread` (C++20) joins in its destructor, so leaving the block waits for all workers even if a later `emplace_back` throws.
 
-## Read a data race report
-id: cpp_race_report
-minutes: 7
-summary: What ThreadSanitizer prints, why check-then-act needs one lock, and why reads need it too.
-concepts: ThreadSanitizer, data race, check-then-act, mutable mutex, scoped_lock
+## Protect shared data with a mutex
+id: cpp_mutex
+minutes: 10
+summary: See how two threads lose an update, and let only one of them at a time change the data.
+concepts: data race, mutex, scoped_lock, critical section, invariant
+
+**Goal:** share an object between threads without wrong results. You need classes with an invariant from chapter 6 and RAII from chapter 11.
+
+A theater has one free seat. Two customers click at the same moment. The program checks `free > 0` for the first one, and then for the second one. Both times the answer is yes. Now two people have the same seat.
+
+### How an update gets lost
+
+Even `++count` consists of three steps. Two threads can mix them like this:
+
+| Thread A | Thread B | `count` |
+|---|---|---|
+| Reads 5 | | 5 |
+| | Reads 5 | 5 |
+| Writes 6 | | 6 |
+| | Writes 6 | 6, although both have counted |
+
+This is a **data race**: two threads use the same memory at the same time, at least one of them writes, and nothing puts them in order. In C++ that is undefined behavior. Not only can the number be wrong, the program can also crash.
+
+### A mutex
+
+A **mutex** can be held by only one thread. All others wait until it is free again. The code that runs while it is held is called the **critical section**.
 
 ```cpp
+bool book() {
+    std::scoped_lock lock(mutex_);        // waits until the mutex is free, then holds it
+    if (free_ == 0) return false;
+    --free_;
+    return true;
+}                                         // the destructor of lock releases the mutex
+```
+
+| Type | Use it for |
+|---|---|
+| `std::scoped_lock lock(m);` | The normal case. It can also hold several mutexes at once |
+| `std::unique_lock lock(m);` | If you must release it earlier or wait for a condition |
+| `std::lock_guard lock(m);` | Old code: the same as `scoped_lock` with one mutex |
+| `m.lock(); … m.unlock();` | Never by hand: a `return` or an exception skips the `unlock` |
+
+### Rules
+
+| Rule | Otherwise |
+|---|---|
+| Lock for **reading**, too | Reading during a write is a data race |
+| Put the check and the change under **one** lock | Another thread changes the data in between, as in the theater |
+| Make the data and the mutex `private` members of one class | Somebody uses the data without the lock |
+| Don't return a reference to the protected data | The caller uses it when the lock has long been released |
+| Declare the mutex `mutable` | `const` functions can't lock it |
+| Keep the critical section short, without input or output | All other threads wait for the disk |
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+class Theater {
+public:
+    explicit Theater(int seats) : free_(seats) {}
+
+    bool book(const std::string& name) {
+        std::scoped_lock lock(mutex_);
+        if (free_ == 0) return false;
+        --free_;
+        guests_.push_back(name);
+        return true;
+    }
+    int free() const {
+        std::scoped_lock lock(mutex_);
+        return free_;
+    }
+    std::vector<std::string> guests() const {                 // a copy, not a reference
+        std::scoped_lock lock(mutex_);
+        return guests_;
+    }
+
+private:
+    mutable std::mutex mutex_;                                // protects everything below
+    int free_;
+    std::vector<std::string> guests_;
+};
+
+int main() {
+    Theater theater(100);
+    std::vector<int> booked(4);
+    {
+        std::vector<std::jthread> offices;
+        for (std::size_t t = 0; t < booked.size(); ++t) {
+            offices.emplace_back([&, t] {
+                for (int i = 0; i < 50; ++i) {
+                    if (theater.book("guest " + std::to_string(i))) ++booked[t];
+                }
+            });
+        }
+    }
+    int total = 0;
+    for (int b : booked) total += b;
+    assert(total == 100);                                     // 200 tried, nobody got a seat twice
+    assert(theater.free() == 0 && theater.guests().size() == 100);
+    std::cout << total << " of 200 bookings accepted\n";
+}
+```
+
+This program prints `100 of 200 bookings accepted`.
+
+### Practice
+
+1. Replace the first two lines of `book` with `if (free() == 0) return false;` and then the lock. Every access is still protected. What can go wrong now? (Two threads can both see the last seat, and `free_` becomes -1.) Undo it.
+2. Call `free()` inside `book`, after the lock. What happens? (The thread waits for a mutex that it holds itself. This is undefined behavior, and usually the program hangs.) Undo it.
+3. Several functions of a class need the lock and call each other. How do you solve this? (Public functions lock and call private ones that don't lock.)
+
+**Further reading:** [`std::mutex`](https://en.cppreference.com/w/cpp/thread/mutex), [Concurrency in the C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-concurrency)
+
+## Read a data race report
+id: cpp_race_report
+minutes: 8
+summary: Let ThreadSanitizer find data races, read its two stacks, and know which mistakes it can't see.
+concepts: ThreadSanitizer, data race, check-then-act
+
+**Goal:** find a data race before your users do. You need the mutex from the previous lesson and sanitizers from chapter 3.
+
+You forget a lock. All tests pass, on your computer and in CI, a hundred times. In production the program crashes once a week, always at a different place. A data race depends on the exact moment, so normal tests rarely show it.
+
+### ThreadSanitizer
+
+```bash
+g++ -std=c++20 -g -fsanitize=thread registry.cpp -o registry && ./registry
+```
+
+**ThreadSanitizer** records which thread used which memory, and what put the threads in order: a mutex, an atomic, the start of a thread or `join`. It reports two accesses that nothing has ordered, even if this run had the right result.
+
+| Property | Consequence |
+|---|---|
+| It has practically no false alarms in normal code | Treat every report as a mistake |
+| It sees only code that runs | You need tests in which several threads really use the object |
+| Programs become about 5 to 15 times slower | Use it for tests, not in production |
+| It can't be combined with AddressSanitizer | Build the tests twice |
+
+### Read a report
+
+If you remove the lock from `id_of` in the program below, you get something like this (shortened):
+
+```text
+WARNING: ThreadSanitizer: data race
+  Read of size 8 at 0x7fffe00fdf00 by thread T2:
+    #0 std::_Rb_tree<...>::size() const stl_tree.h:1034
+    #1 std::map<...>::size() const stl_map.h:483
+    #2 Registry::id_of(...) registry.cpp:12
+  Previous write of size 8 at 0x7fffe00fdf00 by thread T1:
+    #0 std::_Rb_tree<...>::_M_insert_node(...) stl_tree.h:2387
+    ...
+    #5 Registry::id_of(...) registry.cpp:12
+```
+
+| Part | Question |
+|---|---|
+| The two accesses | Which data is it? At least one of them writes |
+| The two stacks | From the top, which is the first line of **your** code? Here it is line 12 in both. The lines above it are inside `std::map` |
+| The missing order | Which lock should both have held? Usually one of them has it and the other doesn't |
+
+### What it can't see
+
+"Is it there? No. Then insert it." With one lock for the question and another one for the insert, each access is protected. ThreadSanitizer is silent, but two threads can both get the answer no. It finds **unprotected accesses**, not steps that belong together. For these, you have to think.
+
+### What counts as the same data?
+
+| Two threads at the same time | Data race? |
+|---|---|
+| Both only read | No |
+| Write to different elements of a `std::vector` | No |
+| One reads `v[0]`, the other calls `v.push_back(…)` | Yes, the elements can move |
+| One reads a `std::map`, the other inserts a different key | Yes, the structure changes |
+
+### The complete program
+
+```cpp
+#include <cassert>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -24884,60 +25098,50 @@ concepts: ThreadSanitizer, data race, check-then-act, mutable mutex, scoped_lock
 #include <thread>
 #include <vector>
 
-class Registry {
+class Registry {                                              // gives each name a number
 public:
-    // Look up and insert under the same lock. Two locked steps with a gap between them would let
-    // two threads both see "missing" and create the same id.
     int id_of(const std::string& name) {
-        std::scoped_lock lock(m_);
+        std::scoped_lock lock(mutex_);
         auto [it, added] = ids_.try_emplace(name, static_cast<int>(ids_.size()));
         return it->second;
     }
     std::size_t size() const {
-        std::scoped_lock lock(m_);                   // reading while another thread writes is a race too
+        std::scoped_lock lock(mutex_);
         return ids_.size();
     }
 
 private:
-    mutable std::mutex m_;                           // mutable: const members lock it
-    std::map<std::string, int> ids_;                 // guarded by m_
+    mutable std::mutex mutex_;
+    std::map<std::string, int> ids_;
 };
 
 int main() {
     Registry registry;
-    std::vector<std::jthread> threads;
-    for (int t = 0; t < 4; ++t) {
-        threads.emplace_back([&registry] {
-            for (int i = 0; i < 100; ++i) registry.id_of("worker-" + std::to_string(i % 10));
-        });
+    {
+        std::vector<std::jthread> threads;
+        for (int t = 0; t < 4; ++t) {
+            threads.emplace_back([&registry] {
+                for (int i = 0; i < 100; ++i) {
+                    const std::string name = "worker-" + std::to_string(i % 10);
+                    const int id = registry.id_of(name);
+                    assert(registry.id_of(name) == id);       // the number never changes
+                }
+            });
+        }
     }
-    threads.clear();                                 // join
-    std::cout << registry.size() << '\n';
+    std::cout << registry.size() << " names\n";
 }
 ```
 
-The program prints `10`.
+This program prints `10 names`.
 
-Delete the lock in `id_of` and the program still says 10 most of the time. Built with `-g -fsanitize=thread`, it reports the race even in a run where nothing went wrong:
+### Practice
 
-```text
-WARNING: ThreadSanitizer: data race
-  Write of size 8 at 0x7b0400000808 by thread T2:
-    #0 Registry::id_of(...) registry.cpp:14
-  Previous read of size 8 at 0x7b0400000808 by thread T1:
-    #0 Registry::id_of(...) registry.cpp:14
-SUMMARY: ThreadSanitizer: data race registry.cpp:14 in Registry::id_of(...)
-```
+1. Compile the program with `-fsanitize=thread`. Is there a report? (No.) Then remove the lock in `id_of`. Find the first line of your own code in both stacks. Undo it.
+2. Remove the lock only in `size()`. Is there a report? (No: `size` runs only after all threads have finished, so `join` orders it.) Then call `registry.size()` inside the threads. (Now there is one.) Undo it.
+3. Write `id_of` with two locks: the first for `ids_.contains(name)`, the second for the insert. What does ThreadSanitizer say, and what can go wrong? (Nothing. With `ids_[name] = ids_.size()` for the insert, a name can get a new number.)
 
-ThreadSanitizer records which thread touched each address and what synchronized them (mutexes, atomics, thread start and join). It reports two accesses, at least one a write, with nothing ordering them. So a report isn't a guess about timing: the race exists even if this run got away with it. It sees only code that runs, though, so the test has to exercise both threads.
-
-Read a report from both ends. The two stacks are the two accesses. Ask what should have ordered them: usually one of them is missing a lock the other has.
-
-- **Reads count.** `size()` without the lock races with `id_of`, although it changes nothing.
-- **Check-then-act** has to be one critical section. "Is it there? No. Insert it." with the lock released in between is a logic error that ThreadSanitizer can't see, because each access is locked.
-- **The container, not the element.** Two threads may write different elements of a `std::vector`. An insert into a map or vector changes its structure and conflicts with every other access.
-
-ThreadSanitizer makes programs roughly 5 to 15 times slower and can't be combined with AddressSanitizer. Run it on the tests that start threads. The thread labs in this course are graded with it.
+**Further reading:** [ThreadSanitizer](https://clang.llvm.org/docs/ThreadSanitizer.html), [Data races](https://en.cppreference.com/w/cpp/language/multithread)
 
 ## Fix the race: count hits per page
 id: fix_hit_counter
@@ -25129,11 +25333,167 @@ Three things were wrong, and one habit fixes them all: every access to `counts_`
 
 The critical section is already short: one hash lookup. If profiling shows contention, split the map into shards by hash, each with its own mutex, or count per thread and merge, as in the previous lab. A `std::shared_mutex` helps only when reads dominate and take long.
 
-## Wait for a condition: condition_variable
+## Avoid deadlocks
+id: cpp_deadlock
+minutes: 9
+summary: See why two locks can block each other forever, follow three rules against it, and let readers work in parallel.
+concepts: deadlock, lock order, scoped_lock, shared_mutex, callbacks
+
+**Goal:** use more than one mutex without hanging the program. You need the mutex from this chapter.
+
+A bank transfers money. The function locks the account of the sender, then the account of the receiver. At the same moment, Ada sends money to Ben and Ben sends money to Ada:
+
+| Thread 1: Ada → Ben | Thread 2: Ben → Ada |
+|---|---|
+| Locks Ada | Locks Ben |
+| Waits for Ben | Waits for Ada |
+
+Both wait forever. This is a **deadlock**. There is no error and no crash, the program just stands still. And it happens only if both transfers start in the same microseconds.
+
+### Three rules
+
+| Rule | How |
+|---|---|
+| Lock several mutexes **in one step** | `std::scoped_lock lock(a.mutex, b.mutex);` takes both without a deadlock, in any order |
+| If that isn't possible, always lock in **the same order** | For example by the account number, or "first the list, then its element" |
+| Don't call unknown code while you hold a lock | A callback could call your object again, or lock something else. Copy the data, release the lock, then call |
+
+`std::scoped_lock` must not get the same mutex twice. A transfer from an account to itself therefore needs a check.
+
+ThreadSanitizer also reports `lock-order-inversion` if two mutexes were locked in both orders during a run, even if the program didn't hang this time.
+
+### Many readers, few writers
+
+With a `std::mutex`, readers wait for each other, although reading at the same time is harmless. `std::shared_mutex` has two ways to lock:
+
+| Lock | Who may hold it at the same time | For |
+|---|---|---|
+| `std::shared_lock lock(m);` | Any number of readers | Functions that only read |
+| `std::unique_lock lock(m);` or `std::scoped_lock` | One writer, and no reader | Functions that change something |
+
+It isn't always faster. A `shared_mutex` has more work to do than a `mutex`, so it pays off only if reading takes long and writing is rare. Start with `std::mutex`, and measure.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <mutex>
+#include <shared_mutex>
+#include <string>
+#include <thread>
+#include <utility>
+
+class Account {
+public:
+    explicit Account(int cents) : cents_(cents) {}
+
+    friend bool transfer(Account& from, Account& to, int cents) {
+        if (&from == &to) return true;                        // never lock one mutex twice
+        std::scoped_lock lock(from.mutex_, to.mutex_);        // both in one step
+        if (from.cents_ < cents) return false;
+        from.cents_ -= cents;
+        to.cents_ += cents;
+        return true;
+    }
+    int cents() const {
+        std::scoped_lock lock(mutex_);
+        return cents_;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    int cents_;
+};
+
+class Settings {
+public:
+    std::string host() const {
+        std::shared_lock lock(mutex_);                        // readers don't wait for each other
+        return host_;
+    }
+    void set_host(std::string host) {
+        std::unique_lock lock(mutex_);                        // alone
+        host_ = std::move(host);
+    }
+
+private:
+    mutable std::shared_mutex mutex_;
+    std::string host_ = "localhost";
+};
+
+int main() {
+    Account ada(1000), ben(1000);
+    Settings settings;
+    {
+        std::jthread one([&] { for (int i = 0; i < 1000; ++i) transfer(ada, ben, 3); });
+        std::jthread two([&] { for (int i = 0; i < 1000; ++i) transfer(ben, ada, 5); });
+        std::jthread three([&] { for (int i = 0; i < 1000; ++i) transfer(ada, ada, 1); });
+        std::jthread reader([&] {
+            for (int i = 0; i < 1000; ++i) assert(!settings.host().empty());
+        });
+        settings.set_host("db.example.com");
+    }
+    assert(ada.cents() >= 0 && ben.cents() >= 0);
+    std::cout << ada.cents() + ben.cents() << " cents, " << settings.host() << '\n';
+}
+```
+
+This program prints `2000 cents, db.example.com`.
+
+### Practice
+
+1. Replace the `scoped_lock` in `transfer` with two: first `from.mutex_`, then `to.mutex_`. Start the program several times, with 100 000 transfers per thread. Does it hang? Compile it with `-fsanitize=thread`, too. (`lock-order-inversion`) Undo it.
+2. Repair the version of the first task without `scoped_lock` for two mutexes. (Lock the account with the smaller address first, compared with `std::less`.)
+3. Remove the check `&from == &to`. What happens? (The program hangs at the first transfer from Ada to Ada.) Undo it.
+
+**Further reading:** [`std::scoped_lock`](https://en.cppreference.com/w/cpp/thread/scoped_lock), [`std::shared_mutex`](https://en.cppreference.com/w/cpp/thread/shared_mutex)
+
+## Wait until something happens
 id: cpp_condition_variable
-minutes: 8
-summary: Block a thread until shared state changes, with a mutex, a predicate and notify; shut down cleanly.
-concepts: std::condition_variable, std::mutex, unique_lock, predicates, shutdown
+minutes: 10
+summary: Let a thread sleep until another one has changed the shared data, and end all threads cleanly.
+concepts: std::condition_variable, unique_lock, predicates, notify, shutdown
+
+**Goal:** pass work from one thread to another, without waiting in a loop. You need the mutex from this chapter.
+
+One thread receives orders, three others process them. What does a worker do when there is no order? If it looks again and again, it keeps a core busy with nothing. If it sleeps 100 ms between two looks, every order waits up to 100 ms.
+
+### A condition variable
+
+A thread can sleep on a **condition variable** until another thread wakes it up:
+
+| Thread that waits | Thread that changes something |
+|---|---|
+| 1. Locks the mutex with `std::unique_lock` | 1. Locks the same mutex |
+| 2. `cv.wait(lock, condition)` | 2. Changes the data |
+| 3. Uses the data, still under the lock | 3. Releases the lock, then calls `cv.notify_one()` |
+
+What `wait` does:
+
+```cpp
+ready_.wait(lock, [&] { return !items_.empty() || closed_; });
+```
+
+1. It checks the condition. If it is true, it returns at once.
+2. Otherwise it releases the mutex and sleeps. Both happen in one step, so no change can slip through in between.
+3. When it is woken up, it locks the mutex again and starts over with step 1.
+
+### Rules
+
+| Rule | Otherwise |
+|---|---|
+| Always pass the condition | A thread can wake up without a reason, or another one was faster and has taken the item |
+| Change the data under the lock, even a single `bool` | The change can fall exactly between check and sleep, and the thread sleeps forever |
+| `notify_one` if one waiting thread is enough | `notify_all` wakes all of them for one item |
+| `notify_all` if all have to look again, as at the end | Some never learn that it is over |
+| One condition variable per condition | With one for "not full" and "not empty", `notify_one` can wake the wrong thread |
+
+### The end
+
+The workers must stop at some time. A special value in the queue is not enough, because each of the workers would need one. Better give the queue a flag `closed_`. `take` returns the remaining items first and only then `std::nullopt`. So nothing gets lost that was put in before the end.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -25145,33 +25505,33 @@ concepts: std::condition_variable, std::mutex, unique_lock, predicates, shutdown
 #include <thread>
 #include <vector>
 
-class Inbox {                                       // unbounded, closable
+class Inbox {
 public:
-    void put(int x) {
+    void put(int item) {
         {
-            std::lock_guard lock(m_);
-            items_.push(x);
+            std::scoped_lock lock(mutex_);
+            items_.push(item);
         }
-        ready_.notify_one();                        // wake one waiting reader
+        ready_.notify_one();
     }
     std::optional<int> take() {
-        std::unique_lock lock(m_);
-        ready_.wait(lock, [&] { return !items_.empty() || closed_; });   // re-checked after every wake-up
-        if (items_.empty()) return std::nullopt;    // closed and drained
-        int x = items_.front();
+        std::unique_lock lock(mutex_);
+        ready_.wait(lock, [&] { return !items_.empty() || closed_; });
+        if (items_.empty()) return std::nullopt;              // closed, and nothing is left
+        const int item = items_.front();
         items_.pop();
-        return x;
+        return item;
     }
     void close() {
         {
-            std::lock_guard lock(m_);
+            std::scoped_lock lock(mutex_);
             closed_ = true;
         }
-        ready_.notify_all();                        // every reader must see it
+        ready_.notify_all();
     }
 
 private:
-    std::mutex m_;
+    std::mutex mutex_;
     std::condition_variable ready_;
     std::queue<int> items_;
     bool closed_ = false;
@@ -25179,27 +25539,31 @@ private:
 
 int main() {
     Inbox inbox;
-    std::vector<long long> sums(3, 0);
-    std::vector<std::jthread> readers;
-    for (int r = 0; r < 3; ++r) {
-        readers.emplace_back([&inbox, &sums, r] {
-            while (auto x = inbox.take()) sums[r] += *x;
-        });
+    std::vector<long long> sums(3);
+    {
+        std::vector<std::jthread> workers;
+        for (std::size_t w = 0; w < sums.size(); ++w) {
+            workers.emplace_back([&, w] {
+                while (std::optional<int> item = inbox.take()) sums[w] += *item;
+            });
+        }
+        for (int i = 1; i <= 1000; ++i) inbox.put(i);
+        inbox.close();
     }
-    for (int i = 1; i <= 1000; ++i) inbox.put(i);
-    inbox.close();
-    readers.clear();                                // jthread joins in its destructor
+    assert(!inbox.take());                                    // still closed
     std::cout << sums[0] + sums[1] + sums[2] << '\n';
 }
 ```
 
-The program prints `500500`.
+This program prints `500500`.
 
-A **condition variable** lets a thread sleep until another thread changes shared state. The state (`items_`, `closed_`) is guarded by a mutex. The waiter holds a `std::unique_lock` and calls `wait(lock, predicate)`, which releases the lock while asleep and takes it back before returning. The predicate is re-checked on every wake-up, so spurious wake-ups and lost races are handled. Always wait with a predicate.
+### Practice
 
-The writer changes the state **under the lock**, then calls `notify_one()` (one waiter can use the change) or `notify_all()` (all of them must re-check, as on shutdown). Notifying after releasing the lock avoids waking a thread that immediately blocks on the mutex. Changing the state without the lock can lose a wake-up.
+1. Remove `inbox.close();`. What happens? (The workers wait forever, and so does `jthread` at the end of the block.) Undo it.
+2. Write `notify_one` instead of `notify_all` in `close`. Why does the program sometimes hang? (Only one sleeping worker learns that it is over.) Undo it.
+3. Let `take` check `closed_` first and return `nullopt`. Which items get lost? (All that are still in the queue when `close` is called.)
 
-Shutdown is part of the protocol. `close()` sets a flag and wakes everyone. `take()` returns items until the queue is drained and only then reports the end, so nothing put before `close` is lost. A bounded queue adds a second condition variable for writers waiting on "not full". `std::jthread` joins in its destructor, so clearing the vector waits for all readers.
+**Further reading:** [`std::condition_variable`](https://en.cppreference.com/w/cpp/thread/condition_variable), [Waiting in the C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rconc-wait)
 
 ## Build a bounded blocking queue
 id: blocking_queue
@@ -25417,80 +25781,238 @@ int main() {
 ### Editorial
 The queue state (items and the closed flag) lives under one mutex, and the two condition variables are just places to sleep until that state changes. Waiting with a predicate handles spurious wakeups and the race where another consumer takes the item first. Two details make shutdown correct: `close` must `notify_all`, because every sleeper needs to re-check the flag, and `pop` returns `nullopt` only when the queue is closed **and** empty, so nothing pushed before `close` is lost. Notifying after unlocking saves the woken thread from immediately blocking on the mutex the notifier still holds. With one condition variable instead of two, a producer could wake another producer instead of a consumer; it still works with `notify_all`, but every push then wakes everyone.
 
-## Atomics and memory order
+## Change one value without a lock
 id: cpp_atomics
-minutes: 11
-summary: What atomics guarantee, acquire and release, publishing data between threads, compare-exchange, and false sharing.
-concepts: std::atomic, memory_order, acquire, release, compare_exchange, false sharing, lock-free
+minutes: 9
+summary: Count, set flags and keep a maximum with atomics, and avoid the slowdown of false sharing.
+concepts: std::atomic, fetch_add, compare_exchange, false sharing, cache lines
+
+**Goal:** share a single number or flag between threads. You need the data race from this chapter.
+
+A server counts its requests. A mutex only for `++requests` works, but the class needs an extra member and each function an extra line. For a single value there is something simpler.
+
+### `std::atomic`
+
+An operation on a `std::atomic<T>` happens as a whole or not at all. No other thread sees half of it, and it is never a data race.
+
+| Write | Meaning |
+|---|---|
+| `std::atomic<int> n{0};` | An atomic number |
+| `n.load()`, `n.store(5)` | Read, write |
+| `n.fetch_add(1)` or `++n` | Adds 1 in one step. `fetch_add` returns the **old** value |
+| `n.exchange(0)` | Writes 0 and returns the old value |
+| `n.compare_exchange_weak(expected, wanted)` | Writes only if the value hasn't changed since you looked |
+
+**One** operation is safe. Two are not:
+
+| Code | Safe? |
+|---|---|
+| `n += 1;` | Yes |
+| `n = n + 1;` | No: a load and then a store. Another thread can write in between |
+| `if (n > 0) --n;` | No: check and change are two operations |
+| Two atomics that must fit together | No: use a mutex |
+
+### Compare and exchange
+
+There is no "store if larger". You build it with a loop:
+
+```cpp
+int current = best.load();
+while (candidate > current && !best.compare_exchange_weak(current, candidate)) {
+}
+```
+
+If another thread has changed `best` in the meantime, `compare_exchange_weak` writes nothing. Instead, it puts the new value into `current`, and the loop decides again. Every "change it depending on its old value" works like this. (`weak` can also fail without a reason, but inside a loop that doesn't matter.)
+
+### False sharing
+
+Processors move memory in blocks, the **cache lines**. They usually have 64 bytes. If two threads write to **different** variables in the same cache line, the line travels back and forth between the two cores. The result is right, but the program can be many times slower.
+
+`alignas(64)` puts each counter on a line of its own. Usually it is even better to count in a local variable and to write the sum once at the end.
+
+### Atomic or mutex?
+
+| Shared data | Use |
+|---|---|
+| One counter, one flag, one maximum | `std::atomic` |
+| Several values that belong together, or a container | `std::mutex` |
+| Results of a calculation | Neither: one result per thread, combined after `join` |
+
+### The complete program
 
 ```cpp
 #include <atomic>
 #include <cassert>
 #include <iostream>
-#include <new>
 #include <thread>
 #include <vector>
 
-struct Message { int id; double price; };
+struct Statistics {
+    std::atomic<long long> requests{0};
+    std::atomic<int> slowest{0};                              // in milliseconds
+
+    void record(int milliseconds) {
+        ++requests;
+        int current = slowest.load();
+        while (milliseconds > current && !slowest.compare_exchange_weak(current, milliseconds)) {
+        }
+    }
+};
+
+struct alignas(64) Counter {                                  // one cache line per counter
+    std::atomic<long long> value{0};
+};
 
 int main() {
-    Message slot{};                              // ordinary memory
-    std::atomic<bool> ready{false};
-
-    std::jthread producer([&] {
-        slot = {42, 101.5};                      // 1. write the data
-        ready.store(true, std::memory_order_release);   // 2. publish: earlier writes become visible...
-    });
-    std::jthread consumer([&] {
-        while (!ready.load(std::memory_order_acquire)) {}   // 3. ...to whoever acquires the flag
-        assert(slot.id == 42 && slot.price == 101.5);       // 4. guaranteed to see step 1
-    });
-    producer.join();
-    consumer.join();
-
-    std::atomic<int> best{0};                    // keep a maximum without a lock
+    Statistics statistics;
+    std::vector<Counter> per_thread(4);
+    static_assert(sizeof(Counter) == 64);
     {
-        std::vector<std::jthread> ts;
-        for (int t = 1; t <= 4; ++t) {
-            ts.emplace_back([&best, t] {
+        std::vector<std::jthread> threads;
+        for (int t = 0; t < 4; ++t) {
+            threads.emplace_back([&, t] {
                 for (int i = 0; i < 1000; ++i) {
-                    int candidate = t * 1000 + i;
-                    int cur = best.load(std::memory_order_relaxed);
-                    while (cur < candidate && !best.compare_exchange_weak(cur, candidate)) {}   // retry with the new cur
+                    statistics.record(t * 10 + i % 7);
+                    ++per_thread[static_cast<std::size_t>(t)].value;
                 }
             });
         }
     }
-    assert(best == 4999);
-
-    struct alignas(64) Counter { std::atomic<long long> n{0}; };   // one cache line each: no false sharing
-    std::vector<Counter> per_thread(2);
-    {
-        std::jthread a([&] { for (int i = 0; i < 100000; ++i) per_thread[0].n.fetch_add(1, std::memory_order_relaxed); });
-        std::jthread b([&] { for (int i = 0; i < 100000; ++i) per_thread[1].n.fetch_add(1, std::memory_order_relaxed); });
-    }
-    static_assert(std::atomic<long long>::is_always_lock_free);
-    std::cout << per_thread[0].n + per_thread[1].n << ' ' << best << '\n';
+    for (const Counter& counter : per_thread) assert(counter.value == 1000);
+    assert(statistics.slowest == 36);
+    std::cout << statistics.requests << " requests, slowest " << statistics.slowest << " ms\n";
 }
 ```
 
-The program prints `200000 4999`.
+This program prints `4000 requests, slowest 36 ms`.
 
-An operation on a `std::atomic` is indivisible and never a data race. The **memory order** says what it guarantees about *other* memory:
+### Practice
 
-| Order | Guarantees | Use for |
+1. Write `requests = requests + 1;` instead of `++requests;`, and let each thread record 100 000 times. Is the number right? (Usually it is too small.) What does ThreadSanitizer say? (Nothing, because each single operation is atomic.) Undo it.
+2. Write a function that decreases an atomic only if it is greater than 0, with `compare_exchange_weak`. It returns whether it succeeded.
+3. Measure two threads that each add 100 million times to their own counter, with and without `alignas(64)`. Compile with `-O2`.
+
+**Further reading:** [`std::atomic`](https://en.cppreference.com/w/cpp/atomic/atomic), [`compare_exchange`](https://en.cppreference.com/w/cpp/atomic/atomic/compare_exchange)
+
+## Hand over data with acquire and release
+id: cpp_memory_order
+minutes: 10
+summary: Learn what an atomic says about the other memory, and publish data from one thread to another without a lock.
+concepts: memory_order, acquire, release, relaxed, seq_cst, lock-free
+
+**Goal:** understand code that passes data between two threads without a lock. You need atomics from the previous lesson. This is the hardest topic of the chapter, and most programs never need more than the default.
+
+One thread prepares a message and then sets a flag. The other one waits for the flag and reads the message:
+
+```cpp
+message = "ready to go";       // thread 1          while (!ready) { }        // thread 2
+ready = true;                                       use(message);
+```
+
+If `ready` is a plain `bool`, that is a data race. But a rule is also missing for the message itself. Compilers and processors move memory operations around as long as a **single** thread doesn't notice. The flag could become visible before the message.
+
+### What an atomic promises
+
+An atomic operation has a **memory order**. It says what the operation means for the **other** memory:
+
+| Order | Promise | Use it for |
 |---|---|---|
-| `relaxed` | only this variable is consistent | counters, statistics |
-| `release` (store) + `acquire` (load) | writes before the release are visible after an acquire that reads its value | publishing data: queues, flags, ring buffers |
-| `seq_cst` (the default) | one global order of all seq_cst operations | when in doubt; correct and slightly slower |
+| `std::memory_order_seq_cst`, the default | Everything from the next row, and all threads see all such operations in the same order | Always, until a measurement speaks against it |
+| `release` when writing, `acquire` when reading | What thread 1 wrote **before** the release is visible to thread 2 **after** the acquire that has read this value | Handing over data |
+| `relaxed` | Only this one variable is right. Nothing about other memory | Counters that nobody uses to decide something |
 
-Without the release/acquire pair, the consumer above could see `ready == true` and still read an old `slot`: both the compiler and the CPU reorder ordinary memory accesses. On x86 the hardware rarely shows it, which is why such bugs pass tests and fail on ARM. Build with `-fsanitize=thread` to catch them.
+<figure>
+<svg viewBox="0 0 580 180" width="580" role="img" aria-label="Thread 1 writes the message and stores the flag with release. Thread 2 loads the flag with acquire and then reads the message. An arrow goes from release to acquire." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M10 34h230v32H10zM10 84h230v32H10zM340 100h230v32H340zM340 144h230v32H340z"/>
+<path d="M125 66v14m-4-6l4 6 4-6M455 132v8m-4-5l4 5 4-5"/>
+<path stroke-width="2.5" d="M240 100l94 14m-9-7l9 7-10 4"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="125" y="20">thread 1</text><text x="455" y="86">thread 2</text>
+<text x="125" y="55">write the message</text><text x="125" y="105">store flag: release</text>
+<text x="455" y="121">load flag: acquire</text><text x="455" y="165">read the message</text>
+</g>
+</svg>
+<figcaption>The arrow exists only if the load reads the value that the store has written. Then everything above the store comes before everything below the load.</figcaption>
+</figure>
 
-**Compare-exchange** is the building block of lock-free updates: `compare_exchange_weak(expected, desired)` stores `desired` only if the value still equals `expected`, and otherwise loads the current value into `expected` so the loop can retry.
+A mutex does the same: `unlock` is a release, `lock` is an acquire. That is why you don't need atomics for data under a mutex.
 
-**False sharing.** Cores exchange memory in 64-byte cache lines. Two threads writing different variables on the same line slow each other down as if they shared one variable. Pad hot per-thread data to its own line with `alignas(64)` (`std::hardware_destructive_interference_size` names the size).
+### Why tests don't help much
 
-Lock-free code is hard to get right; reach for it in single-producer/single-consumer queues and counters, measure, and use a mutex everywhere else.
+| Processor | What it does |
+|---|---|
+| x86 (most PCs and servers) | Gives normal loads and stores acquire and release anyway. A wrong order often works |
+| ARM (phones, Apple computers, many servers) | Really reorders. The same mistake shows up here |
+
+On both, the compiler can reorder. ThreadSanitizer knows the rules of the language, not those of the processor. So it reports a missing `release` on x86, too.
+
+### Before you write lock-free code
+
+Without a lock doesn't automatically mean faster. A mutex that nobody else holds costs about 20 ns. Good places for acquire and release are a flag, a pointer to finished data, and a queue between exactly two threads, which you build in the next lab. For everything else, take a mutex or a library that was tested by experts.
+
+### The complete program
+
+```cpp
+#include <atomic>
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <thread>
+#include <utility>
+
+struct Message {
+    int id = 0;
+    std::string text;
+};
+
+class Mailbox {                                               // for one message and two threads
+public:
+    void send(Message message) {
+        slot_ = std::move(message);                           // 1. normal memory
+        full_.store(true, std::memory_order_release);         // 2. publish it
+    }
+    const Message& receive() const {
+        while (!full_.load(std::memory_order_acquire)) {      // 3. wait for the flag
+            std::this_thread::yield();
+        }
+        return slot_;                                         // 4. sees everything from step 1
+    }
+
+private:
+    Message slot_;
+    std::atomic<bool> full_{false};
+};
+
+int main() {
+    Mailbox mailbox;
+    std::atomic<int> polls{0};
+    {
+        std::jthread sender([&] {
+            mailbox.send({42, "ready to go"});
+            polls.fetch_add(1, std::memory_order_relaxed);    // only a number for statistics
+        });
+        std::jthread receiver([&] {
+            const Message& message = mailbox.receive();
+            assert(message.id == 42 && message.text == "ready to go");
+            polls.fetch_add(1, std::memory_order_relaxed);
+        });
+    }
+    assert(polls == 2);                                       // join has ordered everything
+    std::cout << mailbox.receive().text << '\n';
+}
+```
+
+This program prints `ready to go`.
+
+### Practice
+
+1. Replace both orders in `Mailbox` with `relaxed` and compile with `-fsanitize=thread`. What does it report? (A data race on `slot_`.) Does the program still print the right text? (On x86 usually yes.) Undo it.
+2. Remove all orders, so that only `store(true)` and `load()` remain. Is the program still correct? (Yes. The default promises more, not less.)
+3. Swap the two lines of `send`. Why does `release` not help now? (It covers only what was written **before** it.)
+
+**Further reading:** [`std::memory_order`](https://en.cppreference.com/w/cpp/atomic/memory_order), [Acquire and release semantics](https://preshing.com/20120913/acquire-and-release-semantics/)
 
 ## Build a lock-free SPSC ring buffer
 id: spsc_ring
@@ -25667,6 +26189,474 @@ int main() {
 
 ### Editorial
 Each index has exactly one writer, so no compare-exchange is needed: the producer owns `tail_`, the consumer owns `head_`, and each reads the other's index to know how far it may go. The release store of `tail_` publishes the slot write that came before it; the consumer's acquire load of `tail_` guarantees it then reads the new value, not a stale one. The same pair on `head_` tells the producer a slot is free to overwrite. Counting indices up forever (and taking `% cap_`) distinguishes full from empty without wasting a slot; a `size_t` won't wrap in practice. With a mutex this ring is several times slower under contention, and with plain `size_t` indices it is a data race that the optimizer is free to break, even if it passes on x86. Real implementations use a power-of-two capacity so `%` becomes a mask, and cache each other's index locally to touch the shared cache line less often.
+
+## Review: threads
+id: cpp_threads_review
+minutes: 6
+summary: Choose the simplest way to share data between threads, and check a design for the typical mistakes.
+concepts: review, threads, mutex, condition variable, atomics
+
+**Goal:** decide how threads work together, starting with the simplest solution.
+
+### Decide
+
+Take the first row that fits:
+
+| Situation | Use |
+|---|---|
+| Each thread can have its own part and its own result | Split, `join`, combine |
+| The data never changes while the threads run | Nothing: reading is safe |
+| One number or flag | `std::atomic` with the default order |
+| Several values, or a container | `std::mutex` in the same class |
+| A thread has to wait for something | A mutex and a `std::condition_variable` |
+| Much reading, little writing, and a measurement shows that readers wait | `std::shared_mutex` |
+| Exactly one sender and one receiver, and every nanosecond counts | A ring buffer with acquire and release |
+
+### Questions for every class that threads share
+
+| Question | Good answer |
+|---|---|
+| Which mutex protects which member? | A comment next to the members says it |
+| Which steps belong together? | They are under **one** lock |
+| What happens while the lock is held? | No input or output, no unknown functions, no second lock in another order |
+| Who wakes up a thread that waits? | Every change that can make its condition true |
+| How does it end? | A flag, `notify_all`, and then `join` |
+
+### Which tool finds what?
+
+| Mistake | How it shows up |
+|---|---|
+| Data race | ThreadSanitizer |
+| Locks in different orders | ThreadSanitizer: `lock-order-inversion` |
+| Check and change under two locks | Only a test that provokes it, or careful reading |
+| A forgotten `notify` | The program hangs. Look with a debugger where each thread stands: `thread apply all bt` in gdb |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. A function that only reads also needs the lock.
+2. `wait` needs a condition, although it is woken up by `notify`.
+3. `n = n + 1` is wrong for an atomic, and ThreadSanitizer says nothing.
+
+The next lab combines these ideas and doesn't say which ones it needs.
+
+**Further reading:** [Thread support library](https://en.cppreference.com/w/cpp/thread), [Concurrency in the C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-concurrency)
+
+## Load every page only once
+id: load_once
+difficulty: hard
+minutes: 45
+summary: Build a cache for many threads that never loads the same page twice at the same time.
+concepts: mixed practice
+
+A web server creates pages, and each one takes a second. The finished pages are kept in memory. When a popular page is requested for the first time, 200 requests come at once, and all of them create the same page. The database doesn't survive this. Write a class that prevents it:
+
+```cpp
+class PageCache {
+public:
+    using Loader = std::function<std::string(const std::string& name)>;
+
+    explicit PageCache(Loader load);
+    std::string get(const std::string& name);
+    std::size_t size() const;
+};
+```
+
+`load` creates a page. It takes long and can throw. All functions of the class can be called by many threads at the same time.
+
+`get` returns the page with this name:
+
+- If the page is stored, `get` returns it at once.
+- If nobody is loading it, `get` calls `load(name)`, stores the result and returns it.
+- If another thread is loading it at this moment, `get` waits and returns the result of that thread. It doesn't call `load` itself.
+- **Different** pages can be loaded at the same time. A thread that loads a page must not hold up `get` for other pages, neither stored ones nor new ones.
+- If `load` throws, `get` throws the same exception, and so do all calls that are waiting for this page. Nothing is stored. The next `get` for this page tries again.
+
+`load` may call `get` for **other** pages, because some pages contain others. `size` returns the number of stored pages. Pages that are being loaded don't count.
+
+For example, 200 threads call `get("home")` at the same time. `load` runs once, and all 200 get its result.
+
+### Hints
+- A page has more than two states. Write them down, and what `get` does in each one.
+- Which code must not run while you hold the lock?
+- An exception can be kept and thrown again in another thread.
+- What do the waiting threads look at when the entry has already been removed from the map after an error? They need something that lives as long as the last one of them.
+
+### Starter
+```cpp
+#include <cstddef>
+#include <functional>
+#include <string>
+
+class PageCache {
+public:
+    using Loader = std::function<std::string(const std::string& name)>;
+
+    explicit PageCache(Loader load) {}
+    std::string get(const std::string& name) { return ""; }
+    std::size_t size() const { return 0; }
+};
+```
+
+### Solution
+```cpp
+#include <condition_variable>
+#include <cstddef>
+#include <exception>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <utility>
+
+class PageCache {
+public:
+    using Loader = std::function<std::string(const std::string& name)>;
+
+    explicit PageCache(Loader load) : load_(std::move(load)) {}
+
+    std::string get(const std::string& name) {
+        std::unique_lock lock(mutex_);
+        auto [it, added] = pages_.try_emplace(name);
+        if (!added) {                                         // stored, or another thread is loading it
+            const std::shared_ptr<Page> page = it->second;    // stays alive if the map forgets it
+            changed_.wait(lock, [&] { return page->state != State::loading; });
+            if (page->state == State::failed) std::rethrow_exception(page->error);
+            return page->text;
+        }
+
+        const std::shared_ptr<Page> page = it->second = std::make_shared<Page>();
+        lock.unlock();                                        // never call load_ with the lock
+        std::string text;
+        std::exception_ptr error;
+        try {
+            text = load_(name);
+        } catch (...) {
+            error = std::current_exception();
+        }
+
+        lock.lock();
+        if (error) {
+            page->error = error;
+            page->state = State::failed;
+            pages_.erase(name);                               // the next call tries again
+        } else {
+            page->text = std::move(text);
+            page->state = State::stored;
+            ++stored_;
+        }
+        changed_.notify_all();
+        if (error) std::rethrow_exception(error);
+        return page->text;
+    }
+
+    std::size_t size() const {
+        std::scoped_lock lock(mutex_);
+        return stored_;
+    }
+
+private:
+    enum class State { loading, stored, failed };
+    struct Page {
+        State state = State::loading;
+        std::string text;
+        std::exception_ptr error;
+    };
+
+    Loader load_;
+    mutable std::mutex mutex_;                                // protects everything below
+    std::condition_variable changed_;                         // a page is no longer loading
+    std::map<std::string, std::shared_ptr<Page>> pages_;
+    std::size_t stored_ = 0;
+};
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def replay(names, failures):
+    """One thread. A page "a/b" contains the page "a"; `failures` says how often a page fails first."""
+    left, stored, log = dict(failures), {}, []
+
+    def get(name):
+        if name in stored:
+            return stored[name]
+        log.append(name)
+        inner = f"{get(name.rpartition('/')[0])}>" if "/" in name else ""
+        if left.get(name, 0) > 0:
+            left[name] -= 1
+            raise ValueError(f"cannot load {name}")
+        stored[name] = f"{inner}<{name}>"
+        return stored[name]
+
+    out = []
+    for name in names:
+        try:
+            out.append(get(name))
+        except ValueError as error:
+            out.append(f"error: {error}")
+        out.append(str(len(stored)))
+    return [out, log]
+
+
+def reference(mode, names, failures, threads):
+    if mode == "replay":
+        return replay(names, failures)
+    if mode == "same page":
+        return ["loaded once", "all have the page", 1]
+    if mode == "different pages":
+        return ["loaded at the same time", threads]
+    if mode == "stored page during a load":
+        return ["not held up", 1, 2]
+    if mode == "error":
+        return ["the waiting threads share the error", 0, "<home>", 1]
+    return ["every page loaded once", len(set(names))]
+
+
+def case(mode, names=(), failures=(), threads=0):
+    return {"mode": mode, "names": list(names), "failures": [list(f) for f in failures], "threads": threads, "_name": mode}
+
+
+def cases():
+    return [
+        case("replay", ["a", "b", "a", "c", "b"]),
+        case("replay", ["a/b/c", "a", "a/b", "a/d"]),
+        case("replay", ["a", "a", "a", "b"], [["a", 2]]),
+        case("replay", ["a/b", "a/b", "a", "a/b"], [["a", 1], ["a/b", 1]]),
+        case("same page", threads=2),
+        case("same page", threads=16),
+        case("different pages", threads=6),
+        case("stored page during a load"),
+        case("error", threads=8),
+        case("many", [f"page {i * 7 % 40}" for i in range(400)], threads=8),
+    ]
+
+
+def build():
+    return Problem(slug="load_once", title="Load every page only once", difficulty="hard", summary="mixed practice",
+                   params=["mode", "names", "failures", "threads"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: sanitize=thread
+#include <atomic>
+#include <chrono>
+#include <map>
+#include <stdexcept>
+#include <thread>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+using namespace std::chrono_literals;
+
+// Waits until the condition is true, but not forever.
+template <class Condition>
+bool soon(Condition condition) {
+    const auto end = std::chrono::steady_clock::now() + 5s;
+    while (!condition()) {
+        if (std::chrono::steady_clock::now() > end) return false;
+        std::this_thread::yield();
+    }
+    return true;
+}
+
+gym::Raw list(const std::vector<std::string>& parts) {
+    std::string out = "[";
+    for (const std::string& part : parts) out += (out.size() > 1 ? "," : "") + part;
+    return gym::Raw{out + "]"};
+}
+
+gym::Raw replay(const std::vector<std::string>& names, std::map<std::string, int> failures) {
+    std::vector<std::string> out, log;
+    PageCache* self = nullptr;
+    PageCache cache([&](const std::string& name) {
+        log.push_back(name);
+        std::string inner;
+        if (const std::size_t slash = name.rfind('/'); slash != std::string::npos) inner = self->get(name.substr(0, slash)) + ">";
+        if (failures[name]-- > 0) throw std::runtime_error("cannot load " + name);
+        return inner + "<" + name + ">";
+    });
+    self = &cache;
+    for (const std::string& name : names) {
+        try {
+            out.push_back(cache.get(name));
+        } catch (const std::runtime_error& e) {
+            out.push_back(std::string("error: ") + e.what());
+        }
+        out.push_back(std::to_string(cache.size()));
+    }
+    return list({gym::dump(out), gym::dump(log)});
+}
+
+gym::Raw same_page(int threads) {
+    std::atomic<int> arrived{0}, loads{0}, right{0};
+    PageCache cache([&](const std::string& name) {
+        ++loads;
+        soon([&] { return arrived == threads; });
+        std::this_thread::sleep_for(50ms);                    // the others are inside get now
+        return "<" + name + ">";
+    });
+    {
+        std::vector<std::jthread> all;
+        for (int t = 0; t < threads; ++t) {
+            all.emplace_back([&] {
+                ++arrived;
+                if (cache.get("home") == "<home>") ++right;
+            });
+        }
+    }
+    return list({gym::dump(std::string(loads == 1 ? "loaded once" : "loaded more than once")),
+                 gym::dump(std::string(right == threads ? "all have the page" : "wrong page")), gym::dump(cache.size())});
+}
+
+gym::Raw different_pages(int threads) {
+    std::atomic<int> loading{0};
+    std::atomic<bool> together{true};
+    PageCache cache([&](const std::string& name) {
+        ++loading;
+        if (!soon([&] { return loading == threads; })) together = false;
+        return name;
+    });
+    {
+        std::vector<std::jthread> all;
+        for (int t = 0; t < threads; ++t) all.emplace_back([&, t] { cache.get("page " + std::to_string(t)); });
+    }
+    return list({gym::dump(std::string(together ? "loaded at the same time" : "loaded one after the other")), gym::dump(cache.size())});
+}
+
+gym::Raw stored_page() {
+    std::atomic<bool> loading{false}, done{false}, waited{true};
+    PageCache cache([&](const std::string& name) {
+        if (name == "slow") {
+            loading = true;
+            if (!soon([&] { return done.load(); })) waited = false;
+        }
+        return name;
+    });
+    cache.get("home");
+    std::size_t during = 0;
+    {
+        std::jthread slow([&] { cache.get("slow"); });
+        soon([&] { return loading.load(); });
+        cache.get("home");
+        during = cache.size();
+        done = true;
+    }
+    return list({gym::dump(std::string(waited ? "not held up" : "held up by another page")), gym::dump(during), gym::dump(cache.size())});
+}
+
+gym::Raw error(int threads) {
+    std::atomic<int> arrived{0}, loads{0}, errors{0}, finished{0};
+    std::atomic<bool> broken{true};
+    // The threads share one exception object. ThreadSanitizer can't see the reference count that orders its
+    // destruction, so nobody lets go of it before all threads have read it.
+    auto finish = [&] {
+        ++finished;
+        soon([&] { return finished == threads; });
+    };
+    PageCache cache([&](const std::string& name) {
+        ++loads;
+        if (broken) {
+            soon([&] { return arrived == threads; });
+            std::this_thread::sleep_for(100ms);
+            throw std::out_of_range("database is down");
+        }
+        return "<" + name + ">";
+    });
+    {
+        std::vector<std::jthread> all;
+        for (int t = 0; t < threads; ++t) {
+            all.emplace_back([&] {
+                ++arrived;
+                try {
+                    cache.get("home");
+                    finish();
+                } catch (const std::out_of_range& e) {
+                    if (std::string(e.what()) == "database is down") ++errors;
+                    finish();
+                } catch (...) {
+                    finish();
+                }
+            });
+        }
+    }
+    // A thread that comes too late starts a new load. That is correct, but it can't be true for all of them.
+    const std::string shared = errors < threads ? "some threads got no error, or another one"
+                               : loads == threads ? "every thread loaded the page itself" : "the waiting threads share the error";
+    const std::size_t after = cache.size();
+    broken = false;
+    const std::string page = cache.get("home");
+    return list({gym::dump(shared), gym::dump(after), gym::dump(page), gym::dump(cache.size())});
+}
+
+gym::Raw many(const std::vector<std::string>& names, int threads) {
+    std::atomic<int> loads{0};
+    std::atomic<bool> right{true};
+    PageCache cache([&](const std::string& name) {
+        ++loads;
+        std::this_thread::sleep_for(1ms);
+        return "<" + name + ">";
+    });
+    {
+        // Relaxed: these flags must not order the threads, or ThreadSanitizer would miss an unlocked size().
+        constexpr auto relaxed = std::memory_order_relaxed;
+        std::atomic<int> running{threads};
+        std::jthread watcher([&] {
+            for (std::size_t last = 0; running.load(relaxed) > 0; std::this_thread::yield()) {
+                const std::size_t now = cache.size();
+                if (now < last) right.store(false, relaxed);
+                last = now;
+            }
+        });
+        std::vector<std::jthread> all;
+        for (int t = 0; t < threads; ++t) {
+            all.emplace_back([&] {
+                for (const std::string& name : names) {
+                    if (cache.get(name) != "<" + name + ">") right.store(false, relaxed);
+                }
+                running.fetch_sub(1, relaxed);
+            });
+        }
+    }
+    const bool once = static_cast<std::size_t>(loads) == cache.size();
+    return list({gym::dump(std::string(!right ? "wrong page" : once ? "every page loaded once" : "pages loaded more than once")),
+                 gym::dump(cache.size())});
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto mode = gym::as<std::string>(args[0]);
+        const auto names = gym::as<std::vector<std::string>>(args[1]);
+        std::map<std::string, int> failures;
+        for (const gym::Json& f : args[2].items) failures[gym::as<std::string>(f[0])] = gym::as<int>(f[1]);
+        const auto threads = gym::as<int>(args[3]);
+        return gym::timed([&] {
+            if (mode == "replay") return replay(names, failures);
+            if (mode == "same page") return same_page(threads);
+            if (mode == "different pages") return different_pages(threads);
+            if (mode == "stored page during a load") return stored_page();
+            if (mode == "error") return error(threads);
+            return many(names, threads);
+        });
+    });
+}
+```
+
+### Editorial
+The important decision is what the map contains. If it contains only finished pages, a second thread can't see that the first one is already working. So the entry is created **before** loading, with the state `loading`. Whoever creates it loads the page. Everybody else waits for the state to change.
+
+`load_` runs without the lock. Otherwise all other pages would wait for one second, and a page that contains another one would block itself. Between `unlock` and `lock`, the state protects the entry: only one thread has created it, and only this thread completes it.
+
+After an error, the entry must leave the map, so that the next call tries again. But the waiting threads still need the exception. That is why the map holds a `std::shared_ptr`. Each waiting thread has its own copy, and the entry is destroyed only when the last one is done. `std::exception_ptr` keeps the exception with its original type.
+
+`notify_all` is necessary, because all waiting threads need the result, and because threads for other pages sleep on the same condition variable. With `notify_one`, the wrong one could wake up and go back to sleep.
+
+The pages in `size` are counted separately. `pages_.size()` would include those that are being loaded.
+
+This technique is called **single flight**. The next chapter has a tool that shortens it: a `std::shared_future` is a result that many threads can wait for, with its exception.
 
 # 19 · Modern concurrency: futures, stop tokens, semaphores and coroutines
 Results and errors across threads, cooperative cancellation, C++20 coordination types, and coroutines.
