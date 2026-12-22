@@ -16398,80 +16398,467 @@ Nested groups need no nested objects here. Only the outermost group forms a step
 The steps that can be undone are in a `std::deque`, because the limit removes the oldest one at the front. With a vector, all others would have to move up.
 
 # 13 · Vocabulary types and zero-copy text
-`optional`, `variant` and `string_view` say what a function returns without extra allocations.
+Read text without copying it, turn it into numbers safely, and say in the return type what can go wrong.
 
-## Describe results with types
+## Read text without copying it
 id: cpp17_views
 minutes: 10
-summary: string_view, optional, variant as a result-or-error, structured bindings and from_chars.
-concepts: C++17, string_view, optional, variant, from_chars, charconv
+summary: Use std::string_view to look at parts of a text without creating new strings.
+concepts: string_view, zero-copy, parsing, transparent comparison
+
+**Goal:** split text into parts without allocating memory for each part. You need `std::string` with `find` and `substr`, and references.
+
+A service reads settings such as `host=db1.example.com;port=5432`. With `std::string`, each call of `substr` creates a new string and copies the characters. For millions of lines, the program spends much of its time on copies that it throws away a moment later. The characters are already in memory. You only need to say where a part begins and how long it is.
+
+### A pointer and a length
+
+That is exactly what `std::string_view` from `<string_view>` stores. It doesn't own any characters:
+
+<figure>
+<svg viewBox="0 0 560 170" width="560" role="img" aria-label="The string host=db1;port=5432 in memory, with two views: key points to host with length 4, value points to db1 with length 3." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M20 60h520v36H20z"/>
+<path d="M20 52v-8h106v8M164 52v-8h76v8"/>
+</g>
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="280" y="84" textLength="510" lengthAdjust="spacing">host=db1;port=5432</text>
+<text x="73" y="32">key: size 4</text><text x="210" y="32">value: size 3</text>
+<text x="280" y="126">the characters belong to one std::string</text>
+<text x="280" y="152">each view is only a pointer and a length</text>
+</g>
+</svg>
+<figcaption>Two views into the same string. Nothing is copied.</figcaption>
+</figure>
+
+### What a view can do
+
+With `std::string_view v = "host=db1";`:
+
+| Write | Result | Cost |
+|---|---|---|
+| `v.size()`, `v[0]`, `v == "x"`, `for (char c : v)` | As with `std::string` | The same |
+| `v.find('=')` | `4`, or `std::string_view::npos` if there is none | The same |
+| `v.substr(5)` | A view of `db1` | Nothing is copied |
+| `v.remove_prefix(5)` | `v` itself now begins at `db1` | Nothing is copied |
+| `v.remove_suffix(1)` | `v` loses its last character | Nothing is copied |
+| `v.starts_with("host")` | `true` | |
+| `std::string(v)` | A new string with its own characters | A copy, and you can see it |
+
+You can't change the characters through a view. `remove_prefix` changes only the view, not the text. If you remove more characters than there are, the behavior is undefined, so check first.
+
+### Which parameter type?
+
+| The function | Parameter |
+|---|---|
+| only reads the text | `std::string_view text`, by value |
+| keeps the text | `std::string text`, then `std::move` it into the member |
+| changes the caller's text | `std::string& text` |
+| passes it on to a function that needs a `const std::string&` or a C string | `const std::string& text` |
+
+A `std::string_view` parameter accepts a string, a literal and a part of another text, all without a copy. The last row has a reason: a view has no `'\0'` at its end. `v.data()` of `host` is a pointer to `host=db1`, and a C function would read on past the end of the view.
+
+### Look up a view in a map
+
+`std::map<std::string, int>` wants a `std::string` for `find`, so you would have to copy the key. With the comparison `std::less<>`, the map compares its keys directly with a view:
+
+```cpp
+std::map<std::string, int, std::less<>> hits;
+auto it = hits.find(key);        // key is a std::string_view: no copy
+```
+
+### The complete program
 
 ```cpp
 #include <cassert>
-#include <charconv>
 #include <iostream>
-#include <optional>
+#include <map>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <variant>
-#include <vector>
 
-std::optional<int> to_int(std::string_view s) {
-    int value = 0;
-    auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), value);
-    if (ec != std::errc() || end != s.data() + s.size()) return std::nullopt;   // all consumed?
-    return value;
+// Returns the part before the first separator and removes both from rest.
+std::string_view next_part(std::string_view& rest, char separator) {
+    std::size_t end = rest.find(separator);
+    std::string_view part = rest.substr(0, end);                   // with npos: everything
+    rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1);
+    return part;
 }
 
-enum class ParseError { syntax, bad_tag };
-using Fields = std::vector<std::pair<int, std::string_view>>;   // views into the message
+// The value of a key in "key=value;key=value", or an empty view.
+std::string_view setting(std::string_view text, std::string_view wanted) {
+    while (!text.empty()) {
+        std::string_view value = next_part(text, ';');
+        std::string_view key = next_part(value, '=');              // value keeps what follows the =
+        if (key == wanted) return value;
+    }
+    return {};
+}
 
-std::variant<Fields, ParseError> parse(std::string_view msg) {  // "8=FIX|35=D|" style: tag=value|...
-    Fields out;
-    while (!msg.empty()) {
-        auto bar = msg.find('|');
-        if (bar == std::string_view::npos) return ParseError::syntax;
-        std::string_view field = msg.substr(0, bar);   // no copy, no allocation
-        msg.remove_prefix(bar + 1);
-        auto eq = field.find('=');
-        if (eq == std::string_view::npos) return ParseError::syntax;
-        auto tag = to_int(field.substr(0, eq));
-        if (!tag) return ParseError::bad_tag;
-        out.emplace_back(*tag, field.substr(eq + 1));
+int main() {
+    std::string line = "host=db1.example.com;port=5432";
+    std::string_view host = setting(line, "host");
+    assert(host == "db1.example.com");
+    assert(host.data() == line.data() + 5);                        // the same characters, not a copy
+    assert(setting(line, "port") == "5432");
+    assert(setting(line, "user").empty());
+
+    std::map<std::string, int, std::less<>> hits{{"db1.example.com", 7}};
+    auto it = hits.find(host);
+    assert(it != hits.end() && it->second == 7);
+
+    std::cout << host << ' ' << it->second << '\n';
+}
+```
+
+This program prints `db1.example.com 7`.
+
+`rest` is a reference to a view: `next_part` moves the beginning of the caller's view. The text itself never changes.
+
+### Practice
+
+1. Add an assert that shows where the view of `5432` begins in `line`. (At `line.data() + 26`.)
+2. Remove `std::less<>` from the map. Why does `hits.find(host)` no longer compile? (A view isn't converted to a `std::string` silently, because that would be a hidden copy.) Undo it.
+3. What does `setting("a=1=2", "a")` return? (`1=2`: only the first `=` separates.)
+
+**Further reading:** [`std::string_view`](https://en.cppreference.com/w/cpp/string/basic_string_view), [Use a view to refer to character sequences](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rstr-view)
+
+## When a view outlives its text
+id: cpp_view_lifetimes
+minutes: 8
+summary: Recognize views whose characters are gone, and decide when a function has to return a string.
+concepts: string_view, span, lifetimes, temporaries, ownership
+
+**Goal:** decide for each view whether its characters still exist. You need `std::string_view` and the lifetimes of objects from chapter 11.
+
+A function turns a name into capital letters and returns a `std::string_view`. The tests pass, because they use short names. In production, some of the long names in the log are garbage.
+
+### One question
+
+A view doesn't keep its characters alive. So ask of every view: **who owns the characters, and does the owner live longer than the view?**
+
+| Use | Safe? | Reason |
+|---|---|---|
+| Parameter | Yes | The caller's text lives until the function returns |
+| Return value that points into a parameter | Yes, if the caller's text lives on | The caller owns the characters |
+| Return value that points into a local string | **No** | The string is destroyed at the end of the function |
+| View of a literal such as `"GET"` | Yes | Literals exist as long as the program runs |
+| Member, or element of a container | Only if the owner certainly lives longer | The view remains when the call is long over |
+
+The rule that follows: a function that **selects** text can return a view. A function that **creates** text returns a `std::string`.
+
+### Four ways to lose the characters
+
+| Code | What happens |
+|---|---|
+| `std::string_view v = make_name();` | The function returns a string. It is destroyed at the semicolon |
+| `std::string_view v = a + b;` | The same: the sum is a temporary string |
+| `v = line; line += "more";` | The string may move its characters to a larger block |
+| `names.push_back(first_word(line));` in a loop with `std::getline` | The next line overwrites the characters |
+
+In the last case, a `std::vector<std::string>` solves the problem: it copies the characters.
+
+### Why tests often miss it
+
+A `std::string` keeps short texts inside the object itself instead of on the heap. With the standard library of GCC, that is up to 15 characters. If such a string dies, its characters often stay in place for a while, and the view seems to work. So test with texts of more than 15 characters and with AddressSanitizer. It then reports `heap-use-after-free`.
+
+This also matters for moves. When a long string is moved, its characters stay in the same place on the heap. When a short string is moved, they are copied into the new object. So a view of a string that has been moved is right for long texts and wrong for short ones.
+
+### The same for other elements
+
+`std::span<const int>` from `<span>` is for numbers what a view is for characters: a pointer and a length for the elements of a vector or an array. The same question applies: after `push_back`, a span of the vector may be invalid, just like an iterator.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// Selects: the result points into the caller's text.
+std::string_view first_word(std::string_view text) { return text.substr(0, text.find(' ')); }
+
+// Creates: the result must own its characters.
+std::string upper(std::string_view text) {
+    std::string out(text);
+    for (char& c : out) {
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
     }
     return out;
 }
 
+int sum(std::span<const int> values) {
+    int total = 0;
+    for (int v : values) total += v;
+    return total;
+}
+
 int main() {
-    assert(to_int("42") == 42 && to_int("-7") == -7);
-    assert(!to_int(" 42") && !to_int("+42") && !to_int("42x") && !to_int(""));
+    std::string line = "authentication-service started";
+    std::string_view word = first_word(line);
+    assert(word.data() == line.data());                 // still the characters of line
 
-    std::string msg = "8=FIX.4.4|35=D|55=AAPL|";
-    auto r = parse(msg);
-    if (auto* fields = std::get_if<Fields>(&r)) {
-        for (const auto& [tag, value] : *fields) std::cout << tag << ':' << value << ' ';   // structured binding
-    }
-    std::cout << '\n';
-    assert(std::get<ParseError>(parse("8=FIX|x=1|")) == ParseError::bad_tag);
-    assert(std::get<ParseError>(parse("8=FIX")) == ParseError::syntax);
+    std::string loud = upper(word);                     // the owner has a name and stays alive
+    std::vector<std::string> kept{std::string(word)};   // to keep it: copy the characters
+    line = "next line";                                 // from here on, don't use word any more
 
-    std::optional<std::string> nick;             // "a string or nothing"
-    assert(nick.value_or("anonymous") == "anonymous");
-    nick = "ada";
-    assert(nick.has_value() && *nick == "ada");
+    std::vector<int> latencies{12, 5, 7, 30};
+    assert(sum(latencies) == 54);
+    assert(sum(std::span(latencies).subspan(1, 2)) == 12);
+
+    std::cout << loud << ' ' << kept[0] << '\n';
 }
 ```
 
-The program prints `8:FIX.4.4 35:D 55:AAPL`.
+This program prints `AUTHENTICATION-SERVICE authentication-service`.
 
-`std::string_view` is a pointer and a length. `substr`, `find` and `remove_prefix` on a view allocate nothing; the caller keeps the characters alive. The fields returned above point into `msg`, so they are valid only while `msg` is. A view isn't null-terminated, so don't pass `.data()` to a C function that expects a C string. Take `std::string_view` by value for read-only text parameters: it accepts a `std::string`, a literal or a slice.
+### Practice
 
-`std::optional<T>` is "a T or nothing". It replaces sentinels like `-1` that collide with real values. `*opt` on an empty optional is undefined; `value()` throws; `value_or(x)` supplies a default.
+1. Let `upper` return a `std::string_view` and compile with `-Wall` and AddressSanitizer. What do you see? (The program stops with an error when it uses `loud`.) Undo it.
+2. Write `std::string_view word = first_word(line + "!");` and print `word`. Which string has died? (The temporary `line + "!"`, at the semicolon.)
+3. Look for a member of the type `std::string_view` or `const char*` in one of your programs. Who owns the characters?
 
-`std::variant<Fields, ParseError>` is "exactly one of these": here a result or the reason it failed. `std::get_if` returns a pointer or null, `std::get` throws on the wrong alternative.
+**Further reading:** [`std::span`](https://en.cppreference.com/w/cpp/container/span), [Lifetime of temporaries](https://en.cppreference.com/w/cpp/language/lifetime)
 
-`std::from_chars` (in `<charconv>`) parses numbers with no locale, no allocation and no exceptions, and reports where it stopped, so check that it consumed the whole field. It doesn't skip whitespace or accept `+`; for signed types it accepts a leading `-`. `std::stoi` by contrast skips leading whitespace, ignores trailing garbage and throws.
+## Fix the bug: header names that change
+id: fix_header_names
+difficulty: easy
+minutes: 10
+concepts: debugging, string_view, dangling, ownership
+
+HTTP header names don't depend on case, so a proxy lowercases them. `header_names(raw)` takes a block of header lines separated by `\n` and returns the lowercased name of each line that has a `:`, in order. Names contain ASCII characters only.
+
+`"Host: a.example\nContent-Type: text/html"` gives `{"host", "content-type"}`.
+
+The proxy sometimes logs garbage instead of names, mostly for the long ones. Fix it. You may change the function's return type; the grader accepts any vector of something that converts to `std::string`.
+
+### Hints
+- What owns the characters of `name` when the function returns?
+- The lowercased text exists nowhere in `raw`, so no view of `raw` can represent it.
+
+### Starter
+```cpp
+#include <cctype>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+std::vector<std::string_view> header_names(const std::string& raw) {
+    std::vector<std::string_view> names;
+    std::istringstream in(raw);
+    for (std::string line; std::getline(in, line);) {
+        std::size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        std::string name = line.substr(0, colon);
+        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        names.push_back(name);
+    }
+    return names;
+}
+```
+
+### Solution
+```cpp
+#include <cctype>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+std::vector<std::string> header_names(const std::string& raw) {
+    std::vector<std::string> names;
+    std::istringstream in(raw);
+    for (std::string line; std::getline(in, line);) {
+        std::size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        std::string name = line.substr(0, colon);
+        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        names.push_back(std::move(name));        // the vector owns the text
+    }
+    return names;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(raw):
+    return [line.split(":", 1)[0].lower() for line in raw.split("\n") if ":" in line]
+
+
+CASES = [
+    "Strict-Transport-Security: max-age=1\nHost: a.example\nContent-Type: text/html",
+    "Host: a",
+    "",
+    "no colon here\nX: 1\n: empty name\n",
+    "\n".join(f"X-Internal-Trace-Header-{i}: v:{i}" for i in range(300)),
+]
+
+
+def cases():
+    return [{"raw": c} for c in CASES]
+
+
+def build():
+    return Problem(slug="fix_header_names", title="Fix the bug: header names that change", difficulty="easy",
+                   summary="debugging, string_view, dangling, ownership", params=["raw"],
+                   reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto raw = gym::as<std::string>(args[0]);
+        return gym::timed([&] {
+            auto names = header_names(raw);
+            std::vector<std::string> out;
+            for (const auto& name : names) out.emplace_back(name);
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+`name` is a local string that is destroyed at the end of every loop turn, and the vector keeps a pointer to where its characters were. Short names live inside `name` itself, on the stack, so they may still look right or show the next line's name; long ones are read from freed heap memory.
+
+Views of `raw` would be fine if the names were returned as written, since the caller owns `raw`. Lowercasing makes new text, and new text needs an owner: return `std::string`s and move each one into the vector. If allocations mattered, you could return views in the original case and compare them case-insensitively, which moves the work to the comparison.
+
+## Say in the type what can happen
+id: cpp_results
+minutes: 10
+summary: Choose between optional, a result with an error, and a struct, and take results apart with structured bindings.
+concepts: optional, variant, error handling, structured bindings, nodiscard
+
+**Goal:** design a return type that the caller can't misunderstand. You need `std::optional` from chapter 11 and `std::variant` from chapter 12.
+
+`int find_port(…)` returns `-1` if there is no port. One caller forgets the check and connects to port -1. Another function returns `0` for "not set", although 0 is a valid value there. Nothing in the type warns the caller.
+
+### Which type?
+
+| What can happen | Return type | Example |
+|---|---|---|
+| There is always a result | `T` | The length of a text |
+| There may be no result, and the reason is obvious | `std::optional<T>` | A key isn't in the map |
+| It can fail, and the caller needs the reason | `std::variant<T, Error>` | A file has a mistake in line 7 |
+| Several values belong together | A `struct` with names | Quotient and remainder |
+
+C++23 has `std::expected<T, Error>` for the third row. It is made for this purpose, but older compilers don't have it. Chapter 16 compares these types with exceptions.
+
+### Get the value out
+
+With `std::optional<int> port`:
+
+| Write | If there is a value | If it is empty |
+|---|---|---|
+| `if (port)` | `true` | `false` |
+| `*port` | The value | **Undefined behavior** |
+| `port.value()` | The value | Throws `std::bad_optional_access` |
+| `port.value_or(80)` | The value | `80` |
+| `port == 0` | Compares the value | `false` |
+
+Look at the difference between the first and the last row: an optional that contains 0 is **not** empty. `if (port)` asks whether there is a value, not which one.
+
+A `variant` with an error is asked with `std::get_if`, as in chapter 12:
+
+```cpp
+if (const Error* error = std::get_if<Error>(&result)) { … }
+```
+
+### Take several values apart
+
+A **structured binding** gives names to the parts of a struct, a pair or an array:
+
+| Write | Meaning |
+|---|---|
+| `auto [name, port] = server;` | Copies the server, and names the parts of the copy |
+| `const auto& [name, port] = server;` | No copy, only for reading |
+| `auto& [name, port] = server;` | Changes the original |
+| `for (const auto& [key, value] : map)` | Each pair of a map |
+
+The names follow the order of the members. If two members have the same type, the compiler doesn't notice when you swap them.
+
+### Don't let the result get lost
+
+`[[nodiscard]]` in front of a function makes the compiler warn if a caller ignores the result. This is useful whenever the result says that something went wrong.
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+
+struct Server {
+    std::string name;
+    int port = 0;
+};
+
+struct Error {
+    std::string reason;
+};
+
+using Ports = std::map<std::string, int, std::less<>>;
+
+// Not found is a normal answer: optional.
+std::optional<int> find_port(const Ports& ports, std::string_view name) {
+    auto it = ports.find(name);
+    if (it == ports.end()) return std::nullopt;
+    return it->second;
+}
+
+// The caller wants to know why: variant.
+[[nodiscard]] std::variant<Server, Error> choose(const Ports& ports, std::string_view name) {
+    if (name.empty()) return Error{"no name"};
+    std::optional<int> port = find_port(ports, name);
+    if (!port) return Error{"unknown server " + std::string(name)};
+    return Server{std::string(name), *port};
+}
+
+int main() {
+    Ports ports{{"db", 5432}, {"web", 80}, {"test", 0}};
+
+    assert(find_port(ports, "web") == 80);
+    assert(find_port(ports, "test").has_value());          // 0 is a value
+    assert(find_port(ports, "mail").value_or(25) == 25);
+
+    int highest = 0;
+    for (const auto& [name, port] : ports) highest = std::max(highest, port);
+    assert(highest == 5432);
+
+    for (std::string_view wanted : {"db", "mail"}) {
+        std::variant<Server, Error> result = choose(ports, wanted);
+        if (const Error* error = std::get_if<Error>(&result)) {
+            std::cout << error->reason << '\n';
+        } else {
+            const auto& [name, port] = std::get<Server>(result);
+            std::cout << name << ':' << port << ", ";
+        }
+    }
+}
+```
+
+This program prints `db:5432, unknown server mail`.
+
+### Practice
+
+1. Call `choose(ports, "db");` without using the result. What does the compiler say? (A warning about `nodiscard`.)
+2. Replace `find_port(ports, "test").has_value()` with `find_port(ports, "test").value_or(0) != 0`. Why does the assert fail now? (`value_or` makes "0" and "nothing" look the same.) Undo it.
+3. Write `for (auto [name, port] : ports) port += 1;`. Do the ports in the map change? (No, each pair is copied. With `auto&` they do.)
+
+**Further reading:** [`std::optional`](https://en.cppreference.com/w/cpp/utility/optional), [Structured bindings](https://en.cppreference.com/w/cpp/language/structured_binding), [`nodiscard`](https://en.cppreference.com/w/cpp/language/attributes/nodiscard)
 
 ## Return the first online reading
 id: first_online
@@ -16559,59 +16946,113 @@ std::optional<int> solve(const std::vector<std::pair<int, int>>& xs) {
 
 ## Parse numbers with from_chars
 id: cpp_from_chars
-minutes: 6
-summary: std::from_chars parses a number from a character range with no allocation, no locale and explicit errors.
-concepts: from_chars, string_view, std::errc, parsing
+minutes: 9
+summary: Turn a part of a text into a number without a copy, and check that all of it was a number.
+concepts: from_chars, to_chars, string_view, std::errc, parsing
+
+**Goal:** read numbers from a view and reject everything that isn't completely a number. You need `std::string_view` and structured bindings.
+
+In chapter 4, `std::stoi` turned `17 apples` into 17. It also needs a `std::string`, so a view would have to be copied first. For input from a file or from the network you want neither.
+
+### One call, two answers
+
+`std::from_chars` from `<charconv>` reads the characters between two pointers. It writes the number to a variable and returns two things:
+
+```cpp
+int value = 0;
+auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+```
+
+`end` points to the first character that wasn't used. `error` is `std::errc{}` if a number was read:
+
+| Text | `error` | `end` points to | `value` |
+|---|---|---|---|
+| `42` | `std::errc{}` | The end | 42 |
+| `-7` | `std::errc{}` | The end | -7 |
+| `42ms` | `std::errc{}` | `m` | 42 |
+| `ms`, `+42`, `42` after a space, an empty text | `std::errc::invalid_argument` | The beginning | Unchanged |
+| `99999999999` | `std::errc::result_out_of_range` | The end | Unchanged |
+
+The third row is the trap: `42ms` is **not** an error for `from_chars`. If the whole text must be a number, check both: no error, **and** `end` is the end of the text.
+
+### Compared with the other ways
+
+| | `std::stoi` | `std::from_chars` |
+|---|---|---|
+| Input | `std::string` | Any range of characters |
+| Leading spaces, `+` | Accepts them | Rejects them |
+| Error | Throws an exception | Returns an error code |
+| Depends on the language settings of the program | Yes | No |
+
+For other types and bases:
+
+| You need | Write |
+|---|---|
+| `long long`, `unsigned`, `double` | The same call with a variable of this type |
+| Hexadecimal | `std::from_chars(first, last, value, 16)`, without `0x` in the text |
+| A number as text | `std::to_chars(first, last, value)` writes into your buffer |
+
+An unsigned type also rejects a minus sign. If a format forbids leading zeros, such as in `007`, check this yourself: `from_chars` accepts them.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <charconv>
 #include <iostream>
+#include <optional>
 #include <string_view>
 #include <system_error>
 
-// the whole of s must be an int
-bool parse_int(std::string_view s, int& out) {
-    auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), out);
-    return ec == std::errc() && ptr == s.data() + s.size();
+// The whole text must be an int.
+std::optional<int> to_int(std::string_view text) {
+    int value = 0;
+    const char* last = text.data() + text.size();
+    auto [end, error] = std::from_chars(text.data(), last, value);
+    if (error != std::errc{} || end != last) return std::nullopt;
+    return value;
+}
+
+// "250ms" or "3s" in milliseconds: here the rest is the unit.
+std::optional<int> to_ms(std::string_view text) {
+    int value = 0;
+    const char* last = text.data() + text.size();
+    auto [end, error] = std::from_chars(text.data(), last, value);
+    if (error != std::errc{} || value < 0) return std::nullopt;
+    text.remove_prefix(static_cast<std::size_t>(end - text.data()));
+    if (text == "ms") return value;
+    if (text == "s" && value <= 1'000'000) return value * 1000;
+    return std::nullopt;
 }
 
 int main() {
-    int v = 0;
-    assert(parse_int("-42", v) && v == -42);
-    assert(!parse_int("", v));                      // no digits: invalid_argument
-    assert(!parse_int("+7", v));                    // no '+' and no leading spaces
-    assert(!parse_int("12ms", v));                  // stopped early: ptr points at 'm'
-    assert(!parse_int("99999999999", v));           // result_out_of_range
+    assert(to_int("42") == 42);
+    assert(to_int("-7") == -7);
+    for (std::string_view bad : {"", "ms", " 42", "+42", "42ms", "99999999999"}) assert(!to_int(bad));
 
-    std::string_view line = "cpu=93";
-    auto eq = line.find('=');
-    std::string_view value = line.substr(eq + 1);   // a view: no copy
-    int cpu = 0;
-    auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), cpu);
-    assert(ec == std::errc() && end == line.data() + line.size());
+    assert(to_ms("250ms") == 250);
+    assert(to_ms("3s") == 3000);
+    assert(!to_ms("3") && !to_ms("3 s") && !to_ms("-1s"));
 
-    long long total = 0;
-    std::string_view rest = "5 17 20";
-    while (!rest.empty()) {
-        long long x = 0;
-        auto [p, e] = std::from_chars(rest.data(), rest.data() + rest.size(), x);
-        if (e != std::errc()) break;
-        total += x;
-        rest.remove_prefix(p - rest.data());        // drop what was parsed
-        if (!rest.empty()) rest.remove_prefix(1);   // and the separator
-    }
-    std::cout << cpu << ' ' << total << '\n';
+    char buffer[16];
+    auto [end, error] = std::to_chars(buffer, buffer + sizeof buffer, 255, 16);
+    assert(error == std::errc{});
+    std::string_view hex(buffer, static_cast<std::size_t>(end - buffer));
+    std::cout << to_ms("3s").value() << ' ' << hex << '\n';
 }
 ```
 
-The program prints `93 42`.
+This program prints `3000 ff`.
 
-`std::from_chars(first, last, value)` (`<charconv>`) reads a number from the characters in `[first, last)`. It allocates nothing, ignores the locale, doesn't throw and accepts no leading whitespace and no `+`, only an optional `-` for signed types. It returns `{ptr, ec}`: `ptr` points just past the last character used, and `ec` is `std::errc()` on success, `std::errc::invalid_argument` when there are no digits or `std::errc::result_out_of_range` when the value doesn't fit. On failure `value` is left unchanged.
+`to_ms` uses the third row of the first table on purpose: `end` says where the unit begins. `to_chars` writes no `'\0'`, so the length of the result comes from `end` too.
 
-`from_chars` stops at the first character that isn't part of the number and still reports success. To require the whole field, also check `ptr == last`.
+### Practice
 
-It pairs with `std::string_view`. `substr` and `remove_prefix` move a view's start without copying, and `data()` gives the pointer to pass. A view isn't null-terminated, which is why the C functions (`atoi`, `strtol`) can't be used on it safely, and `from_chars` can.
+1. Remove `|| end != last` from `to_int`. Which of the bad texts gets through? (Only `42ms`.) Undo it.
+2. What does `to_int("007")` return? (7.)
+3. Why does `to_ms` check that `value` is at most a million before it multiplies? (`value * 1000` could overflow an `int`, and that is undefined behavior.)
+
+**Further reading:** [`std::from_chars`](https://en.cppreference.com/w/cpp/utility/from_chars), [`std::to_chars`](https://en.cppreference.com/w/cpp/utility/to_chars)
 
 ## Parse a list of integers without copies
 id: parse_ints
@@ -16724,195 +17165,119 @@ int main() {
 ### Editorial
 `find`, `substr` and `remove_prefix` on a `string_view` only move a pointer and a length. `from_chars` parses in place without locale or exceptions, and reports where it stopped: checking only `ec` would accept `"12abc"` as 12. Leading zeros are accepted, as `from_chars` does.
 
-## When a view outlives its string
-id: cpp_view_lifetimes
-minutes: 6
-summary: string_view and span don't own anything. Which expressions leave them dangling, and when to return a string instead.
-concepts: string_view, span, lifetimes, temporaries, ownership
+## Take a record apart by positions
+id: field_trace
+minutes: 8
+summary: Remember where the fields of a message begin, and report the position of a mistake.
+concepts: string_view, from_chars, parsing, positions, checksums
+
+**Goal:** parse a format with several fields and keep the positions that you need later. You need `std::string_view` and `from_chars`.
+
+A device sends `T=21;H=40;C=5;`. Each field has a name, `=`, a value and `;` at the end. The value of the last field is the sum of all characters before it, modulo 10. To check the sum, you must know where the last field begins. If you only cut off the beginning of the view again and again, this position is lost.
+
+### Views or positions?
+
+| Way | Good for | Watch for |
+|---|---|---|
+| Shorten the view with `remove_prefix` | Reading from the front to the back | The beginning of the message is lost |
+| Leave the view alone, and move a position: `text.find(';', begin)` | Checksums, lengths and error messages | `substr` takes a **length**, not an end: `text.substr(begin, end - begin)` |
+
+### One step
+
+For `T=21;H=40;C=5;` with `begin = 5`:
+
+| Step | Value |
+|---|---|
+| `end = text.find(';', begin)` | 9 |
+| `field = text.substr(begin, end - begin)` | `H=40` |
+| `eq = field.find('=')` | 1, counted **from the start of the field** |
+| `field.substr(0, eq)` | `H` |
+| `field.substr(eq + 1)` | `40` |
+| `begin = end + 1` | 10, the start of the next field |
+
+Positions in `field` and in `text` differ by `begin`. Mixing them up is the most common mistake in such code.
+
+### Check in an order that you choose
+
+A message can have several mistakes at once. Decide which one is reported, and write it down. A good order goes from the outside to the inside:
+
+1. The form: does each field end with `;`, and does it have a `=`?
+2. The single values: are they numbers?
+3. The message as a whole: does the checksum match?
+
+Every step may then rely on the ones before it.
+
+### Characters as numbers
+
+For a checksum, add up the bytes as `unsigned char`. A plain `char` can be negative: with GCC on a PC, the bytes of `é` are -61 and -87. The result would then depend on the machine.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <iostream>
-#include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
-// Safe: the result points into the argument, which the caller owns.
-std::string_view first_word(std::string_view text) { return text.substr(0, text.find(' ')); }
+struct Field {
+    std::size_t begin = 0;         // position in the message
+    std::string_view name;
+    std::string_view value;
+};
 
-// Also safe: the text is new, so the function returns an owner.
-std::string shout(std::string_view text) {
-    std::string out(text);
-    for (char& c : out) c = (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
-    return out;
+struct Mistake {
+    std::size_t position = 0;
+};
+
+std::variant<std::vector<Field>, Mistake> split(std::string_view text) {
+    std::vector<Field> fields;
+    std::size_t begin = 0;
+    while (begin < text.size()) {
+        std::size_t end = text.find(';', begin);
+        if (end == std::string_view::npos) return Mistake{text.size()};     // the last ; is missing
+        std::string_view field = text.substr(begin, end - begin);
+        std::size_t eq = field.find('=');
+        if (eq == std::string_view::npos) return Mistake{begin};
+        fields.push_back({begin, field.substr(0, eq), field.substr(eq + 1)});
+        begin = end + 1;
+    }
+    return fields;
+}
+
+int checksum(std::string_view text) {
+    int sum = 0;
+    for (unsigned char c : text) sum = (sum + c) % 10;
+    return sum;
 }
 
 int main() {
-    std::string line = "fetch logs now";
-    std::string_view verb = first_word(line);        // points into `line`, which is still alive
-    assert(verb.data() == line.data() && verb.size() == 5);
+    std::string_view text = "T=21;H=40;C=5;";
+    auto result = split(text);
+    const auto& fields = std::get<std::vector<Field>>(result);
+    assert(fields.size() == 3);
+    assert(fields[1].name == "H" && fields[1].value == "40");
+    assert(fields[1].begin == 5);
 
-    // std::string_view bad = shout(line);           // the string dies at the semicolon
-    // std::string_view bad = first_word(line + "!");   // so does this one: a view of a temporary
-    std::string loud = shout(verb);                  // keep the owner, then make views of it
+    const Field& last = fields.back();
+    assert(last.begin == 10);
+    int sum = checksum(text.substr(0, last.begin));         // everything before the last field
 
-    std::vector<std::string> kept{std::string(verb)};   // storing for later: copy the characters
-    line = "changed";                                // `verb` may now show other text or freed memory
-    std::cout << loud << ' ' << kept[0] << '\n';
+    assert(std::get<Mistake>(split("T=21;H40;")).position == 5);
+    assert(std::get<Mistake>(split("T=21;H=4")).position == 8);
+    std::cout << sum << ' ' << last.value << '\n';
 }
 ```
 
-The program prints `FETCH fetch`.
+This program prints `5 5`.
 
-A `std::string_view` is a pointer and a length; `std::span` is the same for any element type. Neither keeps the characters alive. Ask one question of every view: **who owns the characters, and does the owner live longer?**
+### Practice
 
-- **Parameters** are the safe use. The caller's string outlives the call.
-- **Return values** are safe only when they point into something the caller passed in or a string literal. Text the function *made* (lowercased, joined, formatted) has no owner once the function returns: return a `std::string`.
-- **Members, containers and lambdas** outlive the expression that filled them. Store `std::string`, unless the class documents that the source must outlive it.
+1. Change `T=21` to `T=12`. Does the checksum notice it? (No. The sum doesn't depend on the order.)
+2. Write `text.substr(begin, end)` instead of `text.substr(begin, end - begin)`. Which assert fails first? (The one with `fields[1].value == "40"`.) Undo it.
+3. What does `split` return for an empty message? (An empty list. Whether that is a mistake must be decided by the format.)
 
-Short strings make these bugs hard to see. A `std::string` of up to 15 characters (in libstdc++) keeps them inside the object, on the stack, so a dangling view often still shows the right text until the stack is reused. Longer strings are on the heap, where AddressSanitizer reports `heap-use-after-free`. Test with strings longer than 15 characters.
-
-## Fix the bug: header names that change
-id: fix_header_names
-difficulty: easy
-minutes: 10
-concepts: debugging, string_view, dangling, ownership
-
-HTTP header names don't depend on case, so a proxy lowercases them. `header_names(raw)` takes a block of header lines separated by `\n` and returns the lowercased name of each line that has a `:`, in order. Names contain ASCII characters only.
-
-`"Host: a.example\nContent-Type: text/html"` gives `{"host", "content-type"}`.
-
-The proxy sometimes logs garbage instead of names, mostly for the long ones. Fix it. You may change the function's return type; the grader accepts any vector of something that converts to `std::string`.
-
-### Hints
-- What owns the characters of `name` when the function returns?
-- The lowercased text exists nowhere in `raw`, so no view of `raw` can represent it.
-
-### Starter
-```cpp
-#include <cctype>
-#include <sstream>
-#include <string>
-#include <string_view>
-#include <vector>
-
-std::vector<std::string_view> header_names(const std::string& raw) {
-    std::vector<std::string_view> names;
-    std::istringstream in(raw);
-    for (std::string line; std::getline(in, line);) {
-        std::size_t colon = line.find(':');
-        if (colon == std::string::npos) continue;
-        std::string name = line.substr(0, colon);
-        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        names.push_back(name);
-    }
-    return names;
-}
-```
-
-### Solution
-```cpp
-#include <cctype>
-#include <sstream>
-#include <string>
-#include <utility>
-#include <vector>
-
-std::vector<std::string> header_names(const std::string& raw) {
-    std::vector<std::string> names;
-    std::istringstream in(raw);
-    for (std::string line; std::getline(in, line);) {
-        std::size_t colon = line.find(':');
-        if (colon == std::string::npos) continue;
-        std::string name = line.substr(0, colon);
-        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        names.push_back(std::move(name));        // the vector owns the text
-    }
-    return names;
-}
-```
-
-### Files
-```python file=problem.py
-from gymkit.spec import Problem
-
-
-def reference(raw):
-    return [line.split(":", 1)[0].lower() for line in raw.split("\n") if ":" in line]
-
-
-CASES = [
-    "Strict-Transport-Security: max-age=1\nHost: a.example\nContent-Type: text/html",
-    "Host: a",
-    "",
-    "no colon here\nX: 1\n: empty name\n",
-    "\n".join(f"X-Internal-Trace-Header-{i}: v:{i}" for i in range(300)),
-]
-
-
-def cases():
-    return [{"raw": c} for c in CASES]
-
-
-def build():
-    return Problem(slug="fix_header_names", title="Fix the bug: header names that change", difficulty="easy",
-                   summary="debugging, string_view, dangling, ownership", params=["raw"],
-                   reference=reference, functional_cases=cases)
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto raw = gym::as<std::string>(args[0]);
-        return gym::timed([&] {
-            auto names = header_names(raw);
-            std::vector<std::string> out;
-            for (const auto& name : names) out.emplace_back(name);
-            return out;
-        });
-    });
-}
-```
-
-### Editorial
-`name` is a local string that is destroyed at the end of every loop turn, and the vector keeps a pointer to where its characters were. Short names live inside `name` itself, on the stack, so they may still look right or show the next line's name; long ones are read from freed heap memory.
-
-Views of `raw` would be fine if the names were returned as written, since the caller owns `raw`. Lowercasing makes new text, and new text needs an owner: return `std::string`s and move each one into the vector. If allocations mattered, you could return views in the original case and compare them case-insensitively, which moves the work to the comparison.
-
-## Trace one FIX field
-id: field_trace
-minutes: 5
-summary: View boundaries for one tag=value field, and the full check on from_chars.
-concepts: string_view, from_chars, parsing
-
-Parse the first field of `35=D|49=DESK7|`. Offsets are byte positions from `base`, the start of the message:
-
-```cpp
-std::string_view msg = "35=D|49=DESK7|";
-const char* base = msg.data();             // save it: remove_prefix moves msg.data()
-
-auto bar = msg.find('|');                  // 4  (offset 3 is 'D')
-auto field = msg.substr(0, bar);           // "35=D", offsets 0..3
-auto eq = field.find('=');                 // 2
-auto tag = field.substr(0, eq);            // "35", offsets 0..1
-auto value = field.substr(eq + 1);         // "D", offset 3: value.data() == base + 3
-
-int n = 0;
-auto [ptr, ec] = std::from_chars(tag.data(), tag.data() + tag.size(), n);
-bool ok = ec == std::errc{} && ptr == tag.data() + tag.size();   // true, n == 35
-
-msg.remove_prefix(bar + 1);                // drops 5 bytes: msg == "49=DESK7|", msg.data() == base + 5
-```
-
-`value` still points at `base + 3` after the advance: it is a view into the message, not a copy, and nothing above allocates. Compare it with the saved `base`, because `msg.data()` has moved.
-
-**The failure cases.** Both halves of the success check matter:
-
-- Tag `"35x"` (from `35x=D|`): `from_chars` reads `35` and stops at `x`. `ec == std::errc{}` and `n == 35`, but `ptr == tag.data() + 2`, one short of the end. Only the pointer check rejects it.
-- Empty tag (from `=D|`): nothing to read, so `ptr` stays at the start, which is also the end. `ptr == end` is true; `ec == std::errc::invalid_argument` rejects it.
+**Further reading:** [`std::string_view::substr`](https://en.cppreference.com/w/cpp/string/basic_string_view/substr)
 
 ## Parse and verify a FIX message
 id: fix_fields
@@ -17230,80 +17595,492 @@ std::variant<Fields, ParseError> parse_fix(std::string_view msg) {
 }
 ```
 
-# 14 · Templates, concepts, ranges and iterators
-Write one function or class for many types, compose lazy pipelines and make your own ranges.
+## Review: text and results
+id: cpp_text_review
+minutes: 6
+summary: The decisions of this chapter on one page, and a checklist for code that parses text.
+concepts: review, string_view, optional, variant, from_chars
 
-## Function and class templates
-id: cpp_templates
-minutes: 10
-summary: Write a function or class once for many types; deduction, non-type parameters, if constexpr and where templates live.
-concepts: function templates, class templates, template argument deduction, non-type template parameters, if constexpr, type traits
+**Goal:** choose the right types for code that reads text before you write it.
+
+### Decide
+
+| Question | Answer |
+|---|---|
+| Does the function only read the text? | `std::string_view` as the parameter |
+| Does it return a part of its input? | `std::string_view`, and say in a comment what it points into |
+| Does it create new text? | `std::string` |
+| Does an object keep text after the call? | `std::string` as the member |
+| Can there be no result? | `std::optional<T>` |
+| Does the caller need the reason? | `std::variant<T, Error>` |
+| Must a text be a number as a whole? | `from_chars`, then check the error **and** the end |
+| Do you need positions later? | Keep the view unchanged and move an index |
+
+### Objects that point into themselves
+
+A class owns a `std::string` and also stores views of parts of it. This looks safe, because both live equally long. But then the object is copied or moved:
+
+| Operation | Where do the views point afterwards? |
+|---|---|
+| Copy | Into the string of the **original** object |
+| Move, long text | To the right characters, because the block on the heap was handed over |
+| Move, short text | Into the old object, because the characters were inside it |
+
+There is a simple remedy: store **positions** (begin and length) instead of views. They are right for each copy. Create the view only at the moment when you need it: `std::string_view(text_).substr(begin, length)`.
+
+### Checklist for a parser
+
+- [ ] What happens with an empty text? With only a separator? With a separator at the end?
+- [ ] Is there a check before each `remove_prefix` and each `v[0]`?
+- [ ] Is the result of each `find` compared with `npos` before it is used in a calculation?
+- [ ] Is `end` checked after each `from_chars`?
+- [ ] Are signs, leading zeros and numbers that are too large handled the way the format demands?
+- [ ] Does every view that is kept have an owner that lives longer?
+- [ ] Do the tests contain texts of more than 15 characters, and do they run with AddressSanitizer?
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. `std::string_view v = std::string("a") + "b";` compiles, but `v` must not be used.
+2. `std::optional<int>` with the value 0 is `true` in an `if`.
+3. `from_chars` reports no error for `12abc`.
+
+The next lab combines these ideas and doesn't say which ones it needs.
+
+**Further reading:** [`std::string_view` is a borrow type](https://quuxplusone.github.io/blog/2018/03/27/string-view-is-a-borrow-type/)
+
+## Message templates
+id: message_template
+difficulty: medium
+minutes: 40
+summary: Check a text with placeholders once, then fill it in many times.
+concepts: mixed practice
+
+A service sends messages such as `Hello {name}, your order {id} is on its way`. Mistakes in a template should be found when it is loaded, not when the first message is sent. Write `class Template` with two functions:
+
+- `static std::variant<Template, std::size_t> parse(std::string_view source)`: the finished template, or the position of the first mistake.
+- `std::optional<std::string> render(const Values& values) const`: the text with all placeholders filled in, or `std::nullopt` if a value is missing. Values that no placeholder uses are ignored.
+
+`Values` is defined before your code:
 
 ```cpp
-#include <array>
-#include <cassert>
-#include <cstddef>
-#include <iostream>
+using Values = std::map<std::string, std::string, std::less<>>;
+```
+
+**The format:**
+
+| In the template | In the result |
+|---|---|
+| `{name}` | The value. A name consists of one or more of the characters `a` to `z`, `0` to `9` and `_` |
+| `{name:8}` | The value, filled with spaces on the right to at least 8 bytes. A longer value isn't cut. The width is a number from 1 to 999 without a sign or leading zeros |
+| `{{` and `}}` | One `{` or one `}` |
+| Everything else | Unchanged |
+
+The template is read from left to right. There are two kinds of mistakes: a `{` that begins neither `{{` nor a correct placeholder, and a `}` that is part of neither a placeholder nor `}}`. The position of the mistake is the position of this brace, counted in bytes from 0.
+
+| Template | Values | Result |
+|---|---|---|
+| `Hi {name}!` | `name` = `Ana` | `Hi Ana!` |
+| `{id:4}.` | `id` = `7` | `7   .`, with three spaces |
+| `{{{id}}}` | `id` = `7` | `{7}` |
+| `Hi {name}!` | none | nothing |
+| `ab {Name}` | | Mistake at 3 |
+| `{a}}` | | Mistake at 3 |
+
+The text passed to `parse` may be gone when `render` is called. The grader also copies and moves finished templates, destroys the originals and continues with the copies. A template is checked once and rendered many times, so `render` shouldn't have to look for mistakes any more.
+
+### Hints
+- What does `render` need to know about each part of the template? Give a part its own `struct`.
+- `parse` returns a `Template`, so at least one move takes place. Which data in your object would then be wrong?
+- `{{` can be treated without a special case in `render`: a piece of plain text may end after the first brace and the next one begin after the second.
+
+### Starter
+```cpp
+#include <optional>
 #include <string>
-#include <type_traits>
+#include <string_view>
+#include <variant>
+
+class Template {
+public:
+    static std::variant<Template, std::size_t> parse(std::string_view source) { return Template{}; }
+
+    std::optional<std::string> render(const Values& values) const { return std::nullopt; }
+};
+```
+
+### Solution
+```cpp
+#include <charconv>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <variant>
+#include <vector>
+
+class Template {
+public:
+    static std::variant<Template, std::size_t> parse(std::string_view source) {
+        Template result;
+        result.text_ = source;
+        std::size_t plain = 0;                                       // where the current plain text begins
+        std::size_t i = 0;
+        while (i < source.size()) {
+            const char c = source[i];
+            if (c != '{' && c != '}') {
+                ++i;
+            } else if (i + 1 < source.size() && source[i + 1] == c) {
+                result.parts_.push_back({plain, i + 1 - plain, 0, false});    // up to and including the first brace
+                i += 2;
+                plain = i;
+            } else {
+                const std::size_t close = source.find('}', i + 1);
+                if (c == '}' || close == std::string_view::npos) return i;
+                std::optional<Part> field = placeholder(source, i + 1, close);
+                if (!field) return i;
+                result.parts_.push_back({plain, i - plain, 0, false});
+                result.parts_.push_back(*field);
+                i = close + 1;
+                plain = i;
+            }
+        }
+        result.parts_.push_back({plain, source.size() - plain, 0, false});
+        return result;
+    }
+
+    std::optional<std::string> render(const Values& values) const {
+        std::string out;
+        for (const Part& part : parts_) {
+            const std::string_view piece = std::string_view(text_).substr(part.begin, part.size);
+            if (!part.is_field) {
+                out += piece;
+                continue;
+            }
+            auto it = values.find(piece);
+            if (it == values.end()) return std::nullopt;
+            out += it->second;
+            if (it->second.size() < part.width) out.append(part.width - it->second.size(), ' ');
+        }
+        return out;
+    }
+
+private:
+    struct Part {
+        std::size_t begin = 0;       // positions in text_, so that they are right in every copy
+        std::size_t size = 0;
+        std::size_t width = 0;
+        bool is_field = false;
+    };
+
+    // Reads "name" or "name:width" between the positions begin and end.
+    static std::optional<Part> placeholder(std::string_view source, std::size_t begin, std::size_t end) {
+        const std::string_view inside = source.substr(begin, end - begin);
+        const std::size_t colon = inside.find(':');
+        const std::string_view name = inside.substr(0, colon);
+        if (name.empty()) return std::nullopt;
+        for (char c : name) {
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return std::nullopt;
+        }
+        std::size_t width = 0;
+        if (colon != std::string_view::npos) {
+            const std::string_view digits = inside.substr(colon + 1);
+            if (digits.empty() || digits[0] < '1' || digits[0] > '9') return std::nullopt;
+            const char* last = digits.data() + digits.size();
+            auto [stop, error] = std::from_chars(digits.data(), last, width);
+            if (error != std::errc{} || stop != last || width > 999) return std::nullopt;
+        }
+        return Part{begin, name.size(), width, true};
+    }
+
+    std::string text_;
+    std::vector<Part> parts_;
+};
+```
+
+### Files
+```python file=problem.py
+import random
+import re
+
+from gymkit.spec import Problem
+
+TOKEN = re.compile(r"\{\{|\}\}|\{([a-z0-9_]+)(?::([1-9][0-9]{0,2}))?\}|[^{}]+")
+
+
+def reference(source, rows):
+    pos, tokens, data = 0, [], source.encode()
+    text = data.decode("latin-1")          # one character per byte
+    while pos < len(text):
+        m = TOKEN.match(text, pos)
+        if not m:
+            return [pos]
+        tokens.append(m)
+        pos = m.end()
+    out = []
+    for row in rows:
+        values = {k: v.encode().decode("latin-1") for k, v in row}
+        if any(m[1] and m[1] not in values for m in tokens):
+            out.append(None)
+            continue
+        line = "".join(values[m[1]].ljust(int(m[2] or 0)) if m[1] else m[0][0] if m[0] in ("{{", "}}") else m[0]
+                       for m in tokens)
+        out.append(line.encode("latin-1").decode())
+    return out
+
+
+ANA = [["id", "7"], ["name", "Ana"]]
+FIXED = [
+    ["Hi {name}!", [ANA, [], [["name", ""]], [["Name", "x"]]]],
+    ["{id:4}|", [ANA, [["id", "12345"]]]],
+    ["{{{id}}}", [ANA]],
+    ["ab {Name}", [ANA]],
+    ["{a}}", [ANA]],
+    ["", [[], ANA]],
+    ["{{}}", [[]]],
+    ["}{", [[]]],
+    ["{", [[]]],
+    ["tail {", [[]]],
+    ["tail }", [[]]],
+    ["{}", [ANA]],
+    ["{:3}", [ANA]],
+    ["{id:}", [ANA]],
+    ["{id:0}", [ANA]],
+    ["{id:08}", [ANA]],
+    ["{id:+8}", [ANA]],
+    ["{id:-8}", [ANA]],
+    ["{id: 8}", [ANA]],
+    ["{id:8x}", [ANA]],
+    ["{id:8:8}", [ANA]],
+    ["{id:1000}", [ANA]],
+    ["{id:99999999999999999999999}", [ANA]],
+    ["{id:999}|", [ANA]],
+    ["{id:1}{id:2}{id:3}|", [ANA]],
+    ["{id", [ANA]],
+    ["{id {name}", [ANA]],
+    ["{id}{{ {id}} {name}", [ANA]],
+    ["{{id}}", [[]]],
+    ["{{{{{id}", [ANA]],
+    ["Grüße, {name:6}|", [[["name", "Zoë"]], [["name", "{id}"], ["id", "9"]]]],
+    ["a{x_1}b{x_2}c", [[["x_1", "1"]], [["x_1", "1"], ["x_2", "2"]]]],
+    ["Hello {name}, your order {id} is on its way. Thank you for shopping with us.", [ANA, [["name", "Bo"]]]],
+]
+
+
+def generated(seed, pieces, rows, correct=True):
+    rng = random.Random(seed)
+    names = ["id", "name", "city", "total_1", "x", "a_rather_long_name_for_a_value"]
+    good = lambda: rng.choice([
+        "{{", "}}", "{" + rng.choice(names) + "}", "{" + rng.choice(names) + ":" + str(rng.randint(1, 30)) + "}",
+        "".join(rng.choice("abc :,é") for _ in range(rng.randint(1, 30)))])
+    parts = [good() for _ in range(pieces)]
+    if not correct:
+        for _ in range(2):
+            parts.insert(rng.randint(0, len(parts)), rng.choice(["{", "}", "{X}", "{id:01}", "{na me}"]))
+    given = [[[n, "".join(rng.choice("uvwxyz é") for _ in range(rng.randint(0, 20)))]
+              for n in names if rng.random() < 0.95] for _ in range(rows)]
+    return {"source": "".join(parts), "rows": given}
+
+
+def cases():
+    return ([{"source": source, "rows": rows} for source, rows in FIXED]
+            + [{**generated(s, 4 + s, 4), "_name": f"random {s}"} for s in range(12)]
+            + [{**generated(100 + s, 12, 1, False), "_name": f"random mistake {s}"} for s in range(12)])
+
+
+def build():
+    return Problem(slug="message_template", title="Message templates", difficulty="medium", summary="mixed practice",
+                   params=["source", "rows"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
-template <class T>
-T largest(const std::vector<T>& v) {              // T is deduced from the argument
-    T best = v.at(0);
-    for (const T& x : v) if (best < x) best = x;   // requires only operator<
-    return best;
-}
+using Values = std::map<std::string, std::string, std::less<>>;
 
-template <class T, std::size_t N>                  // a type and a compile-time value
-class RingLog {
-public:
-    void push(T value) {
-        items_[next_ % N] = std::move(value);
-        ++next_;
-    }
-    std::size_t size() const { return next_ < N ? next_ : N; }
-    const T& newest() const { return items_[(next_ - 1) % N]; }
-private:
-    std::array<T, N> items_{};
-    std::size_t next_ = 0;
-};
-
-template <class T>
-std::string show(const T& x) {
-    if constexpr (std::is_arithmetic_v<T>) return std::to_string(x);   // only the taken branch is compiled
-    else return "\"" + std::string(x) + "\"";
-}
-
-template <class T>
-constexpr T square(T x) { return x * x; }
+#include "solution.cpp"
 
 int main() {
-    assert(largest(std::vector<int>{3, 9, 2}) == 9);
-    assert(largest(std::vector<std::string>{"pear", "apple"}) == "pear");
-    assert(largest<double>({1.5, 0.5}) == 1.5);     // explicit argument: a braced list can't be deduced
+    return gym::serve([](const gym::Json& args) {
+        auto source = std::make_unique<std::string>(gym::as<std::string>(args[0]));
+        std::vector<Values> rows;
+        for (const gym::Json& row : args[1].items) {
+            Values values;
+            for (const gym::Json& pair : row.items)
+                values[gym::as<std::string>(pair.items[0])] = gym::as<std::string>(pair.items[1]);
+            rows.push_back(std::move(values));
+        }
+        return gym::timed([&] {
+            auto parsed = std::make_unique<std::variant<Template, std::size_t>>(Template::parse(*source));
+            source->assign(source->size(), '#');
+            source.reset();
+            if (const std::size_t* position = std::get_if<std::size_t>(parsed.get()))
+                return gym::Raw{"[" + gym::dump(*position) + "]"};
 
-    RingLog<std::string, 2> log;                    // one class per (type, size) combination
-    log.push("a"); log.push("b"); log.push("c");
-    assert(log.size() == 2 && log.newest() == "c");
-
-    assert(show(42) == "42" && show("id") == "\"id\"");
-    static_assert(square(12) == 144);               // evaluated at compile time
-    std::vector v{1, 2, 3};                         // class template argument deduction: vector<int>
-    std::cout << show(v.size()) << ' ' << show(square(1.5)) << '\n';
+            // Move the template, copy it, and destroy the originals before anything is rendered.
+            auto moved = std::make_unique<Template>(std::move(std::get<Template>(*parsed)));
+            parsed.reset();
+            auto copy = std::make_unique<Template>(*moved);
+            std::string first = "[";
+            for (const Values& values : rows) first += (first.size() > 1 ? "," : "") + gym::dump(moved->render(values));
+            moved.reset();
+            std::string second = "[";
+            for (const Values& values : rows) second += (second.size() > 1 ? "," : "") + gym::dump(copy->render(values));
+            return gym::Raw{first == second ? second + "]" : gym::dump(std::string("a copy renders differently"))};
+        });
+    });
 }
 ```
 
-The program prints `3 2.250000`.
+### Editorial
+`parse` cuts the template into parts: plain text and placeholders. After that, `render` only goes through a list. It doesn't have to look for braces, and it can't meet a mistake.
 
-A **template** is a pattern the compiler stamps out for each set of arguments it is used with: `largest<int>` and `largest<std::string>` are two separate functions, each as fast as a hand-written one. The compiler deduces template arguments from function arguments; write them explicitly (`largest<double>(...)`) when it can't.
+The difficult question is what a part refers to. Views of `source` are wrong, because the caller's text may be gone. So the object owns a copy of the text. Views of this copy look right, but they are wrong too: when a `Template` is copied, its views still point into the original. When it is moved, a short text is copied into the new object, and the views point into the old one. With positions, nothing has to be adjusted, and the compiler writes the correct copy and move operations. The alternative is a `std::string` for each part, which is also correct and costs a few more allocations.
 
-Templates are checked when instantiated. `largest` works for any `T` with `<`; call it with a type without `<` and the error points inside the template, often pages deep. C++20 **concepts** (later in this chapter) state the requirement up front.
+For `{{`, the plain text ends after the first brace, and the next part begins after the second. So `render` knows nothing about double braces. Some parts are empty, which does no harm.
 
-**Non-type parameters** (`std::size_t N`) put values into the type, as `std::array<int, 4>` does: the size costs no memory and is known to the optimizer. **`if constexpr`** discards the branch not taken, so it may contain code that wouldn't compile for this `T`. `<type_traits>` (`std::is_arithmetic_v`, `std::is_same_v`, `std::decay_t`) asks questions about types at compile time.
+A brace is checked in a fixed order: first whether it is doubled, then whether it begins a placeholder. Therefore `{{{id}}}` is a `{`, a placeholder and a `}`. And in `{a}}`, the first `}` ends the placeholder, so the second one stands alone.
 
-Template definitions go in **headers**: the compiler needs the full body in every file that instantiates it. Templates trade compile time and binary size for speed and type safety; keep the template part small and put type-independent code in ordinary functions.
+For the width, `from_chars` must use all the characters. The check of the first digit rejects `0`, leading zeros and signs. A width that is too large for the type gives an error too.
+
+`values.find(piece)` works with a view because `Values` uses `std::less<>`. Without it, each placeholder would need a temporary string.
+
+# 14 · Templates, concepts, ranges and iterators
+Write one function for many types, say what a type must be able to do, combine lazy views and build your own ranges.
+
+## Function templates
+id: cpp_templates
+minutes: 9
+summary: Write a function once for many types, and know how the compiler finds the type.
+concepts: function templates, template argument deduction, auto parameters, requires, headers
+
+**Goal:** turn a function for one type into one for many. You need class templates from chapter 11.
+
+You have written `int largest(const std::vector<int>&)`. Now you need the same for `double` and for `std::string`. You could copy the function twice. Then a mistake has to be corrected in three places, and one of them will be forgotten.
+
+### The compiler finds the type
+
+A function template looks like a class template. The difference is in the call: you usually don't write the type, because the compiler **deduces** it from the arguments.
+
+```cpp
+template <class T>
+const T& largest(const std::vector<T>& values);
+```
+
+| Call | `T` |
+|---|---|
+| `largest(std::vector<int>{3, 9})` | `int`, from the argument |
+| `largest(names)` with a `std::vector<std::string>` | `std::string` |
+| `largest<double>({1.5, 0.5})` | `double`, because you say so. The compiler finds no type in `{…}` |
+| `larger(1, 2.5)` for `T larger(T a, T b)` | **Error**: `int` or `double`? |
+
+For the last case, write `larger<double>(1, 2.5)`, or give each parameter its own type.
+
+### What the parameter form decides
+
+| Parameter | Argument `const std::string name` | `T` |
+|---|---|---|
+| `T value` | is copied | `std::string`, without `const` |
+| `const T& value` | is only read | `std::string` |
+| `T& value` | could be changed, but it is `const` | `const std::string` |
+
+Use `const T&` if you don't know how large a `T` is. For functions that are passed as arguments, `T` by value is common.
+
+A shorter form is `auto`: `void show(const auto& value)` is a template with one unnamed type.
+
+### Functions that only some types have
+
+In a class template, a member function is only compiled if somebody calls it. So a `Summary<std::string>` can have a function `mean` that would make no sense for texts, as long as nobody uses it. It is better to say so directly:
+
+```cpp
+double mean() const requires std::is_arithmetic_v<T>;
+```
+
+`requires` is followed by a condition that the compiler checks. `std::is_arithmetic_v<T>` from `<type_traits>` is true for numbers. A call for a `std::string` then gives a short message instead of a long one from the inside of the function.
+
+### Rules for daily use
+
+| Rule | Reason |
+|---|---|
+| Put templates into headers, with their bodies | The compiler needs the body wherever a new type is used |
+| Ask for as few operations as possible, for example only `<` | More types fit |
+| Write the function for one type first and test it | Error messages in templates are longer |
+| Make a template only when there is a second type | Otherwise it is only harder to read |
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+template <class T>
+const T& largest(const std::vector<T>& values) {          // values must not be empty
+    assert(!values.empty());
+    const T* best = &values[0];
+    for (const T& value : values) {
+        if (*best < value) best = &value;                 // needs only <, and copies nothing
+    }
+    return *best;
+}
+
+template <class T>
+T larger(T a, T b) { return a < b ? b : a; }
+
+template <class T>
+class Total {
+public:
+    void add(const T& value) {
+        sum_ += value;
+        ++count_;
+    }
+    const T& sum() const { return sum_; }
+    double mean() const requires std::is_arithmetic_v<T> {
+        return count_ == 0 ? 0.0 : static_cast<double>(sum_) / count_;
+    }
+
+private:
+    T sum_{};                                             // 0, or an empty text
+    int count_ = 0;
+};
+
+int main() {
+    std::vector<int> numbers{3, 9, 2};
+    std::vector<std::string> names{"pear", "quince", "apple"};
+    assert(largest(numbers) == 9);
+    assert(largest(names) == "quince");
+    assert(larger<double>(1, 2.5) == 2.5);
+
+    Total<int> total;
+    for (int n : numbers) total.add(n);
+    Total<std::string> text;
+    for (const std::string& name : names) text.add(name);
+    assert(text.sum() == "pearquinceapple");
+    std::cout << total.sum() << ' ' << total.mean() << '\n';
+}
+```
+
+This program prints `14 4.66667`.
+
+`T sum_{};` creates an "empty" value of each type: 0 for numbers, and an empty text for strings.
+
+### Practice
+
+1. Call `larger(1, 2.5)`. What does the message say? (Conflicting types were deduced for `T`: `int` and `double`.)
+2. Call `text.mean()`. Which line of the message helps? (The one that says that the constraints aren't satisfied.)
+3. Call `larger("pear", "apple")`. It compiles, but what is compared? (Two pointers. `T` is `const char*`.) How do you compare the texts? (With `larger<std::string>("pear", "apple")`.)
+
+**Further reading:** [Template argument deduction](https://en.cppreference.com/w/cpp/language/template_argument_deduction), [Use templates to raise the level of abstraction](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rt-raise)
 
 ## Write a generic running summary
 id: summary_stats
@@ -17439,58 +18216,244 @@ int main() {
 ### Editorial
 One template serves three metric types, and `if constexpr` plus a `requires` clause keep the arithmetic parts out of `Summary<std::string>`: without them, `sum_ += x` would fail to compile for strings. Keeping the sum in `long double` (or `double`) avoids the overflow of three `LLONG_MAX` values, at the cost of exactness for huge sums. `std::optional<T>` expresses "no minimum yet" without inventing a sentinel like `INT_MAX`, which doesn't exist for strings. The strict `<` comparisons keep the first of equal values, which matters for `-0.0` and `0.0`: they compare equal, but print differently.
 
+## Say what a type must be able to do
+id: cpp20_concepts
+minutes: 9
+summary: Write down the requirements of a template as a concept, and get errors where the mistake is.
+concepts: concepts, requires, constraints, std::integral, std::same_as
+
+**Goal:** let the compiler check the requirements of a template at the call. You need function templates.
+
+Somebody calls `std::sort` with a `std::list`. The message has dozens of lines, all of them from the inside of the standard library. The actual mistake is in one line of your program: a list can't jump to any position. The function never said that it needs this.
+
+### Name the requirement
+
+A **concept** is a name for a condition on a type. The compiler checks it before it looks at the body of the template:
+
+```cpp
+template <class R>
+concept Rule = requires(const R& rule, int value) {
+    { rule.accepts(value) } -> std::same_as<bool>;
+};
+```
+
+Read it as: `R` is a `Rule` if, for a `const R& rule` and an `int value`, the expression `rule.accepts(value)` compiles and has the type `bool`. Nothing in it is executed.
+
+| In a `requires` expression | It asks |
+|---|---|
+| `a < b;` | Does this compile? |
+| `{ a < b } -> std::convertible_to<bool>;` | Does it compile, and can the result be converted to `bool`? |
+| `{ rule.accepts(v) } -> std::same_as<bool>;` | Is the result exactly `bool`? |
+| `typename T::value_type;` | Is there a type with this name inside `T`? |
+
+### Three ways to use it
+
+| Write | Good for |
+|---|---|
+| `template <Rule R> int count(…, const R& rule)` | The normal case |
+| `int count(…, const Rule auto& rule)` | Short functions |
+| `template <class T> … requires Rule<T> && std::copyable<T>` | Combined conditions |
+
+If a call doesn't fit, the message names the concept and the expression that is missing.
+
+### Ready-made concepts
+
+| Concept | Header | True for |
+|---|---|---|
+| `std::integral`, `std::floating_point` | `<concepts>` | Whole numbers, decimal numbers |
+| `std::same_as<U>`, `std::convertible_to<U>` | `<concepts>` | Exactly `U`, or convertible to `U` |
+| `std::totally_ordered` | `<concepts>` | Types with `<`, `==` and the others |
+| `std::invocable<Args…>` | `<concepts>` | Everything that can be called with these arguments |
+| `std::ranges::range` and its relatives | `<ranges>` | Everything a `for` loop can go through |
+
+A concept checks only the **form**. `std::totally_ordered` can't know whether your `<` gives sensible answers. Write such expectations in a comment, and test them.
+
+### Choose between two versions
+
+If two templates fit, the compiler takes the one with the stricter concept. Without a concept, the general version is used:
+
+```cpp
+void print(const auto& value);                  // for everything
+void print(const std::integral auto& value);    // preferred for whole numbers
+```
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <concepts>
+#include <iostream>
+#include <string>
+#include <vector>
+
+template <class R>
+concept Rule = requires(const R& rule, int value) {
+    { rule.accepts(value) } -> std::same_as<bool>;
+};
+
+struct AtLeast {
+    int limit;
+    bool accepts(int value) const { return value >= limit; }
+};
+
+struct Even {
+    bool accepts(int value) const { return value % 2 == 0; }
+};
+
+template <Rule A, Rule B>
+struct Both {                                             // a rule made of two rules
+    A a;
+    B b;
+    bool accepts(int value) const { return a.accepts(value) && b.accepts(value); }
+};
+
+int count(const std::vector<int>& values, const Rule auto& rule) {
+    int n = 0;
+    for (int value : values) {
+        if (rule.accepts(value)) ++n;
+    }
+    return n;
+}
+
+std::string kind(const auto&) { return "something"; }
+std::string kind(const std::integral auto&) { return "whole number"; }
+
+int main() {
+    static_assert(Rule<AtLeast> && Rule<Both<AtLeast, Even>>);
+    static_assert(!Rule<int>);
+
+    std::vector<int> values{1, 2, 5, 8, 12};
+    assert(count(values, AtLeast{5}) == 3);
+    assert(count(values, Both<AtLeast, Even>{{5}, {}}) == 2);
+
+    assert(kind(2.5) == "something");
+    std::cout << count(values, Even{}) << ' ' << kind(7L) << '\n';
+}
+```
+
+This program prints `3 whole number`.
+
+`static_assert` checks a condition during compilation. With it, a class can state directly under its definition that it fulfills a concept.
+
+### Practice
+
+1. Remove the `const` behind `accepts(int value)` in `Even`. What happens? (`Even` is no longer a `Rule`: the concept asks for a call on a `const` object. The first message is about `Both<AtLeast, Even>`, which needs two rules.) Undo it.
+2. Let `accepts` in `AtLeast` return an `int`. Does it still fit? (No, `std::same_as<bool>` is exact. With `std::convertible_to<bool>` it would.)
+3. Write a concept `HasName` for types with a function `name()` whose result can be converted to `std::string`.
+
+**Further reading:** [Constraints and concepts](https://en.cppreference.com/w/cpp/language/constraints), [Concepts library](https://en.cppreference.com/w/cpp/concepts)
+
 ## Ask questions about a type
 id: cpp_type_traits
-minutes: 9
-summary: Choose code per type with if constexpr, type traits and small concepts, and give several classes shared behavior with CRTP.
-concepts: type traits, concepts, requires expression, if constexpr, CRTP, static polymorphism
+minutes: 10
+summary: Let one function treat different types differently, and decide it during compilation.
+concepts: type traits, if constexpr, template specialization, static_assert, CRTP
+
+**Goal:** choose the right code for each type inside one template. You need concepts.
+
+A function should turn any value into text for a log. For numbers it needs `std::to_string`, for texts nothing, for a list a loop. An ordinary `if` doesn't help, because **all** its branches must compile. For a text, `std::to_string(value)` doesn't compile, even if this branch never runs.
+
+### Decide during compilation
+
+`if constexpr` evaluates its condition while compiling. In a template, the other branch is not compiled for this type at all:
+
+| | `if` | `if constexpr` |
+|---|---|---|
+| Decided | While the program runs | During compilation |
+| Condition | Any `bool` | Must be known during compilation |
+| The other branch | Must compile | Is dropped, in a template |
+
+### Questions about types
+
+The answers come from `<type_traits>`. Names with `_v` are values, and names with `_t` are types:
+
+| Question or conversion | Result |
+|---|---|
+| `std::is_same_v<T, bool>` | Is `T` exactly `bool`? |
+| `std::is_integral_v<T>` | A whole number? Also true for `bool` and `char` |
+| `std::is_arithmetic_v<T>` | A whole or a decimal number? |
+| `std::remove_cvref_t<T>` | `T` without `const` and `&` |
+| `std::ranges::range_value_t<R>`, from `<ranges>` | The type of the elements of a range |
+
+Your own concepts can be used as conditions too: `if constexpr (Sized<T>)`.
+
+### The order matters
+
+Ask from the special to the general. The first condition that is true wins:
+
+| Type | It is also | So ask first for |
+|---|---|---|
+| `bool` | a whole number | `bool` |
+| `std::string` | a range of characters | text |
+| `std::map` | a range of pairs | map |
+
+### Write your own trait
+
+"Is `T` a `std::optional` of anything?" is not in the library. You answer it with a general rule and an exception, a **specialization**:
+
+```cpp
+template <class T> constexpr bool is_optional = false;                       // the rule
+template <class U> constexpr bool is_optional<std::optional<U>> = true;      // the exception
+```
+
+### Refuse a type
+
+If no branch fits, the program should not compile. A plain `static_assert(false)` stops older compilers even if nobody uses the branch. So make the condition depend on `T`: `static_assert(!sizeof(T), "…")`. The size of a type is never 0, so this is always false, but it is only evaluated when the branch is compiled.
+
+### In older code: CRTP
+
+You may see a class that passes itself to its base class: `struct Host : Printable<Host>`. This is called CRTP. The base class knows the derived class and can call its functions without `virtual`. Several classes share code this way, but they have no common base type, so they can't be in the same vector.
+
+### The complete program
 
 ```cpp
 #include <iostream>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
 
 template <class T>
-concept Sized = requires(const T& x) { x.size(); };  // true when x.size() compiles
+concept Sized = requires(const T& x) { x.size(); };
+
+template <class T> constexpr bool is_optional = false;
+template <class U> constexpr bool is_optional<std::optional<U>> = true;
 
 template <class T>
 std::string describe(const T& x) {
-    if constexpr (std::is_same_v<T, bool>) return x ? "yes" : "no";   // before is_integral: bool is integral too
-    else if constexpr (std::is_integral_v<T>) return "int " + std::to_string(x);
-    else if constexpr (Sized<T>) return "size " + std::to_string(x.size());
-    else static_assert(!sizeof(T), "describe: unsupported type");     // only fails if this branch is compiled
+    if constexpr (std::is_same_v<T, bool>) {              // before the whole numbers
+        return x ? "yes" : "no";
+    } else if constexpr (std::is_integral_v<T>) {
+        return "number " + std::to_string(x);
+    } else if constexpr (is_optional<T>) {
+        return x ? "maybe " + describe(*x) : "nothing";   // calls itself with the inner type
+    } else if constexpr (Sized<T>) {
+        return "size " + std::to_string(x.size());
+    } else {
+        static_assert(!sizeof(T), "describe: this type is not supported");
+    }
 }
 
-// CRTP: the base is a template that receives the derived class, so it can call it without virtual.
-template <class Derived>
-struct Printable {
-    std::string line() const { return "[" + static_cast<const Derived&>(*this).text() + "]"; }
-};
-struct Host : Printable<Host> {
-    std::string name = "db-1";
-    std::string text() const { return name; }
-};
-
 int main() {
-    static_assert(Sized<std::vector<int>> && !Sized<double>);
+    static_assert(Sized<std::string> && !Sized<double>);
     static_assert(std::is_same_v<std::remove_cvref_t<const int&>, int>);
-    std::cout << describe(true) << ", " << describe(7L) << ", " << describe(std::vector{1, 2}) << ' '
-              << Host{}.line() << '\n';
+
+    std::optional<bool> answer = true;
+    std::optional<int> none;
+    std::cout << describe(7L) << ", " << describe(std::vector{1, 2}) << ", "
+              << describe(answer) << ", " << describe(none) << '\n';
 }
 ```
 
-The program prints `yes, int 7, size 2 [db-1]`.
+This program prints `number 7, size 2, maybe yes, nothing`.
 
-**Type traits** (`<type_traits>`) are questions about types, answered by the compiler: `is_same_v`, `is_integral_v`, `is_arithmetic_v`. Others compute a type: `remove_cvref_t<const T&>` is `T`, and `std::ranges::range_value_t<R>` is the element type of a range.
+### Practice
 
-**A concept with a `requires` expression** asks whether some code would compile. `Sized` is true for every type with a `size()` member, including ones you haven't heard of. Before C++20 this took `std::void_t` and template specializations, which you will meet in older code.
+1. Replace every `if constexpr` with `if`. Which kind of error do you get? (Expressions such as `x.size()` for a `long` don't compile, although this branch would never run.) Undo it.
+2. Move the question for `bool` behind the one for whole numbers. What does `describe(true)` return? (`number 1`.) Undo it.
+3. Call `describe(2.5)`. Where is your own text in the message? (Behind `static assertion failed`.)
 
-`if constexpr` picks the branch while compiling, and in a template the branches not taken aren't compiled for that type. The **order** of the tests matters, from most specific to most general: `bool` and `char` are integral types, and `std::string` is also a range of `char`.
-
-A plain `static_assert(false)` in the last branch is an error on older compilers even when the branch isn't used. Making the condition depend on `T`, as in `!sizeof(T)`, delays the check until someone calls the template with that type.
-
-**CRTP** (the curiously recurring template pattern) gives several classes shared functions without a virtual call: `Printable<Host>` knows that it is part of a `Host` and casts itself. There is no common base type, so you can't keep a `Host` and a `Disk` in one vector this way; use a virtual interface or `std::variant` when you need that. C++23 can write the same base without a template parameter, as `std::string line(this const auto& self)`.
+**Further reading:** [`if constexpr`](https://en.cppreference.com/w/cpp/language/if#Constexpr_if), [Type traits](https://en.cppreference.com/w/cpp/header/type_traits)
 
 ## Turn any value into JSON
 id: to_json
@@ -17687,75 +18650,262 @@ Each test asks what the type **can do** instead of naming types: anything conver
 
 The recursion is on types: `to_json<map<string, vector<optional<int>>>>` instantiates `to_json` for the vector, the optional and the `int`, each compiled once and with no run-time dispatch. Concatenating strings copies nested parts repeatedly; a production serializer appends to one output buffer passed by reference.
 
-## Constrain, borrow, compose
-id: cpp20_concepts
+## Any number of arguments
+id: cpp_forwarding
 minutes: 10
-summary: Concepts and requires, std::span, and lazy range adapters.
-concepts: C++20, concepts, requires, span, ranges, views
+summary: Write functions with any number of arguments and pass each on as it came: copied if it has a name, moved if not.
+concepts: variadic templates, parameter packs, fold expressions, forwarding references, std::forward
+
+**Goal:** write a function that passes its arguments on without extra copies. You need moves from chapter 11 and function templates.
+
+`std::make_unique<Job>("backup", 3)` creates a `Job` from any arguments that a constructor of `Job` accepts. How can one function know all constructors of all classes? And how does it move a string that should be moved, and copy one that should be copied?
+
+### A pack of types
+
+Three dots stand for "as many as there are":
+
+| Write | Meaning |
+|---|---|
+| `template <class... Args>` | Any number of types, called a **pack** |
+| `void log(const Args&... args)` | One parameter for each type |
+| `f(args...)` | `f(a, b, c)`: all arguments, separated by commas |
+| `sizeof...(args)` | How many there are |
+| `(args + ...)` | `a + (b + c)`: all of them joined by an operator. This is a **fold expression** |
+| `((std::cout << args << ' '), ...)` | Does something for each argument, from left to right |
+
+### Two kinds of arguments
+
+From chapter 11, you know the two situations for a `std::string`:
+
+| Call | The argument | What should happen |
+|---|---|---|
+| `add(name)` | Has a name and is still needed: an **lvalue** | Copy |
+| `add(std::move(name))`, `add("x" + name)` | Is no longer needed: an **rvalue** | Move |
+
+With `const T&`, everything would be copied. With `T` by value, there is an extra move, and a type that can't be moved doesn't work at all.
+
+### Pass on as received
+
+In a template, `T&&` accepts both. The compiler remembers in `T` which kind it was. `std::forward<T>` restores it:
+
+```cpp
+template <class T>
+void add(T&& value) {
+    items_.push_back(std::forward<T>(value));
+}
+```
+
+| Called with | `std::forward<T>(value)` is | Effect |
+|---|---|---|
+| an lvalue | an lvalue | `push_back` copies |
+| an rvalue | an rvalue | `push_back` moves |
+
+Without `std::forward`, everything would be copied: inside the function, `value` has a name, so it is an lvalue. With `std::move`, the caller's `name` would be emptied, although they still need it.
+
+This only works if `T` is deduced **in this call**. In `void add(std::string&& s)` or in a member function of `Box<T>` that takes `T&&`, the type is already fixed, and `&&` accepts only rvalues.
+
+### When to use which
+
+| Situation | Parameter |
+|---|---|
+| The function only reads | `const T&` |
+| It stores a value of a known type | `std::string value`, then `std::move` |
+| It passes arguments on to an unknown constructor or function | `Args&&... args` and `std::forward<Args>(args)...` |
+
+The last row is rare in ordinary code, but the standard library is full of it: `emplace_back`, `make_unique`, `std::optional::emplace`.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Job {
+    std::string name;
+    int priority;
+    Job(std::string n, int p) : name(std::move(n)), priority(p) {}
+};
+
+int created = 0;
+
+// Like std::make_unique, but it also counts.
+template <class T, class... Args>
+std::unique_ptr<T> make_counted(Args&&... args) {
+    ++created;
+    return std::make_unique<T>(std::forward<Args>(args)...);
+}
+
+template <class... Args>
+auto sum(const Args&... args) { return (args + ...); }
+
+template <class... Args>
+void append_all(std::vector<std::string>& out, Args&&... args) {
+    (out.push_back(std::forward<Args>(args)), ...);
+}
+
+int main() {
+    std::string name = "nightly-backup-of-the-database";
+    std::unique_ptr<Job> first = make_counted<Job>(name, 3);
+    assert(name.size() == 30);                            // copied: name is still complete
+    std::unique_ptr<Job> second = make_counted<Job>(std::move(name), 1);
+    assert(second->name == first->name);                  // moved: don't use name any more
+    assert(created == 2);
+
+    std::vector<std::string> words;
+    std::string kept = "kept";
+    append_all(words, kept, "literal", std::string("temporary"));
+    assert(words.size() == 3 && kept == "kept");
+
+    std::cout << sum(1, 2, 3.5) << ' ' << first->priority << '\n';
+}
+```
+
+This program prints `6.5 3`.
+
+`std::forward<Args>(args)...` repeats the whole expression for each argument, not just `args`.
+
+### Practice
+
+1. In `make_counted`, replace `std::forward<Args>(args)...` with `std::move(args)...`. Which assert fails? (`name.size() == 30`: the string of the caller has been emptied.) Undo it.
+2. What does `sum()` without arguments do? (It doesn't compile: there is nothing to add. `(args + ... + 0)` also works for no arguments.)
+3. Write `bool all_equal(const T& first, const Args&... rest)` with a fold expression with `&&`.
+
+**Further reading:** [Fold expressions](https://en.cppreference.com/w/cpp/language/fold), [`std::forward`](https://en.cppreference.com/w/cpp/utility/forward), [Value categories](https://en.cppreference.com/w/cpp/language/value_category)
+
+## Ranges and lazy views
+id: cpp_ranges
+minutes: 10
+summary: Combine small steps such as filter and transform into a pipeline that works only when it is read.
+concepts: ranges, views, filter, transform, take, lazy evaluation, projections
+
+**Goal:** describe a computation on many values as a chain of steps. You need lambdas and iterators from chapter 8.
+
+"The prices of the first two large orders" as a loop: one condition, a counter, a `break` and a vector for the results. Each part is simple, but the reader has to put the sentence together again from the pieces.
+
+### Algorithms for whole containers
+
+C++20 has a second version of most algorithms in `std::ranges`. It takes the container itself and, if you like, a **projection**: what should be looked at in each element.
+
+| Before | With ranges |
+|---|---|
+| `std::sort(v.begin(), v.end());` | `std::ranges::sort(v);` |
+| `std::sort(…, [](const Order& a, const Order& b) { return a.price < b.price; });` | `std::ranges::sort(orders, {}, &Order::price);` |
+| `std::count(v.begin(), v.end(), 3)` | `std::ranges::count(v, 3)` |
+
+### Views: steps that wait
+
+A **view** describes a sequence without storing it. You connect views with `|` and read from left to right:
+
+```cpp
+auto prices = orders
+    | std::views::filter([](const Order& o) { return o.quantity >= 1000; })
+    | std::views::transform(&Order::price)
+    | std::views::take(2);
+```
+
+| View | Its elements |
+|---|---|
+| `std::views::filter(f)` | Those for which `f` returns `true` |
+| `std::views::transform(f)` | The result of `f` for each element |
+| `std::views::take(n)`, `std::views::drop(n)` | The first `n`, or all but the first `n` |
+| `std::views::take_while(f)` | All up to the first for which `f` returns `false` |
+| `std::views::reverse` | From the back to the front |
+| `std::views::keys`, `std::views::values` | The first or second part of each pair, for example in a map |
+| `std::views::iota(a, b)` | The numbers from `a` up to, but not including, `b` |
+
+Until now, **nothing has been computed**. The work is done when a loop asks for elements, one after the other:
+
+<figure>
+<svg viewBox="0 0 600 150" width="600" role="img" aria-label="Six orders pass a filter one at a time. The second and fourth give results. The fifth is found but not used, and the sixth is never looked at." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M120 24h66v30h-66zM200 24h66v30h-66zM280 24h66v30h-66zM360 24h66v30h-66z"/>
+<path d="M440 24h66v30h-66z"/>
+<path stroke-dasharray="5 4" d="M520 24h66v30h-66z"/>
+<path d="M233 60v42m-5-8l5 8 5-8M393 60v42m-5-8l5 8 5-8"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="50" y="44">quantity</text><text x="50" y="124">result</text>
+<text x="153" y="44">500</text><text x="233" y="44">1500</text><text x="313" y="44">200</text><text x="393" y="44">2000</text><text x="473" y="44">1200</text>
+<text x="233" y="124">price</text><text x="393" y="124">price</text><text x="473" y="84">unused</text>
+<text x="553" y="44">1800</text><text x="553" y="84">not read</text>
+</g>
+</svg>
+<figcaption>After the second hit, the filter already looks for the next one. Then <code>take(2)</code> ends the loop, and the last order is never looked at.</figcaption>
+</figure>
+
+So the order matters. `filter | take(2)` gives two hits. `take(2) | filter` looks at the first two orders only and may give none.
+
+### Watch for these
+
+| Situation | Remedy |
+|---|---|
+| A view doesn't own its elements. If the container is gone or changes, the view is invalid | Create it, read it, and don't store it. To keep the results, copy them into a vector |
+| `std::vector<int> v(view.begin(), view.end());` often doesn't compile, because the end has another type | A loop with `push_back`, or `std::ranges::copy(view, std::back_inserter(v))`. C++23 has `std::ranges::to` |
+| A `transform` before a `filter` computes elements that pass twice | Filter first, or use a loop if the function is expensive |
+
+### The complete program
 
 ```cpp
 #include <algorithm>
 #include <cassert>
-#include <concepts>
 #include <iostream>
+#include <iterator>
+#include <map>
 #include <ranges>
-#include <span>
+#include <string>
 #include <vector>
 
-template <class P>
-concept PricePolicy = requires(const P& p, long long ticks) {    // what a policy must provide
-    { p.accept(ticks) } -> std::same_as<bool>;
+struct Order {
+    int price;
+    int quantity;
 };
-
-struct AtLeast {
-    long long min;
-    bool accept(long long t) const { return t >= min; }
-};
-
-long long count(std::span<const long long> prices, const PricePolicy auto& policy) {
-    long long n = 0;
-    for (long long p : prices) n += policy.accept(p);
-    return n;
-}
-
-template <std::integral T>                       // a standard concept as a constraint
-T midpoint_floor(T a, T b) { return a + (b - a) / 2; }
-
-struct Fill { long long price; int qty; };
 
 int main() {
-    std::vector<long long> prices{100, 105, 99, 120};
-    assert(count(prices, AtLeast{100}) == 3);    // vector -> span, no copy
-    long long raw[] = {1, 2, 3};
-    assert(count(raw, AtLeast{2}) == 2);         // a C array converts too
-    // count(prices, 5);                         // error at this line: int does not satisfy PricePolicy
-    static_assert(PricePolicy<AtLeast> && !PricePolicy<int>);
-    assert(midpoint_floor(2, 9) == 5);
+    std::vector<Order> orders{{101, 500}, {102, 1500}, {99, 200}, {103, 2000}, {98, 1200}, {97, 1800}};
 
-    std::vector<Fill> fills{{101, 500}, {102, 1500}, {99, 2000}, {103, 100}, {98, 1200}};
-    auto big_prices = fills
-        | std::views::filter([](const Fill& f) { return f.qty >= 1000; })
-        | std::views::transform(&Fill::price)
-        | std::views::take(2);                   // nothing has run yet
-    std::vector<long long> got;
-    for (long long p : big_prices) got.push_back(p);   // the filter runs here, and stops after two
-    assert((got == std::vector<long long>{102, 99}));
+    int looked_at = 0;
+    auto prices = orders
+        | std::views::filter([&looked_at](const Order& o) {
+              ++looked_at;
+              return o.quantity >= 1000;
+          })
+        | std::views::transform(&Order::price)
+        | std::views::take(2);
+    assert(looked_at == 0);                               // nothing has happened yet
 
-    for (long long p : prices | std::views::reverse | std::views::take(2)) std::cout << p << ' ';
-    auto squares = std::views::iota(1, 6) | std::views::transform([](int x) { return x * x; });
-    std::cout << std::ranges::max(squares) << '\n';
-    std::ranges::sort(prices);                   // range algorithms take the container
-    assert(std::ranges::is_sorted(prices));
+    std::vector<int> large;
+    for (int price : prices) large.push_back(price);
+    assert((large == std::vector<int>{102, 103}));
+    assert(looked_at == 5);                               // not the sixth
+
+    std::ranges::sort(orders, {}, &Order::price);
+    assert(orders.front().price == 97);
+
+    std::map<std::string, int> stock{{"apple", 3}, {"pear", 5}};
+    int total = 0;
+    for (int n : stock | std::views::values) total += n;
+
+    std::vector<int> squares;
+    std::ranges::copy(std::views::iota(1, 5) | std::views::transform([](int x) { return x * x; }),
+                      std::back_inserter(squares));
+    assert((squares == std::vector<int>{1, 4, 9, 16}));
+    std::cout << total << ' ' << std::ranges::max(squares) << '\n';
 }
 ```
 
-The program prints `120 99 25`.
+This program prints `8 16`.
 
-A **concept** names what a template needs. The error appears at the call site, not 40 lines deep in the instantiation. A `requires` expression checks syntax (the expression compiles, with this result type), not meaning: `{ e } -> std::same_as<bool>` is exact, `std::convertible_to<bool>` would also accept an `int`. The standard library defines many (`std::integral`, `std::floating_point`, `std::invocable`, `std::ranges::forward_range`). `const PricePolicy auto&` is the short form of a constrained template parameter.
+### Practice
 
-`std::span<const T>` is a pointer and a length over contiguous memory. A `std::vector`, `std::array` or C array converts to it. Like `string_view`, it doesn't own anything, and it dangles when the vector reallocates.
+1. Put `std::views::take(2)` in front of the `filter`. What is in `large`? (Only 102: the first two orders are looked at, and one of them is large.) Undo it.
+2. Write a second loop over `prices` that does nothing. What is `looked_at` after it? (More than 5: a view stores no results and computes them again.)
+3. Print the last two prices, the last one first, with `std::views::reverse` and `std::views::take`.
 
-**Ranges** compose lazily. Nothing runs until you iterate; `take(2)` stops after two survivors, so the filter runs only as far as needed. Adapters hold references to `fills` and to anything the lambdas capture by reference. `views::filter` caches its first position, so iterate a filter view through a non-`const` reference, and don't reuse it after the underlying container changes. A view's `end()` is often a sentinel of a different type, so `std::vector<T>(v.begin(), v.end())` doesn't accept it; loop, or use C++23's `std::ranges::to<std::vector>()`. `std::ranges::sort(v)` and the other `std::ranges::` algorithms take a whole container and accept projections such as `&Fill::price`.
+**Further reading:** [Ranges library](https://en.cppreference.com/w/cpp/ranges), [Constrained algorithms](https://en.cppreference.com/w/cpp/algorithm/ranges)
 
 ## Extract the first three alerts
 id: alerts
@@ -17849,11 +18999,54 @@ std::vector<int> solve(std::span<const int> xs) {
 }
 ```
 
-## Generic algorithms over any range
+## Write your own algorithm for any range
 id: cpp_invoke
-minutes: 6
-summary: Write one algorithm for every container with ranges::begin/end, and call any callable with std::invoke.
-concepts: std::invoke, pointers to members, forward_range, iterators
+minutes: 8
+summary: Write a function that works with every container and accepts a lambda or a member as the key.
+concepts: std::invoke, projections, forward_range, iterators, generic algorithms
+
+**Goal:** write an algorithm that can be used like those of the standard library. You need concepts and ranges.
+
+Your program looks for the least used disk, the shortest name in a list and the oldest file. It is always the same loop. But the containers differ, and so does the value that is compared.
+
+### Two open places
+
+A generic algorithm leaves open **where** the elements come from and **what** is looked at:
+
+| Open | Parameter | In the body |
+|---|---|---|
+| The range | `template <std::ranges::forward_range R> … (R&& range, …)` | `std::ranges::begin(range)`, `std::ranges::end(range)` |
+| The key | `class Key`, by value | `std::invoke(key, element)` |
+
+`R&&` also accepts `const` containers and views. `std::ranges::begin` works for containers, for built-in arrays and for views.
+
+### Why `std::invoke`?
+
+The caller should be able to write a lambda, or simply name a member. The two are called differently. `std::invoke` from `<functional>` knows how:
+
+| `key` | `std::invoke(key, disk)` does |
+|---|---|
+| `[](const Disk& d) { return d.used; }` | `key(disk)` |
+| `&Disk::used`, a data member | `disk.used` |
+| `&Disk::label`, a member function | `disk.label()` |
+
+### How much does the algorithm need?
+
+Ask for the weakest kind of range that is enough:
+
+| Concept | You may | Example of use |
+|---|---|---|
+| `std::ranges::input_range` | Go through once | Count, add up |
+| `std::ranges::forward_range` | Keep a position and come back to it | Find the smallest |
+| `std::ranges::random_access_range` | Jump to any position | Sort, binary search |
+
+### Return a position
+
+If you return the element itself, there is no good answer for an empty range. An **iterator** solves this: like `std::find`, the function returns the end if there is nothing. The caller can also change the element through it.
+
+Decide what happens with equal keys, too, and write it down. With `<`, the first of several smallest elements wins. With `<=`, it would be the last.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -17867,51 +19060,56 @@ concepts: std::invoke, pointers to members, forward_range, iterators
 struct Disk {
     std::string name;
     int used;
+    std::size_t name_length() const { return name.size(); }
 };
 
-// how many elements have key(element) >= limit, for any range and any key
 template <std::ranges::input_range R, class Key>
-int count_at_least(R&& r, Key key, int limit) {
+int count_at_least(R&& range, Key key, int limit) {
     int n = 0;
-    for (auto it = std::ranges::begin(r); it != std::ranges::end(r); ++it) {
-        if (std::invoke(key, *it) >= limit) ++n;   // a lambda or a pointer to member
+    for (auto&& element : range) {
+        if (std::invoke(key, element) >= limit) ++n;
     }
     return n;
 }
 
-// an iterator to the first element with the smallest key, or end
+// The position of the first element with the smallest key, or the end of an empty range.
 template <std::ranges::forward_range R, class Key>
-auto min_by(R&& r, Key key) {
-    auto best = std::ranges::begin(r);
-    for (auto it = best; it != std::ranges::end(r); ++it) {
-        if (std::invoke(key, *it) < std::invoke(key, *best)) best = it;   // strict: ties keep the first
+auto min_by(R&& range, Key key) {
+    auto best = std::ranges::begin(range);
+    for (auto it = best; it != std::ranges::end(range); ++it) {
+        if (std::invoke(key, *it) < std::invoke(key, *best)) best = it;
     }
     return best;
 }
 
 int main() {
-    std::vector<Disk> disks{{"sda", 80}, {"sdb", 35}, {"sdc", 35}};
+    std::vector<Disk> disks{{"backup", 80}, {"logs", 35}, {"data", 35}};
     assert(count_at_least(disks, &Disk::used, 50) == 1);
-    assert(min_by(disks, &Disk::used)->name == "sdb");
+    assert(min_by(disks, &Disk::used)->name == "logs");          // the first of two equal ones
+    assert(min_by(disks, &Disk::name_length)->name == "logs");
 
     std::list<std::string> words{"fast", "io", "gpu"};
-    auto length = [](const std::string& w) { return static_cast<int>(w.size()); };
-    assert(count_at_least(words, length, 3) == 2);
-    assert(*min_by(words, length) == "io");
+    assert(*min_by(words, [](const std::string& w) { return w.size(); }) == "io");
 
     std::vector<Disk> none;
-    assert(min_by(none, &Disk::used) == none.end());   // empty: begin == end
+    assert(min_by(none, &Disk::used) == none.end());
+
+    min_by(disks, &Disk::used)->used += 50;                      // change it through the iterator
     std::cout << min_by(disks, &Disk::used)->name << '\n';
 }
 ```
 
-The program prints `sdb`.
+This program prints `data`.
 
-A generic algorithm takes the range and the operation as template parameters. `std::ranges::begin(r)` and `std::ranges::end(r)` work on containers, arrays and views alike. Constrain the range with the weakest concept that works: `input_range` when you walk once, `forward_range` when you keep an old iterator (like `best`) and come back to it.
+`auto&& element` accepts every kind of element, even those that a view creates only when they are read.
 
-`std::invoke(f, x)` calls `f(x)` for a function or lambda, and reads `x.*f` when `f` is a pointer to a data member such as `&Disk::used`. That lets callers pass either, the same way `std::ranges` algorithms accept projections.
+### Practice
 
-Returning an iterator instead of a value handles the empty range (return `end`) and lets the caller modify the element. Starting `best` at `begin` before the loop costs one redundant comparison and makes an empty range work without a special case. With `<` rather than `<=`, the first of several equal keys wins.
+1. Change `<` to `<=` in `min_by`. Which assert fails first? (The one with the first of two equal ones: now `data` wins.) Undo it.
+2. Replace `std::invoke(key, element)` with `key(element)`. Which calls still compile? (Those with a lambda.) Undo it.
+3. Write `sum_by(range, key)`, which adds up the keys as a `long long`. Which concept is enough? (`std::ranges::input_range`.)
+
+**Further reading:** [`std::invoke`](https://en.cppreference.com/w/cpp/utility/functional/invoke), [Range concepts](https://en.cppreference.com/w/cpp/ranges#Range_concepts)
 
 ## Write a generic max_by
 id: max_by
@@ -18031,71 +19229,130 @@ int main() {
 ### Editorial
 A forward range can be traversed more than once, which `max_by` doesn't strictly need but makes returning an iterator meaningful. Caching `best_key` calls `key` once per element. `std::invoke` is what makes `&Host::load` work: calling `key(x)` on a pointer to member doesn't compile. Use `<` on keys (not `>`), so only `operator<` is required of the key type, as the standard algorithms do.
 
-## Sliding windows with a deque
+## Sliding windows
 id: cpp_sliding_window
-minutes: 7
-summary: Keep a running total for the last N units by adding at the back and removing at the front, including partial items.
-concepts: std::deque, sliding windows, running totals, long long
+minutes: 8
+summary: Keep a total over the most recent values without adding them up again each time.
+concepts: std::deque, sliding windows, running totals, complexity
+
+**Goal:** answer a question about "the last N" after each new value, in constant time on average. You need `std::deque` and running totals.
+
+A monitor shows the errors of the last ten seconds, after each new report. If you add up all reports in the window each time, a window of 100 000 reports costs 100 000 steps per report. But from one report to the next, almost nothing changes: one is added at the back, and a few leave at the front.
+
+### Keep the total up to date
+
+| Step | On the queue | On the total |
+|---|---|---|
+| A new value arrives | `push_back` | Add it |
+| While the window is too large | `pop_front` | Subtract what leaves |
+
+Each value enters once and leaves once. So `n` values cost `O(n)` steps in total, no matter how large the window is. A single step may remove many values, but these are then gone.
+
+With a window of three values:
+
+| New value | Window | Total |
+|---|---|---|
+| 400 | 400 | 400 |
+| 100 | 400, 100 | 500 |
+| 700 | 400, 100, 700 | 1200 |
+| 200 | 100, 700, 200 | 1200 + 200 - 400 = 1000 |
+
+### When a window cuts an entry in half
+
+Often a window isn't measured in entries, but in seconds, bytes or units. Then the oldest entry can be partly inside. A window of 10 seconds over reports about 4, 5 and 6 seconds is 15 seconds long, so 5 have to go:
+
+| Oldest entry | Too much | What to do |
+|---|---|---|
+| 4 seconds | 5 | Remove it completely. Still 1 too much |
+| 5 seconds | 1 | Shorten it to 4 seconds. Done |
+
+Removing whole entries is a loop. Shortening happens at most once per step. Subtract from the total exactly what you take from the entry, or the two drift apart.
+
+### What can be kept this way?
+
+| Question about the window | Works? |
+|---|---|
+| Sum, number, average | Yes: what leaves can be subtracted |
+| Largest value | Not directly: when the largest leaves, you don't know the next one. It needs a different structure |
+| Sum of `double` values | With care: rounding errors add up. Use whole numbers if you can |
+
+### The complete program
 
 ```cpp
+#include <algorithm>
 #include <cassert>
 #include <deque>
 #include <iostream>
-#include <utility>
 #include <vector>
 
+struct Report {
+    int seconds;                  // how long it covers
+    int errors_per_second;
+};
+
+class ErrorWindow {               // the errors of the last `limit` seconds
+public:
+    explicit ErrorWindow(int limit) : limit_(limit) {}
+
+    void add(Report report) {
+        reports_.push_back(report);
+        seconds_ += report.seconds;
+        errors_ += 1LL * report.seconds * report.errors_per_second;
+        while (seconds_ > limit_) {
+            Report& oldest = reports_.front();
+            int cut = std::min(seconds_ - limit_, oldest.seconds);      // all of it, or a part
+            seconds_ -= cut;
+            errors_ -= 1LL * cut * oldest.errors_per_second;
+            oldest.seconds -= cut;
+            if (oldest.seconds == 0) reports_.pop_front();
+        }
+    }
+    long long errors() const { return errors_; }
+    std::size_t kept() const { return reports_.size(); }
+
+private:
+    int limit_;
+    int seconds_ = 0;
+    long long errors_ = 0;
+    std::deque<Report> reports_;
+};
+
 int main() {
-    // bytes received per request; keep the total of the last 3 requests
-    std::vector<int> sizes{400, 100, 700, 200, 900};
     std::deque<int> last;
-    long long sum = 0;
+    long long total = 0;
     std::vector<long long> totals;
-    for (int s : sizes) {
-        last.push_back(s);
-        sum += s;
+    for (int size : {400, 100, 700, 200}) {
+        last.push_back(size);
+        total += size;
         if (last.size() > 3) {
-            sum -= last.front();                    // the oldest leaves the window
+            total -= last.front();
             last.pop_front();
         }
-        totals.push_back(sum);
+        totals.push_back(total);
     }
-    assert((totals == std::vector<long long>{400, 500, 1200, 1000, 1800}));
+    assert((totals == std::vector<long long>{400, 500, 1200, 1000}));
 
-    // a window measured in units: the last 10 seconds of (seconds, errors) chunks
-    std::deque<std::pair<int, int>> chunks;         // (seconds, errors in those seconds)
-    int seconds = 0, errors = 0;
-    for (auto [secs, errs] : std::vector<std::pair<int, int>>{{4, 8}, {5, 5}, {6, 12}}) {
-        chunks.push_back({secs, errs});
-        seconds += secs;
-        errors += errs;
-        while (seconds > 10) {                      // too much: trim the oldest chunk
-            auto& [old_secs, old_errs] = chunks.front();
-            int extra = seconds - 10;
-            if (old_secs <= extra) {
-                seconds -= old_secs;
-                errors -= old_errs;
-                chunks.pop_front();
-            } else {                                // keep part of it, errors spread evenly
-                int drop = old_errs * extra / old_secs;
-                old_secs -= extra;
-                old_errs -= drop;
-                seconds -= extra;
-                errors -= drop;
-            }
-        }
-    }
-    assert(seconds == 10 && errors == 16);
-    std::cout << sum << ' ' << errors << '\n';
+    ErrorWindow window(10);
+    window.add({4, 2});
+    window.add({5, 1});
+    assert(window.errors() == 13);
+    window.add({6, 3});                                   // 4 of the 5 seconds remain
+    assert(window.kept() == 2);
+    std::cout << total << ' ' << window.errors() << '\n';
 }
 ```
 
-The program prints `1800 16`.
+This program prints `1000 22`.
 
-A sliding window keeps the newest items and an aggregate over them. Each item enters once at the back and leaves once at the front, so n items cost O(n) in total, while recomputing the sum over the window after every item costs O(n × window). `std::deque` gives O(1) `push_back`, `pop_front` and `front()`.
+`1LL *` makes the compiler calculate with `long long`. Otherwise two `int` values would be multiplied as `int`, and a large product would overflow before it is added.
 
-When the window is measured in units (seconds, shares, bytes) instead of items, the oldest item may be only partly inside. Remove whole items while the window is over its size, then shrink the front item by the excess, and adjust the aggregate by exactly the part removed. Taking a reference to `chunks.front()` lets you change it in place.
+### Practice
 
-Use a type wide enough for the aggregate: a window of 100 000 items of 10⁷ each needs `long long`.
+1. Add a report of 20 seconds with 1 error per second. What do `errors()` and `kept()` return? (10 and 1: the new report is cut, too.)
+2. Remove `if (oldest.seconds == 0) reports_.pop_front();`. What happens? (The loop never ends: the oldest entry has 0 seconds, so nothing more can be cut.) Undo it.
+3. Why is `reports_` a `std::deque` and not a `std::vector`? (Removing at the front of a vector moves all other elements.)
+
+**Further reading:** [`std::deque`](https://en.cppreference.com/w/cpp/container/deque)
 
 ## Compute a rolling VWAP
 id: vwap_window
@@ -18291,9 +19548,66 @@ std::vector<double> rolling_vwap(std::span<const Trade> trades, long long window
 
 ## Write your own iterator
 id: cpp_iterators
-minutes: 10
-summary: Iterator categories, begin and end, the members a forward iterator needs, sentinels, and checking them with iterator concepts.
-concepts: iterators, iterator categories, begin/end, sentinels, std::forward_iterator, range-for
+minutes: 11
+summary: Make your own class work with for loops, views and the algorithms of the standard library.
+concepts: iterators, iterator categories, begin and end, sentinels, std::forward_iterator
+
+**Goal:** write a range whose elements are created only when they are read. You need classes with operators and concepts.
+
+A calendar should go through all days between two dates. You could put them all into a vector first. For a loop that stops after three days, that is wasted work, and for an endless calendar it is impossible. A range of your own stores only where it is.
+
+### What the loop does
+
+The compiler turns a `for` loop over a range into ordinary code:
+
+| You write | The compiler makes |
+|---|---|
+| `for (int x : r) { … }` | `auto it = r.begin(); auto last = r.end();` |
+| | `for (; it != last; ++it) { int x = *it; … }` |
+
+So you need a class with `begin()` and `end()`. They return **iterators**: small objects that stand for a position. The end is the position **behind** the last element, and is never read.
+
+### What an iterator must be able to do
+
+For the concept `std::forward_iterator`, which is enough for most algorithms:
+
+| Part | Purpose |
+|---|---|
+| `using value_type = …;` | The type of an element |
+| `using difference_type = std::ptrdiff_t;` | The type for distances |
+| A constructor without arguments | Algorithms create iterators before they have a value |
+| `operator*() const` | Read the element |
+| `iterator& operator++()` | `++it`: move forward, and return itself |
+| `iterator operator++(int)` | `it++`: move forward, and return the **old** position |
+| `bool operator==(const iterator&) const` | Compare positions. Usually `= default`. `!=` follows from it |
+
+Write `static_assert(std::forward_iterator<Your::iterator>);` under the class. If something is missing, the compiler says what.
+
+### Categories
+
+Each level can do everything that the previous one can:
+
+| Category | Adds | Example |
+|---|---|---|
+| Input | Go through once | Reading from a stream |
+| Forward | Copy a position and start from it again | `std::unordered_map` |
+| Bidirectional | `--` | `std::list`, `std::map` |
+| Random access | `it + n`, `it[n]`, `<` | `std::deque` |
+| Contiguous | The elements are next to each other in memory | `std::vector`, `std::string` |
+
+`std::sort` needs random access. That is why it doesn't work with a list.
+
+### Three common mistakes
+
+| Mistake | Consequence |
+|---|---|
+| The last step jumps past the end, for example from 9 to 12 with the end at 10 | `it == end` never becomes true, and the loop doesn't stop |
+| The iterator points to a range that is a temporary object | It refers to an object that no longer exists |
+| Only part of the position is compared | Two different positions count as equal |
+
+The end may also have its own type, a **sentinel**. This helps if the end is a condition and not a place, such as "the next character is a `'\0'`".
+
+### The complete program
 
 ```cpp
 #include <algorithm>
@@ -18304,69 +19618,75 @@ concepts: iterators, iterator categories, begin/end, sentinels, std::forward_ite
 #include <ranges>
 #include <vector>
 
-class Countdown {                                // a range of n, n-1, ..., 1 that stores nothing
+class Steps {                                             // first, first + step, …, below last
 public:
-    explicit Countdown(int n) : n_(n) {}
+    Steps(int first, int last, int step) : first_(first), last_(last), step_(step) { assert(step > 0); }
 
     class iterator {
     public:
-        using value_type = int;                  // what the algorithms ask for
+        using value_type = int;
         using difference_type = std::ptrdiff_t;
 
-        iterator() = default;                    // forward iterators are default-constructible
-        explicit iterator(int v) : v_(v) {}
-        int operator*() const { return v_; }
-        iterator& operator++() { --v_; return *this; }          // pre-increment
-        iterator operator++(int) { iterator old = *this; --v_; return old; }   // post-increment
-        bool operator==(const iterator&) const = default;       // != comes for free in C++20
+        iterator() = default;
+        iterator(int value, int last, int step) : value_(value), last_(last), step_(step) {}
+
+        int operator*() const { return value_; }
+        iterator& operator++() {
+            value_ = last_ - value_ > step_ ? value_ + step_ : last_;      // never past the end
+            return *this;
+        }
+        iterator operator++(int) {
+            iterator old = *this;
+            ++*this;
+            return old;
+        }
+        bool operator==(const iterator&) const = default;
+
     private:
-        int v_ = 0;
+        int value_ = 0;
+        int last_ = 0;
+        int step_ = 1;
     };
 
-    iterator begin() const { return iterator(n_); }
-    iterator end() const { return iterator(0); }  // one past the last element
+    iterator begin() const { return {std::min(first_, last_), last_, step_}; }
+    iterator end() const { return {last_, last_, step_}; }
+
 private:
-    int n_;
+    int first_;
+    int last_;
+    int step_;
 };
 
-static_assert(std::forward_iterator<Countdown::iterator>);
-static_assert(std::ranges::forward_range<Countdown>);
+static_assert(std::forward_iterator<Steps::iterator>);
+static_assert(std::ranges::forward_range<Steps>);
 
 int main() {
     std::vector<int> seen;
-    for (int x : Countdown(4)) seen.push_back(x);           // range-for calls begin() and end()
-    assert((seen == std::vector<int>{4, 3, 2, 1}));
+    for (int x : Steps(0, 10, 4)) seen.push_back(x);
+    assert((seen == std::vector<int>{0, 4, 8}));
+    for (int x : Steps(5, 5, 1)) seen.push_back(x);       // an empty range
+    assert(seen.size() == 3);
 
-    Countdown c(5);
-    assert(std::ranges::distance(c) == 5);
-    assert(*std::ranges::find(c, 2) == 2);                 // standard algorithms work on it
-    auto evens = c | std::views::filter([](int x) { return x % 2 == 0; });
-    for (int x : evens) std::cout << x << ' ';
-
-    std::vector<int> v{10, 20, 30};
-    auto it = v.begin();                          // a random-access iterator: + n, - n, it[n]
-    assert(*(it + 2) == 30 && v.end() - v.begin() == 3);
-    std::cout << *std::prev(v.end()) << '\n';
+    Steps hours(8, 18, 3);                                // 8, 11, 14, 17
+    assert(std::ranges::distance(hours) == 4);
+    assert(*std::ranges::find(hours, 14) == 14);
+    int sum = 0;
+    for (int h : hours | std::views::filter([](int x) { return x % 2 == 0; })) sum += h;
+    std::cout << sum << ' ' << std::ranges::max(hours) << '\n';
 }
 ```
 
-The program prints `4 2 30`.
+This program prints `22 17`.
 
-A range-for loop is shorthand for `for (auto it = r.begin(); it != r.end(); ++it) { auto x = *it; ... }`. Anything with `begin()` and `end()` returning iterators works in it, and in every standard algorithm.
+The iterator contains everything it needs, not a pointer to the `Steps` object. So it remains valid when that object is gone.
 
-An **iterator** generalizes a pointer: `*it` reads the current element, `++it` moves to the next, `==` compares positions. `end()` is one past the last element. Iterators come in **categories** by what they support:
+### Practice
 
-| Category | Adds | Example |
-|---|---|---|
-| input | read once, `++` | `std::istream_iterator` |
-| forward | multi-pass, default-constructible, `==` | `std::forward_list`, `unordered_map` |
-| bidirectional | `--` | `std::list`, `std::map` |
-| random access | `+ n`, `- n`, `<`, `it[n]` | `std::deque` |
-| contiguous | elements adjacent in memory | `std::vector`, `std::array`, `std::string` |
+1. Replace the body of `operator++` with `value_ += step_; return *this;`. For which of the ranges does the loop no longer end properly? (For `Steps(0, 10, 4)` and `Steps(8, 18, 3)`: 12 is not 10, and 20 is not 18.) Undo it.
+2. Remove `iterator() = default;`. What does the compiler say? (The `static_assert` fails: the iterator can't be created without arguments.) Undo it.
+3. Add `operator--` in both forms. Which concept can you check now? (`std::bidirectional_iterator`.) Be careful with the end: from 10, the previous value isn't always 10 minus the step.
 
-Algorithms require a minimum category: `std::sort` needs random access, `std::reverse` bidirectional, `std::find` input. A C++20 iterator states its `value_type` and `difference_type`, and `static_assert(std::forward_iterator<It>)` checks the rest; the error message names the missing piece.
-
-Iterators can also generate values (like `Countdown`) or walk external structure. In C++20 `end()` may return a different type, a **sentinel**, that compares equal to the iterator when the range is done, such as "the next character is `'\0'`".
+**Further reading:** [Iterator library](https://en.cppreference.com/w/cpp/iterator), [`std::forward_iterator`](https://en.cppreference.com/w/cpp/iterator/forward_iterator)
 
 ## Iterate in fixed-size batches
 id: batches
@@ -18517,6 +19837,394 @@ int main() {
 
 ### Editorial
 The range stores two pointers and a size, so building it copies nothing, and each `*it` is a `std::span`, a view into the caller's vector. The only arithmetic is the step `min(n, end - cur)`: using a plain `cur + n` would step past the end on the last partial batch, forming an out-of-range pointer (undefined even if never read) and never comparing equal to `end()`. Equality compares only the position, which is what `==` must mean for iterators over the same range. C++23's `std::views::chunk(rows, n)` does exactly this; writing it once shows what the concept requirements are for.
+
+## Review: generic code
+id: cpp_generic_review
+minutes: 7
+summary: The tools of this chapter on one page, and how to make an ordinary function generic step by step.
+concepts: review, templates, concepts, ranges, iterators
+
+**Goal:** choose the simplest generic tool that solves your problem.
+
+### Decide
+
+| You need | Use |
+|---|---|
+| The same function for several types | A function template |
+| A clear message if a type doesn't fit | A concept |
+| Different code for different types | `if constexpr`, from the special to the general |
+| Pass arguments on unchanged | `Args&&...` and `std::forward` |
+| Select and convert elements once | Views, connected by a vertical bar |
+| An algorithm for each container and each member | A range parameter, a key and `std::invoke` |
+| A question about the last N values | A queue and a running total |
+| A sequence that isn't stored | Your own range with an iterator |
+
+And if there is only one type: an ordinary function.
+
+### From special to generic
+
+Make one change at a time, and run the tests after each:
+
+| Step | Signature |
+|---|---|
+| 1. It works for one case | `int count_large(const std::vector<Order>& orders)` |
+| 2. The question becomes a parameter | `template <class Key> int count_large(const std::vector<Order>&, Key key, int limit)` |
+| 3. The element type is open | `template <class T, class Key> … (const std::vector<T>&, …)` |
+| 4. The container is open | `template <std::ranges::input_range R, class Key> … (R&&, …)` |
+
+Stop as soon as the next step has no user.
+
+### Who owns what?
+
+Generic code often holds references to things that it doesn't own:
+
+| Object | Refers to |
+|---|---|
+| A view such as `std::views::take(v, 3)` | The container `v`, which must live longer |
+| A lambda inside a view | Everything it captures with `&` |
+| Your own iterator | The container, or your range object, if it stores a pointer to it |
+
+If an iterator keeps a pointer to its range object, the range object must not be moved while the iterator is used.
+
+### Check before you finish
+
+- [ ] Does it work for an empty range, and for a single element?
+- [ ] Does it work for a `std::list`, or have you used `+ n` or `[i]` without need?
+- [ ] Does it work with a member such as `&Order::price` as the key?
+- [ ] Does it copy elements that it only needs to look at?
+- [ ] Does it say which of several equal elements wins?
+- [ ] Is there a `static_assert` for the concept that your class should fulfill?
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. An ordinary `if` isn't enough to call `x.size()` only for containers.
+2. `take(2) | filter(f)` can return fewer elements than `filter(f) | take(2)`.
+3. Inside `void add(T&& value)`, `value` is an lvalue.
+
+The next lab combines these ideas and doesn't say which ones it needs.
+
+**Further reading:** [Templates and generic programming](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-templates)
+
+## Group neighbours
+id: runs_by
+difficulty: hard
+minutes: 45
+summary: Write a range that divides any sequence into groups of neighbours with the same key, without storing the groups.
+concepts: mixed practice
+
+A log lists the requests of all customers in order of time. For a report, you want one line for each uninterrupted series of the same customer. The series should not be copied, and the same code should work for lists of texts and for filtered views.
+
+Write a function template `runs_by(range, key)`. It returns an object that a `for` loop can go through. Each element stands for one **run**: neighbouring elements that have equal keys and are as many as possible.
+
+```cpp
+std::vector<Request> log = …;
+for (const auto& run : runs_by(log, &Request::customer)) {
+    // run.key                          the key of this run
+    // for (const auto& r : run) …      the elements of this run
+}
+```
+
+These are the requirements:
+
+- `range` is an lvalue: a container such as `std::vector` or `std::list`, or a view such as the result of `std::views::filter`. The concept `std::ranges::forward_range` must be enough. The range isn't copied and lives longer than the result.
+- `key` is a lambda, a data member or a member function. Keys are compared with `==`. A key can be a `std::string`.
+- `run.key` is a value of its own, not a reference. `run.begin()` and `run.end()` are iterators of the original range.
+- The iterator of the result fulfills `std::forward_iterator`. So `std::ranges::distance(runs_by(…))` works, and two loops over the same result give the same runs.
+- An empty range has no runs.
+- The result can be returned from a function. Its iterators are only used while the result exists and stays in the same place.
+- Nothing is computed in advance: after `runs_by(…)` and one step, `key` may only have been called for the first run and the element after it. In a complete loop, `key` is called at most three times per element.
+
+| Range | Key | Runs |
+|---|---|---|
+| `1 1 2 1` | the value itself | `1 1`, `2`, `1` |
+| `"ab" "cd" "e" "fg"` | the length | `ab cd`, `e`, `fg` |
+| `4 8 1 3 6` | even or not | `4 8`, `1 3`, `6` |
+
+### Hints
+- What does the iterator have to know in order to return a run, and to find the start of the next one? Which of this is enough to compare two iterators?
+- Where does the key function live? An iterator should be small, but a lambda with captures can't be created again later.
+- The end of one run is the beginning of the next. If the iterator remembers it, it doesn't have to search twice.
+
+### Starter
+```cpp
+#include <functional>
+#include <iterator>
+#include <ranges>
+
+template <class R, class Key>
+auto runs_by(R& range, Key key) {
+    return std::views::empty<int>;
+}
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <functional>
+#include <iterator>
+#include <ranges>
+#include <type_traits>
+#include <utility>
+
+template <std::ranges::forward_range R, class Key>
+class Runs {
+    using Position = std::ranges::iterator_t<R>;
+    using Last = std::ranges::sentinel_t<R>;
+    using KeyValue = std::remove_cvref_t<std::invoke_result_t<Key&, std::ranges::range_reference_t<R>>>;
+
+public:
+    Runs(R& range, Key key) : range_(&range), key_(std::move(key)) {}
+
+    struct Run {
+        KeyValue key;
+        Position first;
+        Position last;
+        Position begin() const { return first; }
+        Position end() const { return last; }
+    };
+
+    class iterator {
+    public:
+        using value_type = Run;
+        using difference_type = std::ptrdiff_t;
+
+        iterator() = default;
+        iterator(Runs* runs, Position first) : runs_(runs), first_(first), next_(runs->end_of_run(first)) {}
+
+        Run operator*() const { return {std::invoke(runs_->key_, *first_), first_, next_}; }
+        iterator& operator++() {
+            first_ = next_;
+            next_ = runs_->end_of_run(first_);
+            return *this;
+        }
+        iterator operator++(int) {
+            iterator old = *this;
+            ++*this;
+            return old;
+        }
+        bool operator==(const iterator& other) const { return first_ == other.first_; }
+        bool operator==(std::default_sentinel_t) const { return first_ == std::ranges::end(*runs_->range_); }
+
+    private:
+        Runs* runs_ = nullptr;
+        Position first_{};                 // where this run begins
+        Position next_{};                  // where the next one begins
+    };
+
+    iterator begin() { return iterator(this, std::ranges::begin(*range_)); }
+    std::default_sentinel_t end() { return {}; }
+
+private:
+    // The first position behind the run that begins at first.
+    Position end_of_run(Position first) {
+        const Last last = std::ranges::end(*range_);
+        if (first == last) return first;
+        const KeyValue key = std::invoke(key_, *first);
+        Position it = first;
+        for (++it; it != last; ++it) {
+            if (!(std::invoke(key_, *it) == key)) break;
+        }
+        return it;
+    }
+
+    R* range_;
+    Key key_;
+};
+
+template <std::ranges::forward_range R, class Key>
+auto runs_by(R& range, Key key) {
+    return Runs<R, Key>(range, std::move(key));
+}
+```
+
+### Files
+```python file=problem.py
+import random
+from itertools import groupby
+
+from gymkit.spec import Problem
+
+
+def runs(items, key):
+    return [[k, list(group)] for k, group in groupby(items, key)]
+
+
+def reference(numbers, words):
+    even = [n for n in numbers if n % 2 == 0]
+    return {
+        "numbers": runs(numbers, lambda n: n),
+        "thirds": runs(numbers, lambda n: n % 3),
+        "filtered": runs(even, lambda n: n // 10),
+        "words by length": runs(words, len),
+        "words by member": runs(words, lambda w: w[:1]),
+        "count": len(runs(numbers, lambda n: n)),
+        "problems": [],
+    }
+
+
+FIXED = [
+    [[1, 1, 2, 1], ["ab", "cd", "e", "fg"]],
+    [[4, 8, 1, 3, 6], ["a"]],
+    [[], []],
+    [[7], ["", "", "x"]],
+    [[5, 5, 5, 5], ["same", "same", "same"]],
+    [[0, 1, 0, 1], ["a long word that is not stored inside", "a long word that is not stored inside", "b"]],
+    [[2, 2, 3, 3, 3, 2], ["x", "yy", "zzz"]],
+    [[1, 3, 5], ["", "a", ""]],
+    [[1, 2, 4, 3, 6], ["ab", "ac", "b"]],
+]
+
+
+def generated(seed, n):
+    rng = random.Random(seed)
+    numbers, words = [], []
+    while len(numbers) < n:
+        numbers += [rng.randint(0, 40)] * rng.randint(1, 6)
+    while len(words) < n:
+        words += ["".join(rng.choice("abc") for _ in range(rng.randint(0, 20)))] * rng.randint(1, 4)
+    return {"numbers": numbers, "words": words}
+
+
+def cases():
+    return ([{"numbers": n, "words": w} for n, w in FIXED]
+            + [{**generated(s, 5 + 6 * s), "_name": f"random {s}"} for s in range(10)])
+
+
+def build():
+    return Problem(slug="runs_by", title="Group neighbours", difficulty="hard", summary="mixed practice",
+                   params=["numbers", "words"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+#include <forward_list>
+#include <functional>
+#include <iterator>
+#include <list>
+#include <memory>
+#include <ranges>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace grader {
+
+struct Word {
+    std::string text;
+    std::string first;
+    const std::string& initial() const { return first; }
+    std::size_t size() const { return text.size(); }
+    Word(std::string t) : text(std::move(t)), first(text.substr(0, 1)) {}
+    Word(const Word&) = delete;                    // nobody may copy the elements
+    Word(Word&&) = delete;
+};
+
+std::string show(int n) { return gym::dump(n); }
+std::string show(const Word& w) { return gym::dump(w.text); }
+std::string show(const std::string& s) { return gym::dump(s); }
+
+template <class G>
+std::string all(G&& groups) {
+    using It = decltype(groups.begin());
+    static_assert(std::forward_iterator<It>, "the iterator of runs_by(...) must satisfy std::forward_iterator");
+    static_assert(std::ranges::forward_range<std::remove_reference_t<G>>);
+    std::string out = "[";
+    for (const auto& run : groups) {
+        static_assert(!std::is_reference_v<decltype(run.key)>, "run.key must be a value, not a reference");
+        out += (out.size() > 1 ? "," : "") + ("[" + gym::dump(run.key)) + ",[";
+        bool first = true;
+        for (const auto& x : run) {
+            out += (first ? "" : ",") + show(x);
+            first = false;
+        }
+        out += "]]";
+    }
+    return out + "]";
+}
+
+template <class R>
+auto make(R& range, int& calls) {                  // the result leaves the function that created it
+    return runs_by(range, [&calls, offset = std::make_shared<int>(0)](int n) { ++calls; return n + *offset; });
+}
+
+}  // namespace grader
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto numbers = gym::as<std::vector<int>>(args[0]);
+        const auto texts = gym::as<std::vector<std::string>>(args[1]);
+        std::list<grader::Word> words;
+        for (const std::string& t : texts) words.emplace_back(t);
+        return gym::timed([&] {
+            std::vector<std::string> problems;
+            auto check = [&](bool ok, const char* text) { if (!ok) problems.push_back(text); };
+
+            int calls = 0;
+            auto same = grader::make(numbers, calls);
+            check(calls == 0, "runs_by(...) calls key before anyone asks for a run");
+            std::size_t first_run = 0;
+            while (first_run < numbers.size() && numbers[first_run] == numbers[0]) ++first_run;
+            if (!numbers.empty()) {
+                auto it = same.begin();
+                auto run = *it;
+                check(run.key == numbers[0], "the first run has the wrong key");
+                check(calls <= 3 * static_cast<int>(first_run + 1), "the first run looks at more than the element after it");
+                auto copy = it++;
+                check(copy == same.begin() && !(copy == it), "it++ must return the old position");
+                check((*copy).begin() == numbers.begin(), "run.begin() must be an iterator of the original range");
+            }
+            calls = 0;
+            const std::string by_value = grader::all(same);
+            check(calls <= 3 * static_cast<int>(numbers.size()), "key is called more than three times per element");
+            check(grader::all(same) == by_value, "a second loop gives different runs");
+
+            std::vector<int> changed = numbers;
+            auto to_change = runs_by(changed, [](int n) { return n; });
+            if (!changed.empty()) {
+                *(*to_change.begin()).begin() += 1;
+                check(changed[0] == numbers[0] + 1, "the elements of a run must be those of the range, not copies");
+            }
+
+            std::forward_list<int> chain(numbers.begin(), numbers.end());
+            auto thirds = runs_by(chain, [](int n) { return n % 3; });
+            auto even = numbers | std::views::filter([](int n) { return n % 2 == 0; });
+            auto tens = runs_by(even, [](int n) { return n / 10; });
+            auto lengths = runs_by(words, &grader::Word::size);
+            auto initials = runs_by(words, &grader::Word::initial);
+            auto firsts = runs_by(words, &grader::Word::first);
+            const std::string by_initial = grader::all(initials);
+            check(grader::all(firsts) == by_initial, "a data member and a member function give different runs");
+
+            return gym::Raw{"{\"numbers\":" + by_value + ",\"thirds\":" + grader::all(thirds) + ",\"filtered\":" + grader::all(tens)
+                            + ",\"words by length\":" + grader::all(lengths) + ",\"words by member\":" + by_initial
+                            + ",\"count\":" + gym::dump(static_cast<long long>(std::ranges::distance(same)))
+                            + ",\"problems\":" + gym::dump(problems) + "}"};
+        });
+    });
+}
+```
+
+### Editorial
+There are three objects, and each has one task:
+
+| Object | Knows | Task |
+|---|---|---|
+| `Runs` | The range and the key function | `begin` and `end` |
+| `iterator` | Where its run begins, and where the next one begins | Move on |
+| `Run` | The key and two positions | Be read by the caller |
+
+The iterator doesn't store the key function, but a pointer to the `Runs` object. So it stays small, and it can be assigned even if the lambda can't. The price is written in the task: the result must stay in its place while its iterators are used. If `Runs` created its iterators in advance and stored them, they would point to the old object after a move.
+
+Two iterators of the same range are equal if their runs begin at the same position. For the end, this comparison isn't enough: the end of a range may have a different type from its beginning. The solution therefore returns a sentinel, `std::default_sentinel`, and asks the original range whether the position is its end.
+
+`end_of_run` remembers the key of the first element and moves on until another key appears. The iterator keeps this position, because the next run begins there. If `operator*` and `operator++` both searched for it, each element would be looked at twice as often.
+
+`std::remove_cvref_t` turns the result of the key function into a type for a value. For `&Word::first`, the result is a reference to a `const std::string`. Without the conversion, `run.key` would be a reference into the range.
+
+The key is compared with that of the **first** element of the run. Comparing neighbours would give the same result, because `==` is transitive, but it needs one more stored key.
 
 # 15 · Files, streams and time
 Read and write files, process any stream, and handle durations and dates with chrono.
