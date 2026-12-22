@@ -35,3 +35,7 @@ abbrev pub solve {𝓁} : solve-given {𝓁, _}
 solve = record {
   loop-x = λ now. now.out ++ kept now.limit now.x-iterator ≡ kept now.limit now.readings.now;
 }
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-assoc, append-nil
+pub ruleset default_tactic = (auto, append-assoc, append-nil)

@@ -1,0 +1,18 @@
+#[total]
+pub fn solve(a: u8, b: u8) -> u8
+    ensures { result ≡ specs.gcd a b }
+{
+    if b == 0 { a } else { solve(b, a % b) }
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", solve(48, 18));
+}
+//@ specs/Lib.antt
+pub from native.Nat use gcd
+//@ proofs/Invariants.antt
+from Prim.Native.Nat use ℕ
+
+abbrev pub solve-size : ℕ → ℕ → ℕ
+solve-size _ b = b

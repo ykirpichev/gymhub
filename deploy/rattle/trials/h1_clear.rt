@@ -1,0 +1,32 @@
+#[total]
+fn clear(bins: &mut [u8])
+    ensures { bins.new ≡ map (λ _. 0) bins.old }
+{
+    for bin in bins {
+        *bin = 0;
+    }
+}
+
+ghost { from std.List use map };
+
+#[unconfined]
+fn main() {
+    let mut bins = [3u8, 4, 5];
+    clear(&mut bins);
+    println!("{:?}", bins);
+}
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use clear-given
+from Prim.Native.Nat use ◌≤◌
+from std.List use map
+from native.List use length
+from std.Path use ◌≡◌
+abbrev pub clear {𝓁} : clear-given {𝓁, _}
+clear = record {
+  loop-bin = λ now.
+      let rest = now.bin-iterator.rest in
+      (now.bin-iterator.len ≡ length rest.old)
+      × (rest.new ≡ map (λ _. 0) rest.old → now.args.bins.new ≡ map (λ _. 0) now.args.bins.old);
+}

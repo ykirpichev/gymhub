@@ -11,5 +11,5 @@ def go(f):
         except CompileError as e: r="FAIL "+str(e)[-5000:]
     return f.name, time.time()-t, r
 fs=sorted(Path(__file__).parent.glob("*.rt"))
-with ThreadPoolExecutor(3) as ex: rs=list(ex.map(go,fs))
+with ThreadPoolExecutor(4) as ex: rs=list(ex.map(go,fs))
 for n,s,r in rs: print(f"######## {n} {s:.0f}s {r}")

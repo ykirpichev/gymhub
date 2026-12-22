@@ -1,0 +1,25 @@
+#[total]
+pub fn solve(x: u8, low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { result ≡ max low (min x high) }
+{
+    if x < low { low } else if x > high { high } else { x }
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", solve(40, 2, 8));
+}
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.dock.crate.needs as needs
+from std.Logic use inl, inr
+
+pub solve {𝓁} : needs.solve-needs {𝓁}
+solve = record {
+  returns = λ known. elim known.if-x-low.branch [
+    | inl below ↦ grind_qf
+    | inr rest ↦ grind_qf
+  ];
+}

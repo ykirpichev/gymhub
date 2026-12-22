@@ -25,8 +25,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.dock.crate.given use solve-given
 from Rattle.dock.specs use total
-from Prim.Native.Nat use ◌+◌
-from native.Nat use min
+from Prim.Native.Nat use min, ◌+◌
 from std.Path use ◌≡◌
 abbrev pub solve {𝓁} : solve-given {𝓁, _}
 solve = record {

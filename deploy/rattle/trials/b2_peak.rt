@@ -17,7 +17,7 @@ fn main() {
 }
 //@ specs/Lib.antt
 from Prim.Native.Nat use ℕ
-from native.Nat use max
+from Prim.Native.Nat use max
 from std.List use List, [], ◌∷◌
 
 abbrev pub peak : List ℕ → ℕ
@@ -28,7 +28,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.dock.crate.given use solve-given
 from Rattle.dock.specs use peak
-from native.Nat use max
+from Prim.Native.Nat use max
 from std.Path use ◌≡◌
 abbrev pub solve {𝓁} : solve-given {𝓁, _}
 solve = record {

@@ -16,4 +16,4 @@ use Rattle.dock.crate.needs as needs
 from std.Logic use inl, inr
 
 pub solve {𝓁} : needs.solve-needs {𝓁}
-solve = record { returns = λ known. elim known.if-x-y.branch [ inl way ↦ grind_qf | inr way ↦ grind_qf ] }
+solve = record { returns = λ known. elim known.if-x-y.branch [ inl way ↦ ? | inr way ↦ grind_qf ] }
