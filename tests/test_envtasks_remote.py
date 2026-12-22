@@ -896,18 +896,18 @@ def test_an_amd64_only_task_runs_and_verifies_only_on_an_amd64_host(board, tmp_p
     assert verify["action"] == "verify_env" and verify["requires"]["arch"] == "amd64"
 
 
-def test_weekly_limits_are_frozen_before_the_first_host_lease(board, tmp_path):
-    from gymhub.envtasks import budget, competitions
+def test_limits_are_frozen_before_the_first_host_lease(board, tmp_path, monkeypatch):
+    from gymhub.envtasks import budget
     from tests.test_envtasks_rosters import _team
 
     _gym, owner, ann, _eve = _setup(board, tmp_path)
     _pin_image(board)
     host = _modal_host(board, owner)
     entrant = _team(ann, agents=["a", "b", "c", "d", "e", "f", "g"])
-    cid = competitions.week_id()
+    default = dict(budget.DEFAULT)
     terms = {"agent_minutes": 1, "usd": 0.01, "merge_checks": 2}
-    week = competitions.set_week(board.store, cid, [("systems", "fix_rate_limiter")], budget=terms)
-    response = ann.post(f"/api/env/competitions/{cid}/sessions", headers=H,
+    monkeypatch.setattr(budget, "DEFAULT", terms)
+    response = ann.post("/api/env/sessions", headers=H,
                         json={**TASK, "where": "remote", "entrant_id": entrant["entrant_id"]})
     assert response.is_success, response.text
     sid = response.json()["session"]["session_id"]
@@ -915,8 +915,7 @@ def test_weekly_limits_are_frozen_before_the_first_host_lease(board, tmp_path):
     assert queued["attempt_budget"] == terms
     job = _lease(host)
     assert job["wall_sec"] == queued["budget"]["wall_sec"] == 8  # floor(60 / 7)
-    board.store.set("competitions", cid, {**week, "budget": budget.DEFAULT})
-    competitions.clear_cache()
+    monkeypatch.setattr(budget, "DEFAULT", default)
     _started(host, job)
     session = board.store.get("sessions", sid)
     assert session["deadline"] - session["started_at"] == 8
@@ -924,7 +923,9 @@ def test_weekly_limits_are_frozen_before_the_first_host_lease(board, tmp_path):
     usage = budget.summary(board.store, session, 8000, None)
     assert usage["cost_usd"] is None and usage["over"] == []
     assert budget.summary(board.store, session, 9000, None)["over"] == ["agent_minutes"]
-    assert budget.of_session(board.store, {"competition_id": cid}) == budget.DEFAULT
+    # Old weekly attempts without a snapshot still read their week's budget.
+    board.store.set("competitions", "week-2026-W50", {"budget": {"usd": 3}})
+    assert budget.of_session(board.store, {"competition_id": "week-2026-W50"}) == {**default, "usd": 3.0}
 
 
 def test_old_cancel_and_timeout_snapshots_cannot_lose_a_worker_start(board, tmp_path):

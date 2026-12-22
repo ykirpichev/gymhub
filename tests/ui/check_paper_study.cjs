@@ -24,7 +24,7 @@ async function check(browser,width) {
     }
     if (req.method()!=="GET") errors.push(key);
     return route.fulfill({json:({
-      "/api/me":{user:{uid:user,name:user},auth:"local",can_run:true,plan_agent:user==="another",study_chat_gyms:["flash-attention"]},
+      "/api/me":{user:{uid:user,name:user},auth:"local",can_run:true,plan_agent:user==="another",study_chat:true},
       "/api/home":{gyms:[],runners:[]}, "/api/runners":{runners:[]},
       "/api/guest/papers/loopserve":loop,
       "/api/guest/papers/streamjit":stream,

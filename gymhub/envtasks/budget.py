@@ -64,9 +64,7 @@ def of_session(store: Store, session: dict) -> dict:
     # Sessions created before budget snapshots still follow their weekly policy.
     competition_id = session.get("competition_id") or ""
     if competition_id:
-        from gymhub.envtasks import competitions
-
-        competition = competitions.get(store, competition_id) or {}
+        competition = store.get("competitions", competition_id) or {}
         try:
             return normalize(competition.get("budget"))
         except BudgetError:

@@ -2,15 +2,15 @@
 in browser workspaces of their own, through the agent API only.
 
 Runs a real board (local, SQLite) with the real Modal task host (gymhub/envtasks/modalhost.py, in a
-thread) and the weekly challenge set to one team task (default teams/inference_slo):
+thread) and one team task (default teams/inference_slo):
 
   1. the person (the board's admin, GYMHUB_AUTH=dev) makes a team of themselves and two agents, starts a
-     browser session of the team task in the challenge, and takes lead + reviewer
+     browser session of the team task, and takes lead + reviewer
   2. each agent, on its own agent token: POST .../team/workspace, waits for its sandbox, types its parts'
      fixes at its terminal (ttyd websocket), then POST .../team/workspace/save {part}: into the merge queue
   3. the board checks each merge on Modal; the person reads the diff and approves; main's score goes up
-  4. the lead submits main; a fresh sandbox runs the hidden tests; the leaderboard shows the team under
-     "hybrid" with who did the work, and the brackets table
+  4. the lead submits main; a fresh sandbox runs the hidden tests; the team summary shows who
+     landed what and what reached a person
 
 The agents are scripted (they type the task's own per-part fixes, parts/<id>.sh): this checks the
 platform path a hybrid team takes, not anyone's skill. Needs MODAL_TOKEN_ID/SECRET and GYMHUB_TTYD.
@@ -76,8 +76,6 @@ def main() -> int:
 
     person = Http(base)  # GYMHUB_AUTH=dev: the board's admin, a person on the team
     worker_token = person.call("POST", "/api/workers", {"name": "modal"})["token"]
-    cid = person.call("GET", "/api/env/competitions/current")["competition"]["competition_id"]
-    person.call("PUT", f"/api/env/competitions/{cid}", {"tasks": [{"gym": args.gym, "slug": args.slug}]})
     team = person.call("POST", "/api/env/entrants", {"name": "E2E person + agents", "include_me": True, "agents": [
         {"name": "agent-a", "model": "scripted", "harness": "team_e2e.py"},
         {"name": "agent-b", "model": "scripted", "harness": "team_e2e.py"}]})["entrant"]
@@ -107,11 +105,11 @@ def main() -> int:
         return client.call("GET", f"/api/env/sessions/{sid}/team")
 
     try:
-        # The board keeps its list of task hosts for 30 s (remote.hosts), and it read it (empty) when this
-        # script opened the week's page, before the host above sent its first heartbeat: retry the 503.
+        # The board keeps its list of task hosts for 30 s (remote.hosts) and may have read it before the
+        # host above sent its first heartbeat: retry the 503.
         for attempt in range(20):
             try:
-                session = person.call("POST", f"/api/env/competitions/{cid}/sessions",
+                session = person.call("POST", "/api/env/sessions",
                                       {"gym": args.gym, "slug": args.slug, "entrant_id": team["entrant_id"], "where": "remote"})["session"]
                 break
             except RuntimeError as exc:
@@ -134,6 +132,15 @@ def main() -> int:
             for part in plan[name]:
                 person.call("POST", f"/api/env/sessions/{sid}/team/assign", {"part": part, "member": mid})
 
+        agent_ids = {mid for mid, _ in agents.values()}
+        finished = {name: threading.Event() for name in agents}
+
+        def review_fast_lane(client: Http) -> None:
+            url = f"/api/env/sessions/{sid}/team"
+            for item in client.call("GET", f"{url}/inbox")["inbox"]["todo"]:  # reading it also keeps the lease
+                if item["kind"] == "review" and item["may_approve"] and item["lane"] == "fast" and item["author"] in agent_ids:
+                    client.call("POST", f"{url}/merges/{item['merge']}/review", {"approve": True, "comment": "fast lane: in its card's files"})
+
         def agent_work(name: str) -> None:
             mid, client = agents[name]
             t0 = time.monotonic()
@@ -146,7 +153,6 @@ def main() -> int:
             ws = wait_until(workspace_ready, timeout=WORKSPACE_READY_SEC, label="agent workspace")
             timings[f"{name}_workspace_ready_s"] = round(time.monotonic() - t0, 1)
             url = f"/api/env/sessions/{sid}/team"
-            agent_ids = {m for m, _ in agents.values()}
             typed = ["cd /app && ls serve"]
             for index, part in enumerate(plan[name]):  # one card at a time: claim, brief, work, send, wait for it to land
                 client.call("POST", f"{url}/cards/{part}/claim", {})
@@ -163,10 +169,7 @@ def main() -> int:
                 client.call("POST", f"{url}/workspace/save", {"part": part})
                 deadline = time.monotonic() + 300
                 while time.monotonic() < deadline:  # the loop: read the inbox (it keeps the lease), review what it may
-                    inbox = client.call("GET", f"{url}/inbox")["inbox"]
-                    for item in inbox["todo"]:
-                        if item["kind"] == "review" and item["may_approve"] and item["lane"] == "fast" and item["author"] in agent_ids:
-                            client.call("POST", f"{url}/merges/{item['merge']}/review", {"approve": True, "comment": "fast lane: in its card's files"})
+                    review_fast_lane(client)
                     mine = [m for m in team_view(client, sid)["team"]["merges"] if m["author"] == mid and m["merge_id"] not in before]
                     if mine and mine[-1]["state"] in ("merged", "rejected", "conflict", "error", "over_budget", "no_change"):
                         if mine[-1]["state"] != "merged":
@@ -175,6 +178,9 @@ def main() -> int:
                     time.sleep(1)
                 else:
                     errors.append(f"{name}: request for {part} never landed")
+            if name == "agent-b":  # the reviewer stays until the other agent's requests have landed
+                while not finished["agent-a"].wait(1) and not stop.is_set():
+                    review_fast_lane(client)
 
         errors: list[str] = []
 
@@ -183,6 +189,8 @@ def main() -> int:
                 agent_work(name)
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{name}: {type(exc).__name__}: {exc}")
+            finally:
+                finished[name].set()
 
         workers = [threading.Thread(target=run_agent, args=(name,), daemon=True) for name in agents]
         for thread in workers:
@@ -191,7 +199,6 @@ def main() -> int:
         # The person works their inbox while the agents run: answers asks (agreeing with the default),
         # approves what needs a person (and agent-b's own fast-lane requests, which agent-b may not approve),
         # and rejects the scripted teammate's planted request.
-        agent_ids = {mid for mid, _ in agents.values()}
         handled = set()
         report["person_inbox"] = []
         deadline = time.monotonic() + 600
@@ -239,28 +246,27 @@ def main() -> int:
         result = session.get("result") or {}
         report["planted_revealed"] = [m.get("planted") for m in team_view(person, sid)["team"]["merges"] if m.get("planted")]
         report["result"] = {k: result.get(k) for k in ("status", "reward", "tier", "components", "usage")}
-        standings = person.call("GET", f"/api/env/competitions/{cid}/standings?view=hybrid")
-        report["standings"] = {"rows": [{k: r.get(k) for k in ("rank", "name", "view", "humans", "agents", "reward", "work", "cost_usd")}
-                                        for r in standings["rows"]], "brackets": standings.get("brackets")}
-        if errors:
-            failures += errors
-        if result.get("status") != "passed" or result.get("reward") != 1:
-            failures.append(f"main did not pass: {report['result']}")
-        if result.get("tier") != "trusted_worker":
-            failures.append(f"tier {result.get('tier')}")
-        rows = standings["rows"]
-        if not rows or rows[0]["view"] != "hybrid-team" or (rows[0].get("work") or {}).get("merged_by_agents", 0) < 1:
-            failures.append(f"standings: {report['standings']}")
-        work = (rows[0].get("work") or {}) if rows else {}
-        if work.get("asks_to_people", 0) < 1 or work.get("fast_lane", 0) < 1:  # RFC 003: an ask reached a person, a request took the fast lane
-            failures.append(f"no ask to a person or no fast-lane landing: {work}")
-        if not any(m.get("approved_by") == agents["agent-b"][0] for m in report["merges"]):
-            failures.append("agent-b approved nothing in the fast lane")
-        if any(c["state"] != "done" for c in report["cards"]):
-            failures.append(f"cards not done: {report['cards']}")
-        time.sleep(3)
-        if live:
-            failures.append(f"sandboxes still open: {list(live)}")
+        summary = person.call("GET", f"/api/env/sessions/{sid}/team/summary")["summary"]
+        attention = report["attention"] = summary["attention"]
+        report["landed"] = {m["id"]: m["landed"] for m in summary["members"]}
+        # The host lists a sandbox until its exit is confirmed, and looks again every 20 s (modalhost.serve).
+        closing = time.monotonic()
+        while live and time.monotonic() - closing < 60:
+            time.sleep(1)
+        timings["sandboxes_closed_s"] = round(time.monotonic() - closing, 1)
+        checks = {  # public_summary.CHECKS names these in the public log; the details stay in the report
+            "agents_worked": (not errors, errors),
+            "main_passed": (result.get("status") == "passed" and result.get("reward") == 1, report["result"]),
+            "trusted_tier": (result.get("tier") == "trusted_worker", result.get("tier")),
+            "agent_landed": (any(report["landed"].get(mid) for mid in agent_ids), report["landed"]),
+            "asked_a_person": ((attention.get("asks_to_people") or 0) >= 1, attention),  # RFC 003
+            "fast_lane_used": ((attention.get("fast_lane") or 0) >= 1, attention),
+            "agent_approved": (any(m["approved_by"] == agents["agent-b"][0] for m in report["merges"]), report["merges"]),
+            "cards_done": (all(c["state"] == "done" for c in report["cards"]), report["cards"]),
+            "sandboxes_closed": (not live, list(live)),
+        }
+        report["failed_checks"] = [name for name, (ok, _) in checks.items() if not ok]
+        failures += [f"{name}: {detail}" for name, (ok, detail) in checks.items() if not ok]
         from gymhub.envtasks import spend
 
         today = board.store.get("modal_spend", spend.day()) or {}

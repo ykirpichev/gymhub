@@ -44,6 +44,18 @@ def needs_torch(source):
     return False
 
 
+def is_program(tree):
+    """Defines or imports something and prints: a whole program, not lines typed to see their values."""
+    setup = (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    if not any(isinstance(node, setup) for node in tree.body):
+        return False
+    # A bare value as the last line asks to be shown.
+    if isinstance(tree.body[-1], ast.Expr) and not isinstance(tree.body[-1].value, ast.Call):
+        return False
+    return any(isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print"
+               for node in ast.walk(tree))
+
+
 _last_value = None
 
 
@@ -70,7 +82,8 @@ def run(source, debug=None):
             # Parse as a module first so a whole pasted snippet is valid input.
             tree = ast.parse(source, "<scratchpad>")
             code = compile(ast.Interactive(tree.body), "<scratchpad>", "single")
-            sys.displayhook = remember
+            # As in a file, a program shows only what it prints, not what f.write() returned.
+            sys.displayhook = (lambda value: None) if not debug and is_program(tree) else remember
             if debug:
                 sys.settrace(_tracer(debug, output))
             with _capture_backward():
@@ -79,6 +92,8 @@ def run(source, debug=None):
             failed = True
             tb = None if isinstance(error, SyntaxError) else error.__traceback__.tb_next
             traceback.print_exception(error.with_traceback(tb))
+            if isinstance(error, RuntimeError) and "can't start new thread" in str(error):
+                print("\nPython in the browser has no threads. Save this program in a file and run it on your computer.")
         finally:
             if debug:
                 sys.settrace(previous_trace)

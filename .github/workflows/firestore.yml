@@ -1,0 +1,101 @@
+name: Firestore integration
+# Pull requests that change the store or the code whose races are tested on the emulator, and main every two
+# hours rather than on each merge; production does not wait for this workflow.
+on:
+  pull_request:
+    paths:
+      - gymhub/store.py
+      - gymhub/envtasks/hosted_runs.py
+      - gymhub/envtasks/spend.py
+      - tests/test_store_firestore.py
+      - tests/test_store_due_pages.py
+      - tests/test_store_id_pages.py
+      - tests/ci_selection.py
+      - .github/workflows/firestore.yml
+      - .github/workflows/affected-tests.yml
+  schedule:
+    - cron: "47 */2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+# Main: one run at a time, with few parallel jobs, so pull requests keep runners.
+concurrency:
+  group: firestore-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  changes:
+    uses: ./.github/workflows/affected-tests.yml
+  firestore-shard:
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.plan).firestore.files != '' }}
+    name: firestore-emulator (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.changes.outputs.plan).firestore.shards }}
+    env:
+      GYMHUB_TEST_SHARD: ${{ matrix.shard }}
+      SELECTED: ${{ fromJSON(needs.changes.outputs.plan).firestore.files }}
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8787
+      GYMHUB_FIRESTORE_TESTS: required
+      CLOUDSDK_CORE_PROJECT: demo-gymhub-tests
+      CLOUDSDK_CORE_DISABLE_USAGE_REPORTING: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          install_components: cloud-firestore-emulator
+      - name: Start a local emulator (it boots while the dependencies install)
+        run: |
+          nohup gcloud emulators firestore start --host-port="$FIRESTORE_EMULATOR_HOST" --project=demo-gymhub-tests --quiet > "$RUNNER_TEMP/firestore.log" 2>&1 &
+          echo "EMULATOR_PID=$!" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v6
+      - name: Install test dependencies
+        run: uv pip install --system -e '.[hub]' pytest
+      - name: Run both storage backends
+        shell: bash
+        run: |
+          trap 'kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
+          python - <<'PY'
+          import os
+          import socket
+          import time
+          for attempt in range(60):
+              try:
+                  os.kill(int(os.environ["EMULATOR_PID"]), 0)
+              except ProcessLookupError:
+                  raise SystemExit("Firestore emulator exited; see Emulator diagnostics")
+              try:
+                  with socket.create_connection(("127.0.0.1", 8787), timeout=1):
+                      break
+              except OSError:
+                  time.sleep(1)
+          else:
+              raise SystemExit("Firestore emulator did not start")
+          PY
+          read -ra files <<< "$SELECTED"
+          python -m pytest -q --durations=15 "${files[@]}"
+      - name: Emulator diagnostics
+        if: failure()
+        run: cat "$RUNNER_TEMP/firestore.log"
+  firestore-emulator:
+    # One check for branch protection: passes when every shard passed.
+    if: always()
+    needs: [changes, firestore-shard]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          EXPECTED: ${{ fromJSON(needs.changes.outputs.plan || '{}').firestore.files && 'success' || 'skipped' }}
+        run: |
+          test "${{ needs.changes.result }}" = success
+          test "${{ needs.changes.outputs.plan != '' }}" = true
+          test "${{ needs.firestore-shard.result }}" = "$EXPECTED"

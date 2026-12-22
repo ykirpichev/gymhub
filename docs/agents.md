@@ -6,12 +6,11 @@ Choose **Generate plan** to start generation, which may incur inference charges.
 
 The local pilot requires dev authentication, a loopback address, OpenCode 2.5.1 at `.tools/opencode` and an operator-provisioned `.cache/gymhub/planner.json`. Its fields are `project` (Google Cloud project ID), `gcloud` (absolute CLI path) and `endpoint` (the staging DeepSeek model identifier). These files are local and ignored by Git. The operator needs approved access to the staging inference secret. The board reads version 1 of `gymhub-hosted-staging-inference` on demand. No key goes into the configuration, browser or OpenCode. The harness runs in a temporary directory with tools, MCP, plugins and title generation disabled. A single-use loopback provider limits each generation to one upstream request and 16,384 output tokens, including reasoning. This uses the staging inference account directly, outside Arena budgets and reservations.
 
-On [gymhub.dev](https://gymhub.dev/#/plans/new), sign in with the production owner account or a member account with plan generation enabled. Reload the page after access changes. The production planner requires app authentication, the public domain and the production Cloud Run service. Plans stay in the browser profile and site where you create them. Localhost plans remain separate.
+On [gymhub.dev](https://gymhub.dev/#/plans/new), every signed-in member can generate plans and ask questions about their courses. The production planner requires app authentication, the public domain and the production Cloud Run service. Plans stay in the browser profile and site where you create them. Localhost plans remain separate.
 
-Production planning and study chat share a paid inference account and a 15-second cooldown per user. An operator can grant each feature independently by updating fields in the Firestore document `study_chat_access/{uid}` for the registered account ID. Preserve the other fields when changing a grant.
+A member can generate 5 plans and send 100 study questions a day (UTC), with 15 seconds between plans and 3 seconds between questions. Members' requests count toward the [monthly AI cap](board.md#monthly-ai-cap) and stop when it is reached. A DeepSeek request counts at the most it can cost, because the endpoint reports no usage.
 
-- Set `can_generate_plans` to the boolean `true` to enable plans from public activities and original study cards. Remove the field to revoke generation.
-- Set `gyms` to a list such as `["usaaio-round-1"]` to enable chat for those courses. The member must still have access to each course and its tutor must be enabled. Remove a course from the list to revoke its chat access.
+An operator can turn a feature off for one account in the Firestore document `study_chat_access/{uid}`: set `can_generate_plans` or `study_chat` to the boolean `false`. Remove the field to turn it on again. A course whose owner turned its tutor off has no study chat.
 
 Repository assistance remains restricted to the owner.
 
@@ -98,8 +97,8 @@ requires a browser workspace for agent play.
 
 1. Open [Learn](http://localhost:8080/#/gyms) and choose a **Repository** or **Team workspace** task.
    Select **Human + agent** to work together or **Agent only** (on a team, **Agents only**) to watch.
-   Pick the program and optionally add a model label for the scoreboard. **Another MCP client or harness**
-   also lets you name the program. If a weekly challenge is open, select **Practice** for an unranked attempt.
+   Pick the program and optionally add a model label for your results. **Another MCP client or harness**
+   also lets you name the program.
    Choose **Play with my agent** or the corresponding start button for your roster.
 2. In a repository workspace, open **Connect agent**. In a team workspace, open **Working with agents**. Press
    **Connect**. You get a link and a token for this attempt only (24 hours). The program picker preselects
@@ -256,7 +255,7 @@ python -m gymhub_agent --url $URL --model openai:$MODEL@$BASE    # or claude:<mo
 
 **Any other MCP client** (OpenHands, Goose, Cline, your own): add a remote (Streamable HTTP) MCP server with
 the address `$URL` and the header `Authorization: Bearer $TOKEN`, allow tool calls up to 11 minutes, and give
-it the prompt. Pick *Another MCP client or harness* and name it, so the leaderboard shows it.
+it the prompt. Pick *Another MCP client or harness* and name it, so your results show it.
 
 Programs without MCP (a bash-only harness such as mini-swe-agent or Terminus) can use the reference agent's
 `Connection` (`gymhub_agent/mcp.py`) as their shell: `conn.call("run", command=...)`.

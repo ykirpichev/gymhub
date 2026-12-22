@@ -7,7 +7,7 @@ gpu: false
 order: 2.35
 ---
 
-Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 98 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
+Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 113 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
 
 Chapters 1–2 show the problem that Rattle solves and your first verified functions. Chapter 3 is a quick Rust refresher with links into the [full Rust course](https://gymhub.dev/gyms/rust).
 
@@ -17,7 +17,7 @@ Chapters 11–17 are the heart of the course. Find loop invariants, learn AnTT, 
 
 Chapter 18 opens the lowest layer: unsafe code, raw pointers and a proof in separation logic. You can skip it.
 
-Chapters 19–26 build systems with files, sockets, threads and futures, up to a parallel log search tool. Most of these exercises are checked by tests, since shared state and IO are hard to prove with today’s tools.
+Chapters 19–27 build systems with files, sockets, threads and futures, up to a parallel log search tool. Chapter 26 proves a codec, a cache and a worker pool. Most of these exercises are checked by tests, since shared state and IO are hard to prove with today’s tools.
 
 **Where to start**
 
@@ -4552,6 +4552,249 @@ pub fn solve(weight: u8, tare: u8, limit: u8) -> u8 {
 }
 ```
 
+## Say how long a borrow lasts
+id: borrow_lifetimes
+minutes: 12
+summary: Name the lifetime of borrowed data and keep two results of one reader.
+concepts: lifetimes, borrowed fields, modules
+
+A function that returns a reference has to say what the reference borrows from. Mostly the compiler fills that in. In a method with `&mut self`, it assumes that the result borrows from `self`. Sometimes that is too careful: a reader that walks over a buffer returns parts of the **buffer**, not of itself. A **lifetime** such as `'a` lets you say so.
+
+```rattle
+mod reader {
+    #[derive(Drop)]
+    pub struct Reader<'a> {
+        rest: &'a [u8],
+    }
+
+    impl<'a> Reader<'a> {
+        pub fn new(data: &'a [u8]) -> Self {
+            Self { rest: data }
+        }
+
+        pub fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+            let (part, rest) = self.rest.split_at_checked(count)?;
+            self.rest = rest;
+            Some(part)
+        }
+    }
+}
+
+use reader::Reader;
+
+#[unconfined]
+fn main() {
+    let message = [2u8, 1, 7, 7, 9];
+    let mut reader = Reader::new(&message);
+    let kind = reader.take(2);
+    let body = reader.take(3);
+    let more = reader.take(1);
+    println!("{:?} {:?} {:?}", kind, body, more);
+}
+```
+
+**Expected output**
+
+```text
+Some([2, 1]) Some([7, 7, 9]) None
+```
+
+**Step by step**
+
+1. `Reader<'a>` holds a slice that lives for `'a`. The reader can’t outlive the message.
+2. `take` returns `&'a [u8]`. So the part lives as long as the message, whatever happens to the reader.
+3. `kind` is still in use while the second `take` changes the reader. That is allowed because `kind` borrows from the message.
+4. `split_at_checked` returns `None` if fewer bytes are left, and `?` passes it on. Then the reader stays where it was.
+
+**Leave out the `'a` in the result of `take`.** Then `Option<&[u8]>` means: borrowed from the reader. The first part would keep the reader borrowed, and the second `take` would be refused.
+
+**A module draws a line.** `rest` is private to `mod reader`. Code outside can’t move the position by hand and can use only `new` and `take`. `use` brings the name `Reader` into scope. In the exercises of this course, a module and its `use` go inside `solve`.
+
+**A lifetime changes nothing at run time.** It is a statement about the program that the compiler checks, much like a contract. More examples: [lifetimes in the Rust course](https://gymhub.dev/gyms/rust/rust_lifetimes).
+
+**Predict** · Can a function create an array, make a `Reader` for it and return the result of `take(1)`?
+
+<details><summary>Show the reasoning</summary>
+
+No. The result borrows from the array, and the array ends with the function. No lifetime can stretch the life of the data. Return an owned value instead, for example with `to_vec()`.
+
+</details>
+
+## Keep the longest record
+id: longest_record
+difficulty: medium
+minutes: 16
+summary: Hold on to one record while the reader moves to the next.
+concepts: lifetimes, readers, borrowed data
+
+A message is a row of records. Each record starts with a byte that gives its length, and that many bytes follow. Return the bytes of the longest record. If two are equally long, the first one wins. Stop at a record that is cut off, and return an empty list if there is no complete record.
+
+For `[1, 9, 3, 4, 5, 6]` the records are `[9]` and `[4, 5, 6]`, so the answer is `[4, 5, 6]`.
+
+The compiler refuses the starter: `solve` still needs the longest record when it asks for the next one. Repair the reader. Don’t copy the records along the way.
+
+### Hints
+- From what does the result of `record` borrow, as the signature stands? From what should it?
+- `take` already names the lifetime. Compare the two signatures.
+- Once it compiles, test two records of the same length.
+
+### Starter
+```rattle
+pub fn solve(data: &[u8]) -> Vec<u8> {
+    mod reader {
+        #[derive(Drop)]
+        pub struct Reader<'a> {
+            rest: &'a [u8],
+        }
+
+        impl<'a> Reader<'a> {
+            pub fn new(data: &'a [u8]) -> Self {
+                Self { rest: data }
+            }
+
+            fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+                let (part, rest) = self.rest.split_at_checked(count)?;
+                self.rest = rest;
+                Some(part)
+            }
+
+            pub fn record(&mut self) -> Option<&[u8]> {
+                let &count = self.take(1)?.first()?;
+                self.take(count as usize)
+            }
+        }
+    }
+
+    use reader::Reader;
+
+    let mut reader = Reader::new(data);
+    let mut longest: &[u8] = &[];
+    while let Some(record) = reader.record() {
+        if record.len() >= longest.len() {
+            longest = record;
+        }
+    }
+    longest.to_vec()
+}
+```
+
+### Solution
+```rattle
+pub fn solve(data: &[u8]) -> Vec<u8> {
+    mod reader {
+        #[derive(Drop)]
+        pub struct Reader<'a> {
+            rest: &'a [u8],
+        }
+
+        impl<'a> Reader<'a> {
+            pub fn new(data: &'a [u8]) -> Self {
+                Self { rest: data }
+            }
+
+            fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+                let (part, rest) = self.rest.split_at_checked(count)?;
+                self.rest = rest;
+                Some(part)
+            }
+
+            pub fn record(&mut self) -> Option<&'a [u8]> {
+                let &count = self.take(1)?.first()?;
+                self.take(count as usize)
+            }
+        }
+    }
+
+    use reader::Reader;
+
+    let mut reader = Reader::new(data);
+    let mut longest: &[u8] = &[];
+    while let Some(record) = reader.record() {
+        if record.len() > longest.len() {
+            longest = record;
+        }
+    }
+    longest.to_vec()
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(data):
+    best, i = [], 0
+    while i < len(data) and i + 1 + data[i] <= len(data):
+        record = data[i + 1:i + 1 + data[i]]
+        if len(record) > len(best):
+            best = record
+        i += 1 + data[i]
+    return best
+
+def cases():
+    return [dict(zip(['data'], values)) for values in [
+        ([1, 9, 3, 4, 5, 6],),
+        ([],),
+        ([0],),
+        ([2, 1, 2, 2, 3, 4],),
+        ([5, 1, 2],),
+        ([1, 7, 4, 1, 2],),
+        ([0, 0, 1, 8, 0],),
+        ([3, 1, 2, 3, 1, 9],),
+    ]]
+
+def build():
+    return Problem(slug="longest_record", title='Keep the longest record', difficulty="medium",
+                   summary='Hold on to one record while the reader moves to the next.',
+                   params=['data'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+With `Option<&[u8]>`, the compiler reads the signature as a borrow from the reader. The body would allow more, but callers see only the signature. `Option<&'a [u8]>` tells them that the record belongs to the message.
+
+The second mistake was `>=`, which lets the last of several equal records win.
+
+You could make the first version compile with `to_vec()` for each record. That costs an allocation for each one, only to work around a signature that says too little. A weak contract causes the same kind of work for its callers.
+
+```rattle
+pub fn solve(data: &[u8]) -> Vec<u8> {
+    mod reader {
+        #[derive(Drop)]
+        pub struct Reader<'a> {
+            rest: &'a [u8],
+        }
+
+        impl<'a> Reader<'a> {
+            pub fn new(data: &'a [u8]) -> Self {
+                Self { rest: data }
+            }
+
+            fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+                let (part, rest) = self.rest.split_at_checked(count)?;
+                self.rest = rest;
+                Some(part)
+            }
+
+            pub fn record(&mut self) -> Option<&'a [u8]> {
+                let &count = self.take(1)?.first()?;
+                self.take(count as usize)
+            }
+        }
+    }
+
+    use reader::Reader;
+
+    let mut reader = Reader::new(data);
+    let mut longest: &[u8] = &[];
+    while let Some(record) = reader.record() {
+        if record.len() > longest.len() {
+            longest = record;
+        }
+    }
+    longest.to_vec()
+}
+```
+
 ## Enums, traits and type parameters
 id: type_choices
 minutes: 10
@@ -7953,6 +8196,604 @@ solve = record {
 }
 ```
 
+## An invariant that looks ahead
+id: remaining_answer
+minutes: 14
+summary: State an invariant about the work that is left, for loops that answer yes or no.
+concepts: loop invariant, early return, accumulator, specification
+
+Many loops check a rule: is this list in order, is this text well formed? Such a loop often stops early, and what it has seen so far fits in one or two variables. A good invariant for it doesn’t describe the past. It says that the answer for the **rest** of the input, starting from the current variables, is the answer for the whole.
+
+```rattle
+#[total]
+fn never_falls(data: &[u8]) -> bool
+    ensures { result ≡ specs.rising 0 data.now }
+{
+    let mut last = 0;
+    for &x in data {
+        if x < last {
+            return false;
+        }
+        last = x;
+    }
+    true
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", never_falls(&[2, 5, 5]), never_falls(&[2, 5, 4]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub rising : ℕ → List ℕ → Bool
+rising _ [] = true
+rising last (x ∷ rest) = cond (leb last x) (rising x rest) false
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use never_falls-given
+from Rattle.dock.specs use rising
+
+abbrev pub never_falls {𝓁} : never_falls-given {𝓁, _}
+never_falls = record {
+  loop-x = λ now. rising now.last now.x-iterator ≡ rising 0 now.data.now;
+}
+```
+
+**Expected output**
+
+```text
+true false
+```
+
+**Step by step**
+
+1. `rising last xs` asks whether `xs` never falls when `last` was the item just before. The extra argument carries what the rest needs to know about the past.
+2. The invariant says that `rising now.last` of the items left is the answer for all of them. Before the first pass `last` is 0, so both sides are the same.
+3. If the next item is smaller, `rising` of the rest is `false`. By the invariant the whole answer is `false`, so the loop may return at once.
+4. If the loop ends, the rest is `[]`, and `rising last []` is `true`.
+
+**Three styles of invariants**
+
+| Style | Invariant | Fits |
+|---|---|---|
+| Looking back | “`high` is the highest item so far” | Facts about the visited part itself |
+| Combining | “`count` plus the count of the rest is the full count” | Sums, counts, maximum |
+| Looking ahead | “The answer from here is the whole answer” | Checks, parsers, state machines, early exits |
+
+Looking back needs a description of the items already visited, and often a lemma about adding one more. The other two don’t. You have used the second style for totals and peaks in this chapter. Looking ahead is the same idea when the variables carry the whole state.
+
+**Predict** · Suppose the loop forgot the line `last = x`. For which short list would the program give a wrong answer?
+
+<details><summary>Show the reasoning</summary>
+
+`[2, 1]`, for example. `last` stays at 0, so nothing is ever smaller. The invariant fails after the first pass: `rising 0 [1]` is true, and the whole answer is false.
+
+</details>
+
+## Check the brackets
+id: bracket_check
+difficulty: hard
+minutes: 25
+summary: Repair a bracket checker that accepts nonsense and prove it for every text.
+concepts: loop invariant, early return, counting, parsing
+
+Return 1 if the round brackets of a text match, and 0 otherwise. Every closing bracket needs an earlier opening one that is still open, and at the end none may be left open. All other bytes are ignored. `(a(b))` gives 1. `(()`, `)` and `)(` give 0.
+
+The starter only compares how many brackets there are of each kind, so it accepts `)(`.
+
+`specs/Lib.antt` defines `balanced depth text`: are the brackets right if `depth` brackets are already open? Repair the body and write the invariant. It needs two facts: one for the answer, and one that keeps `depth` within a byte.
+
+### Hints
+- What is the right answer when a closing bracket arrives and `depth` is 0? You know it without reading on.
+- With an early return, one counter is enough.
+- For the answer, use the style of the lesson: `balanced` from here is `balanced` from the start.
+- `depth` grows by at most 1 for each byte that is read. The text has at most 255 bytes. So `now.depth + length now.x-iterator` never exceeds 255.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> u8
+    requires { length text.now ≤ 255 }
+    ensures { result ≡ cond (specs.balanced 0 text.now) 1 0 }
+{
+    let mut opened = 0u8;
+    let mut closed = 0u8;
+    for &x in text {
+        if x == b'(' {
+            opened += 1;
+        } else if x == b')' {
+            closed += 1;
+        }
+    }
+    if opened == closed { 1 } else { 0 }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false
+from std.List use List, [], ◌∷◌
+
+-- 40 is an opening bracket, 41 a closing one
+abbrev pub balanced : ℕ → List ℕ → Bool
+balanced depth [] = eqb depth 0
+balanced depth (x ∷ rest) =
+  cond (eqb x 40) (balanced (depth + 1) rest)
+    (cond (eqb x 41) (cond (eqb depth 0) false (balanced (depth - 1) rest))
+      (balanced depth rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use balanced
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.text ≡ now.text;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> u8
+    requires { length text.now ≤ 255 }
+    ensures { result ≡ cond (specs.balanced 0 text.now) 1 0 }
+{
+    let mut depth = 0u8;
+    for &x in text {
+        if x == b'(' {
+            depth += 1;
+        } else if x == b')' {
+            if depth == 0 {
+                return 0;
+            }
+            depth -= 1;
+        }
+    }
+    if depth == 0 { 1 } else { 0 }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false
+from std.List use List, [], ◌∷◌
+
+-- 40 is an opening bracket, 41 a closing one
+abbrev pub balanced : ℕ → List ℕ → Bool
+balanced depth [] = eqb depth 0
+balanced depth (x ∷ rest) =
+  cond (eqb x 40) (balanced (depth + 1) rest)
+    (cond (eqb x 41) (cond (eqb depth 0) false (balanced (depth - 1) rest))
+      (balanced depth rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use balanced
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. (now.depth + length now.x-iterator ≤ 255)
+      × (balanced now.depth now.x-iterator ≡ balanced 0 now.text.now);
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(text):
+    depth = 0
+    for x in text:
+        depth += (x == 40) - (x == 41)
+        if depth < 0:
+            return 0
+    return int(depth == 0)
+
+def cases():
+    return [dict(zip(['text'], values)) for values in [
+        (list(b"(a(b))"),),
+        ([],),
+        (list(b"(()"),),
+        (list(b")"),),
+        (list(b")("),),
+        (list(b"()()"),),
+        (list(b"no brackets"),),
+        (list(b"())("),),
+        (list(b"((((()))))"),),
+    ]]
+
+def build():
+    return Problem(slug="bracket_check", title='Check the brackets', difficulty="hard",
+                   summary='Repair a bracket checker that accepts nonsense and prove it for every text.',
+                   params=['text'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The starter counts, and counting forgets the order. `depth` remembers just enough: how many brackets are open now.
+
+The invariant joins two different kinds of facts. The first looks ahead and gives the result. The second is a bound, and it exists only because the counter is a byte. Leave it out, and the checker reports that `depth += 1` may overflow.
+
+With several kinds of brackets a counter isn’t enough. You need a stack, as in the exercise “Validate nested loading events” in chapter 10. The invariant keeps its shape, with a list in place of the number.
+
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> u8
+    requires { length text.now ≤ 255 }
+    ensures { result ≡ cond (specs.balanced 0 text.now) 1 0 }
+{
+    let mut depth = 0u8;
+    for &x in text {
+        if x == b'(' {
+            depth += 1;
+        } else if x == b')' {
+            if depth == 0 {
+                return 0;
+            }
+            depth -= 1;
+        }
+    }
+    if depth == 0 { 1 } else { 0 }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false
+from std.List use List, [], ◌∷◌
+
+-- 40 is an opening bracket, 41 a closing one
+abbrev pub balanced : ℕ → List ℕ → Bool
+balanced depth [] = eqb depth 0
+balanced depth (x ∷ rest) =
+  cond (eqb x 40) (balanced (depth + 1) rest)
+    (cond (eqb x 41) (cond (eqb depth 0) false (balanced (depth - 1) rest))
+      (balanced depth rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use balanced
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. (now.depth + length now.x-iterator ≤ 255)
+      × (balanced now.depth now.x-iterator ≡ balanced 0 now.text.now);
+}
+```
+
+## Read text without trusting it
+id: untrusted_text
+minutes: 12
+summary: Give a function that reads input a contract for every possible text, valid or not.
+concepts: parsing, validation, specification, early return
+
+Text from a user or a network can hold anything. A parser needs a contract without a `requires` clause, because nobody can promise that the text is well formed. So the definition has to give an answer for every list of bytes, including the ones that nobody expects.
+
+This first example returns the first word of a text, everything before the first space.
+
+```rattle
+#[total]
+fn word_of(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.first_word text.now }
+{
+    let mut out = Vec::new();
+    for &x in text {
+        if x == b' ' {
+            return out;
+        }
+        out.push(x);
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", word_of(b"go on"));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub first_word : List ℕ → List ℕ
+first_word [] = []
+first_word (x ∷ rest) = cond (eqb x 32) [] (x ∷ first_word rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use word_of-given
+from Rattle.dock.specs use first_word
+from std.List use ◌++◌
+
+abbrev pub word_of {𝓁} : word_of-given {𝓁, _}
+word_of = record {
+  loop-x = λ now. now.out ++ first_word now.x-iterator ≡ first_word now.text.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+**Expected output**
+
+```text
+[103, 111]
+```
+
+**Step by step**
+
+1. A text is a list of bytes. A space is the byte 32, which Rust writes as `b' '`. The result holds the bytes of `g` and `o`.
+2. `first_word` covers three cases: no text left, a space, and any other byte. There is no fourth case, so no input is left without an answer.
+3. The loop may return as soon as it sees a space. At that point `first_word` of the rest is `[]`, and the invariant gives the result.
+4. `++` joins two lists. The invariant says that what is in `out`, followed by the first word of the rest, is the first word of the whole text. `proofs/Lib.antt` gives the checker two library facts about `++`. You can copy it for now, and chapter 13 explains it.
+5. The function is total. No text makes it panic or run forever, which is the least you want from code that reads foreign input.
+
+**Say how a failure looks.** A parser that can fail needs a result that means “invalid” and can’t be mistaken for a value. Rust programs return `None` or an error. The next exercise returns an empty list, which works in the same way: the list has one number or none. Returning 0 for “invalid” would be a mistake, since 0 is also a number that people write.
+
+| Input | Question that the definition must settle |
+|---|---|
+| Empty text | Is it valid? |
+| `007` | Are leading zeros allowed? |
+| `256` | What if the value doesn’t fit? |
+| `12a` | Is the part before the mistake used? |
+
+Different answers to such questions in two programs have caused real security holes: one program checks the input, and the other reads it differently. A definition that both can cite prevents that.
+
+**Predict** · What does the function return for a text that starts with a space?
+
+<details><summary>Show the reasoning</summary>
+
+An empty list. The first byte is a space, so the loop returns before it has pushed anything.
+
+</details>
+
+## Parse a byte or refuse
+id: parse_byte
+difficulty: hard
+minutes: 25
+summary: Read a decimal number from untrusted text and prove what happens to every other text.
+concepts: parsing, validation, overflow, specification
+
+Read a number from 0 to 255 written in decimal digits. Return a list with that number, or an empty list if the text is anything else. `255` gives `[255]`, `256` gives `[]`, and so do `12a` and the empty text. Leading zeros are allowed: `007` gives `[7]`.
+
+`specs.parsed` settles all of these questions. The starter does the right thing for a single digit, and it fails in three ways for other texts. Repair it and write the invariant.
+
+### Hints
+- The checker lists the goals that fail. One is about an addition or a multiplication that doesn’t fit in a byte. Compute the next value in `u16`, and compare it with 255 before you convert it.
+- Which bytes that aren’t digits does the test `x < b'0'` let through?
+- What does `parsed` say about the empty text? The loop never runs for it.
+- `after value text` is the answer for the rest of the text when the digits so far gave `value`. Use the invariant that looks ahead.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.parsed text.now }
+{
+    let mut value = 0u8;
+    for &x in text {
+        if x < b'0' {
+            return Vec::new();
+        }
+        value = value * 10 + (x - b'0');
+    }
+    let mut out = Vec::new();
+    out.push(value);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- [] stands for "not a byte", and [ n ] for the number n
+abbrev pub after : ℕ → List ℕ → List ℕ
+after value [] = value ∷ []
+after value (x ∷ rest) =
+  cond (leb 48 x)
+    (cond (leb x 57)
+      (cond (leb (value * 10 + (x - 48)) 255) (after (value * 10 + (x - 48)) rest) [])
+      [])
+    []
+
+abbrev pub parsed : List ℕ → List ℕ
+parsed [] = []
+parsed (x ∷ rest) = after 0 (x ∷ rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, parsed
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.value ≡ now.value;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.parsed text.now }
+{
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut value = 0u8;
+    for &x in text {
+        if x < b'0' || x > b'9' {
+            return Vec::new();
+        }
+        let next = value as u16 * 10 + (x - b'0') as u16;
+        if next > 255 {
+            return Vec::new();
+        }
+        value = next as u8;
+    }
+    let mut out = Vec::new();
+    out.push(value);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- [] stands for "not a byte", and [ n ] for the number n
+abbrev pub after : ℕ → List ℕ → List ℕ
+after value [] = value ∷ []
+after value (x ∷ rest) =
+  cond (leb 48 x)
+    (cond (leb x 57)
+      (cond (leb (value * 10 + (x - 48)) 255) (after (value * 10 + (x - 48)) rest) [])
+      [])
+    []
+
+abbrev pub parsed : List ℕ → List ℕ
+parsed [] = []
+parsed (x ∷ rest) = after 0 (x ∷ rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, parsed
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. after now.value now.x-iterator ≡ parsed now.text.now;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(text):
+    if not text or any(not 48 <= x <= 57 for x in text):
+        return []
+    value = int(bytes(text))
+    return [value] if value <= 255 else []
+
+def cases():
+    return [dict(zip(['text'], values)) for values in [
+        (list(b"255"),),
+        (list(b"256"),),
+        ([],),
+        (list(b"12a"),),
+        (list(b"007"),),
+        (list(b"0"),),
+        (list(b"-1"),),
+        (list(b"99999999999"),),
+        (list(b"0000000000000000255"),),
+        (list(b" 7"),),
+    ]]
+
+def build():
+    return Problem(slug="parse_byte", title='Parse a byte or refuse', difficulty="hard",
+                   summary='Read a decimal number from untrusted text and prove what happens to every other text.',
+                   params=['text'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Each check in the body matches one `cond` in `after`, in the same order. That is why the early returns need no extra argument: the definition is `[]` at the same place.
+
+`next` can’t overflow a `u16`, because `value` is at most 255 and the digit at most 9.
+
+One case deserves a second look: a text with many digits that becomes too large and then continues with a letter. The definition stops at the first problem, and either way the answer is `[]`. So a caller can’t tell which problem came first. If error messages matter, the definition has to say more.
+
+```rattle
+#[total]
+pub fn solve(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.parsed text.now }
+{
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut value = 0u8;
+    for &x in text {
+        if x < b'0' || x > b'9' {
+            return Vec::new();
+        }
+        let next = value as u16 * 10 + (x - b'0') as u16;
+        if next > 255 {
+            return Vec::new();
+        }
+        value = next as u8;
+    }
+    let mut out = Vec::new();
+    out.push(value);
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌-◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- [] stands for "not a byte", and [ n ] for the number n
+abbrev pub after : ℕ → List ℕ → List ℕ
+after value [] = value ∷ []
+after value (x ∷ rest) =
+  cond (leb 48 x)
+    (cond (leb x 57)
+      (cond (leb (value * 10 + (x - 48)) 255) (after (value * 10 + (x - 48)) rest) [])
+      [])
+    []
+
+abbrev pub parsed : List ℕ → List ℕ
+parsed [] = []
+parsed (x ∷ rest) = after 0 (x ∷ rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, parsed
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. after now.value now.x-iterator ≡ parsed now.text.now;
+}
+```
+
 # 12 · Just enough AnTT
 Answer a goal yourself, learn what counts as a proof and prove something about every list.
 
@@ -9646,6 +10487,813 @@ peel (suc n) some =
 pub ruleset default_tactic = (auto, peel)
 ```
 
+## Prove that a sort sorts
+id: proved_sort
+minutes: 20
+summary: State what sorting means in two clauses and prove insertion sort against them.
+concepts: sorting, permutation, lemmas, contracts
+
+Sorting is the classic test of a contract. “The result is in order” isn’t enough, because an empty list is in order too. You need a second promise: no item is lost, added or changed. This lesson states both and proves a short sort, **insertion sort**, which puts each item into its place in a list that is already in order.
+
+```rattle
+#[total]
+fn insert(sorted: &[u8], key: u8) -> Vec<u8>
+    ensures { result ≡ specs.insert key sorted.now }
+{
+    let mut out = Vec::new();
+    let mut placed = false;
+    for &x in sorted {
+        if !placed && key <= x {
+            out.push(key);
+            placed = true;
+        }
+        out.push(x);
+    }
+    if !placed {
+        out.push(key);
+    }
+    out
+}
+
+#[total]
+fn sort(data: &[u8]) -> Vec<u8>
+    ensures ordered { specs.Ordered result }
+    ensures same { (key : ℕ) → specs.count key result ≡ specs.count key data.now }
+{
+    let mut out = Vec::new();
+    for &x in data {
+        out = insert(&out, x);
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", sort(&[5, 2, 9, 2]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≤◌, ⊤
+from native.Bool use leb, eqb
+from std.Bool use cond, Bool, true, false
+from std.List use List, [], ◌∷◌
+
+abbrev pub count : ℕ → List ℕ → ℕ
+count _ [] = 0
+count key (x ∷ rest) = cond (eqb key x) 1 0 + count key rest
+
+-- Every item is at least low, and the items rise from there
+abbrev pub From : ℕ → List ℕ → Type 0
+From _ [] = ⊤
+From low (x ∷ rest) = (low ≤ x) × From x rest
+
+abbrev pub Ordered : List ℕ → Type 0
+Ordered xs = From 0 xs
+
+abbrev pub insert : ℕ → List ℕ → List ℕ
+insert key [] = key ∷ []
+insert key (x ∷ rest) = cond (leb key x) (key ∷ x ∷ rest) (x ∷ insert key rest)
+
+-- What is still to come: the key is written only if it has no place yet
+abbrev pub left : Bool → ℕ → List ℕ → List ℕ
+left true _ rest = rest
+left false key rest = insert key rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, false
+from Rattle.dock.crate.given use insert-given, sort-given
+from Rattle.dock.specs use count, left, Ordered
+from std.List use ◌++◌
+
+abbrev pub insert {𝓁} : insert-given {𝓁, _}
+insert = record {
+  loop-x = λ now. now.out ++ left now.placed now.key now.x-iterator
+      ≡ left false now.key now.sorted.now;
+}
+
+abbrev pub sort {𝓁} : sort-given {𝓁, _}
+sort = record {
+  loop-x = λ now. Ordered now.out
+      × ((key : ℕ) → count key now.out + count key now.x-iterator ≡ count key now.data.now);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌, ◌≤◌
+from Rattle.dock.specs use count, From, insert
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub insert-from : (low key : ℕ) (xs : List ℕ) → low ≤ key → From low xs → From low (insert key xs)
+insert-from low key [] small rising = grind
+insert-from low key (x ∷ rest) small rising = grind (insert-from x key rest)
+
+pub insert-count : (key new : ℕ) (xs : List ℕ)
+    → count key (insert new xs) ≡ cond (eqb key new) 1 0 + count key xs
+insert-count key new [] = grind
+insert-count key new (x ∷ rest) = grind (insert-count key new rest)
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, insert-from, insert-count)
+```
+
+**Expected output**
+
+```text
+[2, 2, 5, 9]
+```
+
+**Step by step**
+
+1. `Ordered` is a **predicate**, a definition that gives a claim (`Type`) and not a number. `From low xs` says that the first item is at least `low`, and that every later item is at least the one before it.
+2. `count key xs` tells how often `key` occurs. The clause `same` says that every number occurs as often in the result as in the input. Together, the two clauses leave only one possible result.
+3. `insert` promises to equal `specs.insert`, a short definition of the same step. `left` says what is still to be written: the rest with the key put into it, or only the rest once `placed` is true.
+4. Two lemmas say what the definition does. `insert-from` keeps a list in order, and `insert-count` adds one to the count of the new item. Each goes through the list by induction.
+5. The loop of `sort` needs both facts: `out` is in order, and the counts of `out` and of the items left add up to the counts of the input.
+
+**Split the work.** The loop proof talks about variables such as `placed`, and the lemmas talk about lists. The definition `specs.insert` stands between them. You could try to prove the order directly in the loop, but then each invariant would have to carry all the facts at once. Most larger proofs in Rattle are split this way: the code equals a simple function, and lemmas say what the function does.
+
+| Layer | What it knows |
+|---|---|
+| Contract | `Ordered` and `count`. Nothing about how the sort works |
+| Definition | `insert` on lists. No variables or loops |
+| Code | Variables, a vector and a loop |
+
+The contract never names `specs.insert`. So you could replace the body with a faster sort, and no caller would notice.
+
+**Predict** · Somebody replaces the clause `same` with “the result has as many items as the input”. Name a wrong result for `[5, 2]` that the contract would then accept.
+
+<details><summary>Show the reasoning</summary>
+
+`[0, 0]`, for example. It has two items and is in order. The length alone doesn’t say which items they are.
+
+</details>
+
+## Rank the scores and keep the ties
+id: ranked_scores
+difficulty: hard
+minutes: 30
+summary: Repair a sort that loses equal scores and prove that nothing is missing.
+concepts: sorting, permutation, induction, lemmas
+
+A leaderboard shows all scores of a round, the highest first. For `[5, 2, 9, 2]` it shows `[9, 5, 2, 2]`. Players complain that some of them vanish.
+
+The contract has two parts: the result never rises, and every number occurs as often as in `scores`. The definition `insert` in `specs/Lib.antt` is right. Three things are wrong or missing:
+
+1. The body of `insert` drops a score that is already on the board. Repair it.
+2. The loop of `solve` keeps only the order in its invariant. Add the fact about the counts.
+3. `proofs/Lib.antt` proves that `insert` keeps the order. Write the lemma that says how `insert` changes a count, and add it to the rule set on the last line.
+
+### Hints
+- Two players with the same score need two places. Which line of the body skips the second one?
+- For the invariant: for every `key`, its count on the board plus its count in the scores still to come is its count in all scores. Write it as `(key : ℕ) → ...`, joined with `×`.
+- The lemma: for every `key`, `score` and `xs`, `count key (insert score xs)` is 1 more than `count key xs` if `key` equals `score`, and the same otherwise. `cond (eqb key score) 1 0` is that 1 or 0.
+- Prove it by induction, like the lemma above it. For the empty list, `grind` is enough. For `x ∷ rest`, give `grind` the same lemma for `rest`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(scores: &[u8]) -> Vec<u8>
+    ensures {
+        specs.Falling result
+        × ((key : ℕ) → specs.count key result ≡ specs.count key scores.now)
+    }
+{
+    #[total]
+    fn insert(board: &[u8], score: u8) -> Vec<u8>
+        ensures { result ≡ specs.insert score board.now }
+    {
+        let mut out = Vec::new();
+        let mut placed = false;
+        for &x in board {
+            if !placed && score >= x {
+                if score > x {
+                    out.push(score);
+                }
+                placed = true;
+            }
+            out.push(x);
+        }
+        if !placed {
+            out.push(score);
+        }
+        out
+    }
+
+    let mut board = Vec::new();
+    for &x in scores {
+        board = insert(&board, x);
+    }
+    board
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≤◌, ⊤
+from native.Bool use leb, eqb
+from std.Bool use cond, Bool, true, false
+from std.List use List, [], ◌∷◌
+
+abbrev pub count : ℕ → List ℕ → ℕ
+count _ [] = 0
+count key (x ∷ rest) = cond (eqb key x) 1 0 + count key rest
+
+abbrev pub Under : ℕ → List ℕ → Type 0
+Under _ [] = ⊤
+Under high (x ∷ rest) = (x ≤ high) × Under x rest
+
+abbrev pub Falling : List ℕ → Type 0
+Falling scores = Under 255 scores
+
+abbrev pub insert : ℕ → List ℕ → List ℕ
+insert score [] = score ∷ []
+insert score (x ∷ rest) = cond (leb x score) (score ∷ x ∷ rest) (x ∷ insert score rest)
+
+abbrev pub to_come : Bool → ℕ → List ℕ → List ℕ
+to_come true _ rest = rest
+to_come false score rest = insert score rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, false
+from Rattle.dock.crate.given use solve-given, solve-block-1-insert-given
+from Rattle.dock.specs use count, to_come, Falling
+from std.List use ◌++◌
+
+abbrev pub solve-block-1-insert {𝓁} : solve-block-1-insert-given {𝓁, _}
+solve-block-1-insert = record {
+  loop-x = λ now. now.out ++ to_come now.placed now.score now.x-iterator
+      ≡ to_come false now.score now.board.now;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. Falling now.board;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌, ◌≤◌
+from Rattle.dock.specs use count, Under, insert
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub insert-under : (high score : ℕ) (xs : List ℕ)
+    → score ≤ high → Under high xs → Under high (insert score xs)
+insert-under high score [] small falling = grind
+insert-under high score (x ∷ rest) small falling = grind (insert-under x score rest)
+
+-- Your lemma about count and insert goes here
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, insert-under)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(scores: &[u8]) -> Vec<u8>
+    ensures {
+        specs.Falling result
+        × ((key : ℕ) → specs.count key result ≡ specs.count key scores.now)
+    }
+{
+    #[total]
+    fn insert(board: &[u8], score: u8) -> Vec<u8>
+        ensures { result ≡ specs.insert score board.now }
+    {
+        let mut out = Vec::new();
+        let mut placed = false;
+        for &x in board {
+            if !placed && score >= x {
+                out.push(score);
+                placed = true;
+            }
+            out.push(x);
+        }
+        if !placed {
+            out.push(score);
+        }
+        out
+    }
+
+    let mut board = Vec::new();
+    for &x in scores {
+        board = insert(&board, x);
+    }
+    board
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≤◌, ⊤
+from native.Bool use leb, eqb
+from std.Bool use cond, Bool, true, false
+from std.List use List, [], ◌∷◌
+
+abbrev pub count : ℕ → List ℕ → ℕ
+count _ [] = 0
+count key (x ∷ rest) = cond (eqb key x) 1 0 + count key rest
+
+abbrev pub Under : ℕ → List ℕ → Type 0
+Under _ [] = ⊤
+Under high (x ∷ rest) = (x ≤ high) × Under x rest
+
+abbrev pub Falling : List ℕ → Type 0
+Falling scores = Under 255 scores
+
+abbrev pub insert : ℕ → List ℕ → List ℕ
+insert score [] = score ∷ []
+insert score (x ∷ rest) = cond (leb x score) (score ∷ x ∷ rest) (x ∷ insert score rest)
+
+abbrev pub to_come : Bool → ℕ → List ℕ → List ℕ
+to_come true _ rest = rest
+to_come false score rest = insert score rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, false
+from Rattle.dock.crate.given use solve-given, solve-block-1-insert-given
+from Rattle.dock.specs use count, to_come, Falling
+from std.List use ◌++◌
+
+abbrev pub solve-block-1-insert {𝓁} : solve-block-1-insert-given {𝓁, _}
+solve-block-1-insert = record {
+  loop-x = λ now. now.out ++ to_come now.placed now.score now.x-iterator
+      ≡ to_come false now.score now.board.now;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. Falling now.board
+      × ((key : ℕ) → count key now.board + count key now.x-iterator ≡ count key now.scores.now);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌, ◌≤◌
+from Rattle.dock.specs use count, Under, insert
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub insert-under : (high score : ℕ) (xs : List ℕ)
+    → score ≤ high → Under high xs → Under high (insert score xs)
+insert-under high score [] small falling = grind
+insert-under high score (x ∷ rest) small falling = grind (insert-under x score rest)
+
+pub insert-count : (key score : ℕ) (xs : List ℕ)
+    → count key (insert score xs) ≡ cond (eqb key score) 1 0 + count key xs
+insert-count key score [] = grind
+insert-count key score (x ∷ rest) = grind (insert-count key score rest)
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, insert-under, insert-count)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(scores):
+    return sorted(scores, reverse=True)
+
+def cases():
+    return [dict(zip(['scores'], values)) for values in [
+        ([5, 2, 9, 2],),
+        ([],),
+        ([7],),
+        ([3, 3, 3],),
+        ([1, 2, 3, 4],),
+        ([4, 3, 2, 1],),
+        ([255, 0, 255, 0],),
+        ([10, 10, 9, 11, 10],),
+    ]]
+
+def build():
+    return Problem(slug="ranked_scores", title='Rank the scores and keep the ties', difficulty="hard",
+                   summary='Repair a sort that loses equal scores and prove that nothing is missing.',
+                   params=['scores'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The checker finds the lost tie in the loop of `insert`, because the body no longer matches `specs.insert`. Once the body is right, the order follows from the first lemma, and the counts from yours.
+
+The lemma has to speak about every `key`, and not only about the score that is put in. The contract also promises that all the other scores keep their number, and a lemma about `score` alone says nothing about them.
+
+A sort that keeps the order of equal items is called **stable**. That matters if each score carries a name. Neither the counts nor the order in this contract would say so. It would need a third clause.
+
+```rattle
+#[total]
+pub fn solve(scores: &[u8]) -> Vec<u8>
+    ensures {
+        specs.Falling result
+        × ((key : ℕ) → specs.count key result ≡ specs.count key scores.now)
+    }
+{
+    #[total]
+    fn insert(board: &[u8], score: u8) -> Vec<u8>
+        ensures { result ≡ specs.insert score board.now }
+    {
+        let mut out = Vec::new();
+        let mut placed = false;
+        for &x in board {
+            if !placed && score >= x {
+                out.push(score);
+                placed = true;
+            }
+            out.push(x);
+        }
+        if !placed {
+            out.push(score);
+        }
+        out
+    }
+
+    let mut board = Vec::new();
+    for &x in scores {
+        board = insert(&board, x);
+    }
+    board
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≤◌, ⊤
+from native.Bool use leb, eqb
+from std.Bool use cond, Bool, true, false
+from std.List use List, [], ◌∷◌
+
+abbrev pub count : ℕ → List ℕ → ℕ
+count _ [] = 0
+count key (x ∷ rest) = cond (eqb key x) 1 0 + count key rest
+
+abbrev pub Under : ℕ → List ℕ → Type 0
+Under _ [] = ⊤
+Under high (x ∷ rest) = (x ≤ high) × Under x rest
+
+abbrev pub Falling : List ℕ → Type 0
+Falling scores = Under 255 scores
+
+abbrev pub insert : ℕ → List ℕ → List ℕ
+insert score [] = score ∷ []
+insert score (x ∷ rest) = cond (leb x score) (score ∷ x ∷ rest) (x ∷ insert score rest)
+
+abbrev pub to_come : Bool → ℕ → List ℕ → List ℕ
+to_come true _ rest = rest
+to_come false score rest = insert score rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, false
+from Rattle.dock.crate.given use solve-given, solve-block-1-insert-given
+from Rattle.dock.specs use count, to_come, Falling
+from std.List use ◌++◌
+
+abbrev pub solve-block-1-insert {𝓁} : solve-block-1-insert-given {𝓁, _}
+solve-block-1-insert = record {
+  loop-x = λ now. now.out ++ to_come now.placed now.score now.x-iterator
+      ≡ to_come false now.score now.board.now;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. Falling now.board
+      × ((key : ℕ) → count key now.board + count key now.x-iterator ≡ count key now.scores.now);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌, ◌≤◌
+from Rattle.dock.specs use count, Under, insert
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub insert-under : (high score : ℕ) (xs : List ℕ)
+    → score ≤ high → Under high xs → Under high (insert score xs)
+insert-under high score [] small falling = grind
+insert-under high score (x ∷ rest) small falling = grind (insert-under x score rest)
+
+pub insert-count : (key score : ℕ) (xs : List ℕ)
+    → count key (insert score xs) ≡ cond (eqb key score) 1 0 + count key xs
+insert-count key score [] = grind
+insert-count key score (x ∷ rest) = grind (insert-count key score rest)
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, insert-under, insert-count)
+```
+
+## Prove arithmetic that wraps around
+id: remainder_law
+minutes: 14
+summary: Compare a small register with the true sum by using remainders.
+concepts: modular arithmetic, checksum, wrapping addition, loop invariant
+
+A checksum is a small number that travels with a message, so that the receiver can notice damage. The simplest one adds all bytes and keeps only the last eight bits. Here the overflow isn’t a mistake. It is part of the definition, and the contract has to say what it means.
+
+```rattle
+#[total]
+fn checksum(data: &[u8]) -> u8
+    ensures { result ≡ specs.total data.now % 256 }
+{
+    let mut sum = 0u8;
+    for &x in data {
+        sum = sum.wrapping_add(x);
+    }
+    sum
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", checksum(&[200, 100, 50]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌%◌
+from Rattle.dock.crate.given use checksum-given
+from Rattle.dock.specs use total
+
+abbrev pub checksum {𝓁} : checksum-given {𝓁, _}
+checksum = record {
+  loop-x = λ now. (now.sum + total now.x-iterator) % 256 ≡ total now.data.now % 256;
+}
+```
+
+**Expected output**
+
+```text
+94
+```
+
+**Step by step**
+
+1. `total` is the true sum, which has no upper limit. The contract says that the result is its **remainder** after dividing by 256.
+2. `wrapping_add` never fails. Its own contract says that it returns the sum modulo 256.
+3. The invariant compares remainders, not numbers: `sum` plus the total of the rest has the same remainder as the total of everything. The two numbers themselves differ as soon as the register has wrapped around.
+4. In the example, 200 + 100 + 50 is 350, and 350 − 256 is 94.
+
+**The law behind it.** You may take the remainder at any time without changing the final remainder: `(a % m + b) % m` equals `(a + b) % m`. The same holds for multiplication. That is why a program with a small register can compute a fact about a number that would never fit into it. Many checksums, check digits and simple hashes rest on this law.
+
+| To prove | Does the tactic manage it? |
+|---|---|
+| `(a % 256 + b) % 256 ≡ (a + b) % 256` | Yes, since 256 is a fixed number |
+| The same with a variable `m` | Not by itself, it needs a lemma |
+| The same below a recursive function | No, it needs a lemma by induction that carries the remainder through |
+
+The exercise is a case of the last row.
+
+**Predict** · Two bytes of a message are swapped on the way. Does this checksum notice?
+
+<details><summary>Show the reasoning</summary>
+
+No. The sum doesn’t depend on the order. The proof says that the program computes the checksum as defined. It doesn’t say that the definition finds every kind of damage.
+
+</details>
+
+## Check a bank account number
+id: long_remainder
+difficulty: hard
+minutes: 30
+summary: Compute the remainder of a number with any number of digits, and prove it with a lemma.
+concepts: modular arithmetic, induction, lemmas, loop invariant
+
+International bank account numbers carry two check digits. To test them, a program turns the account number into one long decimal number and divides it by 97. That number often has more than 20 digits, too many for a `u64`. So the program reads one digit after the other and keeps only the remainder.
+
+`solve` gets the digits, the most significant first, and returns the remainder of the whole number after division by 97. For the digits 1, 0, 0 the number is 100 and the result is 3.
+
+The body is right. Two parts of the proof are missing:
+
+1. The loop invariant.
+2. The second case of the lemma `same-rest`: if two first parts have the same remainder, then the numbers have the same remainder after any further digits.
+
+`number first digits` is the number that you get by writing `digits` after `first`.
+
+### Hints
+- The invariant looks ahead: continuing from `now.rest` with the digits left gives the same remainder as the whole number. Compare remainders, not numbers. Add that `now.rest` is less than 97.
+- In the lemma, both numbers take the same step: `a` becomes `a * 10 + digit`, and `b` becomes `b * 10 + digit`. First prove that these two have the same remainder. `omega same` does that.
+- Give that fact a name with `let step : ... = omega same in`. Then call `same-rest` for the shorter list with the two new first parts and `step`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(digits: &[u8]) -> u8
+    requires { specs.Digits digits.now }
+    ensures { result ≡ specs.number 0 digits.now % 97 }
+{
+    let mut rest = 0u8;
+    for &digit in digits {
+        rest = ((rest as u16 * 10 + digit as u16) % 97) as u8;
+    }
+    rest
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≤◌, ⊤
+from std.List use List, [], ◌∷◌
+
+abbrev pub Digits : List ℕ → Type 0
+Digits [] = ⊤
+Digits (x ∷ rest) = (x ≤ 9) × Digits rest
+
+-- The number that the digits write, after a first part
+abbrev pub number : ℕ → List ℕ → ℕ
+number first [] = first
+number first (digit ∷ rest) = number (first * 10 + digit) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌%◌, ◌<◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use number
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-digit = λ now. now.rest ≡ now.rest;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌%◌, ◌+◌, ◌*◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use number
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Two first parts with the same remainder lead to the same remainder
+pub same-rest : (a b : ℕ) (digits : List ℕ) → a % 97 ≡ b % 97 → number a digits % 97 ≡ number b digits % 97
+same-rest a b [] same = same
+same-rest a b (digit ∷ rest) same = ?
+
+pub reduce : (a digit : ℕ) (rest : List ℕ)
+    → number ((a * 10 + digit) % 97) rest % 97 ≡ number (a * 10 + digit) rest % 97
+reduce a digit rest = same-rest ((a * 10 + digit) % 97) (a * 10 + digit) rest omega
+
+pub ruleset default_tactic = (auto, reduce)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(digits: &[u8]) -> u8
+    requires { specs.Digits digits.now }
+    ensures { result ≡ specs.number 0 digits.now % 97 }
+{
+    let mut rest = 0u8;
+    for &digit in digits {
+        rest = ((rest as u16 * 10 + digit as u16) % 97) as u8;
+    }
+    rest
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≤◌, ⊤
+from std.List use List, [], ◌∷◌
+
+abbrev pub Digits : List ℕ → Type 0
+Digits [] = ⊤
+Digits (x ∷ rest) = (x ≤ 9) × Digits rest
+
+-- The number that the digits write, after a first part
+abbrev pub number : ℕ → List ℕ → ℕ
+number first [] = first
+number first (digit ∷ rest) = number (first * 10 + digit) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌%◌, ◌<◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use number
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-digit = λ now. (now.rest < 97)
+      × (number now.rest now.digit-iterator % 97 ≡ number 0 now.digits.now % 97);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌%◌, ◌+◌, ◌*◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use number
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Two first parts with the same remainder lead to the same remainder
+pub same-rest : (a b : ℕ) (digits : List ℕ) → a % 97 ≡ b % 97 → number a digits % 97 ≡ number b digits % 97
+same-rest a b [] same = same
+same-rest a b (digit ∷ rest) same =
+    let step : (a * 10 + digit) % 97 ≡ (b * 10 + digit) % 97 = omega same in
+    same-rest (a * 10 + digit) (b * 10 + digit) rest step
+
+pub reduce : (a digit : ℕ) (rest : List ℕ)
+    → number ((a * 10 + digit) % 97) rest % 97 ≡ number (a * 10 + digit) rest % 97
+reduce a digit rest = same-rest ((a * 10 + digit) % 97) (a * 10 + digit) rest omega
+
+pub ruleset default_tactic = (auto, reduce)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(digits):
+    if any(d > 9 for d in digits):
+        raise ValueError("requires decimal digits")
+    return int("0" + "".join(map(str, digits))) % 97
+
+def cases():
+    return [dict(zip(['digits'], values)) for values in [
+        ([1, 0, 0],),
+        ([],),
+        ([9, 7],),
+        ([9, 6],),
+        ([0, 0, 5],),
+        ([3, 2, 1, 4, 2, 8, 2, 9, 1, 2, 3, 4, 5, 6, 9, 8, 7, 6, 5, 4, 3, 2, 1, 6, 1, 1, 8, 2],),
+        ([9] * 60,),
+        ([1] + [0] * 96,),
+    ]]
+
+def build():
+    return Problem(slug="long_remainder", title='Check a bank account number', difficulty="hard",
+                   summary='Compute the remainder of a number with any number of digits, and prove it with a lemma.',
+                   params=['digits'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+`number` never sees a small register, and the loop never sees the long number. `same-rest` connects them: replacing the first part by its remainder changes nothing in the end.
+
+The lemma speaks about **any** two first parts. A lemma about only `a` and `a % 97` is awkward to prove. After one more digit the two parts no longer have that form, so you would need the induction hypothesis twice. The general claim needs it once. Making a claim more general so that the induction goes through is one of the most useful moves in proofs. `reduce` then uses the general lemma for the one case that the loop needs.
+
+A valid international account number gives 1. The sixth test case is one, after the usual step of moving the first four characters to the end and writing letters as numbers.
+
+```rattle
+#[total]
+pub fn solve(digits: &[u8]) -> u8
+    requires { specs.Digits digits.now }
+    ensures { result ≡ specs.number 0 digits.now % 97 }
+{
+    let mut rest = 0u8;
+    for &digit in digits {
+        rest = ((rest as u16 * 10 + digit as u16) % 97) as u8;
+    }
+    rest
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≤◌, ⊤
+from std.List use List, [], ◌∷◌
+
+abbrev pub Digits : List ℕ → Type 0
+Digits [] = ⊤
+Digits (x ∷ rest) = (x ≤ 9) × Digits rest
+
+-- The number that the digits write, after a first part
+abbrev pub number : ℕ → List ℕ → ℕ
+number first [] = first
+number first (digit ∷ rest) = number (first * 10 + digit) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌%◌, ◌<◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use number
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-digit = λ now. (now.rest < 97)
+      × (number now.rest now.digit-iterator % 97 ≡ number 0 now.digits.now % 97);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌%◌, ◌+◌, ◌*◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use number
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Two first parts with the same remainder lead to the same remainder
+pub same-rest : (a b : ℕ) (digits : List ℕ) → a % 97 ≡ b % 97 → number a digits % 97 ≡ number b digits % 97
+same-rest a b [] same = same
+same-rest a b (digit ∷ rest) same =
+    let step : (a * 10 + digit) % 97 ≡ (b * 10 + digit) % 97 = omega same in
+    same-rest (a * 10 + digit) (b * 10 + digit) rest step
+
+pub reduce : (a digit : ℕ) (rest : List ℕ)
+    → number ((a * 10 + digit) % 97) rest % 97 ≡ number (a * 10 + digit) rest % 97
+reduce a digit rest = same-rest ((a * 10 + digit) % 97) (a * 10 + digit) rest omega
+
+pub ruleset default_tactic = (auto, reduce)
+```
+
 # 14 · Invariants and models
 Put a rule and a meaning into a type, then keep the same rule by hand across calls that share one borrowed counter.
 
@@ -10156,6 +11804,623 @@ pub fn solve(minutes: u8, seconds: u8) -> u8
 }
 ```
 
+## Two vectors that act as one queue
+id: queue_model
+minutes: 16
+summary: Give a clever data structure the model of a simple one, so that callers see only a list.
+concepts: Model, abstraction, queue, Vec
+
+A model can do more than add two numbers. It can hide how a data structure works. A `Vec` is fast at its end and slow at its start, because taking the first item moves all the others. A classic trick makes a queue out of two vectors: new items go to the end of `back`, and items leave from the end of `front`, which holds them in reverse.
+
+| Call | `front` | `back` | The queue it stands for |
+|---|---|---|---|
+| `push(4)`, `push(7)` | `[]` | `[4, 7]` | 4, 7 |
+| `pop()` gives 4 | `[7]` | `[]` | 7 |
+| `push(9)` | `[7]` | `[9]` | 7, 9 |
+
+```rattle
+use core::marker::Model;
+
+#[derive(Drop)]
+struct Queue {
+    front: Vec<u8>,
+    back: Vec<u8>,
+}
+
+impl Model for Queue {
+    ghost Value = { List ℕ };
+    ghost Queue = { λ front back. specs.backward front ++ back };
+    ghost any = { [] };
+}
+
+impl Queue {
+    #[total]
+    fn new() -> Queue
+        ensures { result ≡ [] }
+    {
+        Queue { front: Vec::new(), back: Vec::new() }
+    }
+
+    #[total]
+    fn push(&mut self, item: u8)
+        ensures { self.new ≡ self.old ++ (item ∷ []) }
+    {
+        self.back.push(item);
+    }
+
+    #[total]
+    fn pop(&mut self) -> u8
+        ensures { (result ≡ specs.first self.old) × (self.new ≡ specs.others self.old) }
+    {
+        if self.front.is_empty() {
+            while let Some(x) = self.back.pop() {
+                self.front.push(x);
+            }
+        }
+        match self.front.pop() {
+            Some(x) => x,
+            None => 0,
+        }
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut q = Queue::new();
+    q.push(4);
+    q.push(7);
+    println!("{} {} {}", q.pop(), q.pop(), q.pop());
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from std.List use List, [], ◌∷◌, reverse
+
+abbrev pub backward : List ℕ → List ℕ
+backward xs = reverse xs
+
+abbrev pub first : List ℕ → ℕ
+first [] = 0
+first (x ∷ _) = x
+
+abbrev pub others : List ℕ → List ℕ
+others [] = []
+others (_ ∷ rest) = rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use impl-Queue-pop-given
+from native.List use length
+from std.List use ◌++◌, reverse
+
+abbrev pub impl-Queue-pop {𝓁} : impl-Queue-pop-given {𝓁, _}
+impl-Queue-pop = record {
+  loop-self = λ now. now.fields_of-self.back ++ reverse now.fields_of-self.front
+      ≡ now.fields_of-self-initial.back;
+  loop-self-measure = λ now. length now.fields_of-self.back;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌, ◌+◌
+from Prim.Native.Nat use zero, suc
+from native.List use get_elem?, length, take
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
+from std.Option use some as Some
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- A list is everything before its last item, and then that item
+pub split-at : (xs : List ℕ) (i last : ℕ) → length xs ≡ i + 1 → get_elem? xs i ≡ Some last
+    → take i xs ++ (last ∷ []) ≡ xs
+split-at [] i last size found = grind
+split-at (x ∷ []) zero last size found = grind
+split-at (x ∷ y ∷ rest) zero last size found = grind
+split-at (x ∷ rest) (suc i) last size found = grind (split-at rest i last)
+
+pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
+split-last [] last found = grind
+split-last (x ∷ rest) last found = grind (split-at (x ∷ rest) (length rest) last)
+
+pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
+reverse-last xs last found =
+    grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
+
+-- Moving the last item to the other vector, seen from both sides
+pub move-last : (xs more : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ more) ≡ xs ++ more
+move-last xs more last found =
+    grind (split-last xs last found, append_assoc (take (length xs - 1) xs) (last ∷ []) more)
+
+pub reverse-push : (xs : List ℕ) (last : ℕ) → reverse (xs ++ (last ∷ [])) ≡ last ∷ reverse xs
+reverse-push xs last = grind (reverse-append xs (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, move-last, reverse-push)
+```
+
+**Expected output**
+
+```text
+4 7 0
+```
+
+**Step by step**
+
+1. `Value` is `List ℕ`, so a contract sees a queue as one list. The line `ghost Queue` says which list: `front` read backward, followed by `back`.
+2. `push` promises that the item is added at the end of the list. It never mentions a vector.
+3. `pop` has more to do when `front` is empty. The loop moves everything from `back` to `front`, which turns the order around. The list that the queue stands for is the same before and after.
+4. In the proof of the loop, `now.fields_of-self.back` is the vector itself and not the model, and `-initial` is its value before the loop. The invariant says that the items that have left `back` sit in reverse in `front`. The lemmas say what taking the last item does to a list, and you can read them as given.
+5. Callers get two facts from `pop`: the result was the first item, and the others are left. An empty queue gives 0.
+
+**Why this pays off.** Each item moves once from `back` to `front`, so a long run of calls stays fast on average. That argument is about speed, and callers don’t have to know it. You could switch to a `VecDeque` tomorrow. If the new type has the same model and the same clauses, no caller’s proof changes.
+
+**The condition that matters.** The items may move only when `front` is empty. Otherwise the newer items would land on top of the older ones and leave first. A test with a few calls in a row easily misses that, and the proof of `pop` doesn’t.
+
+**Predict** · `front` is `[8, 3]` and `back` is `[5]`. Which list does the queue stand for, and what does `pop` return?
+
+<details><summary>Show the reasoning</summary>
+
+The list is 3, 8, 5: `front` backward, then `back`. `pop` takes 3 from the end of `front`.
+
+</details>
+
+## Serve tickets in order
+id: ticket_queue
+difficulty: hard
+minutes: 30
+summary: Find the model and the missing test that make two vectors serve in the right order.
+concepts: Model, abstraction, queue, loop invariant
+
+A service desk reads a list of events. An event of 0 means “serve the next person”. Any other number is a ticket that joins the queue. `solve` returns the tickets in the order in which they were served, with 0 when nobody was waiting. For `[4, 7, 0, 9, 0, 0, 0]` it returns `[4, 7, 9, 0]`.
+
+`specs.served` describes this on a plain list. The program uses two vectors, as in the lesson, and has three mistakes or gaps:
+
+1. The line `ghost Queue` says which list the two vectors stand for. It has the wrong order.
+2. `pop` serves people in the wrong order when somebody arrives between two calls.
+3. The loop of `solve` has no useful invariant.
+
+Keep the contracts of `push` and `pop`.
+
+### Hints
+- `push` adds to the end of `back`, and `pop` takes from the end of `front`. So which of the two vectors must be read backward in the model? `specs.backward` does that.
+- Look at the table in the lesson. What must be true of `front` before the items of `back` may move?
+- The invariant: the tickets served so far, followed by what `served` still produces from the queue and the events to come, is what it produces from an empty queue and all events. In a proof, `now.queue` is the list from the model.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(events: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.served [] events.now }
+{
+    #[derive(Drop)]
+    struct Queue {
+        front: Vec<u8>,
+        back: Vec<u8>,
+    }
+
+    impl core::marker::Model for Queue {
+        ghost Value = { List ℕ };
+        ghost Queue = { λ front back. front ++ back };
+        ghost any = { [] };
+    }
+
+    impl Queue {
+        #[total]
+        fn push(&mut self, ticket: u8)
+            ensures { self.new ≡ self.old ++ (ticket ∷ []) }
+        {
+            self.back.push(ticket);
+        }
+
+        #[total]
+        fn pop(&mut self) -> u8
+            ensures { (result ≡ specs.first self.old) × (self.new ≡ specs.others self.old) }
+        {
+            while let Some(x) = self.back.pop() {
+                self.front.push(x);
+            }
+            match self.front.pop() {
+                Some(x) => x,
+                None => 0,
+            }
+        }
+    }
+
+    let mut queue = Queue { front: Vec::new(), back: Vec::new() };
+    let mut out = Vec::new();
+    for &event in events {
+        if event == 0 {
+            out.push(queue.pop());
+        } else {
+            queue.push(event);
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, zero, suc
+from std.List use List, [], ◌∷◌, ◌++◌, reverse
+
+abbrev pub backward : List ℕ → List ℕ
+backward xs = reverse xs
+
+abbrev pub first : List ℕ → ℕ
+first [] = 0
+first (x ∷ _) = x
+
+abbrev pub others : List ℕ → List ℕ
+others [] = []
+others (_ ∷ rest) = rest
+
+abbrev pub served : List ℕ → List ℕ → List ℕ
+served _ [] = []
+served queue (zero ∷ rest) = first queue ∷ served (others queue) rest
+served queue (suc n ∷ rest) = served (queue ++ (suc n ∷ [])) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-impl-Queue-pop-given
+from native.List use length
+from Rattle.dock.specs use served
+from std.List use [], ◌++◌, reverse
+
+abbrev pub solve-block-1-impl-Queue-pop {𝓁} : solve-block-1-impl-Queue-pop-given {𝓁, _}
+solve-block-1-impl-Queue-pop = record {
+  loop-self = λ now. now.fields_of-self.back ++ reverse now.fields_of-self.front
+      ≡ now.fields_of-self-initial.back;
+  loop-self-measure = λ now. length now.fields_of-self.back;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-event = λ now. now.out ≡ now.out;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌, ◌+◌
+from Prim.Native.Nat use zero, suc
+from native.List use get_elem?, length, take
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
+from std.Option use some as Some
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- A list is everything before its last item, and then that item
+pub split-at : (xs : List ℕ) (i last : ℕ) → length xs ≡ i + 1 → get_elem? xs i ≡ Some last
+    → take i xs ++ (last ∷ []) ≡ xs
+split-at [] i last size found = grind
+split-at (x ∷ []) zero last size found = grind
+split-at (x ∷ y ∷ rest) zero last size found = grind
+split-at (x ∷ rest) (suc i) last size found = grind (split-at rest i last)
+
+pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
+split-last [] last found = grind
+split-last (x ∷ rest) last found = grind (split-at (x ∷ rest) (length rest) last)
+
+pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
+reverse-last xs last found =
+    grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
+
+-- Moving the last item to the other vector, seen from both sides
+pub move-last : (xs more : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ more) ≡ xs ++ more
+move-last xs more last found =
+    grind (split-last xs last found, append_assoc (take (length xs - 1) xs) (last ∷ []) more)
+
+pub reverse-push : (xs : List ℕ) (last : ℕ) → reverse (xs ++ (last ∷ [])) ≡ last ∷ reverse xs
+reverse-push xs last = grind (reverse-append xs (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, move-last, reverse-push)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(events: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.served [] events.now }
+{
+    #[derive(Drop)]
+    struct Queue {
+        front: Vec<u8>,
+        back: Vec<u8>,
+    }
+
+    impl core::marker::Model for Queue {
+        ghost Value = { List ℕ };
+        ghost Queue = { λ front back. specs.backward front ++ back };
+        ghost any = { [] };
+    }
+
+    impl Queue {
+        #[total]
+        fn push(&mut self, ticket: u8)
+            ensures { self.new ≡ self.old ++ (ticket ∷ []) }
+        {
+            self.back.push(ticket);
+        }
+
+        #[total]
+        fn pop(&mut self) -> u8
+            ensures { (result ≡ specs.first self.old) × (self.new ≡ specs.others self.old) }
+        {
+            if self.front.is_empty() {
+                while let Some(x) = self.back.pop() {
+                    self.front.push(x);
+                }
+            }
+            match self.front.pop() {
+                Some(x) => x,
+                None => 0,
+            }
+        }
+    }
+
+    let mut queue = Queue { front: Vec::new(), back: Vec::new() };
+    let mut out = Vec::new();
+    for &event in events {
+        if event == 0 {
+            out.push(queue.pop());
+        } else {
+            queue.push(event);
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, zero, suc
+from std.List use List, [], ◌∷◌, ◌++◌, reverse
+
+abbrev pub backward : List ℕ → List ℕ
+backward xs = reverse xs
+
+abbrev pub first : List ℕ → ℕ
+first [] = 0
+first (x ∷ _) = x
+
+abbrev pub others : List ℕ → List ℕ
+others [] = []
+others (_ ∷ rest) = rest
+
+abbrev pub served : List ℕ → List ℕ → List ℕ
+served _ [] = []
+served queue (zero ∷ rest) = first queue ∷ served (others queue) rest
+served queue (suc n ∷ rest) = served (queue ++ (suc n ∷ [])) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-impl-Queue-pop-given
+from native.List use length
+from Rattle.dock.specs use served
+from std.List use [], ◌++◌, reverse
+
+abbrev pub solve-block-1-impl-Queue-pop {𝓁} : solve-block-1-impl-Queue-pop-given {𝓁, _}
+solve-block-1-impl-Queue-pop = record {
+  loop-self = λ now. now.fields_of-self.back ++ reverse now.fields_of-self.front
+      ≡ now.fields_of-self-initial.back;
+  loop-self-measure = λ now. length now.fields_of-self.back;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-event = λ now. now.out ++ served now.queue now.event-iterator ≡ served [] now.events.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌, ◌+◌
+from Prim.Native.Nat use zero, suc
+from native.List use get_elem?, length, take
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
+from std.Option use some as Some
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- A list is everything before its last item, and then that item
+pub split-at : (xs : List ℕ) (i last : ℕ) → length xs ≡ i + 1 → get_elem? xs i ≡ Some last
+    → take i xs ++ (last ∷ []) ≡ xs
+split-at [] i last size found = grind
+split-at (x ∷ []) zero last size found = grind
+split-at (x ∷ y ∷ rest) zero last size found = grind
+split-at (x ∷ rest) (suc i) last size found = grind (split-at rest i last)
+
+pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
+split-last [] last found = grind
+split-last (x ∷ rest) last found = grind (split-at (x ∷ rest) (length rest) last)
+
+pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
+reverse-last xs last found =
+    grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
+
+-- Moving the last item to the other vector, seen from both sides
+pub move-last : (xs more : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ more) ≡ xs ++ more
+move-last xs more last found =
+    grind (split-last xs last found, append_assoc (take (length xs - 1) xs) (last ∷ []) more)
+
+pub reverse-push : (xs : List ℕ) (last : ℕ) → reverse (xs ++ (last ∷ [])) ≡ last ∷ reverse xs
+reverse-push xs last = grind (reverse-append xs (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, move-last, reverse-push)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(events):
+    queue, out = [], []
+    for event in events:
+        if event:
+            queue.append(event)
+        else:
+            out.append(queue.pop(0) if queue else 0)
+    return out
+
+def cases():
+    return [dict(zip(['events'], values)) for values in [
+        ([4, 7, 0, 9, 0, 0, 0],),
+        ([],),
+        ([0],),
+        ([1, 2, 3],),
+        ([1, 2, 3, 0, 0, 0],),
+        ([1, 2, 0, 3, 4, 0, 0, 0],),
+        ([255, 0, 0, 1, 0],),
+    ]]
+
+def build():
+    return Problem(slug="ticket_queue", title='Serve tickets in order', difficulty="hard",
+                   summary='Find the model and the missing test that make two vectors serve in the right order.',
+                   params=['events'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The model decides everything else. With `reverse front ++ back`, moving the items when `front` is empty doesn’t change the list, and `pop` takes its first item. With any other order, the clauses of `push` or `pop` can’t be proved.
+
+The loop of `solve` never mentions `front` or `back`. Outside its methods the queue is one list, so the invariant is the usual one for a loop that builds a vector.
+
+The starter moved the items on every call. That is right as long as `front` happens to be empty, which it is when all tickets arrive before the first one is served.
+
+```rattle
+#[total]
+pub fn solve(events: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.served [] events.now }
+{
+    #[derive(Drop)]
+    struct Queue {
+        front: Vec<u8>,
+        back: Vec<u8>,
+    }
+
+    impl core::marker::Model for Queue {
+        ghost Value = { List ℕ };
+        ghost Queue = { λ front back. specs.backward front ++ back };
+        ghost any = { [] };
+    }
+
+    impl Queue {
+        #[total]
+        fn push(&mut self, ticket: u8)
+            ensures { self.new ≡ self.old ++ (ticket ∷ []) }
+        {
+            self.back.push(ticket);
+        }
+
+        #[total]
+        fn pop(&mut self) -> u8
+            ensures { (result ≡ specs.first self.old) × (self.new ≡ specs.others self.old) }
+        {
+            if self.front.is_empty() {
+                while let Some(x) = self.back.pop() {
+                    self.front.push(x);
+                }
+            }
+            match self.front.pop() {
+                Some(x) => x,
+                None => 0,
+            }
+        }
+    }
+
+    let mut queue = Queue { front: Vec::new(), back: Vec::new() };
+    let mut out = Vec::new();
+    for &event in events {
+        if event == 0 {
+            out.push(queue.pop());
+        } else {
+            queue.push(event);
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, zero, suc
+from std.List use List, [], ◌∷◌, ◌++◌, reverse
+
+abbrev pub backward : List ℕ → List ℕ
+backward xs = reverse xs
+
+abbrev pub first : List ℕ → ℕ
+first [] = 0
+first (x ∷ _) = x
+
+abbrev pub others : List ℕ → List ℕ
+others [] = []
+others (_ ∷ rest) = rest
+
+abbrev pub served : List ℕ → List ℕ → List ℕ
+served _ [] = []
+served queue (zero ∷ rest) = first queue ∷ served (others queue) rest
+served queue (suc n ∷ rest) = served (queue ++ (suc n ∷ [])) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-impl-Queue-pop-given
+from native.List use length
+from Rattle.dock.specs use served
+from std.List use [], ◌++◌, reverse
+
+abbrev pub solve-block-1-impl-Queue-pop {𝓁} : solve-block-1-impl-Queue-pop-given {𝓁, _}
+solve-block-1-impl-Queue-pop = record {
+  loop-self = λ now. now.fields_of-self.back ++ reverse now.fields_of-self.front
+      ≡ now.fields_of-self-initial.back;
+  loop-self-measure = λ now. length now.fields_of-self.back;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-event = λ now. now.out ++ served now.queue now.event-iterator ≡ served [] now.events.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌, ◌+◌
+from Prim.Native.Nat use zero, suc
+from native.List use get_elem?, length, take
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
+from std.Option use some as Some
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- A list is everything before its last item, and then that item
+pub split-at : (xs : List ℕ) (i last : ℕ) → length xs ≡ i + 1 → get_elem? xs i ≡ Some last
+    → take i xs ++ (last ∷ []) ≡ xs
+split-at [] i last size found = grind
+split-at (x ∷ []) zero last size found = grind
+split-at (x ∷ y ∷ rest) zero last size found = grind
+split-at (x ∷ rest) (suc i) last size found = grind (split-at rest i last)
+
+pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
+split-last [] last found = grind
+split-last (x ∷ rest) last found = grind (split-at (x ∷ rest) (length rest) last)
+
+pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
+reverse-last xs last found =
+    grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
+
+-- Moving the last item to the other vector, seen from both sides
+pub move-last : (xs more : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
+    → take (length xs - 1) xs ++ (last ∷ more) ≡ xs ++ more
+move-last xs more last found =
+    grind (split-last xs last found, append_assoc (take (length xs - 1) xs) (last ∷ []) more)
+
+pub reverse-push : (xs : List ℕ) (last : ℕ) → reverse (xs ++ (last ∷ [])) ≡ last ∷ reverse xs
+reverse-push xs last = grind (reverse-append xs (last ∷ []))
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, move-last, reverse-push)
+```
+
 ## Write the policy before the update
 id: admission_policy
 minutes: 6
@@ -10433,6 +12698,347 @@ pub fn solve(used: &mut u8, capacity: u8, order: u8, offered: u8) -> u8
 }
 ```
 
+## A program that follows a table
+id: state_machine
+minutes: 14
+summary: Describe a device by its states and prove that a program follows the description.
+concepts: state machine, specification, loop invariant, match
+
+Doors, network connections and orders in a shop have something in common: they are in one of a few **states**, and an event may move them to another one. Such a **state machine** is easy to draw and easy to get wrong in code, since each pair of a state and an event needs an answer.
+
+This elevator door is closed (0), open (1) or closed while the cabin moves (2). The events are: close (0), open (1), start (2) and arrive (3).
+
+| State | Close | Open | Start | Arrive |
+|---|---|---|---|---|
+| 0, closed | stays | 1 | 2 | stays |
+| 1, open | 0 | stays | stays | stays |
+| 2, moving | stays | stays | stays | 0 |
+
+```rattle
+#[total]
+fn ends(events: &[u8]) -> u8
+    ensures { result ≡ specs.run 0 events.now }
+{
+    const CLOSED: u8 = 0;
+    const OPEN: u8 = 1;
+    const MOVING: u8 = 2;
+    let mut state = CLOSED;
+    for &event in events {
+        state = match (state, event) {
+            (CLOSED, 1) => OPEN,
+            (OPEN, 0) => CLOSED,
+            (CLOSED, 2) => MOVING,
+            (MOVING, 3) => CLOSED,
+            _ => state,
+        };
+    }
+    state
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", ends(&[2, 1, 3, 1]), ends(&[1, 2]));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub from_closed : ℕ → ℕ
+from_closed event = cond (eqb event 1) 1 (cond (eqb event 2) 2 0)
+
+abbrev pub from_open : ℕ → ℕ
+from_open event = cond (eqb event 0) 0 1
+
+abbrev pub from_moving : ℕ → ℕ
+from_moving event = cond (eqb event 3) 0 2
+
+abbrev pub step : ℕ → ℕ → ℕ
+step state event =
+  cond (eqb state 0) (from_closed event)
+    (cond (eqb state 1) (from_open event)
+      (cond (eqb state 2) (from_moving event) state))
+
+abbrev pub run : ℕ → List ℕ → ℕ
+run state [] = state
+run state (event ∷ rest) = run (step state event) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use ends-given
+from Rattle.dock.specs use run
+
+abbrev pub ends {𝓁} : ends-given {𝓁, _}
+ends = record {
+  loop-event = λ now. run now.state now.event-iterator ≡ run 0 now.events.now;
+}
+```
+
+**Expected output**
+
+```text
+1 1
+```
+
+**Step by step**
+
+1. `step` is the table, with one definition for each row. `from_open event` says where an open door goes: to 0 for the event 0, and otherwise it stays at 1. `run` applies `step` to all events, one after the other.
+2. The program uses named constants and a `match`. In a `match`, a constant’s name stands for its value.
+3. The invariant is short: continuing from the current state with the events left ends where the whole run ends. You can reuse it for any state machine.
+4. In the first call the door gets the event “open” while the cabin moves. The table ignores it. It opens after the cabin has arrived.
+
+**Read the table for safety.** The important rule is that the door never opens during a ride. You can check that by looking at one row: `from_moving` gives 0 or 2, and never 1. Because the program is proved to follow the table, the rule holds for the program too. Checking the program directly would mean looking at every path through the loop.
+
+Two states that must not mix are best made impossible to mix. A design with two flags, `open` and `moving`, has a fourth combination that nobody wants. One variable with three values has no way to say it.
+
+**Predict** · Somebody changes `from_open` so that an open door goes to state 2 for the event 2. The program stays the same. Does the proof still pass?
+
+<details><summary>Show the reasoning</summary>
+
+No. For the events 1, 2, the table now says 2, and the program stays at 1. The proof can’t tell which of the two is right. It reports that they differ.
+
+</details>
+
+## Lock after three wrong codes
+id: code_lock
+difficulty: medium
+minutes: 20
+summary: Repair a lock that opens again and prove that it follows its table.
+concepts: state machine, loop invariant, safety
+
+A door lock counts wrong codes in a row. The events are 0 for a wrong code and any other number for a right one.
+
+- A right code sets the count back to 0.
+- After three wrong codes in a row the lock is blocked, which is state 3. From then on nothing changes it.
+
+`solve` returns the state after all events. For `[0, 0, 1, 0]` it is 1, and for `[0, 0, 0, 1]` it is 3.
+
+The definitions `step` and `run` in `specs/Lib.antt` are right. The program lets a right code reopen a blocked lock. Repair it, and write the invariant.
+
+### Hints
+- What should the loop do with an event when `state` is already 3?
+- The invariant is the one from the lesson: continuing from the current state with the events left ends where the whole run ends.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(events: &[u8]) -> u8
+    ensures { result ≡ specs.run 0 events.now }
+{
+    let mut state = 0;
+    for &event in events {
+        if event != 0 {
+            state = 0;
+        } else if state < 3 {
+            state += 1;
+        }
+    }
+    state
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ◌+◌
+from native.Bool use eqb, ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 0, 1 or 2 wrong codes in a row, or 3 for locked
+abbrev pub step : ℕ → ℕ → ℕ
+step state event = cond (ltb state 3) (cond (eqb event 0) (state + 1) 0) state
+
+abbrev pub run : ℕ → List ℕ → ℕ
+run state [] = state
+run state (event ∷ rest) = run (step state event) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use run
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-event = λ now. now.state ≡ now.state;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl
+from Rattle.dock.specs use run
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Once locked, always locked
+pub stays-locked : (events : List ℕ) → run 3 events ≡ 3
+stays-locked [] = refl
+stays-locked (event ∷ rest) = stays-locked rest
+
+pub ruleset default_tactic = (auto, stays-locked)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(events: &[u8]) -> u8
+    ensures { result ≡ specs.run 0 events.now }
+{
+    let mut state = 0;
+    for &event in events {
+        if state < 3 {
+            if event == 0 {
+                state += 1;
+            } else {
+                state = 0;
+            }
+        }
+    }
+    state
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ◌+◌
+from native.Bool use eqb, ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 0, 1 or 2 wrong codes in a row, or 3 for locked
+abbrev pub step : ℕ → ℕ → ℕ
+step state event = cond (ltb state 3) (cond (eqb event 0) (state + 1) 0) state
+
+abbrev pub run : ℕ → List ℕ → ℕ
+run state [] = state
+run state (event ∷ rest) = run (step state event) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use run
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-event = λ now. run now.state now.event-iterator ≡ run 0 now.events.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl
+from Rattle.dock.specs use run
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Once locked, always locked
+pub stays-locked : (events : List ℕ) → run 3 events ≡ 3
+stays-locked [] = refl
+stays-locked (event ∷ rest) = stays-locked rest
+
+pub ruleset default_tactic = (auto, stays-locked)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(events):
+    state = 0
+    for event in events:
+        if state < 3:
+            state = 0 if event else state + 1
+    return state
+
+def cases():
+    return [dict(zip(['events'], values)) for values in [
+        ([0, 0, 1, 0],),
+        ([0, 0, 0, 1],),
+        ([],),
+        ([0, 0, 0],),
+        ([0, 0, 0, 0, 0],),
+        ([1, 1, 1],),
+        ([0, 1, 0, 1, 0, 0],),
+        ([0, 0, 7, 0, 0, 0, 9, 0],),
+    ]]
+
+def build():
+    return Problem(slug="code_lock", title='Lock after three wrong codes', difficulty="medium",
+                   summary='Repair a lock that opens again and prove that it follows its table.',
+                   params=['events'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The starter treats a right code the same way in every state. In `step`, state 3 has no way out.
+
+`proofs/Lib.antt` already contains a fact about the table alone: `stays-locked` says that a run from state 3 ends in state 3, for any events. That is the safety rule that the owner of the door cares about, and it is proved without looking at the program. The program inherits it, because it follows the table.
+
+The rule set also hands this fact to the tactic, so you could use it for a shortcut: return as soon as the state is 3. The proof needs exactly `stays-locked` for that early exit.
+
+```rattle
+#[total]
+pub fn solve(events: &[u8]) -> u8
+    ensures { result ≡ specs.run 0 events.now }
+{
+    let mut state = 0;
+    for &event in events {
+        if state < 3 {
+            if event == 0 {
+                state += 1;
+            } else {
+                state = 0;
+            }
+        }
+    }
+    state
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ◌+◌
+from native.Bool use eqb, ltb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 0, 1 or 2 wrong codes in a row, or 3 for locked
+abbrev pub step : ℕ → ℕ → ℕ
+step state event = cond (ltb state 3) (cond (eqb event 0) (state + 1) 0) state
+
+abbrev pub run : ℕ → List ℕ → ℕ
+run state [] = state
+run state (event ∷ rest) = run (step state event) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use run
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-event = λ now. run now.state now.event-iterator ≡ run 0 now.events.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use refl
+from Rattle.dock.specs use run
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Once locked, always locked
+pub stays-locked : (events : List ℕ) → run 3 events ≡ 3
+stays-locked [] = refl
+stays-locked (event ∷ rest) = stays-locked rest
+
+pub ruleset default_tactic = (auto, stays-locked)
+```
+
 # 15 · Specifications that say enough
 Write contracts that a caller can use, and audit contracts that only look strict.
 
@@ -10628,6 +13234,786 @@ pub fn solve(start: u8, amount: u8) -> u8
 }
 ```
 
+## From a sentence to a contract
+id: contract_from_words
+minutes: 12
+summary: Turn a requirement into clauses, and let small callers test them.
+concepts: specification, ensures, test callers
+
+So far most contracts were given to you. At work you start with a sentence instead, such as this one: “Seat the guests of a group, as long as chairs are free.” Before you write the clauses, write down a few answers that everybody agrees on:
+
+| Guests | Chairs | Taken | Seated | Why |
+|---|---|---|---|---|
+| 4 | 10 | 3 | 4 | Enough room |
+| 9 | 10 | 3 | 7 | Only 7 chairs are free |
+| 2 | 10 | 10 | 0 | Full house |
+
+Each row can become a small function that has to prove its answer. It sees only the contract, so it tests the contract and not the body.
+
+```rattle
+#[total]
+fn seat(guests: u8, chairs: u8, taken: u8) -> u8
+    requires { taken ≤ chairs }
+    ensures { result ≡ min guests (chairs - taken) }
+{
+    let free = chairs - taken;
+    if guests < free { guests } else { free }
+}
+
+#[total]
+fn enough_room() -> u8
+    ensures { result ≡ 4 }
+{
+    seat(4, 10, 3)
+}
+
+#[total]
+fn some_wait() -> u8
+    ensures { result ≡ 7 }
+{
+    seat(9, 10, 3)
+}
+
+#[total]
+fn full_house() -> u8
+    ensures { result ≡ 0 }
+{
+    seat(2, 10, 10)
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {} {}", enough_room(), some_wait(), full_house());
+}
+```
+
+**Expected output**
+
+```text
+4 7 0
+```
+
+**Step by step**
+
+1. The sentence has two parts: nobody sits without a chair, and no chair stays free while someone waits. `min` says both at once.
+2. `requires` covers what the sentence takes for granted: no more chairs are taken than there are.
+3. The three small functions stand for the rows of the table. Each proves its number from the clauses of `seat`.
+
+**Test a weak version.** Write only `ensures { result ≤ guests }`. `seat` still passes, and `enough_room` fails. The checker shows a value such as `solve.result = 0` that the clause allows, though 4 is right. A body that seats nobody would keep this promise too.
+
+**How to get from words to clauses**
+
+1. Write a table of answers. Include the boundaries: zero, equal values and the largest value.
+2. Say what the caller must guarantee. Put only that into `requires`.
+3. Write the result as an equation if there is a simple one. Otherwise list the properties that hold, until only one answer is left for each row.
+4. Ask of each clause: which wrong program does it exclude? A clause without an answer can go.
+
+**Rows aren’t a proof of the sentence.** They catch a contract that says too little for these inputs. Whether the clauses mean what the sentence means is still for a person to judge.
+
+**Predict** · Somebody writes `ensures { (result ≤ guests) × (result ≤ chairs - taken) }`. Which rows still pass?
+
+<details><summary>Show the reasoning</summary>
+
+Only the full house. There the second part leaves 0 as the only answer. In the other two rows every smaller number is allowed as well, so a body that returns 0 would be fine.
+
+</details>
+
+## Write the contract of a late fee
+id: late_fee_contract
+difficulty: hard
+minutes: 18
+summary: The body is right. State what it promises, precisely enough for its callers.
+concepts: specification, postconditions, boundaries
+
+A library charges for books that come back late:
+
+> The first `grace` days are free. Each day after that costs one coin. Nobody pays more than 30 coins.
+
+The body of `solve` does this. Its contract says `ensures { ⊤ }`, which is always true and promises nothing. Replace it.
+
+For each test case, a caller has to prove the right answer from your contract alone. For example, it has to know that 9 days with 7 free days cost 2 coins. Every pair of days and grace days is allowed, so callers may pass any two bytes.
+
+You can write one `ensures`, and join several facts with `×`.
+
+### Hints
+- Make a table first: 9 days with 7 free, 7 with 7, 3 with 7, 200 with 0. What does each cost?
+- In a contract, `days - grace` on natural numbers stops at 0. Which rows does that settle?
+- Now only the limit is missing. Which function gives the smaller of two numbers?
+
+### Starter
+```rattle
+#[total]
+pub fn solve(days: u8, grace: u8) -> u8
+    ensures { ⊤ }
+{
+    if days <= grace {
+        return 0;
+    }
+    let late = days - grace;
+    if late < 30 { late } else { 30 }
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(days: u8, grace: u8) -> u8
+    ensures { result ≡ min (days - grace) 30 }
+{
+    if days <= grace {
+        return 0;
+    }
+    let late = days - grace;
+    if late < 30 { late } else { 30 }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(days, grace):
+    return min(max(days - grace, 0), 30)
+
+def cases():
+    return [dict(zip(['days', 'grace'], values)) for values in [
+        (9, 7),
+        (7, 7),
+        (3, 7),
+        (8, 7),
+        (37, 7),
+        (38, 7),
+        (200, 0),
+        (0, 0),
+        (0, 255),
+        (255, 254),
+    ]]
+
+def build():
+    return Problem(slug="late_fee_contract", title='Write the contract of a late fee', difficulty="hard",
+                   summary='The body is right. State what it promises, precisely enough for its callers.',
+                   params=['days', 'grace'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+`min (days - grace) 30` covers all three sentences. Subtraction of natural numbers stops at 0, so the free days need no case of their own.
+
+You could also list the cases, one for each branch of the body. That is longer, and it repeats the code. The equation is easier to compare with the rule of the library.
+
+A contract such as `result ≤ 30` is true, and the body keeps it. The first caller already fails, because it can’t tell 2 from 30. A `requires { grace ≤ days }` would make the proof easier and turn callers away who return a book on time.
+
+```rattle
+#[total]
+pub fn solve(days: u8, grace: u8) -> u8
+    ensures { result ≡ min (days - grace) 30 }
+{
+    if days <= grace {
+        return 0;
+    }
+    let late = days - grace;
+    if late < 30 { late } else { 30 }
+}
+```
+
+## Test a definition before you trust it
+id: tested_definition
+minutes: 14
+summary: Check a definition in a specification on examples and with a small law.
+concepts: specification, definitions, refl, lemmas
+
+When a contract calls a function from `specs/Lib.antt`, that definition becomes part of the promise. A mistake in it is a mistake in the contract, and the checker will then help you prove the wrong thing. So test definitions as you test code. In AnTT a test is a small lemma, and it runs when the program is checked.
+
+The function below finds the longest streak of days without an accident. A 0 is a day without one.
+
+```rattle
+#[total]
+fn best_streak(days: &[u8]) -> u8
+    requires { length days.now < 256 }
+    ensures { result ≡ specs.longest 0 days.now }
+{
+    let mut best = 0;
+    let mut run = 0;
+    for &x in days {
+        if x == 0 {
+            run += 1;
+            if run > best { best = run; }
+        } else {
+            run = 0;
+        }
+    }
+    best
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", best_streak(&[0, 3, 0, 0, 5]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, max
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub longest : ℕ → List ℕ → ℕ
+longest run [] = run
+longest run (x ∷ rest) = max run (cond (eqb x 0) (longest (run + 1) rest) (longest 0 rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌, ◌≤◌, max
+from Rattle.dock.crate.given use best_streak-given
+from Rattle.dock.specs use longest
+from native.List use length
+
+abbrev pub best_streak {𝓁} : best_streak-given {𝓁, _}
+best_streak = record {
+  loop-x = λ now. (now.run ≤ now.best) × (now.best + length now.x-iterator ≤ length now.days.now)
+      × (max now.best (longest now.run now.x-iterator) ≡ longest 0 now.days.now);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌≡◌, ◌≤◌, ◌+◌
+from Rattle.dock.specs use longest
+from native.List use length
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+two-of-five : longest 0 (0 ∷ 3 ∷ 0 ∷ 0 ∷ 5 ∷ []) ≡ 2
+two-of-five = refl
+
+no-days : longest 0 [] ≡ 0
+no-days = refl
+
+pub at-most-all : (run : ℕ) (days : List ℕ) → longest run days ≤ run + length days
+at-most-all run [] = grind
+at-most-all run (x ∷ rest) = grind (at-most-all (run + 1) rest, at-most-all 0 rest)
+
+pub ruleset default_tactic = (auto, at-most-all)
+```
+
+**Expected output**
+
+```text
+2
+```
+
+**Step by step**
+
+1. `longest run days` carries the streak that is running now. A 0 makes it longer, any other day starts again from 0, and `max` keeps the best value seen.
+2. `two-of-five` is a test. Both sides compute to a number, and `refl` proves that they are the same number. A wrong expectation is an error when you check the file.
+3. `no-days` tests the boundary, an empty list.
+4. `at-most-all` is a **law**, a fact that has to hold for every list if the definition means what you think. A streak can’t be longer than the running one plus all days left. Its proof is an induction, because no list of examples covers every list.
+
+**What to test**
+
+| Test | What it finds |
+|---|---|
+| The empty list, and one item | A wrong first case |
+| An example worked out by hand from the sentence, not from the code | A definition that repeats the mistake in the code |
+| A case with a tie, or with the interesting item at the end | A streak that is only counted when it is broken |
+| A law for every list | Whatever the examples missed |
+
+The second row matters most. If you copy the loop into a definition, the proof succeeds and tells you only that the two copies agree. A definition should be simpler than the code, or it should at least be tested against numbers that came from somewhere else.
+
+**Predict** · Suppose the first case were `longest _ [] = 0`. Which test would fail?
+
+<details><summary>Show the reasoning</summary>
+
+Neither example. In `two-of-five` the best streak ends before the list does, and `max` has already kept it. A list such as `[1, 0]` ends in its best streak, but `max run` is only taken before each day, so the last day is lost. The two tests here miss it. The third row of the table asks for exactly this case.
+
+</details>
+
+## Specify the largest fall in a price
+id: largest_fall
+difficulty: hard
+minutes: 30
+summary: Write a definition, test it and use it as the contract of a finished function.
+concepts: specification, definitions, loop invariant, contracts
+
+Investors ask how bad a bad time can get:
+
+> The **largest fall** of a list of prices is the greatest difference between a price and a later one that is lower. If the price never falls, it is 0.
+
+For `[50, 80, 60, 90, 40, 70]` it is 50, from 90 down to 40. The body of `solve` computes it in one pass and is right. Its contract says `ensures { ⊤ }`, which promises nothing.
+
+1. Complete the definition `fall` in `specs/Lib.antt`. `fall high prices` is the largest fall when `high` is the highest price seen so far.
+2. Use it in the contract of `solve`.
+3. Write the loop invariant that connects the two.
+
+For each test case, a caller has to prove the right answer from your contract alone. So a definition that is wrong can’t pass, even if you prove that the code agrees with it.
+
+### Hints
+- With no prices left, the fall is 0. With a price `x`, there are two candidates: the fall from `high` to `x`, and the largest fall in the rest.
+- `high - x` stops at 0 when `x` is the higher one. For the rest, the highest price so far is `max high x`.
+- Before the loop, no price has been seen, so `high` is 0.
+- The invariant has the same shape as for a running maximum: `max` of the worst fall so far and the largest fall still to come is the answer for all prices.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(prices: &[u8]) -> u8
+    ensures { ⊤ }
+{
+    let mut high = 0;
+    let mut worst = 0;
+    for &x in prices {
+        if x > high {
+            high = x;
+        } else if high - x > worst {
+            worst = high - x;
+        }
+    }
+    worst
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌, max
+from std.List use List, [], ◌∷◌
+
+abbrev pub fall : ℕ → List ℕ → ℕ
+fall _ [] = 0
+fall high (x ∷ rest) = 0
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use fall
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.worst ≡ now.worst;
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(prices: &[u8]) -> u8
+    ensures { result ≡ specs.fall 0 prices.now }
+{
+    let mut high = 0;
+    let mut worst = 0;
+    for &x in prices {
+        if x > high {
+            high = x;
+        } else if high - x > worst {
+            worst = high - x;
+        }
+    }
+    worst
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌, max
+from std.List use List, [], ◌∷◌
+
+abbrev pub fall : ℕ → List ℕ → ℕ
+fall _ [] = 0
+fall high (x ∷ rest) = max (high - x) (fall (max high x) rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use fall
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. max now.worst (fall now.high now.x-iterator) ≡ fall 0 now.prices.now;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(prices):
+    return max([a - b for i, a in enumerate(prices) for b in prices[i + 1:]] + [0])
+
+def cases():
+    return [dict(zip(['prices'], values)) for values in [
+        ([50, 80, 60, 90, 40, 70],),
+        ([],),
+        ([9],),
+        ([1, 2, 3],),
+        ([3, 2, 1],),
+        ([255, 0],),
+        ([10, 4, 20, 15, 30, 26],),
+        ([7, 7, 7],),
+    ]]
+
+def build():
+    return Problem(slug="largest_fall", title='Specify the largest fall in a price', difficulty="hard",
+                   summary='Write a definition, test it and use it as the contract of a finished function.',
+                   params=['prices'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The definition goes through the prices once and carries the highest one, as the loop does. That makes the invariant short. It also means that a mistake in your idea could sit in both places. The callers test the definition against answers that were worked out another way, by comparing every pair of prices.
+
+A definition that is closer to the sentence would say: for each price, take the largest difference to a later one, and then take the maximum of those. It is easier to trust and harder to connect with the loop. In a larger project you would write that one in the contract and prove a lemma that both definitions agree.
+
+```rattle
+#[total]
+pub fn solve(prices: &[u8]) -> u8
+    ensures { result ≡ specs.fall 0 prices.now }
+{
+    let mut high = 0;
+    let mut worst = 0;
+    for &x in prices {
+        if x > high {
+            high = x;
+        } else if high - x > worst {
+            worst = high - x;
+        }
+    }
+    worst
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌, max
+from std.List use List, [], ◌∷◌
+
+abbrev pub fall : ℕ → List ℕ → ℕ
+fall _ [] = 0
+fall high (x ∷ rest) = max (high - x) (fall (max high x) rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use fall
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. max now.worst (fall now.high now.x-iterator) ≡ fall 0 now.prices.now;
+}
+```
+
+## Describe a list by how it is built
+id: list_contracts
+minutes: 14
+summary: Write a definition for a result with many items, and test it with callers.
+concepts: specification, recursion, lists, test callers
+
+“The result is the smaller of two numbers” is easy to write as a clause. A list has many items, their order and a length, and a contract has to settle all of them. The shortest way is often a recursive definition that builds the list you expect: what comes first, and what follows for the rest of the input.
+
+This function turns a list of readings into the list of the highest readings so far, as a max-hold display shows it.
+
+```rattle
+#[total]
+fn running_peaks(data: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.peaks 0 data.now }
+{
+    let mut out = Vec::new();
+    let mut high = 0;
+    for &x in data {
+        if x > high {
+            high = x;
+        }
+        out.push(high);
+    }
+    out
+}
+
+#[total]
+fn small_case() -> Vec<u8>
+    ensures { result ≡ 3 ∷ 3 ∷ 7 ∷ [] }
+{
+    running_peaks(&[3, 1, 7])
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", small_case());
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max
+from std.List use List, [], ◌∷◌
+
+abbrev pub peaks : ℕ → List ℕ → List ℕ
+peaks _ [] = []
+peaks high (x ∷ rest) = max high x ∷ peaks (max high x) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use running_peaks-given
+from Rattle.dock.specs use peaks
+from std.List use ◌++◌
+
+abbrev pub running_peaks {𝓁} : running_peaks-given {𝓁, _}
+running_peaks = record {
+  loop-x = λ now. now.out ++ peaks now.high now.x-iterator ≡ peaks 0 now.data.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+**Expected output**
+
+```text
+[3, 3, 7]
+```
+
+**Step by step**
+
+1. `peaks high data` is the display for the rest of the data when `high` was the highest reading so far. With no data left, nothing is shown. For a reading `x`, the display shows the larger of the two, and that number is carried on.
+2. `small_case` is a caller that tests the contract. It must prove the whole list `3 ∷ 3 ∷ 7 ∷ []` and sees only the clause of `running_peaks`.
+3. The invariant is the usual one for a loop that builds a vector: what is written so far, followed by what the definition still produces, is the full result.
+
+**How to find the definition**
+
+1. Write one example by hand: `[3, 1, 7]` gives `[3, 3, 7]`.
+2. What does the result look like for an empty list?
+3. Remove the first item of the input. What part of the result does it decide?
+4. Does the rest of the result depend on anything that came before? If so, give the definition one more argument that carries it. Here that is `high`.
+
+| The result has | Shape of the case for `x ∷ rest` |
+|---|---|
+| One item for each input item | `f x ∷ all rest` |
+| Only some of the items | `cond (test x) (x ∷ some rest) (some rest)` |
+| Items that depend on earlier ones | `g carry x ∷ f (new carry) rest` |
+
+**Predict** · Suppose the clause said only that the result is as long as the input and never falls. Would `small_case` still be proved?
+
+<details><summary>Show the reasoning</summary>
+
+No. `[0, 0, 0]` has three items and never falls, so the caller can’t rule it out.
+
+</details>
+
+## Specify a log of changes
+id: changes_contract
+difficulty: hard
+minutes: 30
+summary: Define the list that a finished function returns, precisely enough for its callers.
+concepts: specification, recursion, lists, loop invariant
+
+A sensor reports a reading every second, and most of them repeat the last one. To save space, a logger keeps only the changes:
+
+> The first reading is kept. After that, a reading is kept if it differs from the one just before it.
+
+For `[4, 4, 7, 7, 4]` the log is `[4, 7, 4]`. The body of `solve` is right, and its contract says `ensures { ⊤ }`.
+
+1. Complete the definitions in `specs/Lib.antt`. `changes readings` is the log for a whole list, and `after last readings` is the log for the rest when `last` was the reading just before.
+2. Use `changes` in the contract of `solve`.
+3. Write the loop invariant.
+
+For each test case, a caller has to prove the whole log from your contract alone.
+
+### Hints
+- `changes` always keeps the first reading. What follows is the log of the rest, after that reading.
+- `after last (x ∷ rest)` has two cases. `cond (eqb x last) a b` is `a` if they are equal and `b` otherwise. In both cases, `x` is the reading just before the rest.
+- The loop has two situations: nothing read yet, or a last reading. `cond now.started a b` tells them apart, where `a` is the log still to come after `now.last`.
+- The invariant then says that `now.out ++ cond now.started (...) (...)` is the log of all readings.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> Vec<u8>
+    ensures { ⊤ }
+{
+    let mut out = Vec::new();
+    let mut started = false;
+    let mut last = 0;
+    for &x in readings {
+        if !started || x != last {
+            out.push(x);
+        }
+        started = true;
+        last = x;
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub after : ℕ → List ℕ → List ℕ
+after last [] = []
+after last (x ∷ rest) = []
+
+abbrev pub changes : List ℕ → List ℕ
+changes [] = []
+changes (x ∷ rest) = []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, changes
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ≡ now.out;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.changes readings.now }
+{
+    let mut out = Vec::new();
+    let mut started = false;
+    let mut last = 0;
+    for &x in readings {
+        if !started || x != last {
+            out.push(x);
+        }
+        started = true;
+        last = x;
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub after : ℕ → List ℕ → List ℕ
+after last [] = []
+after last (x ∷ rest) = cond (eqb x last) (after x rest) (x ∷ after x rest)
+
+abbrev pub changes : List ℕ → List ℕ
+changes [] = []
+changes (x ∷ rest) = x ∷ after x rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, changes
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ cond now.started (after now.last now.x-iterator) (changes now.x-iterator)
+      ≡ changes now.readings.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(readings):
+    return [x for i, x in enumerate(readings) if i == 0 or readings[i - 1] != x]
+
+def cases():
+    return [dict(zip(['readings'], values)) for values in [
+        ([4, 4, 7, 7, 4],),
+        ([],),
+        ([0],),
+        ([0, 0, 0],),
+        ([1, 2, 3],),
+        ([255, 255, 0, 0, 255],),
+        ([5, 6, 5, 6],),
+    ]]
+
+def build():
+    return Problem(slug="changes_contract", title='Specify a log of changes', difficulty="hard",
+                   summary='Define the list that a finished function returns, precisely enough for its callers.',
+                   params=['readings'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The first reading needs care. A definition that starts with “the last reading was 0” drops a first reading of 0, and the case `[0]` catches it. The body has the same problem, and its variable `started` solves it. In the definition, two functions do: `changes` for the start and `after` for everything else.
+
+The invariant shows the same two situations. Before the first pass `started` is false, and the log still to come is `changes` of everything.
+
+Notice what the contract makes plain: the log forgets how long each reading lasted, so nobody can restore the readings from it. A real logger keeps the times too.
+
+```rattle
+#[total]
+pub fn solve(readings: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.changes readings.now }
+{
+    let mut out = Vec::new();
+    let mut started = false;
+    let mut last = 0;
+    for &x in readings {
+        if !started || x != last {
+            out.push(x);
+        }
+        started = true;
+        last = x;
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub after : ℕ → List ℕ → List ℕ
+after last [] = []
+after last (x ∷ rest) = cond (eqb x last) (after x rest) (x ∷ after x rest)
+
+abbrev pub changes : List ℕ → List ℕ
+changes [] = []
+changes (x ∷ rest) = x ∷ after x rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.Bool use cond
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use after, changes
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ cond now.started (after now.last now.x-iterator) (changes now.x-iterator)
+      ≡ changes now.readings.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
 ## Say what stays the same
 id: frame_condition
 minutes: 14
@@ -10813,6 +14199,319 @@ pub fn solve(left: u8, middle: u8, wanted: u8) -> u8
 
 //@ specs/Lib.antt
 pub from native.List use get_elem?, set
+```
+
+## Nothing gained and nothing lost
+id: conservation
+minutes: 16
+summary: Promise that a total stays the same, and prove what one changed item does to it.
+concepts: conservation, contracts, list update, lemmas
+
+Some systems have one rule that matters more than all the others. Money moves between accounts, and the bank’s total stays the same. Boxes move between bins, and none disappears. Such a rule is a **conservation law**, and it makes a strong and short contract: it holds after every call, whether the call did anything or refused.
+
+```rattle
+#[total]
+fn move_stock(bins: &mut [u8], from: usize, to: usize, count: u8)
+    requires { (from < length bins.old) × (to < length bins.old) }
+    ensures { specs.total bins.new ≡ specs.total bins.old }
+{
+    if from == to || bins[from] < count || bins[to] > 255 - count {
+        return;
+    }
+    bins[from] -= count;
+    bins[to] += count;
+}
+
+#[unconfined]
+fn main() {
+    let mut bins = [9u8, 4, 250];
+    move_stock(&mut bins, 0, 1, 5);
+    move_stock(&mut bins, 1, 2, 7);
+    println!("{:?}", bins);
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌, ◌≢◌
+from native.List use set, get_elem?
+from std.Option use some as Some
+from Rattle.dock.specs use total
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub total-set : (xs : List ℕ) (i old new : ℕ) → get_elem? xs i ≡ Some old
+    → total (set xs i new) + old ≡ total xs + new
+total-set [] i old new found = grind
+total-set (x ∷ rest) zero old new found = grind
+total-set (x ∷ rest) (suc i) old new found = grind (total-set rest i old new found)
+
+-- A write leaves every other position as it was
+pub read-other : (xs : List ℕ) (i j new value : ℕ) → i ≢ j → get_elem? (set xs i new) j ≡ Some value
+    → get_elem? xs j ≡ Some value
+read-other [] i j new value differ found = grind
+read-other (x ∷ rest) zero zero new value differ found = grind
+read-other (x ∷ rest) zero (suc j) new value differ found = grind
+read-other (x ∷ rest) (suc i) zero new value differ found = grind
+read-other (x ∷ rest) (suc i) (suc j) new value differ found = grind (read-other rest i j new value)
+
+pub ruleset default_tactic = (auto, total-set, read-other)
+```
+
+**Expected output**
+
+```text
+[4, 9, 250]
+```
+
+**Step by step**
+
+1. The contract compares one number before and after the call: the total of all bins. The two positions must exist, and nothing else is asked of the caller.
+2. The body checks everything before the first write. If the first bin has too few boxes or the second has no room, nothing changes. The second call in `main` is refused for that reason, since 250 + 7 is more than 255.
+3. `total-set` says what one changed item does to the total: the new total plus the old item equals the old total plus the new item. It avoids subtraction, which would stop at 0.
+4. `read-other` says that a write leaves the other positions alone. The tactic needs it to know that the second bin still has room after the first write.
+5. The tactic uses `total-set` twice, once for each changed bin. The `count` taken from one bin is the `count` added to the other, so the two changes cancel out.
+
+**What the law doesn’t say.** A conservation law is strong and still incomplete. Here are bodies that keep it:
+
+| Body | Total | What is wrong |
+|---|---|---|
+| Do nothing | Same | Every move is refused |
+| Move the boxes to the wrong bin | Same | The caller’s bins have the wrong counts |
+| Move one box fewer | Same | The caller asked for `count` |
+
+So use it as one clause among others. The other clauses may be long and may change with every version of the program. This one stays, and it is the one to show to an auditor.
+
+**The same bin twice.** Why does the body ask `from == to`? Without that test, the body would still be right: one bin gives `count` away and gets it back. But the room was checked before the first write, so the proof would need one more fact, about reading an item that was just written. Leaving the case out keeps the proof short. A version that reads both bins first and then writes both sums would be worse: with one bin in both roles it creates boxes from nothing. This pair of equal arguments is a famous source of bugs in payment code.
+
+**Predict** · Suppose the last line were `bins[to] = bins[to].saturating_add(count)`, and the check for room were gone. Would the contract still be proved?
+
+<details><summary>Show the reasoning</summary>
+
+No. If the second bin holds 250 and gets 7, `saturating_add` stops at 255. Five boxes arrive and seven left. The checker reports such an input.
+
+</details>
+
+## Transfer coins without losing any
+id: transfer_total
+difficulty: hard
+minutes: 25
+summary: Repair a transfer that destroys coins and write the lemma that proves the total stays the same.
+concepts: conservation, list update, induction, overflow
+
+A game keeps the coins of each player in a byte. `solve` moves `amount` coins from account `sender` to account `receiver` and returns all accounts.
+
+- If a position doesn’t exist, the sender has too few coins or the receiver has no room, nothing changes.
+- The total of all accounts is the same before and after. The contract says so.
+
+For `[9, 4, 250]`, from 0 to 1, with 5 coins, the result is `[4, 9, 250]`. From 0 to 2 with 6 coins, nothing changes, because 250 + 6 is more than 255.
+
+The starter uses `saturating_add`, so coins vanish when the receiver is nearly full. Repair the body. Then complete the lemma `total-set` in `proofs/Lib.antt`, which says what one changed item does to a total.
+
+### Hints
+- Before anybody pays, ask whether the coins fit: `book[to] > 255 - amount`. Then an ordinary addition is safe. If sender and receiver are the same, return at once. That case would need a proof of its own.
+- `get_elem? xs i ≡ Some old` says that the item at position `i` is `old`. The lemma has the same shape as in the lesson: the new total plus the old item equals the old total plus the new item.
+- For the empty list, `grind` finishes. For `x ∷ rest`, split on the position. For position 0, the changed item is the first one, and `grind` can finish. For `suc i`, give `grind` the lemma for `rest` and `i`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(accounts: &[u8], sender: u8, receiver: u8, amount: u8) -> Vec<u8>
+    ensures { specs.total result ≡ specs.total accounts.now }
+{
+    let mut book = accounts.to_vec();
+    let from = sender as usize;
+    let to = receiver as usize;
+    if from >= book.len() || to >= book.len() {
+        return book;
+    }
+    if book[from] < amount {
+        return book;
+    }
+    book[from] -= amount;
+    book[to] = book[to].saturating_add(amount);
+    book
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌, ◌≢◌
+from native.List use set, get_elem?
+from std.Option use some as Some
+from Rattle.dock.specs use total
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub total-set : (xs : List ℕ) (i old new : ℕ) → get_elem? xs i ≡ Some old
+    → total (set xs i new) + old ≡ total xs + new
+total-set xs i old new found = ?
+
+-- A write leaves every other position as it was
+pub read-other : (xs : List ℕ) (i j new value : ℕ) → i ≢ j → get_elem? (set xs i new) j ≡ Some value
+    → get_elem? xs j ≡ Some value
+read-other [] i j new value differ found = grind
+read-other (x ∷ rest) zero zero new value differ found = grind
+read-other (x ∷ rest) zero (suc j) new value differ found = grind
+read-other (x ∷ rest) (suc i) zero new value differ found = grind
+read-other (x ∷ rest) (suc i) (suc j) new value differ found = grind (read-other rest i j new value)
+
+pub ruleset default_tactic = (auto, total-set, read-other)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(accounts: &[u8], sender: u8, receiver: u8, amount: u8) -> Vec<u8>
+    ensures { specs.total result ≡ specs.total accounts.now }
+{
+    let mut book = accounts.to_vec();
+    let from = sender as usize;
+    let to = receiver as usize;
+    if from >= book.len() || to >= book.len() {
+        return book;
+    }
+    if from == to || book[from] < amount || book[to] > 255 - amount {
+        return book;
+    }
+    book[from] -= amount;
+    book[to] += amount;
+    book
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌, ◌≢◌
+from native.List use set, get_elem?
+from std.Option use some as Some
+from Rattle.dock.specs use total
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub total-set : (xs : List ℕ) (i old new : ℕ) → get_elem? xs i ≡ Some old
+    → total (set xs i new) + old ≡ total xs + new
+total-set [] i old new found = grind
+total-set (x ∷ rest) zero old new found = grind
+total-set (x ∷ rest) (suc i) old new found = grind (total-set rest i old new found)
+
+-- A write leaves every other position as it was
+pub read-other : (xs : List ℕ) (i j new value : ℕ) → i ≢ j → get_elem? (set xs i new) j ≡ Some value
+    → get_elem? xs j ≡ Some value
+read-other [] i j new value differ found = grind
+read-other (x ∷ rest) zero zero new value differ found = grind
+read-other (x ∷ rest) zero (suc j) new value differ found = grind
+read-other (x ∷ rest) (suc i) zero new value differ found = grind
+read-other (x ∷ rest) (suc i) (suc j) new value differ found = grind (read-other rest i j new value)
+
+pub ruleset default_tactic = (auto, total-set, read-other)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(accounts, sender, receiver, amount):
+    book = list(accounts)
+    if max(sender, receiver) < len(book) and book[sender] >= amount:
+        book[sender] -= amount
+        book[receiver] += amount
+        if book[receiver] > 255:
+            return accounts
+    return book
+
+def cases():
+    return [dict(zip(['accounts', 'sender', 'receiver', 'amount'], values)) for values in [
+        ([9, 4, 250], 0, 1, 5),
+        ([9, 4, 250], 1, 2, 7),
+        ([9, 4, 250], 0, 2, 5),
+        ([9, 4, 250], 0, 2, 6),
+        ([9, 4, 250], 0, 1, 10),
+        ([9, 4, 250], 3, 0, 1),
+        ([9, 4, 250], 0, 3, 1),
+        ([200], 0, 0, 100),
+        ([], 0, 0, 0),
+        ([0, 0], 0, 1, 0),
+    ]]
+
+def build():
+    return Problem(slug="transfer_total", title='Transfer coins without losing any', difficulty="hard",
+                   summary='Repair a transfer that destroys coins and write the lemma that proves the total stays the same.',
+                   params=['accounts', 'sender', 'receiver', 'amount'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The proof goes through the body path by path. When a transfer is refused, the list is the old one. When it goes through, `total-set` applies once for each write.
+
+The test `from == to` is there for the proof. The body would be right without it: the account pays and gets the same coins back. But the check for room looked at the account before it paid, so the proof would need one more fact about reading an item that was just written. A transfer to yourself changes nothing, so returning at once gives the right accounts.
+
+The contract still accepts a body that never moves anything, and only the test cases rule that out. If you want more practice, add a second clause that says what the receiver holds after a successful transfer.
+
+```rattle
+#[total]
+pub fn solve(accounts: &[u8], sender: u8, receiver: u8, amount: u8) -> Vec<u8>
+    ensures { specs.total result ≡ specs.total accounts.now }
+{
+    let mut book = accounts.to_vec();
+    let from = sender as usize;
+    let to = receiver as usize;
+    if from >= book.len() || to >= book.len() {
+        return book;
+    }
+    if from == to || book[from] < amount || book[to] > 255 - amount {
+        return book;
+    }
+    book[from] -= amount;
+    book[to] += amount;
+    book
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌+◌, ◌≡◌, ◌≢◌
+from native.List use set, get_elem?
+from std.Option use some as Some
+from Rattle.dock.specs use total
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub total-set : (xs : List ℕ) (i old new : ℕ) → get_elem? xs i ≡ Some old
+    → total (set xs i new) + old ≡ total xs + new
+total-set [] i old new found = grind
+total-set (x ∷ rest) zero old new found = grind
+total-set (x ∷ rest) (suc i) old new found = grind (total-set rest i old new found)
+
+-- A write leaves every other position as it was
+pub read-other : (xs : List ℕ) (i j new value : ℕ) → i ≢ j → get_elem? (set xs i new) j ≡ Some value
+    → get_elem? xs j ≡ Some value
+read-other [] i j new value differ found = grind
+read-other (x ∷ rest) zero zero new value differ found = grind
+read-other (x ∷ rest) zero (suc j) new value differ found = grind
+read-other (x ∷ rest) (suc i) zero new value differ found = grind
+read-other (x ∷ rest) (suc i) (suc j) new value differ found = grind (read-other rest i j new value)
+
+pub ruleset default_tactic = (auto, total-set, read-other)
 ```
 
 ## Ask callers for no more than you need
@@ -12331,6 +16030,318 @@ pub fn solve(n: u8) -> u8
 {
     ((n as u32 * 293) >> 11) as u8
 }
+```
+
+## Two answers from one pass
+id: loop_fusion
+minutes: 12
+summary: Merge two loops into one and keep a separate contract for each answer.
+concepts: loop fusion, optimization, contracts, loop invariant
+
+A monitor asks two questions about the same readings: was any of them above the limit, and what was the highest? The clear program has two functions, each with its own loop. For a long list, reading the data twice costs time, so you merge the loops. This is called **loop fusion**. The body gets faster and harder to read. The contract doesn’t have to change at all.
+
+```rattle
+#[total]
+fn above_peak(data: &[u8], limit: u8) -> (bool, u8)
+    ensures busy { result.0 ≡ specs.any_above limit data.now }
+    ensures top { result.1 ≡ specs.peak data.now }
+{
+    let mut busy = false;
+    let mut top = 0;
+    for &x in data {
+        if x > limit {
+            busy = true;
+        }
+        if x > top {
+            top = x;
+        }
+    }
+    (busy, top)
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", above_peak(&[30, 90, 40], 80));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max
+from native.Bool use ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub any_above : ℕ → List ℕ → Bool
+any_above _ [] = false
+any_above limit (x ∷ rest) = cond (ltb limit x) true (any_above limit rest)
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max
+from std.Bool use cond, true
+from Rattle.dock.crate.given use above_peak-given
+from Rattle.dock.specs use any_above, peak
+
+abbrev pub above_peak {𝓁} : above_peak-given {𝓁, _}
+above_peak = record {
+  loop-x = λ now.
+      (cond now.busy true (any_above now.limit now.x-iterator) ≡ any_above now.limit now.data.now)
+      × (max now.top (peak now.x-iterator) ≡ peak now.data.now);
+}
+```
+
+**Expected output**
+
+```text
+(true, 90)
+```
+
+**Step by step**
+
+1. `any_above` and `peak` are defined separately. Each is the obvious description of one answer.
+2. The function returns a pair, and each clause speaks about one part of it: `result.0` and `result.1`.
+3. The invariant is the “and” of the two invariants that the separate loops would have. Neither half mentions the other’s variable.
+4. `cond now.busy true (...)` reads: if `busy` is already set, the answer is true, and otherwise it depends on the rest.
+
+**When fusion goes wrong.** The two loops didn’t interact, and the merged one must not either. These are the usual mistakes:
+
+| Mistake | What happens |
+|---|---|
+| An early `return` or `break` for one answer | The other answer misses the remaining items |
+| `else if` between two tests that aren’t exclusive | One item can’t count for both |
+| One answer used before the pass has ended | It is computed from only a part of the data |
+
+A review often misses them, because each half looks right on its own. In the proof, the half of the invariant that is affected fails.
+
+**Predict** · Suppose the loop body ended with `if busy { return (busy, top); }`. Which clause fails?
+
+<details><summary>Show the reasoning</summary>
+
+`top`. For `[90, 95]` and a limit of 80, the function would return 90 as the highest reading. The clause `busy` still holds.
+
+</details>
+
+## Find the range in one pass
+id: range_one_pass
+difficulty: medium
+minutes: 18
+summary: Repair a merged loop that forgets one of its two answers and write its invariant.
+concepts: loop fusion, minimum, maximum, loop invariant
+
+The **range** of some readings is the highest minus the lowest. For `[30, 90, 40]` it is 60. An empty list has range 0.
+
+Somebody merged the loops for the highest and the lowest reading into one. For `[30, 90, 40]` it returns 50, and for `[1, 2, 3]` it returns 0.
+
+The contract uses two separate definitions, `peak` and `low`. Repair the body and complete the invariant, which so far covers only the highest reading.
+
+### Hints
+- Follow `[30, 90, 40]` through the loop. Which variable never sees the 30?
+- One reading can be both the highest and the lowest so far. Can both tests succeed for it?
+- The second half of the invariant looks like the first, with `min`, `now.low` and `low`. Join the halves with `×` and put each in parentheses.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> u8
+    ensures { result ≡ specs.peak data.now - specs.low data.now }
+{
+    let mut high = 0;
+    let mut low = 255;
+    for &x in data {
+        if x > high {
+            high = x;
+        } else if x < low {
+            low = x;
+        }
+    }
+    if high < low { 0 } else { high - low }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max, min
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+abbrev pub low : List ℕ → ℕ
+low [] = 255
+low (x ∷ rest) = min x (low rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max, min
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use low, peak
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. max now.high (peak now.x-iterator) ≡ peak now.data.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≤◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use low
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- The loop starts with 255, which is never too small
+pub low-fits : (xs : List ℕ) → low xs ≤ 255
+low-fits [] = grind
+low-fits (x ∷ rest) = grind (low-fits rest)
+
+pub ruleset default_tactic = (auto, low-fits)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> u8
+    ensures { result ≡ specs.peak data.now - specs.low data.now }
+{
+    let mut high = 0;
+    let mut low = 255;
+    for &x in data {
+        if x > high {
+            high = x;
+        }
+        if x < low {
+            low = x;
+        }
+    }
+    if high < low { 0 } else { high - low }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max, min
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+abbrev pub low : List ℕ → ℕ
+low [] = 255
+low (x ∷ rest) = min x (low rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max, min
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use low, peak
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. (max now.high (peak now.x-iterator) ≡ peak now.data.now)
+      × (min now.low (low now.x-iterator) ≡ low now.data.now);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≤◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use low
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- The loop starts with 255, which is never too small
+pub low-fits : (xs : List ℕ) → low xs ≤ 255
+low-fits [] = grind
+low-fits (x ∷ rest) = grind (low-fits rest)
+
+pub ruleset default_tactic = (auto, low-fits)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(data):
+    return max(data) - min(data) if data else 0
+
+def cases():
+    return [dict(zip(['data'], values)) for values in [
+        ([30, 90, 40],),
+        ([],),
+        ([5],),
+        ([1, 2, 3],),
+        ([3, 2, 1],),
+        ([0, 255],),
+        ([255, 255],),
+        ([0],),
+    ]]
+
+def build():
+    return Problem(slug="range_one_pass", title='Find the range in one pass', difficulty="medium",
+                   summary='Repair a merged loop that forgets one of its two answers and write its invariant.',
+                   params=['data'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+With `else if`, a reading that raises `high` is never compared with `low`. If the readings only rise, `low` stays at 255. The merged loop lets one answer disturb the other, and the proof finds it in the half of the invariant for `low`.
+
+For an empty list, `peak` is 0 and `low` is 255. In the contract, `0 - 255` is 0. In the body the subtraction would go below zero, so the last line tests first.
+
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> u8
+    ensures { result ≡ specs.peak data.now - specs.low data.now }
+{
+    let mut high = 0;
+    let mut low = 255;
+    for &x in data {
+        if x > high {
+            high = x;
+        }
+        if x < low {
+            low = x;
+        }
+    }
+    if high < low { 0 } else { high - low }
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, max, min
+from std.List use List, [], ◌∷◌
+
+abbrev pub peak : List ℕ → ℕ
+peak [] = 0
+peak (x ∷ rest) = max x (peak rest)
+
+abbrev pub low : List ℕ → ℕ
+low [] = 255
+low (x ∷ rest) = min x (low rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max, min
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use low, peak
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. (max now.high (peak now.x-iterator) ≡ peak now.data.now)
+      × (min now.low (low now.x-iterator) ≡ low now.data.now);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≤◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use low
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- The loop starts with 255, which is never too small
+pub low-fits : (xs : List ℕ) → low xs ≤ 255
+low-fits [] = grind
+low-fits (x ∷ rest) = grind (low-fits rest)
+
+pub ruleset default_tactic = (auto, low-fits)
 ```
 
 ## A binary search with nothing left to find
@@ -17130,7 +21141,1192 @@ pub fn solve(data: &[u8], budget: u8) -> Vec<u8> {
 }
 ```
 
-# 26 · Capstone · A parallel log search tool
+# 26 · Project · Three verified components
+Build a codec, a cache and a worker pool, each with a proof of the promise that matters most for it.
+
+## Prove that decoding undoes encoding
+id: round_trip
+minutes: 16
+summary: Prove for every message that a decoder gets back what an encoder was given.
+concepts: codec, round trip, induction, loop invariant
+
+This chapter builds three small components of real systems, each with the promise that matters most for it. The first is a **codec**, a pair of an encoder and a decoder. Storage formats, network protocols and compression all contain one. Its promise is the **round trip**: decode what you encoded, and you get the original.
+
+A test can try a thousand messages. The number of messages is unlimited, so this is a job for a proof. The encoder here writes each byte as two half bytes, the digits of its hexadecimal form.
+
+```rattle
+#[total]
+fn split(data: &[u8]) -> Vec<u8>
+    ensures { specs.join result ≡ data.now }
+{
+    let mut out = Vec::new();
+    for &x in data {
+        out.push(x / 16);
+        out.push(x % 16);
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", split(&[7, 200, 16]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub join : List ℕ → List ℕ
+join [] = []
+join (_ ∷ []) = []
+join (high ∷ low ∷ rest) = (high * 16 + low) ∷ join rest
+
+abbrev pub parts : List ℕ → List ℕ
+parts [] = []
+parts (x ∷ rest) = (x / 16) ∷ (x % 16) ∷ parts rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use split-given
+from Rattle.dock.specs use parts
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub split {𝓁} : split-given {𝓁, _}
+split = record {
+  loop-x = λ now. now.out ++ parts now.x-iterator ≡ parts now.data.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌≡◌
+from Rattle.dock.specs use join, parts
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub round_trip : (xs : List ℕ) → join (parts xs) ≡ xs
+round_trip [] = refl
+round_trip (x ∷ rest) =
+    let one : (x / 16) * 16 + x % 16 ≡ x = omega in
+    let others = round_trip rest in
+    grind_qf
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, round_trip)
+```
+
+**Expected output**
+
+```text
+[0, 7, 12, 8, 1, 0]
+```
+
+**Step by step**
+
+1. `join` is the decoder, written as a definition in AnTT. It reads two numbers at a time and puts them together. The contract of `split` says: decode the result, and you have `data` again.
+2. `parts` describes what the encoder writes. The invariant is the pattern you know from the filter: written so far, joined with the parts of the rest, is everything.
+3. After the loop, `out` is `parts data.now`. What is still missing is a fact about the two definitions alone: `join (parts xs) ≡ xs`.
+4. `round_trip` proves it by induction. For one byte, `omega` shows that quotient and remainder give back `x`. For the rest, the lemma calls itself.
+
+**Two jobs, two proofs.** The invariant connects the loop with `parts`. The lemma connects `parts` with `join`. No proof has to deal with a loop and a decoder at the same time. If you make the loop faster later, the lemma stays as it is.
+
+**What the promise leaves open.** It doesn’t say that each number is a half byte: `[0, 23]` decodes to 23, just as `[1, 7]` does. It also allows one extra number at the end, which `join` drops without an error. If damaged input can reach your decoder, promise something about that too.
+
+**Predict** · The encoder writes the low half first by mistake. Which part of the proof fails?
+
+<details><summary>Show the reasoning</summary>
+
+The invariant, since `out` no longer matches `parts`. If you swap the halves in `parts` as well, the invariant holds again and the lemma fails: `(x % 16) * 16 + x / 16` isn’t `x` for most bytes, such as 7. The proof works again only when encoder and decoder agree on the order: repair the encoder, or change `join` as well.
+
+</details>
+
+## Keep a marker out of a message
+id: byte_stuffing
+difficulty: hard
+minutes: 30
+summary: Write an encoder, its invariant and the lemma that nothing is lost.
+concepts: codec, byte stuffing, induction, loop invariant
+
+A serial line uses the byte 255 to mark the end of a message. So 255 must not appear inside one. The encoder replaces two bytes:
+
+| Byte | Written as |
+|---|---|
+| 0 to 253 | itself |
+| 254 | 254, 0 |
+| 255 | 254, 1 |
+
+For `[7, 254, 255, 0]` the result is `[7, 254, 0, 254, 1, 0]`.
+
+`specs/Lib.antt` has the decoder `unstuff` and the description `stuffed`. The first argument of `unstuff` says whether the last byte was a 254. The contract promises that decoding gives the original message.
+
+Complete three parts: the loop body, the invariant and the second case of the lemma `round_trip`.
+
+### Hints
+- Above 253, push two bytes. The second one is `x - 254`.
+- For the invariant, take the one from the lesson and use `stuffed`.
+- The lemma needs the same fact about `rest`. Name it with `let ... in`, and let `grind_qf` finish.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { specs.unstuff false result ≡ data.now }
+{
+    let mut out = Vec::new();
+    for &x in data {
+        out.push(x);
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub unstuff : Bool → List ℕ → List ℕ
+unstuff _ [] = []
+unstuff true (x ∷ rest) = (254 + x) ∷ unstuff false rest
+unstuff false (x ∷ rest) = cond (leb 254 x) (unstuff true rest) (x ∷ unstuff false rest)
+
+abbrev pub stuffed : List ℕ → List ℕ
+stuffed [] = []
+stuffed (x ∷ rest) = cond (leb 254 x) (254 ∷ (x - 254) ∷ stuffed rest) (x ∷ stuffed rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use stuffed
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ≡ now.out;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from Rattle.dock.specs use stuffed, unstuff
+from std.Bool use false
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub round_trip : (xs : List ℕ) → unstuff false (stuffed xs) ≡ xs
+round_trip [] = refl
+round_trip (x ∷ rest) = ?
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, round_trip)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { specs.unstuff false result ≡ data.now }
+{
+    let mut out = Vec::new();
+    for &x in data {
+        if x < 254 {
+            out.push(x);
+        } else {
+            out.push(254);
+            out.push(x - 254);
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub unstuff : Bool → List ℕ → List ℕ
+unstuff _ [] = []
+unstuff true (x ∷ rest) = (254 + x) ∷ unstuff false rest
+unstuff false (x ∷ rest) = cond (leb 254 x) (unstuff true rest) (x ∷ unstuff false rest)
+
+abbrev pub stuffed : List ℕ → List ℕ
+stuffed [] = []
+stuffed (x ∷ rest) = cond (leb 254 x) (254 ∷ (x - 254) ∷ stuffed rest) (x ∷ stuffed rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use stuffed
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ stuffed now.x-iterator ≡ stuffed now.data.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from Rattle.dock.specs use stuffed, unstuff
+from std.Bool use false
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub round_trip : (xs : List ℕ) → unstuff false (stuffed xs) ≡ xs
+round_trip [] = refl
+round_trip (x ∷ rest) =
+    let others = round_trip rest in
+    grind_qf
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, round_trip)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(data):
+    out = []
+    for x in data:
+        out += [x] if x < 254 else [254, x - 254]
+    return out
+
+def cases():
+    return [dict(zip(['data'], values)) for values in [
+        ([7, 254, 255, 0],),
+        ([],),
+        ([253],),
+        ([254],),
+        ([255, 255],),
+        ([1, 254, 0, 254, 1],),
+        ([0, 1, 2],),
+    ]]
+
+def build():
+    return Problem(slug="byte_stuffing", title='Keep a marker out of a message', difficulty="hard",
+                   summary='Write an encoder, its invariant and the lemma that nothing is lost.',
+                   params=['data'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+`round_trip` splits on whether `x` is at least 254. Below that, both definitions keep `x`. Otherwise `stuffed` writes 254 and `x - 254`, `unstuff` remembers the 254 and adds it back.
+
+The contract has a gap, and it’s worth finding: it doesn’t promise that 255 never appears in the result. An encoder that writes 255 as the pair 255, 1 would also satisfy it, because `unstuff` treats every byte from 254 up as the start of a pair. Only the tests check that rule here. In a real protocol it belongs in the contract, as a second clause.
+
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { specs.unstuff false result ≡ data.now }
+{
+    let mut out = Vec::new();
+    for &x in data {
+        if x < 254 {
+            out.push(x);
+        } else {
+            out.push(254);
+            out.push(x - 254);
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub unstuff : Bool → List ℕ → List ℕ
+unstuff _ [] = []
+unstuff true (x ∷ rest) = (254 + x) ∷ unstuff false rest
+unstuff false (x ∷ rest) = cond (leb 254 x) (unstuff true rest) (x ∷ unstuff false rest)
+
+abbrev pub stuffed : List ℕ → List ℕ
+stuffed [] = []
+stuffed (x ∷ rest) = cond (leb 254 x) (254 ∷ (x - 254) ∷ stuffed rest) (x ∷ stuffed rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use stuffed
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ stuffed now.x-iterator ≡ stuffed now.data.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from Rattle.dock.specs use stuffed, unstuff
+from std.Bool use false
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub round_trip : (xs : List ℕ) → unstuff false (stuffed xs) ≡ xs
+round_trip [] = refl
+round_trip (x ∷ rest) =
+    let others = round_trip rest in
+    grind_qf
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, round_trip)
+```
+
+## State a cache as a list
+id: cache_model
+minutes: 16
+summary: Describe a cache by a simple list, and prove that fast code behaves the same.
+concepts: cache, model, refinement, loop invariant
+
+A **cache** keeps the results that were used last, so that the next request for them is fast. Mistakes in a cache are hard to see. If it drops the wrong key, the answers stay right and only the speed suffers. If it reports a hit by mistake, the caller gets a wrong value.
+
+The second component of this chapter shows a method for such code. Write down the behavior in the simplest way, even if that would be slow. This is the **model**. Then write the fast code and prove that nobody can tell the two apart.
+
+The smallest cache holds one key. The function reports 1 for each key that is in the cache and 0 for each key that isn’t.
+
+```rattle
+#[total]
+fn repeats(keys: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.report [] keys.now }
+{
+    let mut out = Vec::new();
+    let mut last = 0;
+    let mut full = false;
+    for &key in keys {
+        if full && key == last {
+            out.push(1);
+        } else {
+            out.push(0);
+            last = key;
+            full = true;
+        }
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", repeats(&[4, 4, 9, 9, 4]));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub holds : ℕ → List ℕ → ℕ
+holds _ [] = 0
+holds key (x ∷ rest) = cond (eqb key x) 1 (holds key rest)
+
+abbrev pub report : List ℕ → List ℕ → List ℕ
+report _ [] = []
+report cache (key ∷ rest) = holds key cache ∷ report (key ∷ []) rest
+
+abbrev pub cache : Bool → ℕ → List ℕ
+cache false _ = []
+cache true x = x ∷ []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use repeats-given
+from Rattle.dock.specs use cache, report
+from std.List use [], ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub repeats {𝓁} : repeats-given {𝓁, _}
+repeats = record {
+  loop-key = λ now. now.out ++ report (cache now.full now.last) now.key-iterator ≡ report [] now.keys.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+**Expected output**
+
+```text
+[0, 1, 0, 1, 0]
+```
+
+**Step by step**
+
+1. In the model, the cache is a list. `report` goes through the keys. For each it writes whether the list holds the key, and goes on with a list that has only this key.
+2. The code has no list. It has two variables, `last` and `full`.
+3. `cache now.full now.last` says which list the two variables stand for. This function is the bridge between code and model.
+4. The invariant uses the bridge: the output so far, joined with what the model would report from here on, is the full report.
+
+**Why `full`?** Before the first key, `last` is 0, and that is only a placeholder. Without `full`, the code would report a hit if the first key is 0. A test with the keys 4 and 9 wouldn’t notice. The proof does: the model starts with the empty list, and without `full` the variables can only stand for a list with one key. So the invariant would fail before the loop.
+
+**What do you gain?** A reviewer reads the few lines of the model and doesn’t have to follow the variables. The next lab has a cache with two entries and a rule about which one has to go. Its model is still short.
+
+**Predict** · You leave out `last = key;`. Does the invariant fail before the loop, during a pass or after the loop?
+
+<details><summary>Show the reasoning</summary>
+
+During a pass. After a miss, the model goes on with a list that holds the new key, while the bridge still gives the old one. Before the loop the statement is true for any code in the body.
+
+</details>
+
+## Prove a cache with two entries
+id: two_entry_cache
+difficulty: hard
+minutes: 35
+summary: Repair a cache that drops the wrong key and prove it against its model.
+concepts: LRU cache, model, invariant, refinement
+
+A cache holds two keys. When a third one comes in, the key that wasn’t used for the longest time has to go. This rule is called **LRU**, for “least recently used”. A hit counts as a use.
+
+Report 1 for each key that is in the cache and 0 for each other key. For `[1, 2, 1, 3, 1, 2]` the result is `[0, 0, 1, 0, 1, 0]`: when 3 comes in, 2 has to go, because 1 was used after it.
+
+`specs/Lib.antt` has the model. `report` keeps a list with the newest key first. `cache` says which list the variables `used`, `newest` and `older` stand for.
+
+The code makes a mistake when it finds the older key. Repair it, and write the invariant. Keep the fact `now.used ≤ 2`, and join yours to it with `×`.
+
+### Hints
+- Follow `[1, 2, 1, 3, 1]` by hand. Which key is `newest` after the second 1?
+- After a hit on the older key, the two keys change places.
+- For the invariant, take the one from the lesson. The bridge is now `cache now.used now.newest now.older`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(keys: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.report [] keys.now }
+{
+    let mut out = Vec::new();
+    let mut newest = 0;
+    let mut older = 0;
+    let mut used = 0u8;
+    for &key in keys {
+        if used > 0 && key == newest {
+            out.push(1);
+        } else if used > 1 && key == older {
+            out.push(1);
+        } else {
+            out.push(0);
+            older = newest;
+            newest = key;
+            if used < 2 {
+                used += 1;
+            }
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 1 if the cache holds the key, otherwise 0
+abbrev pub holds : ℕ → List ℕ → ℕ
+holds _ [] = 0
+holds key (x ∷ rest) = cond (eqb key x) 1 (holds key rest)
+
+abbrev pub without : ℕ → List ℕ → List ℕ
+without _ [] = []
+without key (x ∷ rest) = cond (eqb key x) rest (x ∷ without key rest)
+
+abbrev pub first_two : List ℕ → List ℕ
+first_two [] = []
+first_two (x ∷ []) = x ∷ []
+first_two (x ∷ y ∷ _) = x ∷ y ∷ []
+
+-- The newest key comes first. A key that is used moves to the front.
+abbrev pub report : List ℕ → List ℕ → List ℕ
+report _ [] = []
+report cache (key ∷ rest) = holds key cache ∷ report (first_two (key ∷ without key cache)) rest
+
+-- The list that the three variables stand for
+abbrev pub cache : ℕ → ℕ → ℕ → List ℕ
+cache zero _ _ = []
+cache (suc zero) newest _ = newest ∷ []
+cache (suc (suc _)) newest older = newest ∷ older ∷ []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≤◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use cache, report
+from std.List use [], ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-key = λ now. now.used ≤ 2;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(keys: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.report [] keys.now }
+{
+    let mut out = Vec::new();
+    let mut newest = 0;
+    let mut older = 0;
+    let mut used = 0u8;
+    for &key in keys {
+        if used > 0 && key == newest {
+            out.push(1);
+        } else if used > 1 && key == older {
+            out.push(1);
+            older = newest;
+            newest = key;
+        } else {
+            out.push(0);
+            older = newest;
+            newest = key;
+            if used < 2 {
+                used += 1;
+            }
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 1 if the cache holds the key, otherwise 0
+abbrev pub holds : ℕ → List ℕ → ℕ
+holds _ [] = 0
+holds key (x ∷ rest) = cond (eqb key x) 1 (holds key rest)
+
+abbrev pub without : ℕ → List ℕ → List ℕ
+without _ [] = []
+without key (x ∷ rest) = cond (eqb key x) rest (x ∷ without key rest)
+
+abbrev pub first_two : List ℕ → List ℕ
+first_two [] = []
+first_two (x ∷ []) = x ∷ []
+first_two (x ∷ y ∷ _) = x ∷ y ∷ []
+
+-- The newest key comes first. A key that is used moves to the front.
+abbrev pub report : List ℕ → List ℕ → List ℕ
+report _ [] = []
+report cache (key ∷ rest) = holds key cache ∷ report (first_two (key ∷ without key cache)) rest
+
+-- The list that the three variables stand for
+abbrev pub cache : ℕ → ℕ → ℕ → List ℕ
+cache zero _ _ = []
+cache (suc zero) newest _ = newest ∷ []
+cache (suc (suc _)) newest older = newest ∷ older ∷ []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≤◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use cache, report
+from std.List use [], ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-key = λ now. (now.used ≤ 2)
+      × (now.out ++ report (cache now.used now.newest now.older) now.key-iterator
+          ≡ report [] now.keys.now);
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(keys):
+    cache, out = [], []
+    for key in keys:
+        out.append(int(key in cache))
+        cache = [key, *(k for k in cache if k != key)][:2]
+    return out
+
+def cases():
+    return [dict(zip(['keys'], values)) for values in [
+        ([1, 2, 1, 3, 1, 2],),
+        ([],),
+        ([0],),
+        ([0, 0, 0],),
+        ([1, 2, 2, 1, 3, 1],),
+        ([5, 6, 7, 5, 6, 7],),
+        ([1, 2, 1, 2, 3, 2, 1],),
+    ]]
+
+def build():
+    return Problem(slug="two_entry_cache", title='Prove a cache with two entries', difficulty="hard",
+                   summary='Repair a cache that drops the wrong key and prove it against its model.',
+                   params=['keys'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The first version is a cache that drops the key that came in first. On many inputs both rules give the same report, so a short test passes. The invariant fails at the hit on the older key, because the model moves the key to the front there.
+
+`now.used ≤ 2` is a fact about the code alone. `cache` treats every number above 1 as two entries, so the model doesn’t need it. `used += 1` can’t overflow anyway, because of the test `used < 2` just before it. The fact documents what the variable means.
+
+For a cache with many entries you would use a hash map and a linked list, and the bridge would be longer. The model would change in one place: `first_two` becomes “the first n”. The contract stays as easy to read as it is here.
+
+```rattle
+#[total]
+pub fn solve(keys: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.report [] keys.now }
+{
+    let mut out = Vec::new();
+    let mut newest = 0;
+    let mut older = 0;
+    let mut used = 0u8;
+    for &key in keys {
+        if used > 0 && key == newest {
+            out.push(1);
+        } else if used > 1 && key == older {
+            out.push(1);
+            older = newest;
+            newest = key;
+        } else {
+            out.push(0);
+            older = newest;
+            newest = key;
+            if used < 2 {
+                used += 1;
+            }
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 1 if the cache holds the key, otherwise 0
+abbrev pub holds : ℕ → List ℕ → ℕ
+holds _ [] = 0
+holds key (x ∷ rest) = cond (eqb key x) 1 (holds key rest)
+
+abbrev pub without : ℕ → List ℕ → List ℕ
+without _ [] = []
+without key (x ∷ rest) = cond (eqb key x) rest (x ∷ without key rest)
+
+abbrev pub first_two : List ℕ → List ℕ
+first_two [] = []
+first_two (x ∷ []) = x ∷ []
+first_two (x ∷ y ∷ _) = x ∷ y ∷ []
+
+-- The newest key comes first. A key that is used moves to the front.
+abbrev pub report : List ℕ → List ℕ → List ℕ
+report _ [] = []
+report cache (key ∷ rest) = holds key cache ∷ report (first_two (key ∷ without key cache)) rest
+
+-- The list that the three variables stand for
+abbrev pub cache : ℕ → ℕ → ℕ → List ℕ
+cache zero _ _ = []
+cache (suc zero) newest _ = newest ∷ []
+cache (suc (suc _)) newest older = newest ∷ older ∷ []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≤◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use cache, report
+from std.List use [], ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-key = λ now. (now.used ≤ 2)
+      × (now.out ++ report (cache now.used now.newest now.older) now.key-iterator
+          ≡ report [] now.keys.now);
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+## A pool that always finishes
+id: finite_workers
+minutes: 16
+summary: Let two workers share a list of jobs, and prove that the pool always finishes.
+concepts: worker pool, Leveled, total_if, job queue
+
+The third component is a **worker pool**: several threads take jobs from one list until it is empty. Chapter 23 built one with channels, and tests checked it. This one uses locks with levels, and the checker proves that the whole pool ends: no worker waits forever for a lock, and nobody waits forever for a worker.
+
+```rattle
+use std::sync::{Leveled, Mutex};
+
+fn work(data: &[u8], next: &Mutex<usize, Leveled>, total: &Mutex<u8, Leveled>)
+    requires { specs.InOrder next.now total.now }
+    total_if { specs.MayLock next.now this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    for _ in 0..data.len() {
+        let mut place = next.lock();
+        let mine = *place;
+        *place = mine.saturating_add(1);
+        place.unlock();
+        let Some(&job) = data.get(mine) else { return; };
+        let mut sum = total.lock();
+        *sum = sum.saturating_add(job % 10);
+        sum.unlock();
+    }
+}
+
+fn run(data: &[u8]) -> u8
+    total_if { 3 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let next = Mutex::with_level(0);
+    let total = Mutex::with_level(0);
+    std::thread::join(
+        ||
+            requires { specs.InOrder next.now total.now }
+            total_if { specs.MayLock next.now this-call.lock_limit }
+            panics_only_if { ⊥ }
+        {
+            work(data, &next, &total)
+        },
+        ||
+            requires { specs.InOrder next.now total.now }
+            total_if { specs.MayLock next.now this-call.lock_limit }
+            panics_only_if { ⊥ }
+        {
+            work(data, &next, &total)
+        },
+    );
+    let sum = total.lock();
+    let answer = *sum;
+    sum.unlock();
+    answer
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", run(&[12, 9, 30, 255, 1]));
+}
+
+//@ specs/Lib.antt
+mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
+pub from Rattle.std.specs use MayLock
+
+abbrev pub InOrder : Option ℕ → Option ℕ → Type 0
+InOrder next total = (next ≡ some 1) × (total ≡ some 0)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use run-given
+from std.Option use some
+
+abbrev pub run {𝓁} : run-given {𝓁}
+run = record {
+  with_level-next-ghosts = record { level = some 1 };
+  with_level-total-ghosts = record { level = some 0 };
+}
+```
+
+**Expected output**
+
+```text
+17
+```
+
+**Step by step**
+
+1. `next` holds the number of the next free job. A worker reads it and raises it by one **while it holds the lock**. So no two workers get the same job.
+2. The worker gives the lock back before it works on the job. The other worker can take the next job meanwhile.
+3. `total` collects the results. Here a job costs its last digit: 2 + 9 + 0 + 5 + 1 = 17. Either worker may do any job, and the sum is the same.
+4. `work` ends if its caller may take the lock `next`. The two locks are never held together here. The levels in `InOrder` keep it safe if somebody nests them later.
+5. `run` starts both workers with `std::thread::join`, which runs two closures at the same time and waits for both. It ends if both closures end. So each closure states its own clauses, and the checker compares them with those of `work`. `3 < this-call.lock_limit` asks the caller of `run` to hold no lock that the pool could need. Waiting for a thread counts as taking a lock, so the bound is a little higher than the levels alone.
+
+**Why `for` and not `loop`?** A `loop` that stops when no job is left would do the same work. But why does it end? Because `next` grows, and other threads change `next` too. The contract of a lock says nothing about the value inside, so the checker couldn’t use that reason. `for _ in 0..data.len()` ends whatever is in the lock. No worker needs more passes than there are jobs.
+
+**What the proof covers.** `run` ends, if the system lets every thread run now and then. The handles of `std::thread::scope` have no such promise: their `join` may wait forever, as far as the contract says. That the sum is 17 isn’t proved. This needs a proof about data that threads share, which takes far more work. So tests check the result, and the proof covers what tests can hardly find, a pool that hangs.
+
+**Predict** · A worker reads `next`, unlocks, locks again and then writes the raised number. What can go wrong, and does the checker notice?
+
+<details><summary>Show the reasoning</summary>
+
+Both workers can read the same number and do the same job, so a cost is counted twice. A late write can even set `next` back. Then the workers repeat jobs, and they can use up their passes before the last job is done. The checker accepts it: each lock is released, the order is right and the worker ends. The contract doesn’t promise that each job is done once. Know what your contract leaves out, and test that part.
+
+</details>
+
+**Chapter check** · You proved a codec, a cache and a pool. Each contract leaves something out. Name one gap for each before you go on: the range of the half bytes, the speed of the cache, the sum of the costs.
+
+## Run a pool with three locks
+id: locked_pool
+difficulty: hard
+minutes: 25
+summary: Repair a worker that can deadlock and skips a job.
+concepts: worker pool, lock levels, total_if, threads
+
+Two workers share a list of jobs. The cost of a job is its last digit. Return two numbers: the sum of all costs, at most 255, and the highest cost. For `[12, 9, 30, 255, 1]` the costs are 2, 9, 0, 5 and 1, so the result is `[17, 9]`. Without jobs it is `[0, 0]`.
+
+The pool has three locks: `next` for the next free job, `total` for the sum and `peak` for the highest cost. A worker updates `total` and `peak` together, so that nobody sees one without the other.
+
+The checker refuses the worker, because it could deadlock. A second mistake shows up only when there is a single job. Repair both, and keep the contracts of `work` and `run`.
+
+### Hints
+- A thread takes locks from the highest level to the lowest. Look at `InOrder`: which of `total` and `peak` has the higher level?
+- With one job, how many passes does the loop make?
+- Keep both guards until both values are updated.
+
+### Starter
+```rattle
+pub fn solve(jobs: &[u8]) -> Vec<u8> {
+    use std::sync::{Leveled, Mutex};
+
+    fn work(
+        jobs: &[u8],
+        next: &Mutex<usize, Leveled>,
+        total: &Mutex<u8, Leveled>,
+        peak: &Mutex<u8, Leveled>,
+    )
+        requires { specs.InOrder next.now total.now peak.now }
+        total_if { specs.MayLock next.now this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        for _ in 1..jobs.len() {
+            let mut place = next.lock();
+            let mine = *place;
+            *place = mine.saturating_add(1);
+            place.unlock();
+
+            let Some(&job) = jobs.get(mine) else {
+                return;
+            };
+            let cost = job % 10;
+
+            let mut top = peak.lock();
+            let mut sum = total.lock();
+            *sum = sum.saturating_add(cost);
+            *top = (*top).max(cost);
+            sum.unlock();
+            top.unlock();
+        }
+    }
+
+    fn run(jobs: &[u8]) -> (u8, u8)
+        total_if { 4 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let next = Mutex::with_level(0);
+        let total = Mutex::with_level(0);
+        let peak = Mutex::with_level(0);
+        std::thread::join(
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+        );
+        let sum = total.lock();
+        let top = peak.lock();
+        let answer = (*sum, *top);
+        top.unlock();
+        sum.unlock();
+        answer
+    }
+
+    let (sum, highest) = run(jobs);
+    let mut out = Vec::new();
+    out.push(sum);
+    out.push(highest);
+    out
+}
+
+//@ specs/Lib.antt
+mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
+pub from Rattle.std.specs use MayLock
+
+abbrev pub InOrder : Option ℕ → Option ℕ → Option ℕ → Type 0
+InOrder next total peak = (next ≡ some 2) × (total ≡ some 1) × (peak ≡ some 0)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-block-1-run-given
+from std.Option use some
+
+abbrev pub solve-block-1-run {𝓁} : solve-block-1-run-given {𝓁}
+solve-block-1-run = record {
+  with_level-next-ghosts = record { level = some 2 };
+  with_level-total-ghosts = record { level = some 1 };
+  with_level-peak-ghosts = record { level = some 0 };
+}
+```
+
+### Solution
+```rattle
+pub fn solve(jobs: &[u8]) -> Vec<u8> {
+    use std::sync::{Leveled, Mutex};
+
+    fn work(
+        jobs: &[u8],
+        next: &Mutex<usize, Leveled>,
+        total: &Mutex<u8, Leveled>,
+        peak: &Mutex<u8, Leveled>,
+    )
+        requires { specs.InOrder next.now total.now peak.now }
+        total_if { specs.MayLock next.now this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        for _ in 0..jobs.len() {
+            let mut place = next.lock();
+            let mine = *place;
+            *place = mine.saturating_add(1);
+            place.unlock();
+
+            let Some(&job) = jobs.get(mine) else {
+                return;
+            };
+            let cost = job % 10;
+
+            let mut sum = total.lock();
+            let mut top = peak.lock();
+            *sum = sum.saturating_add(cost);
+            *top = (*top).max(cost);
+            top.unlock();
+            sum.unlock();
+        }
+    }
+
+    fn run(jobs: &[u8]) -> (u8, u8)
+        total_if { 4 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let next = Mutex::with_level(0);
+        let total = Mutex::with_level(0);
+        let peak = Mutex::with_level(0);
+        std::thread::join(
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+        );
+        let sum = total.lock();
+        let top = peak.lock();
+        let answer = (*sum, *top);
+        top.unlock();
+        sum.unlock();
+        answer
+    }
+
+    let (sum, highest) = run(jobs);
+    let mut out = Vec::new();
+    out.push(sum);
+    out.push(highest);
+    out
+}
+
+//@ specs/Lib.antt
+mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
+pub from Rattle.std.specs use MayLock
+
+abbrev pub InOrder : Option ℕ → Option ℕ → Option ℕ → Type 0
+InOrder next total peak = (next ≡ some 2) × (total ≡ some 1) × (peak ≡ some 0)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-block-1-run-given
+from std.Option use some
+
+abbrev pub solve-block-1-run {𝓁} : solve-block-1-run-given {𝓁}
+solve-block-1-run = record {
+  with_level-next-ghosts = record { level = some 2 };
+  with_level-total-ghosts = record { level = some 1 };
+  with_level-peak-ghosts = record { level = some 0 };
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(jobs):
+    costs = [job % 10 for job in jobs]
+    return [min(255, sum(costs)), max(costs, default=0)]
+
+def cases():
+    return [dict(zip(['jobs'], values)) for values in [
+        ([12, 9, 30, 255, 1],),
+        ([],),
+        ([7],),
+        ([10, 20],),
+        ([9] * 40,),
+        (list(range(256)),),
+    ]]
+
+def build():
+    return Problem(slug="locked_pool", title='Run a pool with three locks', difficulty="hard",
+                   summary='Repair a worker that can deadlock and skips a job.',
+                   params=['jobs'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The worker took `peak` at level 0 and then asked for `total` at level 1. If another function took them in the opposite order, both could wait forever. Here every worker used the same wrong order, so this program would never have hung. The checker refuses it anyway, because the order has to be right for all code that uses the locks.
+
+The loop started at 1, so each worker made one pass too few. With two workers and at least two jobs, there are still enough passes for every job, so the result is right. With one job, neither worker makes a pass.
+
+The sum doesn’t depend on which worker does which job, and neither does the maximum. That is why the result is the same in each run. If the order mattered, you would store each result under the number of its job.
+
+```rattle
+pub fn solve(jobs: &[u8]) -> Vec<u8> {
+    use std::sync::{Leveled, Mutex};
+
+    fn work(
+        jobs: &[u8],
+        next: &Mutex<usize, Leveled>,
+        total: &Mutex<u8, Leveled>,
+        peak: &Mutex<u8, Leveled>,
+    )
+        requires { specs.InOrder next.now total.now peak.now }
+        total_if { specs.MayLock next.now this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        for _ in 0..jobs.len() {
+            let mut place = next.lock();
+            let mine = *place;
+            *place = mine.saturating_add(1);
+            place.unlock();
+
+            let Some(&job) = jobs.get(mine) else {
+                return;
+            };
+            let cost = job % 10;
+
+            let mut sum = total.lock();
+            let mut top = peak.lock();
+            *sum = sum.saturating_add(cost);
+            *top = (*top).max(cost);
+            top.unlock();
+            sum.unlock();
+        }
+    }
+
+    fn run(jobs: &[u8]) -> (u8, u8)
+        total_if { 4 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let next = Mutex::with_level(0);
+        let total = Mutex::with_level(0);
+        let peak = Mutex::with_level(0);
+        std::thread::join(
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+        );
+        let sum = total.lock();
+        let top = peak.lock();
+        let answer = (*sum, *top);
+        top.unlock();
+        sum.unlock();
+        answer
+    }
+
+    let (sum, highest) = run(jobs);
+    let mut out = Vec::new();
+    out.push(sum);
+    out.push(highest);
+    out
+}
+
+//@ specs/Lib.antt
+mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
+pub from Rattle.std.specs use MayLock
+
+abbrev pub InOrder : Option ℕ → Option ℕ → Option ℕ → Type 0
+InOrder next total peak = (next ≡ some 2) × (total ≡ some 1) × (peak ≡ some 0)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-block-1-run-given
+from std.Option use some
+
+abbrev pub solve-block-1-run {𝓁} : solve-block-1-run-given {𝓁}
+solve-block-1-run = record {
+  with_level-next-ghosts = record { level = some 2 };
+  with_level-total-ghosts = record { level = some 1 };
+  with_level-peak-ghosts = record { level = some 0 };
+}
+```
+
+# 27 · Capstone · A parallel log search tool
 Read a query and a log from disk, filter lines on two threads and write a stable report.
 
 ## Search a log one line at a time

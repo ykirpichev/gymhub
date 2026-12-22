@@ -59,14 +59,9 @@ def _mount_env_tasks() -> None:
     """Environment tasks (RFC 001, docs/design/stateful-tasks/): only with GYMHUB_ENV_TASKS=1 or pilot."""
     if os.environ.get("GYMHUB_ENV_TASKS", "").strip().lower() not in ("1", "pilot"):  # envtasks.mode()
         return
-    from gymhub.envtasks import competition_routes, routes
+    from gymhub.envtasks import routes
 
     app.include_router(routes.router)
-    app.include_router(competition_routes.router)
-    if os.environ.get("GYMHUB_ARENA_PREVIEW") == "1":
-        from gymhub.envtasks import benchmark_routes
-
-        app.include_router(benchmark_routes.router)
 
 
 _mount_env_tasks()
@@ -590,7 +585,7 @@ def ai_models(request: Request, user: User = Depends(current_user)):
 
 @app.post("/api/plans/chat")
 def study_chat(request: Request, body: planner.Question, user: User = Depends(current_user)):
-    if not user.is_admin and (body.practice_task or not body.gym or body.gym not in planner.chat_gyms(request, store, user)):
+    if not user.is_admin and (body.practice_task or not body.gym or not planner.member_access(request, store, user).get("study_chat")):
         raise HTTPException(403, "Study chat is unavailable for this account or gym.")
     if body.practice_task:
         if not _env_tasks_allowed(user) or body.selection or body.gym:
@@ -613,7 +608,6 @@ def me(request: Request, user: User = Depends(current_user)):
     workers.record_activity(user)
     me = {"user": user.public(), "auth": mode(), "assessment_gyms": sorted(diagnostics.FORMS), "can_run": auth.can_run(user), "owner": is_owner(user),
           "pools": workers.pools_enabled(), "env_tasks": _env_tasks_allowed(user),
-          "arena_preview": bool(user.is_admin and _env_tasks_mode() and os.environ.get("GYMHUB_ARENA_PREVIEW") == "1"),
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
     if user.is_admin and planner.enabled(request, user):
         me["plan_agent"] = True

@@ -32,9 +32,9 @@ Every Algo gym practice problem and lesson opens a relevant card. Choose **All t
 
 **Other courses** use the same book and search. In CUDA, try “bank conflicts”. In Consensus, try “quorum”. In a chip design exercise, look up “slack”. A card shows the idea, a small example, a common mistake and a lesson link when the track has one.
 
-**Repository and team practice** puts the book near the task title or beside **Task** in a live workspace. If the task is in a weekly challenge, choose **Practice** to use the reference. The book is outside the terminal. Keyboard shortcuts work when the board has focus.
+**Repository and team practice** puts the book near the task title or beside **Task** in a live workspace. The book is outside the terminal. Keyboard shortcuts work when the board has focus.
 
-Independent checks, timed mocks and active weekly challenges keep the reference closed.
+Independent checks and timed mocks keep the reference closed.
 
 ## GymHub ML 100
 
@@ -195,7 +195,7 @@ On boards with [hosted OpenCode](agents.md#hosted-opencode-in-browser-vs-code), 
 
 [Bring your own agent](agents.md#working-together) to share a single workspace or direct a team through chat.
 
-Team results distinguish the whole task verdict from the checks that passed. **Compare attempts** appears when an earlier scored attempt matches the version, grading tier and competition or practice mode. The comparison prefers a different roster type. Elapsed time includes idle time, and unknown costs stay unknown.
+Team results distinguish the whole task verdict from the checks that passed. **Compare attempts** appears when an earlier scored attempt matches the version, grading tier and mode. The comparison prefers a different roster type. Elapsed time includes idle time, and unknown costs stay unknown.
 
 See the [solo and agent-assisted pilot](practice-pilot.md) for a small group trial.
 
@@ -364,16 +364,16 @@ AI actions send the problem, draft, question and previous reply to the selected 
 
 Sign in to use AI. Guests can still read lessons and use the browser exercises.
 
-- **Members** can use Claude Haiku, GPT Luna, Qwen4 and DeepSeek Flash when configured. Existing course and study chat permissions still apply. Hosted agents offer DeepSeek Flash to eligible members.
+- **Members** can use Claude Haiku, GPT Luna, Qwen4 and DeepSeek Flash when configured. A member can use the study chat in every course they can open. Hosted agents offer DeepSeek Flash to eligible members.
 - **Admins** can use every configured model. New, custom and automatically discovered models start as admin-only.
 
 The server checks the account on each request. When a board default is restricted, members get an available low-cost tutor or the included DeepSeek study chat. If no eligible tutor is configured, authored hints remain available.
 
-Each member has a monthly AI budget, `GYMHUB_TUTOR_MONTHLY_USD`, which defaults to $2. Paid tutor and study chat requests count toward it. The included DeepSeek study chat uses a separate allowance. Admins have no individual limit. Owners can turn off the tutor for a gym in its Manage panel.
+Each member has a monthly AI budget, `GYMHUB_TUTOR_MONTHLY_USD`, which defaults to $2. Paid tutor and study chat requests count toward it. The included DeepSeek study chat has a daily limit instead ([details](agents.md#creating-a-private-study-plan)). Admins have no individual limit. Owners can turn off the tutor for a gym in its Manage panel.
 
 ### Monthly AI cap
 
-The monthly board cap includes paid tutoring, study chat, plan generation and essay grading, including admin requests. It defaults to $20 (`GYMHUB_AI_MONTHLY_USD`), and admins can change it, or set 0 for no cap, under **AI spend** on the Admin page, which also shows this month's spend. Once the cap is reached, the tutor says it is paused until the 1st (UTC) and essays are self-marked against the rubric. Requests already running still finish, so the total can pass the cap by a few cents. The cap is the board's own count, so keep a budget alert on the Anthropic account as well.
+The monthly board cap includes paid tutoring, study chat, plan generation and essay grading, including admin requests. It defaults to $20 (`GYMHUB_AI_MONTHLY_USD`), and admins can change it, or set 0 for no cap, under **AI spend** on the Admin page, which also shows this month's spend. Once the cap is reached, the tutor, members' study chat and members' plan generation pause until the 1st (UTC) and essays are self-marked against the rubric. Requests already running still finish, so the total can pass the cap by a few cents. The cap is the board's own count, so keep a budget alert on the Anthropic account as well.
 
 ### Profiling a kernel (bench --profile)
 

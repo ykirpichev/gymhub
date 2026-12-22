@@ -100,9 +100,9 @@ async function check(browser, width) {
   await page.locator("#plan-preview").getByText("Count edges", {exact:true}).first().waitFor();
   can_generate_plans = true;
   await page.locator('[data-nav="home"]').click();
-  await page.locator(".learning-preview").getByRole("button", {name: /Agentic study plans/}).click();
+  await page.locator(".learning-preview").getByRole("button", {name: /Personal study plans/}).click();
   assert.match(await page.locator(".preview-window article:visible").innerText(), /15 minutes/);
-  assert.equal(await page.locator(".learning-preview a").getAttribute("href"), "#/plans/numpy");
+  assert.equal(await page.locator(".learning-preview header a").getAttribute("href"), "#/plans/numpy");
   const sentence = "Help me get better at graph algorithms";
   await input.fill(sentence);
   await page.locator(".goal-plan").click();

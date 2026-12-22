@@ -17,7 +17,7 @@ fresh container. So this module does three things, and nothing else:
 
 `assess` is a filter, not proof: a task counts only after `python -m gymhub.envtasks check` (Docker:
 starter fails, oracle passes, wrong answers fail) passes on the converted task. What we claim about
-an imported task is "adapted", never "upstream_equivalent" (docs/design/arena/adr-001-benchmark-contracts.md).
+an imported task is "adapted", never "upstream_equivalent".
 
 Provenance fails closed: survey and import accept only the top level of a clean, full checkout at the
 reviewed commit PINNED_COMMIT, and every imported file must be a regular file whose bytes equal the
@@ -538,55 +538,6 @@ def import_task(root: Path, task: str, gym_dir: Path, slug: str | None = None, i
         summary = f"Terminal-Bench 2 · {row['category'] or 'task'} · adapted to run offline"
         return importer.import_task(staging, gym_dir, slug, title or _title(task), difficulty, summary,
                                     int(minutes) if minutes else None, source_block(task, rev))
-
-
-def manifest(problem_dir: Path, architecture: str = "amd64") -> dict:
-    """The A2 benchmark task manifest (benchmarks/contracts.task_manifest) of an imported, pinned task."""
-    from gymhub.envtasks.benchmarks import contracts
-
-    problem_dir = Path(problem_dir)
-    meta = json.loads((problem_dir / "problem.json").read_text())
-    env = meta.get("env") or {}
-    source = env.get("source") or {}
-    if source.get("name") != SOURCE:
-        raise TerminalBenchError(f"{problem_dir.name} was not imported from {SOURCE}")
-    image = env.get("image") or ""
-    if "@sha256:" not in image:
-        raise TerminalBenchError(f"{problem_dir.name}: pin the image first (python -m gymhub.envtasks pin)")
-    task = problem_dir / "task"
-    config = harbor.load(task)
-    requires, limits = env.get("requires") or {}, env.get("limits") or {}
-    return contracts.task_manifest({
-        "schema": 1, "kind": "benchmark_task",
-        "benchmark": {"source": SOURCE, "release": RELEASE, "instance_id": source["task"],
-                      "source_revision": source["commit"], "license": LICENSE, "source_url": source["url"]},
-        "task_digest": "sha256:" + _tree_digest(task),
-        "artifact": {"kind": "snapshot", "max_bytes": 64 * 1024 * 1024, "max_files": 20000,
-                     "paths": [WORKDIR.strip("/")], "base_revision": ""},
-        "verifier": {"harness": "harbor-test-sh", "revision": harbor.PINNED, "image": image,
-                     "config_digest": "sha256:" + _sha256(json.dumps(config.get("verifier") or {}, sort_keys=True).encode()),
-                     "capability": "benchmark/snapshot@1"},
-        "environment": {"image": image, "architecture": architecture, "network": "none",
-                        "limits": {"wall_sec": int(limits.get("wall_sec") or 900), "verify_sec": int(limits.get("verify_sec") or 900)},
-                        "resources": {k: int(requires.get(k) or 0) for k in ("cpus", "memory_mb", "storage_mb", "gpus")}},
-        "team": {},
-    })
-
-
-def _sha256(data: bytes) -> str:
-    import hashlib
-
-    return hashlib.sha256(data).hexdigest()
-
-
-def _tree_digest(folder: Path) -> str:
-    import hashlib
-
-    digest = hashlib.sha256()
-    for path in sorted(Path(folder).rglob("*")):
-        if path.is_file():
-            digest.update(str(path.relative_to(folder)).encode() + b"\0" + path.read_bytes() + b"\0")
-    return digest.hexdigest()
 
 
 def upstream_verdict(task_dir: Path, oracle: bool, timeout: float = 1800) -> dict:
