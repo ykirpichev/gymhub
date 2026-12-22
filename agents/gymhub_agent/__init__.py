@@ -1,7 +1,7 @@
 """gymhub-agent: bring your own agent to a GymHub team attempt, or build a better one.
 
     from gymhub_agent import Agent, Connection, ClaudeModel
-    Agent(Connection(url, token), ClaudeModel("claude-opus-5-5")).run()
+    Agent(Connection(url, token), ClaudeModel("claude-opus-5-6")).run()
 """
 
 from gymhub_agent.agent import Agent

@@ -1,7 +1,7 @@
 """Models an agent can think with. Each keeps its own conversation in its provider's format and has
 three calls: `begin(system, tools, task)`, `next() -> Reply`, `results([...])`.
 
-    ClaudeModel("claude-opus-5-5")     Anthropic's Messages API (pip install anthropic; ANTHROPIC_API_KEY or `ant auth login`)
+    ClaudeModel("claude-opus-5-6")     Anthropic's Messages API (pip install anthropic; ANTHROPIC_API_KEY or `ant auth login`)
     OpenAIModel("gpt-5.5")             any Chat Completions API: OpenAI, OpenRouter, vLLM, Ollama, ...
                                          (pip install openai; OPENAI_API_KEY, base_url= or OPENAI_BASE_URL)
     ScriptedModel(policy)              no model at all: a fixed policy (gymhub_agent.scripted), for tests
@@ -53,14 +53,15 @@ class Model:
 
 # ---- Claude -----------------------------------------------------------------------------------------
 
-FALLBACK_MODELS = ("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5")
+FALLBACK_MODELS = ("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5",
+                   "claude-sonnet-5-6", "claude-sonnet-5-5")
 
 
 class ClaudeModel(Model):
     """Claude through the official `anthropic` SDK, with adaptive thinking (the model's default) and
     server-side refusal fallbacks on the models that take them."""
 
-    def __init__(self, model: str = "claude-opus-5-5", effort: str = "medium", max_tokens: int = 16000, client=None):
+    def __init__(self, model: str = "claude-opus-5-6", effort: str = "medium", max_tokens: int = 16000, client=None):
         self.name, self.effort, self.max_tokens = model, effort, max_tokens
         if client is None:
             import anthropic  # pip install anthropic
@@ -162,14 +163,14 @@ class ScriptedModel(Model):
 
 
 def from_spec(spec: str, policy=None) -> Model:
-    """"claude:claude-opus-5-5", "openai:gpt-5.5", "openai:llama3.3@http://localhost:11434/v1", "scripted"."""
+    """"claude:claude-opus-5-6", "openai:gpt-6.2-sol", "openai:llama3.3@http://localhost:11434/v1", "scripted"."""
     provider, _, rest = spec.partition(":")
     if provider == "scripted":
         if policy is None:
             raise ValueError("a scripted model needs a policy")
         return ScriptedModel(policy)
     if provider in ("claude", "anthropic"):
-        return ClaudeModel(rest or "claude-opus-5-5")
+        return ClaudeModel(rest or "claude-opus-5-6")
     if provider == "openai":
         model, _, base = rest.partition("@")
         return OpenAIModel(model, base or None)

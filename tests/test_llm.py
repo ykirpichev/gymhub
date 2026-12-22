@@ -178,7 +178,7 @@ def test_admin_defaults_and_members_only_use_low_cost_models(board, people, open
         assert _ask(eve, provider=pid, effort="deep").status_code == 403
     assert len(claude.calls) == 1 and not openai
     assert _ask(owner, provider="claude-opus", effort="deep").status_code == 200
-    assert claude.calls[-1]["model"] == "claude-opus-5-5"
+    assert claude.calls[-1]["model"] == "claude-opus-5-6"
     assert _ask(eve, provider="claude-haiku", effort="deep").status_code == 200
     assert claude.calls[-1]["model"] == "claude-haiku-5-5" and claude.calls[-1]["output_config"] == {"effort": "high"}
     assert claude.calls[-1]["max_tokens"] == llm.THINKING_TOKENS
@@ -270,7 +270,7 @@ def test_effort_maps_onto_each_providers_own_control(openai, monkeypatch):
     hint = p.describe()["usd_per_answer"]
     assert hint["fast"] < hint["balanced"] < hint["deep"]
     assert local.describe()["usd_per_answer"] == {"fast": None}
-    assert llm.get("claude").label == "Claude Sonnet 5.5" and p.label == "GPT-6.2 Sol"
+    assert llm.get("claude").label == "Claude Sonnet 5.6" and p.label == "GPT-6.2 Sol"
 
 
 def test_picker_lists_models_per_surface_and_members_pay_for_their_pick(monkeypatch, tmp_path, board, openai, people):
