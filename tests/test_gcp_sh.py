@@ -466,3 +466,71 @@ def test_deploy_workflow_promotes_staging_image_for_production():
     run = steps["Deploy"]["run"]
     assert 'deploy/gcp.sh promote "$SHA"' in run and "deploy/gcp.sh deploy staging" in run
     assert "github.event_name == 'workflow_run'" in steps["Deploy"]["env"]["TAG"]  # auto-promote names its commit
+
+
+def test_sync_courses_runs_a_job_with_staging_image_account_and_store(gcp):
+    """deploy.yml's fast path for course-only pushes: no build, no deploy, staging's own settings."""
+    image = "us-central1-docker.pkg.dev/test-project/cloud-run-source-deploy/gymhub-board-staging@sha256:" + "b" * 64
+    gcp.service_env.write_text(json.dumps({
+        "spec": {"template": {"spec": {"serviceAccountName": "gymhub-board@test-project.iam.gserviceaccount.com",
+                                       "containers": [{"image": image, "env": [
+                                           {"name": "GYMHUB_STORE", "value": "firestore:test-project"},
+                                           {"name": "GYMHUB_STORE_PREFIX", "value": "staging-"},
+                                           {"name": "GYMHUB_ADMIN_EMAILS", "value": "a@example.com,b@example.com"},
+                                           {"name": "GYMHUB_AUTH", "value": "iap"},
+                                           {"name": "ANTHROPIC_API_KEY", "valueFrom": {"secretKeyRef": {}}}]}]}}},
+        "status": {"latestReadyRevisionName": "gymhub-board-staging-g1"}}))
+    commit = "c" * 40
+    result, calls = gcp("sync-courses", commit, "gymhub/curricula/golang.gym.md", "gymhub/curricula/cpp.gym.md")
+    assert result.returncode == 0, result.stderr
+    job = next(c for c in calls if c.startswith("run jobs deploy "))
+    assert job.startswith("run jobs deploy gymhub-board-staging-courses ") and f"--image {image}" in job
+    assert "--service-account gymhub-board@test-project.iam.gserviceaccount.com" in job
+    assert ("^@^GYMHUB_STORE=firestore:test-project@GYMHUB_STORE_PREFIX=staging-"
+            "@GYMHUB_ADMIN_EMAILS=a@example.com,b@example.com ") in job + " "
+    assert "GYMHUB_AUTH" not in job and "ANTHROPIC" not in job  # only what the upload needs
+    assert (f"--args -m,gymhub.courses,sync,--ref,{commit},--repo,ykirpichev/gymhub,"
+            "gymhub/curricula/golang.gym.md,gymhub/curricula/cpp.gym.md ") in job
+    assert "--execute-now --wait" in job and not any(c.startswith("run deploy") for c in calls)
+    # Only production's and staging's own courses, at a full commit.
+    for bad in [("main", "gymhub/curricula/cpp.gym.md"), (commit, "deploy/gcp.sh"), (commit,)]:
+        result, calls = gcp("sync-courses", *bad)
+        assert result.returncode != 0 and not any(c.startswith("run jobs") for c in calls)
+
+
+@pytest.mark.parametrize("files, expected", [
+    (["modified gymhub/curricula/cpp.gym.md", "added gymhub/curricula/new-one.gym.md"],
+     "paths=gymhub/curricula/cpp.gym.md gymhub/curricula/new-one.gym.md"),
+    (["modified gymhub/curricula/cpp.gym.md", "modified gymhub/courses.py"], "paths="),
+    (["removed gymhub/curricula/cpp.gym.md"], "paths="),
+    (["modified gymhub/curricula/README.md"], "paths="),
+    (["modified gymhub/curricula/rust.gym.md", "modified CHANGELOG.md", "modified tests/test_language_courses.py",
+      "added tests/ui/check_rust.cjs", "modified docs/rust.md"], "paths=gymhub/curricula/rust.gym.md"),
+    (["modified CHANGELOG.md", "modified tests/test_x.py"], "paths="),  # no course: a deploy as before
+    (["modified gymhub/curricula/rust.gym.md", "modified gymhub/board/static/refresher-rust.js"], "paths="),
+    (["-"], "paths="),  # 300+ files, or not a fast-forward
+])
+def test_courses_only_decides_the_fast_path(tmp_path, files, expected):
+    if not shutil.which("bash"):
+        pytest.skip("needs bash")
+    gh = tmp_path / "gh"
+    gh.write_text("#!/usr/bin/env bash\ncat \"$FAKE_FILES\"\n")
+    gh.chmod(0o755)
+    (tmp_path / "files").write_text("\n".join(files) + "\n")
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "FAKE_FILES": str(tmp_path / "files"),
+           "GITHUB_REPOSITORY": "o/r"}
+    run = lambda *args: subprocess.run(["bash", str(REPO / "deploy/courses-only.sh"), *args],  # noqa: E731
+                                       capture_output=True, text=True, env=env, timeout=30)
+    assert run("a" * 40, "b" * 40).stdout.strip() == expected
+    assert run("0" * 40, "b" * 40).stdout.strip() == "paths="  # a new branch: no before
+
+
+def test_deploy_workflow_uploads_course_only_pushes_and_falls_back_to_a_deploy():
+    yaml = pytest.importorskip("yaml")
+    steps = {s.get("name"): s for s in yaml.safe_load((REPO / ".github/workflows/deploy.yml").read_text())["jobs"]["deploy"]["steps"]}
+    decide, sync = steps["Only course text changed?"], steps["Upload the changed courses to staging"]
+    assert "env.TARGET == 'staging'" in decide["if"] and "courses-only.sh" in decide["run"]
+    assert sync["continue-on-error"] is True and "sync-courses" in sync["run"]
+    for name in ["Deploy", "Fetch the gyms (gyms.lock pins a commit of the gyms repository)",
+                 "Install standalone study reader build dependencies"]:
+        assert "steps.sync.outcome != 'success'" in steps[name]["if"]

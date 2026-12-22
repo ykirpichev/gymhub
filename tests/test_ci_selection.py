@@ -44,6 +44,7 @@ def test_transitive_imports_and_edited_tests(repo):
     assert ci.affected(["tests/test_feature.py", "README.md"]) == {"feature", "consumer"}
     assert ci.affected(["tests/test_other.py"]) == {"other"}
     assert ci.affected(["tests/test_other.py", "tests/test_consumer.py"]) == {"other", "consumer"}
+    assert ci.affected(["tests/test_other.py", "tests/test-counts.json", "tests/durations.json"]) == {"other"}
 
 
 def test_route_changes_reach_board_and_browser_without_crossing_the_store_cycle(repo):
@@ -57,6 +58,24 @@ def test_scripts_and_shared_assets(repo):
     assert result["pytest"] == {"files": "tests/test_ui.py::test_page", "shards": ["1/1"], "full": False}
     assert ci.affected([script, "tests/test_ui.py"]) == {"ui"}
     assert ci.affected(["gymhub/board/static/page.js"]) == {"ui"}
+
+
+def test_a_course_change_runs_the_tests_that_name_it(repo):
+    files = {
+        "gymhub/curricula/rust.gym.md": "", "gymhub/curricula/brand-new.gym.md": "",
+        "tests/test_rust_course.py": 'from gymhub import courses\nCOURSE = courses.courses(only=["rust"])',
+        "tests/test_cpp_course.py": 'from gymhub import courses\nCOURSE = courses.courses(only=["cpp"])',
+        "tests/test_langs.py": 'LANGS = ["rust", "cpp"]',  # names "rust" but loads no course
+        "tests/test_course_stories.py": 'ROOT = "gymhub/curricula"',
+    }
+    for name, source in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(source)
+    assert ci.affected(["gymhub/curricula/rust.gym.md"]) == {"rust_course", "course_stories"}
+    assert ci.affected(["gymhub/curricula/brand-new.gym.md"]) == {"course_stories"}
+    # A removed course, or a course beside an uncertain change, still runs everything.
+    assert ci.affected(["gymhub/curricula/gone.gym.md"]) is None
+    assert ci.affected(["gymhub/curricula/rust.gym.md", "pyproject.toml"]) is None
 
 
 def test_unrelated_suites_stay_idle(repo):
@@ -127,3 +146,21 @@ def test_arena_runs_only_when_arena_changes(repo, monkeypatch):
     assert ci.for_base("base") == ci.plan(None)
     changed[:] = ["tests/test_other.py"]
     assert not ci.for_base("base")["pytest"]["full"]
+
+
+@pytest.mark.parametrize("path", ["gyms.lock", "tests/fixtures/benchmarks/native-current.json"])
+def test_native_task_ids_checked_on_pin_or_fixture_change(repo, monkeypatch, path):
+    monkeypatch.setattr(subprocess, "check_output", lambda command: path.encode())
+    plan = ci.for_base("base")
+    assert "tests/test_benchmark_native.py" in plan["pytest"]["files"].split()
+    assert plan["pytest"]["full"] and not plan["native"] and not plan["bounded"]
+
+
+def test_firestore_workflow_starts_for_every_arena_path():
+    yaml = pytest.importorskip("yaml")
+    from pathlib import Path
+    workflow = Path(ci.__file__).parents[1] / ".github/workflows/benchmark-firestore.yml"
+    paths = yaml.safe_load(workflow.read_text())[True]["pull_request"]["paths"]
+    for prefix in ci.ARENA_PATHS:
+        pattern = prefix + ("**" if prefix.endswith("/") else "" if "." in prefix.rsplit("/", 1)[-1] else "*")
+        assert pattern in paths, pattern

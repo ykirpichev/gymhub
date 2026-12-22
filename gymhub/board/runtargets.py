@@ -158,12 +158,30 @@ def check(store, job: dict) -> str | None:
     return f"You cannot run this on {name}. Choose another machine or Auto."
 
 
+def busy_with(store, runner_id: str, runner: dict, job: dict) -> str | None:
+    """What the machine is doing instead of `job` (a machine does one job at a time), or None when it is
+    free. The running jobs say so, not the heartbeat, which can be minutes old. Pool bridges and the cloud
+    run jobs side by side, so they are never busy."""
+    capabilities = runner.get("capabilities")
+    if routing.on_pool(capabilities, job) or gpufallback.is_fallback_host(capabilities):
+        return None
+    running = store.where_all("jobs", {"status": "running", "runner": runner_id})
+    if not running:
+        return None
+    name = runner.get("name") or runner_id
+    if any(doc.get("action") == "validate" for _, doc in running):
+        return f"{name} is busy checking a course, which can take many minutes. This job starts when that ends."
+    return f"{name} is busy with another job. This one starts when that ends."
+
+
 def waiting(store, job: dict) -> str | None:
     """The queue warning for a job with a target: None when that machine can take it now."""
     target = job["target"]
     if "cloud" in target:
         return gpufallback.note(store, job)
     if any(choice["target"] == target for choice in choices(store, job)):
-        return None
+        runner = store.get("runners", target["runner"]) if "runner" in target else None
+        note = busy_with(store, target["runner"], runner, job) if runner else None
+        return f"{note} Switch Run on to Auto to use another machine." if note else None
     name = next(iter(target.values()))
     return f"{name} is offline or cannot run this now. The job waits for it; switch Run on to Auto to run it elsewhere."
