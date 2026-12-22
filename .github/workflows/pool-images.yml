@@ -6,14 +6,12 @@
 name: pool-images
 
 on:
+  # Pools are not in use (workers only): rebuild on pool changes, not on every board or gym change.
   push:
     branches: [main]
     paths:
       - pool/**
-      - gymhub/**
-      - gymkit/**
-      - gpu_gym/**
-      - gyms.lock
+      - gymhub/runner/**
       - deploy/pool/**
       - deploy/requirements-board.txt
       - .github/workflows/pool-images.yml

@@ -197,10 +197,7 @@ async function renderQuestion(gymId, slug, data) {
         className:"tensor-links tensor-lesson", innerHTML:"<strong>Try a prediction</strong>"+links.join("")
       }));
     }
-    await studyPlans.lessonTools(statement, problem, gymId, Boolean(gym.levels));
-    if (!statement.isConnected) return;
   }
-  if (gym.levels) studyPlans.problemChat(view.querySelector(".q-panel"), problem, gymId, state.selectionScope?.pad);
   setupOrdering($("q-order"));
   if (state.guest) {
     const draft = () => {
@@ -327,6 +324,13 @@ async function renderQuestion(gymId, slug, data) {
   $("q-answer")?.addEventListener("keydown", (event) => {
     if (event.key === "Enter") send(readResponse(problem.kind));
   });
+  // The scratchpad loads on demand. Wire the page first, so "Mark as read" works while it loads.
+  if (problem.kind === "lesson") {
+    const statement = view.querySelector(".q-statement");
+    await studyPlans.lessonTools(statement, problem, gymId, Boolean(gym.levels));
+    if (!statement.isConnected) return;
+  }
+  if (gym.levels) studyPlans.problemChat(view.querySelector(".q-panel"), problem, gymId, state.selectionScope?.pad);
 }
 
 // An "order" list: drag items, or move them with the ↑ / ↓ buttons (keyboard and touch).

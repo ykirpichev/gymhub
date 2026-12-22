@@ -126,13 +126,15 @@ def test_deploy_workflow_staging_on_green_main_production_on_tags():
     text = (REPO / ".github" / "workflows" / "deploy.yml").read_text()
     workflow = yaml.safe_load(text)
     triggers = workflow[True]  # YAML 1.1 reads the key `on` as True
-    assert triggers["push"]["tags"] == ["v*"] and "branches" not in triggers["push"]
+    assert triggers["push"]["tags"] == ["v*"] and triggers["push"]["branches"] == ["main"]
     assert triggers["workflow_run"]["workflows"] == ["tests"] and triggers["workflow_run"]["branches"] == ["main"]
     job = workflow["jobs"]["deploy"]
-    assert "startsWith(github.ref, 'refs/tags/v')" in job["if"]
-    assert "github.event_name == 'push' && 'production'" in job["env"]["TARGET"]
+    # A push to main deploys staging at once; a tag deploys production; a green main run only auto-promotes.
+    assert "vars.AUTO_PROMOTE == '1' && github.event.workflow_run.conclusion == 'success'" in job["if"]
+    assert "startsWith(github.ref, 'refs/tags/v') && 'production'" in job["env"]["TARGET"]
+    assert job["env"]["TARGET"].endswith("|| 'staging' }}")
     gate = job["steps"][0]
-    assert gate["if"] == "github.event_name == 'push'" and "tests.yml/runs?head_sha=$SHA&event=push&branch=main" in gate["run"]
+    assert gate["if"] == "startsWith(github.ref, 'refs/tags/v')" and "tests.yml/runs?head_sha=$SHA&event=push&branch=main" in gate["run"]
     # The deployer's identity accepts exactly what the workflow deploys from: main and v* tags.
     script = (REPO / "deploy" / "gcp.sh").read_text()
     assert ("assertion.repository == '$repo' && (assertion.ref == 'refs/heads/main' || "
@@ -401,7 +403,7 @@ def test_ci_planner_settings_are_an_atomic_pair(tmp_path):
     assert settings["env"]["PLANNER_ENDPOINT"] == "${{ secrets.PRODUCTION_PLANNER_ENDPOINT }}"
     assert settings["env"]["PLANNER_REF"] == "${{ secrets.PRODUCTION_PLANNER_SECRET }}"
     assert "env.TARGET == 'production'" in steps["Deploy"]["env"]["GYMHUB_QWEN4_ENDPOINT"]
-    assert "secrets.PRODUCTION_QWEN4_ENDPOINT" in steps["Promote to production (AUTO_PROMOTE=1)"]["env"]["GYMHUB_QWEN4_ENDPOINT"]
+    assert "secrets.PRODUCTION_QWEN4_ENDPOINT" in steps["Deploy"]["env"]["GYMHUB_QWEN4_ENDPOINT"]
     (tmp_path / "deploy").mkdir()
     legacy = "PROJECT_ID=project\nPRODUCTION_PLANNER_ENDPOINT=old\nPRODUCTION_PLANNER_SECRET=old:1"
     for host, ref, expected in [
@@ -457,5 +459,4 @@ def test_deploy_workflow_promotes_staging_image_for_production():
     steps = {step.get("name"): step for step in workflow["jobs"]["deploy"]["steps"]}
     run = steps["Deploy"]["run"]
     assert 'deploy/gcp.sh promote "$SHA"' in run and "deploy/gcp.sh deploy staging" in run
-    auto = steps["Promote to production (AUTO_PROMOTE=1)"]
-    assert "vars.AUTO_PROMOTE == '1'" in auto["if"] and "workflow_run" in auto["if"]
+    assert "github.event_name == 'workflow_run'" in steps["Deploy"]["env"]["TAG"]  # auto-promote names its commit
