@@ -7,7 +7,7 @@ gpu: false
 order: 2.4
 ---
 
-Learn C++ from the first line of code to modern, advanced C++. Start with compiling a program, types, control flow, functions and strings. Then pointers and classes, the standard containers and algorithms, data structures and advanced algorithms (graphs, union-find, Fenwick trees, Dijkstra, topological sort, dynamic programming), ownership and move semantics, inheritance and variants, templates and concepts, exceptions, threads and modern concurrency (futures, thread pools, semaphores, coroutines), and what C++14, 17, 20, 23 and 26 changed. Along the way you build with CMake, write tests and use a debugger. Two chapters are projects: a key-value store that survives crashes, and a limit order book. Every lab comes right after a short lesson built around a program you can compile and run, and labs are graded on real inputs, including large ones that only efficient code passes.
+Learn C++ from the first line of code to modern, advanced C++. Start with compiling a program, types, control flow, functions and strings. Then pointers and classes, the standard containers and algorithms, ownership and move semantics, inheritance and variants, templates and concepts, data structures and advanced algorithms (graphs, union-find, Fenwick trees, Dijkstra, topological sort, dynamic programming), exceptions, threads and modern concurrency (futures, thread pools, semaphores, coroutines), and what C++14, 17, 20, 23 and 26 changed. Along the way you build with CMake, write tests and use a debugger. Two chapters are projects: a key-value store that survives crashes, and a limit order book. If you already know a part of C++, the first page helps you find your starting point. Every lab comes right after a short lesson built around a program you can compile and run, and labs are graded on real inputs, including large ones that only efficient code passes.
 
 The board compiles labs as C++20 with g++. Lessons on C++23 and C++26 include local experiments for newer toolchains.
 
@@ -18,7 +18,73 @@ The board compiles labs as C++20 with g++. Lessons on C++23 and C++26 include lo
 - [FIX Trading Community standards](https://www.fixtrading.org/standards/): The message format behind the parsing lab.
 
 # 1 · First programs
+boss: longest_outage
 Compile and run programs that calculate, make decisions and work through lists and text.
+
+## Find your starting point
+id: cpp_routes
+minutes: 5
+summary: Choose the chapters that you need, and skip the ones that you already know.
+concepts: routes, self-check
+
+**Goal:** begin where the course has something new for you.
+
+The whole course takes about 70 hours of reading and labs. You need some experience in any programming language. If C++ is new to you, go to the next lesson now and take the chapters in order. If you already know a part, this page saves you time.
+
+### Choose a route
+
+| You | Take | Read quickly or skip |
+|---|---|---|
+| Are new to C++ | Everything, in order. Chapters 13, 14, 21 and 24 can wait | – |
+| Know C | 2, 4 and 6 to 12, then 15 to 19 | 1, 3 and 5: only the tables and the last lab |
+| Know Java, C# or Python | 1 to 12, then 15 to 19. Take your time for 5 and 9: here C++ differs most | 13 and 14, if you know graphs and dynamic programming |
+| Know C++ from before C++11 | 8 to 12, 16, 18, 19 and 23 | 1 to 7: only the last lab of each |
+| Write modern C++ at work | 18 to 24 | 1 to 16: only the last lab of each |
+| Prepare for interviews | 7, 8, 13 and 14, then 5, 9, 10 and 18 | All others, until you have more time |
+
+Chapters 13 and 14 teach algorithms that exist in every language. If you have practiced them in the [Algo gym](#/gym/algo), their last labs are enough.
+
+Chapters that appear in neither column are your choice: read them when you need the topic.
+
+### Skip a chapter safely
+
+Most chapters end with a lab that needs several ideas at once and doesn't say which. In the list of chapters, it is the link *Try the boss*. Solve it without looking anything up, and the chapter counts as done.
+
+If you get stuck, read the review lesson right before that lab. It has the whole chapter on one page, so you see which lesson you are missing.
+
+Chapters 21, 22 and 24 have no such link, because their last lab tests only a part of what they teach.
+
+### Where are your gaps?
+
+Answer each question in one sentence before you look at the answers below.
+
+| | Question | Chapter |
+|---|---|---|
+| 1 | When does a function take a `const T&`, and when a `T&`? | 2 |
+| 2 | What does `-fsanitize=address,undefined` do? | 1 and 3 |
+| 3 | You keep a reference to `v[0]` and call `v.push_back(x)`. What can go wrong? | 7 |
+| 4 | A lambda captures with `[&]` and is stored for later. What is the danger? | 8 |
+| 5 | Who frees the memory of a `std::unique_ptr`, and when? | 9 |
+| 6 | Why does a base class need a virtual destructor? | 10 |
+| 7 | What is the difference between `std::string` and `std::string_view`? | 11 |
+| 8 | What does a concept improve compared with an ordinary template? | 12 |
+| 9 | An exception is thrown while a mutex is locked. Who unlocks it? | 16 and 18 |
+| 10 | Two threads execute `++count` on an ordinary `int`. What happens? | 18 |
+
+**Answers**
+
+1. `const T&` if it only reads the object, `T&` if it should change the caller's object.
+2. It adds checks to the program. They report memory errors and undefined behavior while it runs.
+3. The vector can move to a larger block. Then the reference points to memory that has been freed.
+4. The variables may be gone when the lambda is called.
+5. Its destructor, as soon as the `unique_ptr` goes away.
+6. Without one, `delete` through a pointer to the base class is undefined behavior.
+7. A `std::string` owns its characters. A `std::string_view` only looks at the characters of somebody else.
+8. The compiler reports a type that doesn't fit at the call, not deep inside the template.
+9. The destructor of a `std::lock_guard` or `std::scoped_lock`.
+10. That is a data race: undefined behavior, and often lost counts.
+
+If an answer surprises you, start with the chapter in that row.
 
 ## Your first C++ program
 id: cpp_program
@@ -1131,6 +1197,7 @@ Integer division from the paging lab makes the range test short: `code / 100 == 
 Starting a new scan at every index also gives the right answers, but an outage that covers all 200,000 checks then takes about 20 billion steps. One pass takes 200,000.
 
 # 2 · Functions and references
+boss: append_levels
 Write functions, share data through references and reject bad input.
 
 ## Write functions
@@ -1490,7 +1557,7 @@ After about ten digits this overflows an `int`, which is undefined behavior. Che
 
 ### Report a failure
 
-The function returns `-1` for bad input. A value like this, which can't be a real answer, is called a **sentinel**. Mention it in a comment, because a caller who forgets to check it will use -1 as a percentage. Chapter 13 introduces `std::optional`, which makes "no value" part of the type.
+The function returns `-1` for bad input. A value like this, which can't be a real answer, is called a **sentinel**. Mention it in a comment, because a caller who forgets to check it will use -1 as a percentage. Chapter 11 introduces `std::optional`, which makes "no value" part of the type.
 
 ### Why not `std::stoi`?
 
@@ -1837,6 +1904,7 @@ The new levels go into `added` first. Adding them directly to `levels` works for
 Limiting a part to three characters rejects `99999999999999999999` before the calculation, so the value can't overflow.
 
 # 3 · Build, test and debug
+boss: repair_averages
 Split a program into files, build and test it with CMake, write tests that find bugs and use a debugger.
 
 ## Headers, namespaces and the build
@@ -2700,6 +2768,7 @@ The loop condition `from < samples.size()` contains no subtraction, so it can't 
 `long long` is needed for the sum, not for the samples. Two `int` values near the limit already add up to more than an `int` can hold.
 
 # 4 · Strings and text
+boss: tidy_settings
 Search, slice, split, convert and format text with std::string and streams.
 
 ## Build and change strings
@@ -3455,7 +3524,7 @@ int main() {
 ```
 
 ### Editorial
-Greedy packing is optimal for "fewest lines" and is what terminals and `fmt` do. `in >> w` handles every kind of whitespace and runs of it, so there is no empty-word case to special-case. `lines.push_back(line)` copies each finished line once. Chapter 11 shows how `std::move(line)` hands it over without a copy. Comparing `line.size() + 1 + w.size()` with `width` mixes `size_t` and `int`: cast `width` once, or the compiler warns about a signed/unsigned comparison.
+Greedy packing is optimal for "fewest lines" and is what terminals and `fmt` do. `in >> w` handles every kind of whitespace and runs of it, so there is no empty-word case to special-case. `lines.push_back(line)` copies each finished line once. Chapter 9 shows how `std::move(line)` hands it over without a copy. Comparing `line.size() + 1 + w.size()` with `width` mixes `size_t` and `int`: cast `width` once, or the compiler warns about a signed/unsigned comparison.
 
 ## Format text with std::format
 id: cpp_format
@@ -3753,6 +3822,7 @@ Three details decide the odd cases:
 `std::getline` already follows the rule about the final `\n`: it returns no extra line after it. `append(n, ' ')` adds the missing spaces. `std::left` with `std::setw(width)` in a string stream does the same.
 
 # 5 · Arrays, pointers and memory
+boss: merge_late
 Addresses, pointer arithmetic, the stack and the heap: what the containers hide.
 
 ## Pointers
@@ -4377,7 +4447,7 @@ The two forms can't be mixed. You will see them in older code and inside contain
 |---|---|
 | Many values | `std::vector` |
 | Text | `std::string` |
-| One object on the heap | `std::unique_ptr`, in chapter 11 |
+| One object on the heap | `std::unique_ptr`, in chapter 9 |
 
 These free their memory by themselves, also when a function returns early.
 
@@ -4784,6 +4854,7 @@ The check comes before any write, which gives the all-or-nothing result. It is w
 Every value moves at most once. Inserting the late values one by one also works, but it shifts the end of the buffer again for each of them.
 
 # 6 · Classes and operators
+boss: scoreboard
 Your own types: constructors, invariants, const members, operators and comparisons.
 
 ## Structs and classes
@@ -4953,7 +5024,7 @@ A constructor can't return `false`. You have three choices:
 
 ### At the end of its life
 
-The **destructor**, `~Meter()`, runs when the object goes away. Members such as strings and vectors clean up after themselves, so most classes don't need one. Chapter 11 is about the classes that do.
+The **destructor**, `~Meter()`, runs when the object goes away. Members such as strings and vectors clean up after themselves, so most classes don't need one. Chapter 9 is about the classes that do.
 
 ### The complete program
 
@@ -5757,6 +5828,7 @@ The return value needs care. A new entry can be the one that is removed right aw
 A changed score can't push anyone off the board, because the number of players stays the same.
 
 # 7 · Standard containers
+boss: room_bookings
 `vector` by default; hash maps, sets, heaps and lists when the access pattern asks for them.
 
 ## Choosing a container
@@ -6518,7 +6590,7 @@ The next lab returns `std::optional<int>`: either an `int` or nothing.
 | `if (result)` | Is there a value? |
 | `*result` | The value. Only allowed if there is one. |
 
-This is clearer than a special number such as -1, which might be a real value. Chapter 13 covers it in detail.
+This is clearer than a special number such as -1, which might be a real value. Chapter 11 covers it in detail.
 
 ### The complete program
 
@@ -7587,6 +7659,7 @@ The bookings never overlap, so the order of their starts is also the order of th
 `book`, `who` and `cancel` take O(log n). A sorted vector finds the place just as quickly, but each insertion shifts the elements behind it. `emplace_hint` tells the map where the new entry belongs, which saves a second search. `bookings_[start] = ...` works as well.
 
 # 8 · Algorithms, iterators and lambdas
+boss: account_report
 Prefer a named algorithm to a raw loop, and know what it costs.
 
 ## Use named algorithms
@@ -7652,7 +7725,7 @@ In this table, `f, l` stands for `v.begin(), v.end()`.
 
 To get an index from a position, subtract `v.begin()`.
 
-C++20 adds versions that take the whole container, such as `std::ranges::sort(v)`. Chapter 14 covers them.
+C++20 adds versions that take the whole container, such as `std::ranges::sort(v)`. Chapter 12 covers them.
 
 ### The complete program
 
@@ -8149,7 +8222,7 @@ The library has `std::partial_sum`, but it adds in the type of the **input**. Fo
 
 1. Make `before` a `std::vector<int>` and pass three values of 1,000,000,000. Build with `-fsanitize=undefined` and read the report. Undo it.
 2. Write a function that counts the codes from 500 up in a range `[from, to)` of a list of status codes, in O(1) per question.
-3. When would prefix sums be the wrong choice? (When values change between the questions: each change affects all later totals. Chapter 9 has a structure for that.)
+3. When would prefix sums be the wrong choice? (When values change between the questions: each change affects all later totals. Chapter 13 has a structure for that.)
 
 **Further reading:** [`std::partial_sum`](https://en.cppreference.com/w/cpp/algorithm/partial_sum), [`std::inclusive_scan`](https://en.cppreference.com/w/cpp/algorithm/inclusive_scan)
 
@@ -9190,2694 +9263,8 @@ The lambda `position` captures `times` by reference. That is safe here, because 
 
 A map from time to running total, with one entry for each time, also finds the sums. For data that never changes, two sorted vectors use less memory and are faster to search.
 
-# 9 · Data structures: graphs, union-find and Fenwick trees
-Represent graphs, group items while links arrive, and keep sums that change, each in O(log n) or better.
-
-## Find the shortest path in a network
-id: cpp_graphs
-minutes: 10
-summary: Store connections as adjacency lists, and find the fewest steps with breadth-first search.
-concepts: graphs, adjacency lists, BFS, std::queue
-
-**Goal:** find out how many steps lie between two points of a network. You need vectors of vectors and half-open ranges.
-
-A message has to get from one machine to another. Not every machine is connected to every other one, so it may have to pass through several. What is the smallest number of cables on the path? The same question appears for flights with a change, friends of friends and moves in a game.
-
-### Things and connections
-
-A **graph** consists of **vertices** (the things) and **edges** (the connections). We number the vertices from 0.
-
-<figure>
-<svg viewBox="0 0 560 150" width="560" role="img" aria-label="A graph with the vertices 0 to 5. Edges connect 0 and 1, 1 and 2, 0 and 3, 2 and 3, and 4 and 5." style="max-width:100%;height:auto">
-<g fill="none" stroke="currentColor" stroke-width="1.5">
-<path d="M98 40H182M218 40H302M80 58V102M97 114L303 46M418 80H482"/>
-<circle cx="80" cy="40" r="18"/><circle cx="200" cy="40" r="18"/><circle cx="320" cy="40" r="18"/><circle cx="80" cy="120" r="18"/><circle cx="400" cy="80" r="18"/><circle cx="500" cy="80" r="18"/>
-</g>
-<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
-<text x="80" y="45">0</text><text x="200" y="45">1</text><text x="320" y="45">2</text><text x="80" y="125">3</text><text x="400" y="85">4</text><text x="500" y="85">5</text>
-</g>
-</svg>
-<figcaption>Six machines and five cables. No path leads from 0 to 4.</figcaption>
-</figure>
-
-For each vertex, store the list of its neighbours. These are the **adjacency lists**:
-
-| Vertex | 0 | 1 | 2 | 3 | 4 | 5 |
-|---|---|---|---|---|---|---|
-| Neighbours | 1, 3 | 0, 2 | 1, 3 | 0, 2 | 5 | 4 |
-
-| Kind of edge | Example | Store |
-|---|---|---|
-| Undirected | A cable | `next[a].push_back(b);` and `next[b].push_back(a);` |
-| Directed | `a` calls `b` | Only `next[a].push_back(b);` |
-
-### Search outward, one step at a time
-
-**Breadth-first search** (BFS) visits the start, then everything one step away, then everything two steps away, and so on. A **queue** keeps the vertices in this order: new ones go in at the back, and the next one leaves at the front. `std::queue` has `push`, `front`, `pop` and `empty`.
-
-Here is the search from vertex 0:
-
-| Take from the queue | New neighbours | Their distance | Queue afterwards |
-|---|---|---|---|
-| 0 | 1, 3 | 1 | 1, 3 |
-| 1 | 2 | 2 | 3, 2 |
-| 3 | none, 2 is known | | 2 |
-| 2 | none | | empty |
-
-The first time you reach a vertex, you have found the shortest path to it. So set its distance **when you put it into the queue**, and never change it. The distance also tells you that the vertex is known: -1 means "not reached yet".
-
-Each vertex enters the queue at most once, and each edge is looked at once from each side. For `V` vertices and `E` edges, that is O(V + E).
-
-BFS counts steps. If the edges have different lengths, you need Dijkstra's algorithm from chapter 10.
-
-### The complete program
-
-```cpp
-#include <cassert>
-#include <iostream>
-#include <queue>
-#include <utility>
-#include <vector>
-
-using Lists = std::vector<std::vector<int>>;
-
-Lists neighbours(int n, const std::vector<std::pair<int, int>>& cables) {
-    Lists next(n);
-    for (const auto& [a, b] : cables) {
-        next[a].push_back(b);
-        next[b].push_back(a);
-    }
-    return next;
-}
-
-// The fewest steps from start to each vertex, or -1 if there is no path.
-std::vector<int> steps_from(int start, const Lists& next) {
-    std::vector<int> steps(next.size(), -1);
-    std::queue<int> waiting;
-    steps[start] = 0;
-    waiting.push(start);
-    while (!waiting.empty()) {
-        int v = waiting.front();
-        waiting.pop();
-        for (int w : next[v]) {
-            if (steps[w] != -1) continue;        // known already
-            steps[w] = steps[v] + 1;
-            waiting.push(w);
-        }
-    }
-    return steps;
-}
-
-int main() {
-    Lists next = neighbours(6, {{0, 1}, {1, 2}, {0, 3}, {2, 3}, {4, 5}});
-    std::vector<int> steps = steps_from(0, next);
-    assert(steps[0] == 0);
-    assert(steps[2] == 2);
-    assert(steps[4] == -1);
-    for (int s : steps) std::cout << s << ' ';
-    std::cout << '\n';
-}
-```
-
-This program prints `0 1 2 1 -1 -1`.
-
-### Practice
-
-1. Remove the line `next[b].push_back(a);`. The cables now lead in one direction only. Which steps change, starting from 0? (None. Start from 2 instead.) Undo it.
-2. For each vertex, also store from which one you reached it. Then print the path from 0 to 2.
-3. What happens without the check for known vertices? (0 and 1 put each other into the queue forever.)
-
-**Further reading:** [`std::queue`](https://en.cppreference.com/w/cpp/container/queue)
-
-## Count hops through a service mesh
-id: hop_counts
-difficulty: easy
-minutes: 15
-concepts: BFS, adjacency lists, directed graphs, std::queue
-
-A tracing tool shows how far each service is from the edge gateway. Services are numbered `0` to `n - 1`, and each pair `(a, b)` in `calls` means service `a` calls service `b` (a directed edge). Return a vector of `n` hop counts: the fewest calls needed to get from `source` to each service, `0` for `source` itself and `-1` for a service it can't reach. Calls may repeat and a service may call itself.
-
-`n = 5`, `calls = {(0, 1), (1, 2), (0, 2), (3, 0)}`, `source = 0` gives `{0, 1, 1, -1, -1}`.
-
-The grader sends 150 000 services and 300 000 calls, including long chains, so repeating a pass over all calls until nothing changes is too slow.
-
-### Hints
-- Build `std::vector<std::vector<int>> adj(n)` from `calls`, directed: `adj[a].push_back(b)` only.
-- BFS from `source` with a `std::queue<int>`; set a service's count when you first push it.
-
-### Starter
-```cpp
-#include <utility>
-#include <vector>
-
-std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& calls, int source) {
-    return {};
-}
-```
-
-### Solution
-```cpp
-#include <queue>
-#include <utility>
-#include <vector>
-
-std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& calls, int source) {
-    std::vector<std::vector<int>> adj(n);
-    for (auto [a, b] : calls) adj[a].push_back(b);
-    std::vector<int> hops(n, -1);
-    std::queue<int> q;
-    hops[source] = 0;
-    q.push(source);
-    while (!q.empty()) {
-        int v = q.front();
-        q.pop();
-        for (int w : adj[v]) {
-            if (hops[w] == -1) {
-                hops[w] = hops[v] + 1;
-                q.push(w);
-            }
-        }
-    }
-    return hops;
-}
-```
-
-### Files
-```python file=problem.py
-import random
-from collections import deque
-
-from gymkit.spec import Problem
-
-
-def reference(n, calls, source):
-    adj = [[] for _ in range(n)]
-    for a, b in calls:
-        adj[a].append(b)
-    hops = [-1] * n
-    hops[source] = 0
-    q = deque([source])
-    while q:
-        v = q.popleft()
-        for w in adj[v]:
-            if hops[w] == -1:
-                hops[w] = hops[v] + 1
-                q.append(w)
-    return hops
-
-
-def rand_case(seed, n, m, chain):
-    rng = random.Random(seed)
-    order = list(range(n))
-    rng.shuffle(order)
-    calls = [[order[i], order[i + 1]] for i in range(chain - 1)]
-    while len(calls) < m:
-        i, j = rng.randrange(chain), rng.randrange(chain)
-        if rng.random() < 0.3:  # into services off the chain: reachable, but no shortcut
-            calls.append([rng.randrange(n), order[rng.randrange(chain, n)] if chain < n else order[0]])
-        else:  # backwards along the chain: no shortcut either
-            calls.append([order[max(i, j)], order[min(i, j)]])
-    rng.shuffle(calls)
-    return {"n": n, "calls": calls, "source": order[0]}
-
-
-def big():
-    return rand_case(4, 150_000, 300_000, 100_000)
-
-
-def extra():
-    return [rand_case(s, 30, 50, 10) for s in range(4)] + [{**big(), "_name": "150k services, 300k calls"}]
-
-
-CASES = [
-    [5, [[0, 1], [1, 2], [0, 2], [3, 0]], 0],
-    [1, [], 0],
-    [3, [[0, 0], [0, 1], [0, 1]], 0],
-    [4, [[1, 2], [2, 3]], 0],
-    [4, [[3, 2], [2, 1], [1, 0]], 3],
-]
-
-
-def cases():
-    return [dict(zip(["n", "calls", "source"], c)) for c in CASES] + extra()
-
-
-def build():
-    return Problem(slug="hop_counts", title="Count hops through a service mesh", difficulty="easy",
-                   summary="BFS, adjacency lists, directed graphs, std::queue", params=["n", "calls", "source"],
-                   reference=reference, functional_cases=cases, performance_case=big)
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto n = gym::as<int>(args[0]);
-        auto calls = gym::as<std::vector<std::pair<int, int>>>(args[1]);
-        auto source = gym::as<int>(args[2]);
-        return gym::timed([&] { return solve(n, calls, source); });
-    });
-}
-```
-
-### Editorial
-BFS is O(V + E): each service enters the queue once, and each call is examined once, when its caller leaves the queue. Relaxing every call until nothing changes (Bellman-Ford style) is O(V · E) on a chain: 10¹⁰ steps here. Setting the hop count when a service is **pushed** rather than popped keeps each one in the queue at most once, and since the queue holds services in nondecreasing distance, the first count assigned is the smallest. For weighted calls (latency instead of hops) BFS is wrong; that is Dijkstra, in the next chapter.
-
-## Explore a map of cells
-id: cpp_grid_search
-minutes: 9
-summary: Treat a grid as a graph without storing its edges, and find connected areas with a stack.
-concepts: grids, DFS, stack, connected components, flood fill
-
-**Goal:** find connected areas in a grid. You need adjacency lists and the idea of marking what you have reached.
-
-A satellite image shows land and water, and you want to count the islands. Two land cells belong to the same island if you can walk from one to the other, up, down, left or right. This is a graph: the cells are the vertices, and neighbouring land cells are connected. But you don't have to store the edges, because you can compute them.
-
-### The neighbours of a cell
-
-```cpp
-const int row_step[] = {-1, 1, 0, 0};
-const int col_step[] = {0, 0, -1, 1};
-for (int k = 0; k < 4; ++k) {
-    int r = row + row_step[k];
-    int c = col + col_step[k];
-    // check r and c, then use them
-}
-```
-
-Check a neighbour in this order:
-
-| Check | Reason |
-|---|---|
-| 1. Inside the grid? | `grid[r]` with a wrong `r` is undefined behavior |
-| 2. The right kind of cell? | Water isn't part of an island |
-| 3. Reached before? | Otherwise, you go round in circles |
-
-### Which cells belong together?
-
-Here the distance doesn't matter, only whether you can get there. **Depth-first search** (DFS) follows one path as far as possible before it tries the next one. It uses a **stack**: the last cell you put on it is the first one you take off. A `std::vector` with `push_back`, `back` and `pop_back` does this.
-
-| | BFS | DFS |
-|---|---|---|
-| Keeps the open cells in | A queue | A stack |
-| Finds the fewest steps | Yes | **No** |
-| Finds everything you can reach | Yes | Yes |
-
-To count the areas, go through all cells. Each land cell that you haven't reached yet starts a new area. Search from there, and mark everything you reach.
-
-**Mark a cell when you put it on the stack**, not when you take it off. Otherwise, several neighbours can add the same cell before its turn comes.
-
-You could also write DFS as a function that calls itself. That is shorter, but each call needs room on the call stack. An island with a million cells can use it up, and the program crashes.
-
-### The complete program
-
-```cpp
-#include <cassert>
-#include <iostream>
-#include <string>
-#include <utility>
-#include <vector>
-
-// The sizes of all connected areas of '#', in the order they are found.
-std::vector<int> island_sizes(std::vector<std::string> grid) {     // a copy that we mark
-    const int row_step[] = {-1, 1, 0, 0};
-    const int col_step[] = {0, 0, -1, 1};
-    int rows = static_cast<int>(grid.size());
-    std::vector<int> sizes;
-    for (int row = 0; row < rows; ++row) {
-        for (int col = 0; col < static_cast<int>(grid[row].size()); ++col) {
-            if (grid[row][col] != '#') continue;
-            grid[row][col] = '.';                                  // marks the cell as reached
-            std::vector<std::pair<int, int>> open{{row, col}};
-            int size = 0;
-            while (!open.empty()) {
-                auto [r0, c0] = open.back();
-                open.pop_back();
-                ++size;
-                for (int k = 0; k < 4; ++k) {
-                    int r = r0 + row_step[k], c = c0 + col_step[k];
-                    if (r < 0 || r >= rows || c < 0 || c >= static_cast<int>(grid[r].size())) continue;
-                    if (grid[r][c] != '#') continue;               // water, or reached before
-                    grid[r][c] = '.';
-                    open.push_back({r, c});
-                }
-            }
-            sizes.push_back(size);
-        }
-    }
-    return sizes;
-}
-
-int main() {
-    assert(island_sizes({}).empty());
-    assert((island_sizes({"#.", ".#"}) == std::vector<int>{1, 1}));   // diagonal isn't connected
-    for (int size : island_sizes({"##..#", ".#..#", "...##"})) std::cout << size << ' ';
-    std::cout << '\n';
-}
-```
-
-This program prints `3 4`.
-
-### Practice
-
-1. Let diagonal neighbours count, too. You need eight steps instead of four. What does the second check have to expect now? (One area of size 2.)
-2. Move the line `grid[r][c] = '.';` to the place where a cell is taken off the stack. For a full 3 × 3 grid, the size is then larger than 9, because cells are counted twice. Undo it.
-3. Find the fewest steps from the top left cell to the bottom right one, walking on `.` only. Which of the two searches do you need?
-
-**Further reading:** [Flood fill](https://en.wikipedia.org/wiki/Flood_fill)
-
-## Merge groups with union-find
-id: cpp_union_find
-minutes: 9
-summary: Answer "are these in the same group?" while groups keep merging, in almost constant time.
-concepts: union-find, disjoint sets, path compression, union by size
-
-**Goal:** keep track of groups while new connections arrive. You need graphs and classes with an invariant.
-
-A shop wants to know which accounts belong to the same person. Now and then, two accounts turn out to share an email address or a phone number. In between, someone asks: do accounts 17 and 4032 belong together? You could search the graph for each question, but with a million accounts, that takes too long. A search also computes much more than you need: you don't want the path, only yes or no.
-
-### Give each group a representative
-
-Each member points to another member of its group, its **parent**. If you follow the parents, you end at a member that points to itself. This is the **root**, and it stands for the group. Two members belong together if they have the same root.
-
-<figure>
-<svg viewBox="0 0 560 190" width="560" role="img" aria-label="Left: 1 and 2 point to 0, and 4 points to 3. Right, after unite(2, 4): 3 also points to 0, so all belong to the root 0." style="max-width:100%;height:auto">
-<g fill="none" stroke="currentColor" stroke-width="1.5">
-<circle cx="80" cy="50" r="17"/><circle cx="45" cy="115" r="17"/><circle cx="115" cy="115" r="17"/><circle cx="200" cy="50" r="17"/><circle cx="200" cy="115" r="17"/>
-<path d="M53 100L70 68M62 73l8-5 1 9M107 100L90 68M89 77l1-9 8 5M200 98V70M195 77l5-7 5 7"/>
-<path d="M255 85H305M298 80l7 5-7 5"/>
-<circle cx="420" cy="50" r="17"/><circle cx="350" cy="115" r="17"/><circle cx="420" cy="115" r="17"/><circle cx="490" cy="115" r="17"/><circle cx="490" cy="170" r="17"/>
-<path d="M362 103L406 63M398 65l8-2-1 8M420 98V70M415 77l5-7 5 7M478 103L434 63M435 71l-1-8 8 2M490 153V135M485 142l5-7 5 7"/>
-</g>
-<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
-<text x="80" y="55">0</text><text x="45" y="120">1</text><text x="115" y="120">2</text><text x="200" y="55">3</text><text x="200" y="120">4</text>
-<text x="420" y="55">0</text><text x="350" y="120">1</text><text x="420" y="120">2</text><text x="490" y="120">3</text><text x="490" y="175">4</text>
-<text x="280" y="70" font-size="12">unite(2, 4)</text>
-</g>
-</svg>
-<figcaption>To merge two groups, one root gets the other root as its parent. Nobody else changes.</figcaption>
-</figure>
-
-| Operation | Steps |
-|---|---|
-| `find(x)` | Follow the parents to the root |
-| `unite(a, b)` | Find both roots. If they differ, make one the parent of the other. |
-| Same group? | `find(a) == find(b)` |
-
-One vector holds all of it: `parent_[x]`. At the start, everyone is their own root.
-
-### Keep the paths short
-
-If you merge carelessly, you can get a long chain, and `find` takes O(n). Two small rules prevent that:
-
-| Rule | Effect |
-|---|---|
-| **Union by size:** the root of the smaller group gets the new parent | A path gets longer only if the group at least doubles, so it has at most log₂ n steps |
-| **Path compression:** while walking to the root, let members point further up | The next `find` for them is shorter |
-
-With both, an operation takes almost constant time on average, even for millions of members. The structure is called **union-find** or a **disjoint-set forest**.
-
-### What it can't do
-
-It can only merge. Splitting a group isn't possible, and it doesn't list the members of a group. If you have all connections from the start and need the answer once, a simple search is enough.
-
-### The complete program
-
-```cpp
-#include <cassert>
-#include <iostream>
-#include <numeric>
-#include <utility>
-#include <vector>
-
-class Groups {
-public:
-    explicit Groups(int n) : parent_(n), size_(n, 1), count_(n) {
-        std::iota(parent_.begin(), parent_.end(), 0);    // 0, 1, 2, ...: each its own root
-    }
-
-    int find(int x) {
-        while (parent_[x] != x) {
-            parent_[x] = parent_[parent_[x]];            // skip one step next time
-            x = parent_[x];
-        }
-        return x;
-    }
-
-    // Returns false if a and b were in the same group already.
-    bool unite(int a, int b) {
-        a = find(a);
-        b = find(b);
-        if (a == b) return false;
-        if (size_[a] < size_[b]) std::swap(a, b);        // a is the larger group
-        parent_[b] = a;
-        size_[a] += size_[b];
-        --count_;
-        return true;
-    }
-
-    int size_of(int x) { return size_[find(x)]; }
-    int count() const { return count_; }
-
-private:
-    std::vector<int> parent_;
-    std::vector<int> size_;                              // only correct for roots
-    int count_;                                          // number of groups
-};
-
-int main() {
-    Groups accounts(6);
-    assert(accounts.unite(0, 1));
-    assert(accounts.unite(2, 3));
-    assert(accounts.unite(1, 3));                        // merges two pairs
-    assert(!accounts.unite(0, 2));                       // together already
-    assert(accounts.find(0) == accounts.find(3));
-    assert(accounts.find(4) != accounts.find(5));
-    std::cout << accounts.count() << " groups, one of " << accounts.size_of(2) << '\n';
-}
-```
-
-This program prints `3 groups, one of 4`.
-
-`std::iota` from `<numeric>` fills a range with increasing numbers.
-
-### Practice
-
-1. Why would it be wrong to write `parent_[b] = a;` before looking for the roots? (`b` would leave its old group instead of bringing it along.)
-2. `unite` returns `false` if an edge closes a cycle, a path that ends where it began. Use this to find the first cable in a list that isn't needed to connect the machines.
-3. Remove both rules and call `unite(1, 0)`, `unite(2, 0)` and so on, up to 50,000. This builds one long chain. Compare the running time.
-
-**Further reading:** [Disjoint-set data structure](https://en.wikipedia.org/wiki/Disjoint-set_data_structure)
-
-## Track replica groups as links appear
-id: link_groups
-difficulty: medium
-minutes: 18
-concepts: union-find, path compression, union by size, std::array
-
-A storage cluster discovers replication links one at a time, and the control plane keeps asking which nodes share data. Nodes are `0` to `n - 1`. Process `ops` in order; each op is `{kind, a, b}`:
-
-- `{0, a, b}`: link nodes `a` and `b` (their groups merge). No output.
-- `{1, a, b}`: output `1` if `a` and `b` are in the same group, else `0`.
-- `{2, a, b}`: output the number of nodes in `a`'s group (`b` is unused).
-
-Return the outputs in order. `n = 4`, ops `{0,0,1} {1,0,1} {1,1,2} {0,2,3} {0,1,3} {2,2,0} {1,0,2}` give `{1, 0, 4, 1}`.
-
-The grader sends 200 000 nodes and 250 000 ops. Relabeling every member of a group on each merge is too slow when one group keeps growing.
-
-### Hints
-- Keep `parent` and `size` vectors. `find` follows parents to the root and halves the path as it goes.
-- In `unite`, find both roots first; if they differ, attach the smaller-size root to the larger and add the sizes.
-
-### Starter
-```cpp
-#include <array>
-#include <vector>
-
-std::vector<int> solve(int n, const std::vector<std::array<int, 3>>& ops) {
-    return {};
-}
-```
-
-### Solution
-```cpp
-#include <array>
-#include <numeric>
-#include <utility>
-#include <vector>
-
-std::vector<int> solve(int n, const std::vector<std::array<int, 3>>& ops) {
-    std::vector<int> parent(n), size(n, 1);
-    std::iota(parent.begin(), parent.end(), 0);
-    auto find = [&](int x) {
-        while (parent[x] != x) {
-            parent[x] = parent[parent[x]];
-            x = parent[x];
-        }
-        return x;
-    };
-    std::vector<int> out;
-    for (const auto& [kind, a, b] : ops) {
-        if (kind == 0) {
-            int ra = find(a), rb = find(b);
-            if (ra == rb) continue;
-            if (size[ra] < size[rb]) std::swap(ra, rb);
-            parent[rb] = ra;
-            size[ra] += size[rb];
-        } else if (kind == 1) {
-            out.push_back(find(a) == find(b) ? 1 : 0);
-        } else {
-            out.push_back(size[find(a)]);
-        }
-    }
-    return out;
-}
-```
-
-### Files
-```python file=problem.py
-import random
-
-from gymkit.spec import Problem
-
-
-def reference(n, ops):
-    parent = list(range(n))
-    size = [1] * n
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    out = []
-    for kind, a, b in ops:
-        if kind == 0:
-            ra, rb = find(a), find(b)
-            if ra != rb:
-                if size[ra] < size[rb]:
-                    ra, rb = rb, ra
-                parent[rb] = ra
-                size[ra] += size[rb]
-        elif kind == 1:
-            out.append(1 if find(a) == find(b) else 0)
-        else:
-            out.append(size[find(a)])
-    return out
-
-
-def rand_case(seed, n, m, hub):
-    rng = random.Random(seed)
-    ops = []
-    for i in range(m):
-        r = rng.random()
-        if r < 0.5:
-            a = rng.randrange(n)
-            # every other link joins the growing hub group: a naive relabel copies it again and again
-            b = rng.randrange(hub) if hub and i % 2 else rng.randrange(n)
-            ops.append([0, a, b])
-        elif r < 0.85:
-            ops.append([1, rng.randrange(n), rng.randrange(n)])
-        else:
-            ops.append([2, rng.randrange(n), 0])
-    return {"n": n, "ops": ops}
-
-
-def big():
-    return rand_case(6, 200_000, 250_000, 50)
-
-
-def extra():
-    return [rand_case(s, 12, 40, 0) for s in range(4)] + [{**big(), "_name": "200k nodes, 250k ops"}]
-
-
-CASES = [
-    [4, [[0, 0, 1], [1, 0, 1], [1, 1, 2], [0, 2, 3], [0, 1, 3], [2, 2, 0], [1, 0, 2]]],
-    [1, [[1, 0, 0], [2, 0, 0], [0, 0, 0], [2, 0, 0]]],
-    [3, [[0, 0, 1], [0, 1, 0], [2, 1, 0], [1, 2, 2]]],
-    [5, []],
-]
-
-
-def cases():
-    return [dict(zip(["n", "ops"], c)) for c in CASES] + extra()
-
-
-def build():
-    return Problem(slug="link_groups", title="Track replica groups as links appear", difficulty="medium",
-                   summary="union-find, path compression, union by size, std::array", params=["n", "ops"],
-                   reference=reference, functional_cases=cases, performance_case=big)
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto n = gym::as<int>(args[0]);
-        auto ops = gym::as<std::vector<std::array<int, 3>>>(args[1]);
-        return gym::timed([&] { return solve(n, ops); });
-    });
-}
-```
-
-### Editorial
-Labeling every node with its group id makes queries O(1) but a merge O(n): with one group that keeps absorbing nodes, 125 000 merges copy up to 200 000 labels each. Relabeling only the smaller group is a real technique (O(n log n) in total, since a node changes group only when its group at least doubles), but it needs member lists. Union-find gets the same bound with two arrays: union by size limits depth to log₂ n, and path halving flattens the trees as they are used, for nearly constant amortized time per op. The output for kind 2 reads the size at the **root**: sizes stored at non-root nodes are stale after a merge.
-
-## Keep sums that change
-id: cpp_fenwick
-minutes: 10
-summary: Change single values and still get the sum of any range in O(log n), with a Fenwick tree.
-concepts: Fenwick tree, binary indexed tree, lowest set bit, prefix sums
-
-**Goal:** answer questions about sums while the values change. You need prefix sums from chapter 8.
-
-A dashboard counts requests per second and shows totals for any period. Some servers report late, so counts from the past still change. There are two simple solutions, and each is slow at one of the two operations:
-
-| Structure | Change one value | Sum of a range |
-|---|---|---|
-| Plain vector | O(1) | O(n) |
-| Prefix sums | O(n): all later totals change | O(1) |
-| **Fenwick tree** | O(log n) | O(log n) |
-
-### Store sums of blocks
-
-A **Fenwick tree** is a vector in which each entry holds the sum of a block of values. The blocks have the lengths 1, 2, 4, 8 and so on. Count the values from 1. Entry `i` then holds the block that **ends** at `i`:
-
-| Entry | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
-|---|---|---|---|---|---|---|---|---|
-| Length of the block | 1 | 2 | 1 | 4 | 1 | 2 | 1 | 8 |
-| Holds values | 1 | 1–2 | 3 | 1–4 | 5 | 5–6 | 7 | 1–8 |
-
-The length is the largest power of two that divides `i`. In binary, this is the lowest bit that is 1. A short expression computes it:
-
-| `i` | Binary | `i & -i` |
-|---|---|---|
-| 6 | 110 | 2 |
-| 7 | 111 | 1 |
-| 12 | 1100 | 4 |
-
-You don't have to work out why this is so to use it. `&` keeps the bits that are 1 in both numbers, and negative numbers are stored in such a way that only this one bit is left.
-
-### Two loops
-
-**Sum of the first 7 values:** take the block that ends at 7, then the one that ends just before it, and so on.
-
-| `i` | Block | Next `i` |
-|---|---|---|
-| 7 | 7 | 7 − 1 = 6 |
-| 6 | 5–6 | 6 − 2 = 4 |
-| 4 | 1–4 | 4 − 4 = 0, done |
-
-**Change value 5:** update every block that contains it.
-
-| `i` | Block | Next `i` |
-|---|---|---|
-| 5 | 5 | 5 + 1 = 6 |
-| 6 | 5–6 | 6 + 2 = 8 |
-| 8 | 1–8 | 16, past the end, done |
-
-Both loops take at most about log₂ n steps: 20 for a million values. As with prefix sums, the sum of `[from, to)` is the difference of two sums.
-
-### The complete program
-
-```cpp
-#include <cassert>
-#include <iostream>
-#include <vector>
-
-// Sums of values at the positions 0 to n - 1, all 0 at the start.
-class Fenwick {
-public:
-    explicit Fenwick(int n) : blocks_(n + 1, 0) {}
-
-    void add(int position, long long change) {
-        int size = static_cast<int>(blocks_.size());
-        for (int i = position + 1; i < size; i += i & -i) blocks_[i] += change;
-    }
-
-    // The sum of the first count values.
-    long long first(int count) const {
-        long long sum = 0;
-        for (int i = count; i > 0; i -= i & -i) sum += blocks_[i];
-        return sum;
-    }
-
-    // The sum of the positions [from, to).
-    long long range(int from, int to) const { return first(to) - first(from); }
-
-private:
-    std::vector<long long> blocks_;      // blocks_[i]: the block that ends at value i, counted from 1
-};
-
-int main() {
-    Fenwick requests(8);
-    for (int second : {1, 1, 3, 6, 7}) requests.add(second, 1);
-    assert(requests.range(0, 8) == 5);
-    assert(requests.range(1, 4) == 3);
-
-    requests.add(3, 10);                 // a late report
-    requests.add(1, -1);                 // a correction
-    assert(requests.range(1, 4) == 12);
-    assert(requests.range(5, 5) == 0);
-    std::cout << requests.first(8) << '\n';
-}
-```
-
-This program prints `14`.
-
-Inside, the entries are counted from 1, because `i & -i` is 0 for `i = 0`, and the loop in `add` would never end. The class hides this: its users count from 0.
-
-### Practice
-
-1. In `add`, start at `position` instead of `position + 1`. What happens for position 0? (An endless loop.) Undo it.
-2. Add `void set(int position, long long value)`. How do you find out the old value?
-3. Which of these can you answer with a Fenwick tree: the sum, the number of errors, the largest value of any range? (Not the largest value: you can't subtract the maximum of one range from that of another. A **segment tree** can do it.)
-
-**Further reading:** [Fenwick tree](https://en.wikipedia.org/wiki/Fenwick_tree)
-
-## Count requests with late updates
-id: live_counts
-difficulty: medium
-minutes: 18
-concepts: Fenwick tree, prefix sums, long long, std::array
-
-A dashboard shows how many requests a service handled between two seconds of the day. Counters from slow regions arrive late, so past seconds keep changing. Seconds are `0` to `n - 1`, all starting at zero. Process `ops` in order; each op is `{kind, x, y}`:
-
-- `{0, t, c}`: add `c` requests to second `t`. `c` can be negative (a correction) and up to 10⁹ in size.
-- `{1, l, r}`: output the total over seconds `l` to `r - 1` (half-open, `0 ≤ l ≤ r ≤ n`).
-
-Return the outputs in order. `n = 5`, ops `{0,1,4} {0,3,2} {1,0,5} {1,2,4} {0,1,-1} {1,1,2}` give `{6, 2, 3}`.
-
-The grader sends 200 000 seconds and 250 000 ops, a fifth of them updates. Summing the range on each query, or rebuilding a prefix array after each update, is too slow.
-
-### Hints
-- A Fenwick tree with `long long` nodes: `add(t, c)` on updates, `prefix(r) - prefix(l)` on queries.
-- Keep it 1-based inside: node `i` covers `i & -i` elements ending at `i`.
-
-### Starter
-```cpp
-#include <array>
-#include <vector>
-
-std::vector<long long> solve(int n, const std::vector<std::array<long long, 3>>& ops) {
-    return {};
-}
-```
-
-### Solution
-```cpp
-#include <array>
-#include <vector>
-
-std::vector<long long> solve(int n, const std::vector<std::array<long long, 3>>& ops) {
-    std::vector<long long> tree(n + 1, 0);
-    auto prefix = [&](long long count) {
-        long long s = 0;
-        for (long long i = count; i > 0; i -= i & -i) s += tree[i];
-        return s;
-    };
-    std::vector<long long> out;
-    for (const auto& [kind, x, y] : ops) {
-        if (kind == 0) {
-            for (long long i = x + 1; i <= n; i += i & -i) tree[i] += y;
-        } else {
-            out.push_back(prefix(y) - prefix(x));
-        }
-    }
-    return out;
-}
-```
-
-### Files
-```python file=problem.py
-import random
-
-from gymkit.spec import Problem
-
-
-def reference(n, ops):
-    tree = [0] * (n + 1)
-
-    def prefix(count):
-        s = 0
-        while count > 0:
-            s += tree[count]
-            count -= count & -count
-        return s
-
-    out = []
-    for kind, x, y in ops:
-        if kind == 0:
-            i = x + 1
-            while i <= n:
-                tree[i] += y
-                i += i & -i
-        else:
-            out.append(prefix(y) - prefix(x))
-    return out
-
-
-def rand_case(seed, n, m, top, wide=0.5, updates=0.5):
-    rng = random.Random(seed)
-    ops = []
-    for _ in range(m):
-        if rng.random() < updates:
-            ops.append([0, rng.randrange(n), rng.randrange(-top // 10, top + 1)])
-        else:
-            a, b = rng.randrange(n + 1), rng.randrange(n + 1)
-            if rng.random() < wide:  # wide ranges: summing them one by one is slow
-                a, b = rng.randrange(n // 20 + 1), n - rng.randrange(n // 20 + 1)
-            ops.append([1, min(a, b), max(a, b)])
-    return {"n": n, "ops": ops}
-
-
-def big():
-    return rand_case(3, 200_000, 250_000, 1_000_000_000, wide=0.9, updates=0.2)
-
-
-def extra():
-    return [rand_case(s, 9, 40, 20) for s in range(4)] + [{**big(), "_name": "200k seconds, 250k ops"}]
-
-
-CASES = [
-    [5, [[0, 1, 4], [0, 3, 2], [1, 0, 5], [1, 2, 4], [0, 1, -1], [1, 1, 2]]],
-    [1, [[1, 0, 1], [0, 0, 1000000000], [0, 0, 1000000000], [0, 0, 1000000000], [1, 0, 1], [1, 1, 1]]],
-    [3, [[1, 0, 0], [1, 3, 3]]],
-]
-
-
-def cases():
-    return [dict(zip(["n", "ops"], c)) for c in CASES] + extra()
-
-
-def build():
-    return Problem(slug="live_counts", title="Count requests with late updates", difficulty="medium",
-                   summary="Fenwick tree, prefix sums, long long, std::array", params=["n", "ops"],
-                   reference=reference, functional_cases=cases, performance_case=big)
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto n = gym::as<int>(args[0]);
-        auto ops = gym::as<std::vector<std::array<long long, 3>>>(args[1]);
-        return gym::timed([&] { return solve(n, ops); });
-    });
-}
-```
-
-### Editorial
-With one array of counts, an update is O(1) and a query O(n); with a prefix array, a query is O(1) and an update O(n). Either way 125 000 operations of the slow kind cost about 10¹⁰ steps. The Fenwick tree makes both O(log n), about 18 steps each for 200 000 seconds. The second fixed case adds 3 × 10⁹ to one second: 32-bit nodes overflow there. Corrections are just negative updates, since a Fenwick tree only needs addition and subtraction.
-
-## Chapter 9 review
-id: cpp_structures_review
-minutes: 5
-summary: How to recognize the right structure, and what to do when the operations come in the wrong order.
-concepts: review, graphs, choosing a data structure
-
-**Goal:** choose between the structures of this chapter. The next lab needs one of them and an idea.
-
-### What is the question?
-
-| Question | Use | Cost |
-|---|---|---|
-| What is the fewest number of steps? | Breadth-first search | O(V + E) for one start |
-| What can I reach? Which areas are connected? | Any search, once | O(V + E) for all areas |
-| Are these two connected, while connections **are added**? | Union-find | Almost O(1) for each operation |
-| The sum of a range, values never change | Prefix sums | O(1) for each question |
-| The sum of a range, values change | Fenwick tree | O(log n) for each operation |
-
-### Common mistakes
-
-| Symptom | Likely cause |
-|---|---|
-| The search never ends | Reached vertices aren't marked |
-| It is slow or uses a lot of memory | Marked when taken out instead of when put in |
-| Some paths are missing | An undirected edge was stored in one direction only |
-| Wrong group sizes | The size was read from a member instead of its root |
-| Wrong totals for large inputs | `int` instead of `long long` |
-
-### If the order doesn't suit you
-
-Each structure supports certain changes. Union-find can merge groups but not split them. Prefix sums allow no change at all. Before you look for a more powerful structure, ask two questions:
-
-1. **Do I know all operations in advance?** Then you may process them in a different order and put the answers in the right place at the end. Sorting the questions is one example.
-2. **What would be easy instead?** Describe the operation that the structure does well. Is there a way to look at the problem in which only this operation occurs?
-
-## Follow a failing network
-id: failing_links
-difficulty: medium
-minutes: 30
-summary: Report into how many parts a network falls apart while its links fail one after the other.
-concepts: mixed practice
-
-A network has `n` machines, numbered from 0 to `n - 1`, and a list of links. The link `(a, b)` connects the machines `a` and `b` in both directions. Then links fail, one after the other. `failures` contains the indexes of these links in the list, in the order of their failure. Each index occurs at most once.
-
-After each failure, count the **parts** of the network. Two machines are in the same part if they are connected, directly or through others. A machine without any links is a part of its own. Return one number for each failure.
-
-With `n = 4`, the links `(0, 1)`, `(1, 2)`, `(2, 0)`, `(2, 3)` and the failures `{0, 3, 1}`:
-
-| Failed link | Links left | Parts | Number |
-|---|---|---|---|
-| 0: `(0, 1)` | `(1, 2)`, `(2, 0)`, `(2, 3)` | {0, 1, 2, 3} | 1 |
-| 3: `(2, 3)` | `(1, 2)`, `(2, 0)` | {0, 1, 2}, {3} | 2 |
-| 1: `(1, 2)` | `(2, 0)` | {0, 2}, {1}, {3} | 3 |
-
-The result is `{1, 2, 3}`. The same two machines can be connected by several links, and a link can connect a machine to itself.
-
-There can be 100 000 machines, 200 000 links and 200 000 failures. Searching the whole network after each failure is too slow.
-
-### Hints
-- You know all failures before you have to give the first answer.
-- A failing link can split a part. Which structure from this chapter handles the opposite event well?
-- Imagine a video of the failures. What happens to the links when you play it backwards, and what does the network look like at the start of that video?
-
-### Starter
-```cpp
-#include <utility>
-#include <vector>
-
-std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& links, const std::vector<int>& failures) {
-    return {};
-}
-```
-
-### Solution
-```cpp
-#include <numeric>
-#include <utility>
-#include <vector>
-
-class Groups {
-public:
-    explicit Groups(int n) : parent_(n), size_(n, 1), count_(n) {
-        std::iota(parent_.begin(), parent_.end(), 0);
-    }
-
-    void unite(int a, int b) {
-        a = find(a);
-        b = find(b);
-        if (a == b) return;
-        if (size_[a] < size_[b]) std::swap(a, b);
-        parent_[b] = a;
-        size_[a] += size_[b];
-        --count_;
-    }
-
-    int count() const { return count_; }
-
-private:
-    int find(int x) {
-        while (parent_[x] != x) {
-            parent_[x] = parent_[parent_[x]];
-            x = parent_[x];
-        }
-        return x;
-    }
-
-    std::vector<int> parent_, size_;
-    int count_;
-};
-
-std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& links, const std::vector<int>& failures) {
-    std::vector<bool> fails(links.size(), false);
-    for (int i : failures) fails[i] = true;
-
-    Groups parts(n);                                     // the network after the last failure
-    for (std::size_t i = 0; i < links.size(); ++i) {
-        if (!fails[i]) parts.unite(links[i].first, links[i].second);
-    }
-
-    std::vector<int> out(failures.size());
-    for (std::size_t k = failures.size(); k-- > 0;) {    // backwards: repair one link after the other
-        out[k] = parts.count();
-        const auto& [a, b] = links[failures[k]];
-        parts.unite(a, b);
-    }
-    return out;
-}
-```
-
-### Files
-```python file=problem.py
-import random
-
-from gymkit.spec import Problem
-
-
-def reference(n, links, failures):
-    parent, parts, failed = list(range(n)), n, set(failures)
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    def unite(link):
-        a, b = find(link[0]), find(link[1])
-        parent[a] = b
-        return a != b
-
-    for i, link in enumerate(links):
-        if i not in failed:
-            parts -= unite(link)
-    out = []
-    for i in reversed(failures):
-        out.append(parts)
-        parts -= unite(links[i])
-    return out[::-1]
-
-
-CASES = [
-    [4, [[0, 1], [1, 2], [2, 0], [2, 3]], [0, 3, 1]],
-    [1, [], []],
-    [1, [[0, 0]], [0]],
-    [3, [[0, 1], [0, 1], [1, 2]], [0, 1]],
-    [3, [[0, 1], [0, 1], [1, 2]], [1, 2, 0]],
-    [5, [[0, 1]], [0]],
-    [6, [[0, 1], [2, 3], [4, 5], [1, 2], [3, 4]], [3, 4, 0, 1, 2]],
-    [4, [[0, 1], [2, 3]], []],
-]
-
-
-def generated(rng, n, m, k):
-    return {"n": n, "links": [[rng.randrange(n), rng.randrange(n)] for _ in range(m)],
-            "failures": rng.sample(range(m), k)}
-
-
-def big(seed=0):
-    rng = random.Random(seed)
-    n = 100_000
-    links = [[i, i + 1] for i in range(n - 1)] + [[rng.randrange(n), rng.randrange(n)] for _ in range(n + 1)]
-    return {"n": n, "links": links, "failures": rng.sample(range(2 * n), 2 * n)}
-
-
-def cases():
-    rng = random.Random(9)
-    out = [{"n": n, "links": links, "failures": failures} for n, links, failures in CASES]
-    for _ in range(20):
-        m = rng.randrange(1, 20)
-        out.append(generated(rng, rng.randrange(1, 12), m, rng.randrange(m + 1)))
-    return out + [{**big(1), "_name": "100 000 machines, 200 000 failures"}]
-
-
-def build():
-    return Problem(slug='failing_links', title='Follow a failing network', difficulty='medium', summary='mixed practice',
-                   params=['n', 'links', 'failures'], reference=reference, functional_cases=cases,
-                   performance_case=big, time_limit_ms={"cpp": 300})
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto n = gym::as<int>(args[0]);
-        auto links = gym::as<std::vector<std::pair<int, int>>>(args[1]);
-        auto failures = gym::as<std::vector<int>>(args[2]);
-        return gym::timed([&] { return solve(n, links, failures); });
-    });
-}
-```
-
-### Editorial
-Union-find can merge groups but not split them. Seen backwards, though, each failure is a repair, and a repair merges at most two parts. So start with the network after the last failure, which has only the links that never fail. Then go through the failures from the last to the first.
-
-The order inside the loop matters. The answer for failure `k` describes the network **after** it, so count first and then put the link back. Exchanging the two lines gives the numbers before each failure.
-
-`unite` reduces the count only if the two roots differ. This covers double links and links from a machine to itself: they never change the number of parts.
-
-`for (std::size_t k = failures.size(); k-- > 0;)` runs from the last index down to 0. The usual `k >= 0` would always be true for an unsigned type.
-
-This works because all failures are known in advance. Processing the operations in another order than they arrive is called working **offline**. The total time is almost linear, while a search after each failure takes O(V + E) every time.
-
-# 10 · Advanced algorithms
-Weighted shortest paths, dependency orders, dynamic programming and binary search on the answer.
-
-## Find the cheapest path
-id: cpp_dijkstra
-minutes: 11
-summary: Find the cheapest path through a network whose connections have different costs, with Dijkstra's algorithm.
-concepts: Dijkstra, priority_queue, weighted graphs, path reconstruction
-
-**Goal:** find the cheapest path when each connection has its own cost. You need adjacency lists, breadth-first search (chapter 9) and `std::priority_queue` (chapter 7).
-
-Data travels between five regions. The direct link from region 0 to region 1 takes 40 ms. The detour through region 2 takes 10 ms and then 20 ms, so it is faster although it has more steps. Breadth-first search counts steps and would choose the direct link.
-
-<figure>
-<svg viewBox="0 0 560 190" width="560" role="img" aria-label="Directed links with their times: 0 to 1 takes 40, 0 to 2 takes 10, 2 to 1 takes 20, 1 to 3 takes 5, 2 to 3 takes 60, 3 to 4 takes 1." style="max-width:100%;height:auto">
-<defs><marker id="dj-a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>
-<g fill="none" stroke="currentColor" stroke-width="1.5">
-<circle cx="50" cy="95" r="18"/><circle cx="210" cy="35" r="18"/><circle cx="210" cy="155" r="18"/><circle cx="370" cy="95" r="18"/><circle cx="510" cy="95" r="18"/>
-<path marker-end="url(#dj-a)" d="M67 89L191 42"/><path marker-end="url(#dj-a)" d="M67 101L191 148"/><path marker-end="url(#dj-a)" d="M210 137V55"/><path marker-end="url(#dj-a)" d="M227 41L351 88"/><path marker-end="url(#dj-a)" d="M227 149L351 102"/><path marker-end="url(#dj-a)" d="M388 95H490"/>
-</g>
-<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
-<text x="50" y="100">0</text><text x="210" y="40">1</text><text x="210" y="160">2</text><text x="370" y="100">3</text><text x="510" y="100">4</text>
-<text x="120" y="56">40</text><text x="120" y="142">10</text><text x="228" y="100">20</text><text x="300" y="56">5</text><text x="300" y="142">60</text><text x="438" y="86">1</text>
-</g>
-</svg>
-<figcaption>Five regions. Each arrow is a link with its time in milliseconds.</figcaption>
-</figure>
-
-A graph whose edges have a cost is a **weighted graph**. Its adjacency lists store two things for each edge: the vertex it leads to and the cost.
-
-### Always continue from the nearest vertex
-
-**Dijkstra's algorithm** keeps the smallest distance found so far for each vertex. It repeats two steps:
-
-1. Take the vertex with the smallest distance that isn't finished yet. Its distance is now final.
-2. Look at each edge that leaves it. If the path through this vertex is cheaper than the best one known for the neighbour, store the new distance.
-
-Why is the distance final? Every other path would have to go through a vertex that is at least as far away, and no edge makes a path cheaper. This only holds if **no cost is negative**. For negative costs there are other algorithms, such as Bellman-Ford.
-
-### A heap that contains outdated entries
-
-A `std::priority_queue` finds the nearest vertex quickly, but it can't change an entry that is already inside. So push a second entry when a distance improves. The better one comes out first. When the old one follows later, it no longer matches the stored distance, and you skip it.
-
-Each entry is a pair `(distance, vertex)`. Pairs are compared by their first member, so the distance has to come first. Here is the whole run:
-
-| Taken from the heap | New distances | Heap afterwards |
-|---|---|---|
-| `(0, 0)` | 1: 40, 2: 10 | `(10, 2)` `(40, 1)` |
-| `(10, 2)` | 1: 30, 3: 70 | `(30, 1)` `(40, 1)` `(70, 3)` |
-| `(30, 1)` | 3: 35 | `(35, 3)` `(40, 1)` `(70, 3)` |
-| `(35, 3)` | 4: 36 | `(36, 4)` `(40, 1)` `(70, 3)` |
-| `(36, 4)` | none | `(40, 1)` `(70, 3)` |
-| `(40, 1)` | outdated, 1 has 30 | `(70, 3)` |
-| `(70, 3)` | outdated, 3 has 35 | empty |
-
-Each edge adds at most one entry, and each heap operation takes O(log n). For `V` vertices and `E` edges, that is O((V + E) log V).
-
-To print the path as well, remember for each vertex **from where** you reached it. Then follow these entries from the target back to the start and reverse the result.
-
-### The complete program
-
-```cpp
-#include <algorithm>
-#include <cassert>
-#include <functional>
-#include <iostream>
-#include <limits>
-#include <queue>
-#include <utility>
-#include <vector>
-
-struct Link {
-    int to;
-    long long ms;
-};
-
-const long long UNREACHED = std::numeric_limits<long long>::max();
-
-struct Result {
-    std::vector<long long> dist;
-    std::vector<int> from;          // the vertex before this one, or -1
-};
-
-Result cheapest_from(int start, const std::vector<std::vector<Link>>& links) {
-    Result r{std::vector<long long>(links.size(), UNREACHED), std::vector<int>(links.size(), -1)};
-    using Entry = std::pair<long long, int>;     // (distance, vertex)
-    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> heap;    // smallest first
-    r.dist[start] = 0;
-    heap.push({0, start});
-    while (!heap.empty()) {
-        auto [d, v] = heap.top();
-        heap.pop();
-        if (d != r.dist[v]) continue;            // outdated
-        for (const Link& link : links[v]) {
-            if (d + link.ms < r.dist[link.to]) {
-                r.dist[link.to] = d + link.ms;
-                r.from[link.to] = v;
-                heap.push({r.dist[link.to], link.to});
-            }
-        }
-    }
-    return r;
-}
-
-int main() {
-    std::vector<std::vector<Link>> links(5);
-    links[0] = {{1, 40}, {2, 10}};
-    links[1] = {{3, 5}};
-    links[2] = {{1, 20}, {3, 60}};
-    links[3] = {{4, 1}};
-
-    Result r = cheapest_from(0, links);
-    assert(r.dist[1] == 30);
-    assert(r.dist[4] == 36);
-    assert(cheapest_from(4, links).dist[0] == UNREACHED);
-
-    std::vector<int> path;
-    for (int v = 4; v != -1; v = r.from[v]) path.push_back(v);
-    std::reverse(path.begin(), path.end());
-    std::cout << r.dist[4] << " ms:";
-    for (int v : path) std::cout << ' ' << v;
-    std::cout << '\n';
-}
-```
-
-This program prints `36 ms: 0 2 1 3 4`.
-
-The distances are `long long`: 100 000 edges that cost a million each add up to 10¹¹, which doesn't fit into an `int`.
-
-### Practice
-
-1. Change the time of the link from 0 to 1 to 25. What are the path and its time now? (0, 1, 3, 4 in 31 ms.) Undo it.
-2. Count how many entries are skipped as outdated. (Two, as in the table.)
-3. Remove the line that skips outdated entries. Does the result change? (No. The edges are only looked at more often, which can take much longer in a large network.)
-
-**Further reading:** [`std::priority_queue`](https://en.cppreference.com/w/cpp/container/priority_queue)
-
-## Find the cheapest replication routes
-id: cheapest_route
-difficulty: medium
-minutes: 20
-concepts: Dijkstra, priority_queue, long long, adjacency lists
-
-A backup system copies data from one data center to all others over metered links. Data centers are `0` to `n - 1`, and each link `{a, b, cost}` sends data from `a` to `b` at a non-negative `cost` (up to 10⁶; links are one-way and may repeat). Return a vector of `n` costs: the cheapest total cost from `source` to each data center, `0` for `source`, `-1` if unreachable.
-
-`n = 4`, links `{0,1,5} {0,2,1} {2,1,2} {1,3,1}`, `source = 0` gives `{0, 3, 1, 4}`.
-
-The grader sends 100 000 data centers and 250 000 links, with routes over 10⁵ links whose totals don't fit in `int`. Scanning every data center to pick the next one, or relaxing all links until nothing changes, is too slow.
-
-### Hints
-- Adjacency lists of `(to, cost)`; `dist` as `long long`, starting at a large value.
-- A `std::priority_queue` of `(distance, vertex)` with `std::greater<>`; skip an entry whose distance is larger than `dist[v]`.
-
-### Starter
-```cpp
-#include <array>
-#include <vector>
-
-std::vector<long long> solve(int n, const std::vector<std::array<int, 3>>& links, int source) {
-    return {};
-}
-```
-
-### Solution
-```cpp
-#include <array>
-#include <functional>
-#include <limits>
-#include <queue>
-#include <utility>
-#include <vector>
-
-std::vector<long long> solve(int n, const std::vector<std::array<int, 3>>& links, int source) {
-    std::vector<std::vector<std::pair<int, int>>> adj(n);
-    for (const auto& [a, b, cost] : links) adj[a].push_back({b, cost});
-    const long long INF = std::numeric_limits<long long>::max();
-    std::vector<long long> dist(n, INF);
-    using Item = std::pair<long long, int>;
-    std::priority_queue<Item, std::vector<Item>, std::greater<>> heap;
-    dist[source] = 0;
-    heap.push({0, source});
-    while (!heap.empty()) {
-        auto [d, v] = heap.top();
-        heap.pop();
-        if (d != dist[v]) continue;
-        for (auto [w, cost] : adj[v]) {
-            if (d + cost < dist[w]) {
-                dist[w] = d + cost;
-                heap.push({dist[w], w});
-            }
-        }
-    }
-    for (auto& d : dist) if (d == INF) d = -1;
-    return dist;
-}
-```
-
-### Files
-```python file=problem.py
-import heapq
-import random
-
-from gymkit.spec import Problem
-
-
-def reference(n, links, source):
-    adj = [[] for _ in range(n)]
-    for a, b, c in links:
-        adj[a].append((b, c))
-    INF = float("inf")
-    dist = [INF] * n
-    dist[source] = 0
-    heap = [(0, source)]
-    while heap:
-        d, v = heapq.heappop(heap)
-        if d != dist[v]:
-            continue
-        for w, c in adj[v]:
-            if d + c < dist[w]:
-                dist[w] = d + c
-                heapq.heappush(heap, (dist[w], w))
-    return [-1 if d == INF else d for d in dist]
-
-
-def rand_case(seed, n, m, top, chain):
-    rng = random.Random(seed)
-    order = list(range(n))
-    rng.shuffle(order)
-    # a long chain, so the cheapest routes run over tens of thousands of links
-    links = [[order[i], order[i + 1], rng.randrange(top // 2, top + 1)] for i in range(chain - 1)]
-    while len(links) < m:
-        if rng.random() < 0.5:  # into data centers off the chain: reachable, but no shortcut
-            links.append([order[rng.randrange(n)], order[rng.randrange(chain, n)], rng.randrange(top + 1)])
-        else:  # backwards along the chain: no shortcut either
-            i, j = sorted((rng.randrange(chain), rng.randrange(chain)))
-            links.append([order[j], order[i], rng.randrange(top + 1)])
-    rng.shuffle(links)
-    return {"n": n, "links": links, "source": order[0]}
-
-
-def big():
-    return rand_case(5, 100_000, 250_000, 1_000_000, 90_000)
-
-
-def extra():
-    return [rand_case(s, 20, 60, 50, 10) for s in range(4)] + [{**big(), "_name": "100k data centers, 250k links"}]
-
-
-CASES = [
-    [4, [[0, 1, 5], [0, 2, 1], [2, 1, 2], [1, 3, 1]], 0],
-    [1, [], 0],
-    [3, [[0, 1, 0], [1, 2, 0], [0, 2, 7]], 0],
-    [3, [[1, 0, 4], [0, 1, 4], [0, 1, 2]], 1],
-    [3, [[0, 1, 1000000], [1, 2, 1000000], [2, 0, 1000000]], 2],
-]
-
-
-def cases():
-    return [dict(zip(["n", "links", "source"], c)) for c in CASES] + extra()
-
-
-def build():
-    return Problem(slug="cheapest_route", title="Find the cheapest replication routes", difficulty="medium",
-                   summary="Dijkstra, priority_queue, long long, adjacency lists", params=["n", "links", "source"],
-                   reference=reference, functional_cases=cases, performance_case=big)
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto n = gym::as<int>(args[0]);
-        auto links = gym::as<std::vector<std::array<int, 3>>>(args[1]);
-        auto source = gym::as<int>(args[2]);
-        return gym::timed([&] { return solve(n, links, source); });
-    });
-}
-```
-
-### Editorial
-The array version of Dijkstra (scan all vertices for the smallest unfinished distance) is O(V²), 10¹⁰ steps for 100 000 data centers; Bellman-Ford is O(V · E) on the long chain. The heap version is O((V + E) log V). Two details decide correctness. Distances are `long long`, because the chain of 90 000 links totals around 7 × 10¹⁰. And a popped entry whose distance no longer matches `dist[v]` is skipped; without that check the algorithm stays correct but can relax the same vertex's links many times, which turns it quadratic on dense graphs. `INF + cost` would overflow, but it never happens: only finished vertices, whose distance is finite, relax their links.
-
-## Order tasks by their dependencies
-id: cpp_toposort
-minutes: 9
-summary: Put tasks in an order in which each one comes after everything it needs, and notice when that is impossible.
-concepts: topological sort, Kahn's algorithm, in-degree, cycle detection
-
-**Goal:** find an order for tasks that depend on each other. You need directed graphs and queues.
-
-A release consists of five steps. You can only test what is compiled, and only compile what is fetched. Build tools, package managers and spreadsheets all have to find such an order.
-
-<figure>
-<svg viewBox="0 0 560 170" width="560" role="img" aria-label="Fetch comes before compile and docs. Compile comes before test and package. Test comes before package." style="max-width:100%;height:auto">
-<defs><marker id="tp-a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>
-<g fill="none" stroke="currentColor" stroke-width="1.5">
-<rect x="10" y="64" width="100" height="36" rx="7"/><rect x="160" y="24" width="100" height="36" rx="7"/><rect x="310" y="24" width="100" height="36" rx="7"/><rect x="450" y="94" width="100" height="36" rx="7"/><rect x="160" y="124" width="100" height="36" rx="7"/>
-<path marker-end="url(#tp-a)" d="M110 74L158 48"/><path marker-end="url(#tp-a)" d="M110 90L158 134"/><path marker-end="url(#tp-a)" d="M260 42H308"/><path marker-end="url(#tp-a)" d="M240 60L448 108"/><path marker-end="url(#tp-a)" d="M390 60L470 92"/>
-</g>
-<g font-family="monospace" font-size="14" fill="currentColor" stroke="none" text-anchor="middle">
-<text x="60" y="87">0 fetch</text><text x="210" y="47">1 compile</text><text x="360" y="47">2 test</text><text x="500" y="117">3 package</text><text x="210" y="147">4 docs</text>
-</g>
-</svg>
-<figcaption>An arrow leads from a task to each task that needs it.</figcaption>
-</figure>
-
-An order in which every arrow points forward is a **topological order**. There can be several: `docs` may come right after `fetch` or at the very end.
-
-### Count what each task is waiting for
-
-The number of arrows that lead **to** a task is its **in-degree**. A task with in-degree 0 isn't waiting for anything, so it can come next. When it is done, every task that needed it waits for one task less.
-
-This is **Kahn's algorithm**. A queue contains the tasks that are ready:
-
-| Done | Still waiting for: compile | test | package | docs | Ready afterwards |
-|---|---|---|---|---|---|
-| nothing yet | 1 | 1 | 2 | 1 | fetch |
-| fetch | 0 | 1 | 2 | 0 | compile, docs |
-| compile | | 0 | 1 | 0 | docs, test |
-| docs | | 0 | 1 | | test |
-| test | | | 0 | | package |
-| package | | | | | none |
-
-Each task and each arrow is handled once: O(V + E).
-
-### When no order exists
-
-If `compile` needs `test` and `test` needs `compile`, neither can ever start. Such a circle is a **cycle**. You don't have to look for it: the tasks in a cycle never reach in-degree 0, so they never enter the queue. If the result contains fewer than `n` tasks, there is a cycle.
-
-### Which of the possible orders?
-
-The container for the ready tasks decides:
-
-| Container | Next task |
-|---|---|
-| `std::queue` | The one that has been ready the longest |
-| `std::priority_queue` with `std::greater<int>` | The one with the smallest number |
-
-The second one costs O(log n) for each task. Use it if the result has to be the same for everybody, whatever the order of the input.
-
-### The complete program
-
-```cpp
-#include <cassert>
-#include <iostream>
-#include <queue>
-#include <string>
-#include <utility>
-#include <vector>
-
-// An order in which `before` precedes `after` for each pair, or {} if there is a cycle.
-std::vector<int> task_order(int n, const std::vector<std::pair<int, int>>& pairs) {
-    std::vector<std::vector<int>> needed_by(n);
-    std::vector<int> waits_for(n, 0);
-    for (const auto& [before, after] : pairs) {
-        needed_by[before].push_back(after);
-        ++waits_for[after];
-    }
-
-    std::queue<int> ready;
-    for (int v = 0; v < n; ++v) {
-        if (waits_for[v] == 0) ready.push(v);
-    }
-
-    std::vector<int> order;
-    while (!ready.empty()) {
-        int v = ready.front();
-        ready.pop();
-        order.push_back(v);
-        for (int w : needed_by[v]) {
-            --waits_for[w];
-            if (waits_for[w] == 0) ready.push(w);
-        }
-    }
-    if (static_cast<int>(order.size()) < n) return {};      // the others wait for each other
-    return order;
-}
-
-int main() {
-    std::vector<std::string> name{"fetch", "compile", "test", "package", "docs"};
-    std::vector<std::pair<int, int>> pairs{{0, 1}, {1, 2}, {1, 3}, {2, 3}, {0, 4}};
-    std::vector<int> order = task_order(5, pairs);
-    assert((order == std::vector<int>{0, 1, 4, 2, 3}));
-    assert(task_order(2, {{0, 1}, {1, 0}}).empty());
-    for (int v : order) std::cout << name[v] << ' ';
-    std::cout << '\n';
-}
-```
-
-This program prints `fetch compile docs test package`.
-
-### Practice
-
-1. Use a `std::priority_queue` that returns the smallest number first. Which order do you get? (0, 1, 2, 3, 4.) Undo it.
-2. Add the pair `{3, 1}`. Which tasks can still be done before everything stops? (`fetch` and `docs`.)
-3. In that case, print the tasks that are left over. How do you recognize them? (Their number in `waits_for` is greater than 0.) They are in a cycle or need a task from one.
-
-**Further reading:** [Topological sorting](https://en.wikipedia.org/wiki/Topological_sorting)
-
-## Plan a deploy order
-id: deploy_order
-difficulty: medium
-minutes: 20
-concepts: topological sort, Kahn's algorithm, priority_queue, cycle detection
-
-A release tool deploys `n` services, `0` to `n - 1`. Each pair `(a, b)` in `deps` means `a` must be deployed before `b`; pairs may repeat. Return a deploy order that respects every pair and, among all such orders, is the **lexicographically smallest**: at each step deploy the smallest-numbered service whose prerequisites are all done. If the dependencies form a cycle, return an empty vector.
-
-`n = 4`, `deps = {(2, 0), (1, 0), (3, 1)}` gives `{2, 3, 1, 0}`. With `(0, 2)` added there is a cycle and the result is `{}`.
-
-The grader sends 100 000 services and 200 000 dependencies. Rescanning all services for the smallest ready one at each step is too slow.
-
-### Hints
-- Kahn's algorithm with in-degrees. Count a repeated pair each time you see it, and decrement once per pair.
-- Keep the ready services in a min-heap, `std::priority_queue<int, std::vector<int>, std::greater<int>>`.
-
-### Starter
-```cpp
-#include <utility>
-#include <vector>
-
-std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& deps) {
-    return {};
-}
-```
-
-### Solution
-```cpp
-#include <functional>
-#include <queue>
-#include <utility>
-#include <vector>
-
-std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& deps) {
-    std::vector<std::vector<int>> next(n);
-    std::vector<int> indegree(n, 0);
-    for (auto [a, b] : deps) {
-        next[a].push_back(b);
-        ++indegree[b];
-    }
-    std::priority_queue<int, std::vector<int>, std::greater<int>> ready;
-    for (int v = 0; v < n; ++v)
-        if (indegree[v] == 0) ready.push(v);
-    std::vector<int> order;
-    order.reserve(n);
-    while (!ready.empty()) {
-        int v = ready.top();
-        ready.pop();
-        order.push_back(v);
-        for (int w : next[v])
-            if (--indegree[w] == 0) ready.push(w);
-    }
-    if (static_cast<int>(order.size()) != n) return {};
-    return order;
-}
-```
-
-### Files
-```python file=problem.py
-import heapq
-import random
-
-from gymkit.spec import Problem
-
-
-def reference(n, deps):
-    nxt = [[] for _ in range(n)]
-    indeg = [0] * n
-    for a, b in deps:
-        nxt[a].append(b)
-        indeg[b] += 1
-    ready = [v for v in range(n) if indeg[v] == 0]
-    heapq.heapify(ready)
-    order = []
-    while ready:
-        v = heapq.heappop(ready)
-        order.append(v)
-        for w in nxt[v]:
-            indeg[w] -= 1
-            if indeg[w] == 0:
-                heapq.heappush(ready, w)
-    return order if len(order) == n else []
-
-
-def rand_case(seed, n, m, cycle):
-    rng = random.Random(seed)
-    rank = list(range(n))
-    rng.shuffle(rank)  # a hidden valid order
-    deps = []
-    for _ in range(m):
-        i, j = sorted(rng.sample(range(n), 2))
-        deps.append([rank[i], rank[j]])
-    if cycle:
-        deps.append([rank[n - 1], rank[0]])
-    rng.shuffle(deps)
-    return {"n": n, "deps": deps}
-
-
-def big(cycle=False):
-    return rand_case(7, 100_000, 200_000, cycle)
-
-
-def extra():
-    small = [rand_case(s, 8, 12, s == 3) for s in range(5)]
-    return small + [{**big(), "_name": "100k services, 200k dependencies"}]
-
-
-CASES = [
-    [4, [[2, 0], [1, 0], [3, 1]]],
-    [4, [[2, 0], [1, 0], [3, 1], [0, 2]]],
-    [1, []],
-    [3, [[0, 1], [0, 1], [1, 2]]],
-    [2, [[1, 1]]],
-    [5, []],
-]
-
-
-def cases():
-    return [dict(zip(["n", "deps"], c)) for c in CASES] + extra()
-
-
-def build():
-    return Problem(slug="deploy_order", title="Plan a deploy order", difficulty="medium",
-                   summary="topological sort, Kahn's algorithm, priority_queue, cycle detection", params=["n", "deps"],
-                   reference=reference, functional_cases=cases, performance_case=big)
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto n = gym::as<int>(args[0]);
-        auto deps = gym::as<std::vector<std::pair<int, int>>>(args[1]);
-        return gym::timed([&] { return solve(n, deps); });
-    });
-}
-```
-
-### Editorial
-Any topological sort is O(V + E); asking for the smallest order adds a priority: the heap makes it O((V + E) log V). Scanning all services for the smallest ready one at each step is O(V²), 10¹⁰ for this input. A DFS-based topological sort (reverse postorder) is just as fast but doesn't give the smallest order. Repeated pairs are safe as long as they're counted symmetrically: each copy adds one to the in-degree and each copy is decremented once. A self-dependency `(1, 1)` is a cycle of length one: service 1 never becomes ready, so the result is empty.
-
-## Build an answer from smaller answers
-id: cpp_dp
-minutes: 10
-summary: Solve a problem with dynamic programming: define the smaller problems, connect them with a rule and fill a table.
-concepts: dynamic programming, recurrences, tables, greedy
-
-**Goal:** solve a problem by solving smaller versions of it first. You need vectors and loops.
-
-A machine gives change with coins of 1, 4 and 5 cents. What is the smallest number of coins for 8 cents?
-
-An obvious method takes the largest coin that fits, again and again. Such a method, which always takes what looks best at the moment, is called **greedy**. Here it takes 5 + 1 + 1 + 1, four coins. But 4 + 4 needs only two. So we have to compare the possibilities without trying every combination.
-
-### Look at the last step
-
-Suppose someone hands you the best solution for 8 cents. Its last coin is a 1, a 4 or a 5. Without that coin, what remains is a best solution for 7, 4 or 3 cents. If you know these three answers, the answer for 8 is one more than the smallest of them:
-
-| Last coin | Remaining amount | Coins for it | Total |
-|---|---|---|---|
-| 1 | 7 | 3 | 4 |
-| 4 | 4 | 1 | **2** |
-| 5 | 3 | 3 | 4 |
-
-**Dynamic programming** stores the answers to all smaller problems in a table and calculates each one only once. You make four decisions:
-
-| Decision | Question | Here |
-|---|---|---|
-| **State** | What does one entry mean? | `best[a]` is the smallest number of coins for `a` cents |
-| **Rule** | How does it follow from smaller entries? | `best[a]` = 1 + the smallest `best[a - c]` over all coins `c` |
-| **Start** | Which entries are known without the rule? | `best[0]` is 0 |
-| **Order** | When is everything the rule reads already there? | From small to large amounts |
-
-If you can write the state down in one precise sentence, the rest usually follows. The filled table:
-
-| `a` | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
-|---|---|---|---|---|---|---|---|---|---|
-| `best[a]` | 0 | 1 | 2 | 3 | 1 | 1 | 2 | 3 | 2 |
-
-### Why not simply call the function again?
-
-You can write the rule as a function that calls itself. It is correct, but it calculates the same amounts again and again: the answer for 3 cents is needed for 4, 7 and 8 cents, and each of those is needed several times as well. The number of calls grows exponentially: 30 cents already need more than 250 000 calls. The table needs one step per amount and coin.
-
-### Entries without a solution
-
-With coins of 4 and 6 cents, you can't pay 7. Such entries need a value that is larger than every real answer. `amount + 1` is enough, because no solution needs more than `amount` coins. `INT_MAX` is a trap: the rule adds 1 to it, and the addition overflows.
-
-### The complete program
-
-```cpp
-#include <algorithm>
-#include <cassert>
-#include <iostream>
-#include <vector>
-
-// The smallest number of coins that add up to amount, or -1 if there is none.
-int fewest_coins(const std::vector<int>& coins, int amount) {
-    const int NONE = amount + 1;                 // larger than every real answer
-    std::vector<int> best(amount + 1, NONE);     // best[a]: the fewest coins for a
-    best[0] = 0;
-    for (int a = 1; a <= amount; ++a) {
-        for (int c : coins) {
-            if (c <= a) best[a] = std::min(best[a], best[a - c] + 1);
-        }
-    }
-    return best[amount] == NONE ? -1 : best[amount];
-}
-
-int main() {
-    assert(fewest_coins({1, 4, 5}, 8) == 2);
-    assert(fewest_coins({4, 6}, 7) == -1);
-    assert(fewest_coins({4, 6}, 0) == 0);
-    std::cout << fewest_coins({1, 4, 5}, 8) << ' ' << fewest_coins({1, 4, 5}, 1'000'000) << '\n';
-}
-```
-
-This program prints `2 200000`.
-
-### Practice
-
-1. Set `NONE` to `INT_MAX` (from `<climits>`) and run the program with `-fsanitize=undefined`. What is reported? (A signed integer overflow, in the call with the coins 4 and 6.) Undo it.
-2. For each amount, also store the last coin that was used. Then print the coins for 8 cents. (4 and 4.)
-3. Change the question: in how many **ways** can you pay 8 cents if the order of the coins matters? The state is `ways[a]`, and `ways[0]` is 1. (11.)
-
-## Compare two sequences with a table
-id: cpp_dp_tables
-minutes: 9
-summary: Use a table with two dimensions for problems on two sequences, and store only the rows you still need.
-concepts: dynamic programming, longest common subsequence, rolling arrays
-
-**Goal:** apply dynamic programming to two sequences at once, with little memory. You need the four decisions from the last lesson.
-
-How similar are the words `form` and `from`? One measure is the longest sequence of characters that occurs in both, in the same order but not necessarily side by side. For these words it has 3 characters, for example `fom`. This is the **longest common subsequence**. Tools that show the differences between two files work in a similar way, with lines instead of characters.
-
-### One entry for two beginnings
-
-A smaller version of the problem compares only the beginnings of the two words. So the state needs two numbers:
-
-| Decision | Here |
-|---|---|
-| **State** | `len[i][j]` is the answer for the first `i` characters of `a` and the first `j` characters of `b` |
-| **Rule** | See below |
-| **Start** | Row 0 and column 0 are 0, because one of the beginnings is empty |
-| **Order** | Row by row, from left to right |
-
-For the rule, look at the last characters of the two beginnings, `a[i - 1]` and `b[j - 1]`:
-
-| The last characters | Then | Entry |
-|---|---|---|
-| are equal | use both | `len[i-1][j-1] + 1` |
-| differ | at least one of them isn't used, so leave out one or the other | the larger one of `len[i-1][j]` and `len[i][j-1]` |
-
-The table for `form` (rows) and `from` (columns):
-
-| | – | f | r | o | m |
-|---|---|---|---|---|---|
-| **–** | 0 | 0 | 0 | 0 | 0 |
-| **f** | 0 | 1 | 1 | 1 | 1 |
-| **o** | 0 | 1 | 1 | 2 | 2 |
-| **r** | 0 | 1 | 2 | 2 | 2 |
-| **m** | 0 | 1 | 2 | 2 | **3** |
-
-The answer is in the last entry. The indexes are the most common source of mistakes: row `i` belongs to the character `a[i - 1]`, because row 0 stands for the empty beginning.
-
-### Two rows are enough
-
-The rule reads only the current row and the one before it. So store two rows and exchange them after each row. `std::swap` of two vectors exchanges only their pointers, not the elements.
-
-For two sequences of 10 000 elements, the full table of `int` values takes 400 MB. Two rows take 80 KB. The price: you get the length, but you can no longer walk back through the table to find **which** characters belong to the result.
-
-The time stays the same: one step for each entry, O(n · m).
-
-### The complete program
-
-```cpp
-#include <algorithm>
-#include <cassert>
-#include <iostream>
-#include <string>
-#include <utility>
-#include <vector>
-
-// The length of the longest common subsequence.
-int common_length(const std::string& a, const std::string& b) {
-    std::vector<int> above(b.size() + 1, 0);        // row i - 1
-    std::vector<int> row(b.size() + 1, 0);          // row i
-    for (std::size_t i = 1; i <= a.size(); ++i) {
-        for (std::size_t j = 1; j <= b.size(); ++j) {
-            if (a[i - 1] == b[j - 1]) {
-                row[j] = above[j - 1] + 1;
-            } else {
-                row[j] = std::max(above[j], row[j - 1]);
-            }
-        }
-        std::swap(above, row);                      // the finished row is now above
-    }
-    return above[b.size()];
-}
-
-int main() {
-    assert(common_length("form", "from") == 3);
-    assert(common_length("", "from") == 0);
-    assert(common_length("abc", "xyz") == 0);
-    std::cout << common_length("form", "from") << ' ' << common_length("timeout", "time_out") << '\n';
-}
-```
-
-This program prints `3 7`.
-
-### Practice
-
-1. Remove the call of `std::swap`. What does the function return now? (Always 0: `above` never changes.) Undo it.
-2. The memory depends on the length of `b`. Call the function so that the shorter string is always `b`. Does the result change? (No, the question is symmetric.)
-3. Store the full table. Then start in the last entry and walk back to print the common characters: step diagonally if they are equal, otherwise towards the larger neighbour.
-
-**Further reading:** [Longest common subsequence](https://en.wikipedia.org/wiki/Longest_common_subsequence)
-
-## Price a config diff
-id: diff_cost
-difficulty: medium
-minutes: 22
-concepts: dynamic programming, edit distance, rolling arrays, std::string
-
-A config review tool estimates how much changed between two versions of a file, line by line. Turning the lines `a` into the lines `b` can insert a line (cost `ins`), delete a line (cost `del`) or replace one line with another (cost `sub`); keeping an identical line is free. Return the minimum total cost. All costs are between 0 and 1000.
-
-`a = {"port=80", "debug=1", "user=web"}`, `b = {"port=8080", "user=web"}` with `ins = 1, del = 1, sub = 1` gives 2 (replace the first line, delete the second). With `sub = 5` it gives 3 (delete two lines, insert one).
-
-The grader sends files of up to 3 000 lines each. Trying alignments recursively without remembering results never finishes.
-
-### Hints
-- `cost[i][j]` is the cheapest way to turn the first `i` lines of `a` into the first `j` lines of `b`. Row 0 is `j * ins`, column 0 is `i * del`.
-- `cost[i][j]` is the minimum of `cost[i-1][j] + del`, `cost[i][j-1] + ins`, and `cost[i-1][j-1] + (a[i-1] == b[j-1] ? 0 : sub)`. Keep two rows.
-
-### Starter
-```cpp
-#include <string>
-#include <vector>
-
-long long solve(const std::vector<std::string>& a, const std::vector<std::string>& b, int ins, int del, int sub) {
-    return 0;
-}
-```
-
-### Solution
-```cpp
-#include <algorithm>
-#include <string>
-#include <vector>
-
-long long solve(const std::vector<std::string>& a, const std::vector<std::string>& b, int ins, int del, int sub) {
-    std::vector<long long> prev(b.size() + 1), cur(b.size() + 1);
-    for (std::size_t j = 0; j <= b.size(); ++j) prev[j] = static_cast<long long>(j) * ins;
-    for (std::size_t i = 1; i <= a.size(); ++i) {
-        cur[0] = static_cast<long long>(i) * del;
-        for (std::size_t j = 1; j <= b.size(); ++j) {
-            long long keep = prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : sub);
-            cur[j] = std::min({prev[j] + del, cur[j - 1] + ins, keep});
-        }
-        std::swap(prev, cur);
-    }
-    return prev[b.size()];
-}
-```
-
-### Files
-```python file=problem.py
-import random
-
-from gymkit.spec import Problem
-
-
-def reference(a, b, ins, dele, sub):
-    prev = [j * ins for j in range(len(b) + 1)]
-    for i in range(1, len(a) + 1):
-        cur = [i * dele] + [0] * len(b)
-        ai = a[i - 1]
-        for j in range(1, len(b) + 1):
-            keep = prev[j - 1] + (0 if ai == b[j - 1] else sub)
-            cur[j] = min(prev[j] + dele, cur[j - 1] + ins, keep)
-        prev = cur
-    return prev[len(b)]
-
-
-def edited(seed, n, vocab):
-    rng = random.Random(seed)
-    a = [f"key{rng.randrange(vocab)}={rng.randrange(4)}" for _ in range(n)]
-    b = []
-    for line in a:
-        r = rng.random()
-        if r < 0.1:
-            continue
-        if r < 0.2:
-            b.append(f"key{rng.randrange(vocab)}={rng.randrange(4)}")
-        else:
-            b.append(line)
-        if rng.random() < 0.1:
-            b.append(f"new{rng.randrange(vocab)}=1")
-    return a, b
-
-
-def case(seed, n, vocab, costs):
-    a, b = edited(seed, n, vocab)
-    return {"a": a, "b": b, "ins": costs[0], "dele": costs[1], "sub": costs[2]}
-
-
-def big():
-    return case(1, 3000, 50, (3, 2, 4))
-
-
-def extra():
-    return [case(s, 12, 4, c) for s, c in enumerate([(1, 1, 1), (1, 1, 5), (3, 0, 2), (0, 7, 7)])] + [
-        {**big(), "_name": "3 000 lines"}]
-
-
-CASES = [
-    [["port=80", "debug=1", "user=web"], ["port=8080", "user=web"], 1, 1, 1],
-    [["port=80", "debug=1", "user=web"], ["port=8080", "user=web"], 1, 1, 5],
-    [[], ["a", "b"], 4, 1, 1],
-    [["a", "b"], [], 4, 1, 1],
-    [[], [], 1, 1, 1],
-    [["x"] * 5, ["x"] * 5, 1000, 1000, 1000],
-]
-
-
-def cases():
-    return [dict(zip(["a", "b", "ins", "dele", "sub"], c)) for c in CASES] + extra()
-
-
-def build():
-    return Problem(slug="diff_cost", title="Price a config diff", difficulty="medium",
-                   summary="dynamic programming, edit distance, rolling arrays, std::string",
-                   params=["a", "b", "ins", "dele", "sub"],
-                   reference=reference, functional_cases=cases, performance_case=big)
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto a = gym::as<std::vector<std::string>>(args[0]);
-        auto b = gym::as<std::vector<std::string>>(args[1]);
-        auto ins = gym::as<int>(args[2]);
-        auto del = gym::as<int>(args[3]);
-        auto sub = gym::as<int>(args[4]);
-        return gym::timed([&] { return solve(a, b, ins, del, sub); });
-    });
-}
-```
-
-### Editorial
-This is edit distance with weighted operations, O(n·m) time: 9 million cells for two 3 000-line files. Two rows keep memory at O(m); the full table of `long long` would be 72 MB. Comparing lines costs up to their length, so in a real diff tool you hash each distinct line to an integer first, and then compare integers. The weights matter: when `sub > ins + del`, a replacement is never used, because deleting and inserting is cheaper, and the recurrence finds that without a special case. Tools like `git diff` use Myers' algorithm instead, which is O((n + m)·D) for D differences, much faster when the files are mostly the same.
-
-## Search for the answer itself
-id: cpp_answer_search
-minutes: 9
-summary: If you can check quickly whether a value is enough, find the smallest one that is with binary search.
-concepts: binary search, monotone predicates, greedy checks, overflow
-
-**Goal:** turn "what is the smallest value?" into a few questions of the form "is this value enough?". You need binary search from chapter 8.
-
-Four files of 300, 900, 120 and 40 MB have to be downloaded one after the other within 14 seconds. Each file takes a whole number of seconds, rounded up. What is the lowest rate that is fast enough?
-
-It is hard to calculate the rate directly because of the rounding. But for a given rate, the check is easy: add up the seconds.
-
-| Rate in MB/s | Seconds for the files | Total | Within 14 seconds? |
-|---|---|---|---|
-| 50 | 6 + 18 + 3 + 1 | 28 | no |
-| 100 | 3 + 9 + 2 + 1 | 15 | no |
-| 112 | 3 + 9 + 2 + 1 | 15 | no |
-| 113 | 3 + 8 + 2 + 1 | 14 | **yes** |
-| 200 | 2 + 5 + 1 + 1 | 9 | yes |
-
-A higher rate never takes longer. So the answers are "no" up to some rate and "yes" from there on. A condition that changes only once like this is **monotone**, and binary search finds the place where it changes. You search neither an array nor the files, but the **possible answers**.
-
-### Keep one value on each side
-
-Store two values with a fixed meaning:
-
-| Variable | Meaning | At the start |
-|---|---|---|
-| `low` | is **not** enough | 0, because nothing arrives |
-| `high` | is enough | 900, because each file then takes one second |
-
-Check the value in the middle and move the side that it belongs to. When the two are neighbours, `high` is the smallest value that is enough.
-
-Choose the start values so that their meaning is true for certain. If you aren't sure about `high`, take a larger value: each doubling costs only one more step. Even a range of 10¹² needs only 40 checks.
-
-### Three details
-
-| Detail | Reason |
-|---|---|
-| `low + (high - low) / 2` | `low + high` can overflow |
-| `(size + rate - 1) / rate` | Rounds up, because the division of integers rounds down |
-| Return as soon as the total is too large | It is faster, and the sum can't grow until it overflows |
-
-The check is usually greedy: go through the elements in order and count what is needed. Most of the thinking goes into this check. The search around it is always the same.
-
-### The complete program
-
-```cpp
-#include <algorithm>
-#include <cassert>
-#include <iostream>
-#include <vector>
-
-// Are all files downloaded within the limit at this rate?
-bool fast_enough(const std::vector<long long>& files, long long rate, long long limit) {
-    long long seconds = 0;
-    for (long long size : files) {
-        seconds += (size + rate - 1) / rate;        // rounded up
-        if (seconds > limit) return false;
-    }
-    return true;
-}
-
-// The lowest rate that is fast enough. Requires at least one second per file.
-long long lowest_rate(const std::vector<long long>& files, long long limit) {
-    assert(!files.empty() && limit >= static_cast<long long>(files.size()));
-    long long low = 0;                                             // not enough
-    long long high = *std::max_element(files.begin(), files.end());    // enough
-    while (high - low > 1) {
-        long long middle = low + (high - low) / 2;
-        if (fast_enough(files, middle, limit)) {
-            high = middle;
-        } else {
-            low = middle;
-        }
-    }
-    return high;
-}
-
-int main() {
-    std::vector<long long> files{300, 900, 120, 40};
-    assert(!fast_enough(files, 112, 14));
-    assert(fast_enough(files, 113, 14));
-    assert(lowest_rate(files, 4) == 900);
-    assert(lowest_rate({5}, 10) == 1);
-    std::cout << lowest_rate(files, 14) << '\n';
-}
-```
-
-This program prints `113`.
-
-### Practice
-
-1. Print `low` and `high` in the loop. How many checks does it take? (9, instead of 113 if you try one rate after the other.)
-2. Round down instead of up in `fast_enough`. Which assertion fails first? (The one for 112.) Undo it.
-3. Find the largest whole number whose square is at most `n`. Now `low` is the side that is fine. Compare `middle <= n / middle`, because `middle * middle` can overflow.
-
-**Further reading:** [`std::partition_point`](https://en.cppreference.com/w/cpp/algorithm/partition_point) does the same search on a range.
-
-## Split a model into pipeline stages
-id: split_shards
-difficulty: hard
-minutes: 25
-concepts: binary search on the answer, greedy, prefix sums, long long
-
-Pipeline parallelism splits a model's layers, in order, into at most `k` contiguous stages, one per GPU. A stage's load is the sum of its layers' costs, and the slowest stage sets the speed of the whole pipeline. Given `costs` (each between 1 and 10⁹) and `k ≥ 1`, return the smallest possible load of the most loaded stage. Every stage holds at least one layer, but you may use fewer than `k` stages.
-
-`costs = {4, 2, 7, 3, 5}`, `k = 3` gives 8: `{4, 2} {7} {3, 5}`. With `k = 1` it gives 21.
-
-The grader sends 300 000 layers with `k` from 1 to the number of layers. A dynamic program over (layer, stage) is too slow.
-
-### Hints
-- For a candidate load `L`: walk the layers greedily, starting a new stage when the next layer would push the current stage over `L`. `L` works if that uses at most `k` stages.
-- The answer lies between the largest single cost and the total. Binary search it with `long long`.
-
-### Starter
-```cpp
-#include <vector>
-
-long long solve(const std::vector<long long>& costs, int k) {
-    return 0;
-}
-```
-
-### Solution
-```cpp
-#include <algorithm>
-#include <numeric>
-#include <vector>
-
-long long solve(const std::vector<long long>& costs, int k) {
-    auto stages_needed = [&](long long limit) {
-        long long stages = 1, load = 0;
-        for (long long c : costs) {
-            if (load + c > limit) {
-                ++stages;
-                load = 0;
-            }
-            load += c;
-        }
-        return stages;
-    };
-    long long lo = *std::max_element(costs.begin(), costs.end()) - 1;   // fails: a layer doesn't fit
-    long long hi = std::accumulate(costs.begin(), costs.end(), 0LL);    // one stage: always fits
-    while (hi - lo > 1) {
-        long long mid = lo + (hi - lo) / 2;
-        if (stages_needed(mid) <= k) hi = mid;
-        else lo = mid;
-    }
-    return hi;
-}
-```
-
-### Files
-```python file=problem.py
-import bisect
-import itertools
-import random
-
-from gymkit.spec import Problem
-
-
-def reference(costs, k):
-    prefix = [0] + list(itertools.accumulate(costs))
-    n = len(costs)
-
-    def stages(limit):
-        used, i = 0, 0
-        while i < n:
-            # the furthest j with prefix[j] - prefix[i] <= limit
-            i = bisect.bisect_right(prefix, prefix[i] + limit) - 1
-            used += 1
-            if used > k:
-                return used
-        return used
-
-    lo, hi = max(costs) - 1, prefix[-1]
-    while hi - lo > 1:
-        mid = (lo + hi) // 2
-        if stages(mid) <= k:
-            hi = mid
-        else:
-            lo = mid
-    return hi
-
-
-def rand_case(seed, n, k, top):
-    rng = random.Random(seed)
-    return {"costs": [rng.randrange(1, top + 1) for _ in range(n)], "k": k}
-
-
-def big():
-    return rand_case(2, 300_000, 1000, 1_000_000_000)
-
-
-def extra():
-    rng = random.Random(4)
-    small = [rand_case(s, n, rng.randrange(1, n + 1), 20) for s, n in enumerate([1, 2, 5, 9, 14])]
-    return small + [{**big(), "_name": "300k layers"}]
-
-
-CASES = [
-    [[4, 2, 7, 3, 5], 3],
-    [[4, 2, 7, 3, 5], 1],
-    [[4, 2, 7, 3, 5], 5],
-    [[4, 2, 7, 3, 5], 9],
-    [[1000000000, 1000000000, 1000000000], 1],
-    [[5, 5, 5, 5], 2],
-]
-
-
-def cases():
-    return [dict(zip(["costs", "k"], c)) for c in CASES] + extra()
-
-
-def build():
-    return Problem(slug="split_shards", title="Split a model into pipeline stages", difficulty="hard",
-                   summary="binary search on the answer, greedy, prefix sums, long long", params=["costs", "k"],
-                   reference=reference, functional_cases=cases, performance_case=big)
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto costs = gym::as<std::vector<long long>>(args[0]);
-        auto k = gym::as<int>(args[1]);
-        return gym::timed([&] { return solve(costs, k); });
-    });
-}
-```
-
-### Editorial
-The check "can every stage stay at or below `L`?" is monotone in `L`, and greedy is optimal for it: closing a stage later never hurts the stages after it. So the answer is the first `L` that passes, found with about 49 greedy passes over 300 000 layers (the range is up to 3 × 10¹⁴). The DP over (layers, stages) is O(n² k) and hopeless here. The lower bound is one below the largest cost, since no stage can hold less than its biggest layer, and the upper bound, the total, needs `long long`. For huge `k` the greedy passes are still fine; a faster check jumps with binary search over prefix sums, O(k log n) per pass.
-
-## Search a text without going back
-id: cpp_string_search
-minutes: 12
-summary: Find a pattern in a long text in linear time by using what a partial match has already told you.
-concepts: string matching, prefix function, KMP, borders, linear time
-
-**Goal:** search a text so that the time doesn't depend on how repetitive it is. You need strings and vectors.
-
-The simple method tries each position of the text and compares until a character differs. In ordinary text that happens almost immediately. In repetitive data it doesn't. Take a million `a` characters and a pattern of 999 `a` characters followed by a `b`: at each position, all 1000 characters are compared before the last one differs. That is about a billion comparisons. The common implementations of `std::string::find` have the same worst case.
-
-### A partial match tells you something
-
-Search for `abcabd`. Five characters match, and the sixth one doesn't:
-
-```text
-text       a b c a b c a b d
-pattern    a b c a b d            c and d differ
-next             a b c a b d      a b is known to match
-```
-
-You have just read `abcab` in the text, so you know these characters without looking again. Moving the pattern by one or two positions can't work. Moving it by three can, because `abcab` **ends** with `ab` and the pattern **begins** with `ab`. The comparison continues at the same `c` in the text.
-
-So this is the question: which is the longest beginning of the pattern that is also the end of the part that matched? It is called the **border**. The border must be shorter than the part itself. It depends only on the pattern, so you can calculate it for every part before the search:
-
-| `i` | Matched part | Longest border | `border[i]` |
-|---|---|---|---|
-| 0 | `a` | none | 0 |
-| 1 | `ab` | none | 0 |
-| 2 | `abc` | none | 0 |
-| 3 | `abca` | `a` | 1 |
-| 4 | `abcab` | `ab` | 2 |
-| 5 | `abcabd` | none | 0 |
-
-`border[i]` belongs to the part that ends **at** index `i`, so a part with `k` characters has the border `border[k - 1]`.
-
-### Search with the table
-
-This method is the **Knuth-Morris-Pratt algorithm** (KMP). Go through the text once. `k` is the number of characters of the pattern that match at the moment.
-
-| Situation | What to do |
-|---|---|
-| The next character fits | Increase `k` |
-| It doesn't fit and `k > 0` | Set `k` to `border[k - 1]` and compare the same character again |
-| It doesn't fit and `k` is 0 | Go to the next character |
-| `k` is the length of the pattern | You have found a match. Continue with `border[k - 1]`, because matches can overlap |
-
-The position in the text never moves back. `k` grows by at most 1 for each character, and each fallback makes it smaller. So there can't be more fallbacks than characters: the search takes O(n) steps.
-
-### Calculate the borders
-
-The table is calculated with the same idea: search for the pattern in itself, starting at index 1. If the next character extends the current border, it becomes longer by 1. Otherwise, try the next shorter border, which is the border of the border.
-
-A border also shows whether a string repeats itself. `gpugpugpu` has the border `gpugpu` of length 6. The difference is 3, the length of the part that repeats.
-
-### The complete program
-
-```cpp
-#include <cassert>
-#include <cstddef>
-#include <iostream>
-#include <string>
-#include <vector>
-
-// border[i]: the length of the longest border of the first i + 1 characters
-std::vector<std::size_t> borders(const std::string& p) {
-    std::vector<std::size_t> border(p.size(), 0);
-    std::size_t k = 0;                          // the current border
-    for (std::size_t i = 1; i < p.size(); ++i) {
-        while (k > 0 && p[i] != p[k]) {
-            k = border[k - 1];                  // try the next shorter one
-        }
-        if (p[i] == p[k]) ++k;
-        border[i] = k;
-    }
-    return border;
-}
-
-int main() {
-    assert((borders("abcabd") == std::vector<std::size_t>{0, 0, 0, 1, 2, 0}));
-    assert((borders("aaaa") == std::vector<std::size_t>{0, 1, 2, 3}));
-
-    std::string s = "gpugpugpu";
-    std::size_t part = s.size() - borders(s).back();
-    assert(s.size() % part == 0);
-    std::cout << s.substr(0, part) << " x " << s.size() / part << '\n';
-}
-```
-
-This program prints `gpu x 3`.
-
-### Practice
-
-1. Write down the borders of `aabaaab`, then check them. (0, 1, 0, 1, 2, 2, 3.)
-2. Replace `while` with `if`. The assertions still hold, but `aaab` now gives a wrong table. Why? (The last entry is 1 instead of 0, because one fallback isn't enough there.) Undo it.
-3. Use `gpugpugp`. Which assertion fails, and why? (`part` is 3, but the last repetition isn't complete.)
-
-**Further reading:** [Prefix function](https://cp-algorithms.com/string/prefix-function.html), [searchers in the standard library](https://en.cppreference.com/w/cpp/utility/functional/boyer_moore_searcher)
-
-## Find every match in a log
-id: find_all
-difficulty: hard
-minutes: 22
-concepts: string matching, KMP, prefix function, overlapping matches
-
-A log scanner reports every place a byte pattern occurs. Write `std::vector<std::size_t> find_all(const std::string& text, const std::string& pattern)` that returns the start index of every occurrence, in increasing order. Occurrences may overlap: `"aa"` occurs in `"aaaa"` at 0, 1 and 2. The pattern has at least one character and may be longer than the text.
-
-Text and pattern have up to 2 000 000 characters. The hidden cases include long runs of one character with a pattern that differs only at its end, so restarting the comparison at every position, or calling `text.find` in a loop, does not finish.
-
-### Hints
-- Build `border` for the pattern, as in the lesson.
-- Scan the text once with `k`, the number of pattern characters matched so far: fall back while `text[i] != pattern[k]`, then extend by one if they are equal.
-- When `k == pattern.size()`, a match ends at `i`. Record `i + 1 - k` and set `k = border[k - 1]`, so `pattern[k]` stays in range.
-
-### Starter
-```cpp
-#include <cstddef>
-#include <string>
-#include <vector>
-
-std::vector<std::size_t> find_all(const std::string& text, const std::string& pattern) {
-    return {};
-}
-```
-
-### Solution
-```cpp
-#include <cstddef>
-#include <string>
-#include <vector>
-
-std::vector<std::size_t> find_all(const std::string& text, const std::string& pattern) {
-    const std::size_t m = pattern.size();
-    std::vector<std::size_t> border(m, 0);
-    for (std::size_t i = 1, k = 0; i < m; ++i) {
-        while (k > 0 && pattern[i] != pattern[k]) k = border[k - 1];
-        if (pattern[i] == pattern[k]) ++k;
-        border[i] = k;
-    }
-    std::vector<std::size_t> found;
-    for (std::size_t i = 0, k = 0; i < text.size(); ++i) {
-        while (k > 0 && text[i] != pattern[k]) k = border[k - 1];
-        if (text[i] == pattern[k]) ++k;
-        if (k == m) {
-            found.push_back(i + 1 - m);
-            k = border[k - 1];                 // keep the longest border: matches may overlap
-        }
-    }
-    return found;
-}
-```
-
-### Files
-```python file=problem.py
-import random
-
-from gymkit.spec import Problem
-
-# Each run is [string, times]: the long inputs are written as repeats, and only the harness expands them.
-
-
-def reference(text, pattern):
-    t, p = ("".join(s * n for s, n in runs) for runs in (text, pattern))
-    m = len(p)
-    border, k = [0] * m, 0
-    for i in range(1, m):
-        while k and p[i] != p[k]:
-            k = border[k - 1]
-        k += p[i] == p[k]
-        border[i] = k
-    out, k = [], 0
-    for i, c in enumerate(t):
-        while k and c != p[k]:
-            k = border[k - 1]
-        k += c == p[k]
-        if k == m:
-            out.append(i + 1 - m)
-            k = border[k - 1]
-    return [len(out), out[:1000], out[-3:]]
-
-
-CASES = [
-    ["aaaa", "aa"],
-    ["GET /a GET /b", "GET"],
-    ["abc", "abcd"],
-    ["", "x"],
-    ["ababcababab", "abab"],
-    ["aabaaabaaac", "aabaaac"],
-    ["xyz", "z"],
-    ["mississippi", "issi"],
-]
-
-
-def cases():
-    rng = random.Random(3)
-    out = [{"text": [[t, 1]], "pattern": [[p, 1]]} for t, p in CASES]
-    for _ in range(20):
-        out.append({"text": [["".join(rng.choice("ab") for _ in range(200)), 1]],
-                    "pattern": [["".join(rng.choice("ab") for _ in range(rng.randint(1, 6))), 1]]})
-    return out + [
-        {"text": [["a", 2_000_000]], "pattern": [["a", 1_000_000], ["b", 1]], "_name": "2M equal characters, no match"},
-        {"text": [["a", 2_000_000]], "pattern": [["a", 1_000_000]], "_name": "a match at every position"},
-        {"text": [["ab", 1_000_000]], "pattern": [["ab", 400_000], ["b", 1]], "_name": "2M alternating characters"},
-    ]
-
-
-def big(seed=0):
-    return {"text": [["a" * 63 + "b", 31_250]], "pattern": [["a" * 63 + "b", 1000], ["a", 40]]}
-
-
-def build():
-    return Problem(slug="find_all", title="Find every match in a log", difficulty="hard",
-                   summary="string matching, KMP, prefix function, overlapping matches", params=["text", "pattern"],
-                   reference=reference, functional_cases=cases, performance_case=big)
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-std::string joined(const gym::Json& runs) {
-    std::string out;
-    for (const auto& [piece, times] : gym::as<std::vector<std::pair<std::string, long long>>>(runs))
-        for (long long i = 0; i < times; ++i) out += piece;
-    return out;
-}
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        const std::string text = joined(args[0]), pattern = joined(args[1]);
-        std::vector<std::size_t> found;
-        auto result = gym::timed([&] { found = find_all(text, pattern); return 0; });
-        std::vector<std::size_t> head(found.begin(), found.begin() + std::min<std::size_t>(found.size(), 1000));
-        std::vector<std::size_t> tail(found.end() - std::min<std::size_t>(found.size(), 3), found.end());
-        result.json = "[" + gym::dump(found.size()) + "," + gym::dump(head) + "," + gym::dump(tail) + "]";
-        return result;
-    });
-}
-```
-
-### Editorial
-KMP reads each text character once and never moves back, so the search is O(n + m) whatever the data looks like. The naive loop, and `text.find(pattern, pos)` in a loop, compare up to a million characters at each of a million positions in the first big case: 10¹² steps.
-
-Two details decide correctness. After a full match, continue from `border[m - 1]`, not from 0, or overlapping matches are lost (`"aa"` in `"aaaa"`). And that fallback has to happen before the next character is read, because `pattern[m]` would be out of range.
-
-An equivalent route is the Z-function of `pattern + separator + text`, which needs a separator that occurs in neither. A rolling hash (Rabin-Karp) is also linear on average, but equal hashes must be verified, and verifying a million overlapping matches is quadratic again. For everyday searches on ordinary text, `std::string::find` or `std::boyer_moore_searcher` is faster than KMP, because it skips ahead on early mismatches.
-
-## Chapter 10 review
-id: cpp_advanced_review
-minutes: 6
-summary: How to recognize which technique fits a problem, and how to combine two of them.
-concepts: review, choosing an algorithm
-
-**Goal:** choose a technique from the wording of a problem. The next lab needs more than one of them.
-
-### What does the problem ask for?
-
-| Wording | Try | Cost |
-|---|---|---|
-| The cheapest path, costs are not negative | Dijkstra's algorithm | O((V + E) log V) |
-| The path with the fewest steps | Breadth-first search (chapter 9) | O(V + E) |
-| An order in which everything comes after what it needs | Topological order | O(V + E) |
-| The best of many combinations, built step by step | Dynamic programming | Number of entries × work for each |
-| The smallest value that is enough, or the largest one that still works | Binary search on the answer | Number of checks × cost of one check |
-| All places where a pattern occurs | KMP | O(n + m) |
-
-### Common mistakes
-
-| Symptom | Likely cause |
-|---|---|
-| Dijkstra visits vertices in a strange order | The vertex comes first in the pair, or `std::greater` is missing |
-| Wrong results only for large inputs | A sum of costs in an `int` |
-| Tasks are missing from the order | There is a cycle, and nobody checked the size of the result |
-| Table entries are read before they are filled | The order of the loops doesn't fit the rule |
-| Binary search never ends | `low` or `high` is set to a value that doesn't shrink the range |
-| Overlapping matches are missing | `k` was set to 0 after a match |
-
-### Every table needs an order
-
-In dynamic programming, each entry must be calculated after the entries it reads. For amounts, this order is obvious: from small to large. If the entries belong to the vertices of a graph, there is no such natural order. You have to calculate one first.
-
-It can also help to calculate two tables, for example one for what comes **before** an element and one for what comes **after** it. The second one is often the first one with the direction reversed.
-
-## Find the tasks that must not be late
-id: critical_tasks
-difficulty: hard
-minutes: 35
-summary: In a project whose tasks run in parallel, find each task that delays the end if it takes longer.
-concepts: mixed practice
-
-A project has `n` tasks, numbered from 0 to `n - 1`. Task `i` takes `minutes[i]`, which is between 1 and 10⁹. Each pair `(a, b)` in `deps` means that task `b` can only start when task `a` is finished. Pairs may repeat. Tasks that don't wait for each other can run at the same time, any number of them, and each task starts as early as possible.
-
-A task is **critical** if the whole project ends later as soon as this one task takes a minute longer. Return the numbers of all critical tasks in increasing order. If the dependencies contain a cycle, return an empty vector.
-
-With `minutes = {3, 2, 4, 1, 6}` and the pairs `(0, 1)`, `(0, 2)`, `(1, 3)`, `(2, 3)`:
-
-| Task | Waits for | Runs from – to | One minute longer? |
-|---|---|---|---|
-| 0 | – | 0 – 3 | The project ends at 9 |
-| 1 | 0 | 3 – 5 | Task 3 still has to wait for task 2 |
-| 2 | 0 | 3 – 7 | The project ends at 9 |
-| 3 | 1, 2 | 7 – 8 | The project ends at 9 |
-| 4 | – | 0 – 6 | It ends at 7, before the project does |
-
-The project ends after 8 minutes, and the result is `{0, 2, 3}`.
-
-There can be 100 000 tasks and 200 000 pairs, and a single chain can contain all tasks. Calculating the end of the project again for each task is too slow.
-
-### Hints
-- When does a task finish if you know when all the tasks it waits for finish? In which order can you calculate this?
-- The end of the project tells you nothing about a single task yet. How much time do you need **after** a task, for the longest chain that starts behind it?
-- A task is critical if the time before it, its own time and the time after it add up to the length of the project.
-
-### Starter
-```cpp
-#include <utility>
-#include <vector>
-
-std::vector<int> solve(const std::vector<int>& minutes, const std::vector<std::pair<int, int>>& deps) {
-    return {};
-}
-```
-
-### Solution
-```cpp
-#include <algorithm>
-#include <cstddef>
-#include <utility>
-#include <vector>
-
-std::vector<int> solve(const std::vector<int>& minutes, const std::vector<std::pair<int, int>>& deps) {
-    const std::size_t n = minutes.size();
-    std::vector<std::vector<int>> needed_by(n);
-    std::vector<int> waits_for(n, 0);
-    for (const auto& [a, b] : deps) {
-        needed_by[a].push_back(b);
-        ++waits_for[b];
-    }
-
-    // An order in which each task comes after the ones it waits for. The vector is also the queue.
-    std::vector<int> order;
-    order.reserve(n);
-    for (std::size_t v = 0; v < n; ++v) {
-        if (waits_for[v] == 0) order.push_back(static_cast<int>(v));
-    }
-    for (std::size_t i = 0; i < order.size(); ++i) {
-        for (int w : needed_by[order[i]]) {
-            if (--waits_for[w] == 0) order.push_back(w);
-        }
-    }
-    if (order.size() < n) return {};
-
-    std::vector<long long> before(n, 0);        // the longest chain that ends before the task starts
-    long long length = 0;
-    for (int v : order) {
-        const long long finish = before[v] + minutes[v];
-        length = std::max(length, finish);
-        for (int w : needed_by[v]) before[w] = std::max(before[w], finish);
-    }
-
-    std::vector<long long> after(n, 0);         // the longest chain that starts when the task finishes
-    for (std::size_t i = n; i-- > 0;) {
-        const int v = order[i];
-        for (int w : needed_by[v]) after[v] = std::max(after[v], minutes[w] + after[w]);
-    }
-
-    std::vector<int> critical;
-    for (std::size_t v = 0; v < n; ++v) {
-        if (before[v] + minutes[v] + after[v] == length) critical.push_back(static_cast<int>(v));
-    }
-    return critical;
-}
-```
-
-### Files
-```python file=problem.py
-import random
-
-from gymkit.spec import Problem
-
-
-def reference(minutes, deps):
-    n = len(minutes)
-    needed_by, waits_for = [[] for _ in range(n)], [0] * n
-    for a, b in deps:
-        needed_by[a].append(b)
-        waits_for[b] += 1
-    order = [v for v in range(n) if waits_for[v] == 0]
-    for v in order:
-        for w in needed_by[v]:
-            waits_for[w] -= 1
-            if waits_for[w] == 0:
-                order.append(w)
-    if len(order) < n:
-        return []
-    start, rest = [0] * n, list(minutes)
-    for v in order:
-        for w in needed_by[v]:
-            start[w] = max(start[w], start[v] + minutes[v])
-    for v in reversed(order):
-        rest[v] += max((rest[w] for w in needed_by[v]), default=0)
-    length = max(rest)
-    return [v for v in range(n) if start[v] + rest[v] == length]
-
-
-CASES = [
-    [[3, 2, 4, 1, 6], [[0, 1], [0, 2], [1, 3], [2, 3]]],
-    [[5], []],
-    [[5, 5, 4], []],
-    [[1, 1], [[0, 1], [1, 0]]],
-    [[9, 1, 1], [[1, 2], [2, 1]]],
-    [[2], [[0, 0]]],
-    [[1, 2, 3, 4], [[3, 2], [2, 1], [1, 0]]],
-    [[1, 2, 2, 1], [[0, 1], [0, 2], [1, 3], [2, 3], [0, 1]]],
-    [[10**9] * 5, [[0, 1], [1, 2], [2, 3], [3, 4]]],
-    [[1, 10, 1, 1], [[0, 1], [0, 2], [2, 3]]],
-]
-
-
-def generated(rng, n, m, longest):
-    names = rng.sample(range(n), n)
-    deps = [sorted(rng.sample(range(n), 2)) for _ in range(m)] if n > 1 else []
-    return {"minutes": [rng.randint(1, longest) for _ in range(n)], "deps": [[names[a], names[b]] for a, b in deps]}
-
-
-def big(seed=0):
-    rng = random.Random(seed)
-    n = 100_000
-    names = rng.sample(range(n), n)
-    deps = [[i, i + 1] for i in range(n - 1)]
-    for _ in range(n):
-        a = rng.randrange(n - 60)
-        deps.append([a, a + rng.randint(1, 50)])
-    rng.shuffle(deps)
-    return {"minutes": [rng.randint(1, 10**9) for _ in range(n)], "deps": [[names[a], names[b]] for a, b in deps]}
-
-
-def wide(seed=0):
-    # a short chain decides, and most tasks have some time to spare
-    rng = random.Random(seed)
-    n = 50_000
-    deps = [[rng.randrange(n // 2), rng.randrange(n // 2, n)] for _ in range(2 * n)]
-    return {"minutes": [rng.randint(1, 1000) for _ in range(n)], "deps": deps}
-
-
-def cases():
-    rng = random.Random(10)
-    out = [{"minutes": minutes, "deps": deps} for minutes, deps in CASES]
-    for _ in range(25):
-        n = rng.randrange(1, 12)
-        out.append(generated(rng, n, rng.randrange(2 * n), 4))
-    return out + [{**wide(1), "_name": "50 000 tasks, short chains"}, {**big(1), "_name": "one chain of 100 000 tasks"}]
-
-
-def build():
-    return Problem(slug='critical_tasks', title='Find the tasks that must not be late', difficulty='hard', summary='mixed practice',
-                   params=['minutes', 'deps'], reference=reference, functional_cases=cases,
-                   performance_case=big, time_limit_ms={"cpp": 300})
-```
-```cpp file=cpp/harness.cpp
-// gymkit: check=leaks
-#include "gym_io.hpp"
-#include "solution.cpp"
-
-int main() {
-    return gym::serve([](const gym::Json& args) {
-        auto minutes = gym::as<std::vector<int>>(args[0]);
-        auto deps = gym::as<std::vector<std::pair<int, int>>>(args[1]);
-        return gym::timed([&] { return solve(minutes, deps); });
-    });
-}
-```
-
-### Editorial
-This lab combines two techniques. The start of a task depends on the tasks before it, so the start times are a table for dynamic programming whose entries belong to the vertices of a graph. A topological order says in which order to fill it, and it also reveals a cycle.
-
-One table isn't enough. `before[v]` is the length of the longest chain that has to finish before `v` starts. `after[v]` is the length of the longest chain that can only start when `v` is finished. For `after`, go through the same order backwards.
-
-The longest chain that contains `v` takes `before[v] + minutes[v] + after[v]`. If this is the length of the whole project, one more minute makes the project longer. If it is less, the difference is the time by which the task can be late without any effect.
-
-Several chains can have the same, largest length. Then their tasks are all critical, because a delay in any one of these chains is enough to delay the end.
-
-A recursive solution that follows the pairs is correct too, but a chain of 100 000 tasks means 100 000 nested calls, which can exceed the stack. In project planning, this method is known as the **critical path method**.
-
-# 11 · Ownership, RAII and move semantics
+# 9 · Ownership, RAII and move semantics
+boss: connection_pool
 Who owns each object, when it dies, and what a move leaves behind.
 
 ## References that outlive their object
@@ -13117,7 +10504,7 @@ minutes: 8
 summary: Turn a class for one type into a class template, and learn what the compiler does with it.
 concepts: class templates, template parameters, non-type template parameters
 
-**Goal:** write a class like `std::vector<T>` that works with different types. You need classes and moves. The next labs use this, and chapter 14 explains templates in full.
+**Goal:** write a class like `std::vector<T>` that works with different types. You need classes and moves. The next labs use this, and chapter 12 explains templates in full.
 
 A program remembers the lowest and the highest temperature. Soon you need the same for the shortest and longest time, and for the first and last name in the alphabet. The three classes would differ in a single word, the type.
 
@@ -14281,7 +11668,7 @@ The compiler-generated copy or move would be badly wrong here: it would copy `da
 
 Copy assignment builds the copy first and swaps it in, so a throwing copy leaves the target as it was. One thing is left out: if a copy constructor throws halfway through `SmallVector(const SmallVector&)`, its destructor never runs and the elements built so far leak. `std::uninitialized_copy` cleans up its own part, and a real implementation also frees the block.
 
-## Chapter 11 review
+## Chapter 9 review
 id: cpp_ownership_review
 minutes: 6
 summary: Questions that lead to the right owner, and the symptoms of the usual mistakes.
@@ -14660,7 +12047,8 @@ The rest is the rule of five. The lease holds a resource, so it needs a destruct
 
 Returning a connection happens in a destructor and in functions that are `noexcept`. An exception there would end the program. `push_back` could throw if it needed new memory, so the pool reserves enough for all connections at the beginning.
 
-# 12 · Polymorphism: interfaces, variants and callbacks
+# 10 · Polymorphism: interfaces, variants and callbacks
+boss: undo_history
 Three ways to choose behavior at run time: virtual functions, std::variant and stored callables.
 
 ## One interface, several classes
@@ -16035,7 +13423,7 @@ int main() {
 ### Editorial
 Two structures, two jobs: `subs_` answers "is this id live, and what is its handler" in O(1), and each topic's id vector keeps subscription order. Publishing iterates a **copy** of the id list, because a handler that subscribes would `push_back` into the vector being iterated and could reallocate it under the loop. Checking `subs_` before each call honors unsubscribes made by earlier handlers, and copying the `std::function` before calling it keeps the handler alive even if it unsubscribes itself (erasing it from `subs_` would otherwise destroy the closure while it runs). Lazy compaction keeps `unsubscribe` O(1) on average while bounding the dead ids each publish walks over.
 
-## Chapter 12 review
+## Chapter 10 review
 id: cpp_polymorphism_review
 minutes: 5
 summary: Choose between an interface, a variant and a stored function, and recognize the usual mistakes.
@@ -16397,7 +13785,8 @@ Nested groups need no nested objects here. Only the outermost group forms a step
 
 The steps that can be undone are in a `std::deque`, because the limit removes the oldest one at the front. With a vector, all others would have to move up.
 
-# 13 · Vocabulary types and zero-copy text
+# 11 · Vocabulary types and zero-copy text
+boss: message_template
 Read text without copying it, turn it into numbers safely, and say in the return type what can go wrong.
 
 ## Read text without copying it
@@ -16527,7 +13916,7 @@ minutes: 8
 summary: Recognize views whose characters are gone, and decide when a function has to return a string.
 concepts: string_view, span, lifetimes, temporaries, ownership
 
-**Goal:** decide for each view whether its characters still exist. You need `std::string_view` and the lifetimes of objects from chapter 11.
+**Goal:** decide for each view whether its characters still exist. You need `std::string_view` and the lifetimes of objects from chapter 9.
 
 A function turns a name into capital letters and returns a `std::string_view`. The tests pass, because they use short names. In production, some of the long names in the log are garbage.
 
@@ -16737,7 +14126,7 @@ minutes: 10
 summary: Choose between optional, a result with an error, and a struct, and take results apart with structured bindings.
 concepts: optional, variant, error handling, structured bindings, nodiscard
 
-**Goal:** design a return type that the caller can't misunderstand. You need `std::optional` from chapter 11 and `std::variant` from chapter 12.
+**Goal:** design a return type that the caller can't misunderstand. You need `std::optional` from chapter 9 and `std::variant` from chapter 10.
 
 `int find_port(…)` returns `-1` if there is no port. One caller forgets the check and connects to port -1. Another function returns `0` for "not set", although 0 is a valid value there. Nothing in the type warns the caller.
 
@@ -16766,7 +14155,7 @@ With `std::optional<int> port`:
 
 Look at the difference between the first and the last row: an optional that contains 0 is **not** empty. `if (port)` asks whether there is a value, not which one.
 
-A `variant` with an error is asked with `std::get_if`, as in chapter 12:
+A `variant` with an error is asked with `std::get_if`, as in chapter 10:
 
 ```cpp
 if (const Error* error = std::get_if<Error>(&result)) { … }
@@ -17953,7 +15342,8 @@ For the width, `from_chars` must use all the characters. The check of the first 
 
 `values.find(piece)` works with a view because `Values` uses `std::less<>`. Without it, each placeholder would need a temporary string.
 
-# 14 · Templates, concepts, ranges and iterators
+# 12 · Templates, concepts, ranges and iterators
+boss: runs_by
 Write one function for many types, say what a type must be able to do, combine lazy views, build your own ranges and store any type that can do what you need.
 
 ## Function templates
@@ -17962,7 +15352,7 @@ minutes: 9
 summary: Write a function once for many types, and know how the compiler finds the type.
 concepts: function templates, template argument deduction, auto parameters, requires, headers
 
-**Goal:** turn a function for one type into one for many. You need class templates from chapter 11.
+**Goal:** turn a function for one type into one for many. You need class templates from chapter 9.
 
 You have written `int largest(const std::vector<int>&)`. Now you need the same for `double` and for `std::string`. You could copy the function twice. Then a mistake has to be corrected in three places, and one of them will be forgotten.
 
@@ -18656,7 +16046,7 @@ minutes: 10
 summary: Write functions with any number of arguments and pass each on as it came: copied if it has a name, moved if not.
 concepts: variadic templates, parameter packs, fold expressions, forwarding references, std::forward
 
-**Goal:** write a function that passes its arguments on without extra copies. You need moves from chapter 11 and function templates.
+**Goal:** write a function that passes its arguments on without extra copies. You need moves from chapter 9 and function templates.
 
 `std::make_unique<Job>("backup", 3)` creates a `Job` from any arguments that a constructor of `Job` accepts. How can one function know all constructors of all classes? And how does it move a string that should be moved, and copy one that should be copied?
 
@@ -18675,7 +16065,7 @@ Three dots stand for "as many as there are":
 
 ### Two kinds of arguments
 
-From chapter 11, you know the two situations for a `std::string`:
+From chapter 9, you know the two situations for a `std::string`:
 
 | Call | The argument | What should happen |
 |---|---|---|
@@ -19914,7 +17304,7 @@ decltype(auto) call(F&& f, Args&&... args) {
 
 There is one trap. `return (local);` with parentheses is an lvalue expression, so `decltype(auto)` turns into a reference to a local variable that no longer exists. Write `return local;`.
 
-If there is something left to do after the call, store the result: `decltype(auto) result = f(...);`. But that doesn't work for `void`. An object whose destructor does the rest works for every type, and also if `f` throws. You know this pattern from chapter 11.
+If there is something left to do after the call, store the result: `decltype(auto) result = f(...);`. But that doesn't work for `void`. An object whose destructor does the rest works for every type, and also if `f` throws. You know this pattern from chapter 9.
 
 ### Ask the compiler
 
@@ -20219,7 +17609,7 @@ minutes: 11
 summary: See how std::function can contain any lambda, and build such a type for your own interface.
 concepts: type erasure, virtual functions, value semantics, small buffer, move-only types
 
-**Goal:** store objects of unrelated types in one container, without a common base class. You need virtual functions from chapter 12 and `std::unique_ptr`.
+**Goal:** store objects of unrelated types in one container, without a common base class. You need virtual functions from chapter 10 and `std::unique_ptr`.
 
 A `std::vector<std::function<void()>>` contains lambdas, function pointers and other objects. Each lambda has a type of its own, and none of them inherits from anything. Still, they all fit into one vector. How does that work?
 
@@ -21027,7 +18417,2697 @@ Two iterators of the same range are equal if their runs begin at the same positi
 
 The key is compared with that of the **first** element of the run. Comparing neighbours would give the same result, because `==` is transitive, but it needs one more stored key.
 
+# 13 · Data structures: graphs, union-find and Fenwick trees
+boss: failing_links
+Represent graphs, group items while links arrive, and keep sums that change, each in O(log n) or better.
+
+## Find the shortest path in a network
+id: cpp_graphs
+minutes: 10
+summary: Store connections as adjacency lists, and find the fewest steps with breadth-first search.
+concepts: graphs, adjacency lists, BFS, std::queue
+
+**Goal:** find out how many steps lie between two points of a network. You need vectors of vectors and half-open ranges.
+
+A message has to get from one machine to another. Not every machine is connected to every other one, so it may have to pass through several. What is the smallest number of cables on the path? The same question appears for flights with a change, friends of friends and moves in a game.
+
+### Things and connections
+
+A **graph** consists of **vertices** (the things) and **edges** (the connections). We number the vertices from 0.
+
+<figure>
+<svg viewBox="0 0 560 150" width="560" role="img" aria-label="A graph with the vertices 0 to 5. Edges connect 0 and 1, 1 and 2, 0 and 3, 2 and 3, and 4 and 5." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M98 40H182M218 40H302M80 58V102M97 114L303 46M418 80H482"/>
+<circle cx="80" cy="40" r="18"/><circle cx="200" cy="40" r="18"/><circle cx="320" cy="40" r="18"/><circle cx="80" cy="120" r="18"/><circle cx="400" cy="80" r="18"/><circle cx="500" cy="80" r="18"/>
+</g>
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="80" y="45">0</text><text x="200" y="45">1</text><text x="320" y="45">2</text><text x="80" y="125">3</text><text x="400" y="85">4</text><text x="500" y="85">5</text>
+</g>
+</svg>
+<figcaption>Six machines and five cables. No path leads from 0 to 4.</figcaption>
+</figure>
+
+For each vertex, store the list of its neighbours. These are the **adjacency lists**:
+
+| Vertex | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| Neighbours | 1, 3 | 0, 2 | 1, 3 | 0, 2 | 5 | 4 |
+
+| Kind of edge | Example | Store |
+|---|---|---|
+| Undirected | A cable | `next[a].push_back(b);` and `next[b].push_back(a);` |
+| Directed | `a` calls `b` | Only `next[a].push_back(b);` |
+
+### Search outward, one step at a time
+
+**Breadth-first search** (BFS) visits the start, then everything one step away, then everything two steps away, and so on. A **queue** keeps the vertices in this order: new ones go in at the back, and the next one leaves at the front. `std::queue` has `push`, `front`, `pop` and `empty`.
+
+Here is the search from vertex 0:
+
+| Take from the queue | New neighbours | Their distance | Queue afterwards |
+|---|---|---|---|
+| 0 | 1, 3 | 1 | 1, 3 |
+| 1 | 2 | 2 | 3, 2 |
+| 3 | none, 2 is known | | 2 |
+| 2 | none | | empty |
+
+The first time you reach a vertex, you have found the shortest path to it. So set its distance **when you put it into the queue**, and never change it. The distance also tells you that the vertex is known: -1 means "not reached yet".
+
+Each vertex enters the queue at most once, and each edge is looked at once from each side. For `V` vertices and `E` edges, that is O(V + E).
+
+BFS counts steps. If the edges have different lengths, you need Dijkstra's algorithm from chapter 14.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <queue>
+#include <utility>
+#include <vector>
+
+using Lists = std::vector<std::vector<int>>;
+
+Lists neighbours(int n, const std::vector<std::pair<int, int>>& cables) {
+    Lists next(n);
+    for (const auto& [a, b] : cables) {
+        next[a].push_back(b);
+        next[b].push_back(a);
+    }
+    return next;
+}
+
+// The fewest steps from start to each vertex, or -1 if there is no path.
+std::vector<int> steps_from(int start, const Lists& next) {
+    std::vector<int> steps(next.size(), -1);
+    std::queue<int> waiting;
+    steps[start] = 0;
+    waiting.push(start);
+    while (!waiting.empty()) {
+        int v = waiting.front();
+        waiting.pop();
+        for (int w : next[v]) {
+            if (steps[w] != -1) continue;        // known already
+            steps[w] = steps[v] + 1;
+            waiting.push(w);
+        }
+    }
+    return steps;
+}
+
+int main() {
+    Lists next = neighbours(6, {{0, 1}, {1, 2}, {0, 3}, {2, 3}, {4, 5}});
+    std::vector<int> steps = steps_from(0, next);
+    assert(steps[0] == 0);
+    assert(steps[2] == 2);
+    assert(steps[4] == -1);
+    for (int s : steps) std::cout << s << ' ';
+    std::cout << '\n';
+}
+```
+
+This program prints `0 1 2 1 -1 -1`.
+
+### Practice
+
+1. Remove the line `next[b].push_back(a);`. The cables now lead in one direction only. Which steps change, starting from 0? (None. Start from 2 instead.) Undo it.
+2. For each vertex, also store from which one you reached it. Then print the path from 0 to 2.
+3. What happens without the check for known vertices? (0 and 1 put each other into the queue forever.)
+
+**Further reading:** [`std::queue`](https://en.cppreference.com/w/cpp/container/queue)
+
+## Count hops through a service mesh
+id: hop_counts
+difficulty: easy
+minutes: 15
+concepts: BFS, adjacency lists, directed graphs, std::queue
+
+A tracing tool shows how far each service is from the edge gateway. Services are numbered `0` to `n - 1`, and each pair `(a, b)` in `calls` means service `a` calls service `b` (a directed edge). Return a vector of `n` hop counts: the fewest calls needed to get from `source` to each service, `0` for `source` itself and `-1` for a service it can't reach. Calls may repeat and a service may call itself.
+
+`n = 5`, `calls = {(0, 1), (1, 2), (0, 2), (3, 0)}`, `source = 0` gives `{0, 1, 1, -1, -1}`.
+
+The grader sends 150 000 services and 300 000 calls, including long chains, so repeating a pass over all calls until nothing changes is too slow.
+
+### Hints
+- Build `std::vector<std::vector<int>> adj(n)` from `calls`, directed: `adj[a].push_back(b)` only.
+- BFS from `source` with a `std::queue<int>`; set a service's count when you first push it.
+
+### Starter
+```cpp
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& calls, int source) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <queue>
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& calls, int source) {
+    std::vector<std::vector<int>> adj(n);
+    for (auto [a, b] : calls) adj[a].push_back(b);
+    std::vector<int> hops(n, -1);
+    std::queue<int> q;
+    hops[source] = 0;
+    q.push(source);
+    while (!q.empty()) {
+        int v = q.front();
+        q.pop();
+        for (int w : adj[v]) {
+            if (hops[w] == -1) {
+                hops[w] = hops[v] + 1;
+                q.push(w);
+            }
+        }
+    }
+    return hops;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+from collections import deque
+
+from gymkit.spec import Problem
+
+
+def reference(n, calls, source):
+    adj = [[] for _ in range(n)]
+    for a, b in calls:
+        adj[a].append(b)
+    hops = [-1] * n
+    hops[source] = 0
+    q = deque([source])
+    while q:
+        v = q.popleft()
+        for w in adj[v]:
+            if hops[w] == -1:
+                hops[w] = hops[v] + 1
+                q.append(w)
+    return hops
+
+
+def rand_case(seed, n, m, chain):
+    rng = random.Random(seed)
+    order = list(range(n))
+    rng.shuffle(order)
+    calls = [[order[i], order[i + 1]] for i in range(chain - 1)]
+    while len(calls) < m:
+        i, j = rng.randrange(chain), rng.randrange(chain)
+        if rng.random() < 0.3:  # into services off the chain: reachable, but no shortcut
+            calls.append([rng.randrange(n), order[rng.randrange(chain, n)] if chain < n else order[0]])
+        else:  # backwards along the chain: no shortcut either
+            calls.append([order[max(i, j)], order[min(i, j)]])
+    rng.shuffle(calls)
+    return {"n": n, "calls": calls, "source": order[0]}
+
+
+def big():
+    return rand_case(4, 150_000, 300_000, 100_000)
+
+
+def extra():
+    return [rand_case(s, 30, 50, 10) for s in range(4)] + [{**big(), "_name": "150k services, 300k calls"}]
+
+
+CASES = [
+    [5, [[0, 1], [1, 2], [0, 2], [3, 0]], 0],
+    [1, [], 0],
+    [3, [[0, 0], [0, 1], [0, 1]], 0],
+    [4, [[1, 2], [2, 3]], 0],
+    [4, [[3, 2], [2, 1], [1, 0]], 3],
+]
+
+
+def cases():
+    return [dict(zip(["n", "calls", "source"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="hop_counts", title="Count hops through a service mesh", difficulty="easy",
+                   summary="BFS, adjacency lists, directed graphs, std::queue", params=["n", "calls", "source"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto calls = gym::as<std::vector<std::pair<int, int>>>(args[1]);
+        auto source = gym::as<int>(args[2]);
+        return gym::timed([&] { return solve(n, calls, source); });
+    });
+}
+```
+
+### Editorial
+BFS is O(V + E): each service enters the queue once, and each call is examined once, when its caller leaves the queue. Relaxing every call until nothing changes (Bellman-Ford style) is O(V · E) on a chain: 10¹⁰ steps here. Setting the hop count when a service is **pushed** rather than popped keeps each one in the queue at most once, and since the queue holds services in nondecreasing distance, the first count assigned is the smallest. For weighted calls (latency instead of hops) BFS is wrong; that is Dijkstra, in the next chapter.
+
+## Explore a map of cells
+id: cpp_grid_search
+minutes: 9
+summary: Treat a grid as a graph without storing its edges, and find connected areas with a stack.
+concepts: grids, DFS, stack, connected components, flood fill
+
+**Goal:** find connected areas in a grid. You need adjacency lists and the idea of marking what you have reached.
+
+A satellite image shows land and water, and you want to count the islands. Two land cells belong to the same island if you can walk from one to the other, up, down, left or right. This is a graph: the cells are the vertices, and neighbouring land cells are connected. But you don't have to store the edges, because you can compute them.
+
+### The neighbours of a cell
+
+```cpp
+const int row_step[] = {-1, 1, 0, 0};
+const int col_step[] = {0, 0, -1, 1};
+for (int k = 0; k < 4; ++k) {
+    int r = row + row_step[k];
+    int c = col + col_step[k];
+    // check r and c, then use them
+}
+```
+
+Check a neighbour in this order:
+
+| Check | Reason |
+|---|---|
+| 1. Inside the grid? | `grid[r]` with a wrong `r` is undefined behavior |
+| 2. The right kind of cell? | Water isn't part of an island |
+| 3. Reached before? | Otherwise, you go round in circles |
+
+### Which cells belong together?
+
+Here the distance doesn't matter, only whether you can get there. **Depth-first search** (DFS) follows one path as far as possible before it tries the next one. It uses a **stack**: the last cell you put on it is the first one you take off. A `std::vector` with `push_back`, `back` and `pop_back` does this.
+
+| | BFS | DFS |
+|---|---|---|
+| Keeps the open cells in | A queue | A stack |
+| Finds the fewest steps | Yes | **No** |
+| Finds everything you can reach | Yes | Yes |
+
+To count the areas, go through all cells. Each land cell that you haven't reached yet starts a new area. Search from there, and mark everything you reach.
+
+**Mark a cell when you put it on the stack**, not when you take it off. Otherwise, several neighbours can add the same cell before its turn comes.
+
+You could also write DFS as a function that calls itself. That is shorter, but each call needs room on the call stack. An island with a million cells can use it up, and the program crashes.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+// The sizes of all connected areas of '#', in the order they are found.
+std::vector<int> island_sizes(std::vector<std::string> grid) {     // a copy that we mark
+    const int row_step[] = {-1, 1, 0, 0};
+    const int col_step[] = {0, 0, -1, 1};
+    int rows = static_cast<int>(grid.size());
+    std::vector<int> sizes;
+    for (int row = 0; row < rows; ++row) {
+        for (int col = 0; col < static_cast<int>(grid[row].size()); ++col) {
+            if (grid[row][col] != '#') continue;
+            grid[row][col] = '.';                                  // marks the cell as reached
+            std::vector<std::pair<int, int>> open{{row, col}};
+            int size = 0;
+            while (!open.empty()) {
+                auto [r0, c0] = open.back();
+                open.pop_back();
+                ++size;
+                for (int k = 0; k < 4; ++k) {
+                    int r = r0 + row_step[k], c = c0 + col_step[k];
+                    if (r < 0 || r >= rows || c < 0 || c >= static_cast<int>(grid[r].size())) continue;
+                    if (grid[r][c] != '#') continue;               // water, or reached before
+                    grid[r][c] = '.';
+                    open.push_back({r, c});
+                }
+            }
+            sizes.push_back(size);
+        }
+    }
+    return sizes;
+}
+
+int main() {
+    assert(island_sizes({}).empty());
+    assert((island_sizes({"#.", ".#"}) == std::vector<int>{1, 1}));   // diagonal isn't connected
+    for (int size : island_sizes({"##..#", ".#..#", "...##"})) std::cout << size << ' ';
+    std::cout << '\n';
+}
+```
+
+This program prints `3 4`.
+
+### Practice
+
+1. Let diagonal neighbours count, too. You need eight steps instead of four. What does the second check have to expect now? (One area of size 2.)
+2. Move the line `grid[r][c] = '.';` to the place where a cell is taken off the stack. For a full 3 × 3 grid, the size is then larger than 9, because cells are counted twice. Undo it.
+3. Find the fewest steps from the top left cell to the bottom right one, walking on `.` only. Which of the two searches do you need?
+
+**Further reading:** [Flood fill](https://en.wikipedia.org/wiki/Flood_fill)
+
+## Merge groups with union-find
+id: cpp_union_find
+minutes: 9
+summary: Answer "are these in the same group?" while groups keep merging, in almost constant time.
+concepts: union-find, disjoint sets, path compression, union by size
+
+**Goal:** keep track of groups while new connections arrive. You need graphs and classes with an invariant.
+
+A shop wants to know which accounts belong to the same person. Now and then, two accounts turn out to share an email address or a phone number. In between, someone asks: do accounts 17 and 4032 belong together? You could search the graph for each question, but with a million accounts, that takes too long. A search also computes much more than you need: you don't want the path, only yes or no.
+
+### Give each group a representative
+
+Each member points to another member of its group, its **parent**. If you follow the parents, you end at a member that points to itself. This is the **root**, and it stands for the group. Two members belong together if they have the same root.
+
+<figure>
+<svg viewBox="0 0 560 190" width="560" role="img" aria-label="Left: 1 and 2 point to 0, and 4 points to 3. Right, after unite(2, 4): 3 also points to 0, so all belong to the root 0." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<circle cx="80" cy="50" r="17"/><circle cx="45" cy="115" r="17"/><circle cx="115" cy="115" r="17"/><circle cx="200" cy="50" r="17"/><circle cx="200" cy="115" r="17"/>
+<path d="M53 100L70 68M62 73l8-5 1 9M107 100L90 68M89 77l1-9 8 5M200 98V70M195 77l5-7 5 7"/>
+<path d="M255 85H305M298 80l7 5-7 5"/>
+<circle cx="420" cy="50" r="17"/><circle cx="350" cy="115" r="17"/><circle cx="420" cy="115" r="17"/><circle cx="490" cy="115" r="17"/><circle cx="490" cy="170" r="17"/>
+<path d="M362 103L406 63M398 65l8-2-1 8M420 98V70M415 77l5-7 5 7M478 103L434 63M435 71l-1-8 8 2M490 153V135M485 142l5-7 5 7"/>
+</g>
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="80" y="55">0</text><text x="45" y="120">1</text><text x="115" y="120">2</text><text x="200" y="55">3</text><text x="200" y="120">4</text>
+<text x="420" y="55">0</text><text x="350" y="120">1</text><text x="420" y="120">2</text><text x="490" y="120">3</text><text x="490" y="175">4</text>
+<text x="280" y="70" font-size="12">unite(2, 4)</text>
+</g>
+</svg>
+<figcaption>To merge two groups, one root gets the other root as its parent. Nobody else changes.</figcaption>
+</figure>
+
+| Operation | Steps |
+|---|---|
+| `find(x)` | Follow the parents to the root |
+| `unite(a, b)` | Find both roots. If they differ, make one the parent of the other. |
+| Same group? | `find(a) == find(b)` |
+
+One vector holds all of it: `parent_[x]`. At the start, everyone is their own root.
+
+### Keep the paths short
+
+If you merge carelessly, you can get a long chain, and `find` takes O(n). Two small rules prevent that:
+
+| Rule | Effect |
+|---|---|
+| **Union by size:** the root of the smaller group gets the new parent | A path gets longer only if the group at least doubles, so it has at most log₂ n steps |
+| **Path compression:** while walking to the root, let members point further up | The next `find` for them is shorter |
+
+With both, an operation takes almost constant time on average, even for millions of members. The structure is called **union-find** or a **disjoint-set forest**.
+
+### What it can't do
+
+It can only merge. Splitting a group isn't possible, and it doesn't list the members of a group. If you have all connections from the start and need the answer once, a simple search is enough.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <numeric>
+#include <utility>
+#include <vector>
+
+class Groups {
+public:
+    explicit Groups(int n) : parent_(n), size_(n, 1), count_(n) {
+        std::iota(parent_.begin(), parent_.end(), 0);    // 0, 1, 2, ...: each its own root
+    }
+
+    int find(int x) {
+        while (parent_[x] != x) {
+            parent_[x] = parent_[parent_[x]];            // skip one step next time
+            x = parent_[x];
+        }
+        return x;
+    }
+
+    // Returns false if a and b were in the same group already.
+    bool unite(int a, int b) {
+        a = find(a);
+        b = find(b);
+        if (a == b) return false;
+        if (size_[a] < size_[b]) std::swap(a, b);        // a is the larger group
+        parent_[b] = a;
+        size_[a] += size_[b];
+        --count_;
+        return true;
+    }
+
+    int size_of(int x) { return size_[find(x)]; }
+    int count() const { return count_; }
+
+private:
+    std::vector<int> parent_;
+    std::vector<int> size_;                              // only correct for roots
+    int count_;                                          // number of groups
+};
+
+int main() {
+    Groups accounts(6);
+    assert(accounts.unite(0, 1));
+    assert(accounts.unite(2, 3));
+    assert(accounts.unite(1, 3));                        // merges two pairs
+    assert(!accounts.unite(0, 2));                       // together already
+    assert(accounts.find(0) == accounts.find(3));
+    assert(accounts.find(4) != accounts.find(5));
+    std::cout << accounts.count() << " groups, one of " << accounts.size_of(2) << '\n';
+}
+```
+
+This program prints `3 groups, one of 4`.
+
+`std::iota` from `<numeric>` fills a range with increasing numbers.
+
+### Practice
+
+1. Why would it be wrong to write `parent_[b] = a;` before looking for the roots? (`b` would leave its old group instead of bringing it along.)
+2. `unite` returns `false` if an edge closes a cycle, a path that ends where it began. Use this to find the first cable in a list that isn't needed to connect the machines.
+3. Remove both rules and call `unite(1, 0)`, `unite(2, 0)` and so on, up to 50,000. This builds one long chain. Compare the running time.
+
+**Further reading:** [Disjoint-set data structure](https://en.wikipedia.org/wiki/Disjoint-set_data_structure)
+
+## Track replica groups as links appear
+id: link_groups
+difficulty: medium
+minutes: 18
+concepts: union-find, path compression, union by size, std::array
+
+A storage cluster discovers replication links one at a time, and the control plane keeps asking which nodes share data. Nodes are `0` to `n - 1`. Process `ops` in order; each op is `{kind, a, b}`:
+
+- `{0, a, b}`: link nodes `a` and `b` (their groups merge). No output.
+- `{1, a, b}`: output `1` if `a` and `b` are in the same group, else `0`.
+- `{2, a, b}`: output the number of nodes in `a`'s group (`b` is unused).
+
+Return the outputs in order. `n = 4`, ops `{0,0,1} {1,0,1} {1,1,2} {0,2,3} {0,1,3} {2,2,0} {1,0,2}` give `{1, 0, 4, 1}`.
+
+The grader sends 200 000 nodes and 250 000 ops. Relabeling every member of a group on each merge is too slow when one group keeps growing.
+
+### Hints
+- Keep `parent` and `size` vectors. `find` follows parents to the root and halves the path as it goes.
+- In `unite`, find both roots first; if they differ, attach the smaller-size root to the larger and add the sizes.
+
+### Starter
+```cpp
+#include <array>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::array<int, 3>>& ops) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <array>
+#include <numeric>
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::array<int, 3>>& ops) {
+    std::vector<int> parent(n), size(n, 1);
+    std::iota(parent.begin(), parent.end(), 0);
+    auto find = [&](int x) {
+        while (parent[x] != x) {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        return x;
+    };
+    std::vector<int> out;
+    for (const auto& [kind, a, b] : ops) {
+        if (kind == 0) {
+            int ra = find(a), rb = find(b);
+            if (ra == rb) continue;
+            if (size[ra] < size[rb]) std::swap(ra, rb);
+            parent[rb] = ra;
+            size[ra] += size[rb];
+        } else if (kind == 1) {
+            out.push_back(find(a) == find(b) ? 1 : 0);
+        } else {
+            out.push_back(size[find(a)]);
+        }
+    }
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(n, ops):
+    parent = list(range(n))
+    size = [1] * n
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    out = []
+    for kind, a, b in ops:
+        if kind == 0:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                if size[ra] < size[rb]:
+                    ra, rb = rb, ra
+                parent[rb] = ra
+                size[ra] += size[rb]
+        elif kind == 1:
+            out.append(1 if find(a) == find(b) else 0)
+        else:
+            out.append(size[find(a)])
+    return out
+
+
+def rand_case(seed, n, m, hub):
+    rng = random.Random(seed)
+    ops = []
+    for i in range(m):
+        r = rng.random()
+        if r < 0.5:
+            a = rng.randrange(n)
+            # every other link joins the growing hub group: a naive relabel copies it again and again
+            b = rng.randrange(hub) if hub and i % 2 else rng.randrange(n)
+            ops.append([0, a, b])
+        elif r < 0.85:
+            ops.append([1, rng.randrange(n), rng.randrange(n)])
+        else:
+            ops.append([2, rng.randrange(n), 0])
+    return {"n": n, "ops": ops}
+
+
+def big():
+    return rand_case(6, 200_000, 250_000, 50)
+
+
+def extra():
+    return [rand_case(s, 12, 40, 0) for s in range(4)] + [{**big(), "_name": "200k nodes, 250k ops"}]
+
+
+CASES = [
+    [4, [[0, 0, 1], [1, 0, 1], [1, 1, 2], [0, 2, 3], [0, 1, 3], [2, 2, 0], [1, 0, 2]]],
+    [1, [[1, 0, 0], [2, 0, 0], [0, 0, 0], [2, 0, 0]]],
+    [3, [[0, 0, 1], [0, 1, 0], [2, 1, 0], [1, 2, 2]]],
+    [5, []],
+]
+
+
+def cases():
+    return [dict(zip(["n", "ops"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="link_groups", title="Track replica groups as links appear", difficulty="medium",
+                   summary="union-find, path compression, union by size, std::array", params=["n", "ops"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto ops = gym::as<std::vector<std::array<int, 3>>>(args[1]);
+        return gym::timed([&] { return solve(n, ops); });
+    });
+}
+```
+
+### Editorial
+Labeling every node with its group id makes queries O(1) but a merge O(n): with one group that keeps absorbing nodes, 125 000 merges copy up to 200 000 labels each. Relabeling only the smaller group is a real technique (O(n log n) in total, since a node changes group only when its group at least doubles), but it needs member lists. Union-find gets the same bound with two arrays: union by size limits depth to log₂ n, and path halving flattens the trees as they are used, for nearly constant amortized time per op. The output for kind 2 reads the size at the **root**: sizes stored at non-root nodes are stale after a merge.
+
+## Keep sums that change
+id: cpp_fenwick
+minutes: 10
+summary: Change single values and still get the sum of any range in O(log n), with a Fenwick tree.
+concepts: Fenwick tree, binary indexed tree, lowest set bit, prefix sums
+
+**Goal:** answer questions about sums while the values change. You need prefix sums from chapter 8.
+
+A dashboard counts requests per second and shows totals for any period. Some servers report late, so counts from the past still change. There are two simple solutions, and each is slow at one of the two operations:
+
+| Structure | Change one value | Sum of a range |
+|---|---|---|
+| Plain vector | O(1) | O(n) |
+| Prefix sums | O(n): all later totals change | O(1) |
+| **Fenwick tree** | O(log n) | O(log n) |
+
+### Store sums of blocks
+
+A **Fenwick tree** is a vector in which each entry holds the sum of a block of values. The blocks have the lengths 1, 2, 4, 8 and so on. Count the values from 1. Entry `i` then holds the block that **ends** at `i`:
+
+| Entry | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| Length of the block | 1 | 2 | 1 | 4 | 1 | 2 | 1 | 8 |
+| Holds values | 1 | 1–2 | 3 | 1–4 | 5 | 5–6 | 7 | 1–8 |
+
+The length is the largest power of two that divides `i`. In binary, this is the lowest bit that is 1. A short expression computes it:
+
+| `i` | Binary | `i & -i` |
+|---|---|---|
+| 6 | 110 | 2 |
+| 7 | 111 | 1 |
+| 12 | 1100 | 4 |
+
+You don't have to work out why this is so to use it. `&` keeps the bits that are 1 in both numbers, and negative numbers are stored in such a way that only this one bit is left.
+
+### Two loops
+
+**Sum of the first 7 values:** take the block that ends at 7, then the one that ends just before it, and so on.
+
+| `i` | Block | Next `i` |
+|---|---|---|
+| 7 | 7 | 7 − 1 = 6 |
+| 6 | 5–6 | 6 − 2 = 4 |
+| 4 | 1–4 | 4 − 4 = 0, done |
+
+**Change value 5:** update every block that contains it.
+
+| `i` | Block | Next `i` |
+|---|---|---|
+| 5 | 5 | 5 + 1 = 6 |
+| 6 | 5–6 | 6 + 2 = 8 |
+| 8 | 1–8 | 16, past the end, done |
+
+Both loops take at most about log₂ n steps: 20 for a million values. As with prefix sums, the sum of `[from, to)` is the difference of two sums.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <vector>
+
+// Sums of values at the positions 0 to n - 1, all 0 at the start.
+class Fenwick {
+public:
+    explicit Fenwick(int n) : blocks_(n + 1, 0) {}
+
+    void add(int position, long long change) {
+        int size = static_cast<int>(blocks_.size());
+        for (int i = position + 1; i < size; i += i & -i) blocks_[i] += change;
+    }
+
+    // The sum of the first count values.
+    long long first(int count) const {
+        long long sum = 0;
+        for (int i = count; i > 0; i -= i & -i) sum += blocks_[i];
+        return sum;
+    }
+
+    // The sum of the positions [from, to).
+    long long range(int from, int to) const { return first(to) - first(from); }
+
+private:
+    std::vector<long long> blocks_;      // blocks_[i]: the block that ends at value i, counted from 1
+};
+
+int main() {
+    Fenwick requests(8);
+    for (int second : {1, 1, 3, 6, 7}) requests.add(second, 1);
+    assert(requests.range(0, 8) == 5);
+    assert(requests.range(1, 4) == 3);
+
+    requests.add(3, 10);                 // a late report
+    requests.add(1, -1);                 // a correction
+    assert(requests.range(1, 4) == 12);
+    assert(requests.range(5, 5) == 0);
+    std::cout << requests.first(8) << '\n';
+}
+```
+
+This program prints `14`.
+
+Inside, the entries are counted from 1, because `i & -i` is 0 for `i = 0`, and the loop in `add` would never end. The class hides this: its users count from 0.
+
+### Practice
+
+1. In `add`, start at `position` instead of `position + 1`. What happens for position 0? (An endless loop.) Undo it.
+2. Add `void set(int position, long long value)`. How do you find out the old value?
+3. Which of these can you answer with a Fenwick tree: the sum, the number of errors, the largest value of any range? (Not the largest value: you can't subtract the maximum of one range from that of another. A **segment tree** can do it.)
+
+**Further reading:** [Fenwick tree](https://en.wikipedia.org/wiki/Fenwick_tree)
+
+## Count requests with late updates
+id: live_counts
+difficulty: medium
+minutes: 18
+concepts: Fenwick tree, prefix sums, long long, std::array
+
+A dashboard shows how many requests a service handled between two seconds of the day. Counters from slow regions arrive late, so past seconds keep changing. Seconds are `0` to `n - 1`, all starting at zero. Process `ops` in order; each op is `{kind, x, y}`:
+
+- `{0, t, c}`: add `c` requests to second `t`. `c` can be negative (a correction) and up to 10⁹ in size.
+- `{1, l, r}`: output the total over seconds `l` to `r - 1` (half-open, `0 ≤ l ≤ r ≤ n`).
+
+Return the outputs in order. `n = 5`, ops `{0,1,4} {0,3,2} {1,0,5} {1,2,4} {0,1,-1} {1,1,2}` give `{6, 2, 3}`.
+
+The grader sends 200 000 seconds and 250 000 ops, a fifth of them updates. Summing the range on each query, or rebuilding a prefix array after each update, is too slow.
+
+### Hints
+- A Fenwick tree with `long long` nodes: `add(t, c)` on updates, `prefix(r) - prefix(l)` on queries.
+- Keep it 1-based inside: node `i` covers `i & -i` elements ending at `i`.
+
+### Starter
+```cpp
+#include <array>
+#include <vector>
+
+std::vector<long long> solve(int n, const std::vector<std::array<long long, 3>>& ops) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <array>
+#include <vector>
+
+std::vector<long long> solve(int n, const std::vector<std::array<long long, 3>>& ops) {
+    std::vector<long long> tree(n + 1, 0);
+    auto prefix = [&](long long count) {
+        long long s = 0;
+        for (long long i = count; i > 0; i -= i & -i) s += tree[i];
+        return s;
+    };
+    std::vector<long long> out;
+    for (const auto& [kind, x, y] : ops) {
+        if (kind == 0) {
+            for (long long i = x + 1; i <= n; i += i & -i) tree[i] += y;
+        } else {
+            out.push_back(prefix(y) - prefix(x));
+        }
+    }
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(n, ops):
+    tree = [0] * (n + 1)
+
+    def prefix(count):
+        s = 0
+        while count > 0:
+            s += tree[count]
+            count -= count & -count
+        return s
+
+    out = []
+    for kind, x, y in ops:
+        if kind == 0:
+            i = x + 1
+            while i <= n:
+                tree[i] += y
+                i += i & -i
+        else:
+            out.append(prefix(y) - prefix(x))
+    return out
+
+
+def rand_case(seed, n, m, top, wide=0.5, updates=0.5):
+    rng = random.Random(seed)
+    ops = []
+    for _ in range(m):
+        if rng.random() < updates:
+            ops.append([0, rng.randrange(n), rng.randrange(-top // 10, top + 1)])
+        else:
+            a, b = rng.randrange(n + 1), rng.randrange(n + 1)
+            if rng.random() < wide:  # wide ranges: summing them one by one is slow
+                a, b = rng.randrange(n // 20 + 1), n - rng.randrange(n // 20 + 1)
+            ops.append([1, min(a, b), max(a, b)])
+    return {"n": n, "ops": ops}
+
+
+def big():
+    return rand_case(3, 200_000, 250_000, 1_000_000_000, wide=0.9, updates=0.2)
+
+
+def extra():
+    return [rand_case(s, 9, 40, 20) for s in range(4)] + [{**big(), "_name": "200k seconds, 250k ops"}]
+
+
+CASES = [
+    [5, [[0, 1, 4], [0, 3, 2], [1, 0, 5], [1, 2, 4], [0, 1, -1], [1, 1, 2]]],
+    [1, [[1, 0, 1], [0, 0, 1000000000], [0, 0, 1000000000], [0, 0, 1000000000], [1, 0, 1], [1, 1, 1]]],
+    [3, [[1, 0, 0], [1, 3, 3]]],
+]
+
+
+def cases():
+    return [dict(zip(["n", "ops"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="live_counts", title="Count requests with late updates", difficulty="medium",
+                   summary="Fenwick tree, prefix sums, long long, std::array", params=["n", "ops"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto ops = gym::as<std::vector<std::array<long long, 3>>>(args[1]);
+        return gym::timed([&] { return solve(n, ops); });
+    });
+}
+```
+
+### Editorial
+With one array of counts, an update is O(1) and a query O(n); with a prefix array, a query is O(1) and an update O(n). Either way 125 000 operations of the slow kind cost about 10¹⁰ steps. The Fenwick tree makes both O(log n), about 18 steps each for 200 000 seconds. The second fixed case adds 3 × 10⁹ to one second: 32-bit nodes overflow there. Corrections are just negative updates, since a Fenwick tree only needs addition and subtraction.
+
+## Chapter 13 review
+id: cpp_structures_review
+minutes: 5
+summary: How to recognize the right structure, and what to do when the operations come in the wrong order.
+concepts: review, graphs, choosing a data structure
+
+**Goal:** choose between the structures of this chapter. The next lab needs one of them and an idea.
+
+### What is the question?
+
+| Question | Use | Cost |
+|---|---|---|
+| What is the fewest number of steps? | Breadth-first search | O(V + E) for one start |
+| What can I reach? Which areas are connected? | Any search, once | O(V + E) for all areas |
+| Are these two connected, while connections **are added**? | Union-find | Almost O(1) for each operation |
+| The sum of a range, values never change | Prefix sums | O(1) for each question |
+| The sum of a range, values change | Fenwick tree | O(log n) for each operation |
+
+### Common mistakes
+
+| Symptom | Likely cause |
+|---|---|
+| The search never ends | Reached vertices aren't marked |
+| It is slow or uses a lot of memory | Marked when taken out instead of when put in |
+| Some paths are missing | An undirected edge was stored in one direction only |
+| Wrong group sizes | The size was read from a member instead of its root |
+| Wrong totals for large inputs | `int` instead of `long long` |
+
+### If the order doesn't suit you
+
+Each structure supports certain changes. Union-find can merge groups but not split them. Prefix sums allow no change at all. Before you look for a more powerful structure, ask two questions:
+
+1. **Do I know all operations in advance?** Then you may process them in a different order and put the answers in the right place at the end. Sorting the questions is one example.
+2. **What would be easy instead?** Describe the operation that the structure does well. Is there a way to look at the problem in which only this operation occurs?
+
+## Follow a failing network
+id: failing_links
+difficulty: medium
+minutes: 30
+summary: Report into how many parts a network falls apart while its links fail one after the other.
+concepts: mixed practice
+
+A network has `n` machines, numbered from 0 to `n - 1`, and a list of links. The link `(a, b)` connects the machines `a` and `b` in both directions. Then links fail, one after the other. `failures` contains the indexes of these links in the list, in the order of their failure. Each index occurs at most once.
+
+After each failure, count the **parts** of the network. Two machines are in the same part if they are connected, directly or through others. A machine without any links is a part of its own. Return one number for each failure.
+
+With `n = 4`, the links `(0, 1)`, `(1, 2)`, `(2, 0)`, `(2, 3)` and the failures `{0, 3, 1}`:
+
+| Failed link | Links left | Parts | Number |
+|---|---|---|---|
+| 0: `(0, 1)` | `(1, 2)`, `(2, 0)`, `(2, 3)` | {0, 1, 2, 3} | 1 |
+| 3: `(2, 3)` | `(1, 2)`, `(2, 0)` | {0, 1, 2}, {3} | 2 |
+| 1: `(1, 2)` | `(2, 0)` | {0, 2}, {1}, {3} | 3 |
+
+The result is `{1, 2, 3}`. The same two machines can be connected by several links, and a link can connect a machine to itself.
+
+There can be 100 000 machines, 200 000 links and 200 000 failures. Searching the whole network after each failure is too slow.
+
+### Hints
+- You know all failures before you have to give the first answer.
+- A failing link can split a part. Which structure from this chapter handles the opposite event well?
+- Imagine a video of the failures. What happens to the links when you play it backwards, and what does the network look like at the start of that video?
+
+### Starter
+```cpp
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& links, const std::vector<int>& failures) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <numeric>
+#include <utility>
+#include <vector>
+
+class Groups {
+public:
+    explicit Groups(int n) : parent_(n), size_(n, 1), count_(n) {
+        std::iota(parent_.begin(), parent_.end(), 0);
+    }
+
+    void unite(int a, int b) {
+        a = find(a);
+        b = find(b);
+        if (a == b) return;
+        if (size_[a] < size_[b]) std::swap(a, b);
+        parent_[b] = a;
+        size_[a] += size_[b];
+        --count_;
+    }
+
+    int count() const { return count_; }
+
+private:
+    int find(int x) {
+        while (parent_[x] != x) {
+            parent_[x] = parent_[parent_[x]];
+            x = parent_[x];
+        }
+        return x;
+    }
+
+    std::vector<int> parent_, size_;
+    int count_;
+};
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& links, const std::vector<int>& failures) {
+    std::vector<bool> fails(links.size(), false);
+    for (int i : failures) fails[i] = true;
+
+    Groups parts(n);                                     // the network after the last failure
+    for (std::size_t i = 0; i < links.size(); ++i) {
+        if (!fails[i]) parts.unite(links[i].first, links[i].second);
+    }
+
+    std::vector<int> out(failures.size());
+    for (std::size_t k = failures.size(); k-- > 0;) {    // backwards: repair one link after the other
+        out[k] = parts.count();
+        const auto& [a, b] = links[failures[k]];
+        parts.unite(a, b);
+    }
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(n, links, failures):
+    parent, parts, failed = list(range(n)), n, set(failures)
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def unite(link):
+        a, b = find(link[0]), find(link[1])
+        parent[a] = b
+        return a != b
+
+    for i, link in enumerate(links):
+        if i not in failed:
+            parts -= unite(link)
+    out = []
+    for i in reversed(failures):
+        out.append(parts)
+        parts -= unite(links[i])
+    return out[::-1]
+
+
+CASES = [
+    [4, [[0, 1], [1, 2], [2, 0], [2, 3]], [0, 3, 1]],
+    [1, [], []],
+    [1, [[0, 0]], [0]],
+    [3, [[0, 1], [0, 1], [1, 2]], [0, 1]],
+    [3, [[0, 1], [0, 1], [1, 2]], [1, 2, 0]],
+    [5, [[0, 1]], [0]],
+    [6, [[0, 1], [2, 3], [4, 5], [1, 2], [3, 4]], [3, 4, 0, 1, 2]],
+    [4, [[0, 1], [2, 3]], []],
+]
+
+
+def generated(rng, n, m, k):
+    return {"n": n, "links": [[rng.randrange(n), rng.randrange(n)] for _ in range(m)],
+            "failures": rng.sample(range(m), k)}
+
+
+def big(seed=0):
+    rng = random.Random(seed)
+    n = 100_000
+    links = [[i, i + 1] for i in range(n - 1)] + [[rng.randrange(n), rng.randrange(n)] for _ in range(n + 1)]
+    return {"n": n, "links": links, "failures": rng.sample(range(2 * n), 2 * n)}
+
+
+def cases():
+    rng = random.Random(9)
+    out = [{"n": n, "links": links, "failures": failures} for n, links, failures in CASES]
+    for _ in range(20):
+        m = rng.randrange(1, 20)
+        out.append(generated(rng, rng.randrange(1, 12), m, rng.randrange(m + 1)))
+    return out + [{**big(1), "_name": "100 000 machines, 200 000 failures"}]
+
+
+def build():
+    return Problem(slug='failing_links', title='Follow a failing network', difficulty='medium', summary='mixed practice',
+                   params=['n', 'links', 'failures'], reference=reference, functional_cases=cases,
+                   performance_case=big, time_limit_ms={"cpp": 300})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto links = gym::as<std::vector<std::pair<int, int>>>(args[1]);
+        auto failures = gym::as<std::vector<int>>(args[2]);
+        return gym::timed([&] { return solve(n, links, failures); });
+    });
+}
+```
+
+### Editorial
+Union-find can merge groups but not split them. Seen backwards, though, each failure is a repair, and a repair merges at most two parts. So start with the network after the last failure, which has only the links that never fail. Then go through the failures from the last to the first.
+
+The order inside the loop matters. The answer for failure `k` describes the network **after** it, so count first and then put the link back. Exchanging the two lines gives the numbers before each failure.
+
+`unite` reduces the count only if the two roots differ. This covers double links and links from a machine to itself: they never change the number of parts.
+
+`for (std::size_t k = failures.size(); k-- > 0;)` runs from the last index down to 0. The usual `k >= 0` would always be true for an unsigned type.
+
+This works because all failures are known in advance. Processing the operations in another order than they arrive is called working **offline**. The total time is almost linear, while a search after each failure takes O(V + E) every time.
+
+# 14 · Advanced algorithms
+boss: critical_tasks
+Weighted shortest paths, dependency orders, dynamic programming and binary search on the answer.
+
+## Find the cheapest path
+id: cpp_dijkstra
+minutes: 11
+summary: Find the cheapest path through a network whose connections have different costs, with Dijkstra's algorithm.
+concepts: Dijkstra, priority_queue, weighted graphs, path reconstruction
+
+**Goal:** find the cheapest path when each connection has its own cost. You need adjacency lists, breadth-first search (chapter 13) and `std::priority_queue` (chapter 7).
+
+Data travels between five regions. The direct link from region 0 to region 1 takes 40 ms. The detour through region 2 takes 10 ms and then 20 ms, so it is faster although it has more steps. Breadth-first search counts steps and would choose the direct link.
+
+<figure>
+<svg viewBox="0 0 560 190" width="560" role="img" aria-label="Directed links with their times: 0 to 1 takes 40, 0 to 2 takes 10, 2 to 1 takes 20, 1 to 3 takes 5, 2 to 3 takes 60, 3 to 4 takes 1." style="max-width:100%;height:auto">
+<defs><marker id="dj-a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<circle cx="50" cy="95" r="18"/><circle cx="210" cy="35" r="18"/><circle cx="210" cy="155" r="18"/><circle cx="370" cy="95" r="18"/><circle cx="510" cy="95" r="18"/>
+<path marker-end="url(#dj-a)" d="M67 89L191 42"/><path marker-end="url(#dj-a)" d="M67 101L191 148"/><path marker-end="url(#dj-a)" d="M210 137V55"/><path marker-end="url(#dj-a)" d="M227 41L351 88"/><path marker-end="url(#dj-a)" d="M227 149L351 102"/><path marker-end="url(#dj-a)" d="M388 95H490"/>
+</g>
+<g font-family="monospace" font-size="15" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="50" y="100">0</text><text x="210" y="40">1</text><text x="210" y="160">2</text><text x="370" y="100">3</text><text x="510" y="100">4</text>
+<text x="120" y="56">40</text><text x="120" y="142">10</text><text x="228" y="100">20</text><text x="300" y="56">5</text><text x="300" y="142">60</text><text x="438" y="86">1</text>
+</g>
+</svg>
+<figcaption>Five regions. Each arrow is a link with its time in milliseconds.</figcaption>
+</figure>
+
+A graph whose edges have a cost is a **weighted graph**. Its adjacency lists store two things for each edge: the vertex it leads to and the cost.
+
+### Always continue from the nearest vertex
+
+**Dijkstra's algorithm** keeps the smallest distance found so far for each vertex. It repeats two steps:
+
+1. Take the vertex with the smallest distance that isn't finished yet. Its distance is now final.
+2. Look at each edge that leaves it. If the path through this vertex is cheaper than the best one known for the neighbour, store the new distance.
+
+Why is the distance final? Every other path would have to go through a vertex that is at least as far away, and no edge makes a path cheaper. This only holds if **no cost is negative**. For negative costs there are other algorithms, such as Bellman-Ford.
+
+### A heap that contains outdated entries
+
+A `std::priority_queue` finds the nearest vertex quickly, but it can't change an entry that is already inside. So push a second entry when a distance improves. The better one comes out first. When the old one follows later, it no longer matches the stored distance, and you skip it.
+
+Each entry is a pair `(distance, vertex)`. Pairs are compared by their first member, so the distance has to come first. Here is the whole run:
+
+| Taken from the heap | New distances | Heap afterwards |
+|---|---|---|
+| `(0, 0)` | 1: 40, 2: 10 | `(10, 2)` `(40, 1)` |
+| `(10, 2)` | 1: 30, 3: 70 | `(30, 1)` `(40, 1)` `(70, 3)` |
+| `(30, 1)` | 3: 35 | `(35, 3)` `(40, 1)` `(70, 3)` |
+| `(35, 3)` | 4: 36 | `(36, 4)` `(40, 1)` `(70, 3)` |
+| `(36, 4)` | none | `(40, 1)` `(70, 3)` |
+| `(40, 1)` | outdated, 1 has 30 | `(70, 3)` |
+| `(70, 3)` | outdated, 3 has 35 | empty |
+
+Each edge adds at most one entry, and each heap operation takes O(log n). For `V` vertices and `E` edges, that is O((V + E) log V).
+
+To print the path as well, remember for each vertex **from where** you reached it. Then follow these entries from the target back to the start and reverse the result.
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <functional>
+#include <iostream>
+#include <limits>
+#include <queue>
+#include <utility>
+#include <vector>
+
+struct Link {
+    int to;
+    long long ms;
+};
+
+const long long UNREACHED = std::numeric_limits<long long>::max();
+
+struct Result {
+    std::vector<long long> dist;
+    std::vector<int> from;          // the vertex before this one, or -1
+};
+
+Result cheapest_from(int start, const std::vector<std::vector<Link>>& links) {
+    Result r{std::vector<long long>(links.size(), UNREACHED), std::vector<int>(links.size(), -1)};
+    using Entry = std::pair<long long, int>;     // (distance, vertex)
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> heap;    // smallest first
+    r.dist[start] = 0;
+    heap.push({0, start});
+    while (!heap.empty()) {
+        auto [d, v] = heap.top();
+        heap.pop();
+        if (d != r.dist[v]) continue;            // outdated
+        for (const Link& link : links[v]) {
+            if (d + link.ms < r.dist[link.to]) {
+                r.dist[link.to] = d + link.ms;
+                r.from[link.to] = v;
+                heap.push({r.dist[link.to], link.to});
+            }
+        }
+    }
+    return r;
+}
+
+int main() {
+    std::vector<std::vector<Link>> links(5);
+    links[0] = {{1, 40}, {2, 10}};
+    links[1] = {{3, 5}};
+    links[2] = {{1, 20}, {3, 60}};
+    links[3] = {{4, 1}};
+
+    Result r = cheapest_from(0, links);
+    assert(r.dist[1] == 30);
+    assert(r.dist[4] == 36);
+    assert(cheapest_from(4, links).dist[0] == UNREACHED);
+
+    std::vector<int> path;
+    for (int v = 4; v != -1; v = r.from[v]) path.push_back(v);
+    std::reverse(path.begin(), path.end());
+    std::cout << r.dist[4] << " ms:";
+    for (int v : path) std::cout << ' ' << v;
+    std::cout << '\n';
+}
+```
+
+This program prints `36 ms: 0 2 1 3 4`.
+
+The distances are `long long`: 100 000 edges that cost a million each add up to 10¹¹, which doesn't fit into an `int`.
+
+### Practice
+
+1. Change the time of the link from 0 to 1 to 25. What are the path and its time now? (0, 1, 3, 4 in 31 ms.) Undo it.
+2. Count how many entries are skipped as outdated. (Two, as in the table.)
+3. Remove the line that skips outdated entries. Does the result change? (No. The edges are only looked at more often, which can take much longer in a large network.)
+
+**Further reading:** [`std::priority_queue`](https://en.cppreference.com/w/cpp/container/priority_queue)
+
+## Find the cheapest replication routes
+id: cheapest_route
+difficulty: medium
+minutes: 20
+concepts: Dijkstra, priority_queue, long long, adjacency lists
+
+A backup system copies data from one data center to all others over metered links. Data centers are `0` to `n - 1`, and each link `{a, b, cost}` sends data from `a` to `b` at a non-negative `cost` (up to 10⁶; links are one-way and may repeat). Return a vector of `n` costs: the cheapest total cost from `source` to each data center, `0` for `source`, `-1` if unreachable.
+
+`n = 4`, links `{0,1,5} {0,2,1} {2,1,2} {1,3,1}`, `source = 0` gives `{0, 3, 1, 4}`.
+
+The grader sends 100 000 data centers and 250 000 links, with routes over 10⁵ links whose totals don't fit in `int`. Scanning every data center to pick the next one, or relaxing all links until nothing changes, is too slow.
+
+### Hints
+- Adjacency lists of `(to, cost)`; `dist` as `long long`, starting at a large value.
+- A `std::priority_queue` of `(distance, vertex)` with `std::greater<>`; skip an entry whose distance is larger than `dist[v]`.
+
+### Starter
+```cpp
+#include <array>
+#include <vector>
+
+std::vector<long long> solve(int n, const std::vector<std::array<int, 3>>& links, int source) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <array>
+#include <functional>
+#include <limits>
+#include <queue>
+#include <utility>
+#include <vector>
+
+std::vector<long long> solve(int n, const std::vector<std::array<int, 3>>& links, int source) {
+    std::vector<std::vector<std::pair<int, int>>> adj(n);
+    for (const auto& [a, b, cost] : links) adj[a].push_back({b, cost});
+    const long long INF = std::numeric_limits<long long>::max();
+    std::vector<long long> dist(n, INF);
+    using Item = std::pair<long long, int>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<>> heap;
+    dist[source] = 0;
+    heap.push({0, source});
+    while (!heap.empty()) {
+        auto [d, v] = heap.top();
+        heap.pop();
+        if (d != dist[v]) continue;
+        for (auto [w, cost] : adj[v]) {
+            if (d + cost < dist[w]) {
+                dist[w] = d + cost;
+                heap.push({dist[w], w});
+            }
+        }
+    }
+    for (auto& d : dist) if (d == INF) d = -1;
+    return dist;
+}
+```
+
+### Files
+```python file=problem.py
+import heapq
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(n, links, source):
+    adj = [[] for _ in range(n)]
+    for a, b, c in links:
+        adj[a].append((b, c))
+    INF = float("inf")
+    dist = [INF] * n
+    dist[source] = 0
+    heap = [(0, source)]
+    while heap:
+        d, v = heapq.heappop(heap)
+        if d != dist[v]:
+            continue
+        for w, c in adj[v]:
+            if d + c < dist[w]:
+                dist[w] = d + c
+                heapq.heappush(heap, (dist[w], w))
+    return [-1 if d == INF else d for d in dist]
+
+
+def rand_case(seed, n, m, top, chain):
+    rng = random.Random(seed)
+    order = list(range(n))
+    rng.shuffle(order)
+    # a long chain, so the cheapest routes run over tens of thousands of links
+    links = [[order[i], order[i + 1], rng.randrange(top // 2, top + 1)] for i in range(chain - 1)]
+    while len(links) < m:
+        if rng.random() < 0.5:  # into data centers off the chain: reachable, but no shortcut
+            links.append([order[rng.randrange(n)], order[rng.randrange(chain, n)], rng.randrange(top + 1)])
+        else:  # backwards along the chain: no shortcut either
+            i, j = sorted((rng.randrange(chain), rng.randrange(chain)))
+            links.append([order[j], order[i], rng.randrange(top + 1)])
+    rng.shuffle(links)
+    return {"n": n, "links": links, "source": order[0]}
+
+
+def big():
+    return rand_case(5, 100_000, 250_000, 1_000_000, 90_000)
+
+
+def extra():
+    return [rand_case(s, 20, 60, 50, 10) for s in range(4)] + [{**big(), "_name": "100k data centers, 250k links"}]
+
+
+CASES = [
+    [4, [[0, 1, 5], [0, 2, 1], [2, 1, 2], [1, 3, 1]], 0],
+    [1, [], 0],
+    [3, [[0, 1, 0], [1, 2, 0], [0, 2, 7]], 0],
+    [3, [[1, 0, 4], [0, 1, 4], [0, 1, 2]], 1],
+    [3, [[0, 1, 1000000], [1, 2, 1000000], [2, 0, 1000000]], 2],
+]
+
+
+def cases():
+    return [dict(zip(["n", "links", "source"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="cheapest_route", title="Find the cheapest replication routes", difficulty="medium",
+                   summary="Dijkstra, priority_queue, long long, adjacency lists", params=["n", "links", "source"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto links = gym::as<std::vector<std::array<int, 3>>>(args[1]);
+        auto source = gym::as<int>(args[2]);
+        return gym::timed([&] { return solve(n, links, source); });
+    });
+}
+```
+
+### Editorial
+The array version of Dijkstra (scan all vertices for the smallest unfinished distance) is O(V²), 10¹⁰ steps for 100 000 data centers; Bellman-Ford is O(V · E) on the long chain. The heap version is O((V + E) log V). Two details decide correctness. Distances are `long long`, because the chain of 90 000 links totals around 7 × 10¹⁰. And a popped entry whose distance no longer matches `dist[v]` is skipped; without that check the algorithm stays correct but can relax the same vertex's links many times, which turns it quadratic on dense graphs. `INF + cost` would overflow, but it never happens: only finished vertices, whose distance is finite, relax their links.
+
+## Order tasks by their dependencies
+id: cpp_toposort
+minutes: 9
+summary: Put tasks in an order in which each one comes after everything it needs, and notice when that is impossible.
+concepts: topological sort, Kahn's algorithm, in-degree, cycle detection
+
+**Goal:** find an order for tasks that depend on each other. You need directed graphs and queues.
+
+A release consists of five steps. You can only test what is compiled, and only compile what is fetched. Build tools, package managers and spreadsheets all have to find such an order.
+
+<figure>
+<svg viewBox="0 0 560 170" width="560" role="img" aria-label="Fetch comes before compile and docs. Compile comes before test and package. Test comes before package." style="max-width:100%;height:auto">
+<defs><marker id="tp-a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="10" y="64" width="100" height="36" rx="7"/><rect x="160" y="24" width="100" height="36" rx="7"/><rect x="310" y="24" width="100" height="36" rx="7"/><rect x="450" y="94" width="100" height="36" rx="7"/><rect x="160" y="124" width="100" height="36" rx="7"/>
+<path marker-end="url(#tp-a)" d="M110 74L158 48"/><path marker-end="url(#tp-a)" d="M110 90L158 134"/><path marker-end="url(#tp-a)" d="M260 42H308"/><path marker-end="url(#tp-a)" d="M240 60L448 108"/><path marker-end="url(#tp-a)" d="M390 60L470 92"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="60" y="87">0 fetch</text><text x="210" y="47">1 compile</text><text x="360" y="47">2 test</text><text x="500" y="117">3 package</text><text x="210" y="147">4 docs</text>
+</g>
+</svg>
+<figcaption>An arrow leads from a task to each task that needs it.</figcaption>
+</figure>
+
+An order in which every arrow points forward is a **topological order**. There can be several: `docs` may come right after `fetch` or at the very end.
+
+### Count what each task is waiting for
+
+The number of arrows that lead **to** a task is its **in-degree**. A task with in-degree 0 isn't waiting for anything, so it can come next. When it is done, every task that needed it waits for one task less.
+
+This is **Kahn's algorithm**. A queue contains the tasks that are ready:
+
+| Done | Still waiting for: compile | test | package | docs | Ready afterwards |
+|---|---|---|---|---|---|
+| nothing yet | 1 | 1 | 2 | 1 | fetch |
+| fetch | 0 | 1 | 2 | 0 | compile, docs |
+| compile | | 0 | 1 | 0 | docs, test |
+| docs | | 0 | 1 | | test |
+| test | | | 0 | | package |
+| package | | | | | none |
+
+Each task and each arrow is handled once: O(V + E).
+
+### When no order exists
+
+If `compile` needs `test` and `test` needs `compile`, neither can ever start. Such a circle is a **cycle**. You don't have to look for it: the tasks in a cycle never reach in-degree 0, so they never enter the queue. If the result contains fewer than `n` tasks, there is a cycle.
+
+### Which of the possible orders?
+
+The container for the ready tasks decides:
+
+| Container | Next task |
+|---|---|
+| `std::queue` | The one that has been ready the longest |
+| `std::priority_queue` with `std::greater<int>` | The one with the smallest number |
+
+The second one costs O(log n) for each task. Use it if the result has to be the same for everybody, whatever the order of the input.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <queue>
+#include <string>
+#include <utility>
+#include <vector>
+
+// An order in which `before` precedes `after` for each pair, or {} if there is a cycle.
+std::vector<int> task_order(int n, const std::vector<std::pair<int, int>>& pairs) {
+    std::vector<std::vector<int>> needed_by(n);
+    std::vector<int> waits_for(n, 0);
+    for (const auto& [before, after] : pairs) {
+        needed_by[before].push_back(after);
+        ++waits_for[after];
+    }
+
+    std::queue<int> ready;
+    for (int v = 0; v < n; ++v) {
+        if (waits_for[v] == 0) ready.push(v);
+    }
+
+    std::vector<int> order;
+    while (!ready.empty()) {
+        int v = ready.front();
+        ready.pop();
+        order.push_back(v);
+        for (int w : needed_by[v]) {
+            --waits_for[w];
+            if (waits_for[w] == 0) ready.push(w);
+        }
+    }
+    if (static_cast<int>(order.size()) < n) return {};      // the others wait for each other
+    return order;
+}
+
+int main() {
+    std::vector<std::string> name{"fetch", "compile", "test", "package", "docs"};
+    std::vector<std::pair<int, int>> pairs{{0, 1}, {1, 2}, {1, 3}, {2, 3}, {0, 4}};
+    std::vector<int> order = task_order(5, pairs);
+    assert((order == std::vector<int>{0, 1, 4, 2, 3}));
+    assert(task_order(2, {{0, 1}, {1, 0}}).empty());
+    for (int v : order) std::cout << name[v] << ' ';
+    std::cout << '\n';
+}
+```
+
+This program prints `fetch compile docs test package`.
+
+### Practice
+
+1. Use a `std::priority_queue` that returns the smallest number first. Which order do you get? (0, 1, 2, 3, 4.) Undo it.
+2. Add the pair `{3, 1}`. Which tasks can still be done before everything stops? (`fetch` and `docs`.)
+3. In that case, print the tasks that are left over. How do you recognize them? (Their number in `waits_for` is greater than 0.) They are in a cycle or need a task from one.
+
+**Further reading:** [Topological sorting](https://en.wikipedia.org/wiki/Topological_sorting)
+
+## Plan a deploy order
+id: deploy_order
+difficulty: medium
+minutes: 20
+concepts: topological sort, Kahn's algorithm, priority_queue, cycle detection
+
+A release tool deploys `n` services, `0` to `n - 1`. Each pair `(a, b)` in `deps` means `a` must be deployed before `b`; pairs may repeat. Return a deploy order that respects every pair and, among all such orders, is the **lexicographically smallest**: at each step deploy the smallest-numbered service whose prerequisites are all done. If the dependencies form a cycle, return an empty vector.
+
+`n = 4`, `deps = {(2, 0), (1, 0), (3, 1)}` gives `{2, 3, 1, 0}`. With `(0, 2)` added there is a cycle and the result is `{}`.
+
+The grader sends 100 000 services and 200 000 dependencies. Rescanning all services for the smallest ready one at each step is too slow.
+
+### Hints
+- Kahn's algorithm with in-degrees. Count a repeated pair each time you see it, and decrement once per pair.
+- Keep the ready services in a min-heap, `std::priority_queue<int, std::vector<int>, std::greater<int>>`.
+
+### Starter
+```cpp
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& deps) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <functional>
+#include <queue>
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& deps) {
+    std::vector<std::vector<int>> next(n);
+    std::vector<int> indegree(n, 0);
+    for (auto [a, b] : deps) {
+        next[a].push_back(b);
+        ++indegree[b];
+    }
+    std::priority_queue<int, std::vector<int>, std::greater<int>> ready;
+    for (int v = 0; v < n; ++v)
+        if (indegree[v] == 0) ready.push(v);
+    std::vector<int> order;
+    order.reserve(n);
+    while (!ready.empty()) {
+        int v = ready.top();
+        ready.pop();
+        order.push_back(v);
+        for (int w : next[v])
+            if (--indegree[w] == 0) ready.push(w);
+    }
+    if (static_cast<int>(order.size()) != n) return {};
+    return order;
+}
+```
+
+### Files
+```python file=problem.py
+import heapq
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(n, deps):
+    nxt = [[] for _ in range(n)]
+    indeg = [0] * n
+    for a, b in deps:
+        nxt[a].append(b)
+        indeg[b] += 1
+    ready = [v for v in range(n) if indeg[v] == 0]
+    heapq.heapify(ready)
+    order = []
+    while ready:
+        v = heapq.heappop(ready)
+        order.append(v)
+        for w in nxt[v]:
+            indeg[w] -= 1
+            if indeg[w] == 0:
+                heapq.heappush(ready, w)
+    return order if len(order) == n else []
+
+
+def rand_case(seed, n, m, cycle):
+    rng = random.Random(seed)
+    rank = list(range(n))
+    rng.shuffle(rank)  # a hidden valid order
+    deps = []
+    for _ in range(m):
+        i, j = sorted(rng.sample(range(n), 2))
+        deps.append([rank[i], rank[j]])
+    if cycle:
+        deps.append([rank[n - 1], rank[0]])
+    rng.shuffle(deps)
+    return {"n": n, "deps": deps}
+
+
+def big(cycle=False):
+    return rand_case(7, 100_000, 200_000, cycle)
+
+
+def extra():
+    small = [rand_case(s, 8, 12, s == 3) for s in range(5)]
+    return small + [{**big(), "_name": "100k services, 200k dependencies"}]
+
+
+CASES = [
+    [4, [[2, 0], [1, 0], [3, 1]]],
+    [4, [[2, 0], [1, 0], [3, 1], [0, 2]]],
+    [1, []],
+    [3, [[0, 1], [0, 1], [1, 2]]],
+    [2, [[1, 1]]],
+    [5, []],
+]
+
+
+def cases():
+    return [dict(zip(["n", "deps"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="deploy_order", title="Plan a deploy order", difficulty="medium",
+                   summary="topological sort, Kahn's algorithm, priority_queue, cycle detection", params=["n", "deps"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto deps = gym::as<std::vector<std::pair<int, int>>>(args[1]);
+        return gym::timed([&] { return solve(n, deps); });
+    });
+}
+```
+
+### Editorial
+Any topological sort is O(V + E); asking for the smallest order adds a priority: the heap makes it O((V + E) log V). Scanning all services for the smallest ready one at each step is O(V²), 10¹⁰ for this input. A DFS-based topological sort (reverse postorder) is just as fast but doesn't give the smallest order. Repeated pairs are safe as long as they're counted symmetrically: each copy adds one to the in-degree and each copy is decremented once. A self-dependency `(1, 1)` is a cycle of length one: service 1 never becomes ready, so the result is empty.
+
+## Build an answer from smaller answers
+id: cpp_dp
+minutes: 10
+summary: Solve a problem with dynamic programming: define the smaller problems, connect them with a rule and fill a table.
+concepts: dynamic programming, recurrences, tables, greedy
+
+**Goal:** solve a problem by solving smaller versions of it first. You need vectors and loops.
+
+A machine gives change with coins of 1, 4 and 5 cents. What is the smallest number of coins for 8 cents?
+
+An obvious method takes the largest coin that fits, again and again. Such a method, which always takes what looks best at the moment, is called **greedy**. Here it takes 5 + 1 + 1 + 1, four coins. But 4 + 4 needs only two. So we have to compare the possibilities without trying every combination.
+
+### Look at the last step
+
+Suppose someone hands you the best solution for 8 cents. Its last coin is a 1, a 4 or a 5. Without that coin, what remains is a best solution for 7, 4 or 3 cents. If you know these three answers, the answer for 8 is one more than the smallest of them:
+
+| Last coin | Remaining amount | Coins for it | Total |
+|---|---|---|---|
+| 1 | 7 | 3 | 4 |
+| 4 | 4 | 1 | **2** |
+| 5 | 3 | 3 | 4 |
+
+**Dynamic programming** stores the answers to all smaller problems in a table and calculates each one only once. You make four decisions:
+
+| Decision | Question | Here |
+|---|---|---|
+| **State** | What does one entry mean? | `best[a]` is the smallest number of coins for `a` cents |
+| **Rule** | How does it follow from smaller entries? | `best[a]` = 1 + the smallest `best[a - c]` over all coins `c` |
+| **Start** | Which entries are known without the rule? | `best[0]` is 0 |
+| **Order** | When is everything the rule reads already there? | From small to large amounts |
+
+If you can write the state down in one precise sentence, the rest usually follows. The filled table:
+
+| `a` | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|---|
+| `best[a]` | 0 | 1 | 2 | 3 | 1 | 1 | 2 | 3 | 2 |
+
+### Why not simply call the function again?
+
+You can write the rule as a function that calls itself. It is correct, but it calculates the same amounts again and again: the answer for 3 cents is needed for 4, 7 and 8 cents, and each of those is needed several times as well. The number of calls grows exponentially: 30 cents already need more than 250 000 calls. The table needs one step per amount and coin.
+
+### Entries without a solution
+
+With coins of 4 and 6 cents, you can't pay 7. Such entries need a value that is larger than every real answer. `amount + 1` is enough, because no solution needs more than `amount` coins. `INT_MAX` is a trap: the rule adds 1 to it, and the addition overflows.
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <vector>
+
+// The smallest number of coins that add up to amount, or -1 if there is none.
+int fewest_coins(const std::vector<int>& coins, int amount) {
+    const int NONE = amount + 1;                 // larger than every real answer
+    std::vector<int> best(amount + 1, NONE);     // best[a]: the fewest coins for a
+    best[0] = 0;
+    for (int a = 1; a <= amount; ++a) {
+        for (int c : coins) {
+            if (c <= a) best[a] = std::min(best[a], best[a - c] + 1);
+        }
+    }
+    return best[amount] == NONE ? -1 : best[amount];
+}
+
+int main() {
+    assert(fewest_coins({1, 4, 5}, 8) == 2);
+    assert(fewest_coins({4, 6}, 7) == -1);
+    assert(fewest_coins({4, 6}, 0) == 0);
+    std::cout << fewest_coins({1, 4, 5}, 8) << ' ' << fewest_coins({1, 4, 5}, 1'000'000) << '\n';
+}
+```
+
+This program prints `2 200000`.
+
+### Practice
+
+1. Set `NONE` to `INT_MAX` (from `<climits>`) and run the program with `-fsanitize=undefined`. What is reported? (A signed integer overflow, in the call with the coins 4 and 6.) Undo it.
+2. For each amount, also store the last coin that was used. Then print the coins for 8 cents. (4 and 4.)
+3. Change the question: in how many **ways** can you pay 8 cents if the order of the coins matters? The state is `ways[a]`, and `ways[0]` is 1. (11.)
+
+## Compare two sequences with a table
+id: cpp_dp_tables
+minutes: 9
+summary: Use a table with two dimensions for problems on two sequences, and store only the rows you still need.
+concepts: dynamic programming, longest common subsequence, rolling arrays
+
+**Goal:** apply dynamic programming to two sequences at once, with little memory. You need the four decisions from the last lesson.
+
+How similar are the words `form` and `from`? One measure is the longest sequence of characters that occurs in both, in the same order but not necessarily side by side. For these words it has 3 characters, for example `fom`. This is the **longest common subsequence**. Tools that show the differences between two files work in a similar way, with lines instead of characters.
+
+### One entry for two beginnings
+
+A smaller version of the problem compares only the beginnings of the two words. So the state needs two numbers:
+
+| Decision | Here |
+|---|---|
+| **State** | `len[i][j]` is the answer for the first `i` characters of `a` and the first `j` characters of `b` |
+| **Rule** | See below |
+| **Start** | Row 0 and column 0 are 0, because one of the beginnings is empty |
+| **Order** | Row by row, from left to right |
+
+For the rule, look at the last characters of the two beginnings, `a[i - 1]` and `b[j - 1]`:
+
+| The last characters | Then | Entry |
+|---|---|---|
+| are equal | use both | `len[i-1][j-1] + 1` |
+| differ | at least one of them isn't used, so leave out one or the other | the larger one of `len[i-1][j]` and `len[i][j-1]` |
+
+The table for `form` (rows) and `from` (columns):
+
+| | – | f | r | o | m |
+|---|---|---|---|---|---|
+| **–** | 0 | 0 | 0 | 0 | 0 |
+| **f** | 0 | 1 | 1 | 1 | 1 |
+| **o** | 0 | 1 | 1 | 2 | 2 |
+| **r** | 0 | 1 | 2 | 2 | 2 |
+| **m** | 0 | 1 | 2 | 2 | **3** |
+
+The answer is in the last entry. The indexes are the most common source of mistakes: row `i` belongs to the character `a[i - 1]`, because row 0 stands for the empty beginning.
+
+### Two rows are enough
+
+The rule reads only the current row and the one before it. So store two rows and exchange them after each row. `std::swap` of two vectors exchanges only their pointers, not the elements.
+
+For two sequences of 10 000 elements, the full table of `int` values takes 400 MB. Two rows take 80 KB. The price: you get the length, but you can no longer walk back through the table to find **which** characters belong to the result.
+
+The time stays the same: one step for each entry, O(n · m).
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+// The length of the longest common subsequence.
+int common_length(const std::string& a, const std::string& b) {
+    std::vector<int> above(b.size() + 1, 0);        // row i - 1
+    std::vector<int> row(b.size() + 1, 0);          // row i
+    for (std::size_t i = 1; i <= a.size(); ++i) {
+        for (std::size_t j = 1; j <= b.size(); ++j) {
+            if (a[i - 1] == b[j - 1]) {
+                row[j] = above[j - 1] + 1;
+            } else {
+                row[j] = std::max(above[j], row[j - 1]);
+            }
+        }
+        std::swap(above, row);                      // the finished row is now above
+    }
+    return above[b.size()];
+}
+
+int main() {
+    assert(common_length("form", "from") == 3);
+    assert(common_length("", "from") == 0);
+    assert(common_length("abc", "xyz") == 0);
+    std::cout << common_length("form", "from") << ' ' << common_length("timeout", "time_out") << '\n';
+}
+```
+
+This program prints `3 7`.
+
+### Practice
+
+1. Remove the call of `std::swap`. What does the function return now? (Always 0: `above` never changes.) Undo it.
+2. The memory depends on the length of `b`. Call the function so that the shorter string is always `b`. Does the result change? (No, the question is symmetric.)
+3. Store the full table. Then start in the last entry and walk back to print the common characters: step diagonally if they are equal, otherwise towards the larger neighbour.
+
+**Further reading:** [Longest common subsequence](https://en.wikipedia.org/wiki/Longest_common_subsequence)
+
+## Price a config diff
+id: diff_cost
+difficulty: medium
+minutes: 22
+concepts: dynamic programming, edit distance, rolling arrays, std::string
+
+A config review tool estimates how much changed between two versions of a file, line by line. Turning the lines `a` into the lines `b` can insert a line (cost `ins`), delete a line (cost `del`) or replace one line with another (cost `sub`); keeping an identical line is free. Return the minimum total cost. All costs are between 0 and 1000.
+
+`a = {"port=80", "debug=1", "user=web"}`, `b = {"port=8080", "user=web"}` with `ins = 1, del = 1, sub = 1` gives 2 (replace the first line, delete the second). With `sub = 5` it gives 3 (delete two lines, insert one).
+
+The grader sends files of up to 3 000 lines each. Trying alignments recursively without remembering results never finishes.
+
+### Hints
+- `cost[i][j]` is the cheapest way to turn the first `i` lines of `a` into the first `j` lines of `b`. Row 0 is `j * ins`, column 0 is `i * del`.
+- `cost[i][j]` is the minimum of `cost[i-1][j] + del`, `cost[i][j-1] + ins`, and `cost[i-1][j-1] + (a[i-1] == b[j-1] ? 0 : sub)`. Keep two rows.
+
+### Starter
+```cpp
+#include <string>
+#include <vector>
+
+long long solve(const std::vector<std::string>& a, const std::vector<std::string>& b, int ins, int del, int sub) {
+    return 0;
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <string>
+#include <vector>
+
+long long solve(const std::vector<std::string>& a, const std::vector<std::string>& b, int ins, int del, int sub) {
+    std::vector<long long> prev(b.size() + 1), cur(b.size() + 1);
+    for (std::size_t j = 0; j <= b.size(); ++j) prev[j] = static_cast<long long>(j) * ins;
+    for (std::size_t i = 1; i <= a.size(); ++i) {
+        cur[0] = static_cast<long long>(i) * del;
+        for (std::size_t j = 1; j <= b.size(); ++j) {
+            long long keep = prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : sub);
+            cur[j] = std::min({prev[j] + del, cur[j - 1] + ins, keep});
+        }
+        std::swap(prev, cur);
+    }
+    return prev[b.size()];
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(a, b, ins, dele, sub):
+    prev = [j * ins for j in range(len(b) + 1)]
+    for i in range(1, len(a) + 1):
+        cur = [i * dele] + [0] * len(b)
+        ai = a[i - 1]
+        for j in range(1, len(b) + 1):
+            keep = prev[j - 1] + (0 if ai == b[j - 1] else sub)
+            cur[j] = min(prev[j] + dele, cur[j - 1] + ins, keep)
+        prev = cur
+    return prev[len(b)]
+
+
+def edited(seed, n, vocab):
+    rng = random.Random(seed)
+    a = [f"key{rng.randrange(vocab)}={rng.randrange(4)}" for _ in range(n)]
+    b = []
+    for line in a:
+        r = rng.random()
+        if r < 0.1:
+            continue
+        if r < 0.2:
+            b.append(f"key{rng.randrange(vocab)}={rng.randrange(4)}")
+        else:
+            b.append(line)
+        if rng.random() < 0.1:
+            b.append(f"new{rng.randrange(vocab)}=1")
+    return a, b
+
+
+def case(seed, n, vocab, costs):
+    a, b = edited(seed, n, vocab)
+    return {"a": a, "b": b, "ins": costs[0], "dele": costs[1], "sub": costs[2]}
+
+
+def big():
+    return case(1, 3000, 50, (3, 2, 4))
+
+
+def extra():
+    return [case(s, 12, 4, c) for s, c in enumerate([(1, 1, 1), (1, 1, 5), (3, 0, 2), (0, 7, 7)])] + [
+        {**big(), "_name": "3 000 lines"}]
+
+
+CASES = [
+    [["port=80", "debug=1", "user=web"], ["port=8080", "user=web"], 1, 1, 1],
+    [["port=80", "debug=1", "user=web"], ["port=8080", "user=web"], 1, 1, 5],
+    [[], ["a", "b"], 4, 1, 1],
+    [["a", "b"], [], 4, 1, 1],
+    [[], [], 1, 1, 1],
+    [["x"] * 5, ["x"] * 5, 1000, 1000, 1000],
+]
+
+
+def cases():
+    return [dict(zip(["a", "b", "ins", "dele", "sub"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="diff_cost", title="Price a config diff", difficulty="medium",
+                   summary="dynamic programming, edit distance, rolling arrays, std::string",
+                   params=["a", "b", "ins", "dele", "sub"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto a = gym::as<std::vector<std::string>>(args[0]);
+        auto b = gym::as<std::vector<std::string>>(args[1]);
+        auto ins = gym::as<int>(args[2]);
+        auto del = gym::as<int>(args[3]);
+        auto sub = gym::as<int>(args[4]);
+        return gym::timed([&] { return solve(a, b, ins, del, sub); });
+    });
+}
+```
+
+### Editorial
+This is edit distance with weighted operations, O(n·m) time: 9 million cells for two 3 000-line files. Two rows keep memory at O(m); the full table of `long long` would be 72 MB. Comparing lines costs up to their length, so in a real diff tool you hash each distinct line to an integer first, and then compare integers. The weights matter: when `sub > ins + del`, a replacement is never used, because deleting and inserting is cheaper, and the recurrence finds that without a special case. Tools like `git diff` use Myers' algorithm instead, which is O((n + m)·D) for D differences, much faster when the files are mostly the same.
+
+## Search for the answer itself
+id: cpp_answer_search
+minutes: 9
+summary: If you can check quickly whether a value is enough, find the smallest one that is with binary search.
+concepts: binary search, monotone predicates, greedy checks, overflow
+
+**Goal:** turn "what is the smallest value?" into a few questions of the form "is this value enough?". You need binary search from chapter 8.
+
+Four files of 300, 900, 120 and 40 MB have to be downloaded one after the other within 14 seconds. Each file takes a whole number of seconds, rounded up. What is the lowest rate that is fast enough?
+
+It is hard to calculate the rate directly because of the rounding. But for a given rate, the check is easy: add up the seconds.
+
+| Rate in MB/s | Seconds for the files | Total | Within 14 seconds? |
+|---|---|---|---|
+| 50 | 6 + 18 + 3 + 1 | 28 | no |
+| 100 | 3 + 9 + 2 + 1 | 15 | no |
+| 112 | 3 + 9 + 2 + 1 | 15 | no |
+| 113 | 3 + 8 + 2 + 1 | 14 | **yes** |
+| 200 | 2 + 5 + 1 + 1 | 9 | yes |
+
+A higher rate never takes longer. So the answers are "no" up to some rate and "yes" from there on. A condition that changes only once like this is **monotone**, and binary search finds the place where it changes. You search neither an array nor the files, but the **possible answers**.
+
+### Keep one value on each side
+
+Store two values with a fixed meaning:
+
+| Variable | Meaning | At the start |
+|---|---|---|
+| `low` | is **not** enough | 0, because nothing arrives |
+| `high` | is enough | 900, because each file then takes one second |
+
+Check the value in the middle and move the side that it belongs to. When the two are neighbours, `high` is the smallest value that is enough.
+
+Choose the start values so that their meaning is true for certain. If you aren't sure about `high`, take a larger value: each doubling costs only one more step. Even a range of 10¹² needs only 40 checks.
+
+### Three details
+
+| Detail | Reason |
+|---|---|
+| `low + (high - low) / 2` | `low + high` can overflow |
+| `(size + rate - 1) / rate` | Rounds up, because the division of integers rounds down |
+| Return as soon as the total is too large | It is faster, and the sum can't grow until it overflows |
+
+The check is usually greedy: go through the elements in order and count what is needed. Most of the thinking goes into this check. The search around it is always the same.
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <vector>
+
+// Are all files downloaded within the limit at this rate?
+bool fast_enough(const std::vector<long long>& files, long long rate, long long limit) {
+    long long seconds = 0;
+    for (long long size : files) {
+        seconds += (size + rate - 1) / rate;        // rounded up
+        if (seconds > limit) return false;
+    }
+    return true;
+}
+
+// The lowest rate that is fast enough. Requires at least one second per file.
+long long lowest_rate(const std::vector<long long>& files, long long limit) {
+    assert(!files.empty() && limit >= static_cast<long long>(files.size()));
+    long long low = 0;                                             // not enough
+    long long high = *std::max_element(files.begin(), files.end());    // enough
+    while (high - low > 1) {
+        long long middle = low + (high - low) / 2;
+        if (fast_enough(files, middle, limit)) {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    return high;
+}
+
+int main() {
+    std::vector<long long> files{300, 900, 120, 40};
+    assert(!fast_enough(files, 112, 14));
+    assert(fast_enough(files, 113, 14));
+    assert(lowest_rate(files, 4) == 900);
+    assert(lowest_rate({5}, 10) == 1);
+    std::cout << lowest_rate(files, 14) << '\n';
+}
+```
+
+This program prints `113`.
+
+### Practice
+
+1. Print `low` and `high` in the loop. How many checks does it take? (9, instead of 113 if you try one rate after the other.)
+2. Round down instead of up in `fast_enough`. Which assertion fails first? (The one for 112.) Undo it.
+3. Find the largest whole number whose square is at most `n`. Now `low` is the side that is fine. Compare `middle <= n / middle`, because `middle * middle` can overflow.
+
+**Further reading:** [`std::partition_point`](https://en.cppreference.com/w/cpp/algorithm/partition_point) does the same search on a range.
+
+## Split a model into pipeline stages
+id: split_shards
+difficulty: hard
+minutes: 25
+concepts: binary search on the answer, greedy, prefix sums, long long
+
+Pipeline parallelism splits a model's layers, in order, into at most `k` contiguous stages, one per GPU. A stage's load is the sum of its layers' costs, and the slowest stage sets the speed of the whole pipeline. Given `costs` (each between 1 and 10⁹) and `k ≥ 1`, return the smallest possible load of the most loaded stage. Every stage holds at least one layer, but you may use fewer than `k` stages.
+
+`costs = {4, 2, 7, 3, 5}`, `k = 3` gives 8: `{4, 2} {7} {3, 5}`. With `k = 1` it gives 21.
+
+The grader sends 300 000 layers with `k` from 1 to the number of layers. A dynamic program over (layer, stage) is too slow.
+
+### Hints
+- For a candidate load `L`: walk the layers greedily, starting a new stage when the next layer would push the current stage over `L`. `L` works if that uses at most `k` stages.
+- The answer lies between the largest single cost and the total. Binary search it with `long long`.
+
+### Starter
+```cpp
+#include <vector>
+
+long long solve(const std::vector<long long>& costs, int k) {
+    return 0;
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <numeric>
+#include <vector>
+
+long long solve(const std::vector<long long>& costs, int k) {
+    auto stages_needed = [&](long long limit) {
+        long long stages = 1, load = 0;
+        for (long long c : costs) {
+            if (load + c > limit) {
+                ++stages;
+                load = 0;
+            }
+            load += c;
+        }
+        return stages;
+    };
+    long long lo = *std::max_element(costs.begin(), costs.end()) - 1;   // fails: a layer doesn't fit
+    long long hi = std::accumulate(costs.begin(), costs.end(), 0LL);    // one stage: always fits
+    while (hi - lo > 1) {
+        long long mid = lo + (hi - lo) / 2;
+        if (stages_needed(mid) <= k) hi = mid;
+        else lo = mid;
+    }
+    return hi;
+}
+```
+
+### Files
+```python file=problem.py
+import bisect
+import itertools
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(costs, k):
+    prefix = [0] + list(itertools.accumulate(costs))
+    n = len(costs)
+
+    def stages(limit):
+        used, i = 0, 0
+        while i < n:
+            # the furthest j with prefix[j] - prefix[i] <= limit
+            i = bisect.bisect_right(prefix, prefix[i] + limit) - 1
+            used += 1
+            if used > k:
+                return used
+        return used
+
+    lo, hi = max(costs) - 1, prefix[-1]
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if stages(mid) <= k:
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
+def rand_case(seed, n, k, top):
+    rng = random.Random(seed)
+    return {"costs": [rng.randrange(1, top + 1) for _ in range(n)], "k": k}
+
+
+def big():
+    return rand_case(2, 300_000, 1000, 1_000_000_000)
+
+
+def extra():
+    rng = random.Random(4)
+    small = [rand_case(s, n, rng.randrange(1, n + 1), 20) for s, n in enumerate([1, 2, 5, 9, 14])]
+    return small + [{**big(), "_name": "300k layers"}]
+
+
+CASES = [
+    [[4, 2, 7, 3, 5], 3],
+    [[4, 2, 7, 3, 5], 1],
+    [[4, 2, 7, 3, 5], 5],
+    [[4, 2, 7, 3, 5], 9],
+    [[1000000000, 1000000000, 1000000000], 1],
+    [[5, 5, 5, 5], 2],
+]
+
+
+def cases():
+    return [dict(zip(["costs", "k"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="split_shards", title="Split a model into pipeline stages", difficulty="hard",
+                   summary="binary search on the answer, greedy, prefix sums, long long", params=["costs", "k"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto costs = gym::as<std::vector<long long>>(args[0]);
+        auto k = gym::as<int>(args[1]);
+        return gym::timed([&] { return solve(costs, k); });
+    });
+}
+```
+
+### Editorial
+The check "can every stage stay at or below `L`?" is monotone in `L`, and greedy is optimal for it: closing a stage later never hurts the stages after it. So the answer is the first `L` that passes, found with about 49 greedy passes over 300 000 layers (the range is up to 3 × 10¹⁴). The DP over (layers, stages) is O(n² k) and hopeless here. The lower bound is one below the largest cost, since no stage can hold less than its biggest layer, and the upper bound, the total, needs `long long`. For huge `k` the greedy passes are still fine; a faster check jumps with binary search over prefix sums, O(k log n) per pass.
+
+## Search a text without going back
+id: cpp_string_search
+minutes: 12
+summary: Find a pattern in a long text in linear time by using what a partial match has already told you.
+concepts: string matching, prefix function, KMP, borders, linear time
+
+**Goal:** search a text so that the time doesn't depend on how repetitive it is. You need strings and vectors.
+
+The simple method tries each position of the text and compares until a character differs. In ordinary text that happens almost immediately. In repetitive data it doesn't. Take a million `a` characters and a pattern of 999 `a` characters followed by a `b`: at each position, all 1000 characters are compared before the last one differs. That is about a billion comparisons. The common implementations of `std::string::find` have the same worst case.
+
+### A partial match tells you something
+
+Search for `abcabd`. Five characters match, and the sixth one doesn't:
+
+```text
+text       a b c a b c a b d
+pattern    a b c a b d            c and d differ
+next             a b c a b d      a b is known to match
+```
+
+You have just read `abcab` in the text, so you know these characters without looking again. Moving the pattern by one or two positions can't work. Moving it by three can, because `abcab` **ends** with `ab` and the pattern **begins** with `ab`. The comparison continues at the same `c` in the text.
+
+So this is the question: which is the longest beginning of the pattern that is also the end of the part that matched? It is called the **border**. The border must be shorter than the part itself. It depends only on the pattern, so you can calculate it for every part before the search:
+
+| `i` | Matched part | Longest border | `border[i]` |
+|---|---|---|---|
+| 0 | `a` | none | 0 |
+| 1 | `ab` | none | 0 |
+| 2 | `abc` | none | 0 |
+| 3 | `abca` | `a` | 1 |
+| 4 | `abcab` | `ab` | 2 |
+| 5 | `abcabd` | none | 0 |
+
+`border[i]` belongs to the part that ends **at** index `i`, so a part with `k` characters has the border `border[k - 1]`.
+
+### Search with the table
+
+This method is the **Knuth-Morris-Pratt algorithm** (KMP). Go through the text once. `k` is the number of characters of the pattern that match at the moment.
+
+| Situation | What to do |
+|---|---|
+| The next character fits | Increase `k` |
+| It doesn't fit and `k > 0` | Set `k` to `border[k - 1]` and compare the same character again |
+| It doesn't fit and `k` is 0 | Go to the next character |
+| `k` is the length of the pattern | You have found a match. Continue with `border[k - 1]`, because matches can overlap |
+
+The position in the text never moves back. `k` grows by at most 1 for each character, and each fallback makes it smaller. So there can't be more fallbacks than characters: the search takes O(n) steps.
+
+### Calculate the borders
+
+The table is calculated with the same idea: search for the pattern in itself, starting at index 1. If the next character extends the current border, it becomes longer by 1. Otherwise, try the next shorter border, which is the border of the border.
+
+A border also shows whether a string repeats itself. `gpugpugpu` has the border `gpugpu` of length 6. The difference is 3, the length of the part that repeats.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <cstddef>
+#include <iostream>
+#include <string>
+#include <vector>
+
+// border[i]: the length of the longest border of the first i + 1 characters
+std::vector<std::size_t> borders(const std::string& p) {
+    std::vector<std::size_t> border(p.size(), 0);
+    std::size_t k = 0;                          // the current border
+    for (std::size_t i = 1; i < p.size(); ++i) {
+        while (k > 0 && p[i] != p[k]) {
+            k = border[k - 1];                  // try the next shorter one
+        }
+        if (p[i] == p[k]) ++k;
+        border[i] = k;
+    }
+    return border;
+}
+
+int main() {
+    assert((borders("abcabd") == std::vector<std::size_t>{0, 0, 0, 1, 2, 0}));
+    assert((borders("aaaa") == std::vector<std::size_t>{0, 1, 2, 3}));
+
+    std::string s = "gpugpugpu";
+    std::size_t part = s.size() - borders(s).back();
+    assert(s.size() % part == 0);
+    std::cout << s.substr(0, part) << " x " << s.size() / part << '\n';
+}
+```
+
+This program prints `gpu x 3`.
+
+### Practice
+
+1. Write down the borders of `aabaaab`, then check them. (0, 1, 0, 1, 2, 2, 3.)
+2. Replace `while` with `if`. The assertions still hold, but `aaab` now gives a wrong table. Why? (The last entry is 1 instead of 0, because one fallback isn't enough there.) Undo it.
+3. Use `gpugpugp`. Which assertion fails, and why? (`part` is 3, but the last repetition isn't complete.)
+
+**Further reading:** [Prefix function](https://cp-algorithms.com/string/prefix-function.html), [searchers in the standard library](https://en.cppreference.com/w/cpp/utility/functional/boyer_moore_searcher)
+
+## Find every match in a log
+id: find_all
+difficulty: hard
+minutes: 22
+concepts: string matching, KMP, prefix function, overlapping matches
+
+A log scanner reports every place a byte pattern occurs. Write `std::vector<std::size_t> find_all(const std::string& text, const std::string& pattern)` that returns the start index of every occurrence, in increasing order. Occurrences may overlap: `"aa"` occurs in `"aaaa"` at 0, 1 and 2. The pattern has at least one character and may be longer than the text.
+
+Text and pattern have up to 2 000 000 characters. The hidden cases include long runs of one character with a pattern that differs only at its end, so restarting the comparison at every position, or calling `text.find` in a loop, does not finish.
+
+### Hints
+- Build `border` for the pattern, as in the lesson.
+- Scan the text once with `k`, the number of pattern characters matched so far: fall back while `text[i] != pattern[k]`, then extend by one if they are equal.
+- When `k == pattern.size()`, a match ends at `i`. Record `i + 1 - k` and set `k = border[k - 1]`, so `pattern[k]` stays in range.
+
+### Starter
+```cpp
+#include <cstddef>
+#include <string>
+#include <vector>
+
+std::vector<std::size_t> find_all(const std::string& text, const std::string& pattern) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <string>
+#include <vector>
+
+std::vector<std::size_t> find_all(const std::string& text, const std::string& pattern) {
+    const std::size_t m = pattern.size();
+    std::vector<std::size_t> border(m, 0);
+    for (std::size_t i = 1, k = 0; i < m; ++i) {
+        while (k > 0 && pattern[i] != pattern[k]) k = border[k - 1];
+        if (pattern[i] == pattern[k]) ++k;
+        border[i] = k;
+    }
+    std::vector<std::size_t> found;
+    for (std::size_t i = 0, k = 0; i < text.size(); ++i) {
+        while (k > 0 && text[i] != pattern[k]) k = border[k - 1];
+        if (text[i] == pattern[k]) ++k;
+        if (k == m) {
+            found.push_back(i + 1 - m);
+            k = border[k - 1];                 // keep the longest border: matches may overlap
+        }
+    }
+    return found;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+# Each run is [string, times]: the long inputs are written as repeats, and only the harness expands them.
+
+
+def reference(text, pattern):
+    t, p = ("".join(s * n for s, n in runs) for runs in (text, pattern))
+    m = len(p)
+    border, k = [0] * m, 0
+    for i in range(1, m):
+        while k and p[i] != p[k]:
+            k = border[k - 1]
+        k += p[i] == p[k]
+        border[i] = k
+    out, k = [], 0
+    for i, c in enumerate(t):
+        while k and c != p[k]:
+            k = border[k - 1]
+        k += c == p[k]
+        if k == m:
+            out.append(i + 1 - m)
+            k = border[k - 1]
+    return [len(out), out[:1000], out[-3:]]
+
+
+CASES = [
+    ["aaaa", "aa"],
+    ["GET /a GET /b", "GET"],
+    ["abc", "abcd"],
+    ["", "x"],
+    ["ababcababab", "abab"],
+    ["aabaaabaaac", "aabaaac"],
+    ["xyz", "z"],
+    ["mississippi", "issi"],
+]
+
+
+def cases():
+    rng = random.Random(3)
+    out = [{"text": [[t, 1]], "pattern": [[p, 1]]} for t, p in CASES]
+    for _ in range(20):
+        out.append({"text": [["".join(rng.choice("ab") for _ in range(200)), 1]],
+                    "pattern": [["".join(rng.choice("ab") for _ in range(rng.randint(1, 6))), 1]]})
+    return out + [
+        {"text": [["a", 2_000_000]], "pattern": [["a", 1_000_000], ["b", 1]], "_name": "2M equal characters, no match"},
+        {"text": [["a", 2_000_000]], "pattern": [["a", 1_000_000]], "_name": "a match at every position"},
+        {"text": [["ab", 1_000_000]], "pattern": [["ab", 400_000], ["b", 1]], "_name": "2M alternating characters"},
+    ]
+
+
+def big(seed=0):
+    return {"text": [["a" * 63 + "b", 31_250]], "pattern": [["a" * 63 + "b", 1000], ["a", 40]]}
+
+
+def build():
+    return Problem(slug="find_all", title="Find every match in a log", difficulty="hard",
+                   summary="string matching, KMP, prefix function, overlapping matches", params=["text", "pattern"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+std::string joined(const gym::Json& runs) {
+    std::string out;
+    for (const auto& [piece, times] : gym::as<std::vector<std::pair<std::string, long long>>>(runs))
+        for (long long i = 0; i < times; ++i) out += piece;
+    return out;
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const std::string text = joined(args[0]), pattern = joined(args[1]);
+        std::vector<std::size_t> found;
+        auto result = gym::timed([&] { found = find_all(text, pattern); return 0; });
+        std::vector<std::size_t> head(found.begin(), found.begin() + std::min<std::size_t>(found.size(), 1000));
+        std::vector<std::size_t> tail(found.end() - std::min<std::size_t>(found.size(), 3), found.end());
+        result.json = "[" + gym::dump(found.size()) + "," + gym::dump(head) + "," + gym::dump(tail) + "]";
+        return result;
+    });
+}
+```
+
+### Editorial
+KMP reads each text character once and never moves back, so the search is O(n + m) whatever the data looks like. The naive loop, and `text.find(pattern, pos)` in a loop, compare up to a million characters at each of a million positions in the first big case: 10¹² steps.
+
+Two details decide correctness. After a full match, continue from `border[m - 1]`, not from 0, or overlapping matches are lost (`"aa"` in `"aaaa"`). And that fallback has to happen before the next character is read, because `pattern[m]` would be out of range.
+
+An equivalent route is the Z-function of `pattern + separator + text`, which needs a separator that occurs in neither. A rolling hash (Rabin-Karp) is also linear on average, but equal hashes must be verified, and verifying a million overlapping matches is quadratic again. For everyday searches on ordinary text, `std::string::find` or `std::boyer_moore_searcher` is faster than KMP, because it skips ahead on early mismatches.
+
+## Chapter 14 review
+id: cpp_advanced_review
+minutes: 6
+summary: How to recognize which technique fits a problem, and how to combine two of them.
+concepts: review, choosing an algorithm
+
+**Goal:** choose a technique from the wording of a problem. The next lab needs more than one of them.
+
+### What does the problem ask for?
+
+| Wording | Try | Cost |
+|---|---|---|
+| The cheapest path, costs are not negative | Dijkstra's algorithm | O((V + E) log V) |
+| The path with the fewest steps | Breadth-first search (chapter 13) | O(V + E) |
+| An order in which everything comes after what it needs | Topological order | O(V + E) |
+| The best of many combinations, built step by step | Dynamic programming | Number of entries × work for each |
+| The smallest value that is enough, or the largest one that still works | Binary search on the answer | Number of checks × cost of one check |
+| All places where a pattern occurs | KMP | O(n + m) |
+
+### Common mistakes
+
+| Symptom | Likely cause |
+|---|---|
+| Dijkstra visits vertices in a strange order | The vertex comes first in the pair, or `std::greater` is missing |
+| Wrong results only for large inputs | A sum of costs in an `int` |
+| Tasks are missing from the order | There is a cycle, and nobody checked the size of the result |
+| Table entries are read before they are filled | The order of the loops doesn't fit the rule |
+| Binary search never ends | `low` or `high` is set to a value that doesn't shrink the range |
+| Overlapping matches are missing | `k` was set to 0 after a match |
+
+### Every table needs an order
+
+In dynamic programming, each entry must be calculated after the entries it reads. For amounts, this order is obvious: from small to large. If the entries belong to the vertices of a graph, there is no such natural order. You have to calculate one first.
+
+It can also help to calculate two tables, for example one for what comes **before** an element and one for what comes **after** it. The second one is often the first one with the direction reversed.
+
+## Find the tasks that must not be late
+id: critical_tasks
+difficulty: hard
+minutes: 35
+summary: In a project whose tasks run in parallel, find each task that delays the end if it takes longer.
+concepts: mixed practice
+
+A project has `n` tasks, numbered from 0 to `n - 1`. Task `i` takes `minutes[i]`, which is between 1 and 10⁹. Each pair `(a, b)` in `deps` means that task `b` can only start when task `a` is finished. Pairs may repeat. Tasks that don't wait for each other can run at the same time, any number of them, and each task starts as early as possible.
+
+A task is **critical** if the whole project ends later as soon as this one task takes a minute longer. Return the numbers of all critical tasks in increasing order. If the dependencies contain a cycle, return an empty vector.
+
+With `minutes = {3, 2, 4, 1, 6}` and the pairs `(0, 1)`, `(0, 2)`, `(1, 3)`, `(2, 3)`:
+
+| Task | Waits for | Runs from – to | One minute longer? |
+|---|---|---|---|
+| 0 | – | 0 – 3 | The project ends at 9 |
+| 1 | 0 | 3 – 5 | Task 3 still has to wait for task 2 |
+| 2 | 0 | 3 – 7 | The project ends at 9 |
+| 3 | 1, 2 | 7 – 8 | The project ends at 9 |
+| 4 | – | 0 – 6 | It ends at 7, before the project does |
+
+The project ends after 8 minutes, and the result is `{0, 2, 3}`.
+
+There can be 100 000 tasks and 200 000 pairs, and a single chain can contain all tasks. Calculating the end of the project again for each task is too slow.
+
+### Hints
+- When does a task finish if you know when all the tasks it waits for finish? In which order can you calculate this?
+- The end of the project tells you nothing about a single task yet. How much time do you need **after** a task, for the longest chain that starts behind it?
+- A task is critical if the time before it, its own time and the time after it add up to the length of the project.
+
+### Starter
+```cpp
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(const std::vector<int>& minutes, const std::vector<std::pair<int, int>>& deps) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(const std::vector<int>& minutes, const std::vector<std::pair<int, int>>& deps) {
+    const std::size_t n = minutes.size();
+    std::vector<std::vector<int>> needed_by(n);
+    std::vector<int> waits_for(n, 0);
+    for (const auto& [a, b] : deps) {
+        needed_by[a].push_back(b);
+        ++waits_for[b];
+    }
+
+    // An order in which each task comes after the ones it waits for. The vector is also the queue.
+    std::vector<int> order;
+    order.reserve(n);
+    for (std::size_t v = 0; v < n; ++v) {
+        if (waits_for[v] == 0) order.push_back(static_cast<int>(v));
+    }
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        for (int w : needed_by[order[i]]) {
+            if (--waits_for[w] == 0) order.push_back(w);
+        }
+    }
+    if (order.size() < n) return {};
+
+    std::vector<long long> before(n, 0);        // the longest chain that ends before the task starts
+    long long length = 0;
+    for (int v : order) {
+        const long long finish = before[v] + minutes[v];
+        length = std::max(length, finish);
+        for (int w : needed_by[v]) before[w] = std::max(before[w], finish);
+    }
+
+    std::vector<long long> after(n, 0);         // the longest chain that starts when the task finishes
+    for (std::size_t i = n; i-- > 0;) {
+        const int v = order[i];
+        for (int w : needed_by[v]) after[v] = std::max(after[v], minutes[w] + after[w]);
+    }
+
+    std::vector<int> critical;
+    for (std::size_t v = 0; v < n; ++v) {
+        if (before[v] + minutes[v] + after[v] == length) critical.push_back(static_cast<int>(v));
+    }
+    return critical;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(minutes, deps):
+    n = len(minutes)
+    needed_by, waits_for = [[] for _ in range(n)], [0] * n
+    for a, b in deps:
+        needed_by[a].append(b)
+        waits_for[b] += 1
+    order = [v for v in range(n) if waits_for[v] == 0]
+    for v in order:
+        for w in needed_by[v]:
+            waits_for[w] -= 1
+            if waits_for[w] == 0:
+                order.append(w)
+    if len(order) < n:
+        return []
+    start, rest = [0] * n, list(minutes)
+    for v in order:
+        for w in needed_by[v]:
+            start[w] = max(start[w], start[v] + minutes[v])
+    for v in reversed(order):
+        rest[v] += max((rest[w] for w in needed_by[v]), default=0)
+    length = max(rest)
+    return [v for v in range(n) if start[v] + rest[v] == length]
+
+
+CASES = [
+    [[3, 2, 4, 1, 6], [[0, 1], [0, 2], [1, 3], [2, 3]]],
+    [[5], []],
+    [[5, 5, 4], []],
+    [[1, 1], [[0, 1], [1, 0]]],
+    [[9, 1, 1], [[1, 2], [2, 1]]],
+    [[2], [[0, 0]]],
+    [[1, 2, 3, 4], [[3, 2], [2, 1], [1, 0]]],
+    [[1, 2, 2, 1], [[0, 1], [0, 2], [1, 3], [2, 3], [0, 1]]],
+    [[10**9] * 5, [[0, 1], [1, 2], [2, 3], [3, 4]]],
+    [[1, 10, 1, 1], [[0, 1], [0, 2], [2, 3]]],
+]
+
+
+def generated(rng, n, m, longest):
+    names = rng.sample(range(n), n)
+    deps = [sorted(rng.sample(range(n), 2)) for _ in range(m)] if n > 1 else []
+    return {"minutes": [rng.randint(1, longest) for _ in range(n)], "deps": [[names[a], names[b]] for a, b in deps]}
+
+
+def big(seed=0):
+    rng = random.Random(seed)
+    n = 100_000
+    names = rng.sample(range(n), n)
+    deps = [[i, i + 1] for i in range(n - 1)]
+    for _ in range(n):
+        a = rng.randrange(n - 60)
+        deps.append([a, a + rng.randint(1, 50)])
+    rng.shuffle(deps)
+    return {"minutes": [rng.randint(1, 10**9) for _ in range(n)], "deps": [[names[a], names[b]] for a, b in deps]}
+
+
+def wide(seed=0):
+    # a short chain decides, and most tasks have some time to spare
+    rng = random.Random(seed)
+    n = 50_000
+    deps = [[rng.randrange(n // 2), rng.randrange(n // 2, n)] for _ in range(2 * n)]
+    return {"minutes": [rng.randint(1, 1000) for _ in range(n)], "deps": deps}
+
+
+def cases():
+    rng = random.Random(10)
+    out = [{"minutes": minutes, "deps": deps} for minutes, deps in CASES]
+    for _ in range(25):
+        n = rng.randrange(1, 12)
+        out.append(generated(rng, n, rng.randrange(2 * n), 4))
+    return out + [{**wide(1), "_name": "50 000 tasks, short chains"}, {**big(1), "_name": "one chain of 100 000 tasks"}]
+
+
+def build():
+    return Problem(slug='critical_tasks', title='Find the tasks that must not be late', difficulty='hard', summary='mixed practice',
+                   params=['minutes', 'deps'], reference=reference, functional_cases=cases,
+                   performance_case=big, time_limit_ms={"cpp": 300})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto minutes = gym::as<std::vector<int>>(args[0]);
+        auto deps = gym::as<std::vector<std::pair<int, int>>>(args[1]);
+        return gym::timed([&] { return solve(minutes, deps); });
+    });
+}
+```
+
+### Editorial
+This lab combines two techniques. The start of a task depends on the tasks before it, so the start times are a table for dynamic programming whose entries belong to the vertices of a graph. A topological order says in which order to fill it, and it also reveals a cycle.
+
+One table isn't enough. `before[v]` is the length of the longest chain that has to finish before `v` starts. `after[v]` is the length of the longest chain that can only start when `v` is finished. For `after`, go through the same order backwards.
+
+The longest chain that contains `v` takes `before[v] + minutes[v] + after[v]`. If this is the length of the whole project, one more minute makes the project longer. If it is less, the difference is the time by which the task can be late without any effect.
+
+Several chains can have the same, largest length. Then their tasks are all critical, because a delay in any one of these chains is enough to delay the end.
+
+A recursive solution that follows the pairs is correct too, but a chain of 100 000 tasks means 100 000 nested calls, which can exceed the stack. In project planning, this method is known as the **critical path method**.
+
 # 15 · Files, streams and time
+boss: backup_plan
 Read and write files line by line or at any position, work with paths, and calculate with durations and dates.
 
 ## Read and write streams
@@ -22480,6 +22560,7 @@ There are two kinds of distances. "Less than 7 days" is a difference of `sys_day
 `today` is a parameter. If the function asked the clock itself, no test could check it.
 
 # 16 · Errors and exceptions
+boss: roll_out
 Report failures so that callers can't miss them, and keep every object usable when something goes wrong.
 
 ## Throw and catch exceptions
@@ -22488,7 +22569,7 @@ minutes: 11
 summary: Report an error with throw, handle it with catch, and see what happens to the objects in between.
 concepts: exceptions, try, catch, throw, std::runtime_error, stack unwinding
 
-**Goal:** report an error where it is found and handle it where something can be done about it. You need classes from chapter 6 and base classes from chapter 12.
+**Goal:** report an error where it is found and handle it where something can be done about it. You need classes from chapter 6 and base classes from chapter 10.
 
 A service reads its settings when it starts. Five calls deep, a function finds the port `80x`. It can't repair that. Only `main` can decide to print a message and stop. With return values, each of the five functions would have to check for the error and pass it on. If one forgets it, the service starts with a wrong port.
 
@@ -22530,7 +22611,7 @@ If no `catch` fits, the program ends with `std::terminate`.
 <figcaption>The exception leaves one function after another. Each one destroys its local objects first.</figcaption>
 </figure>
 
-This is called **stack unwinding**. Every local object that has been created is destroyed, in reverse order, exactly as with `return`. So a vector frees its memory, a file is closed and a lock is released. Code that owns everything through objects (chapter 11) needs no cleanup code for errors.
+This is called **stack unwinding**. Every local object that has been created is destroyed, in reverse order, exactly as with `return`. So a vector frees its memory, a file is closed and a lock is released. Code that owns everything through objects (chapter 9) needs no cleanup code for errors.
 
 ### Which type to throw
 
@@ -22547,7 +22628,7 @@ They all derive from `std::exception`, which has the function `what()`. The libr
 
 | Rule | Otherwise |
 |---|---|
-| Throw an object, catch it by `const&` | Catching by value copies only the base class part (slicing, chapter 12), and the message can change |
+| Throw an object, catch it by `const&` | Catching by value copies only the base class part (slicing, chapter 10), and the message can change |
 | Put derived classes before their base class | The first `catch` that fits is taken, so the later one never runs |
 | Catch only what you can handle here | An empty `catch` block hides the error from everybody |
 
@@ -22827,7 +22908,7 @@ A program can throw any type, even an `int`. At a boundary, end with a `catch` f
 | Function | Why it must not throw |
 |---|---|
 | Destructor (`noexcept` without writing it) | It also runs while another exception is on its way |
-| Move constructor, move assignment | `std::vector` copies instead of moving if they can throw (chapter 11) |
+| Move constructor, move assignment | `std::vector` copies instead of moving if they can throw (chapter 9) |
 | `swap` | Other functions use it as their last, safe step (next lesson) |
 
 If a destructor calls something that can fail, it has to catch the error itself. If the caller must know about the failure, offer a function such as `close()` that can throw, in addition to the destructor.
@@ -22922,7 +23003,7 @@ minutes: 10
 summary: What a function promises about its object when it fails, and three ways to keep the old state.
 concepts: exception safety, strong guarantee, copy-and-swap, rollback, noexcept
 
-**Goal:** write functions that leave their object unchanged when they fail. You need `noexcept` from the previous lesson and RAII from chapter 11.
+**Goal:** write functions that leave their object unchanged when they fail. You need `noexcept` from the previous lesson and RAII from chapter 9.
 
 `playlist.add_all({"outro", ""})` throws because the second name is empty. The caller catches the error, corrects the name and tries again. Now `"outro"` is in the playlist twice. The first call had failed, but only after half of its work.
 
@@ -23353,7 +23434,7 @@ minutes: 9
 summary: Use std::expected from C++23, chain steps that can fail, and choose between exceptions and return values.
 concepts: C++23, expected, and_then, transform, error handling
 
-**Goal:** return an error as a value, and know when that is better than an exception. You need the result types from chapter 13.
+**Goal:** return an error as a value, and know when that is better than an exception. You need the result types from chapter 11.
 
 A sensor sends a million messages per hour, and every tenth one is damaged. That isn't an exceptional situation. The loop that reads the messages counts the error and goes on. An exception would travel only one function far, and each one costs about as much time as a thousand simple function calls.
 
@@ -23769,6 +23850,7 @@ The loop `for (std::size_t k = i; k-- > 0;)` counts down without a mistake at 0.
 `roll_out` itself can still throw if there is no memory for the report. In a real tool, you would write each line to a log file as it happens.
 
 # 17 · Project · A key-value store
+boss: kv_session
 Build a small database step by step: parse commands, decode a log that may be damaged, and keep the data in a file that survives crashes.
 
 ## Turn a command line into a typed value
@@ -23777,7 +23859,7 @@ minutes: 11
 summary: See the plan of the project, then scan text with one position that only moves forward.
 concepts: scanners, std::variant, string_view, error values, parsing
 
-**Goal:** turn a line of text into a typed command, or into an error with a reason. You need `std::string_view` and `std::from_chars` from chapter 13 and `std::variant` from chapter 12.
+**Goal:** turn a line of text into a typed command, or into an error with a reason. You need `std::string_view` and `std::from_chars` from chapter 11 and `std::variant` from chapter 10.
 
 ### The project
 
@@ -24136,7 +24218,7 @@ minutes: 11
 summary: Write integers in a fixed byte order, put a length in front of each record, and detect damage with a checksum.
 concepts: binary formats, little endian, framing, checksums, torn writes
 
-**Goal:** write records to a file so that a reader finds the end of each one and notices damage. You need `std::string_view` from chapter 13.
+**Goal:** write records to a file so that a reader finds the end of each one and notices damage. You need `std::string_view` from chapter 11.
 
 The store could write one line per change: `color=blue`. That works until a value contains a line break, and then one record becomes two. And if the power fails while a line is written, the file ends with `color=bl`. This looks like a valid record with a wrong value.
 
@@ -25013,7 +25095,7 @@ minutes: 10
 summary: Write with system calls, force the data to the disk with fsync, and learn what that costs.
 concepts: file descriptors, write, fsync, durability, RAII
 
-**Goal:** know when data is really on the disk, and wrap system calls in a class. You need `std::system_error` from chapter 16 and move-only classes from chapter 11.
+**Goal:** know when data is really on the disk, and wrap system calls in a class. You need `std::system_error` from chapter 16 and move-only classes from chapter 9.
 
 Your store flushes after each change, so it survives when the program crashes. But the operating system keeps written data in memory, often for some seconds, because disks are slow. If the power fails in this time, changes are missing that the user was told were saved. For a list of settings that is annoying. For payments it is not acceptable.
 
@@ -25487,6 +25569,7 @@ A copy of all data at each `begin` is the first idea. It is correct, but with 20
 Real databases use the same idea. The difference is that they also write the notes to the disk, so that they can take back an unfinished transaction after a crash.
 
 # 18 · Concurrency
+boss: load_once
 Split work between threads, protect what they share, let them wait for each other, and pass data without a lock.
 
 ## Split work between threads
@@ -25495,7 +25578,7 @@ minutes: 11
 summary: Start threads, give each one its own part of the work, and combine the results after they have finished.
 concepts: threads, jthread, join, partial results, hardware_concurrency
 
-**Goal:** make a calculation faster by using several cores. You need lambdas from chapter 8 and object lifetimes from chapter 11.
+**Goal:** make a calculation faster by using several cores. You need lambdas from chapter 8 and object lifetimes from chapter 9.
 
 Your computer has eight cores. A program adds up 400 million measurements and takes a second, and seven cores do nothing during this time. A program only uses more than one core if you tell it to.
 
@@ -25713,7 +25796,7 @@ minutes: 10
 summary: See how two threads lose an update, and let only one of them at a time change the data.
 concepts: data race, mutex, scoped_lock, critical section, invariant
 
-**Goal:** share an object between threads without wrong results. You need classes with an invariant from chapter 6 and RAII from chapter 11.
+**Goal:** share an object between threads without wrong results. You need classes with an invariant from chapter 6 and RAII from chapter 9.
 
 A theater has one free seat. Two customers click at the same moment. The program checks `free > 0` for the first one, and then for the second one. Both times the answer is yes. Now two people have the same seat.
 
@@ -27460,6 +27543,7 @@ The pages in `size` are counted separately. `pages_.size()` would include those 
 This technique is called **single flight**. The next chapter has a tool that shortens it: a `std::shared_future` is a result that many threads can wait for, with its exception.
 
 # 19 · Modern concurrency: futures, stop tokens, semaphores and coroutines
+boss: fetch_all
 Bring results and errors back from other threads, stop work that nobody needs any more, limit how much runs at once, and write functions that can pause.
 
 ## Get a result from another thread
@@ -27570,7 +27654,7 @@ minutes: 9
 summary: Fill a future with a promise or a packaged task, and share one result between many threads.
 concepts: std::promise, std::packaged_task, std::shared_future, move-only callables
 
-**Goal:** use futures with your own threads and queues. You need futures from the previous lesson and `std::function` from chapter 12.
+**Goal:** use futures with your own threads and queues. You need futures from the previous lesson and `std::function` from chapter 10.
 
 `std::async` decides itself where the function runs. In a server you often want something else: a thread that already runs should do the work, or the result comes from a callback. You need the other end of the future.
 
@@ -28420,7 +28504,7 @@ minutes: 13
 summary: Deliver values one at a time with co_yield, and see which parts make a coroutine work.
 concepts: coroutines, co_yield, promise_type, coroutine_handle, lazy sequences
 
-**Goal:** understand what happens when a function pauses, so that you can write a generator. You need move-only classes that own a resource, from chapter 11.
+**Goal:** understand what happens when a function pauses, so that you can write a generator. You need move-only classes that own a resource, from chapter 9.
 
 A function should deliver the lines of a large file, but the caller often needs only the first ten. If it returns a `std::vector`, it reads the whole file. If you write a class with a function `next()`, every local variable becomes a member, and the loop is turned inside out.
 
@@ -29330,6 +29414,7 @@ The threads live in a block of their own. At its end, `jthread` waits for all of
 A version with `std::async` for each address is also possible. A semaphore then limits the calls: the loop takes a place before it starts the next one. But this starts 200 threads for 200 addresses, where `limit` threads are enough.
 
 # 20 · Bits, compile time and performance
+boss: closest_customers
 Work with single bits, let the compiler calculate tables, give a request its own memory, and make a program faster by measuring it.
 
 ## Work with single bits
@@ -29773,7 +29858,7 @@ minutes: 10
 summary: Write functions that run while compiling, build tables with them, and turn wrong constants into compile errors.
 concepts: constexpr, consteval, constinit, static_assert, lookup tables
 
-**Goal:** move work from the running program into the compiler. You need `constexpr` variables from chapter 1, and `static_assert` from chapter 14.
+**Goal:** move work from the running program into the compiler. You need `constexpr` variables from chapter 1, and `static_assert` from chapter 12.
 
 A program checks millions of characters: is this one allowed in a user name? A table with 256 entries answers that with one memory access. But who fills the table? By hand, you make mistakes. At the start of the program, every start costs time. The compiler can do it.
 
@@ -30007,7 +30092,7 @@ minutes: 10
 summary: Let all containers of one task take their memory from one buffer, and find allocations that still use the heap.
 concepts: std::pmr, memory_resource, monotonic_buffer_resource, arena, allocators
 
-**Goal:** avoid thousands of calls to `new`. You need `std::vector` and `std::string` and how they get memory, from chapters 7 and 11.
+**Goal:** avoid thousands of calls to `new`. You need `std::vector` and `std::string` and how they get memory, from chapters 7 and 9.
 
 A server answers a request. For that it builds a map, some vectors and many strings. A millisecond later it throws all of them away. Each string has called `new` and `delete`, and each call searches for a free block and later gives it back. But all this memory is needed for exactly the same time.
 
@@ -30315,7 +30400,7 @@ A report takes 40 seconds. A colleague thinks that the logging is slow and spend
 |---|---|---|
 | 1 | How fast must it be? | The requirement. Without one, you never know when to stop |
 | 2 | Where does the time go? | A **profiler** |
-| 3 | Is there a better algorithm? | Chapters 7 to 10 |
+| 3 | Is there a better algorithm? | Chapters 7, 8, 13 and 14 |
 | 4 | Is the work necessary at all? | Look for repeated calculations, copies and allocations |
 | 5 | Is the data in a good order? | The next lesson |
 | 6 | Did it help? | Measure again. If not, undo it |
@@ -32041,7 +32126,7 @@ concepts: review, performance, profiling, SIMD, aliasing
 
 | You see | Probable cause | Try |
 |---|---|---|
-| A small function is called a billion times | The algorithm | Another container or algorithm, chapters 7 to 10 |
+| A small function is called a billion times | The algorithm | Another container or algorithm, chapters 7, 8, 13 and 14 |
 | `malloc` and `memcpy` at the top | Copies | References, `reserve`, an arena (chapter 20) |
 | A simple loop over a lot of data, much slower than 1 ns for each step | Waiting for memory | Row order, smaller structs, only the fields you need |
 | A loop with an `if` on irregular data | Wrong guesses | Calculate instead of jumping, or sort |
@@ -32591,7 +32676,7 @@ minutes: 9
 summary: Find five weak places without running the program, and set up the checks for a whole team.
 concepts: static analysis, clang-tidy, clang-format, warnings, continuous integration
 
-**Goal:** let the computer do the boring part of every code review. You need moves from chapter 11 and the CMake project of this chapter.
+**Goal:** let the computer do the boring part of every code review. You need moves from chapter 9 and the CMake project of this chapter.
 
 This program compiles without a single warning from `g++ -Wall -Wextra`. Five places in it need a repair. How many do you find?
 
@@ -34000,6 +34085,7 @@ The operators for the same unit are `friend` functions inside the class. There t
 `operator<=>` with `= default` compares the member and also gives you `==`. You know the finished form of this idea already: `std::chrono::duration`. It also converts between seconds and minutes. For physics, there are libraries such as mp-units, which are a proposal for a future C++ standard.
 
 # 23 · C++14 to C++23 in practice
+boss: release_order
 Know which standard you are using, write shorter code with its features, compare objects with one operator, and modernize old code step by step.
 
 ## Which C++ is this?
@@ -34016,10 +34102,10 @@ You copy ten lines from a website, and your compiler rejects them. The code is r
 
 | Standard | The most important things | In this course |
 |---|---|---|
-| C++11 | `auto`, lambdas, moves, smart pointers, threads | Chapters 8, 11, 12, 18 |
-| C++14 | `std::make_unique`, `auto` parameters in lambdas, `1'000` | Chapters 8 and 11 |
-| C++17 | `std::optional`, `std::variant`, `std::string_view`, files, `if constexpr` | Chapters 13 to 15 |
-| C++20 | Concepts, ranges, coroutines, `std::format`, `<=>` | Chapters 4, 14, 19 and this one |
+| C++11 | `auto`, lambdas, moves, smart pointers, threads | Chapters 8, 9, 10, 18 |
+| C++14 | `std::make_unique`, `auto` parameters in lambdas, `1'000` | Chapters 8 and 9 |
+| C++17 | `std::optional`, `std::variant`, `std::string_view`, files, `if constexpr` | Chapters 9 to 12 and 15 |
+| C++20 | Concepts, ranges, coroutines, `std::format`, `<=>` | Chapters 4, 12, 19 and this one |
 | C++23 | `std::print`, `std::expected`, many additions to ranges | Chapter 16 and this one |
 | C++26 | Reflection, contracts | Chapter 24 |
 
@@ -34110,7 +34196,7 @@ minutes: 10
 summary: Small features of C++14 and C++17 that remove helper variables, repeated types and copies of code.
 concepts: if with initializer, structured bindings, init capture, std::exchange, CTAD, attributes
 
-**Goal:** recognize and use the small features that you find in every modern program. You need lambdas from chapter 8 and templates from chapter 14.
+**Goal:** recognize and use the small features that you find in every modern program. You need lambdas from chapter 8 and templates from chapter 12.
 
 No single one of them is large. Together they often make a function half as long, and they remove places where mistakes happen.
 
@@ -34152,7 +34238,7 @@ One surprise: `std::vector v{1, 2}` contains the **two numbers** 1 and 2, as wit
 
 ### Decisions while compiling
 
-You know both from chapter 14, and the next lab uses them together:
+You know both from chapter 12, and the next lab uses them together:
 
 | Write | Meaning |
 |---|---|
@@ -34754,7 +34840,7 @@ The fields must be in the order of the struct. Everything that you leave out kee
 
 | Tool | What it does | Before |
 |---|---|---|
-| `std::span<const int>` as a parameter | Accepts vectors, arrays and parts of them, without copying (chapter 14) | A pointer and a length |
+| `std::span<const int>` as a parameter | Accepts vectors, arrays and parts of them, without copying (chapter 12) | A pointer and a length |
 | `text.starts_with("/api")`, `ends_with` | Compares the beginning or the end | `text.find("/api") == 0` |
 | `map.contains(key)` | Is the key there? | `map.count(key) > 0` |
 | `std::erase_if(vector, condition)` | Removes all matching elements. Works for maps too | `erase` with `remove_if` |
@@ -34860,7 +34946,7 @@ minutes: 10
 summary: Print without streams, end a range pipeline in a container, walk several ranges together, and write one function for const and non-const objects.
 concepts: C++23, std::print, ranges::to, views::zip, views::enumerate, deducing this, monadic operations
 
-**Goal:** know the parts of C++23 that change everyday code. You need ranges from chapter 14 and `std::expected` from chapter 16.
+**Goal:** know the parts of C++23 that change everyday code. You need ranges from chapter 12 and `std::expected` from chapter 16.
 
 C++20 brought large new parts, and some of them had gaps. `std::format` could format, but you still needed `std::cout` to print. A range pipeline could filter, but it couldn't fill a vector at the end. C++23 closes these gaps.
 
@@ -34872,7 +34958,7 @@ C++20 brought large new parts, and some of them had gaps. `std::format` could fo
 | `view \| std::ranges::to<std::vector>()` | Puts the elements of a view into a container | A loop with `push_back` |
 | `std::views::zip(a, b)` | Goes through several ranges together, up to the end of the shortest | An index |
 | `std::views::enumerate(a)` | Gives the index and the element | A counter |
-| `std::views::chunk(a, 3)` | Groups of three neighbors. You wrote this yourself in chapter 14 | Your own iterator |
+| `std::views::chunk(a, 3)` | Groups of three neighbors. You wrote this yourself in chapter 12 | Your own iterator |
 | `text.contains("error")` | For strings, too | `find(…) != npos` |
 | `std::unreachable()` | "This never happens". Undefined if it does | A compiler-specific function |
 
@@ -34897,7 +34983,7 @@ Many classes contain the same function twice: `std::string& name()` and `const s
 |---|---|
 | `std::flat_map` | A map in sorted vectors: fast to search and to go through, slow to insert |
 | `std::mdspan` | Several dimensions over one block of memory: `table[row, column]` |
-| `std::move_only_function` | Like `std::function`, but also for lambdas that can't be copied (you built one in chapter 14) |
+| `std::move_only_function` | Like `std::function`, but also for lambdas that can't be copied (you built one in chapter 12) |
 | `std::generator` | A ready-made generator for `co_yield` (chapter 19) |
 
 ### The complete program
@@ -35279,7 +35365,7 @@ minutes: 8
 summary: Get a compiler for C++26, see what the standard brings, and write a program that also works without it.
 concepts: C++26, pack indexing, feature detection, experiments
 
-**Goal:** run your first C++26 program, with a second way for older compilers. You need the feature macros from chapter 23 and parameter packs from chapter 14.
+**Goal:** run your first C++26 program, with a second way for older compilers. You need the feature macros from chapter 23 and parameter packs from chapter 12.
 
 A new standard starts as a list of promises. The interesting question is a different one: what can you use today, and what happens on a compiler that doesn't know it yet?
 
@@ -35371,7 +35457,7 @@ minutes: 11
 summary: Go through the members of a struct and the names of an enum while compiling, instead of writing them twice.
 concepts: C++26, reflection, std::meta, template for, code generation
 
-**Goal:** understand what reflection does, and read a function that prints any struct. You need templates and `if constexpr` from chapter 14.
+**Goal:** understand what reflection does, and read a function that prints any struct. You need templates and `if constexpr` from chapter 12.
 
 You have a struct with 20 members, and you want to write it to a log. So you write a function with 20 lines, one for each member. Later somebody adds member 21 and forgets the function. The program still compiles, and the log is incomplete.
 
@@ -35574,7 +35660,7 @@ minutes: 11
 summary: Switch on the checks of the standard library today, and meet the types that replace common workarounds.
 concepts: C++26, hardened library, erroneous behavior, std::optional references, std::inplace_vector, std::function_ref
 
-**Goal:** make an existing program safer without changing its code, and know the new small types. You need sanitizers from chapter 3 and `std::function` from chapter 12.
+**Goal:** make an existing program safer without changing its code, and know the new small types. You need sanitizers from chapter 3 and `std::function` from chapter 10.
 
 `v[10]` on a vector with three elements reads foreign memory. With a sanitizer you find it in a test. But in the program that your customers use, there is no sanitizer, because it is too slow. Many security holes in C++ programs begin exactly like this.
 
@@ -36058,6 +36144,7 @@ Four details decide whether it is right:
 Nothing here extends the lifetime of the callable. `FunctionRef<int(int)> f = [](int x) { return x; };` compiles, but the lambda no longer exists on the next line. As a parameter it is safe, because the temporary object lives until the call has ended.
 
 # 25 · Project · A limit order book
+boss: order_types
 Build the heart of an exchange: match buyers and sellers in the right order, cancel in constant time, and prove with random tests that it is correct.
 
 ## Plan the order book
@@ -37173,7 +37260,7 @@ concepts: review, design decisions, next steps
 |---|---|---|
 | `std::map` for the prices | Sorted, and the best price is at `begin()` | Chapter 7 |
 | An iterator in the index | `std::list` keeps it valid | Chapter 8 |
-| One template for both sides | The same loop exists only once | Chapter 14 |
+| One template for both sides | The same loop exists only once | Chapter 12 |
 | A total in each level | Read often, so kept up to date with each change | This chapter |
 | A simple version as a test | Finds cases that nobody has thought of | This chapter |
 
