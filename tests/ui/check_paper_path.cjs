@@ -85,7 +85,7 @@ async function check(browser, width) {
     assert.equal(await merge.locator("tbody tr:last-child td").last().innerText(),"1");
     await fits();
   }
-  assert.match(await merge.locator("[data-scale]").innerText(),/0.25 ÷ .1.5. = 1\/6/);
+  assert.match(await merge.locator("[data-scale]").innerText(),/0.25 ÷ 1.5 = 1\/6/);
   assert.deepEqual(await merge.locator("tbody tr").nth(1).locator("td").allTextContents(),["0.25","0.25","1","1.5"]);
   await capture(merge.locator(".fa-table"),"weights");
   await merge.locator(".fa-check summary").click();

@@ -29,7 +29,7 @@ def solve(scores):
           expected: array([1, 0, 0, .5, .5, 0, third, third, third], [3, 3])},
         {name: "a tempting next token", args: [array([0, 9, 0, 0], [2, 2])], expected: array([1, 0, .5, .5], [2, 2])},
       ]}),
-      next: ["/gyms/ml-coding", "Next: write every gradient of a small GPT"],
+      next: ["/gyms/ml-coding/softmax_cross_entropy", "Next: write softmax that never overflows"],
     },
     {
       id: "loss", title: "The loss that never reaches zero", topic: "NumPy and PyTorch",
@@ -47,7 +47,7 @@ def solve(pred, target):
         {name: "perfect predictions", args: [array([1, 2, 3]), array([1, 2, 3], [3, 1])], expected: 0},
         {name: "one miss", args: [array([1, 2]), array([1, 4], [2, 1])], expected: 2},
       ]}),
-      next: ["/gyms/pytorch-numpy", "Next: find more silent bugs in PyTorch & NumPy"],
+      next: ["/gyms/pytorch-numpy/copy_debug", "Next: find the update that disappears"],
     },
     {
       id: "gpus", title: "Two GPUs, one wrong average", topic: "FlashAttention",

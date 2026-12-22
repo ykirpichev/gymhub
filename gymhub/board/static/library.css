@@ -12,7 +12,7 @@
 .public-library :is(a, summary) { color: var(--good); text-underline-offset: 3px; }
 .public-library .app-header a { color: var(--text); font-size: 14px; text-decoration: none; }
 .public-library .button { display: inline-block; padding: 8px 14px; background: var(--good); color: var(--bg); text-decoration: none; border-radius: 9px; font-weight: 600; }
-.public-library .app-header .button { margin-left: auto; color: var(--bg); }
+.public-library .app-header #user .button { margin-left: auto; color: var(--bg); }
 .public-library .app-header .brand { gap: 7px; }
 .public-library summary { cursor: pointer; margin-top: 16px; }
 .public-library :is(footer, .library-links) { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 12px 0; font-size: 14px; }
