@@ -1,0 +1,56 @@
+// Given: the program that uses your module.
+mod quota;
+
+use quota::Quota;
+
+#[total]
+pub fn solve(limit: u8, first: u8, second: u8) -> u8
+    ensures { result ≡ limit - (first + second) }
+{
+    let mut quota = Quota::new(limit);
+    quota.take(first);
+    quota.take(second);
+    quota.left()
+}
+
+#[unconfined]
+fn main() { println!("{}", solve(9, 4, 3)); }
+
+//@ src/quota.rt
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Quota {
+    left: u8,
+}
+
+impl Model for Quota {
+    ghost Value = { ℕ };
+    ghost Quota = { λ left. left };
+}
+
+impl Quota {
+    #[total]
+    pub fn new(limit: u8) -> Quota
+        ensures { result ≡ limit }
+    {
+        Quota { left: limit }
+    }
+
+    // Grants as much as is left, and returns how much that was.
+    #[total]
+    pub fn take(&mut self, want: u8) -> u8
+        ensures { (result ≡ min want self.old) × (self.new ≡ self.old - want) }
+    {
+        let granted = want.min(self.left);
+        self.left -= granted;
+        granted
+    }
+
+    #[total]
+    pub fn left(&self) -> u8
+        ensures { result ≡ self.now }
+    {
+        self.left
+    }
+}

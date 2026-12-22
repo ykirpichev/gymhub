@@ -1,0 +1,81 @@
+// Given: two crews ship from one bay.
+mod bank;
+
+use bank::{Bank, Opening};
+use std::marker::Brand;
+use std::sync::Mutex;
+
+pub fn solve(stock: u8, first: u8, second: u8) -> u8
+    ensures { result ≡ stock }
+{
+    fn run<K: Opening + Send>(stock: u8, first: u8, second: u8) -> u8
+        requires { stock ≡ K-Opening.total }
+        ensures { result ≡ stock }
+    {
+        let bank = Mutex::new(Bank::<K>::open(stock));
+        std::thread::join(
+            || bank.lock().ship(first),
+            || bank.lock().ship(second),
+        );
+        bank.into_inner().count()
+    }
+
+    run::<Brand>(stock, first, second)
+}
+
+#[unconfined]
+fn main() { println!("{}", solve(9, 4, 30)); }
+
+//@ src/bank.rt
+use std::marker::{Brand, PhantomData};
+
+// The total isn't known until the program runs, so a trait stands for it.
+pub trait Opening {
+    ghost total: { ℕ };
+}
+
+impl Opening for Brand {
+    ghost total = { 0 };
+}
+
+#[keyed_by(Opening)]
+pub struct Bank<K: Opening> {
+    waiting: u8,
+    shipped: u8,
+    of: PhantomData<K>,
+    ghost adds_up: { waiting + shipped ≡ K-Opening.total },
+    ghost fits: { waiting + shipped < 256 },
+}
+
+impl<K: Opening> Drop for Bank<K> {
+    fn drop(&mut self) {}
+}
+
+impl<K: Opening> Bank<K> {
+    pub fn open(total: u8) -> Bank<K>
+        requires { total ≡ K-Opening.total }
+    {
+        Bank { waiting: total, shipped: 0, of: PhantomData }
+    }
+
+    // Ships as many of the crates as are waiting.
+    pub fn ship(&mut self, crates: u8) {
+        let moved = crates.min(self.waiting);
+        self.waiting -= moved;
+        self.shipped += moved;
+    }
+
+    pub fn count(self) -> u8
+        ensures { result ≡ K-Opening.total }
+    {
+        self.waiting + self.shipped
+    }
+}
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+
+abbrev pub solve {𝓁} : solve-given {𝓁}
+solve = record { Brand-Opening = λ args. record { total = args.stock; is-large = tt } }

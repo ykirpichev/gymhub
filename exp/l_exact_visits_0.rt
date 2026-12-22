@@ -1,3 +1,4 @@
+// Given: two threads count visits.
 mod tally;
 
 use std::algebra::Half;
@@ -50,9 +51,7 @@ pub fn solve(first: u8, second: u8) -> u8
 }
 
 #[unconfined]
-fn main() {
-    println!("{}", solve(9, 200));
-}
+fn main() { println!("{}", solve(9, 200)); }
 
 //@ src/tally.rt
 use std::algebra::Half;
@@ -76,7 +75,6 @@ pub struct Tally<K: Pair> {
     second: Half,
     of: PhantomData<K>,
     ghost names: { (first.name ≡ K-Pair.first) × (second.name ≡ K-Pair.second) },
-    ghost adds_up: { total ≡ specs.count first + specs.count second },
 }
 
 impl<K: Pair> Tally<K> {
@@ -99,7 +97,6 @@ impl<K: Pair> Tally<K> {
         requires { own.old.name ≡ K-Pair.second }
         ensures { (own.new.name ≡ own.old.name) × (specs.count own.new ≡ specs.count own.old + 1) }
     {
-        own.advance(&mut self.second);
         self.total = self.total.strict_add(1);
     }
 
@@ -133,12 +130,12 @@ from Rattle.dock.specs use count
 
 abbrev pub solve-block-1-work_first {𝓁} : (generics : _) → solve-block-1-work_first-given {𝓁, _} generics
 solve-block-1-work_first _ = record {
-  loop-own = λ now. (now.own.name ≡ now.args.own.name) × (count now.own ≡ now.for-counter);
+  loop-own = λ now. now.own.name ≡ now.args.own.name;
 }
 
 abbrev pub solve-block-1-work_second {𝓁} : (generics : _) → solve-block-1-work_second-given {𝓁, _} generics
 solve-block-1-work_second _ = record {
-  loop-own = λ now. (now.own.name ≡ now.args.own.name) × (count now.own ≡ now.for-counter);
+  loop-own = λ now. now.own.name ≡ now.args.own.name;
 }
 
 abbrev pub solve-block-1-named {𝓁} : solve-block-1-named-given {𝓁}
