@@ -3,7 +3,22 @@ name: Arena Firestore integration
 # merge: six emulator jobs per merge took runners from everyone's pull requests, and production does not wait
 # for this workflow.
 on:
+  # The paths of tests/ci_selection.py ARENA_PATHS: other pull requests never select Firestore tests, so they
+  # don't start this workflow at all (no selection or summary job taking a runner).
   pull_request:
+    paths:
+      - gymhub/envtasks/benchmarks/**
+      - gymhub/envtasks/benchmark_routes.py
+      - gymhub/board/static/arena.js
+      - tests/benchmark_*
+      - tests/native_*
+      - tests/test_benchmark_*
+      - tests/test_native_*
+      - tests/test_arena_*
+      - tests/ci_selection.py
+      - tests/durations-firestore.json
+      - .github/workflows/benchmark-firestore.yml
+      - .github/workflows/affected-tests.yml
   schedule:
     - cron: "47 */2 * * *"
   workflow_dispatch:

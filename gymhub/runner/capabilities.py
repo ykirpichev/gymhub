@@ -11,6 +11,7 @@ toolkit cannot compile for the GPU) is left out of `gpus`, so no GPU job is rout
 `gpu_problem` says why and what to run instead (shown on the Compute page and in the worker's log).
 """
 
+import importlib.util
 import os
 import platform
 import re
@@ -138,6 +139,8 @@ def probe() -> dict:
         "driver": driver,
         "cuda": cuda,
         "tools": tools,
+        # False on the Jetson image, which has no Triton build: the board sends Triton jobs elsewhere.
+        "triton": importlib.util.find_spec("triton") is not None,
         # The worker image this runner runs in (deploy/worker/Dockerfile), or None: the board marks a
         # worker that runs from a checkout instead as an old install.
         "image": os.environ.get("GYMHUB_WORKER_IMAGE") or None,

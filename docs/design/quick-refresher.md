@@ -160,7 +160,7 @@ The same reference should travel with an exercise wherever it appears. For examp
 | `llm` | 14 | 14 | 14 | Normalization, projections, masking and sampling | `rms_norm` · Show a toy reduction with named axes and the role of epsilon. |
 | `ml-system-design` | 89 | 27 | 0 | Leakage, retrieval metrics, sizing and monitoring | `point_in_time_join` · Show a timeline with event time and availability time. |
 | `usaaio-round-1` | 263 | 39 | 0 | Linear algebra, probability, array syntax and Colab basics | `project_onto` · Pair a geometric sketch with vector shapes for untimed practice. |
-| `usaaio-round-2` | 264 | 32 | 0 | Experiment design, evaluation, gradients and modeling | `group_split` · Show why group identity matters on an unrelated dataset. Link to a practice lab. |
+| `usaaio-round-2` | 245 | 47 | 0 | Experiment design, evaluation, gradients and modeling | `group_folds` · Show why group identity matters on an unrelated dataset. Link to a practice lab. |
 
 ### GPU programming and attention
 

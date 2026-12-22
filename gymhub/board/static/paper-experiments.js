@@ -18,7 +18,7 @@ const paperExperiments = {
   // BiSeek
   "2612.20721": {
     page:3, intervals:true, title:"Which video interval wins?",
-    concept:"A logit is a score before normalization. Two units have start scores [2, S] and end scores [E, 0]. An event must end at or after its start.",
+    concept:"Split the handoff into two moments. Each gets a start score and an end score, called logits. Start 1 scores 2 and end 2 scores 0. Adjust the other scores. Can the highest sum describe an event that runs backwards?",
     inputs:[["s","Start at 2",[1,2,3,5,7],5],["e","End at 1",[0,2,4,6],4]],
     rows:["Unit 1 only","Both units","Unit 2 only"],
     calculate:(s,e)=>[2+e,2,s],
@@ -53,7 +53,7 @@ const paperExperiments = {
     rows:["Agent signal","Prediction signal"],
     calculate:(a,w)=>[a,a*w],
     python:"print(adv, weight * adv)",
-    steps:"Start with the trajectory advantage.|Keep the full signal for the agent.|Multiply by λ for the reviewed prediction. The weight can shrink the signal or turn it off."
+    steps:"The agent gets the full advantage for the sequence of actions.|Multiply by λ for the reviewed prediction. The weight can shrink the signal or turn it off."
   },
   // Echo-RoboWorld
   "2612.18985": {
@@ -63,7 +63,7 @@ const paperExperiments = {
     rows:["Displacement","Gated correction"],
     calculate:(x,g)=>[x-3,(x-3)*g],
     python:"delta = position - 3\nprint(delta, gate * delta)",
-    steps:"Subtract the starting position.|Pass the displacement through the identity encoder.|Scale by the gate. A closed gate removes even a large displacement."
+    steps:"Subtract the starting position.|Scale by the gate. A closed gate removes even a large displacement."
   },
   // Endless Harness
   "2612.22220": {
@@ -83,7 +83,7 @@ const paperExperiments = {
     rows:["Initial value","Change","Next value"],
     calculate:(n,v)=>[1,(n-.8)*v,1+(n-.8)*v],
     python:"delta = (level - 0.8) * v\nprint(1, delta, 1 + delta)",
-    steps:"Subtract the old noise level from the new one.|Multiply by velocity to get the signed change.|Add it to the latent. Lowering the noise reverses the sign of the velocity term."
+    steps:"Start with one component of the compressed image.|Multiply the change in noise level by velocity.|Add it to the latent. Lowering the noise reverses the sign of the velocity term."
   },
   // Fish Realtime
   "2612.21664": {
@@ -93,7 +93,7 @@ const paperExperiments = {
     rows:["Original call tokens","Revised call tokens"],
     calculate:(n,t)=>[400,n*t],
     python:"print(4 * 100, turns * tokens)",
-    steps:"Multiply the original turns by their length.|Repeat for the new call.|Compare totals. More turns can offset cheaper reasoning within each turn."
+    steps:"Multiply the original turns by their length.|Compare totals. More turns can offset cheaper reasoning within each turn."
   },
   // FLEx
   "2612.21487": {
@@ -103,7 +103,7 @@ const paperExperiments = {
     rows:["A before contrast","A after contrast","B after contrast"],
     calculate:(f,w)=>[4,4+w*(4-f),3],
     python:"adjusted = 4 + weight * (4 - failed)\nprint(4, adjusted, 3)",
-    steps:"Subtract the failure-conditioned logit from the clean logit.|Scale this difference by λ and add it to the clean score.|Compare against B. Contrast penalizes A when the failed history favors it."
+    steps:"First score A without the failed attempt.|Subtract A’s score with the failure from its original score. Scale that difference by λ and add it to the original.|Compare against B. Contrast penalizes A when the failed history favors it."
   },
   // Freehand
   "2612.02442": {
@@ -123,7 +123,7 @@ const paperExperiments = {
     rows:["Steady path","Setup and repair"],
     calculate:(r,w)=>[6,2*(1-w)+w*r],
     python:"print(6, (1 - weight) * 2 + weight * repair)",
-    steps:"Give the setup edit the remaining weight.|Add the weighted repair prediction.|Compare with 6. Only the first edit runs before the planner gets new evidence."
+    steps:"Both steps on the steady path score 6. A weighted average of them is still 6.|Weight the possible repair and give the remaining weight to setup. Compare that average with 6."
   },
   // ICAD
   "2612.20787": {
@@ -153,7 +153,7 @@ const paperExperiments = {
     rows:["Original signal","Gated signal"],
     calculate:(p,y)=>[Math.log(p/.2),y?Math.max(0,Math.log(p/.2)):Math.log(p/.2)],
     python:"from math import log\nd = log(teacher / 0.2)\nprint(d, max(0, d) if success else d)",
-    steps:"Divide teacher probability by rollout probability.|Take the natural logarithm.|On success, clip a negative update to zero. On failure, preserve the signed signal."
+    steps:"Divide the teacher probability by the probability at sampling time, then take the natural logarithm.|On success, clip a negative update to zero. On failure, preserve the signed signal."
   },
   // Model Space Programming
   "2612.20369": {
@@ -173,7 +173,7 @@ const paperExperiments = {
     rows:["Student prediction","Unmasked target","Masked target"],
     calculate:(c,m)=>[5,5+c,5+c*m],
     python:"print(5, 5 + correction, 5 + mask * correction)",
-    steps:"Start with the student prediction.|Multiply the correction by the mask before adding it.|Hold the resulting target fixed during the update. A zero mask protects this position."
+    steps:"Start with the student prediction.|Apply the entire correction, even if this position should stay fixed.|Now multiply the correction by the mask. A zero mask protects this position."
   },
   // Nex N3
   "2612.19608": {
@@ -213,7 +213,7 @@ const paperExperiments = {
     rows:["Raw change (%)","Oriented gain (%)"],
     calculate:(s,e)=>[100*(e-s)/s,100*(s-e)/s],
     python:"change = 100 * (end - start) / start\nprint(change, -change)",
-    steps:"Subtract the starting latency from the patched latency.|Divide by the starting latency and convert to percent.|Reverse the sign to reward lower latency."
+    steps:"Divide the change in latency by the starting latency and express it as a percentage.|Reverse the sign to reward lower latency."
   },
   // Qwen-Image
   "2612.18943": {
@@ -243,7 +243,7 @@ const paperExperiments = {
     rows:["Stable rate (%)","Changed rate (%)","Drop (points)"],
     calculate:(s,c)=>[10*s,10*c,10*(s-c)],
     python:"print(10 * stable, 10 * changed, 10 * (stable - changed))",
-    steps:"Divide each solved count by ten.|Express the rates as percentages.|Subtract the changed rate from the stable rate. A negative drop means the changed branch solved more."
+    steps:"Divide the unchanged branch’s solved count by ten and convert to a percentage.|Compute the same percentage for the branch that experienced the change.|Subtract the changed rate from the stable rate. A negative drop means the changed branch solved more."
   },
   // RSI token efficiency
   "2612.22689": {
@@ -313,7 +313,7 @@ const paperExperiments = {
     rows:["Initial x","Rotated x","Rotated y"],
     calculate:(r,d)=>[r,r*Math.cos(d*Math.PI/180),r*Math.sin(d*Math.PI/180)],
     python:"from math import cos, sin, radians\na = radians(degrees)\nprint(radius, radius * cos(a), radius * sin(a))",
-    steps:"Convert the angle to radians.|Multiply radius by cosine and sine to obtain x and y.|Check the distance from the hinge. Rotation preserves the radius."
+    steps:"The point starts one radius to the right of the hinge.|Multiply the radius by the cosine of the angle to find its horizontal position.|Multiply by the sine to find its vertical position. The distance from the hinge stays fixed."
   },
   // Valen Decision
   "2612.19976": {
@@ -333,7 +333,7 @@ const paperExperiments = {
     rows:["All units","Speech only"],
     calculate:(n,s)=>[(-6+n*s)/(2+n),-3],
     python:"print((-6 + count * score) / (2 + count), (-2 - 4) / 2)",
-    steps:"Add all log scores and divide by the full count.|Mask silent units from both numerator and denominator.|Compare averages. Easy silence can raise the unmasked score with identical speech."
+    steps:"Add all log scores and divide by the full count.|Average just the speech scores. Easy silence can raise the unmasked score with identical speech."
   },
   "2612.11568": {
     page:5, title:"Does a wider top guess pay off?",
@@ -342,7 +342,7 @@ const paperExperiments = {
     rows:["Hit@1","Precision@1"],
     calculate:(s,k)=>{const h=s<=3&&s+k-1>=3?1:0;return [h,h/k];},
     python:"hit = 1 if start <= 3 <= start + size - 1 else 0\nprint(hit, hit / size)",
-    steps:"List the lines in P1, from the first line through size lines.|Hit@1 is 1 if P1 contains gold line 3.|Precision@1 divides the gold lines found by the size of P1, so wide guesses score lower."
+    steps:"Check if the selected lines contain line 3. Any group that includes it earns one hit.|Precision@1 divides the gold lines found by the size of P1, so wide guesses score lower."
   },
   "2612.18501": {
     page:5, title:"How much does the milestone cap cost?",
@@ -355,12 +355,12 @@ const paperExperiments = {
   },
   "2612.19038": {
     page:6, title:"Why put the camera in the prompt?",
-    concept:"The model writes a metric 3D box as text, and camera intrinsics are written into the prompt. Under a pinhole camera, an object 200 pixels right of the image center sits at x = 200·z/f metres.",
+    concept:"Keep the car’s center 200 pixels to the right of the image center. Change the focal length or the distance to the car. Its actual width stays at 1.8 metres.",
     inputs:[["focal","Focal length (px)",[500,1000,2000],1000],["depth","Depth z (m)",[2,4,8],4]],
     rows:["Center x (m)","Pixel width of a 1.8 m car"],
     calculate:(f,z)=>[200*z/f,f*1.8/z],
     python:"print(200 * depth / focal, focal * 1.8 / depth)",
-    steps:"Fix the object's pixel offset from the image center.|Scale by depth over focal length to get metres.|Change the focal length: the same pixels now mean a different metric box, so the model needs the intrinsics."
+    steps:"Multiply the offset in pixels by depth and divide by focal length. This gives the sideways distance in metres.|A longer focal length makes the same car appear wider. Divide by depth to see how that effect changes with distance."
   },
   "2612.22396": {
     page:13, title:"How many views does World Memory keep?",
@@ -373,12 +373,12 @@ const paperExperiments = {
   },
   "2612.22573": {
     page:5, title:"How much does a polar patch count in the loss?",
-    concept:"ERP cells near the poles cover little of the sphere, so each patch error is weighted by cos φ. Average an equator patch with error 1 and a second patch at latitude φ with error E.",
+    concept:"Compare two patches in a panorama. The equator patch has error 1. Move the other patch toward the pole by increasing its latitude. Should its error still count as much?",
     inputs:[["lat","Latitude φ (°)",[0,30,60,75,85],60],["err","Error E",[0,1,2,4,8],4]],
     rows:["Plain mean","Weight cos φ","Weighted mean D"],
     calculate:(p,e)=>{const w=Math.cos(p*Math.PI/180);return [(1+e)/2,w,(1+w*e)/(1+w)];},
     python:"import math\nw = math.cos(math.radians(lat))\nprint((1 + err) / 2, w, (1 + w * err) / (1 + w))",
-    steps:"Weight the equator patch by cos 0° = 1.|Weight the second patch by cos φ.|Divide the weighted error sum by the weight sum. Near the poles the over-sampled patch barely moves the loss."
+    steps:"First give both patches the same weight.|A patch covers less of the sphere near the pole. Its weight is the cosine of its latitude. At the equator this is 1.|Divide the weighted error sum by the weight sum. Near the poles the over-sampled patch barely moves the loss."
   },
   "2612.22951": {
     page:5, title:"What 2D box does the video model see?",
@@ -391,12 +391,12 @@ const paperExperiments = {
   },
   "2612.23279": {
     page:12, title:"Does one layer dominate the mix?",
-    concept:"The front-end mixes all encoder hidden states with a softmax over one learned scalar per layer. Give one layer a logit d above the rest, which all sit at 0.",
+    concept:"Each layer gets a score. A softmax converts the scores into shares that sum to one. Give one layer a lead over the others, whose scores are all zero.",
     inputs:[["d","Logit lead d",[0,.5,1,2,4],1],["layers","Hidden states",[5,13,25],25]],
     rows:["Favoured layer weight","Each other layer","Favoured ÷ uniform"],
     calculate:(d,n)=>{const z=Math.exp(d)+n-1;return [Math.exp(d)/z,1/z,n*Math.exp(d)/z]},
     python:"import math\nz = math.exp(d) + layers - 1\nprint(math.exp(d) / z, 1 / z, layers * math.exp(d) / z)",
-    steps:"Exponentiate each layer's scalar.|Divide by the sum so the weights add to 1.|Compare the favoured weight with 1/L. Equal scalars give a plain average of all layers."
+    steps:"The leading layer gets exp(d) votes. Divide by the total votes to find its share.|Each other layer gets one vote out of that same total.|Compare the favoured layer’s share with an equal split. Equal scalars give a plain average of all layers."
   },
   "2612.28817": {
     page:7, title:"Does wandering drain the energy budget?",
