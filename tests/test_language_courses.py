@@ -25,7 +25,7 @@ def test_activities(course):
     assert not course.manifest["requires"]["gpu"]
     assert [lang["id"] for lang in course.langs] == [course.id]
     tracks = {
-        "python": 12,
+        "python": 16,
         "rust": 22,
         "cpp": 21,
         "rattle": 22,
@@ -41,7 +41,7 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "python": 38,
+        "python": 57,
         "rust": 31,
         "cpp": 71,
         "rattle": 58,
@@ -64,11 +64,10 @@ def test_activities(course):
                       "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
-    if course.id in ("rust", "cpp", "rattle"):
-        # Same shape as the Rust course: no quizzes, and a short lesson right before every lab.
-        kinds = [course.meta(slug).get("kind", "code") for slug in slugs]
-        assert set(kinds) == {"lesson", "code"}
-        assert all(kinds[i - 1] == "lesson" for i, kind in enumerate(kinds) if kind == "code")
+    # Same shape as the Rust course: no quizzes, and a short lesson right before every lab.
+    kinds = [course.meta(slug).get("kind", "code") for slug in slugs]
+    assert set(kinds) == {"lesson", "code"}
+    assert all(kinds[i - 1] == "lesson" for i, kind in enumerate(kinds) if kind == "code")
 
 
 def test_language_graders(course):
@@ -338,24 +337,61 @@ def test_owned_slab_rejects_copyable_or_throwing_moves(course, tmp_path):
 
 @pytest.mark.parametrize("course", ["python"], indirect=True, scope="module")
 def test_python_lesson_programs(course, tmp_path):
-    # Every lesson program with an assert runs as a script, and "The program prints `X`" matches its output.
+    # Every lesson is one complete program that runs cleanly and prints what the lesson says.
     import sys
+    from concurrent.futures import ThreadPoolExecutor
 
-    ran = 0
-    for slug in course.slugs():
-        if course.meta(slug)["kind"] != "lesson":
-            continue
+    def check(slug):
         text = course.statement(slug)
-        for block, after in re.findall(r"```python\n(.*?)```\n*([^\n]*)", text, re.S):
-            if "assert" not in block:
-                continue
-            script = tmp_path / f"{slug}_{ran}.py"
-            script.write_text(block)
-            run = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=60,
-                                 cwd=tmp_path)
-            assert run.returncode == 0, f"{slug}: {run.stderr[-500:]}"
-            claim = re.match(r"The program prints `([^`]*)`", after)
-            if claim and run.stdout.count("\n") == 1:
-                assert run.stdout.strip() == claim.group(1), slug
-            ran += 1
-    assert ran >= 12
+        [source] = re.findall(r"```python\n(.*?)```", text, re.S)
+        script = tmp_path / slug / f"{slug}.py"
+        script.parent.mkdir()
+        script.write_text(source)
+        run = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=60,
+                             cwd=script.parent)
+        assert run.returncode == 0 and not run.stderr, f"{slug}: {run.stderr[-500:]}"
+        printed = re.search(r"The program prints `([^`]*)`", text)
+        assert printed, slug
+        if slug != "py_generators":  # prints several lines, described in the text
+            assert run.stdout.strip() == printed[1], slug
+
+    lessons = [slug for slug in course.slugs() if course.meta(slug)["kind"] == "lesson"]
+    assert len(lessons) == 70
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(check, lessons))
+
+
+# One plausible wrong or slow solution per lab whose tests are easy to weaken by accident:
+# (lab, [(text in the reference solution, replacement)]).
+PYTHON_MUTANTS = [
+    ("ttl_cache", [("(args, frozenset(kwargs.items()))", "args + tuple(sorted(kwargs.items()))")]),
+    ("transaction", [("self.undo.pop()", "self.undo.pop(mark)")]),
+    ("load_config", [("type(value) is not tp", "not isinstance(value, tp)")]),
+    ("load_config", [("ConfigError(sorted(errors))", "ConfigError(errors)")]),
+    ("safe_write", [("        os.unlink(tmp)\n", "")]),
+    ("tail_lines", [("newlines <= n", "newlines < n")]),
+    ("stream_records", [("len(buf) - 1", "len(buf)")]),
+    ("wal_replay", [("size == 0 or ", "")]),
+    ("count_visits", [("max(last, excluded.last)", "excluded.last")]),
+    ("last_good_deploy", [("LEFT JOIN", "JOIN")]),
+    ("single_flight", [("asyncio.shield(task)", "task")]),
+    ("micro_batcher", [("            self.timer.cancel()\n", "")]),
+    ("compact_series", [('array("q", [0])', "[0]")]),
+    ("build_keys", [("sorted(keys[d] for d in deps[name])", "sorted(deps[name])")]),
+    ("run_build", [("heapq.heappop(ready)", "ready.pop()")]),
+]
+
+
+@pytest.mark.parametrize("course", ["python"], indirect=True, scope="module")
+@pytest.mark.parametrize("slug,edits", PYTHON_MUTANTS, ids=[f"{s}-{i}" for i, (s, _) in enumerate(PYTHON_MUTANTS)])
+def test_python_labs_reject_wrong_solutions(course, tmp_path, slug, edits):
+    import sys
+    source = course.references(slug)["python"].read_text()
+    for old, new in edits:
+        assert old in source
+        source = source.replace(old, new)
+    solution = tmp_path / "solution.py"
+    solution.write_text(source)
+    run = subprocess.run([sys.executable, "-m", "gymkit", str(course.root), "test", slug, "--lang", "python",
+                          "--file", str(solution)], capture_output=True, text=True, timeout=120)
+    assert run.returncode != 0 and "FAIL" in run.stdout + run.stderr, run.stdout[-500:]
