@@ -2,7 +2,7 @@ import {course} from "./refresher-course.js";
 
 export default course("Python", [
   ["1 · First program, numbers and functions", [
-    {exercises: "py_first fence_length py_values clock_parts py_names py_calls py_if ticket_charge py_for count_slow", lesson: "py_values",
+    {exercises: "py_first fence_length py_values clock_parts py_names py_calls bill_shipping py_if ticket_charge py_for count_slow", lesson: "py_values",
       title: "Names and numbers",
       rule: "Assignment binds a name; it never copies. / gives a float, // floors, ints never overflow. Test both sides of every limit.",
       trace: "-7 // 2 == -4\n1 <= items <= 3",
