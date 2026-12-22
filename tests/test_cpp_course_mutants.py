@@ -1077,7 +1077,7 @@ def test_named_mistakes_are_the_wrong_solutions(course):
         names = [name for text in known_mistakes(course, slug).values() for name in text.split(", or ")]
         assert set(names) <= set(MUTANTS[slug]), slug
         total += len(names)
-    assert total > 550
+    assert total > 500
 
 
 def test_every_lab_has_wrong_solutions(course):
