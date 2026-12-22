@@ -14,6 +14,7 @@ from gymhub.store import EXPIRING, Store, expires_in, new_id, now
 LEASE_SECONDS = int(os.environ.get("GYMHUB_LEASE_SECONDS", "90"))
 MAX_TRIES = 3
 MAX_OUTPUT = 200_000
+KNOWN_MISTAKE = "this result matches a known mistake: "  # as gymkit/runner.py prints it; the board has no runner
 RUN_JOB_TTL = 15 * 60  # seconds a finished run-mode job stays for the browser to read
 
 # Retention (expire_at, deleted by Firestore's TTL). Only jobs nobody can look back at expire: Run is
@@ -224,6 +225,13 @@ class _LeaseLost(Exception):
     """Abort a progress transaction without writing to a missing or reassigned job."""
 
 
+def _shown(doc: dict, output: str) -> str:
+    """An independent check comes without hints, so it doesn't name the learner's mistake (gymkit/mistakes.py)."""
+    if doc.get("check") and KNOWN_MISTAKE in output:
+        output = "".join(line for line in output.splitlines(keepends=True) if not line.lstrip().startswith(KNOWN_MISTAKE))
+    return output[-MAX_OUTPUT:]
+
+
 def update(store: Store, job_id: str, worker: str, output: str | None, lease_id: str | None = None,
            host: str | None = None) -> bool:
     """Record progress output and extend the lease (and, once known, the pool machine running it).
@@ -236,7 +244,7 @@ def update(store: Store, job_id: str, worker: str, output: str | None, lease_id:
             raise _LeaseLost
         fields: dict = {"lease_expires_at": now() + LEASE_SECONDS}
         if output is not None:
-            fields["output"] = output[-MAX_OUTPUT:]
+            fields["output"] = _shown(doc, output)
         if host and host != doc.get("host"):
             fields.update(where_ran({"host": host}, doc.get("via") or doc.get("host")))
         return {**doc, **fields}
@@ -317,7 +325,7 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
         fields.update(ran)
     if fields.get("status") not in {"done", "error"}:
         fields["status"] = "error"
-    fields["output"] = str(fields.get("output") or "")[-MAX_OUTPUT:]
+    fields["output"] = _shown(doc, str(fields.get("output") or ""))
     fields["finished_at"] = now()
     fields["lease_expires_at"] = None
     if doc.get("action") == "run" or comparison(doc):

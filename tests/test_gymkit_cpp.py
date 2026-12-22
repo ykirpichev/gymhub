@@ -7,8 +7,8 @@ import subprocess
 
 import pytest
 
-from gymhub import courses, gymmd, packages
-from gymkit import cpp, runner
+from gymhub import courses, gymmd, jobqueue, packages
+from gymkit import cpp, mistakes, runner
 from gymkit.gym import load_gym
 
 pytestmark = pytest.mark.skipif(shutil.which("g++") is None, reason="needs g++")
@@ -123,6 +123,30 @@ def test_thread_sanitizer_start_is_retried(monkeypatch):
 
 LEAK = [("std::unique_ptr<Node>, 26> next;", "Node*, 26> next{};"), ("std::make_unique<Node>()", "new Node()"),
         ("child.get()", "child"), ("[ch - 'a'].get()", "[ch - 'a']")]
+
+
+def test_known_mistake_is_named(course, grade, tmp_path):
+    ok, out = grade("page_count", ("total == 0 ? 0 : per_page", "0"))
+    assert not ok and "this result matches a known mistake: an even division leaves an empty last page" in out
+    # Another bug, and the unchanged starter, get no name.
+    ok, out = grade("page_count", ("return {full, total == 0 ? 0 : per_page}", "return {full, 7}"))
+    assert not ok and "known mistake" not in out
+    starter = course.starters("page_count")["cpp"]
+    ok, out = grade("page_count", (course.references("page_count")["cpp"].read_text(), starter))
+    assert not ok and "known mistake" not in out
+
+
+def test_an_independent_check_does_not_name_the_mistake():
+    assert jobqueue.KNOWN_MISTAKE == runner.KNOWN_MISTAKE
+    output = f"p  FAIL\n  got 1\n  {runner.KNOWN_MISTAKE}off by one\n"
+    assert jobqueue._shown({}, output) == output
+    assert jobqueue._shown({"check": {"id": "c"}}, output) == "p  FAIL\n  got 1\n"
+
+
+def test_fingerprints_ignore_what_is_not_an_answer():
+    first = [{"result": [0.1 + 0.2, 1], "ms": 1, "stdout": ""}, {"error": "bad"}]
+    assert mistakes.fingerprint(first) == mistakes.fingerprint([{"result": [0.3, 1], "ms": 9, "stdout": "x"}, {"error": "bad"}])
+    assert mistakes.fingerprint(first) != mistakes.fingerprint([{"result": [0.3, 2]}, {"error": "bad"}])
 
 
 def test_memory_leak_fails(grade):

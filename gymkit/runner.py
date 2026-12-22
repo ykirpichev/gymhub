@@ -13,7 +13,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from gymkit import cpp, rattle, rust
+from gymkit import cpp, mistakes, rattle, rust
 from gymkit.compare import _compare_array, _numpy, _short, _torch, default_compare  # noqa: F401 (graders import default_compare from here)
 from gymkit.gym import Gym, same_code
 from gymkit.progress import Progress
@@ -304,6 +304,7 @@ def _finish_bench(gym: Gym, problem: Problem, lang: str, median: float, ref_ms: 
 # and returns case results in the same format after verification.
 
 COMPILED = {"cpp": cpp, "rust": rust}
+KNOWN_MISTAKE = "this result matches a known mistake: "  # the board removes this line in an independent check
 
 
 def _plain_args(problem: Problem, case: dict) -> list:
@@ -344,6 +345,11 @@ def _cpp_functional(gym: Gym, problem: Problem, lang: str, path: Path, progress:
             progress.record_test(problem.slug, lang, passed=False)
         return False
 
+    def wrong_answer() -> bool:
+        if not crash and (mistake := mistakes.find(problem.directory, results)):
+            print(f"  {KNOWN_MISTAKE}{mistake}")
+        return failed()
+
     cases = problem.functional_cases()
     results, crash = _compiled_cases(gym, problem, lang, path, cases)
     if results is None:
@@ -363,7 +369,7 @@ def _cpp_functional(gym: Gym, problem: Problem, lang: str, path: Path, progress:
             print(f"  inputs: {_describe(problem, case)}")
             print(f"  exception: {outcome['error']}")
             _print_stdout(outcome.get("stdout", ""))
-            return failed()
+            return wrong_answer()
         try:
             want = problem.reference(*_args(problem, case))
             _check(problem, outcome["result"], want, case)
@@ -373,7 +379,7 @@ def _cpp_functional(gym: Gym, problem: Problem, lang: str, path: Path, progress:
             for text in str(exc).splitlines():
                 print(f"  {text}")
             _print_stdout(outcome.get("stdout", ""))
-            return failed()
+            return wrong_answer()
     if crash:  # every case gave the right answer, and then the program failed: a leak or a crash at exit
         print(f"{tag}  FAIL  every answer is right, but the program failed at exit")
         for line in str(crash).splitlines():

@@ -570,6 +570,7 @@ const paperPaths = (() => {
     view.innerHTML = `<div class="studio paper-path${paper.singlePath?" fa-reader":""}${guide ? " pr-reader" : ""}">
       ${guide ? paperReader.viewer() + '<div class="pr-guide">' + paperWorkspace.nav(paper, skim ? "" : progress) : ""}
       <header class="paper-head">
+        ${id === "flash-attention" ? flashPilot.link() : ""}
         <small>${paper.singlePath ? `Five questions · ${minutes} min` : skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
         ${study ? `<div class="pr-title"><h1>${esc(paper.title)}</h1>${paperStudy.controls()}</div>` : `<h1>${esc(paper.title)}</h1>`}
         ${guide ? `<details><summary>Authors, source${banner && !notice ? " and how this guide was made" : ""}</summary>` : ""}
