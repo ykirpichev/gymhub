@@ -2659,7 +2659,6 @@ function renderLanding(config, joining, message, card) {
       <button class="signin-close" type="button" aria-label="Close sign in">×</button>
     </dialog>` : signIn}
   </section>
-  ${joining ? "" : paperPaths.feature(true)}
   ${home ? "" : previews}
   <section class="landing">
     <details class="fold"><summary>Explore the course catalog</summary>

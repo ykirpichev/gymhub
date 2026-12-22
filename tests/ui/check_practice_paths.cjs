@@ -37,6 +37,10 @@ async function check(browser, width) {
   await page.goto(origin);
   await page.locator(".welcome-intro").waitFor();
   if (width === 390) {
+    await page.setViewportSize({width: 768, height: 900});
+    const search = await page.locator(".welcome-search").boundingBox();
+    const example = await page.locator(".paper-example").boundingBox();
+    assert(example.x >= search.x + search.width, "The example fits beside search on tablets");
     await page.setViewportSize({width: 320, height: 900});
     await fits();
     await page.setViewportSize({width, height: 900});

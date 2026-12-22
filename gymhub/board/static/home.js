@@ -538,22 +538,25 @@ function goalIntro(visitor = false, joining = false, focus = null, heading = "h1
         <label for="learning-goal">What do you want to learn?</label>
         <div class="goal-field">
           ${visitor ? "" : studioIcon("search")}
-          <input type="search" id="learning-goal" required maxlength="3000" autocomplete="off" placeholder="Try “NumPy broadcasting”">
+          <input type="search" id="learning-goal" required maxlength="3000" autocomplete="off" placeholder="Try “${visitor ? "FlashAttention" : "NumPy broadcasting"}”">
           <button class="button">Find practice ${studioIcon("arrow")}</button>
         </div>
       </form>
       <div class="goal-links">${visitor
-        ? `<a href="/guest#/papers/flash-attention/quick">${studioIcon("book")} Read FlashAttention in ${paperPaths.quickMinutes} minutes</a>
-           <a href="/gyms">${studioIcon("layers")} Browse all courses</a>
-           <a class="guest-start" href="/guest">${studioIcon("code")} Fix a bug without an account</a>`
+        ? `<a href="/gyms">${studioIcon("layers")} Browse courses</a>
+           <a class="guest-start" href="/guest">${studioIcon("code")} Fix a bug as a guest</a>`
         : `<a class="goal-plan" href="#/plans/new">${studioIcon("calendar")} ${state.me?.plan_agent || state.me?.can_generate_plans ? "Have an AI agent plan it" : "Plan it day by day"}</a>
            <a href="#/papers">${studioIcon("book")} Predict a paper’s result</a>
            <a href="#/gyms" aria-label="Browse courses">${studioIcon("layers")} Courses</a>`}</div>`;
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
-       <${heading}>Understand a paper. <span>Then build its key idea.</span></${heading}>
-       <p>Read with a guide, then write the idea in code and run it. Learn faster with a ${joining ? "personal study plan" : '<a href="#/plans">personal study plan</a>'} made by an AI agent, and get help that already knows your code. Practice <span data-language="rust">Rust</span>, <span data-language="golang">Go</span> or <span data-language="rattle">Rattle</span>, debug PyTorch code and benchmark CUDA kernels on your own GPU.</p>
-       ${prompt}</section>`
+       <div class="welcome-search">
+         <${heading}>Understand a paper. <span>Then build its key idea.</span></${heading}>
+         <p>${joining ? "Get a personal study plan" : 'Try the example or get a <a href="#/plans">personal study plan</a>'} for <span data-language="rust">Rust</span>, <span data-language="golang">Go</span> or <span data-language="rattle">Rattle</span>.</p>
+         ${prompt}
+       </div>
+       ${joining ? "" : paperPaths.feature(true)}
+     </section>`
     : focus
       ? `${planIntro(focus)}
          <details class="panel studio-fold other-goal"><summary><h2>Explore another goal</h2>${studioIcon("chevron")}</summary>${prompt}</details>`
