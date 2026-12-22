@@ -1,0 +1,19 @@
+#[derive(Drop)]
+enum Stack {
+    Empty,
+    Load(u8, Box<Stack>),
+}
+
+fn weight(stack: &Stack) -> u32 {
+    match stack {
+        Stack::Empty => 0,
+        Stack::Load(crate_weight, rest) => (*crate_weight as u32).saturating_add(weight(rest)),
+    }
+}
+
+#[unconfined]
+fn main() {
+    let one = Stack::Load(4, Box::new(Stack::Empty));
+    let two = Stack::Load(9, Box::new(one));
+    println!("{}", weight(&two));
+}

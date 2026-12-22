@@ -1,0 +1,22 @@
+fn share(items: u8, trucks: u8) -> u8
+    ensures { result ≡ items / trucks }
+    total_if { ⊤ }
+    panics_only_if { trucks ≡ 0 }
+{
+    if trucks == 0 {
+        panic!("no trucks");
+    }
+    items / trucks
+}
+
+#[total]
+fn half(items: u8) -> u8
+    ensures { result ≡ items / 2 }
+{
+    share(items, 2)
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", share(9, 4), half(9));
+}

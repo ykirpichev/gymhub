@@ -1,0 +1,9 @@
+use std::num::casts::FloatCast;
+use std::num::MaybeNan;
+
+#[unconfined]
+fn main() {
+    let x: MaybeNan<f64> = MaybeNan::new(7.9);
+    let y: u8 = x.cast();
+    println!("{}", y);
+}

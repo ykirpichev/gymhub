@@ -1,0 +1,30 @@
+#[derive(Drop)]
+enum Stack {
+    Empty,
+    Load(u8, Box<Stack>),
+}
+
+#[total]
+fn weight(stack: &Stack) -> u32
+    ensures { result ≡ min (specs.weight stack.now) 4294967295 }
+{
+    match stack {
+        Stack::Empty => 0,
+        Stack::Load(crate_weight, rest) => (*crate_weight as u32).saturating_add(weight(rest)),
+    }
+}
+
+#[unconfined]
+fn main() {
+    let one = Stack::Load(4, Box::new(Stack::Empty));
+    let two = Stack::Load(9, Box::new(one));
+    println!("{}", weight(&two));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.dock.types use Stack
+
+abbrev pub weight : Stack → ℕ
+weight Empty = 0
+weight (Load x rest) = x + weight rest

@@ -82,6 +82,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
               (alone ⨾ mono itself (scalar_owned G _ seven) ⨾ place_in _ _ seven byte)
           update [ "opened", "place" ] [ "target", "alive" ]
               (mut_close emp κ τ byte γ (scalar_model seven) v)
+          assigning refl
           returning refl
           leaving [ "target" ] refl (
               mut_drop κ byte γ _ v

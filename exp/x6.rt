@@ -1,6 +1,0 @@
-#[unconfined]
-fn main() {
-    let a: f64 = 0.1;
-    let sum = a + 0.2;
-    println!("{:?}", sum);
-}

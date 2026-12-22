@@ -1,0 +1,9 @@
+fn solve(a: u8, b: u8) -> u8 {
+    let mean = std::num::MaybeNan::new(a as f64 ) * 0.25 + std::num::MaybeNan::new(b as f64) * 0.75;
+    std::num::casts::FloatCast::cast(mean.round())
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", solve(10, 20));
+}
