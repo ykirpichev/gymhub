@@ -7,7 +7,7 @@ gpu: false
 order: 2.35
 ---
 
-Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. Tests check the inputs you thought of. A proof covers the rest, which matters when a bug is rare, expensive, or written by a tool faster than you can review it. The course has 120 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
+Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. Tests check the inputs you thought of. A proof covers the rest, which matters when a bug is rare, expensive, or written by a tool faster than you can review it. The course has 121 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
 
 Chapters 1–2 show the problem that Rattle solves and your first verified functions. Chapter 3 is a quick Rust refresher with links into the [full Rust course](https://gymhub.dev/gyms/rust).
 
@@ -17,7 +17,7 @@ Chapters 11–17 are the heart of the course. Find loop invariants, learn AnTT, 
 
 Chapter 18 opens the lowest layer: unsafe code, raw pointers and a proof in separation logic. You can skip it.
 
-Chapters 19–28 build systems with files, sockets, threads and futures, up to a parallel log search tool. Nearly half of the exercises are proved, among them a two-thread report, a codec, a cache and the search itself. Chapter 26 also proves that a worker pool always finishes. Chapter 27 splits programs into files, limits the system calls of a module, bounds the number of expensive reads and proves an exact count across threads. What a program does with files and networks is mostly checked by tests, since it is hard to prove with today’s tools.
+Chapters 19–28 build systems with files, sockets, threads and futures, up to a parallel log search tool. Half of the exercises are proved, among them a count of distinct IDs from two threads, a retry queue, a codec, a cache and the search itself. Chapter 26 also proves that a worker pool always finishes. Chapter 27 splits programs into files, limits the system calls of a module, bounds the number of expensive reads and proves an exact count across threads. What a program does with files and networks is mostly checked by tests, since it is hard to prove with today’s tools.
 
 **Where to start**
 
@@ -20459,13 +20459,13 @@ pub fn solve(data: &[u8], floor: u8) -> u8 {
 ```
 
 # 23 · Project · A multithreaded scanner report
-Deduplicate two feeds, build a two-worker pipeline, and prove the report without a channel.
+Deduplicate two feeds with a proof, build a two-worker pipeline, and prove the report without a channel.
 
 ## Design the merge before launching workers
 id: merge_design
-minutes: 9
-summary: Find a summary that preserves information across partitions.
-concepts: parallel reduction, set union, partitioning, testing
+minutes: 14
+summary: Find a summary that keeps enough information, and prove what a set contains.
+concepts: parallel reduction, set union, BTreeSet, contract for all values
 
 Two scanners read overlapping groups of IDs. A zero means an empty slot. The customer wants the count of distinct nonzero IDs across the entire batch. A tempting plan is to count unique IDs on each side and add. Try it on `[2, 2, 7, 7, 3, 0]`.
 
@@ -20475,27 +20475,86 @@ Two scanners read overlapping groups of IDs. A zero means an empty slot. The cus
 | Remove zero and deduplicate | {2, 7} | {3, 7} |
 | Count locally | 2 | 2 |
 
-Adding gives 4, but 7 appears on both sides. Return the sets themselves from the workers. Set union keeps exactly the IDs seen on either side, so the merged set has size 3. It also handles an empty partition. An owned `BTreeSet<u8>` keeps keys in order. `left.extend(right)` consumes the second set and inserts its members into the first.
+Adding gives 4, but 7 appears on both sides. So the workers should return the sets and not their sizes. An ID is in the batch if it is in either set. A `BTreeSet<u8>` keeps each key once, in order.
 
 ```rattle
-fn collect_ids(data: &[u8]) -> std::collections::BTreeSet<u8> {
-    let mut ids = std::collections::BTreeSet::new();
+use std::collections::BTreeSet;
+
+#[total]
+fn collect_ids(data: &[u8]) -> BTreeSet<u8>
+    ensures { (id : ℕ) → specs.has id result ≡ specs.is_in id data.now }
+{
+    let mut ids = BTreeSet::new();
     for &id in data {
-        if id != 0 { ids.insert(id); }
+        ids.insert(id);
     }
     ids
 }
 
 #[unconfined]
 fn main() {
-    let (mut left, right) = std::thread::join(
+    let (left, right) = std::thread::join(
         || collect_ids(&[2, 2, 7]),
         || collect_ids(&[7, 3, 0]),
     );
-    left.extend(right);
-    let ids: Vec<u8> = left.into_iter().collect();
-    println!("{:?}", ids);
+    let mut report = Vec::new();
+    for id in 1..=255u8 {
+        if left.contains(&id) || right.contains(&id) {
+            report.push(id);
+        }
+    }
+    println!("{:?}", report);
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.std.specs.Collections.BTree use BTreeMap, has as map_has
+from native.Bool use eqb
+from std.Bool use Bool, false, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub is_in : ℕ → List ℕ → Bool
+is_in id [] = false
+is_in id (x ∷ rest) = eqb id x || is_in id rest
+
+-- Is this ID in the set? The library keeps a set's keys in order, compared with nat_cmp.
+abbrev pub has : ℕ → BTreeMap ℕ Unit → Bool
+has id set = map_has (nat_cmp id) set
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ℕ
+from std.Bool use ◌||◌
+from Rattle.dock.crate.given use collect_ids-given
+from Rattle.dock.specs use has, is_in
+
+abbrev pub collect_ids {𝓁} : collect_ids-given {𝓁, _}
+collect_ids = record {
+  loop-id = λ now. (id : ℕ) → (has id now.ids || is_in id now.id-iterator) ≡ is_in id now.data.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.dock.specs use has
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted
+from native.Bool use eqb
+from std.Bool use ◌||◌
+from std.Option use some
+
+-- After an insert, an ID is in the set if it is the new one or was there before.
+pub has-insert : (key id : ℕ) (old new : BTreeMap ℕ Unit)
+    → Alters nat_cmp old new (nat_cmp key) (some (key, tt)) (some tt)
+    → has id new ≡ (eqb id key || has id old)
+has-insert key id old new alters =
+    grind (lookup-inserted nat_total key tt id old alters.0.0.ascends, alters.1)
+
+pub ruleset default_tactic = (auto, has-insert)
 ```
 
 **Expected output**
@@ -20506,58 +20565,252 @@ fn main() {
 
 **Step by step**
 
-1. Send two fixed groups through `collect_ids` concurrently. Each helper skips zero and inserts the other readings into an ordered set.
-2. The two sets share 7. Extending the left set with the right keeps exactly one copy of it.
-3. Consume the merged set into a vector. Its sorted order gives a predictable printout with three IDs.
+1. Each thread collects one group. Inserting 2 a second time changes nothing.
+2. Both sets have a 7. The loop in `main` asks for each ID from 1 to 255 whether it is in either set, so 7 is reported once. It starts at 1, so the empty slot is never counted.
+3. `1..=255` includes 255. The IDs come out in order.
 
-**Plan the checks before coding.** Compare the answer for a batch with its reversal and with two copies concatenated. Adding a zero anywhere must leave the count unchanged. Adding one ID absent from both halves must increase it by one. Moving the partition must not change the result. These properties exercise cases that a single happy-path example misses.
+**A promise about every ID.** `ensures { (id : ℕ) → ... }` reads “for every number `id`”. The set has exactly the IDs that `data` has. `is_in` is a definition of our own, a search through a list. `has` asks the set.
 
-The next task combines the borrowing, iterator, collection and thread APIs from earlier chapters. Its tests observe the returned value. Review your own implementation for two independent workers and a merge after the join, since an equivalent sequential answer has the same output.
+**The invariant** says the same halfway through. An ID of the list is already in the set, or it is still to come.
 
-**Predict** · Move the repeated 7 to the other partition and add another zero. What changes in the report?
+**One fact from the library.** The checker has to know what `insert` does to `has`. The contract of `insert` describes the new list of entries in detail. The lemma `has-insert` turns this into the sentence that we need: an ID is in the new set if it is the new one or was there before. `lookup-inserted` from the standard library proves it. You can reuse the lemma as it stands.
+
+**Plan the checks before coding.** Moving the cut must not change the result, and neither must a second copy of the batch. With `||`, both hold for every input. With a sum of two counts, neither does.
+
+**Predict** · You replace `ids.insert(id);` by `if id != 0 { ids.insert(id); }`. The report stays the same. Does the proof still pass?
 
 <details><summary>Show the reasoning</summary>
 
-The nonzero keys still form `[2, 3, 7]`. Each set ignores duplicate keys, the union removes repeats across partitions and the filter skips zero.
+No. The contract says that the set has every ID of `data`, and 0 is now missing. The contract would have to make an exception for 0. Leaving the zeros in the set and starting the count at 1 is simpler.
 
 </details>
 
 ## Project · Merge two scanner feeds
 id: parallel_distinct
-difficulty: medium
-minutes: 12
-summary: Build a parallel distinct counter that handles overlapping partitions.
-concepts: BTreeSet, thread::join, filter, collect, union
+difficulty: hard
+minutes: 30
+summary: Count distinct IDs in two threads and prove that no ID is counted twice.
+concepts: BTreeSet, thread::join, set union, lemma, loop invariant
 
-Split a borrowed byte slice at its midpoint. Run two workers with `std::thread::join`. Each should return an owned set of nonzero IDs. Merge the sets and return the distinct count. For `[2, 2, 7, 7, 3, 0]` return 3. Empty or all-zero input gives 0. The maximum answer is 255. Use a local helper for the repeated scan.
+Count the distinct nonzero IDs of a batch with two threads. Each thread collects one half into a set. Then go through the IDs from 1 to 255 and count those that were seen. For `[2, 2, 7, 7, 3, 0]` the answer is 3. An empty batch, or one with only zeros, gives 0.
+
+`collect` is finished and proved, as in the lesson. `count_ids top xs` in `specs/Lib.antt` says how many of the IDs from 1 to `top` are in `xs`.
+
+1. Repair the merge. The starter counts an ID twice if both halves have it.
+2. Write the invariant of the `while` loop in `solve`. The measure is there.
+3. Add this lemma to `proofs/Lib.antt`, prove it and name it in the tactic. It says that an ID is in the list if it is in one of the two parts:
+
+`is_in-split : (id n : ℕ) (xs : List ℕ) → (is_in id (take n xs) || is_in id (drop n xs)) ≡ is_in id xs`
 
 ### Hints
-- A worker can use `iter().copied().filter(...).collect()` with an explicit return type of `std::collections::BTreeSet<u8>`.
-- Bind the first result as mutable. Extend it with the second set before converting the length to a byte. An explicit upper bound helps with narrowing.
+- An ID counts once if it is in `ids` or in `more`.
+- The loop has checked the IDs from 1 to `now.id`. Which call of `count_ids` describes that?
+- `count += 1` must stay within a byte. The count is never higher than the last ID that was checked, and that is at most 255.
+- The lemma has the cases of `stopped-split` in chapter 21: a cut at 0, an empty list, and a cut of `suc n` in `x ∷ rest`. The last one needs the fact for `rest`.
+- End with `(auto, has-insert, is_in-split)`.
 
 ### Starter
 ```rattle
-pub fn solve(data: &[u8]) -> u8 {
-    fn collect(values: &[u8]) -> std::collections::BTreeSet<u8> {
-        values.iter().copied().collect()
+pub fn solve(data: &[u8]) -> u8
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.count_ids 255 data.now }
+{
+    #[total]
+    fn collect(part: &[u8]) -> std::collections::BTreeSet<u8>
+        ensures { (id : ℕ) → specs.has id result ≡ specs.is_in id part.now }
+    {
+        let mut ids = std::collections::BTreeSet::new();
+        for &id in part {
+            ids.insert(id);
+        }
+        ids
     }
+
     let (left, right) = data.split_at(data.len() / 2);
     let (ids, more) = std::thread::join(|| collect(left), || collect(right));
-    ids.len().min(255) as u8
+    let mut count = 0u8;
+    let mut id = 0u8;
+    while id < 255 {
+        id += 1;
+        if ids.contains(&id) {
+            count += 1;
+        }
+        if more.contains(&id) {
+            count += 1;
+        }
+    }
+    count
 }
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.std.specs.Collections.BTree use BTreeMap, has as map_has
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub is_in : ℕ → List ℕ → Bool
+is_in id [] = false
+is_in id (x ∷ rest) = eqb id x || is_in id rest
+
+-- How many of the IDs 1, 2, ..., top are in the list?
+abbrev pub count_ids : (top : ℕ) → List ℕ → ℕ
+count_ids zero xs = 0
+count_ids (suc id) xs = cond (is_in (suc id) xs) (suc (count_ids id xs)) (count_ids id xs)
+
+-- Is this ID in the set? The library keeps a set's keys in order, compared with nat_cmp.
+abbrev pub has : ℕ → BTreeMap ℕ Unit → Bool
+has id set = map_has (nat_cmp id) set
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ℕ, ◌≤◌, ◌-◌
+from std.Bool use ◌||◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-collect-given
+from Rattle.dock.specs use count_ids, has, is_in
+
+abbrev pub solve-block-1-collect {𝓁} : solve-block-1-collect-given {𝓁, _}
+solve-block-1-collect = record {
+  loop-id = λ now. (id : ℕ) → (has id now.ids || is_in id now.id-iterator) ≡ is_in id now.part.now;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-id = λ now. now.id ≤ 255;
+  loop-id-measure = λ now. 255 - now.id;
+}
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.dock.specs use has, is_in
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted
+from native.Bool use eqb
+from native.List use take, drop
+from std.Bool use ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+
+-- After an insert, an ID is in the set if it is the new one or was there before.
+pub has-insert : (key id : ℕ) (old new : BTreeMap ℕ Unit)
+    → Alters nat_cmp old new (nat_cmp key) (some (key, tt)) (some tt)
+    → has id new ≡ (eqb id key || has id old)
+has-insert key id old new alters =
+    grind (lookup-inserted nat_total key tt id old alters.0.0.ascends, alters.1)
+
+-- Your lemma goes here
+
+pub ruleset default_tactic = (auto, has-insert)
 ```
 
 ### Solution
 ```rattle
-pub fn solve(data: &[u8]) -> u8 {
-    fn collect(values: &[u8]) -> std::collections::BTreeSet<u8> {
-        values.iter().copied().filter(|&v| v != 0).collect()
+pub fn solve(data: &[u8]) -> u8
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.count_ids 255 data.now }
+{
+    #[total]
+    fn collect(part: &[u8]) -> std::collections::BTreeSet<u8>
+        ensures { (id : ℕ) → specs.has id result ≡ specs.is_in id part.now }
+    {
+        let mut ids = std::collections::BTreeSet::new();
+        for &id in part {
+            ids.insert(id);
+        }
+        ids
     }
+
     let (left, right) = data.split_at(data.len() / 2);
-    let (mut ids, more) = std::thread::join(|| collect(left), || collect(right));
-    ids.extend(more);
-    ids.len().min(255) as u8
+    let (ids, more) = std::thread::join(|| collect(left), || collect(right));
+    let mut count = 0u8;
+    let mut id = 0u8;
+    while id < 255 {
+        id += 1;
+        if ids.contains(&id) || more.contains(&id) {
+            count += 1;
+        }
+    }
+    count
 }
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.std.specs.Collections.BTree use BTreeMap, has as map_has
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub is_in : ℕ → List ℕ → Bool
+is_in id [] = false
+is_in id (x ∷ rest) = eqb id x || is_in id rest
+
+-- How many of the IDs 1, 2, ..., top are in the list?
+abbrev pub count_ids : (top : ℕ) → List ℕ → ℕ
+count_ids zero xs = 0
+count_ids (suc id) xs = cond (is_in (suc id) xs) (suc (count_ids id xs)) (count_ids id xs)
+
+-- Is this ID in the set? The library keeps a set's keys in order, compared with nat_cmp.
+abbrev pub has : ℕ → BTreeMap ℕ Unit → Bool
+has id set = map_has (nat_cmp id) set
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ℕ, ◌≤◌, ◌-◌
+from std.Bool use ◌||◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-collect-given
+from Rattle.dock.specs use count_ids, has, is_in
+
+abbrev pub solve-block-1-collect {𝓁} : solve-block-1-collect-given {𝓁, _}
+solve-block-1-collect = record {
+  loop-id = λ now. (id : ℕ) → (has id now.ids || is_in id now.id-iterator) ≡ is_in id now.part.now;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-id = λ now. (now.count ≡ count_ids now.id now.data.now) × (now.count ≤ now.id) × (now.id ≤ 255);
+  loop-id-measure = λ now. 255 - now.id;
+}
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.dock.specs use has, is_in
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted
+from native.Bool use eqb
+from native.List use take, drop
+from std.Bool use ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+
+-- After an insert, an ID is in the set if it is the new one or was there before.
+pub has-insert : (key id : ℕ) (old new : BTreeMap ℕ Unit)
+    → Alters nat_cmp old new (nat_cmp key) (some (key, tt)) (some tt)
+    → has id new ≡ (eqb id key || has id old)
+has-insert key id old new alters =
+    grind (lookup-inserted nat_total key tt id old alters.0.0.ascends, alters.1)
+
+pub is_in-split : (id n : ℕ) (xs : List ℕ) → (is_in id (take n xs) || is_in id (drop n xs)) ≡ is_in id xs
+is_in-split id zero xs = grind
+is_in-split id (suc n) [] = grind
+is_in-split id (suc n) (x ∷ rest) = grind (is_in-split id n rest)
+
+pub ruleset default_tactic = (auto, has-insert, is_in-split)
 ```
 
 ### Files
@@ -20581,24 +20834,119 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="parallel_distinct", title="Merge two scanner feeds", difficulty="medium",
-                   summary="Build a parallel distinct counter that handles overlapping partitions.", params=['data'],
+    return Problem(slug="parallel_distinct", title="Merge two scanner feeds", difficulty="hard",
+                   summary="Count distinct IDs in two threads and prove that no ID is counted twice.", params=['data'],
                    reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-Each worker owns a separate tree, so there is no shared mutation during scanning. The merge removes cross-partition duplicates. With n readings and d distinct IDs, tree insertion costs O(log(d + 1)) per item and the two sets together use O(d) storage. For a fixed small domain a bit set is another possible representation. The explicit cap supplies a local bound for the cast.
+The result of a worker has to answer every question that the merge will ask. A count can’t say whether 7 was among the IDs. A set can.
+
+The proof has three layers. `collect` says which IDs a set has. The lemma says that two halves together have the IDs of the whole list, wherever the cut is. The invariant says that `count` is right for the IDs up to `id`. At the end `id` is 255, and that is the contract.
+
+The starter’s double count passes every test whose halves share no ID. In the proof the invariant fails at once, because `count_ids` adds at most one for each ID. The bound `count ≤ id` fails too.
+
+Each thread owns its set, so nothing is shared while they scan. For n readings and d distinct IDs the inserts take O(n log d) steps, and the count takes 255 look-ups in each set. With a large range of IDs, use `extend` to join the sets and take the length.
 
 ```rattle
-pub fn solve(data: &[u8]) -> u8 {
-    fn collect(values: &[u8]) -> std::collections::BTreeSet<u8> {
-        values.iter().copied().filter(|&v| v != 0).collect()
+pub fn solve(data: &[u8]) -> u8
+    total_if { 2 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+    ensures { result ≡ specs.count_ids 255 data.now }
+{
+    #[total]
+    fn collect(part: &[u8]) -> std::collections::BTreeSet<u8>
+        ensures { (id : ℕ) → specs.has id result ≡ specs.is_in id part.now }
+    {
+        let mut ids = std::collections::BTreeSet::new();
+        for &id in part {
+            ids.insert(id);
+        }
+        ids
     }
+
     let (left, right) = data.split_at(data.len() / 2);
-    let (mut ids, more) = std::thread::join(|| collect(left), || collect(right));
-    ids.extend(more);
-    ids.len().min(255) as u8
+    let (ids, more) = std::thread::join(|| collect(left), || collect(right));
+    let mut count = 0u8;
+    let mut id = 0u8;
+    while id < 255 {
+        id += 1;
+        if ids.contains(&id) || more.contains(&id) {
+            count += 1;
+        }
+    }
+    count
 }
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.std.specs.Collections.BTree use BTreeMap, has as map_has
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub is_in : ℕ → List ℕ → Bool
+is_in id [] = false
+is_in id (x ∷ rest) = eqb id x || is_in id rest
+
+-- How many of the IDs 1, 2, ..., top are in the list?
+abbrev pub count_ids : (top : ℕ) → List ℕ → ℕ
+count_ids zero xs = 0
+count_ids (suc id) xs = cond (is_in (suc id) xs) (suc (count_ids id xs)) (count_ids id xs)
+
+-- Is this ID in the set? The library keeps a set's keys in order, compared with nat_cmp.
+abbrev pub has : ℕ → BTreeMap ℕ Unit → Bool
+has id set = map_has (nat_cmp id) set
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ℕ, ◌≤◌, ◌-◌
+from std.Bool use ◌||◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-collect-given
+from Rattle.dock.specs use count_ids, has, is_in
+
+abbrev pub solve-block-1-collect {𝓁} : solve-block-1-collect-given {𝓁, _}
+solve-block-1-collect = record {
+  loop-id = λ now. (id : ℕ) → (has id now.ids || is_in id now.id-iterator) ≡ is_in id now.part.now;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-id = λ now. (now.count ≡ count_ids now.id now.data.now) × (now.count ≤ now.id) × (now.id ≤ 255);
+  loop-id-measure = λ now. 255 - now.id;
+}
+
+//@ proofs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.dock.specs use has, is_in
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted
+from native.Bool use eqb
+from native.List use take, drop
+from std.Bool use ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+
+-- After an insert, an ID is in the set if it is the new one or was there before.
+pub has-insert : (key id : ℕ) (old new : BTreeMap ℕ Unit)
+    → Alters nat_cmp old new (nat_cmp key) (some (key, tt)) (some tt)
+    → has id new ≡ (eqb id key || has id old)
+has-insert key id old new alters =
+    grind (lookup-inserted nat_total key tt id old alters.0.0.ascends, alters.1)
+
+pub is_in-split : (id n : ℕ) (xs : List ℕ) → (is_in id (take n xs) || is_in id (drop n xs)) ≡ is_in id xs
+is_in-split id zero xs = grind
+is_in-split id (suc n) [] = grind
+is_in-split id (suc n) (x ∷ rest) = grind (is_in-split id n rest)
+
+pub ruleset default_tactic = (auto, has-insert, is_in-split)
 ```
 
 ## Coordinate workers with a bounded channel
@@ -21446,24 +21794,28 @@ pub ruleset default_tactic = (auto, below-length)
 
 
 # 24 · Futures, async control flow and cancellation
-Trace a suspended task, and prove what it leaves behind if nobody finishes it.
+Trace a suspended task, prove its steps, and prove what it leaves behind if nobody finishes it.
 
 ## Suspension, polling and wakeups
 id: async_control
-minutes: 12
+minutes: 13
 summary: Distinguish a suspended task from a running thread.
-concepts: async, await, Future, Pin, Poll, Waker
+concepts: async, await, Future, Pin, Poll, Waker, ensures
 
-An `async` block creates a future. Creating it does not start a thread. The future stores enough state to resume its computation. An executor drives it by calling `poll`. Inside the block, `.await` waits for another future. If the child is already ready, the enclosing computation may continue in the same poll.
+Calling an `async` function creates a future, and so does an `async` block. Creating it does not start a thread or run any of the body. The future stores enough state to resume its computation. An executor drives it by calling `poll`. Inside the body, `.await` waits for another future. If the child is already ready, the enclosing computation may continue in the same poll.
 
 ```rattle
+#[total]
+async fn add_two(n: u8) -> u8
+    ensures { result ≡ min 255 (n + 2) }
+{
+    let value = std::future::ready(n).await;
+    value.saturating_add(2)
+}
+
 #[unconfined]
 fn main() {
-    let job = async move {
-        let n = std::future::ready(7u8).await;
-        n.saturating_add(2)
-    };
-    let mut job = std::pin::pin!(job);
+    let mut job = std::pin::pin!(add_two(7));
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     match std::future::Future::poll(job.as_mut(), &mut cx) {
         std::task::Poll::Ready(value) => println!("{}", value),
@@ -21480,9 +21832,11 @@ fn main() {
 
 **Step by step**
 
-1. Construct the future. It stores the work until a caller polls it.
+1. Call `add_two`. The result is a future, which stores the work until a caller polls it.
 2. Pin the future and make a context with a no-op waker. This example can finish on the first attempt.
 3. Poll once. The child supplies 7 immediately, so the parent adds 2 and returns `Ready(9)`. The match prints 9.
+
+**What a caller knows.** `ensures` speaks about the output, so it holds when a poll returns `Ready`. `#[total]` says that each poll ends. Neither says that the future will ever be ready: a caller has to be prepared for `Pending`, even here.
 
 This computation needs no external event. Its first poll can return `Poll::Ready(9)`. A real socket or timer may instead return `Poll::Pending`. The pending operation arranges a wakeup through the supplied context. The executor can run other tasks until it is notified.
 
@@ -21519,47 +21873,102 @@ The future completes on its first poll. `saturating_add(2)` caps the mathematica
 
 ## Poll an immediately ready calculation
 id: poll_once
-difficulty: easy
-minutes: 6
-summary: Await a ready value and drive its parent future once.
-concepts: Future, Pin, Poll, async move
+difficulty: medium
+minutes: 12
+summary: Give an async function a contract and prove the answer of a single poll.
+concepts: Future, Pin, Poll, async fn, ensures
 
-Complete the async block so it awaits `std::future::ready(a)` and adds `b` with saturation. Complete the poll match to return the ready byte, using 0 for Pending. For `(250, 10)` return 255. Keep the supplied single poll.
+`add` is an `async` function. It waits for `a`, which is ready at once, and should give `a + b`, at most 255. `solve` polls it once and returns the answer. For `(250, 10)` that is 255.
+
+1. Finish the body of `add`.
+2. Write its `ensures`. So far it promises nothing, so `solve` can’t know what `Ready` brings.
+3. The checker doesn’t know that this job is ready on the first poll. Return the right answer for `Pending` too, by computing it directly.
+
+Keep the names `add` and `job` and the single poll. The proof at the end of the file uses these names. It is finished: it shows that dropping the job afterward can’t panic.
 
 ### Hints
-- Within the block, use `.await` on the ready future. The final expression supplies the output.
-- Bind the payload in the Ready arm. The no-op waker is specific to this example.
+- The last expression of an `async` function is its output, as in any other function.
+- What should be true of `result` when the job is ready? The contract of `solve` says it for the whole.
+- In the `Pending` arm, `a` and `b` are still there.
 
 ### Starter
 ```rattle
-pub fn solve(a: u8, b: u8) -> u8 {
-    let job = async move {
+#[total]
+pub fn solve(a: u8, b: u8) -> u8
+    ensures { result ≡ min 255 (a + b) }
+{
+    #[total]
+    async fn add(a: u8, b: u8) -> u8
+        ensures { ⊤ }
+    {
         let x = std::future::ready(a).await;
         x
-    };
-    let mut pinned = std::pin::pin!(job);
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    match std::future::Future::poll(pinned.as_mut(), &mut cx) {
-        std::task::Poll::Ready(v) => 0,
-        std::task::Poll::Pending => 0,
     }
-}
-```
 
-### Solution
-```rattle
-pub fn solve(a: u8, b: u8) -> u8 {
-    let job = async move {
-        let x = std::future::ready(a).await;
-        x.saturating_add(b)
-    };
-    let mut pinned = std::pin::pin!(job);
+    let mut job = std::pin::pin!(add(a, b));
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    match std::future::Future::poll(pinned.as_mut(), &mut cx) {
+    match std::future::Future::poll(job.as_mut(), &mut cx) {
         std::task::Poll::Ready(v) => v,
         std::task::Poll::Pending => 0,
     }
 }
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.needs use solve-drop-value-allowed-goal
+from Rattle.dock.contracts use solve-block-1-add-future-Hidden
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Given: dropping the job after the poll can't panic.
+pub solve-drop-value-allowed {𝓁} :
+    ⦃hidden : solve-block-1-add-future-Hidden {𝓁}⦄ → solve-drop-value-allowed-goal {𝓁}
+solve-drop-value-allowed known =
+    let made = known.pin!add-job.ensures in
+    let reached = known.poll.ensures.advances _ made.promises.can_poll in
+    grind (made.cancels.drops known.this-call _ _ reached)
+
+pub ruleset default_tactic = (auto)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(a: u8, b: u8) -> u8
+    ensures { result ≡ min 255 (a + b) }
+{
+    #[total]
+    async fn add(a: u8, b: u8) -> u8
+        ensures { result ≡ min 255 (a + b) }
+    {
+        let x = std::future::ready(a).await;
+        x.saturating_add(b)
+    }
+
+    let mut job = std::pin::pin!(add(a, b));
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match std::future::Future::poll(job.as_mut(), &mut cx) {
+        std::task::Poll::Ready(v) => v,
+        std::task::Poll::Pending => a.saturating_add(b),
+    }
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.needs use solve-drop-value-allowed-goal
+from Rattle.dock.contracts use solve-block-1-add-future-Hidden
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Given: dropping the job after the poll can't panic.
+pub solve-drop-value-allowed {𝓁} :
+    ⦃hidden : solve-block-1-add-future-Hidden {𝓁}⦄ → solve-drop-value-allowed-goal {𝓁}
+solve-drop-value-allowed known =
+    let made = known.pin!add-job.ensures in
+    let reached = known.poll.ensures.advances _ made.promises.can_poll in
+    grind (made.cancels.drops known.this-call _ _ reached)
+
+pub ruleset default_tactic = (auto)
 ```
 
 ### Files
@@ -21581,73 +21990,157 @@ def cases():
     ]]
 
 def build():
-    return Problem(slug="poll_once", title="Poll an immediately ready calculation", difficulty="easy",
-                   summary="Await a ready value and drive its parent future once.", params=['a', 'b'],
+    return Problem(slug="poll_once", title="Poll an immediately ready calculation", difficulty="medium",
+                   summary="Give an async function a contract and prove the answer of a single poll.", params=['a', 'b'],
                    reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-The child immediately supplies a. No suspension is necessary, so the enclosing future completes in the same poll. The match still handles both possible variants of the interface. This single-poll driver is intentionally limited to the exercise.
+A caller of an `async` function sees a future and knows only what the `ensures` says about its output. The proof of `solve` never looks into the body of `add`. With `ensures { ⊤ }`, `v` could be any byte.
+
+Why does `Pending` need an answer? You can see that `ready` never waits. The contract of `poll` covers all futures, and it allows `Pending` at any time. A real program would wait for its waker and poll again. Here the fallback keeps the promise without waiting.
+
+The given proof takes one step for each fact. `can_poll` says that a new job may be polled. `advances` says that the poll took it to a state that polling can reach. `drops` says that a job in such a state can be dropped safely, because `add` is `#[total]`.
 
 ```rattle
-pub fn solve(a: u8, b: u8) -> u8 {
-    let job = async move {
+#[total]
+pub fn solve(a: u8, b: u8) -> u8
+    ensures { result ≡ min 255 (a + b) }
+{
+    #[total]
+    async fn add(a: u8, b: u8) -> u8
+        ensures { result ≡ min 255 (a + b) }
+    {
         let x = std::future::ready(a).await;
         x.saturating_add(b)
-    };
-    let mut pinned = std::pin::pin!(job);
+    }
+
+    let mut job = std::pin::pin!(add(a, b));
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    match std::future::Future::poll(pinned.as_mut(), &mut cx) {
+    match std::future::Future::poll(job.as_mut(), &mut cx) {
         std::task::Poll::Ready(v) => v,
-        std::task::Poll::Pending => 0,
+        std::task::Poll::Pending => a.saturating_add(b),
     }
 }
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.needs use solve-drop-value-allowed-goal
+from Rattle.dock.contracts use solve-block-1-add-future-Hidden
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Given: dropping the job after the poll can't panic.
+pub solve-drop-value-allowed {𝓁} :
+    ⦃hidden : solve-block-1-add-future-Hidden {𝓁}⦄ → solve-drop-value-allowed-goal {𝓁}
+solve-drop-value-allowed known =
+    let made = known.pin!add-job.ensures in
+    let reached = known.poll.ensures.advances _ made.promises.can_poll in
+    grind (made.cancels.drops known.this-call _ _ reached)
+
+pub ruleset default_tactic = (auto)
 ```
 
 ## Trace a future across polls
 id: poll_states
-minutes: 10
-summary: Preserve progress across calls and stop at completion.
-concepts: poll_fn, Context, Pending, Ready
+minutes: 16
+summary: Write a future as a state machine and prove how many turns it takes.
+concepts: Future, state machine, Pending, Ready, loop measure
 
-A sensor may need two turns before its value is available. Use `std::future::poll_fn` to turn a closure into a future. The closure captures a counter that lives across calls.
+A sensor may need two turns before its value is available. A future keeps its progress between polls. The compiler turns an `async` function into a small state machine for this. Here you write one by hand, because then each step can have an exact contract.
 
 ```rattle
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
+
+#[derive(Drop)]
+struct Countdown {
+    left: u8,
+}
+
+impl Unpin for Countdown {}
+
+impl Countdown {
+    #[total]
+    fn step(&mut self) -> Poll<u8>
+        ensures { specs.Step self.old.left self.new.left result }
+    {
+        if self.left == 0 {
+            return Poll::Ready(7);
+        }
+        self.left -= 1;
+        Poll::Pending
+    }
+}
+
+impl Future for Countdown {
+    type Output = u8;
+
+    fn poll(&pin mut self, context: &mut Context<'_>) -> Poll<u8> {
+        context.waker().wake_by_ref();
+        self.step()
+    }
+
+    fn finish(pin self) {}
+}
+
+#[total]
+fn turns(rounds: u8) -> u16
+    ensures { result ≡ rounds + 1 }
+{
+    let mut job = Countdown { left: rounds };
+    let mut count = 1u16;
+    while job.step().is_pending() {
+        count += 1;
+    }
+    count
+}
+
 #[unconfined]
 fn main() {
-    let mut remaining = 2u8;
-    let job = std::future::poll_fn(|cx| {
-        if remaining == 0 {
-            return std::task::Poll::Ready(7u8);
-        }
-        remaining = remaining.saturating_sub(1);
-        cx.waker().wake_by_ref();
-        std::task::Poll::Pending
-    });
-    let mut job = std::pin::pin!(job);
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    let mut polls = 0u8;
-    for _ in 0..10 {
+    let mut job = std::pin::pin!(Countdown { left: 2 });
+    let mut context = Context::from_waker(Waker::noop());
+    let mut polls = 1u8;
+    while job.as_mut().poll(&mut context).is_pending() {
         polls = polls.saturating_add(1);
-        if let std::task::Poll::Ready(value) = std::future::Future::poll(job.as_mut(), &mut cx) {
-            println!("{} after {} polls", value, polls);
-            break;
-        }
     }
+    println!("{} {}", polls, turns(2));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, Poll, Ready, Pending
+
+abbrev pub Step : (old new : ℕ) → Poll ℕ → Type 0
+Step zero new result = (new ≡ 0) × (result ≡ Ready 7)
+Step (suc n) new result = (new ≡ n) × (result ≡ Pending)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌
+from Rattle.dock.crate.given use turns-given
+
+abbrev pub turns {𝓁} : turns-given {𝓁, _}
+turns = record {
+  loop-job = λ now. now.count + now.job.left ≡ now.args.rounds + 1;
+  loop-job-measure = λ now. now.job.left;
 }
 ```
 
 **Expected output**
 
 ```text
-7 after 3 polls
+3 3
 ```
 
 **Step by step**
 
-1. Keep a single counter outside the closure and pin the future once. The first poll reduces 2 to 1, asks for another turn and suspends.
-2. The next poll goes on with 1, reduces it to 0 and suspends again.
-3. The third poll finds 0 and returns 7. The loop prints the value with the number of polls and stops. The loop supplies the turns itself, so the waker may ignore the requests.
+1. `Countdown` holds the whole state: the turns that are left. `step` uses up one turn and says `Pending`. With no turns left it says `Ready(7)`.
+2. `Step` in `specs/Lib.antt` says exactly that, with one line for 0 and one for `suc n`, the numbers above 0.
+3. `poll` asks for another turn with the waker and calls `step`. `impl Unpin` says that a `Countdown` may be moved, so `poll` can change it like any other value.
+4. `main` polls the real future until it is ready. That takes three polls for two turns.
+5. `turns` counts the same steps, and its answer is proved: `rounds` turns take `rounds + 1` steps. With each step, `count` goes up and `left` goes down, so their sum stays the same. `left` is also the measure, so the loop ends.
 
 | Poll | Counter on entry | Action |
 |---|---|---|
@@ -21655,72 +22148,180 @@ fn main() {
 | 2 | 1 | decrement, request another poll, suspend |
 | 3 | 0 | return the answer |
 
-**Drive it manually.** Pin the future once and pass `job.as_mut()` to each poll. Recreating the future inside the loop can reset its progress. Stop immediately after `Ready`. Polling again after completion is outside the future’s contract.
+**Why prove `step` and not `poll`?** The contract of `poll` comes from the trait `Future` and has to fit every future. It says what holds once the job is ready. It doesn’t say how far one poll gets. So the exact claim is in `step`, and `poll` only passes the result on.
 
-**Try zero turns.** Even an immediately ready future needs an initial poll. With `n` turns to wait, it takes `n + 1` polls. `Waker::noop()` discards notifications in this manually stepped trace. The next project installs a waker that records them.
+**A shorter way to write it.** `std::future::poll_fn` turns a closure into a future. The closure gets the context, returns `Poll`, and keeps its state in captured variables. The next chapter uses it. A closure like that is tested here and not proved.
 
-**Predict** · Set the initial counter to 1. What does the program print?
+**Drive it manually.** Pin the future once and pass `job.as_mut()` to each poll. Recreating the future inside the loop would reset its progress. Stop at `Ready`. Polling again after completion is outside the future’s contract.
+
+**Predict** · Leave out `self.left -= 1;`. Which two proofs fail?
 
 <details><summary>Show the reasoning</summary>
 
-It prints `7 after 2 polls`. The first poll reduces 1 to 0 and suspends. The second returns the value.
+The contract of `step`: for `suc n` the new counter has to be `n`. And without that promise `turns` would fail too, since the measure wouldn’t fall. The checker trusts the contract of `step` while it checks `turns`, so it reports only the first. The future would never be ready, and a test would hang.
 
 </details>
 
 ## Record every suspension
 id: yield_trace
 difficulty: medium
-minutes: 16
-summary: Implement a self-waking countdown and capture its trace.
-concepts: Future, poll_fn, pin, Waker
+minutes: 20
+summary: Finish a countdown, record its suspensions and prove the whole trace.
+concepts: Poll, state machine, loop invariant, measure
 
-1. Build a future that requests another poll and yields `Pending` exactly `rounds` times, then returns `Ready(1u8)`.
-2. Pin once. Poll at most `rounds + 1` times. Append 0 for each suspension and 1 at completion, then stop.
-3. For 2 return `[0,0,1]`. For 0 return `[1]`. Test 255 without overflowing the loop bound.
+Run a countdown and record each step: 0 for a suspension and 1 when it is ready. With 2 rounds the trace is `[0, 0, 1]`, and with 0 rounds it is `[1]`. `trace` in `specs/Lib.antt` defines it for every number of rounds.
+
+The starter’s countdown never gets anywhere, and the driver records nothing while it waits.
+
+1. Repair `step`, so that it keeps its contract.
+2. Record each suspension in the loop.
+3. Write the invariant and the measure in `proofs/Invariants.antt`.
 
 ### Hints
-- Use the inclusive range 0..=rounds instead of adding one to a byte.
-- Call cx.waker().wake_by_ref() before returning Pending. The test driver advances manually.
+- Compare `step` with the second line of `Step`. What has to happen to `left`?
+- What is still missing in the trace is the trace of a shorter countdown. How long is it?
+- What is recorded, followed by the trace for the turns that are left, is the whole trace. `++` joins two lists.
+- Which number falls with every suspension? That is the measure.
 
 ### Starter
 ```rattle
-pub fn solve(rounds: u8) -> Vec<u8> {
-    let mut remaining = rounds;
-    let job = std::future::poll_fn(|cx| {
-        // Handle a pending turn and request another poll.
-        std::task::Poll::Ready(1u8)
-    });
-    let mut job = std::pin::pin!(job);
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    let mut trace = Vec::new();
-    for _ in 0..=rounds {
-        // Poll once and record the state.
+#[total]
+pub fn solve(rounds: u8) -> Vec<u8>
+    ensures { result ≡ specs.trace rounds }
+{
+    #[derive(Drop)]
+    struct Countdown {
+        left: u8,
     }
-    trace
+
+    impl Countdown {
+        #[total]
+        fn step(&mut self) -> std::task::Poll<u8>
+            ensures { specs.Step self.old.left self.new.left result }
+        {
+            if self.left == 0 {
+                return std::task::Poll::Ready(1);
+            }
+            std::task::Poll::Pending
+        }
+    }
+
+    let mut job = Countdown { left: rounds };
+    let mut trace = Vec::new();
+    loop {
+        match job.step() {
+            std::task::Poll::Ready(v) => {
+                trace.push(v);
+                return trace;
+            }
+            std::task::Poll::Pending => {},
+        }
+    }
 }
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, Poll, Ready, Pending
+from std.List use List, [], ◌∷◌
+
+abbrev pub trace : (rounds : ℕ) → List ℕ
+trace zero = 1 ∷ []
+trace (suc n) = 0 ∷ trace n
+
+abbrev pub Step : (old new : ℕ) → Poll ℕ → Type 0
+Step zero new result = (new ≡ 0) × (result ≡ Ready 1)
+Step (suc n) new result = (new ≡ n) × (result ≡ Pending)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.List use ◌++◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use trace
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-job = λ now. now.args.rounds ≡ now.args.rounds;
+  loop-job-measure = λ now. 0;
+}
+
+//@ proofs/Lib.antt
+from std.List use append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto, append_assoc)
 ```
 
 ### Solution
 ```rattle
-pub fn solve(rounds: u8) -> Vec<u8> {
-    let mut remaining = rounds;
-    let job = std::future::poll_fn(|cx| {
-        if remaining == 0 { return std::task::Poll::Ready(1u8); }
-        remaining = remaining.saturating_sub(1);
-        cx.waker().wake_by_ref();
-        std::task::Poll::Pending
-    });
-    let mut job = std::pin::pin!(job);
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+#[total]
+pub fn solve(rounds: u8) -> Vec<u8>
+    ensures { result ≡ specs.trace rounds }
+{
+    #[derive(Drop)]
+    struct Countdown {
+        left: u8,
+    }
+
+    impl Countdown {
+        #[total]
+        fn step(&mut self) -> std::task::Poll<u8>
+            ensures { specs.Step self.old.left self.new.left result }
+        {
+            if self.left == 0 {
+                return std::task::Poll::Ready(1);
+            }
+            self.left -= 1;
+            std::task::Poll::Pending
+        }
+    }
+
+    let mut job = Countdown { left: rounds };
     let mut trace = Vec::new();
-    for _ in 0..=rounds {
-        match std::future::Future::poll(job.as_mut(), &mut cx) {
-            std::task::Poll::Ready(v) => { trace.push(v); break; },
+    loop {
+        match job.step() {
+            std::task::Poll::Ready(v) => {
+                trace.push(v);
+                return trace;
+            }
             std::task::Poll::Pending => trace.push(0),
         }
     }
-    trace
 }
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, Poll, Ready, Pending
+from std.List use List, [], ◌∷◌
+
+abbrev pub trace : (rounds : ℕ) → List ℕ
+trace zero = 1 ∷ []
+trace (suc n) = 0 ∷ trace n
+
+abbrev pub Step : (old new : ℕ) → Poll ℕ → Type 0
+Step zero new result = (new ≡ 0) × (result ≡ Ready 1)
+Step (suc n) new result = (new ≡ n) × (result ≡ Pending)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.List use ◌++◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use trace
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-job = λ now. now.trace ++ trace now.job.left ≡ trace now.args.rounds;
+  loop-job-measure = λ now. now.job.left;
+}
+
+//@ proofs/Lib.antt
+from std.List use append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto, append_assoc)
 ```
 
 ### Files
@@ -21743,33 +22344,87 @@ def cases():
 
 def build():
     return Problem(slug="yield_trace", title="Record every suspension", difficulty="medium",
-                   summary="Implement a self-waking countdown and capture its trace.", params=['rounds'],
+                   summary="Finish a countdown, record its suspensions and prove the whole trace.", params=['rounds'],
                    reference=reference, functional_cases=cases)
 ```
 
 ### Editorial
-A single captured counter decreases on each suspension. The inclusive range has space for the final ready poll, even at the largest input.
+The invariant is the pattern from chapter 11 for a list that is built from the front: what we have, followed by the definition for the rest, is the whole answer. A suspension moves one 0 from the definition to the vector. At `Ready` nothing is left but the 1.
+
+`loop` has no condition, so only the measure shows that it ends. `left` falls with each `Pending`, and `step` returns `Pending` only if `left` was above 0.
+
+With 255 rounds the trace has 256 entries. A driver that counts to `rounds + 1` in a byte would overflow there. This one doesn’t count at all.
+
+The two contracts split the work. `step` says what one turn does, and the invariant adds the turns up. A real executor has the same loop, with one difference: it sleeps between two polls until the waker calls.
 
 ```rattle
-pub fn solve(rounds: u8) -> Vec<u8> {
-    let mut remaining = rounds;
-    let job = std::future::poll_fn(|cx| {
-        if remaining == 0 { return std::task::Poll::Ready(1u8); }
-        remaining = remaining.saturating_sub(1);
-        cx.waker().wake_by_ref();
-        std::task::Poll::Pending
-    });
-    let mut job = std::pin::pin!(job);
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+#[total]
+pub fn solve(rounds: u8) -> Vec<u8>
+    ensures { result ≡ specs.trace rounds }
+{
+    #[derive(Drop)]
+    struct Countdown {
+        left: u8,
+    }
+
+    impl Countdown {
+        #[total]
+        fn step(&mut self) -> std::task::Poll<u8>
+            ensures { specs.Step self.old.left self.new.left result }
+        {
+            if self.left == 0 {
+                return std::task::Poll::Ready(1);
+            }
+            self.left -= 1;
+            std::task::Poll::Pending
+        }
+    }
+
+    let mut job = Countdown { left: rounds };
     let mut trace = Vec::new();
-    for _ in 0..=rounds {
-        match std::future::Future::poll(job.as_mut(), &mut cx) {
-            std::task::Poll::Ready(v) => { trace.push(v); break; },
+    loop {
+        match job.step() {
+            std::task::Poll::Ready(v) => {
+                trace.push(v);
+                return trace;
+            }
             std::task::Poll::Pending => trace.push(0),
         }
     }
-    trace
 }
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, Poll, Ready, Pending
+from std.List use List, [], ◌∷◌
+
+abbrev pub trace : (rounds : ℕ) → List ℕ
+trace zero = 1 ∷ []
+trace (suc n) = 0 ∷ trace n
+
+abbrev pub Step : (old new : ℕ) → Poll ℕ → Type 0
+Step zero new result = (new ≡ 0) × (result ≡ Ready 1)
+Step (suc n) new result = (new ≡ n) × (result ≡ Pending)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from std.List use ◌++◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use trace
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-job = λ now. now.trace ++ trace now.job.left ≡ trace now.args.rounds;
+  loop-job-measure = λ now. now.job.left;
+}
+
+//@ proofs/Lib.antt
+from std.List use append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto, append_assoc)
 ```
 
 ## Say what a canceled task leaves behind
@@ -22078,7 +22733,7 @@ pub fn solve(from: u8, to: u8, amount: u8) -> u8
 ```
 
 # 25 · Project · An async retry dispatcher
-Schedule retries within a budget and implement a small executor that responds to wakeups.
+Schedule retries within a budget, implement a small executor that responds to wakeups, and prove how long the queue waits.
 
 ## Model a retry budget
 id: retry_policy
@@ -22129,7 +22784,7 @@ fn main() {
 
 **Say it as a definition.** `plan budget delays` is the list of delays that still fit. For no delays it is empty. For `x ∷ rest` it is `x ∷ plan (budget - x) rest` if `x` fits, and empty if it doesn’t. The loop then has the usual invariant, with a twist: after the `break` nothing more is added, though delays are left. So the program has to remember that it has stopped, or return at once.
 
-The exercise proves this decision. The one after it models time in logical ticks. You can reproduce every suspension without sleeping, waiting on an external service or relying on a particular CPU speed.
+The exercise proves this decision. The ones after it model time in logical ticks. You can reproduce every suspension without sleeping, waiting on an external service or relying on a particular CPU speed.
 
 **Predict** · Insert a zero immediately before the 4. Which delays make it into the plan?
 
@@ -22353,7 +23008,7 @@ concepts: Wake, AtomicBool, Arc, async, await, executor
 
 A busy loop that repeatedly polls a waiting future can occupy a whole CPU. Build a small executor for one task that requests its own next turn. It has two parts.
 
-**1. The task.** An `async` block awaits a child future built with `poll_fn`. Start with one delay that takes exactly one tick. On the first poll, the child calls `cx.waker().wake_by_ref()` and returns `Pending`. On the next poll, it supplies the reading 7.
+**1. The task.** An `async` block awaits a child future built with `std::future::poll_fn`. That function turns a closure into a future: each poll calls the closure, which keeps its state in captured variables. Start with one delay that takes exactly one tick. On the first poll, the child calls `cx.waker().wake_by_ref()` and returns `Pending`. On the next poll, it supplies the reading 7.
 
 **2. The driver.** Wrap an atomic flag in `Arc` so the waker and the driver refer to the same state. `Wake::wake` sets the flag. Give the future one initial poll. Each time it suspends, consume the signal in one operation.
 
@@ -22424,14 +23079,6 @@ Trace `[1,0,2]` with budget 3. Poll 1 spends the first tick and wakes. Poll 2 co
 <details><summary>Show the reasoning</summary>
 
 The driver prints `wake false` and stops after one poll. The task returned `Pending`, but nothing set the flag that authorizes another poll.
-
-</details>
-
-**Chapter check** · With budget 5, consider delays `[3, 2, 0, 1, 0]` in order. Stop at the first delay that exceeds the remaining budget. How many attempts are scheduled?
-
-<details><summary>Check your answer</summary>
-
-The first two delays spend the budget. The third costs zero and still fits. The fourth stops the loop, so the final zero is never visited.
 
 </details>
 
@@ -22622,6 +23269,538 @@ pub fn solve(data: &[u8], budget: u8) -> Vec<u8> {
     }
     Vec::new()
 }
+```
+
+## Prove how long a queue waits
+id: waiting_time
+minutes: 12
+summary: Give one wait an exact contract and add the waits up.
+concepts: contracts, state machine, sum, loop invariant
+
+The dispatcher that you just built is tested. Its waker sets an atomic flag, and a contract can’t see the value of an atomic. But the most interesting claim has nothing to do with the flag: the queue suspends exactly as often as its delays say. Without the waker, that claim can be proved.
+
+This program runs a list of delays one after the other and counts the suspensions.
+
+```rattle
+use std::task::Poll;
+
+#[derive(Drop)]
+struct Countdown {
+    left: u8,
+}
+
+impl Countdown {
+    #[total]
+    fn step(&mut self) -> Poll<()>
+        ensures { specs.Step self.old.left self.new.left result }
+    {
+        if self.left == 0 {
+            return Poll::Ready(());
+        }
+        self.left -= 1;
+        Poll::Pending
+    }
+}
+
+#[total]
+fn wait(delay: u8) -> u8
+    ensures { result ≡ delay }
+{
+    let mut job = Countdown { left: delay };
+    let mut pending = 0;
+    while job.step().is_pending() {
+        pending += 1;
+    }
+    pending
+}
+
+#[total]
+fn run_all(delays: &[u8]) -> u8
+    requires { specs.sum delays.now ≤ 255 }
+    ensures { result ≡ specs.sum delays.now }
+{
+    let mut total = 0;
+    for &delay in delays {
+        total += wait(delay);
+    }
+    total
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", wait(4), run_all(&[2, 0, 1]));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌, Poll, Ready, Pending
+from std.List use List, [], ◌∷◌
+
+abbrev pub sum : List ℕ → ℕ
+sum [] = 0
+sum (x ∷ rest) = x + sum rest
+
+-- One step of a countdown.
+abbrev pub Step : (old new : ℕ) → Poll Unit → Type 0
+Step zero new result = (new ≡ 0) × (result ≡ Ready tt)
+Step (suc n) new result = (new ≡ n) × (result ≡ Pending)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌
+from Rattle.dock.crate.given use wait-given, run_all-given
+from Rattle.dock.specs use sum
+
+abbrev pub wait {𝓁} : wait-given {𝓁, _}
+wait = record {
+  loop-job = λ now. now.pending + now.job.left ≡ now.args.delay;
+  loop-job-measure = λ now. now.job.left;
+}
+
+abbrev pub run_all {𝓁} : run_all-given {𝓁, _}
+run_all = record {
+  loop-delay = λ now. now.total + sum now.delay-iterator ≡ sum now.delays.now;
+}
+```
+
+**Expected output**
+
+```text
+4 3
+```
+
+**Step by step**
+
+1. `step` is the countdown from chapter 24. Its output is `()`, since only the waiting counts.
+2. `wait` runs one countdown to the end. Its contract is a single equation: a delay of `delay` ticks suspends `delay` times.
+3. `run_all` never looks inside a countdown. It adds up what `wait` promises. The invariant says that the suspensions so far and the delays that are left give the sum.
+4. `requires` keeps the sum within a byte. The zero delay adds nothing.
+
+**Which claim is proved where?**
+
+| Claim | How we know it |
+|---|---|
+| A delay suspends exactly `delay` times | Proved, in `wait` |
+| The whole queue suspends as often as its delays add up to | Proved, in `run_all` |
+| The driver polls only after a wakeup | Tested, in the last exercise |
+| The clock ticks at the right speed | Neither. Nothing here has a clock |
+
+That is a common way to split a system. Move the decisions and the arithmetic into plain functions and prove them. Keep the part that talks to threads, clocks and wakers small, and test it.
+
+**When the list grows at the end.** `run_all` reads its list from the front, and `sum` is defined from the front too. The exercise adds up a list while it is pushed at the end. Then the checker has to know what `sum` does with two joined lists, and that needs a lemma by induction.
+
+**Predict** · You change `total += wait(delay);` to `total += 1;`. For which lists would a test still pass?
+
+<details><summary>Show the reasoning</summary>
+
+For lists whose sum equals their length, such as `[1, 1]` and `[2, 0, 1]`, the example above. The proof fails for any list, because the invariant isn’t kept by a delay of 2.
+
+</details>
+
+**Chapter check** · With budget 5, consider delays `[3, 2, 0, 1, 0]` in order. Stop at the first delay that exceeds the remaining budget. How many attempts are scheduled?
+
+<details><summary>Check your answer</summary>
+
+The first two delays spend the budget. The third costs zero and still fits. The fourth stops the loop, so the final zero is never visited.
+
+</details>
+
+## Prove the waiting time of the retry queue
+id: proved_dispatch
+difficulty: hard
+minutes: 30
+summary: Prove which retries run and how often the queue suspends.
+concepts: composition, lemma, induction, loop invariant
+
+Write the core of the dispatcher once more, with a proof. Accept delays in order while they fit into the budget, as in `plan`. Wait for each accepted delay. Return the number of suspensions, followed by the accepted delays. For `[2, 0, 1, 4]` with budget 3 the answer is `[3, 2, 0, 1]`. If nothing fits, it is `[0]`.
+
+`wait` is finished and proved: it suspends `delay` times and returns that number.
+
+1. The starter counts retries instead of suspensions. Repair it.
+2. The invariant of `loop-delay` describes only the accepted delays. Add what `waited` is, and why it stays within a byte.
+3. The accepted list grows at its end. Add this lemma to `proofs/Lib.antt`, prove it and name it in the tactic:
+
+`sum-append : (xs ys : List ℕ) → sum (xs ++ ys) ≡ sum xs + sum ys`
+
+### Hints
+- Which function tells you how often one delay suspends?
+- `waited` is the sum of what was accepted so far.
+- Each tick that was waited has left the budget. What do `now.waited` and `now.remaining` give together?
+- Join the three facts with `×` and put each in parentheses.
+- The lemma goes by induction on `xs`: a line for `[]` and a line for `x ∷ rest`, which uses `sum-append rest ys`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(data: &[u8], budget: u8) -> Vec<u8>
+    ensures { result ≡ specs.sum (specs.plan budget data.now) ∷ specs.plan budget data.now }
+{
+    #[derive(Drop)]
+    struct Countdown {
+        left: u8,
+    }
+
+    impl Countdown {
+        #[total]
+        fn step(&mut self) -> std::task::Poll<()>
+            ensures { specs.Step self.old.left self.new.left result }
+        {
+            if self.left == 0 {
+                return std::task::Poll::Ready(());
+            }
+            self.left -= 1;
+            std::task::Poll::Pending
+        }
+    }
+
+    #[total]
+    fn wait(delay: u8) -> u8
+        ensures { result ≡ delay }
+    {
+        let mut job = Countdown { left: delay };
+        let mut pending = 0;
+        while job.step().is_pending() {
+            pending += 1;
+        }
+        pending
+    }
+
+    let mut accepted = Vec::new();
+    let mut remaining = budget;
+    let mut waited = 0u8;
+    for &delay in data {
+        if delay > remaining {
+            break;
+        }
+        remaining -= delay;
+        waited += 1;
+        accepted.push(delay);
+    }
+
+    let mut out = Vec::new();
+    out.push(waited);
+    for &kept in &accepted {
+        out.push(kept);
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌, ◌-◌, Poll, Ready, Pending
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub plan : (budget : ℕ) → List ℕ → List ℕ
+plan budget [] = []
+plan budget (x ∷ rest) = cond (leb x budget) (x ∷ plan (budget - x) rest) []
+
+abbrev pub sum : List ℕ → ℕ
+sum [] = 0
+sum (x ∷ rest) = x + sum rest
+
+-- One step of a countdown.
+abbrev pub Step : (old new : ℕ) → Poll Unit → Type 0
+Step zero new result = (new ≡ 0) × (result ≡ Ready tt)
+Step (suc n) new result = (new ≡ n) × (result ≡ Pending)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌
+from std.List use ◌++◌, ◌∷◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-wait-given
+from Rattle.dock.specs use plan, sum
+
+abbrev pub solve-block-1-wait {𝓁} : solve-block-1-wait-given {𝓁, _}
+solve-block-1-wait = record {
+  loop-job = λ now. now.pending + now.job.left ≡ now.args.delay;
+  loop-job-measure = λ now. now.job.left;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-delay = λ now. now.accepted ++ plan now.remaining now.delay-iterator ≡ plan now.budget now.data.now;
+  loop-kept = λ now. now.out ++ now.kept-iterator ≡ now.waited ∷ now.accepted;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc
+from Rattle.dock.specs use sum
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Your lemma goes here
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(data: &[u8], budget: u8) -> Vec<u8>
+    ensures { result ≡ specs.sum (specs.plan budget data.now) ∷ specs.plan budget data.now }
+{
+    #[derive(Drop)]
+    struct Countdown {
+        left: u8,
+    }
+
+    impl Countdown {
+        #[total]
+        fn step(&mut self) -> std::task::Poll<()>
+            ensures { specs.Step self.old.left self.new.left result }
+        {
+            if self.left == 0 {
+                return std::task::Poll::Ready(());
+            }
+            self.left -= 1;
+            std::task::Poll::Pending
+        }
+    }
+
+    #[total]
+    fn wait(delay: u8) -> u8
+        ensures { result ≡ delay }
+    {
+        let mut job = Countdown { left: delay };
+        let mut pending = 0;
+        while job.step().is_pending() {
+            pending += 1;
+        }
+        pending
+    }
+
+    let mut accepted = Vec::new();
+    let mut remaining = budget;
+    let mut waited = 0u8;
+    for &delay in data {
+        if delay > remaining {
+            break;
+        }
+        remaining -= delay;
+        waited += wait(delay);
+        accepted.push(delay);
+    }
+
+    let mut out = Vec::new();
+    out.push(waited);
+    for &kept in &accepted {
+        out.push(kept);
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌, ◌-◌, Poll, Ready, Pending
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub plan : (budget : ℕ) → List ℕ → List ℕ
+plan budget [] = []
+plan budget (x ∷ rest) = cond (leb x budget) (x ∷ plan (budget - x) rest) []
+
+abbrev pub sum : List ℕ → ℕ
+sum [] = 0
+sum (x ∷ rest) = x + sum rest
+
+-- One step of a countdown.
+abbrev pub Step : (old new : ℕ) → Poll Unit → Type 0
+Step zero new result = (new ≡ 0) × (result ≡ Ready tt)
+Step (suc n) new result = (new ≡ n) × (result ≡ Pending)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌
+from std.List use ◌++◌, ◌∷◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-wait-given
+from Rattle.dock.specs use plan, sum
+
+abbrev pub solve-block-1-wait {𝓁} : solve-block-1-wait-given {𝓁, _}
+solve-block-1-wait = record {
+  loop-job = λ now. now.pending + now.job.left ≡ now.args.delay;
+  loop-job-measure = λ now. now.job.left;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-delay = λ now. (now.accepted ++ plan now.remaining now.delay-iterator ≡ plan now.budget now.data.now)
+      × (now.waited ≡ sum now.accepted)
+      × (now.waited + now.remaining ≡ now.budget);
+  loop-kept = λ now. now.out ++ now.kept-iterator ≡ now.waited ∷ now.accepted;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc
+from Rattle.dock.specs use sum
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub sum-append : (xs ys : List ℕ) → sum (xs ++ ys) ≡ sum xs + sum ys
+sum-append [] ys = grind
+sum-append (x ∷ rest) ys = grind (sum-append rest ys)
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, sum-append)
+```
+
+### Files
+```python file=problem.py
+def schedule(data, budget):
+    accepted = []
+    for delay in data:
+        if delay > budget:
+            break
+        budget -= delay
+        accepted.append(delay)
+    return accepted
+
+from gymkit.spec import Problem
+
+def reference(data, budget):
+    accepted = schedule(data, budget)
+    return [sum(accepted)] + accepted
+
+def cases():
+    return [dict(zip(['data', 'budget'], values)) for values in [
+        ([2, 0, 1, 4], 3),
+        ([0, 0, 1, 0], 0),
+        ([], 255),
+        ([9, 1], 3),
+        ([1, 2, 0, 1], 3),
+        ([255, 1], 255),
+        ([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], 255),
+        ([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0),
+        ([2, 2, 3], 8),
+    ]]
+
+def build():
+    return Problem(slug="proved_dispatch", title="Prove the waiting time of the retry queue", difficulty="hard",
+                   summary="Prove which retries run and how often the queue suspends.", params=['data', 'budget'],
+                   reference=reference, functional_cases=cases)
+```
+
+### Editorial
+Three small promises make the large one. `step` describes a tick, `wait` a delay, and the invariant the whole queue. None of them repeats the proof of another.
+
+The third fact, `waited + remaining ≡ budget`, does the work of an overflow check. The budget fits in a byte, so `waited` does too. It also says something about the policy: the queue never waits longer than its budget.
+
+`sum-append` is needed because `push` adds at the end and `sum` counts from the front. The next push is `accepted ++ [delay]`, and the lemma splits it into the old sum and the new delay.
+
+Compare this with the async version. That one has the same policy and the same answers, and in addition it sleeps until its waker calls. Its tests cover the wakeups. This proof covers the arithmetic for every queue and every budget.
+
+```rattle
+#[total]
+pub fn solve(data: &[u8], budget: u8) -> Vec<u8>
+    ensures { result ≡ specs.sum (specs.plan budget data.now) ∷ specs.plan budget data.now }
+{
+    #[derive(Drop)]
+    struct Countdown {
+        left: u8,
+    }
+
+    impl Countdown {
+        #[total]
+        fn step(&mut self) -> std::task::Poll<()>
+            ensures { specs.Step self.old.left self.new.left result }
+        {
+            if self.left == 0 {
+                return std::task::Poll::Ready(());
+            }
+            self.left -= 1;
+            std::task::Poll::Pending
+        }
+    }
+
+    #[total]
+    fn wait(delay: u8) -> u8
+        ensures { result ≡ delay }
+    {
+        let mut job = Countdown { left: delay };
+        let mut pending = 0;
+        while job.step().is_pending() {
+            pending += 1;
+        }
+        pending
+    }
+
+    let mut accepted = Vec::new();
+    let mut remaining = budget;
+    let mut waited = 0u8;
+    for &delay in data {
+        if delay > remaining {
+            break;
+        }
+        remaining -= delay;
+        waited += wait(delay);
+        accepted.push(delay);
+    }
+
+    let mut out = Vec::new();
+    out.push(waited);
+    for &kept in &accepted {
+        out.push(kept);
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌, ◌-◌, Poll, Ready, Pending
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub plan : (budget : ℕ) → List ℕ → List ℕ
+plan budget [] = []
+plan budget (x ∷ rest) = cond (leb x budget) (x ∷ plan (budget - x) rest) []
+
+abbrev pub sum : List ℕ → ℕ
+sum [] = 0
+sum (x ∷ rest) = x + sum rest
+
+-- One step of a countdown.
+abbrev pub Step : (old new : ℕ) → Poll Unit → Type 0
+Step zero new result = (new ≡ 0) × (result ≡ Ready tt)
+Step (suc n) new result = (new ≡ n) × (result ≡ Pending)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌
+from std.List use ◌++◌, ◌∷◌
+from Rattle.dock.crate.given use solve-given, solve-block-1-wait-given
+from Rattle.dock.specs use plan, sum
+
+abbrev pub solve-block-1-wait {𝓁} : solve-block-1-wait-given {𝓁, _}
+solve-block-1-wait = record {
+  loop-job = λ now. now.pending + now.job.left ≡ now.args.delay;
+  loop-job-measure = λ now. now.job.left;
+}
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-delay = λ now. (now.accepted ++ plan now.remaining now.delay-iterator ≡ plan now.budget now.data.now)
+      × (now.waited ≡ sum now.accepted)
+      × (now.waited + now.remaining ≡ now.budget);
+  loop-kept = λ now. now.out ++ now.kept-iterator ≡ now.waited ∷ now.accepted;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc
+from Rattle.dock.specs use sum
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub sum-append : (xs ys : List ℕ) → sum (xs ++ ys) ≡ sum xs + sum ys
+sum-append [] ys = grind
+sum-append (x ∷ rest) ys = grind (sum-append rest ys)
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, sum-append)
 ```
 
 # 26 · Project · Three verified components
