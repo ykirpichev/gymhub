@@ -112,6 +112,10 @@ def sweep(store: Store) -> None:
 def _queued(store: Store, scopes: list[dict] | None) -> list[tuple[str, dict]]:
     if scopes is None:
         return store.where("jobs", "status", "queued")
+    # One minimum read per query, even when no job matches. Staging's Modal host
+    # checks several overlapping scopes on every recovery scan.
+    if os.environ.get("GYMHUB_STORE_PREFIX") == "staging-" and 1 < len(scopes) <= 30:
+        return store.where_any("jobs", [{"status": "queued", **scope} for scope in scopes])
     found: dict[str, dict] = {}
     for scope in scopes:
         for doc_id, doc in store.where_all("jobs", {"status": "queued", **scope}):

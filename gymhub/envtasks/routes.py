@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from gymhub import catalog
 from gymhub.board.auth import User, can_run, require_admin
 from gymhub.envtasks import contracts, practice_review, rosters, service, teams
 from gymhub.envtasks.teams import Principal, principal
@@ -215,8 +216,7 @@ def _practice_passes(store, uid: str, versions: set[str]) -> set[str]:
 @router.get("/api/env/tasks")
 def list_tasks(who: Principal = Depends(principal), progress: bool = False):
     store = _store()
-    rows = [doc for _id, doc in store.recent("env_tasks", "order", 500)]
-    rows.sort(key=lambda doc: (doc.get("gym", ""), doc.get("order", 0)))
+    rows = catalog.env_tasks(store)
     if progress and not who.agent and rows:
         passed = _practice_passes(store, who.user.uid, {row["version"] for row in rows if row.get("version")})
         rows = [{**row, "passed": row.get("version") in passed} for row in rows]

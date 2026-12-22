@@ -116,6 +116,7 @@ class Watched:
     def __init__(self, inner):
         self.inner = inner
         self._work_lock = threading.Lock()
+        self.task_list_lock = threading.Lock()
         self._work_until = 0.0
         self._work_revision = None
         self.catalog_cache: dict = {"gyms": None, "gyms_at": 0.0, "problems": {}}
@@ -139,6 +140,9 @@ class Watched:
         if collection == "users":
             with self._work_lock:
                 self._work_until = 0.0
+        if collection == "env_tasks":
+            with self.task_list_lock:
+                self.catalog_cache.pop("env_tasks", None)
         if collection not in WATCHED:
             return
         gym_id = doc_id if collection == "gyms" else doc_id.split("__", 1)[0]  # problems/{gym}__{slug}
@@ -179,6 +183,34 @@ def _entry(store) -> dict:
     """The cache kept on the board's store (Watched); a store that is not watched gets none."""
     cache = getattr(store, "catalog_cache", None)
     return cache if cache is not None else {"gyms": None, "gyms_at": 0.0, "problems": {}}
+
+
+def env_tasks(store) -> list[dict]:
+    """Public task pointers only. Look up sessions and passes separately on every request."""
+    def fetch():
+        rows = [doc for _, doc in store.recent("env_tasks", "order", 500)]
+        rows.sort(key=lambda doc: (doc.get("gym", ""), doc.get("order", 0)))
+        return rows
+
+    lock = getattr(store, "task_list_lock", None)
+    if os.environ.get("GYMHUB_STORE_PREFIX") != "staging-" or lock is None:
+        return fetch()
+
+    from gymhub.envtasks.catalog import PUBLISHED_DOC
+
+    # Read the publication marker before the list, so a concurrent deploy invalidates
+    # this snapshot. The time bound also covers partial or out-of-band updates.
+    with lock:
+        marker = store.get("settings", PUBLISHED_DOC) or {}
+        cache = _entry(store)
+        if not marker.get("sha"):
+            cache.pop("env_tasks", None)
+            return fetch()
+        cached = cache.get("env_tasks")
+        if not cached or cached[0] != marker or time.monotonic() >= cached[1]:
+            cached = (marker, time.monotonic() + GYMS_SECONDS, fetch())
+            cache["env_tasks"] = cached
+        return [dict(row) for row in cached[2]]
 
 
 def gyms(store) -> list[tuple[str, dict]]:

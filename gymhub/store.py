@@ -190,6 +190,11 @@ def change_marker(collection, doc_id, data=None):
     return None
 
 
+def _check_alternatives(alternatives):
+    if not 1 <= len(alternatives) <= 30 or not all(alternatives):
+        raise ValueError("expected 1 to 30 nonempty filters")
+
+
 class Store:
     def get(self, collection: str, doc_id: str) -> Doc | None:
         raise NotImplementedError
@@ -219,6 +224,10 @@ class Store:
     def where_all(self, collection: str, filters: dict) -> list[tuple[str, Doc]]:
         """Documents matching every `field == value` in `filters`. On Firestore, equality filters on
         several fields need no composite index, and only the matching documents are read (billed)."""
+        raise NotImplementedError
+
+    def where_any(self, collection: str, alternatives: list[dict]) -> list[tuple[str, Doc]]:
+        """Union of 1–30 nonempty equality filters, with each matching document returned once."""
         raise NotImplementedError
 
     def recent_where(self, collection: str, field: str, value, order_field: str, limit: int) -> list[tuple[str, Doc]]:
@@ -358,6 +367,11 @@ class SqliteStore(Store):
     def where_all(self, collection, filters):
         return [(doc_id, doc) for doc_id, doc in self._all(collection)
                 if all(doc.get(field) == value for field, value in filters.items())]
+
+    def where_any(self, collection, alternatives):
+        _check_alternatives(alternatives)
+        return [(key, doc) for key, doc in self._all(collection)
+                if any(all(doc.get(k) == v for k, v in filters.items()) for filters in alternatives)]
 
     def recent_where(self, collection, field, value, order_field, limit):
         docs = sorted(self.where(collection, field, value), key=lambda item: item[1].get(order_field) or 0, reverse=True)
@@ -547,6 +561,15 @@ class FirestoreStore(Store):
             query = query.where(filter=FieldFilter(field, "==", value))
         return [(snap.id, snap.to_dict()) for snap in query.stream()]
 
+    def where_any(self, collection, alternatives):
+        from google.cloud.firestore_v1.base_query import And, FieldFilter, Or
+
+        _check_alternatives(alternatives)
+        groups = [And([FieldFilter(field, "==", value) for field, value in filters.items()])
+                  for filters in alternatives]
+        query = self.client.collection(collection).where(filter=Or(groups))
+        return [(snap.id, snap.to_dict()) for snap in query.stream()]
+
     def recent_where(self, collection, field, value, order_field, limit):
         from google.api_core.exceptions import FailedPrecondition
         from google.cloud.firestore_v1.base_query import FieldFilter
@@ -671,6 +694,9 @@ class PrefixedStore(Store):
 
     def where_all(self, collection, filters):
         return self.inner.where_all(self.prefix + collection, filters)
+
+    def where_any(self, collection, alternatives):
+        return self.inner.where_any(self.prefix + collection, alternatives)
 
     def recent_where(self, collection, field, value, order_field, limit):
         return self.inner.recent_where(self.prefix + collection, field, value, order_field, limit)

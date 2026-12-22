@@ -149,7 +149,7 @@ class Metered:
     """A store that adds what it costs to a Fuse: a read per document fetched (an empty query still
     costs one, as on Firestore), a write per write. Sits under catalog.Watched in the board."""
 
-    READS = ("get", "where", "where_contains", "recent", "where_all", "recent_where")
+    READS = ("get", "where", "where_contains", "recent", "where_all", "where_any", "recent_where")
 
     def __init__(self, inner, fuse: "Fuse"):
         self.inner, self.fuse = inner, fuse
