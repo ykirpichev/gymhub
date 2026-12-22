@@ -666,6 +666,7 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
     """skip(job): the rules of who may run what on this worker. `head_start`: also leave a fresh job
     to its submitter's own machine (off when only asking whether the worker could take it)."""
     prefer_own = _prefer_own_machine(store, worker) if is_shared(worker) and head_start else None
+    leave_to_faster = _leave_to_faster_machine(store, worker, capabilities) if head_start else None
     # Home already has this course for its availability hint. Actual leases always
     # start with an empty cache and read current permissions from the store.
     gym_docs: dict[str, dict | None] = {}
@@ -735,6 +736,8 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
         # counts only with GYMHUB_TRUST_RUNNER_SANDBOX=1.
         if job.get("isolated") and uid != worker.owner_uid and not isolates(capabilities, job):
             return True
+        if leave_to_faster and leave_to_faster(job):
+            return True
         return bool(prefer_own and prefer_own(job))
 
     return skip
@@ -769,6 +772,45 @@ def _prefer_own_machine(store, worker: "Worker"):
             and routing.unmet(routing.for_job(runner.get("capabilities"), job), job.get("requires")) is None
             for runner in own_machines(job["uid"])
         )
+
+    return skip
+
+
+# Checking an uploaded course compiles and runs all of it, and a machine does one job at a time: on a
+# small one (a Jetson) that takes many minutes, while its owner's runs wait. So a much bigger machine
+# that is online gets the check first. Shorter than ACTIVE_WINDOW, so the small machine is still polling
+# fast when its turn comes.
+FASTER_MACHINE_HEAD_START = 5 * 60
+FASTER_MACHINE_CPUS = 1.5  # "much bigger": at least this many times the CPUs
+ONLINE_RUNNERS_SECONDS = 30  # a waiting check is looked at on every poll: do not read the runners each time
+_online_runners: dict = {"at": 0.0, "store": None, "rows": []}
+
+
+def _recent_runners(store) -> list[tuple[str, dict]]:
+    if _online_runners["store"] is not store or time.time() - _online_runners["at"] > ONLINE_RUNNERS_SECONDS:
+        _online_runners.update(at=time.time(), store=store, rows=list(store.recent("runners", "heartbeat_at", 50)))
+    return _online_runners["rows"]
+
+
+def _leave_to_faster_machine(store, worker: "Worker", capabilities: dict | None):
+    """For course checks: leave a fresh one to a much bigger online machine that may take it and can."""
+    from gymhub.board import runtargets
+
+    cpus = (capabilities or {}).get("cpus")
+
+    def skip(job: dict) -> bool:
+        if job.get("action") != "validate" or job.get("target") or not isinstance(cpus, int):
+            return False
+        if time.time() - job.get("created_at", 0) > FASTER_MACHINE_HEAD_START:
+            return False
+        for runner_id, runner in _recent_runners(store):
+            theirs = (runner.get("capabilities") or {}).get("cpus")
+            if (runner_id != worker.id and isinstance(theirs, int) and theirs >= cpus * FASTER_MACHINE_CPUS
+                    and runtargets.online(runner) and not legacy_runner(runner)
+                    and not gpufallback.is_fallback_host(runner.get("capabilities"))
+                    and runtargets.able(runner_id, runner, job) and runtargets.allowed(store, runner_id, runner, job)):
+                return True
+        return False
 
     return skip
 
