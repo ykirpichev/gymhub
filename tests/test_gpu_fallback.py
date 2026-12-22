@@ -710,7 +710,7 @@ def test_queued_rattle_retries_missed_wake(gpu_board, monkeypatch, lesson, strea
     monkeypatch.setattr(gpu_board, "_next_rattle_wake", 0)
     if stream:
         monkeypatch.setattr(gpu_board, "JOB_KEEPALIVE_SECONDS", 0.02)
-        monkeypatch.setattr(gpu_board, "STREAM_SECONDS", 0.15)
+        monkeypatch.setattr(gpu_board, "STREAM_SECONDS", 1)  # a busy runner can take 0.2 s for the first event
         assert ": keep-alive" in ann.get(path + "/events").text
     else:
         assert ann.get(path).json()["status"] == "queued"
