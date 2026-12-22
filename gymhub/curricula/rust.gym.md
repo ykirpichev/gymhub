@@ -7,7 +7,7 @@ gpu: false
 order: 2.3
 ---
 
-Learn Rust from ownership and borrowing to sound unsafe code, locks, an async executor and a crash-safe storage engine. The course has 99 runnable programs and 79 coding exercises, from your first `cargo run` to a key-value store that recovers from a crash. Every lab is graded with Rust 2021 and the standard library alone.
+Learn Rust from ownership and borrowing to sound unsafe code, locks, an async executor and a crash-safe storage engine. The course has 99 runnable programs and 82 coding exercises, from your first `cargo run` to a key-value store that recovers from a crash. Every lab is graded with Rust 2021 and the standard library alone.
 
 **Part 1, chapters 1–10: the language.** Start with expressions, functions and primitive types. Learn how ownership affects strings, slices and collections. Take values apart with patterns, define types, implement traits and test a command-line word counter.
 
@@ -6654,6 +6654,113 @@ On the right, the outer braces delimit the expansion. The inner braces produce a
 
 The temporary `out` inside the expansion is distinct from the caller's `out`. This is an example of macro hygiene. The caller's `out + 1` still evaluates to 11. If the inputs all share one type and the number of arguments is fixed, an ordinary function is often easier to read and test.
 
+## Write a map! macro with key => value pairs
+id: map_macro
+summary: Write a declarative macro that builds a BTreeMap from any number of key => value pairs.
+difficulty: medium
+minutes: 18
+concepts: macro_rules, repetition, separators, BTreeMap
+
+The standard library has `vec!` and no matching macro for maps. Write one. `map!` accepts zero or more `key => value` pairs separated by commas, with an optional trailing comma, and evaluates to a `std::collections::BTreeMap`.
+
+Insert the pairs in the order they are written, so a later pair replaces an earlier one with the same key. Evaluate every key and every value exactly once. With no pairs the macro gives an empty map whose types come from the surrounding code.
+
+`map!{ "b" => 2, "a" => 1, "b" => 7 }` is a map with two entries, `a` to 1 and `b` to 7. The grader calls the macro with round, square and curly brackets, with other key and value types, and counts how often each argument is evaluated. It displays the entries as `key=value` in key order, followed by that count.
+
+### Hints
+- A repetition can hold more than one metavariable. Put the whole pair, arrow included, inside the repeated group.
+- An expression in a pattern may be followed by =>, a comma or a semicolon, so the arrow is allowed after the key.
+- Write the full path std::collections::BTreeMap in the expansion. The caller may not have imported it.
+
+### Starter
+```rust
+macro_rules! map {
+    ($($tokens:tt)*) => {
+        std::collections::BTreeMap::new()
+    };
+}
+```
+
+### Solution
+```rust
+macro_rules! map {
+    ($($key:expr => $value:expr),* $(,)?) => {{
+        let mut out = std::collections::BTreeMap::new();
+        $(out.insert($key, $value);)*
+        out
+    }};
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(keys, values):
+    built = {}
+    for key, value in zip(keys, values):
+        built[key] = value
+    return [[f"{key}={built[key]}" for key in sorted(built)], 2 * len(keys)]
+
+
+def cases():
+    return [dict(zip(['keys', 'values'], row)) for row in [([], []), (["one"], [1]), (["b", "a"], [2, 1]),
+        (["b", "a", "b"], [2, 1, 7]), (["d", "c", "b", "a"], [-4, 3, 0, 9]), (["x", "x", "x", "x"], [1, 2, 3, 4])]]
+
+
+def build():
+    return Problem(slug="map_macro", title="Write a map! macro with key => value pairs", difficulty="medium",
+                   summary="macro_rules, repetition, separators, BTreeMap", params=['keys', 'values'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let keys: Vec<String> = gym_io::arg(args, 0);
+        let values: Vec<i64> = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            let calls = std::cell::Cell::new(0usize);
+            let k = |i: usize| { calls.set(calls.get() + 1); keys[i].clone() };
+            let v = |i: usize| { calls.set(calls.get() + 1); values[i] };
+            let built: std::collections::BTreeMap<String, i64> = match keys.len() {
+                0 => map!{},
+                1 => map!(k(0) => v(0)),
+                2 => map!{ k(0) => v(0), k(1) => v(1), },
+                3 => map![k(0) => v(0), k(1) => v(1) + 0, k(2) => v(2)],
+                4 => map!{
+                    k(0) => v(0),
+                    k(1) => v(1),
+                    k(2) => { v(2) },
+                    k(3) => v(3),
+                },
+                _ => unreachable!(),
+            };
+            let small: std::collections::BTreeMap<u8, &str> = map!{ 2u8 => "two", 1u8 => "one" };
+            let names: Vec<&str> = small.values().copied().collect();
+            assert_eq!(names, ["one", "two"], "map! must work for other key and value types");
+            let entries: Vec<String> = built.iter().map(|(key, value)| format!("{key}={value}")).collect();
+            (entries, calls.get())
+        })
+    }));
+}
+```
+
+### Editorial
+The pattern repeats one group, `$key:expr => $value:expr`, with a comma between repetitions. The expansion repeats one `insert` per captured pair, in source order, so a later duplicate key overwrites the earlier value. Each metavariable appears once in the expansion, which is what makes every argument evaluate once. The double braces make the expansion a block expression whose value is the map. With no pairs, nothing constrains the key and value types inside the macro, and the caller's annotation supplies them.
+
+```rust
+macro_rules! map {
+    ($($key:expr => $value:expr),* $(,)?) => {{
+        let mut out = std::collections::BTreeMap::new();
+        $(out.insert($key, $value);)*
+        out
+    }};
+}
+```
+
 ## Test evaluation order and short-circuiting
 id: macro_tests
 minutes: 9
@@ -6824,6 +6931,139 @@ A `Cursor<Vec<u8>>` stores bytes and a position. Its `Read`, `Write` and `Seek` 
 Reading `00 03` in big-endian order gives `0 × 256 + 3`. Little-endian gives `0 + 3 × 256`. Use the format's specified order even when your machine uses the other one.
 
 `write_all` keeps writing until all bytes have been accepted or an error occurs. `read_exact` fills the supplied buffer or reports failure. Use `get_ref` to inspect the storage without moving the cursor, or `into_inner` to take ownership when finished.
+
+## Write a header whose length you learn later
+id: patch_length
+summary: Encode a list of strings with big-endian lengths and patch the body length into the header at the end.
+difficulty: medium
+minutes: 18
+concepts: Cursor, Seek, to_be_bytes, try_from, binary formats
+
+Implement `encode`, which writes a list of strings in this format. All integers are big-endian.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | The ASCII letters `LS` |
+| 2 | 2 | Number of items |
+| 4 | 4 | Length of the body in bytes |
+| 8 | varies | The body: for each item, its length in bytes as 2 bytes, then its UTF-8 bytes |
+
+Write the header with a body length of zero, write the items, then seek back and overwrite the length, as the lesson did. Return an error of kind `InvalidInput` when there are more than 65535 items or an item is longer than 65535 bytes.
+
+`encode(&["hi", "é"])` gives `4C 53`, `00 02`, `00 00 00 08`, then `00 02 68 69` and `00 02 C3 A9`. The grader displays the bytes as numbers, or `[-1]` for an `InvalidInput` error.
+
+### Hints
+- The length of a String is already in bytes. Convert it with u16::try_from and turn the failure into an io::Error.
+- After the last item, the cursor position minus the 8 header bytes is the body length.
+- Seek to offset 4 and write four bytes. Writing in the middle of a Cursor overwrites and does not insert.
+
+### Starter
+```rust
+use std::io::{self, Cursor, Seek, SeekFrom, Write};
+
+fn encode(items: &[String]) -> io::Result<Vec<u8>> {
+    let mut file = Cursor::new(Vec::new());
+    file.write_all(b"LS")?;
+    Ok(file.into_inner())
+}
+```
+
+### Solution
+```rust
+use std::io::{self, Cursor, Seek, SeekFrom, Write};
+
+fn encode(items: &[String]) -> io::Result<Vec<u8>> {
+    let too_big = || io::Error::new(io::ErrorKind::InvalidInput, "too large for a 16-bit field");
+    let count = u16::try_from(items.len()).map_err(|_| too_big())?;
+    let mut file = Cursor::new(Vec::new());
+    file.write_all(b"LS")?;
+    file.write_all(&count.to_be_bytes())?;
+    file.write_all(&0u32.to_be_bytes())?;
+    for item in items {
+        let length = u16::try_from(item.len()).map_err(|_| too_big())?;
+        file.write_all(&length.to_be_bytes())?;
+        file.write_all(item.as_bytes())?;
+    }
+    let body = (file.position() - 8) as u32;
+    file.seek(SeekFrom::Start(4))?;
+    file.write_all(&body.to_be_bytes())?;
+    Ok(file.into_inner())
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(items, long):
+    items = list(items) + (["a" * long] if long else [])
+    if any(len(item.encode()) > 65535 for item in items):
+        return [-1]
+    body = b"".join(len(item.encode()).to_bytes(2, "big") + item.encode() for item in items)
+    return list(b"LS" + len(items).to_bytes(2, "big") + len(body).to_bytes(4, "big") + body)
+
+
+def cases():
+    return [dict(zip(['items', 'long'], row)) for row in [([], 0), (["hi", "é"], 0), ([""], 0), (["cat", "", "horse"], 0),
+        (["x"], 300), (["x"], 65535), (["x", "y"], 65536), ([], 70000)]]
+
+
+def build():
+    return Problem(slug="patch_length", title="Write a header whose length you learn later", difficulty="medium",
+                   summary="Cursor, Seek, to_be_bytes, try_from, binary formats", params=['items', 'long'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let mut items: Vec<String> = gym_io::arg(args, 0);
+        let long: usize = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            if long > 0 {
+                items.push("a".repeat(long));
+            }
+            let many = vec![String::new(); 65536];
+            match encode(&many) {
+                Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {}
+                _ => panic!("65536 items must give an InvalidInput error"),
+            }
+            match encode(&items) {
+                Ok(bytes) => bytes.into_iter().map(i64::from).collect::<Vec<i64>>(),
+                Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => vec![-1],
+                Err(error) => panic!("unexpected error: {error}"),
+            }
+        })
+    }));
+}
+```
+
+### Editorial
+The count is known before anything is written, so it goes straight into the header. The body length is not, so the header gets four zero bytes as a placeholder. After the loop the cursor stands at the end of the body, and its position minus the eight header bytes is the value to patch in. `u16::try_from` refuses a count or a length that does not fit in two bytes, where an `as` cast would silently keep the low 16 bits and write a file that cannot be read back. The body length needs no check: 65535 items of at most 65537 bytes each fit in a `u32`.
+
+```rust
+use std::io::{self, Cursor, Seek, SeekFrom, Write};
+
+fn encode(items: &[String]) -> io::Result<Vec<u8>> {
+    let too_big = || io::Error::new(io::ErrorKind::InvalidInput, "too large for a 16-bit field");
+    let count = u16::try_from(items.len()).map_err(|_| too_big())?;
+    let mut file = Cursor::new(Vec::new());
+    file.write_all(b"LS")?;
+    file.write_all(&count.to_be_bytes())?;
+    file.write_all(&0u32.to_be_bytes())?;
+    for item in items {
+        let length = u16::try_from(item.len()).map_err(|_| too_big())?;
+        file.write_all(&length.to_be_bytes())?;
+        file.write_all(item.as_bytes())?;
+    }
+    let body = (file.position() - 8) as u32;
+    file.seek(SeekFrom::Start(4))?;
+    file.write_all(&body.to_be_bytes())?;
+    Ok(file.into_inner())
+}
+```
 
 ## Short reads and the end of a stream
 id: read_records
@@ -10703,6 +10943,130 @@ fn main() {
 You write `for<'x>` rarely, because `F: Fn(&str) -> &str` expands to exactly this through the elision rules. Knowing the expanded form helps when an error message prints it.
 
 **Threads need `'static`.** `thread::spawn` may outlive its caller, so everything the closure captures must be free of expiring borrows. `spawn_debug` states that in its bound and moves the value in. To lend local data to a thread, use `thread::scope` from chapter 9.
+
+## Return a closure that picks a column
+id: column_picker
+summary: Return a closure that borrows its separator and hands back slices of whatever line it is given.
+difficulty: medium
+minutes: 20
+concepts: impl Fn, closure lifetimes, higher-ranked trait bounds, borrowed results
+
+Write two functions. Neither may allocate a `String`.
+
+`column(separator, index)` returns a closure. Given a line, the closure splits it at every `separator` and returns the piece at position `index`, counting from 0, or `""` when the line has fewer pieces. The closure borrows the separator. The piece it returns borrows only from the line, so it stays usable after the closure and the separator are gone.
+
+`widest(lines, pick)` applies `pick` to every line and returns the longest result in bytes. The first one wins a tie, and no lines give `""`. The result borrows from `lines`.
+
+With the separator `,` and index 1, the lines `a,b,c`, `x,yy` and `solo` give the pieces `b`, `yy` and `""`, and the widest is `yy`. The grader drops the separator and the closure before it reads the results, and displays the pieces followed by the widest one.
+
+### Hints
+- The closure must own its copy of the two captured values, one of which is a reference. That is what move does.
+- The return type of column needs + 'a after the Fn bound, as make_prefixer did in the lesson.
+- In widest, write the callback bound as Fn(&str) -> &str. Elision makes it work for every lifetime, including the one of lines.
+
+### Starter
+```rust
+fn column<'a>(separator: &'a str, index: usize) -> impl Fn(&str) -> &str + 'a {
+    move |line| line
+}
+
+fn widest<'t>(lines: &'t [String], pick: impl Fn(&str) -> &str) -> &'t str {
+    ""
+}
+```
+
+### Solution
+```rust
+fn column<'a>(separator: &'a str, index: usize) -> impl Fn(&str) -> &str + 'a {
+    move |line| line.split(separator).nth(index).unwrap_or("")
+}
+
+fn widest<'t>(lines: &'t [String], pick: impl Fn(&str) -> &str) -> &'t str {
+    let mut best = "";
+    for line in lines {
+        let piece = pick(line);
+        if piece.len() > best.len() {
+            best = piece;
+        }
+    }
+    best
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(lines, separator, index):
+    picked = []
+    for line in lines:
+        parts = line.split(separator)
+        picked.append(parts[index] if index < len(parts) else "")
+    best = ""
+    for piece in picked:
+        if len(piece.encode()) > len(best.encode()):
+            best = piece
+    return [picked, best]
+
+
+def cases():
+    return [dict(zip(['lines', 'separator', 'index'], row)) for row in [(["a,b,c", "x,yy", "solo"], ",", 1), ([], ",", 0),
+        (["std::io::Read", "core::fmt", "alloc"], "::", 2), (["one two", "six ten"], " ", 0),
+        (["k=v=w", "=", "key="], "=", 1), (["a b", "c d"], " ", 5), (["né|e", "ab|cd"], "|", 0)]]
+
+
+def build():
+    return Problem(slug="column_picker", title="Return a closure that picks a column", difficulty="medium",
+                   summary="impl Fn, closure lifetimes, higher-ranked trait bounds, borrowed results", params=['lines', 'separator', 'index'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let lines: Vec<String> = gym_io::arg(args, 0);
+        let separator: String = gym_io::arg(args, 1);
+        let index: usize = gym_io::arg(args, 2);
+        gym_io::timed(move || {
+            let picked: Vec<&str>;
+            let best: &str;
+            {
+                let local = separator.clone();
+                let pick = column(&local, index);
+                picked = lines.iter().map(|line| pick(line)).collect();
+                best = widest(&lines, &pick);
+            }
+            let padded = vec![String::from("  wide  "), String::from(" a ")];
+            assert_eq!(widest(&padded, str::trim), "wide", "widest must accept any Fn(&str) -> &str");
+            (picked.iter().map(|piece| piece.to_string()).collect::<Vec<String>>(), best.to_string())
+        })
+    }));
+}
+```
+
+### Editorial
+`column` captures a `&'a str` and a `usize`, so the closure type lives for at most `'a`, and the signature says so with `+ 'a`. The bound `Fn(&str) -> &str` has no named lifetime. Elision reads it as `for<'x> Fn(&'x str) -> &'x str`: the piece borrows from the line and from nothing else. That is why the grader can keep the pieces after the separator is dropped. The compiler checks the closure body against this promise, and `split` on a `&'x str` yields `&'x str` pieces whatever the lifetime of the pattern.
+
+`widest` relies on the same expansion from the caller's side. Each `line` is a `&'t String`, so calling `pick` on it returns a `&'t str`, which can be stored in `best` and returned. Had the bound named one fixed lifetime, the function could not call `pick` on borrows of its own choosing.
+
+```rust
+fn column<'a>(separator: &'a str, index: usize) -> impl Fn(&str) -> &str + 'a {
+    move |line| line.split(separator).nth(index).unwrap_or("")
+}
+
+fn widest<'t>(lines: &'t [String], pick: impl Fn(&str) -> &str) -> &'t str {
+    let mut best = "";
+    for line in lines {
+        let piece = pick(line);
+        if piece.len() > best.len() {
+            best = piece;
+        }
+    }
+    best
+}
+```
 
 ## Variance: when a longer lifetime may stand in for a shorter one
 id: variance

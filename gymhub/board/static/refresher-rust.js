@@ -252,7 +252,7 @@ export default course("Rust", [
       pitfall: "Type parameters can enforce the order of operations but cannot validate arbitrary text on their own."},
   ]],
   ["16 · Declarative macros and testing", [
-    {exercises: "macro_syntax", lesson: "macro_syntax",
+    {exercises: "macro_syntax map_macro", lesson: "macro_syntax",
       title: "Read a macro_rules definition",
       rule: "Match expressions as syntax and expand them into an ordinary Rust block.",
       trace: "$($item:expr),* matches a comma-separated list of expressions.",
@@ -264,7 +264,7 @@ export default course("Rust", [
       pitfall: "Testing only the numeric result can miss duplicate side effects."},
   ]],
   ["17 · Binary I/O and byte order", [
-    {exercises: "byte_order", lesson: "byte_order",
+    {exercises: "byte_order patch_length", lesson: "byte_order",
       title: "Read a binary header with Cursor",
       rule: "Use explicit byte order for binary data and read_exact for a fixed-size field.",
       trace: "u16::from_be_bytes([0, 3]) == 3",
@@ -377,7 +377,7 @@ export default course("Rust", [
       rule: "A method on a borrowing struct chooses between the lifetime of &self and the lifetime of the data the struct points to.",
       trace: "fn get(&self, key: &str) -> Option<&'a str>\nThe value outlives the Config.",
       pitfall: "With an elided result lifetime the value is tied to &self and cannot be used after the struct is dropped."},
-    {exercises: "closure_lifetimes", lesson: "closure_lifetimes",
+    {exercises: "closure_lifetimes column_picker", lesson: "closure_lifetimes",
       title: "Closures, trait objects and lifetimes",
       rule: "A closure that captures a reference has that reference's lifetime. Write it as + 'a on impl Fn or Box<dyn Fn>.",
       trace: "F: for<'x> Fn(&'x str) -> &'x str\nfirst_word qualifies, and so does |line| line.trim()",
