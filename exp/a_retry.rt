@@ -1,0 +1,49 @@
+#[total]
+pub fn solve(delays: &[u8], budget: u8) -> Vec<u8>
+    ensures { result ≡ specs.plan budget delays.now }
+{
+    let mut remaining = budget;
+    let mut out = Vec::new();
+    for &delay in delays {
+        if delay > remaining {
+            return out;
+        }
+        remaining -= delay;
+        out.push(delay);
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", solve(&[2, 0, 1, 4], 3));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌
+from native.Bool use leb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub plan : ℕ → List ℕ → List ℕ
+plan budget [] = []
+plan budget (x ∷ rest) = cond (leb x budget) (x ∷ plan (budget - x) rest) []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use plan
+from std.List use ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-delay = λ now. now.out ++ plan now.remaining now.delay-iterator ≡ plan now.budget now.delays.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
