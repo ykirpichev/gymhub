@@ -21,13 +21,16 @@ async function check(browser, width) {
   await page.waitForSelector("#local-form");
 
   await page.goto(base + "/guest#/papers/flash-attention/quick");
-  for (const step of ["problem","equation","backward","new","recall"]) {
-    await page.click("#step-" + step + " .paper-reveal");
-    if (step !== "recall") await page.click("#step-" + step + " .paper-next");
+  for (const step of ["problem","new","equation","backward","recall"]) {
+    if (step==="new" || step==="equation") {
+      await page.click("#step-" + step + " .fa-check summary");
+      await page.click("#step-" + step + " .paper-reveal");
+    }
+    await page.click("#step-" + step + " .paper-next");
   }
   assert.equal(await page.getAttribute("[data-paper-signin]", "href"), "/?signin=1#/papers/flash-attention/quick/recall");
   const merge = "#/gym/flash-attention/shard_merge";
-  const next = page.locator("#step-recall .paper-next");
+  const next = page.locator("[data-practice] > a");
   assert.equal(await next.getAttribute("href"), "/?signin=1" + merge);
   await next.click();
   await login();
@@ -39,6 +42,7 @@ async function check(browser, width) {
   await page.waitForSelector("#step-recall[open]");
   assert.equal(new URL(page.url()).hash, "#/papers/flash-attention/quick/recall");
   assert.equal(await page.locator(".paper-step.done").count(), 5);
+  await page.click("#step-recall .fa-extra summary");
   await page.click('#prove a[href="' + merge + '"]');
   await editor.fill("# original solution");
   await page.click("#btn-test");

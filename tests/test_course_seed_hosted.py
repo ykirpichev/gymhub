@@ -235,3 +235,19 @@ def test_complete_revision_costs_one_read_and_incomplete_claims_retry(board, mon
     assert meter.pending["reads"] == 1 and meter.pending["writes"] == 0
     _change(root)
     assert deploy() == {"hello": "uploaded"}
+
+
+def test_sync_uploads_a_changed_course_without_a_deploy(tmp_path, monkeypatch):
+    """The fast path for course-only merges (gcp.sh sync-courses): pack the named courses and upload them now."""
+    store, blobs = SqliteStore(str(tmp_path / "board.db")), FileBlobs(tmp_path / "blobs")
+    monkeypatch.chdir(Path(courses.__file__).resolve().parents[1])
+    course = min(Path("gymhub/curricula").glob("*.gym.md"), key=lambda p: p.stat().st_size).as_posix()
+    gym_id = Path(course).name.removesuffix(".gym.md")
+    first = courses.sync([course], store, blobs, ADMINS, log=lambda _: None)
+    assert first == {gym_id: "uploaded"}
+    assert store.get("settings", "activity")["at"] > 0
+    assert courses.sync([course], store, blobs, ADMINS, log=lambda _: None) == {gym_id: "skipped"}
+    with pytest.raises(ValueError):
+        courses.sync(["deploy/gcp.sh"], store, blobs, ADMINS)
+    with pytest.raises(ValueError):
+        courses.sync([course], store, blobs, ADMINS, ref="main", repo="o/r")

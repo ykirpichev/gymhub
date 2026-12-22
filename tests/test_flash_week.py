@@ -27,13 +27,16 @@ def combine(left, right):
 """
 
 
-def test_driver_with_real_grader(tmp_path):
+def test_driver_with_real_grader(tmp_path, monkeypatch):
     from gymhub import courses, packages
+    from gymhub.runner import slices
     from gymkit.gym import load_gym
     from gymkit.runner import run_functional
 
     [course] = courses.courses(only=[GYM])
-    gym = load_gym(packages.unpack(courses._pack(course), tmp_path / "course").root)
+    package = packages.unpack(courses._pack(course), tmp_path / "course")
+    monkeypatch.setattr(slices, "SLICES", tmp_path / "slices")
+    gym = load_gym(slices.gym_slice(package.root))
     exercise = gym.load(SLUG)
     for i, (source, ok) in enumerate([(flashweek.STARTER, False), (SOLUTION, True),
                                       ("def combine(a, b): return a", False)]):

@@ -28,6 +28,9 @@
 #   deploy/gcp.sh ai-key openai|anthropic|modal store a tutor model key (gymhub/llm.py; read from stdin;
 #                                               modal = a Modal proxy token "id.secret" for Qwen4/DeepSeek);
 #                                               pick the model on Admin > AI spend after a deploy
+#   deploy/gcp.sh sync-courses <commit> <path>... upload these gymhub/curricula courses, read at <commit>, to
+#                                               staging now (a Cloud Run job with staging's image), no deploy:
+#                                               deploy.yml's fast path for pushes that change only course text
 #   deploy/gcp.sh status                        print the URL and what is configured
 #   deploy/gcp.sh domain <name>                 serve the production board at your own domain (Cloud Run
 #                                               domain mapping) and print the DNS records to add
@@ -527,6 +530,43 @@ print(revision.get("status", {}).get("imageDigest") or "-", env.get("GYMHUB_COMM
   DEPLOY_IMAGE="$image" DEPLOY_COMMIT="$commit" DEPLOY_HAS_PLANNER="$has_planner" cmd_deploy production
 }
 
+cmd_sync_courses() {
+  need_project
+  local commit="${1:-}" staging="$SERVICE-staging" job found image sa env
+  shift || true
+  if [[ ! "$commit" =~ ^[0-9a-f]{40}$ || $# -eq 0 ]]; then
+    echo "usage: deploy/gcp.sh sync-courses <full commit sha> gymhub/curricula/<id>.gym.md..." >&2
+    exit 1
+  fi
+  # Staging's own image, account and store settings: the job writes where staging's board reads.
+  found="$(gcloud run services describe "$staging" --project "$PROJECT_ID" --region "$REGION" --format=json \
+    | "$PYTHON" -c 'import json, sys
+service = json.load(sys.stdin)
+spec = service["spec"]["template"]["spec"]
+container = spec["containers"][0]
+keep = ("GYMHUB_STORE", "GYMHUB_STORE_PREFIX", "GYMHUB_BLOBS", "GYMHUB_ADMIN_EMAILS", "GYMHUB_ALLOWED_EMAILS",
+        "GOOGLE_CLOUD_PROJECT")
+env = "@".join(e["name"] + "=" + e.get("value", "") for e in container.get("env", []) if e.get("name") in keep)
+image = service.get("status", {}).get("latestReadyRevisionName") and container["image"]
+print(image or "-", spec.get("serviceAccountName") or "-", env or "-")')"
+  read -r image sa env <<< "$found"
+  if [[ "$image" == - || "$sa" == - || "$env" != *GYMHUB_STORE=* ]]; then
+    echo "$staging has no ready revision with GYMHUB_STORE: deploy staging first." >&2
+    exit 1
+  fi
+  job="$staging-courses"
+  local args="-m,gymhub.courses,sync,--ref,$commit,--repo,${GITHUB_REPOSITORY:-ykirpichev/gymhub}" path
+  for path in "$@"; do
+    [[ "$path" =~ ^gymhub/curricula/[a-z0-9][a-z0-9_-]*\.gym\.md$ ]] || { echo "not a course: $path" >&2; exit 1; }
+    args="$args,$path"
+  done
+  echo "Uploading $* (commit ${commit:0:12}) to $staging with its image $image"
+  gcloud run jobs deploy "$job" --project "$PROJECT_ID" --region "$REGION" --quiet \
+    --image "$image" --service-account "$sa" --set-env-vars "^@^$env" \
+    --command python --args "$args" --max-retries 0 --task-timeout 600 --memory 1Gi \
+    --execute-now --wait
+}
+
 deploy_workers() {
   local service="$1" sa="$2" max="$3" env="$4" number="$5" workers="$1-workers" image url
   local hosted_secrets="${6:-}" suffix
@@ -982,6 +1022,7 @@ case "${1:-}" in
   anthropic-key) cmd_anthropic_key ;;
   ai-key) shift; cmd_ai_key "$@" ;;
   status) cmd_status ;;
+  sync-courses) shift; cmd_sync_courses "$@" ;;
   domain) shift; cmd_domain "$@" ;;
-  *) sed -n '2,35p' "$0"; exit 1 ;;
+  *) sed -n '2,38p' "$0"; exit 1 ;;
 esac
