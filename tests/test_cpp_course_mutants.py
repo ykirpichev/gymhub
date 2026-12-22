@@ -365,6 +365,17 @@ MUTANTS = {
         "compile: the key is a reference": ("std::remove_cvref_t<std::invoke_result_t<Key&, std::ranges::range_reference_t<R>>>", "std::invoke_result_t<Key&, std::ranges::range_reference_t<R>>"),
         "compile: needs random access": ("for (++it; it != last; ++it)", "for (it = it + 1; it != last; ++it)"),
     },
+    "backup_plan": {
+        "seven days old is still recent": ("< ch::days{7}", "<= ch::days{7}"),
+        "a year has 365 days": ("today.year() / today.month() - month < ch::months{12}", "ch::sys_days{today} - ch::sys_days{b.date} < ch::days{365}"),
+        "counts the same month of last year": ("< ch::months{12}", "<= ch::months{12}"),
+        "keeps the oldest of the month": ("std::max(it->second, b.date)", "std::min(it->second, b.date)"),
+        "the databases share a month": ("newest.try_emplace({b.database, ", "newest.try_emplace({\"\", ", "newest.at({b.database, ", "newest.at({\"\", "),
+        "accepts February 30": ("    if (!when.ok()) return std::nullopt;\n", ""),
+        "accepts a missing name": ("name.size() < 1 + date_size", "name.size() < date_size"),
+        "forgets the months without recent backups": ("recent || (within_a_year && ", "recent || (within_a_year && today.month() == b.date.month() && "),
+        "ignores empty lines silently": ("            ++ignored;", "            if (!line.empty()) ++ignored;"),
+    },
     "owned_slab": {
         "move assignment drops the old buffer": ("            slab_free(p_);\n            p_ =", "            p_ ="),
         "the source keeps its pointer": ("p_(std::exchange(other.p_, nullptr)), n_", "p_(other.p_), n_"),
