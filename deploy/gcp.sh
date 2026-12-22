@@ -546,7 +546,7 @@ spec = service["spec"]["template"]["spec"]
 container = spec["containers"][0]
 keep = ("GYMHUB_STORE", "GYMHUB_STORE_PREFIX", "GYMHUB_BLOBS", "GYMHUB_ADMIN_EMAILS", "GYMHUB_ALLOWED_EMAILS",
         "GOOGLE_CLOUD_PROJECT")
-env = "@".join(e["name"] + "=" + e.get("value", "") for e in container.get("env", []) if e.get("name") in keep)
+env = "|".join(e["name"] + "=" + e.get("value", "") for e in container.get("env", []) if e.get("name") in keep)
 image = service.get("status", {}).get("latestReadyRevisionName") and container["image"]
 print(image or "-", spec.get("serviceAccountName") or "-", env or "-")')"
   read -r image sa env <<< "$found"
@@ -562,7 +562,7 @@ print(image or "-", spec.get("serviceAccountName") or "-", env or "-")')"
   done
   echo "Uploading $* (commit ${commit:0:12}) to $staging with its image $image"
   gcloud run jobs deploy "$job" --project "$PROJECT_ID" --region "$REGION" --quiet \
-    --image "$image" --service-account "$sa" --set-env-vars "^@^$env" \
+    --image "$image" --service-account "$sa" --set-env-vars "^|^$env" \
     --command python --args "$args" --max-retries 0 --task-timeout 600 --memory 1Gi \
     --execute-now --wait
 }
