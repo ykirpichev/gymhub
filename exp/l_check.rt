@@ -1,0 +1,61 @@
+#[total]
+pub fn solve(digits: &[u8]) -> u8
+    requires { specs.Digits digits.now }
+    ensures { result ≡ specs.number 0 digits.now % 97 }
+{
+    let mut rest = 0u8;
+    for &digit in digits {
+        rest = ((rest as u16 * 10 + digit as u16) % 97) as u8;
+    }
+    rest
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", solve(&[1, 0, 0]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≤◌, ⊤
+from std.List use List, [], ◌∷◌
+
+abbrev pub Digits : List ℕ → Type 0
+Digits [] = ⊤
+Digits (x ∷ rest) = (x ≤ 9) × Digits rest
+
+-- The number that the digits write, after a first part
+abbrev pub number : ℕ → List ℕ → ℕ
+number first [] = first
+number first (digit ∷ rest) = number (first * 10 + digit) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌%◌, ◌<◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use number
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-digit = λ now. (now.rest < 97)
+      × (number now.rest now.digit-iterator % 97 ≡ number 0 now.digits.now % 97);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌%◌, ◌+◌, ◌*◌
+from std.List use List, [], ◌∷◌
+from Rattle.dock.specs use number
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- Two first parts with the same remainder lead to the same remainder
+pub same-rest : (a b : ℕ) (digits : List ℕ) → a % 97 ≡ b % 97 → number a digits % 97 ≡ number b digits % 97
+same-rest a b [] same = same
+same-rest a b (digit ∷ rest) same =
+    let step : (a * 10 + digit) % 97 ≡ (b * 10 + digit) % 97 = omega same in
+    same-rest (a * 10 + digit) (b * 10 + digit) rest step
+
+pub reduce : (a digit : ℕ) (rest : List ℕ)
+    → number ((a * 10 + digit) % 97) rest % 97 ≡ number (a * 10 + digit) rest % 97
+reduce a digit rest = same-rest ((a * 10 + digit) % 97) (a * 10 + digit) rest omega
+
+pub ruleset default_tactic = (auto, reduce)

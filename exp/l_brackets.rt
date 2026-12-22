@@ -1,0 +1,51 @@
+#[total]
+pub fn solve(text: &[u8]) -> u8
+    requires { length text.now ≤ 255 }
+    ensures { result ≡ cond (specs.balanced 0 text.now) 1 0 }
+{
+    let mut depth = 0u8;
+    for &x in text {
+        if x == b'(' {
+            depth += 1;
+        } else if x == b')' {
+            if depth == 0 {
+                return 0;
+            }
+            depth -= 1;
+        }
+    }
+    if depth == 0 { 1 } else { 0 }
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", solve(b"(a(b))"));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use eqb
+from std.Bool use Bool, cond, false
+from std.List use List, [], ◌∷◌
+
+-- 40 is an opening bracket, 41 a closing one
+abbrev pub balanced : ℕ → List ℕ → Bool
+balanced depth [] = eqb depth 0
+balanced depth (x ∷ rest) =
+  cond (eqb x 40) (balanced (depth + 1) rest)
+    (cond (eqb x 41) (cond (eqb depth 0) false (balanced (depth - 1) rest))
+      (balanced depth rest))
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌≤◌
+from native.List use length
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use balanced
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. (now.depth + length now.x-iterator ≤ 255)
+      × (balanced now.depth now.x-iterator ≡ balanced 0 now.text.now);
+}

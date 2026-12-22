@@ -1,0 +1,35 @@
+#[total]
+fn checksum(data: &[u8]) -> u8
+    ensures { result ≡ specs.total data.now % 256 }
+{
+    let mut sum = 0u8;
+    for &x in data {
+        sum = sum.wrapping_add(x);
+    }
+    sum
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", checksum(&[200, 100, 50]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌+◌, ◌%◌
+from Rattle.dock.crate.given use checksum-given
+from Rattle.dock.specs use total
+
+abbrev pub checksum {𝓁} : checksum-given {𝓁, _}
+checksum = record {
+  loop-x = λ now. (now.sum + total now.x-iterator) % 256 ≡ total now.data.now % 256;
+}

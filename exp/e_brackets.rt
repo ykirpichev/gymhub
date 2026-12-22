@@ -1,0 +1,40 @@
+#[total]
+fn never_falls(data: &[u8]) -> bool
+    ensures { result ≡ specs.rising 0 data.now }
+{
+    let mut last = 0;
+    for &x in data {
+        if x < last {
+            return false;
+        }
+        last = x;
+    }
+    true
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", never_falls(&[2, 5, 5]), never_falls(&[2, 5, 4]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub rising : ℕ → List ℕ → Bool
+rising _ [] = true
+rising last (x ∷ rest) = cond (leb last x) (rising x rest) false
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use never_falls-given
+from Rattle.dock.specs use rising
+
+abbrev pub never_falls {𝓁} : never_falls-given {𝓁, _}
+never_falls = record {
+  loop-x = λ now. rising now.last now.x-iterator ≡ rising 0 now.data.now;
+}
