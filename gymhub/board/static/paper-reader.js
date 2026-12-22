@@ -5,36 +5,30 @@
 const paperReader = (() => {
   const flash = {
     version: "2205.14135v2", page: 6, figureStep: "problem",
-    short: {
-      problem: [2, "Figure 2 shows why attention can run faster while doing more arithmetic. FlashAttention keeps small blocks of scores and probabilities on chip and recomputes probabilities during the backward pass. Traffic through GPU main memory (HBM) falls from 40.3 to 4.4 GB. On the A100, runtime falls from 41.7 to 7.3 ms even as arithmetic rises from 66.6 to 75.2 GFLOPs."],
-      equation: [5, "Suppose a tile averages the values 2 and 6 to get 4. Another tile holds 10. A plain average of 4 and 10 loses track of how much each tile counts. Store the maximum score m and the total weight ℓ alongside each average. At the shared maximum M, a tile weighs ℓ × exp(m − M). In the lab, move the last score and watch when a plain average works."],
-      backward: [2, "Consider the first key from the example. Its score was 0. The row ended with maximum ln 4 and total weight 1.5. During training the GPU can reconstruct that key’s probability as exp(0 − ln 4) / 1.5 = 1/6, use it for the gradient and discard it again."],
-      new: [2, "Online softmax was already known. FlashAttention combines tiling, fusion and recomputation to reduce memory traffic while keeping dense attention exact up to rounding."],
-      recall: [4, "Close your notes. Merge the two devices’ results from memory."]
-    },
+    short: Object.fromEntries(flashReader.steps.map(s=>[s.id,[s.minutes,s.aid]])),
     idea: "Compute exact attention for 1,024 tokens. Each head produces 1,048,576 scores and as many probabilities. Instead of saving both matrices in GPU memory, FlashAttention keeps a running weighted average on chip. On one A100, this cut attention time from 41.7 to 7.3 ms.",
     title: "Less traffic, even with more arithmetic",
     caption: "Figure 2 · Forward and backward attention on one A100, GPT-2 medium, batch 64, 16 heads, head size 64, sequence length 1,024.",
     series: ["Standard", "FlashAttention"],
-    rows: [["HBM traffic", 40.3, 4.4, " GB"], ["Runtime", 41.7, 7.3, " ms"], ["Arithmetic", 66.6, 75.2, " GFLOPs"]],
+    rows: [["GPU memory traffic (HBM)", 40.3, 4.4, " GB"], ["Runtime", 41.7, 7.3, " ms"], ["Arithmetic", 66.6, 75.2, " GFLOPs"]],
     result: "For GPT-2 medium, the attention operation ran about 5.7× faster. It moved 35.9 GB less data through GPU main memory per measured forward and backward pass, even with 8.6 billion extra floating-point operations.",
     limit: "These timings cover the attention operation. Whole-model speedup depends on the other layers, the hardware and the sequence length. Dense attention still does quadratic work.",
     takeaway: "When an operation is limited by memory bandwidth, check how many bytes it moves before optimizing its FLOP count.",
     regions: {
-      1: [98,310,515,503], 2: [68,67,545,322], 4: [68,538,545,703],
-      5: [68,492,545,565], 6: [67,67,546,211], 7: [68,551,546,675],
-      8: [68,304,546,451], 9: [329,344,548,472], 21: [68,108,548,583]
+      1: [98,300,515,503], 2: [68,67,545,320], 4: [68,112,545,215],
+      5: [68,485,545,565], 6: [110,78,285,139],
+      8: [68,110,546,224], 21: [68,338,548,396]
     },
-    claims: {
-      problem: [[70,70,249,202],[365,70,547,202],[110,85,281,132]],
-      equation: [[68,619,546,652]], backward: [[68,232,546,274]],
-      new: [null,[68,109,546,221]]
-    },
-    diagramRegions: {2:[68,177,546,254]},
-    reads: {equation: [[68,67,546,154]], backward: [[68,177,546,254]], new: [null,null,[68,610,546,725]]}
+    reads: {
+      problem:[null,[68,327,546,414]],
+      new:[null,[68,540,546,700]],
+      equation:[[68,67,546,154],null],
+      backward:[[68,177,546,265]],
+      recall:[null,null,[68,621,546,652]]
+    }
   };
   const loop = {
-    version: "2612.20507v1", page: 11, figureStep: "results",
+    version: "2612.20507v1", page: 11, figureStep: "results", labStep:"method", experiment:paperLabs.loop,
     idea: "One token needs two passes through the model. Another needs four. LoopServe checks after each pass so the GPU can reuse a free slot. Those checks cost time. With Inkling, early exit served 32% more requests per second on GSM8K and 16% fewer on ShareGPT at the same latency threshold.",
     title: "Early exit helps on only one of these workloads",
     caption: "Figure 11 and §6.2 · Inkling 2 Mini. Capacity is the request rate at three times fixed-depth vLLM’s low-load latency.",
@@ -124,7 +118,7 @@ const paperReader = (() => {
       experiment:paperLabs.experiment(source,method)};
   }
 
-  async function prepare(source, route, quickPath) {
+  async function prepare(source, route) {
     let guide = source.id === "flash-attention" ? flash : source.id === "loopserve" ? loop : null;
     if (guide && guide.version.split("v")[0] !== source.arxiv) guide = null;
     if (!guide) {
@@ -132,18 +126,21 @@ const paperReader = (() => {
       guide = companion(source, (await guides())[source.arxiv]);
     }
     const mode = route === "skim" ? "skim" : ["quick", "understand"].includes(route) ? "understand" : "master";
-    const paper = mode === "understand" && guide === flash ? quickPath(source) : source;
-    // Keep the original /quick itinerary for pilot links and bookmarks.
-    const legacy = route === "quick" && guide === flash;
+    // Existing deep links share one guide. Preserve the saved notebook route.
+    const story=paperLessons.get({...source,guide});
+    if (guide===flash || story) return {...source,guide,singlePath:true,
+      ...(story ? paperLessons.prepare(source,guide,story) : {}),mode:route==="master"?"master":"understand",
+      legacy:route==="quick",pdf:"https://arxiv.org/pdf/"+guide.version};
+    const paper=source;
     const steps = paper.steps.map(step => {
-      const short = mode === "understand" && !legacy && guide.short[step.id];
+      const short = mode === "understand" && guide.short[step.id];
       const deep = mode === "master" && guide.deep?.[step.id];
       if (short) return {...step, minutes:short[0], aid:short[1],
         expanded:!step.recall && !paper.quick && step.aid !== short[1] ? step.aid : ""};
       if (deep) return {...step, minutes:step.minutes + deep[0], exercise:deep};
       return step;
     });
-    return {...paper, steps, guide, mode, legacy, pdf:"https://arxiv.org/pdf/" + guide.version,
+    return {...paper, steps, guide, mode, pdf:"https://arxiv.org/pdf/" + guide.version,
       masterMinutes:Math.max(45,source.steps.reduce((n,s) => n + s.minutes,0)),
       prediction_first:paper.prediction_first || steps.some(s => s.prediction)};
   }
@@ -201,13 +198,10 @@ const paperReader = (() => {
       <h3>Practical takeaway</h3><p>${esc(g.takeaway)}</p>`;
   }
 
-  function summary(paper, prediction = "") {
+  function summary(paper) {
     const g = paper.guide, skim = paper.mode === "skim";
     const map = paperWorkspace.html(paper);
-    if (!skim && paperLessons.get(paper)) return "";
-    const extra = paperLessons.get(paper)
-      ? paperLessons.opening(paper) + paperLessons.help(paper,"problem") : "";
-    return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${extra}${prediction}${map}${figure(paper)}${findings(paper)}
+    return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${map}${figure(paper)}${findings(paper)}
         <a class="button primary" href="#/papers/${paper.id}/understand/${esc(paperWorkspace.method(paper).id)}">Walk through the method →</a></article>`
       : map;
   }
@@ -220,15 +214,7 @@ const paperReader = (() => {
       return `<details class="pr-derive"><summary>Work through the equation</summary>
         <p>${esc(paper.guide.walkthrough)}</p></details>`;
     }
-    if (!step.lab) return "";
-    return `<details class="pr-derive">
-      <summary>Why multiply the mass by exp(m − M)?</summary>
-      <p>Write the output as a weighted sum divided by the total weight. Subtracting the same maximum M from every score scales both sums equally, so their ratio stays the same.</p>
-      <p>A block used its own maximum m. To put its weights on the shared scale, split each exponential into two factors.</p>
-      <p><b>exp(s − M) = exp(s − m) × exp(m − M)</b></p>
-      <p>The second factor is constant within the block. Multiply the block’s mass ℓ and its weighted sum ℓO by that factor. Add the corrected sums across blocks, then divide by the corrected total mass.</p>
-      <a data-source="5" data-decomposition href="https://arxiv.org/pdf/2205.14135#page=5">See the decomposition on p. 5</a>
-    </details>`;
+    return "";
   }
 
   function bind(root, paper) {
@@ -250,7 +236,7 @@ const paperReader = (() => {
       let box = g.regions?.[n] || (n === g.page ? g.focus : null);
       if (link.hasAttribute("data-figure") && g === loop) box = [51,65,561,306];
       if (link.hasAttribute("data-prototype")) box = loop.claims.results[1];
-      if (link.hasAttribute("data-theorem")) box = flash.claims.equation[0];
+      if (link.hasAttribute("data-theorem")) box = flash.reads.recall[2];
       if (link.hasAttribute("data-decomposition")) box = flash.reads.equation[0];
       if (link.hasAttribute("data-lab-source")) {
         const method = paper.steps.find(s=>s.id===g.labStep);
@@ -266,12 +252,11 @@ const paperReader = (() => {
       for (const [selector,regions] of [[".paper-read a",g.reads],[".paper-claims a",g.claims]]) {
         section.querySelectorAll(selector).forEach((link,i) => {
           const n = Number(link.hash.split("=")[1]);
-          // The short FlashAttention path has different page links and only one claim.
-          const overrides = paper.quick && id !== "backward" ? null : regions;
           const excerpt = selector === ".paper-read a"
             ? g.anchors?.[n + " " + step.read[i][0]] || step.claims?.find(c => c[1] === n)?.[2]
             : step.claims[i][2];
-          targets.set(link,[n,overrides?.[id]?.[i] || g.regions?.[n] || excerpt]);
+          const measured=paper.story && n===g.page && (id==="recall" || id==="results" && !i);
+          targets.set(link,[n,regions?.[id]?.[i] || (measured && g.focus) || g.regions?.[n] || excerpt]);
           link.textContent = link.textContent.replace(" ↗","");
         });
       }
@@ -351,11 +336,15 @@ const paperReader = (() => {
     // Reuse the page's verified passage for companion links. Passing null
     // bypasses this default when the notebook restores an exact selection.
     const passage = n => g.regions?.[n] || [...targets.values()].find(([p,box])=>p===n && box)?.[1];
+    function show(n,box=passage(n),noteId) {
+      if (paper.singlePath) setStop(stops.findIndex(s=>JSON.stringify(targets.get(s.link))===JSON.stringify([n,box])));
+      return pdf.show(n,box,noteId);
+    }
     return {
       connect:(...args)=>pdf.connect(sectionTarget,...args),
       capture:pdf.capture,
       align:(n,box=passage(n))=>pdf.align(n,box),
-      show:(n,box=passage(n),noteId)=>pdf.show(n,box,noteId)
+      show
     };
   }
   return {prepare, modes, comparison, figure, summary, outcome, derivation, viewer:paperScroll.viewer, bind};

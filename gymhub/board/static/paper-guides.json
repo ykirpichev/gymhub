@@ -656,7 +656,16 @@
       "13 Table 4, proprietary vs open-weight adapting model": "Adapting the same frozen skills with a proprietary and an open-weight model.",
       "4 Section 2, Related Work: skills and experience for agents": "Skills and experience for agents.",
       "6 Section 3.2, task skills (format caveat)": "This organization is one simple instantiation",
-      "14 Section 4.5.2, joint multi-instance distillation": "4.5.2 Joint multi-instance distillation"
+      "14 Section 4.5.2, joint multi-instance distillation": "4.5.2 Joint multi-instance distillation",
+      "2 Figure 1, weights vs. skills": "Figure 1. From weights to skills.",
+      "5 Section 3.1, Problem formulation": "3.1 Problem Formulation",
+      "6 Figure 2, example artifacts": "An example of the artifacts in OpenSauce.",
+      "7 Section 3.4, Adaptation procedure": "3.4 Skill Adaptation and Deployment",
+      "10 Table 2, summary of transfer": "Summary of cross-platform transfer.",
+      "11 Section 4.2, reliability after first success": "Reliability after the first success.",
+      "12 Table 3, comparison with VLA/WAM": "Comparison with learning-based adaptation.",
+      "4 Section 2, Skills and experience for agents": "Skills and experience for agents.",
+      "3 Section 1, scope statement": "This work validates a new possibility rather than proposing a method for distilling skills."
     }
   },
   "2612.21234": {
