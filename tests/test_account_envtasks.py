@@ -7,7 +7,6 @@ import pytest
 
 from gymhub import accounts
 from gymhub.blobs import open_blobs
-from gymhub.envtasks import competitions
 from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
 from tests.test_envtasks_profiles import _team_attempt
 from tests.test_envtasks_teamwork import _env_tasks_on  # noqa: F401  (fixture)
@@ -23,7 +22,7 @@ def test_export_and_delete_cover_task_sessions_teams_standings_and_profiles(boar
     eid = session["entrant_id"]
     store.set("task_feedback", sid, {"session_id": sid, "uid": eve_id, "realistic": 4})
     store.set("interview_requests", eve_id, {"uid": eve_id, "email": "eve@example.com"})
-    cid = competitions.week_id()
+    cid = "week-2026-W50"
     store.set("competitions", cid, {"competition_id": cid, "starts_at": 1.0, "tasks": []})
     store.set("standings", cid, {"competition_id": cid, "entries": {
         eid: {"name": "Pair", "owner_uid": ann_id, "tasks": {}}, f"solo_{eve_id}": {"name": "Eve", "owner_uid": eve_id, "tasks": {}}}})

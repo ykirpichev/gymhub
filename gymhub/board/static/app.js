@@ -1783,7 +1783,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     if (bet > 0) body.options = { ...(body.options || {}), bet };
     if (week && action === "run") body.options = {check_id:data.check_id};
     if (review && action === "test") body.options = { ...(body.options || {}), review: true, check_id: data.check_id };
-    const target = ["run", "test", "bench"].includes(action) && runOnTarget($("run-on"));
+    const target = ["run", "test", "bench"].includes(action) && runOnTarget($("run-on"), action);
     if (target) body.target = target;
     if (action === "run" && cases) {
       const custom = cases.read();
@@ -1894,6 +1894,8 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
 
 // ---------- Run on: where a job runs, and where it ran ---------------------------------------------
 
+const TWO_GPUS = "T4:2"; // an optional Run with NCCL (gymhub/flashgpu.py); Submit records a pass on the CPU
+
 // The "Run on" choice is kept per gym in this browser: null is Auto (any machine that can take it).
 function readRunOn(gymId) {
   try {
@@ -1904,7 +1906,7 @@ function readRunOn(gymId) {
 }
 
 function writeRunOn(gymId, target) {
-  if (["B200", "H100"].includes(target?.cloud)) return; // never persist a paid lab target
+  if (["B200", "H100", TWO_GPUS].includes(target?.cloud)) return; // never persist a paid lab target
   try {
     if (target) localStorage.setItem(`gymhub:run-on:${gymId}`, JSON.stringify(target));
     else localStorage.removeItem(`gymhub:run-on:${gymId}`);
@@ -1912,6 +1914,7 @@ function writeRunOn(gymId, target) {
 }
 
 function targetName(target) {
+  if (target?.cloud === TWO_GPUS) return "Cloud 2 × T4 (Modal)";
   if (target?.cloud) return `Cloud ${target.cloud} (Modal)`;
   return target ? target.runner || target.pool_machine || "" : "";
 }
@@ -1952,10 +1955,11 @@ async function fillRunOn(select, gymId, slug, lang) {
     : "Run on: Auto picks any machine that can run it";
 }
 
-function runOnTarget(select) {
+function runOnTarget(select, action = "run") {
   if (!select || !select.value) return null;
   try {
-    return JSON.parse(select.value);
+    const target = JSON.parse(select.value);
+    return target.cloud === TWO_GPUS && action !== "run" ? null : target;
   } catch {
     return null;
   }
@@ -2303,8 +2307,7 @@ async function route() {
     if (guided || parts[0] === "gyms" || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
     const section = guided ? "gyms" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "arena", "scenarios", "scenario", "skills", "replay", "workspace"].includes(parts[0]) ? "gyms" : "home";
     highlightNav(section);
-    if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
-    else if (parts[0] === "admin") await renderAdmin();
+    if (parts[0] === "admin") await renderAdmin();
     else if (parts[0] === "account" || parts[0] === "settings") await renderAccount();
     else if (parts[0] === "profile" && !parts[1]) await renderProfile();
     else if (location.hash === flashJourney.check) await renderProblem("flash-attention", "shard_merge", true);
@@ -2331,7 +2334,6 @@ async function route() {
     else if (parts[0] === "scenarios" && state.me.env_tasks) await renderScenarios();
     else if (parts[0] === "scenario" && parts.length === 2 && state.me.env_tasks) await renderScenario(parts[1]);
     else if (parts[0] === "replay" && parts.length === 2 && state.me.env_tasks) await renderSharedReplay(parts[1]);
-    else if (parts[0] === "challenge" && state.me.env_tasks) await renderEnvChallenge(parts[1] || "current");
     else if (parts[0] === "challenge") location.replace("#/gyms");
     else if (parts[0] === "teams" && state.me.env_tasks) await renderEnvTeams();
     else if (parts[0] === "profile" && state.me.env_tasks) await renderEnvProfile(parts[1] || "");
@@ -3011,7 +3013,6 @@ async function renderAdmin() {
   view.innerHTML = `
     <h2 class="page-title">Admin</h2>
     <p><a href="#/ml100/reports">Review reported ML 100 solutions</a></p>
-    ${state.me.arena_preview ? `<p><a href="#/admin/arena">Arena standings preview</a></p>` : ""}
     <section class="panel" id="metrics-panel"><h3>Product metrics</h3><p class="muted small">Loading…</p></section>
     ${state.me.env_tasks && state.me.user?.is_admin ? `<section class="panel" id="env-pilot"><h3>Workspace pilot</h3>
       <button id="env-pilot-load">Load costs, feedback and host controls</button></section>` : ""}

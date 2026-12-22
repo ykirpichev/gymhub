@@ -215,6 +215,8 @@ def takes(store: Store, job: dict, host_id: str, cache: dict | None = None, *, h
     host = host or {}
     if not enabled():
         return False
+    if flashgpu.selected(job) == flashgpu.PAIR:  # a CPU lab on two GPUs; reserve_native checks the allowance
+        return bool(host.get("gpu_fallback") and flashgpu.PAIR in host.get("flash_gpus", []) and job.get("bundle") and job.get("uid"))
     if wants_rattle(job):
         if host.get("rattle_modal") is not True:
             return False
@@ -272,6 +274,9 @@ def status(store: Store, uid: str) -> dict:
 def note(store: Store, job: dict) -> str | None:
     """What to tell the submitter when the fallback would grade their job, or None when it would not.
     `job` is the routed job (gym, uid, requires, action, bundle)."""
+    if flashgpu.selected(job) == flashgpu.PAIR:
+        return ("Running on two T4 GPUs with NCCL (Modal). This run counts toward today’s cloud allowance and is not "
+                "recorded. Submit records a pass on the CPU.")
     cpu = wants_cpu(job)
     if not (wants_gpu(job) or cpu) or not _job_hosts(store, job, cpu):
         return None
@@ -298,11 +303,12 @@ def note(store: Store, job: dict) -> str | None:
 
 def wake_if_needed(store: Store, job: dict) -> bool:
     """Start the on-demand host now when it would take this job (it has no schedule)."""
-    cpu = wants_cpu(job)
-    if not (cpu or wants_gpu(job)) or not (hosts := _job_hosts(store, job, cpu)):
+    device = flashgpu.selected(job)
+    cpu = wants_cpu(job) and not device
+    if not (cpu or device or wants_gpu(job)) or not (hosts := _job_hosts(store, job, cpu)):
         return False
-    if flashgpu.targets(job):
-        hosts = [h for h in hosts if flashgpu.selected(job) in h.get("flash_gpus", [])]
+    if flashgpu.targets(job) or device:
+        hosts = [h for h in hosts if device in h.get("flash_gpus", [])]
     if scratchpad(job):
         hosts = [h for h in hosts if job.get("target") == {"cloud": _scratch_device(store, job, h)}]
     if not hosts or not takes(store, job, "", host=hosts[0]):
@@ -319,15 +325,15 @@ def wake_if_needed(store: Store, job: dict) -> bool:
 def _native_cost(device: str) -> float:
     from gymhub.envtasks import spend
 
-    return spend.price({"gpu": device, "seconds": flashgpu.MAX_SECONDS, "cpu": 1, "memory_mb": 4096}) or float("inf")
+    return spend.price({"gpu": device, **flashgpu.limits(device)}) or float("inf")
 
 
 def native_choices(store: Store, job: dict) -> list[dict]:
     """Advertise only targets supported by an active, admin-owned host."""
     from gymhub.envtasks import spend
 
-    devices = flashgpu.targets(job)
-    if not devices or not wants_gpu(job) or not job.get("uid") or not job.get("bundle"):
+    devices = flashgpu.offered(job)
+    if not devices or not (wants_gpu(job) or devices == (flashgpu.PAIR,)) or not job.get("uid") or not job.get("bundle"):
         return []
     ready = _ready(store)
     uid = job["uid"]
@@ -340,8 +346,9 @@ def native_choices(store: Store, job: dict) -> list[dict]:
             continue
         cost = _native_cost(device)
         reason = "Insufficient daily cloud allowance for this GPU." if cost > remaining else ""
-        result.append({"target": {"cloud": device}, "kind": "cloud", "name": f"Cloud {device} (Modal)",
-                       "hardware": f"{flashgpu.MAX_SECONDS} s limit · up to ${cost:.3f}", "blocked": reason})
+        result.append({"target": {"cloud": device}, "kind": "cloud", "name": f"Cloud {flashgpu.name(device)} (Modal)",
+                       "hardware": ("Run only · " if device == flashgpu.PAIR else "")
+                       + f"{flashgpu.limits(device)['seconds']} s limit · up to ${cost:.3f}", "blocked": reason})
     return result
 
 

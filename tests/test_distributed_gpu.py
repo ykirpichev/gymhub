@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
-import socket
+import shutil
 import subprocess
 import sys
 
@@ -28,10 +28,12 @@ def lab(tmp_path_factory):
 
 SIMULATIONS = {"rank_groups", "collective_mismatch", "weighted_gradient", "sharded_sgd",
                "row_parallel", "vocab_softmax", "expert_exchange", "dist_link", "dist_algorithm",
-               "dist_topology", "dist_bucket", "dist_scale", "dist_memory"}
+               "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_pipeline_schedule",
+               "dist_recompute", "dist_deadlock"}
 DISTRIBUTED = {"dist_gradient", "dist_linear", "dist_softmax", "dist_ring", "dist_ddp",
                "dist_fsdp", "dist_mlp", "dist_moe", "dist_overlap", "dist_cross_entropy",
-               "dist_adamw", "dist_attention", "dist_attention_backward", "dist_ring_attention",
+               "dist_adamw", "dist_accumulate", "dist_mesh", "dist_pipeline", "dist_attention",
+               "dist_attention_backward", "dist_ring_attention", "dist_ulysses", "dist_measure",
                "dist_transformer_forward", "dist_transformer_backward", "dist_transformer_train",
                "dist_transformer_text", "dist_transformer_resume", "dist_transformer_profile", "dist_transformer_recover"}
 
@@ -45,6 +47,12 @@ QUIZZES = {
     "dist_moe": "dist_moe_quiz",
     "dist_overlap": "dist_overlap_quiz",
     "dist_adamw": "dist_adam_quiz",
+    "dist_accumulate": "dist_accumulate_quiz",
+    "dist_recompute": "dist_recompute_quiz",
+    "dist_ulysses": "dist_ulysses_quiz",
+    "dist_measure": "dist_nccl_quiz",
+    "dist_mesh": "dist_mesh_quiz",
+    "dist_pipeline_schedule": "dist_pipeline_quiz",
     "dist_link": "dist_link_quiz",
     "dist_algorithm": "dist_algorithm_quiz",
     "dist_topology": "dist_topology_quiz",
@@ -65,6 +73,8 @@ QUIZZES = {
     "dist_transformer_profile": "dist_transformer_profile_quiz",
     "dist_transformer_recover": "dist_transformer_recover_quiz",
 }
+# This reviews earlier chapters instead of opening a coding exercise.
+REVIEWS = {"dist_choose_quiz"}
 
 
 def test_path_teaches_each_layout_before_its_exercises(lab):
@@ -75,15 +85,20 @@ def test_path_teaches_each_layout_before_its_exercises(lab):
         "rank_groups", "collective_mismatch", "weighted_gradient", "sharded_sgd",
         "row_parallel", "vocab_softmax", "expert_exchange", "dist_gradient", "dist_linear",
         "dist_softmax", "dist_ring", "dist_ddp", "dist_fsdp", "dist_mlp", "dist_moe",
-        "dist_overlap", "dist_cross_entropy", "dist_adamw", "dist_link", "dist_algorithm",
-        "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_attention",
-        "dist_attention_backward", "dist_ring_attention",
+        "dist_overlap", "dist_cross_entropy", "dist_adamw", "dist_accumulate",
+        "dist_mesh", "dist_deadlock", "dist_pipeline_schedule", "dist_pipeline",
+        "dist_link", "dist_algorithm",
+        "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_recompute", "dist_attention",
+        "dist_attention_backward", "dist_ring_attention", "dist_ulysses",
         "dist_transformer_forward", "dist_transformer_backward", "dist_transformer_train",
         "dist_transformer_text", "dist_transformer_resume", "dist_transformer_profile", "dist_transformer_recover",
+        "dist_measure",
     ]
-    assert {p["slug"] for p in items if p["kind"] not in ("lesson", "code")} == set(QUIZZES.values())
+    assert {p["slug"] for p in items if p["kind"] not in ("lesson", "code")} == {*QUIZZES.values(), *REVIEWS, "dist_design"}
     for i, item in enumerate(items):
-        if item["slug"] in QUIZZES:
+        if item["slug"] in REVIEWS:
+            assert items[i - 1]["kind"] == "lesson"
+        elif item["slug"] in QUIZZES:
             assert items[i - 2]["kind"] == "lesson"
             assert items[i - 1]["slug"] == QUIZZES[item["slug"]]
         elif item["kind"] == "code":
@@ -103,6 +118,11 @@ def test_quizzes_grade_answers_and_keep_explanations_for_feedback(lab):
         "dist_moe_quiz": [0, 5, 2],
         "dist_overlap_quiz": ["Both launch A with zeros"],
         "dist_adam_quiz": ["The new raw m is 0.054"],
+        "dist_accumulate_quiz": [2, 0, 256],
+        "dist_recompute_quiz": [100, 250, 24],
+        "dist_ulysses_quiz": [2, 1024, 75],
+        "dist_mesh_quiz": [5, 1, 2, 5],
+        "dist_pipeline_quiz": [64, 37.5, 18.75],
         "dist_link_quiz": [21, 15, 6],
         "dist_algorithm_quiz": [14, 42, 60],
         "dist_topology_quiz": [40, 60],
@@ -122,12 +142,15 @@ def test_quizzes_grade_answers_and_keep_explanations_for_feedback(lab):
         "dist_transformer_resume_quiz": [8, 4, 7],
         "dist_transformer_profile_quiz": [3000, 25, 75],
         "dist_transformer_recover_quiz": [9, 3, 8],
+        "dist_choose_quiz": ["Broadcast the weights", "Reduce-scatter", "All-reduce the output with SUM",
+                             "All-reduce a MAX", "Exchange counts", "Send them to a single neighbor"],
+        "dist_nccl_quiz": ["`wait()` made the GPU stream wait", "Calling `torch.cuda.synchronize()`"],
     }
-    assert set(answers) == set(QUIZZES.values())
+    assert set(answers) == set(QUIZZES.values()) | REVIEWS
     for slug, expected in answers.items():
         meta, key = lab.meta(slug), keys[slug]
         kind = meta["kind"]
-        assert lab.hints(slug) and key["explanation"] and meta["minutes"] <= 2
+        assert lab.hints(slug) and key["explanation"] and meta["minutes"] <= (3 if slug == "dist_choose_quiz" else 2)
         if kind == "fill":
             ids = kinds.BLANK.findall(meta["text"])
             response = dict(zip(ids, map(str, expected), strict=True))
@@ -206,32 +229,32 @@ def test_torchrun_editorials(lab, tmp_path, size):
     dist = pytest.importorskip("torch.distributed")
     if not dist.is_gloo_available():
         pytest.skip("the PyTorch build needs Gloo")
-    # Apply the three worked answers to a copy of the downloaded starter.
+    # Apply the worked answers to a copy of the downloaded starter.
     source = STARTER.read_text()
+    # torchrun ignores --master-addr without a port, then hangs on machines that cannot resolve their own name.
+    assert "torchrun --master-addr" not in source + "".join(map(lab.statement, lab.slugs()))
     for slug in ("weighted_gradient", "row_parallel", "vocab_softmax"):
         assert "PyTorch lab solution" not in lab.editorial(slug)
         assert "dist.all_reduce(" not in lab.editorial(slug)
-    for slug in ("dist_gradient", "dist_linear", "dist_softmax"):
+    for slug in ("dist_gradient", "dist_linear", "dist_softmax", "dist_measure"):
         solution, = re.findall(r"```python\n(def .*?)\n```", lab.editorial(slug), re.S)
         signature = solution.splitlines()[0]
         start = source.index(signature)
         source = source[:start] + solution + source[source.index("\n\n", start):]
     script = tmp_path / STARTER.name
     script.write_text(source)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
     env = os.environ.copy()
     if sys.platform == "darwin":
         env["GLOO_SOCKET_IFNAME"] = "lo0"
     run = subprocess.run(
-        [sys.executable, "-m", "torch.distributed.run", "--master-addr=127.0.0.1",
-         f"--master-port={port}", f"--nproc-per-node={size}", str(script), "all"],
+        [sys.executable, "-m", "torch.distributed.run", "--local-addr=127.0.0.1",
+         f"--nproc-per-node={size}", str(script), "all"],
         env=env, capture_output=True, text=True, timeout=60,
     )
     assert run.returncode == 0, run.stdout + run.stderr
-    for task in ("gradient", "linear", "softmax"):
+    for task in ("gradient", "linear", "softmax", "measure"):
         assert f"PASS {task} on {size} ranks (gloo)" in run.stdout
+    assert "GB/s" in run.stdout and len(re.findall(r"^ +\d+ +[\d.]+ +\d+% +[\d.]+$", run.stdout, re.M)) == 5
 
 
 def test_exported_project_restarts_with_the_same_training_state(lab, tmp_path):
@@ -244,12 +267,9 @@ def test_exported_project_restarts_with_the_same_training_state(lab, tmp_path):
     script.write_text(source + "\n\n_MILESTONE = 5\n" + launcher)
 
     def train(ranks, steps, destination, *options):
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
         result = subprocess.run(
-            [sys.executable, "-m", "torch.distributed.run", "--master-addr=127.0.0.1",
-             f"--master-port={port}", f"--nproc-per-node={ranks}", str(script),
+            [sys.executable, "-m", "torch.distributed.run", "--local-addr=127.0.0.1",
+             f"--nproc-per-node={ranks}", str(script),
              "--steps", str(steps), "--save", destination, *options],
             cwd=tmp_path, capture_output=True, text=True, timeout=60,
         )
@@ -298,12 +318,9 @@ def test_recovery_export_replays_minibatches(lab, tmp_path):
                       + "\n_MILESTONE = 7\n" + STARTER.with_name("transformer_run.py").read_text())
 
     def launch(size, steps, *options, expected_error=None):
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
         run = subprocess.run(
-            [sys.executable, "-m", "torch.distributed.run", "--master-addr=127.0.0.1",
-             f"--master-port={port}", f"--nproc-per-node={size}", str(script), "--steps", str(steps),
+            [sys.executable, "-m", "torch.distributed.run", "--local-addr=127.0.0.1",
+             f"--nproc-per-node={size}", str(script), "--steps", str(steps),
              "--window", "12", "--batch", "2", "--accumulate", "2", "--warmup", "3", *options],
             cwd=tmp_path, capture_output=True, text=True, timeout=90)
         if expected_error:
@@ -470,6 +487,119 @@ def test_advanced_graders_reject_plausible_errors(lab, tmp_path, slug, original,
         problem.call(load_module(file), [3])
 
 
+@pytest.mark.parametrize(("slug", "size", "original", "mistake", "message"), [
+    ("dist_mesh", 2, "dist.broadcast(w, src=col, group=cols[col])", "pass", "expected .*broadcast"),
+    ("dist_mesh", 4, "dist.all_reduce(pred, group=rows[row])", "dist.all_reduce(pred)", "expected .*members"),
+    ("dist_mesh", 4, "dist.all_reduce(grad, group=cols[col])", "dist.all_reduce(grad, group=rows[row])", "expected .*members"),
+    ("dist_mesh", 4, "/ (size // width)", "/ size", "not close"),
+    ("dist_pipeline", 3, ".mean() / micro", ".mean()", "not close"),
+    ("dist_pipeline", 3, "dist.send(inputs.grad, rank - 1)", "dist.send(torch.zeros_like(inputs), rank - 1)", "not close"),
+    ("dist_pipeline", 2, "(total if last else None)", "total", "Only the last rank knows the loss"),
+    ("dist_accumulate", 2, "if flags:", "if bad:", "skipped should be True on every rank"),
+    ("dist_accumulate", 3, "total += grad.float()", "total = (total.half() + grad).float()", "not close"),
+    ("dist_accumulate", 2, "(scale * count)", "(scale * len(counts))", "not close|division by zero"),
+    ("dist_measure", 2, "        sync()\n        start", "        start", "median with"),
+    ("dist_measure", 2, "        sync()\n        times", "        times", "median with"),
+    ("dist_measure", 3, "op=dist.ReduceOp.MAX", "op=dist.ReduceOp.SUM", "one MAX"),
+    ("dist_measure", 3, "times.append(clock() - start)",
+     "times.append(clock() - start)\n        dist.all_reduce(torch.zeros(1))", "after the last measurement"),
+    ("dist_ulysses", 2, "view(3, B, p, H // p, D).permute(2, 0, 3, 1, 4)", "view(3, p, H // p, B, D).permute(1, 0, 2, 3, 4)", "not close"),
+    ("dist_ulysses", 3, "out.view(H // p, p, B, D).transpose(0, 1)", "out.view(p, H // p, B, D)", "not close"),
+])
+def test_combined_layouts_reject_plausible_errors(lab, tmp_path, slug, size, original, mistake, message):
+    source = lab.references(slug)["python"].read_text()
+    assert source.count(original) == 1
+    file = tmp_path / "solution.py"
+    file.write_text(source.replace(original, mistake))
+    with pytest.raises(AssertionError, match=message):
+        load_gym(lab.root).load(slug).call(load_module(file), [size])
+
+
+def test_design_model_answer_can_be_submitted(lab):
+    meta, key = lab.meta("dist_design"), packages.answer_keys(lab)["dist_design"]
+    criteria = re.findall(r"^\d+\. ", key["rubric"], re.M)
+    prompt = []
+
+    def grader(statement, rubric, answer):
+        prompt.append((statement, rubric, answer))
+        return {"score": met / len(criteria), "criteria": [], "feedback": ""}
+
+    # One missed criterion still passes. Two do not.
+    for met, ok in [(7, True), (6, True), (5, False)]:
+        result = kinds.grade("essay", meta, key, key["explanation"], statement=lab.statement("dist_design"),
+                             essay_grader=grader)
+        assert result["ok"] is ok and result["score"] == met / 7
+    assert "40 billion" in prompt[0][0] and "480 GB" in prompt[0][1]
+
+
+def test_planning_solutions_match_exhaustive_search(lab):
+    from itertools import product
+    import random
+
+    gym = load_gym(lab.root)
+    place, cut, keep = (gym.load(f"dist_{name}").reference for name in ("topology", "bucket", "recompute"))
+    rng = random.Random(17)
+    for _ in range(60):
+        slots = rng.choice([[2, 2], [1, 3], [2, 1, 2], [3, 3]])
+        n = sum(slots)
+        edges = [[rng.randrange(n), rng.randrange(n), rng.randint(0, 6), rng.randint(0, 3)] for _ in range(8)]
+        layouts = [hosts for hosts in product(range(len(slots)), repeat=n)
+                   if [hosts.count(h) for h in range(len(slots))] == slots]
+        costs = [(sum(m * k for a, b, m, k in edges if hosts[a] != hosts[b]), list(hosts)) for hosts in layouts]
+        assert place(slots, edges) == list(min(costs))
+
+        n = rng.randint(1, 7)
+        ready = sorted(rng.randint(0, 20) for _ in range(n))
+        sizes, times = ([rng.randint(1, 6) for _ in range(n)] for _ in range(2))
+        startup, budget = rng.randint(0, 5), rng.randint(1, sum(sizes))
+        tails, choices = [], []
+        for ends in product([False, True], repeat=n - 1):
+            finish = start = kept = group = largest = extra = 0
+            for i, end in enumerate((*ends, True)):
+                if end:
+                    finish = max(finish, ready[i]) + startup + sum(sizes[start:i + 1])
+                    start, group, kept = i + 1, 0, kept + sizes[i]
+                else:
+                    group, extra = group + sizes[i], extra + times[i]
+                    largest = max(largest, group)
+            tails.append(finish - ready[-1])
+            if kept + largest <= budget:
+                choices.append([extra, kept + largest])
+        assert cut(ready, sizes, startup, [1])[2] == min(tails)
+        assert keep(sizes, times, budget) == min(choices, default=[-1, -1])
+
+
+def test_mesh_grader_accepts_device_mesh(lab, tmp_path):
+    source = lab.references("dist_mesh")["python"].read_text()
+    start, end = source.index("    rows ="), source.index("    w = w.clone()")
+    source = source[:start] + """
+    from torch.distributed.device_mesh import init_device_mesh
+    mesh = init_device_mesh("cpu", (size // width, width), mesh_dim_names=("replica", "shard"))
+""" + source[end:].replace("cols[col]", 'mesh.get_group("replica")').replace("rows[row]", 'mesh.get_group("shard")')
+    file = tmp_path / "solution.py"
+    file.write_text(source)
+    load_gym(lab.root).load("dist_mesh").call(load_module(file), [4])
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node for the reader")
+def test_every_activity_has_a_refresher_card_and_chapter_opening(lab):
+    script = (STARTER.parent / "course-stories.js").read_text() + """
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const library = (await import("./refresher-distributed-gpu.js")).default;
+const items = JSON.parse(readFileSync(0, "utf8"));
+const story = courseStory({id: "distributed-gpu"}, items);
+const cards = library.sections.flatMap(s => Object.values(s.cards).flatMap(c =>
+  c.aliases.split(" ").map(slug => ({slug, track: s.title}))));
+const order = (a, b) => a.slug < b.slug ? -1 : 1;
+assert.deepEqual(cards.sort(order), items.toSorted(order));
+for (const {track} of items) assert.ok(story.chapters.get(track), track);
+"""
+    items = [{"slug": p["slug"], "track": p["track"]} for p in packages.public_catalog(lab)["problems"]]
+    subprocess.run(["node", "--input-type=module", "-e", script], cwd=STARTER.parent,
+                   input=json.dumps(items), text=True, check=True)
+
+
 @pytest.mark.parametrize("size", [2, 3])
 @pytest.mark.parametrize("slug", ["dist_ring", "dist_ring_attention", "dist_ddp", "cache", "history"])
 def test_distributed_contracts(lab, tmp_path, slug, size):
@@ -505,7 +635,7 @@ def test_distributed_contracts(lab, tmp_path, slug, size):
         message = "Streaming check"
     else:
         send = "chunks[send]" if slug == "dist_ring" else "tile"
-        first = src.index("            " + ("incoming =" if slug == "dist_ring" else "recv = dist.irecv"))
+        first = src.index("            # NCCL needs one side to receive first.")
         last = src.index("            " + ("if phase == 0:" if slug == "dist_ring" else "tile = buf"), first)
         src = src[:first] + f"""            if r == 0:
                 dist.isend({send}, (r + 1) % p).wait()

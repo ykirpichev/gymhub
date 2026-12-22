@@ -26,8 +26,7 @@ def repo(tmp_path, monkeypatch):
         "tests/ui/check_page.cjs": "",
         "tests/conftest.py": "",
         "tests/test_pool.py": "",
-        "tests/test_benchmark_firestore.py": "",
-        "tests/test_native_verifier_docker.py": "",
+        "tests/test_store_firestore.py": "",
         "tests/test_envtasks_verify.py": "",
         "pool/db.py": "",
         "pyproject.toml": "",
@@ -81,16 +80,15 @@ def test_a_course_change_runs_the_tests_that_name_it(repo):
 def test_unrelated_suites_stay_idle(repo):
     result = ci.plan(ci.affected(["docs/changes.md", "README.md"]))
     assert all(not result[group]["files"] for group in ("pytest", "firestore", "postgres"))
-    assert not any(result[group] for group in ("native", "bounded", "docker"))
+    assert not result["docker"]
     pool = ci.plan(ci.affected(["pool/db.py"]))
     assert pool["postgres"]["files"] == "tests/test_pool.py"
     assert not pool["firestore"]["files"]
-    assert not pool["native"] and not pool["docker"]
-    checks = ci.plan(ci.affected(["tests/test_benchmark_firestore.py", "tests/test_envtasks_verify.py",
-                                  "tests/test_native_verifier_docker.py"]))
-    assert checks["firestore"]["files"] == "tests/test_benchmark_firestore.py"
+    assert not pool["docker"]
+    checks = ci.plan(ci.affected(["tests/test_store_firestore.py", "tests/test_envtasks_verify.py"]))
+    assert checks["firestore"]["files"] == "tests/test_store_firestore.py"
     assert not checks["postgres"]["files"]
-    assert checks["native"] and checks["docker"] and not checks["bounded"]
+    assert checks["docker"]
 
 
 @pytest.mark.parametrize("path", ["pyproject.toml", "tests/conftest.py", "tests/deleted.py", "unknown.txt"])
@@ -102,8 +100,8 @@ def test_main_and_unavailable_base_use_complete_matrices(repo, monkeypatch):
     full = ci.for_base("")
     assert full["pytest"]["files"] == "tests"
     assert full["pytest"]["shards"] == [f"{n}/8" for n in range(1, 9)]
-    assert len(full["postgres"]["shards"]) == 2 and len(full["firestore"]["shards"]) == 6
-    assert full["native"] and full["bounded"] and full["docker"]
+    assert len(full["postgres"]["shards"]) == 2 and len(full["firestore"]["shards"]) == 1
+    assert full["docker"]
 
     def fail(command):
         raise subprocess.CalledProcessError(128, command)
@@ -124,43 +122,9 @@ def test_diff_uses_whole_pr_and_nul_delimiters(repo, monkeypatch):
     assert ci.for_base("base") == ci.plan(None)
 
 
-def test_arena_runs_only_when_arena_changes(repo, monkeypatch):
-    for name in ("tests/test_benchmark_budgets.py", "tests/test_arena_preview_ui.py",
-                 "gymhub/envtasks/benchmarks/budgets.py"):
-        (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text("")
-    changed = []
-    monkeypatch.setattr(subprocess, "check_output", lambda command: "\0".join(changed).encode())
-
-    changed[:] = ["pyproject.toml"]
-    full = ci.for_base("base")
-    files = full["pytest"]["files"].split()
-    assert full["pytest"]["full"] and "tests/test_other.py" in files
-    assert not any("benchmark_" in f or "native_" in f or "arena_" in f for f in files)
-    assert not full["firestore"]["files"] and not full["native"] and not full["bounded"]
-    assert full["docker"] and full["postgres"]["files"] == "tests/test_pool.py"
-
-    changed[:] = ["tests/test_other.py", "tests/test_benchmark_firestore.py"]
-    assert ci.for_base("base") == ci.plan({"other", "benchmark_firestore"})
-    changed[:] = ["gymhub/envtasks/benchmarks/budgets.py", "pyproject.toml"]
-    assert ci.for_base("base") == ci.plan(None)
-    changed[:] = ["tests/test_other.py"]
-    assert not ci.for_base("base")["pytest"]["full"]
-
-
-@pytest.mark.parametrize("path", ["gyms.lock", "tests/fixtures/benchmarks/native-current.json"])
-def test_native_task_ids_checked_on_pin_or_fixture_change(repo, monkeypatch, path):
-    monkeypatch.setattr(subprocess, "check_output", lambda command: path.encode())
-    plan = ci.for_base("base")
-    assert "tests/test_benchmark_native.py" in plan["pytest"]["files"].split()
-    assert plan["pytest"]["full"] and not plan["native"] and not plan["bounded"]
-
-
-def test_firestore_workflow_starts_for_every_arena_path():
+def test_firestore_workflow_starts_for_the_store_and_its_tests():
     yaml = pytest.importorskip("yaml")
     from pathlib import Path
-    workflow = Path(ci.__file__).parents[1] / ".github/workflows/benchmark-firestore.yml"
+    workflow = Path(ci.__file__).parents[1] / ".github/workflows/firestore.yml"
     paths = yaml.safe_load(workflow.read_text())[True]["pull_request"]["paths"]
-    for prefix in ci.ARENA_PATHS:
-        pattern = prefix + ("**" if prefix.endswith("/") else "" if "." in prefix.rsplit("/", 1)[-1] else "*")
-        assert pattern in paths, pattern
+    assert {"gymhub/store.py", *(f"tests/test_{name}.py" for name in ci.FIRESTORE)} <= set(paths)

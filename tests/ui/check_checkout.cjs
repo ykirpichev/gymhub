@@ -17,8 +17,7 @@ async function check(browser, width) {
   const errors = [], posts = [];
   const me = {user:{name:"Engineer",uid:"ann"}, env_tasks:true, auth:"local", can_run:true,
     hosted_agents:{launch_available:true, models:[{name:"DeepSeek", default:true}]}};
-  const data = {task, sessions:[], remote:{available:true}, week:{title:"Weekly",competition_id:"arena"},
-    attempt_policy:{id:"arena-policy"}, weekly_task:{id:task.id,team:true}};
+  const data = {task, sessions:[], remote:{available:true}};
   page.on("pageerror", e=>errors.push(e.message));
   await page.route("**/*", route=>{
     const req = route.request(), url = new URL(req.url()), key = url.pathname;
@@ -66,7 +65,6 @@ async function check(browser, width) {
   await fits();
   await capture("done");
   assert.deepEqual(posts,[]);
-  assert.equal(await page.locator("#env-attempt-mode").inputValue(),"challenge");
   await button("Open practice workspace").click();
   await guide.getByText("Test workspace unavailable").waitFor();
   assert.deepEqual(posts,[
@@ -88,7 +86,7 @@ async function check(browser, width) {
   assert.match(await page.locator("#env-work").innerText(),/reward 0.2/);
   await capture("result");
   await button("View full task and start options ↓").click();
-  assert(await page.locator("#env-attempt-mode").isVisible());
+  assert(await page.locator("#env-attempt-policy").count());
   assert(await page.getByText("Read TEAM.md").isVisible());
   await fits();
   data.sessions[0].task_version_id = "previous-version";

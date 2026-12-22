@@ -222,9 +222,7 @@ def is_team(version: dict | None) -> bool:
 
 def init(session: dict, version: dict) -> dict:
     """The team block a new session of a team task starts with: the starter leads, every other member
-    is a worker; no reviewer until the lead names one. The weekly team challenge requires a reviewer, so
-    there a person who starts the attempt also reviews: a new team (the board's "Play with your agents")
-    can merge and submit without a setup step; the lead can hand the role on from the team panel."""
+    is a worker; no reviewer until the lead names one."""
     starter = (session.get("started_by") or {}).get("id") or session.get("uid")
     members = [member["id"] for member in (session.get("entrant") or {}).get("members") or []]
     if members and starter not in members and all(m.get("kind") == "agent" for m in session["entrant"]["members"]):
@@ -235,8 +233,7 @@ def init(session: dict, version: dict) -> dict:
         if len(members) > 1:
             roles[members[1]] = ["worker", "reviewer"]
     else:
-        human = any(m.get("id") == starter and m.get("kind") == "human" for m in (session.get("entrant") or {}).get("members") or [])
-        roles = {starter: ["lead", "reviewer"] if human and session.get("competition_id") else ["lead"]}
+        roles = {starter: ["lead"]}
     for member in members:
         roles.setdefault(member, ["worker"])
     kinds = {m.get("kind") for m in (session.get("entrant") or {}).get("members") or []}
@@ -244,7 +241,7 @@ def init(session: dict, version: dict) -> dict:
     # instructions in the team chat (teamboard.directed). Agents-only teams (swarms) work on their own.
     directed = starter in members and kinds >= {"human", "agent"}
     return {"roles": roles, "assignments": {}, "merges": 0, "checks": 0, "directed": directed,
-            "requires_reviewer": bool(session.get("competition_id")),
+            "requires_reviewer": False,
             "main": {"rev": 0, "snapshot_key": "", "components": {}, "reward": None, "merge_id": ""}}
 
 
