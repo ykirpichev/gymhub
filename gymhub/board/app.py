@@ -1724,12 +1724,15 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         if gpufallback.chosen(routed):  # "Run on: Cloud T4": start the on-demand host now
             gpufallback.wake_if_needed(store, {**routed, "id": job_id})
     else:
-        warning = _no_machine_warning(user, request.gym, requires, bool(bundle), job=routed)
+        runners = list(store.recent("runners", "heartbeat_at", 50))
+        warning = _no_machine_warning(user, request.gym, requires, bool(bundle), job=routed, runners=runners)
         if warning and request.action in gpufallback.ACTIONS:
             # None of their machines can grade it: the cloud grader may (gymhub/gpufallback.py), started now.
             routed_job = {**routed, "id": job_id}
             warning = gpufallback.note(store, routed_job) or warning
             gpufallback.wake_if_needed(store, routed_job)
+        # Only a note: a busy machine of their own is no reason to start the paid cloud grader.
+        warning = warning or _busy_warning(user, request.gym, requires, bool(bundle), routed, runners)
     if warning:
         reply["warning"] = warning
     return reply
@@ -1794,10 +1797,26 @@ def _gradable(user: User, gym_id: str, doc: dict, runners: list) -> bool:
     return doc.get("machine_ready", True) is not False or routing.on_pool(grader.get("capabilities"), full)
 
 
-def _no_machine_warning(user: User, gym: str, requires: dict, bundle: bool = False, job: dict | None = None) -> str | None:
+def _busy_warning(user: User, gym: str, requires: dict, bundle: bool, job: dict, runners: list) -> str | None:
+    """When every machine that could take the job is in the middle of another one: which one, and with what."""
+    full, first = {"gym": gym, "uid": user.uid, "bundle": bundle, **job}, None
+    while True:
+        grader, *_ = _find_grader(user, gym, requires, bundle, job, runners)
+        if grader is None:
+            return first
+        runner_id = next(key for key, doc in runners if doc is grader)
+        note = runtargets.busy_with(store, runner_id, grader, full)
+        if note is None:
+            return None
+        first = first or note
+        runners = [item for item in runners if item[0] != runner_id]
+
+
+def _no_machine_warning(user: User, gym: str, requires: dict, bundle: bool = False, job: dict | None = None,
+                        runners: list | None = None) -> str | None:
     """Say so when no online machine this user may use can run the job (it waits in the queue). A
     pool bridge counts with the pool's capabilities for the jobs it grades there (gymhub/routing.py)."""
-    grader, reasons, online, private = _find_grader(user, gym, requires, bundle, job)
+    grader, reasons, online, private = _find_grader(user, gym, requires, bundle, job, runners)
     if grader is not None:
         return None
     if reasons:

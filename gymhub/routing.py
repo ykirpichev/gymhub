@@ -42,8 +42,8 @@ def trusts_jobs() -> bool:
     return os.environ.get("GYMHUB_TRUST_JOBS", "").strip().lower() in ("1", "true", "yes")
 
 
-LANG_TOOLS = {"cuda": ["nvcc"], "cpp": ["g++"], "rust": ["rustc"], "rattle": ["rattle"]}
-TOOL_NAMES = {"rattle": "the native Rattle proof grader", "nvcc": "the CUDA toolkit (nvcc)", "g++": "a C++ compiler (g++)", "rustc": "the Rust compiler (rustc)"}  # in messages
+LANG_TOOLS = {"cuda": ["nvcc"], "triton": ["triton"], "cpp": ["g++"], "rust": ["rustc"], "rattle": ["rattle"]}
+TOOL_NAMES = {"rattle": "the native Rattle proof grader", "nvcc": "the CUDA toolkit (nvcc)", "triton": "Triton", "g++": "a C++ compiler (g++)", "rustc": "the Rust compiler (rustc)"}  # in messages
 GPU_GYMS = {"gpu", "llm"}  # used when a gym document does not say (published before requirements existed)
 BENCHMARK_CAPABILITIES = frozenset({"benchmark/snapshot@1", "benchmark/git_patch@1", "benchmark/native_solution@1"})
 BENCHMARK_UNAVAILABLE = "Benchmark execution is not available on this worker."
@@ -81,6 +81,9 @@ def benchmark_job(job: dict) -> bool:
 def requirements(gym_id: str, gym_doc: dict | None, lang: str) -> dict:
     declared = (gym_doc or {}).get("requires")
     gpu = bool(declared.get("gpu")) if isinstance(declared, dict) else gym_id in GPU_GYMS
+    if not lang:  # asked about the gym as a whole: a gym with one language needs that language's tools
+        langs = [item.get("id") for item in (gym_doc or {}).get("langs") or [] if isinstance(item, dict)]
+        lang = langs[0] if langs == ["triton"] else lang
     return tool_requirements(gpu, list(LANG_TOOLS.get(lang, [])))
 
 
@@ -288,6 +291,10 @@ def unmet(capabilities: dict | None, requires: dict | None) -> str | None:
     if requires.get("gpu") and not capabilities.get("gpus"):
         return "an NVIDIA GPU"
     tools = set(capabilities.get("tools") or [])
+    # Only a runner that says it has no Triton (`triton: false`, the Jetson image) is refused: runners from
+    # before this was reported, pool bridges and the cloud GPU say nothing, and are trusted as before.
+    if capabilities.get("triton") is not False:
+        tools.add("triton")
     missing = [TOOL_NAMES.get(tool, tool) for tool in requires.get("tools", []) if tool not in tools]
     return ", ".join(missing) if missing else None
 
