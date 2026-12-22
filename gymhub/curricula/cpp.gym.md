@@ -28516,63 +28516,253 @@ The threads live in a block of their own. At its end, `jthread` waits for all of
 A version with `std::async` for each address is also possible. A semaphore then limits the calls: the loop takes a place before it starts the next one. But this starts 200 threads for 200 addresses, where `limit` threads are enough.
 
 # 20 · Bits, compile time and performance
-Bit manipulation with <bit>, work the compiler does before the program runs, and how to measure and speed up code.
+Work with single bits, let the compiler calculate tables, give a request its own memory, and make a program faster by measuring it.
 
-## Bits, bytes and <bit>
+## Work with single bits
 id: cpp_bits
+minutes: 10
+summary: Set, clear and test bits with masks, take a number apart with shifts, and avoid the traps of signed types.
+concepts: bitwise operators, masks, shifts, hexadecimal, unsigned types
+
+**Goal:** store several small facts in one number. You need the integer types from chapter 1.
+
+A file system stores for each file whether you may read, write and run it. With a `bool` each, that is three bytes per file. A processor, a network protocol or a file format often has space for only one number. Then each **bit** of this number is one fact.
+
+### Bits have positions
+
+A number is a row of bits. Bit 0 is on the right and has the value 1, bit 1 has the value 2, bit 2 has the value 4, and so on. `0b` starts a binary number, and `0x` a hexadecimal one. One hexadecimal digit is exactly four bits:
+
+| Decimal | Binary | Hexadecimal |
+|---|---|---|
+| 5 | `0b0101` | `0x5` |
+| 15 | `0b1111` | `0xF` |
+| 255 | `0b1111'1111` | `0xFF` |
+
+### The operators
+
+They work on every position separately. For `a = 0b1100` and `b = 0b1010`:
+
+| Write | Name | A result bit is 1 if | Result |
+|---|---|---|---|
+| `a & b` | and | both bits are 1 | `0b1000` |
+| `a \| b` | or | at least one bit is 1 | `0b1110` |
+| `a ^ b` | xor | the bits are different | `0b0110` |
+| `~a` | not | the bit was 0 | all bits turned over |
+| `1u << 3` | shift left | moves all bits 3 places to the left | `0b1000` |
+| `a >> 2` | shift right | moves all bits 2 places to the right | `0b0011` |
+
+### Four things to do with one bit
+
+A **mask** is a number in which only the interesting bits are 1:
+
+```cpp
+const std::uint32_t mask = 1u << 4;      // only bit 4
+flags |= mask;                           // set
+flags &= ~mask;                          // clear: keep everything except bit 4
+flags ^= mask;                           // turn over
+if (flags & mask) { … }                  // test: is any bit left?
+```
+
+### Take a number apart
+
+A color such as `0xFF8800` contains three bytes: red, green, blue. Shift the interesting part to the right end, then cut off the rest with a mask:
+
+```cpp
+const std::uint32_t green = (color >> 8) & 0xFF;            // 0x88
+const std::uint32_t back = (red << 16) | (green << 8) | blue;
+```
+
+You saw the same idea in chapter 17, when the log wrote its numbers byte by byte.
+
+### Traps
+
+| Trap | Why | Do this |
+|---|---|---|
+| `1 << 40` | `1` is an `int` with 32 bits. Undefined | `1ull << 40` or `std::uint64_t{1} << 40` |
+| `x << 32` for a 32-bit `x` | A shift by the full width or more is undefined | Treat this case separately |
+| Signed types | `-8 >> 1` is -4: from the left come copies of the sign | Use unsigned types for bits |
+| `flags & mask == 0` | `==` is evaluated first | `(flags & mask) == 0` |
+| `std::uint8_t` | Calculations with it have the type `int`, and `<<` on a stream prints it as a character | Convert the result, print with `int(x)` |
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <cstdint>
+#include <iostream>
+#include <string>
+
+// One bit for each permission.
+constexpr std::uint32_t kRead = 1u << 0, kWrite = 1u << 1, kRun = 1u << 2;
+
+std::string describe(std::uint32_t permissions) {
+    std::string text = "---";
+    if (permissions & kRead) text[0] = 'r';
+    if (permissions & kWrite) text[1] = 'w';
+    if (permissions & kRun) text[2] = 'x';
+    return text;
+}
+
+int main() {
+    std::uint32_t file = kRead | kWrite;                      // two facts in one number
+    assert(file == 0b011);
+    file &= ~kWrite;
+    file |= kRun;
+    assert(describe(file) == "r-x");
+    file ^= kRun;
+    file ^= kRun;                                             // twice: as before
+    assert(file == 0b101);
+
+    const std::uint32_t color = 0xFF8800;
+    const std::uint32_t red = color >> 16, green = (color >> 8) & 0xFF, blue = color & 0xFF;
+    assert(red == 255 && green == 136 && blue == 0);
+    assert(((red << 16) | (green << 8) | blue) == color);
+
+    const std::uint64_t high = 1ull << 40;
+    assert(high == 1'099'511'627'776);
+    assert((-8 >> 1) == -4);                                  // signed: the sign stays
+    std::cout << describe(file) << ' ' << green << '\n';
+}
+```
+
+This program prints `r-x 136`.
+
+### Practice
+
+1. Add a permission `kDelete` for bit 3 and extend `describe`. Do the numbers of files that are already stored still have the same meaning? (Yes, as long as you don't change the old bits.)
+2. Write `1 << 40` instead of `1ull << 40`. What does the compiler say? (GCC: "left shift count >= width of type".) Undo it.
+3. Write a function that swaps red and blue. Test it with `0xFF8800`. (The result is `0x0088FF`.)
+
+**Further reading:** [Arithmetic operators](https://en.cppreference.com/w/cpp/language/operator_arithmetic), [Integer literals](https://en.cppreference.com/w/cpp/language/integer_literal)
+
+## Sets of bits: look at 64 at once
+id: cpp_bitmaps
 minutes: 9
-summary: Bitwise operators, masks and shifts, fixed-width unsigned types, std::popcount and countr_zero, bitset, and byte order.
-concepts: bitwise operators, masks, shifts, <bit>, popcount, countr_zero, bitset, endianness
+summary: Store a set of small numbers in 64-bit words, and count, compare and search it with <bit>.
+concepts: bitmaps, <bit>, std::popcount, std::countr_zero, std::bitset
+
+**Goal:** make operations on large sets faster by a factor of up to 64. You need masks from the previous lesson.
+
+A parking garage has a million places. Which free place has the lowest number? A `std::vector<bool>` stores the answer in 125 000 bytes, but a loop still asks a million times. A processor calculates with 64 bits at once, so it can look at 64 places in one step.
+
+### One bit per place
+
+Put the places into words of 64 bits:
+
+| You want | Write |
+|---|---|
+| The number of words for `n` places | `(n + 63) / 64` |
+| The word of place `i` | `i / 64` |
+| The bit of place `i` in this word | `1ull << (i % 64)` |
+| Set place `i` | `words[i / 64] \|= 1ull << (i % 64);` |
+
+This is called a **bitmap**. For sets in this form, the operators from the previous lesson have a second meaning:
+
+| Write, for each word | Meaning for sets |
+|---|---|
+| `a & b` | In both |
+| `a \| b` | In at least one of them |
+| `a ^ b` | In exactly one of them |
+| `a & ~b` | In `a`, but not in `b` |
+
+### `<bit>`: questions about a word
+
+Processors have instructions for these questions. C++20 gives you access to them in the header `<bit>`:
+
+| Write | Answer | For `0b0011'0100` |
+|---|---|---|
+| `std::popcount(x)` | How many bits are 1? | 3 |
+| `std::countr_zero(x)` | How many zeros are at the right end? This is the position of the lowest 1 | 2 |
+| `std::countr_one(x)` | How many ones are at the right end? This is the position of the lowest 0 | 0 |
+| `std::bit_width(x)` | How many bits does the number need? | 6 |
+| `std::has_single_bit(x)` | Is it a power of two? | `false` |
+| `std::bit_ceil(x)` | The next power of two, or `x` itself if it is one | 64 |
+
+They accept only unsigned types. For 0, `countr_zero` returns the full width, for example 64.
+
+### Visit every 1
+
+`x & (x - 1)` clears the lowest 1. So this loop runs once for each 1, not 64 times:
+
+```cpp
+for (std::uint64_t rest = word; rest != 0; rest &= rest - 1) {
+    visit(std::countr_zero(rest));
+}
+```
+
+### Ready-made types
+
+| Type | Size | Good to know |
+|---|---|---|
+| `std::bitset<100>` | Fixed when you compile | Has `&`, `^`, `count`, `test`, and can print itself |
+| `std::vector<bool>` | Can grow | Compact, but `v[i]` isn't a real `bool&`, and you have no access to the words |
+| `std::vector<std::uint64_t>` | Can grow | You write the rest yourself. All the tricks above work |
+
+### The complete program
 
 ```cpp
 #include <bit>
 #include <bitset>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <vector>
+
+class Garage {
+public:
+    explicit Garage(std::size_t places) : places_(places), used_((places + 63) / 64) {}
+
+    void park(std::size_t place) { used_[place / 64] |= 1ull << (place % 64); }
+    void leave(std::size_t place) { used_[place / 64] &= ~(1ull << (place % 64)); }
+
+    std::size_t count() const {
+        std::size_t sum = 0;
+        for (std::uint64_t word : used_) sum += static_cast<std::size_t>(std::popcount(word));
+        return sum;
+    }
+
+    std::size_t lowest_free() const {                         // places_ if all are used
+        for (std::size_t w = 0; w < used_.size(); ++w) {
+            if (used_[w] == ~0ull) continue;                  // 64 used places in one step
+            const std::size_t place = w * 64 + static_cast<std::size_t>(std::countr_one(used_[w]));
+            return place < places_ ? place : places_;         // the last word can have bits too many
+        }
+        return places_;
+    }
+
+private:
+    std::size_t places_;
+    std::vector<std::uint64_t> used_;
+};
 
 int main() {
-    std::uint8_t flags = 0;
-    constexpr std::uint8_t kRead = 1u << 0, kWrite = 1u << 1, kExec = 1u << 2;   // one bit each
-    flags |= kRead | kWrite;                     // set
-    flags &= ~kWrite;                            // clear
-    flags ^= kExec;                              // toggle
-    assert((flags & kRead) && !(flags & kWrite) && (flags & kExec));
+    Garage garage(1000);
+    for (std::size_t p = 0; p < 200; ++p) garage.park(p);
+    assert(garage.count() == 200 && garage.lowest_free() == 200);
+    garage.leave(130);
+    assert(garage.lowest_free() == 130);
 
-    std::uint32_t rgb = 0xFF8800;                // hexadecimal literal
-    std::uint8_t r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;   // shift, then mask
-    assert(r == 255 && g == 136 && b == 0);
-    assert(0b1010'1010 == 170);                  // binary literal
+    std::vector<int> positions;
+    for (std::uint64_t rest = 0b0011'0100; rest != 0; rest &= rest - 1) positions.push_back(std::countr_zero(rest));
+    assert((positions == std::vector<int>{2, 4, 5}));
 
-    std::uint64_t used = 0b1011'0111;            // a bitmap of used slots
-    assert(std::popcount(used) == 6);            // how many are set
-    assert(std::countr_zero(~used) == 3);        // index of the lowest free slot
-    assert(std::countr_one(used) == 3);
-    assert(std::bit_width(1000u) == 10);         // bits needed: floor(log2) + 1
-    assert(std::has_single_bit(64u) && std::bit_ceil(100u) == 128u);
-    assert(std::rotl(std::uint8_t{0b1000'0001}, 1) == 0b0000'0011);
-
-    std::bitset<16> mask("0000000011110000");    // fixed-size bit array with printing
-    mask.set(0);
-    assert(mask.count() == 5 && mask.test(4) && mask.to_ulong() == 0xF1);
-
-    std::uint32_t x = 0x11223344;
-    bool little = std::endian::native == std::endian::little;
-    std::uint32_t swapped = (x >> 24) | ((x >> 8) & 0xFF00) | ((x << 8) & 0xFF0000) | (x << 24);
-    assert(swapped == 0x44332211);
-    std::cout << mask << ' ' << little << '\n';
+    const std::bitset<8> monday("00110100"), tuesday("00100101");
+    const auto both = monday & tuesday;
+    assert(both.count() == 2);
+    std::cout << garage.lowest_free() << ' ' << both << '\n';
 }
 ```
 
-On a typical x86 or ARM machine the program prints `0000000011110001 1`.
+This program prints `130 00100100`.
 
-`&` (and), `|` (or), `^` (xor), `~` (not), `<<` and `>>` (shifts) work on the bits of integers. Use **unsigned** types for bit manipulation: `>>` on a negative number copies the sign bit in from the left, so `-8 >> 1` is `-4`, and before C++20 shifting a negative number left was undefined. Shifting by the width of the type or more (`1u << 32` on a 32-bit `unsigned`) is undefined in every version. Write `1ULL << 40` when you need 64 bits.
+### Practice
 
-`<bit>` (C++20) has the operations CPUs do in one instruction: `std::popcount` counts set bits, `std::countr_zero` and `std::countl_zero` count trailing and leading zeros, `std::bit_width`, `std::bit_ceil`, `std::rotl`. They take unsigned types only. A 64-bit word used as a set of 64 flags, searched with `countr_zero`, is the core of allocators, schedulers and chess engines.
+1. Create a garage with 70 places and use all of them. Then return `place` without the comparison with `places_`. Is the answer still right? (Yes, 70. Bits 70 to 127 don't belong to places, but they are 0. If you search for the next free place **after** a given one in the same way, you get 71.) Undo it.
+2. Add a function that returns the free places as a `std::vector`. Use the loop over the ones, with `~word`. Which places must you leave out?
+3. Write `std::popcount(5)`. What does the compiler say? (An error: 5 is an `int`, and the function needs an unsigned type. `5u` works.)
 
-`std::bitset<N>` is a fixed-size bit array with `set`, `test`, `count` and string conversion. `std::vector<bool>` is a packed dynamic bit array whose elements are proxies, not `bool&`.
-
-**Byte order.** Multi-byte integers are stored little-endian on x86 and most ARM systems, while network protocols use big-endian. Convert explicitly when reading or writing bytes (`std::byteswap` in C++23); never `memcpy` a struct straight onto the wire.
+**Further reading:** [`<bit>`](https://en.cppreference.com/w/cpp/header/bit), [`std::bitset`](https://en.cppreference.com/w/cpp/utility/bitset)
 
 ## Allocate slots from a bitmap
 id: slot_bitmap
@@ -28763,70 +28953,118 @@ int main() {
 ### Editorial
 A flat bitmap finds a free slot 64 at a time with one `countr_zero`, but on an almost full map it still walks thousands of full words per call. The summary level marks full words, so `acquire` skips 4096 slots per summary word and does two `countr_zero`s; for 2 million slots that's at most 489 summary words, and typically the first non-full one is found in a few steps. Padding the last word with ones means `countr_zero(~word)` can never return a slot past `n`. The same two-level (or three-level) bitmap is how the Linux kernel allocates file descriptors and process ids with the lowest-free rule.
 
-## Compute at compile time
+## Let the compiler calculate
 id: cpp_constexpr
-minutes: 9
-summary: constexpr functions and variables, consteval, static_assert, and building lookup tables before the program runs.
-concepts: constexpr, consteval, static_assert, compile-time evaluation, lookup tables
+minutes: 10
+summary: Write functions that run while compiling, build tables with them, and turn wrong constants into compile errors.
+concepts: constexpr, consteval, constinit, static_assert, lookup tables
+
+**Goal:** move work from the running program into the compiler. You need `constexpr` variables from chapter 1, and `static_assert` from chapter 14.
+
+A program checks millions of characters: is this one allowed in a user name? A table with 256 entries answers that with one memory access. But who fills the table? By hand, you make mistakes. At the start of the program, every start costs time. The compiler can do it.
+
+### Four words
+
+| Word | At | Meaning |
+|---|---|---|
+| `constexpr` | a variable | The value is calculated while compiling, and is constant |
+| `constexpr` | a function | It **can** run while compiling. It can also run normally |
+| `consteval` | a function | It runs **only** while compiling |
+| `constinit` | a global variable | The first value is calculated while compiling. It can change later |
+
+### When does a `constexpr` function run?
+
+```cpp
+constexpr int square(int x) { return x * x; }
+
+constexpr int a = square(5);          // while compiling: a constant is required here
+int numbers[square(3)];               // here too
+int b = square(input);                // in the running program: input isn't known earlier
+int c = square(5);                    // the compiler decides
+```
+
+So the place of the call decides, not the function. If a constant is required and that is impossible, you get a compile error.
+
+### What is allowed?
+
+| Allowed since C++20 | Not allowed while compiling |
+|---|---|
+| Loops, `if`, local variables | Reading files, input and output |
+| `std::array`, `std::string_view`, most of `<algorithm>` | `static` variables in the function (before C++23) |
+| Calls of other `constexpr` functions | Everything undefined: overflow, access outside an array |
+
+The last line is useful. If the compiler calculates a call, it finds undefined behavior and reports an error. So a `static_assert` is a test that costs nothing in the running program:
+
+```cpp
+static_assert(square(-4) == 16);
+```
+
+### A table
+
+Write a function that fills a `std::array` and returns it. A `constexpr` variable stores the result. The table is then part of the program file, like a text:
+
+```cpp
+constexpr std::array<bool, 256> make_table() { … }
+constexpr auto kAllowed = make_table();
+```
+
+Use this for small tables, up to some kilobytes. Large ones make compiling slow, and compilers have a limit for the number of steps.
+
+### The complete program
 
 ```cpp
 #include <array>
 #include <cassert>
-#include <cstdint>
+#include <cstddef>
 #include <iostream>
 #include <string_view>
 
-constexpr std::uint64_t fib(int n) {             // usable at compile time and at run time
-    std::uint64_t a = 0, b = 1;
-    for (int i = 0; i < n; ++i) { auto t = a + b; a = b; b = t; }
-    return a;
+constexpr std::array<bool, 256> make_table() {
+    std::array<bool, 256> table{};                            // all false
+    for (unsigned char c = 'a'; c <= 'z'; ++c) table[c] = true;
+    for (unsigned char c = '0'; c <= '9'; ++c) table[c] = true;
+    table['_'] = true;
+    return table;
 }
+constexpr auto kAllowed = make_table();
 
-constexpr std::array<std::uint8_t, 256> make_popcount_table() {   // a table built by the compiler
-    std::array<std::uint8_t, 256> t{};
-    for (int i = 0; i < 256; ++i) t[i] = static_cast<std::uint8_t>((i & 1) + t[i / 2]);
-    return t;
-}
-constexpr auto kPopcount = make_popcount_table();   // stored in the binary, zero start-up cost
-
-consteval std::size_t length(std::string_view s) { return s.size(); }   // compile time only
-
-constexpr bool valid_symbol(std::string_view s) {
-    if (s.empty() || s.size() > 8) return false;
-    for (char c : s) if (c < 'A' || c > 'Z') return false;
+constexpr bool valid_name(std::string_view name) {
+    if (name.empty() || name.size() > 20) return false;
+    for (char c : name) {
+        if (!kAllowed[static_cast<unsigned char>(c)]) return false;      // char can be negative
+    }
     return true;
 }
 
-template <int N>
-struct Fixed { std::array<int, N> data{}; };
+consteval std::size_t megabytes(std::size_t n) {
+    if (n > 64) throw "a buffer of more than 64 MB";          // reached only for a wrong constant
+    return n * 1024 * 1024;
+}
 
-int main(int argc, char**) {
-    static_assert(fib(10) == 55);                 // checked by the compiler: a failing assert won't compile
-    static_assert(kPopcount[255] == 8 && kPopcount[0b1011] == 3);
-    static_assert(valid_symbol("AAPL") && !valid_symbol("aapl"));
-    static_assert(length("hello") == 5);
+// Tests that run while compiling.
+static_assert(valid_name("ada_36"));
+static_assert(!valid_name("Ada") && !valid_name("") && !valid_name("\xC3\xA4"));
 
-    constexpr int n = fib(6);                     // a constant expression: usable as a template argument
-    Fixed<n> f;
-    static_assert(f.data.size() == 8);
+constexpr std::size_t kBuffer = megabytes(4);
+constinit int visits = 0;                                     // ready before the program starts
 
-    int runtime = argc + 4;                       // known only when the program runs: 5 with no arguments
-    assert(fib(runtime) == 5);                    // the same function at run time
-    std::cout << fib(90) << ' ' << int(kPopcount[0xF0]) << '\n';
+int main(int argc, char** argv) {
+    ++visits;
+    const std::string_view name = argc > 1 ? argv[1] : "guest";
+    assert(argc > 1 || valid_name(name));                     // the same function, in the running program
+    std::cout << name << ' ' << valid_name(name) << ' ' << kBuffer << '\n';
 }
 ```
 
-The program prints `2880067194370816120 4`.
+This program prints `guest 1 4194304`.
 
-A `constexpr` function can run at compile time when its arguments are constants and the result is needed as a constant (in `static_assert`, an array size, a template argument, or to initialize a `constexpr` variable); otherwise it runs normally. Since C++20 it may contain loops, local variables, `std::array`, `std::string_view` operations and even temporary `std::vector`s and `std::string`s. `consteval` functions must run at compile time.
+### Practice
 
-Uses that pay off:
+1. Write `megabytes(100)`. Where does the error message point? (To the `throw`, because it can't be executed while compiling. GCC shows this line, with the text.) Undo it.
+2. Remove `static_cast<unsigned char>`. Which `static_assert` fails on a PC? (The one with `"\xC3\xA4"`: the negative character becomes a huge index, and an access outside the array is an error while compiling.) Undo it.
+3. Write a `constexpr` function that counts the digits of a number, and three `static_assert` tests. Don't forget 0.
 
-- **Lookup tables** for CRCs, character classes or bit counts, computed by the compiler and stored in the binary.
-- **Checking constants**: `static_assert` turns a wrong configuration value into a compile error.
-- **Removing work from hot paths**: anything derived from constants is computed once, by the compiler.
-
-Undefined behavior isn't allowed during constant evaluation, so a signed overflow or an out-of-bounds read inside a `constexpr` call in a `static_assert` is a compile error. That makes `static_assert` a free test for small functions. Compile-time evaluation has limits (steps, memory) and slows the build; keep tables to kilobytes.
+**Further reading:** [`constexpr`](https://en.cppreference.com/w/cpp/language/constexpr), [`consteval`](https://en.cppreference.com/w/cpp/language/consteval)
 
 ## Build a CRC-32 table at compile time
 id: crc_table
@@ -28949,11 +29187,65 @@ int main() {
 ### Editorial
 The table turns 8 shift-and-xor steps per byte into one lookup, and building it with `constexpr` moves even that setup to the compiler: `kCrcTable` is 1 KB of constants in the binary. Because `crc32` is `constexpr` too, a checksum of a literal (a protocol magic, a test vector) can be checked with `static_assert`. The `unsigned char` conversion matters: a `char` above 127 is negative on x86, and `c ^ ch` would then sign-extend and flip the high 24 bits. Production code processes 4 or 8 bytes per step with larger tables ("slicing-by-8") or uses the CPU's CRC instructions, reaching several GB/s.
 
-## Give containers their memory: std::pmr
+## Give a request its own memory
 id: cpp_pmr
-minutes: 9
-summary: Make a request's containers allocate from one buffer with a monotonic resource, and see where an allocation still escapes.
+minutes: 10
+summary: Let all containers of one task take their memory from one buffer, and find allocations that still use the heap.
 concepts: std::pmr, memory_resource, monotonic_buffer_resource, arena, allocators
+
+**Goal:** avoid thousands of calls to `new`. You need `std::vector` and `std::string` and how they get memory, from chapters 3 and 11.
+
+A server answers a request. For that it builds a map, some vectors and many strings. A millisecond later it throws all of them away. Each string has called `new` and `delete`, and each call searches for a free block and later gives it back. But all this memory is needed for exactly the same time.
+
+### An arena
+
+An **arena** is a large buffer for one task. It gives out memory by moving a position forward. It doesn't take back single blocks. At the end, everything is free at once.
+
+<figure>
+<svg viewBox="0 0 600 110" width="600" role="img" aria-label="A buffer. Three blocks from the left are in use: rows, text 1 and text 2. An arrow points to the next free position. The rest is free." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M10 30h570v40H10zM130 30v40M220 30v40M330 30v40"/>
+<path stroke-width="2.5" d="M330 100V78m-6 8l6-8 6 8"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none">
+<text x="45" y="55">rows</text><text x="145" y="55">text 1</text><text x="245" y="55">text 2</text><text x="430" y="55">free</text>
+<text x="345" y="100">the next block starts here</text><text x="10" y="18">buffer</text>
+</g>
+</svg>
+<figcaption>Getting memory from an arena is one addition.</figcaption>
+</figure>
+
+### Containers with a memory resource
+
+The namespace `std::pmr` contains a second version of the containers: `std::pmr::vector`, `std::pmr::string`, `std::pmr::unordered_map` and others. They have the same functions. In addition, the constructor takes a pointer to a **memory resource**, and the container gets all its memory there:
+
+```cpp
+std::array<std::byte, 16'384> buffer;
+std::pmr::monotonic_buffer_resource arena(buffer.data(), buffer.size());
+std::pmr::vector<std::pmr::string> rows(&arena);      // the strings in it use the arena too
+```
+
+| Resource | How it works | For |
+|---|---|---|
+| `std::pmr::monotonic_buffer_resource` | An arena. If the buffer is full, it gets a larger block from another resource | A task that ends soon |
+| `std::pmr::unsynchronized_pool_resource` | Keeps free blocks sorted by size and gives them out again | Containers that live long and change often, in one thread |
+| `std::pmr::new_delete_resource()` | `new` and `delete`. This is the default | Everything else |
+| `std::pmr::null_memory_resource()` | Always throws `std::bad_alloc` | As the second resource of an arena: it shows you that the buffer is too small |
+
+### Where the heap comes back
+
+| Code | Why it uses the heap | Write |
+|---|---|---|
+| `std::pmr::vector<std::string>` | The element type has no resource | `std::pmr::vector<std::pmr::string>` |
+| `std::pmr::string(text)` | Without a resource it uses the default | `std::pmr::string(text, &arena)` |
+| `auto copy = rows;` | A copy uses the default, because it could live longer than the arena | Pass the resource as the second argument |
+
+### Two rules
+
+- The arena must live longer than every container that uses it. So don't return such a container from the function that owns the arena.
+- An arena doesn't use freed memory again. A vector that grows leaves all its old blocks behind. Call `reserve` first if you know the size.
+
+### The complete program
 
 ```cpp
 #include <array>
@@ -28964,61 +29256,55 @@ concepts: std::pmr, memory_resource, monotonic_buffer_resource, arena, allocator
 #include <string>
 #include <vector>
 
-class Counting : public std::pmr::memory_resource {  // passes requests on and counts them
+class Counting : public std::pmr::memory_resource {           // counts the calls
 public:
     int calls = 0;
 
 private:
-    void* do_allocate(std::size_t bytes, std::size_t align) override {
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
         ++calls;
-        return std::pmr::new_delete_resource()->allocate(bytes, align);
+        return std::pmr::new_delete_resource()->allocate(bytes, alignment);
     }
-    void do_deallocate(void* p, std::size_t bytes, std::size_t align) override {
-        std::pmr::new_delete_resource()->deallocate(p, bytes, align);
+    void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) override {
+        std::pmr::new_delete_resource()->deallocate(p, bytes, alignment);
     }
-    bool do_is_equal(const memory_resource& o) const noexcept override { return this == &o; }
+    bool do_is_equal(const memory_resource& other) const noexcept override { return this == &other; }
 };
 
-void fill(std::pmr::vector<std::pmr::string>& rows) {
-    for (int i = 0; i < 50; ++i) rows.emplace_back("a row that is too long for the small-string buffer");
+std::size_t answer(std::pmr::memory_resource* memory) {       // one request
+    std::pmr::vector<std::pmr::string> rows(memory);
+    rows.reserve(50);
+    for (int i = 0; i < 50; ++i) rows.emplace_back("a row that is too long for a small string");
+    assert(rows[0].get_allocator().resource() == memory);     // the vector has passed it on
+    return rows.size();
 }
 
 int main() {
     Counting heap;
-    {
-        std::pmr::vector<std::pmr::string> rows(&heap);   // the strings inside use &heap too
-        fill(rows);
-        assert(rows[0].get_allocator().resource() == &heap);
-    }
-    const int direct = heap.calls;                   // one per string, plus the vector's growth
+    answer(&heap);
+    const int without_arena = heap.calls;                     // 50 strings and the vector
+    assert(without_arena == 51);
+
     heap.calls = 0;
-    {
-        std::array<std::byte, 16 * 1024> buffer;
-        std::pmr::monotonic_buffer_resource arena(buffer.data(), buffer.size(), &heap);
-        std::pmr::vector<std::pmr::string> rows(&arena);
-        fill(rows);                                  // served from the buffer
-    }                                                // everything released at once
-    std::cout << (direct > 50) << ' ' << heap.calls << '\n';
+    std::array<std::byte, 16'384> buffer;
+    std::pmr::monotonic_buffer_resource arena(buffer.data(), buffer.size(), &heap);
+    for (int request = 0; request < 3; ++request) {
+        answer(&arena);
+        arena.release();                                      // everything is free again
+    }
+    std::cout << without_arena << " calls, then " << heap.calls << '\n';
 }
 ```
 
-The program prints `1 0`.
+This program prints `51 calls, then 0`.
 
-A server handles a request, builds maps, strings and vectors, and throws them all away. With the default allocator each of them calls `malloc` and `free`. An **arena** exploits the shared lifetime: allocating means moving a pointer forward in a buffer, and freeing means resetting it once.
+### Practice
 
-`std::pmr` (C++17) makes this a run-time choice. `std::pmr::vector<T>` is `std::vector<T>` with an allocator that holds a pointer to a **memory resource**:
+1. Make the buffer 1000 bytes large. How many calls do you count now, and why not 51 for each request? (6 with GCC: the arena asks for a few large blocks, not for each string.) Undo it.
+2. Pass `std::pmr::null_memory_resource()` instead of `&heap` for the small buffer. What happens? (`std::bad_alloc`.) Undo it.
+3. Write `std::pmr::vector<std::string>` in `answer` and remove the assert. How many calls does `heap` count without an arena? (1. The strings still use `new`, but `heap` doesn't see it. Such an allocation is easy to miss.)
 
-- `monotonic_buffer_resource` is the arena. It never reuses memory until it is destroyed or `release()`d. When its buffer is full it asks its upstream resource for a bigger block.
-- `unsynchronized_pool_resource` keeps free lists by size and reuses blocks. It fits long-lived containers with many insertions and removals on one thread; `synchronized_pool_resource` is the shared version.
-- `null_memory_resource()` throws `std::bad_alloc` on every request. As an upstream it proves that your buffer is big enough.
-
-A pmr container passes its resource on to elements that can use it, so the strings in `std::pmr::vector<std::pmr::string>` live in the arena too. Where allocations escape:
-
-- **Plain element types.** In `std::pmr::vector<std::string>` the characters still come from `malloc`.
-- **Temporaries.** `std::pmr::string(text)` without a resource uses the default one. Pass it: `std::pmr::string(text, memory)`.
-- **Copies.** Copying a pmr container uses the default resource, not the source's. That is deliberate: the copy may outlive the arena.
-
-The arena must outlive every container that uses it, and memory from an arena grows with the number of allocations, not with what is alive: a vector that grows step by step leaves all its old blocks behind. `reserve` first.
+**Further reading:** [`std::pmr::memory_resource`](https://en.cppreference.com/w/cpp/memory/memory_resource), [`std::pmr::monotonic_buffer_resource`](https://en.cppreference.com/w/cpp/memory/monotonic_buffer_resource)
 
 ## Count words without touching the heap
 id: arena_words
@@ -29199,62 +29485,495 @@ You could avoid owning strings altogether: a map keyed by `std::string_view` int
 
 An arena isn't automatically faster than `malloc` for a few allocations. It wins when a request makes hundreds, because it skips the bookkeeping and the frees and keeps the request's data close together. Measure it on Bench before adopting it.
 
-## Measure and speed up
+## Measure before you change anything
 id: cpp_performance
 minutes: 10
-summary: Optimization flags, timing with steady_clock, cache-friendly layouts, avoiding allocations and copies, and when to stop.
-concepts: performance, -O2, benchmarking, cache, data layout, reserve, allocation
+summary: Find out where the time goes, compare two versions fairly, and know when to stop.
+concepts: performance, benchmarks, optimization flags, profilers, steady_clock
+
+**Goal:** make decisions about speed with numbers. You need `steady_clock` from chapter 15.
+
+A report takes 40 seconds. A colleague thinks that the logging is slow and spends two days on it. After that, the report takes 39 seconds. A measurement would have shown in five minutes that 35 seconds are spent in one loop somewhere else.
+
+### The order of work
+
+| Step | Question | Tool |
+|---|---|---|
+| 1 | How fast must it be? | The requirement. Without one, you never know when to stop |
+| 2 | Where does the time go? | A **profiler** |
+| 3 | Is there a better algorithm? | The tables from chapters 6 to 8 |
+| 4 | Is the work necessary at all? | Look for repeated calculations, copies and allocations |
+| 5 | Is the data in a good order? | The next lesson |
+| 6 | Did it help? | Measure again. If not, undo it |
+
+Step 3 comes before 4 and 5. For a million items, a change from O(n²) to O(n log n) makes the loop about 50 000 times shorter. No trick in step 5 does that.
+
+### Profilers
+
+A profiler interrupts the program many times per second and notes which function is running:
+
+```bash
+g++ -std=c++20 -O2 -g report.cpp -o report
+perf record -g ./report
+perf report
+```
+
+This is for Linux. On a Mac use Instruments, and in Visual Studio the Performance Profiler.
+
+### Optimization levels
+
+| Option | Meaning |
+|---|---|
+| `-O0` | Without optimization, the default. Good for debugging, useless for measuring |
+| `-O2` | The usual choice for programs that you ship |
+| `-O3` | More tricks and larger programs. Sometimes faster. Measure |
+| `-DNDEBUG` | Removes `assert` |
+| `-march=native` | Uses all instructions of **this** processor. The program may not run on others |
+
+### Measure one function
+
+Four mistakes make small measurements worthless:
+
+| Mistake | Why | Do this |
+|---|---|---|
+| Nobody uses the result | The compiler removes the whole calculation | Print it or store it |
+| Constant input | The compiler calculates the answer itself | Read the size or the data at run time |
+| Only one run | The first run is slower, and other programs disturb | Repeat, and take the smallest or the middle value |
+| Data that is too small | Everything fits into the fastest memory | Use the real size |
+
+The smallest value is a good choice here: other programs can only make a run slower, never faster. For many small measurements, use a library such as [Google Benchmark](https://github.com/google/benchmark).
+
+### Common savings
+
+| Instead of | Write |
+|---|---|
+| `for (std::string s : names)` | `for (const std::string& s : names)` |
+| `text = text + part;` in a loop | `text += part;` |
+| A new vector in every round of a loop | One vector outside, and `clear()` |
+| `push_back` for a known number of elements | `reserve` first |
+| `std::endl` for each line | `'\n'` |
+
+### The complete program
 
 ```cpp
+#include <algorithm>
+#include <cassert>
 #include <chrono>
-#include <cstddef>
 #include <iostream>
-#include <numeric>
+#include <limits>
 #include <string>
 #include <vector>
 
 template <class F>
-double ms(F&& f) {                               // time one call
-    auto t0 = std::chrono::steady_clock::now();
-    f();
-    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+double best_ms(int runs, F function) {                        // the smallest of several times
+    double best = std::numeric_limits<double>::infinity();
+    for (int i = 0; i < runs; ++i) {
+        const auto start = std::chrono::steady_clock::now();
+        function();
+        const std::chrono::duration<double, std::milli> time = std::chrono::steady_clock::now() - start;
+        best = std::min(best, time.count());
+    }
+    return best;
 }
 
-struct Particle { double x, y, z, vx, vy, vz; int id; char tag[20]; };   // 80 bytes each
+std::string join_slowly(const std::vector<std::string>& words) {
+    std::string text;
+    for (std::string word : words) text = text + word + ' ';  // copies the word and the whole text
+    return text;
+}
+
+std::string join(const std::vector<std::string>& words) {
+    std::size_t size = 0;
+    for (const std::string& word : words) size += word.size() + 1;
+    std::string text;
+    text.reserve(size);
+    for (const std::string& word : words) {
+        text += word;
+        text += ' ';
+    }
+    return text;
+}
 
 int main() {
-    const std::size_t n = 2000;
-    std::vector<int> grid(n * n, 1);             // one contiguous block, row-major
-    long long by_rows = 0, by_cols = 0;
-    double t_rows = ms([&] { for (std::size_t r = 0; r < n; ++r) for (std::size_t c = 0; c < n; ++c) by_rows += grid[r * n + c]; });
-    double t_cols = ms([&] { for (std::size_t c = 0; c < n; ++c) for (std::size_t r = 0; r < n; ++r) by_cols += grid[r * n + c]; });
-    std::cerr << "rows " << t_rows << " ms, columns " << t_cols << " ms\n";   // columns: several times slower
-
-    std::vector<Particle> aos(100000);           // array of structs: summing x drags 80 bytes per value
-    std::vector<double> xs(100000, 1.0);         // struct of arrays: 8 bytes per value
-    double t_aos = ms([&] { double s = 0; for (const auto& p : aos) s += p.x; aos[0].x = s; });
-    double t_soa = ms([&] { xs[0] = std::accumulate(xs.begin(), xs.end(), 0.0); });
-    std::cerr << "aos " << t_aos << " ms, soa " << t_soa << " ms\n";
-
-    std::vector<std::string> names;
-    names.reserve(1000);                         // one allocation instead of ~11 regrowths
-    for (int i = 0; i < 1000; ++i) names.push_back("user" + std::to_string(i));
-    std::size_t total = 0;
-    for (const auto& s : names) total += s.size();   // const& : no copy per element
-
-    std::cout << (by_rows == by_cols) << ' ' << total << '\n';
+    const std::vector<std::string> words(5000, "performance");
+    std::string slow, fast;                                   // the results are used below
+    const double before = best_ms(5, [&] { slow = join_slowly(words); });
+    const double after = best_ms(5, [&] { fast = join(words); });
+    assert(slow == fast);                                     // first right, then fast
+    std::cerr << before << " ms, then " << after << " ms\n";
+    std::cout << fast.size() << " characters, faster: " << std::boolalpha << (after < before) << '\n';
 }
 ```
 
-The program prints `1 6890`; the timings go to standard error and depend on the machine.
+This program prints `60000 characters, faster: true`. The times go to `std::cerr`, because they are different on each computer.
 
-**Measure first, with optimizations on.** Debug builds (`-O0`) can be 10× slower and misleading; benchmark with `-O2` (and `-DNDEBUG` to drop asserts). Time with `steady_clock`, repeat the measurement, and make sure the compiler can't delete the work (use the result, as above). For anything serious use a profiler (`perf record` / `perf report` on Linux, Instruments on macOS) to find where the time actually goes, and Google Benchmark for micro-benchmarks.
+### Practice
 
-**Memory access dominates.** A cache miss costs ~100 ns, an addition under 1 ns. Walk memory in the order it is laid out (rows of a row-major array), keep hot data contiguous (`std::vector` over `std::list` and maps of pointers), and store only the fields a hot loop reads together (struct of arrays).
+1. Compile with `-O0` and with `-O2`, and compare the times. Does the order of the two functions change?
+2. Double the number of words. By what factor does each time grow? (About 4 for the slow function, which copies the whole text for each word, and about 2 for the other.)
+3. Remove only the `reserve`. How much slower is it? Is that worth a line of code in your own program?
 
-**Allocate and copy less.** `reserve` when you know the size, pass large objects by `const&`, move instead of copying, reuse buffers across iterations, and prefer `std::string_view` and `std::span` for read-only access.
+**Further reading:** [`perf` examples](https://www.brendangregg.com/perf.html), [Compiler Explorer](https://godbolt.org), [Google Benchmark](https://github.com/google/benchmark)
 
-**Complexity first.** No micro-optimization rescues an O(n²) algorithm on a million items; the labs in this course have large cases for exactly that reason. Stop when it's fast enough for the requirement.
+## Arrange data for the cache
+id: cpp_cache
+minutes: 10
+summary: See why the order of memory accesses matters, and store together what is used together.
+concepts: cache lines, data layout, struct of arrays, row order, false sharing
+
+**Goal:** make a loop several times faster without changing what it calculates. You need vectors from chapter 3 and measuring from the previous lesson.
+
+Two loops add up the same four million numbers. One goes through the table row by row, the other column by column. Both do four million additions. But the second is often several times slower. The additions aren't the problem. The memory is.
+
+### Memory has levels
+
+The processor keeps copies of the data that it used last in small, fast memories, the **caches**. Rough values for a PC:
+
+| Level | Size | Time for one access |
+|---|---|---|
+| L1 cache | 32 to 64 KB for each core | 1 ns |
+| L2 cache | 1 to 2 MB for each core | 4 ns |
+| L3 cache | 10 to 100 MB for all | 10 to 20 ns |
+| Main memory | Many GB | 80 to 100 ns |
+
+Two facts explain nearly everything:
+
+- Memory is copied in blocks of 64 bytes, on many processors. Such a block is called a **cache line**. If you read one `int`, its 15 neighbors come along for free.
+- The processor notices when you read memory in order, and loads the next blocks early.
+
+So reading in order is fast, and jumping around is slow.
+
+### Rows and columns
+
+A table with `n` columns in one vector stores row after row: `table[row * n + column]`. In the inner loop, let the column change. Then each access is next to the last one. If the row changes in the inner loop, each access jumps over a whole row.
+
+### Which container?
+
+| Container | Neighbors in memory | A loop over all elements |
+|---|---|---|
+| `std::vector`, `std::array`, `std::deque` | Yes (`deque`: in blocks) | Fast |
+| `std::vector<std::vector<int>>` | Only within each row | Fast within a row |
+| `std::list`, `std::map`, `std::unordered_map` | No, each element is a block of its own | Each step can be an access to main memory |
+
+For a few dozen elements, a loop over a vector often beats a search in a `std::map`.
+
+### Store together what you use together
+
+A game has 100 000 figures. In each frame, one loop moves all of them and needs only `x` and `speed`:
+
+| Layout | Code | The loop loads |
+|---|---|---|
+| Array of structs | `std::vector<Figure>` with name, picture, `x`, `speed`, … | Everything, also the names |
+| Struct of arrays | `std::vector<float> x, speed;` and other vectors for the rest | Only `x` and `speed` |
+
+The first form is easier to read, and it is better if you use all fields of one figure together. Change it only when a measurement shows that the loop matters.
+
+The order of the members counts too. A `double` starts at an address that is divisible by 8, so the compiler inserts empty bytes. If you sort the members from large to small, the struct is often smaller.
+
+### Threads and cache lines
+
+If two threads write to different variables in the same cache line, the cores take the line from each other all the time. This is called **false sharing**. The result is right, but slow. Let each thread calculate in a local variable, or separate the variables with `alignas(64)`.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <chrono>
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+struct Wasteful { char kind; double price; char state; };     // empty bytes after both chars
+struct Compact { double price; char kind; char state; };
+
+struct alignas(64) Counter { long long value = 0; };          // has a cache line of its own
+
+template <class F>
+double ms(F function) {
+    const auto start = std::chrono::steady_clock::now();
+    function();
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+int main() {
+    const std::size_t n = 2000;
+    std::vector<int> table(n * n);
+    for (std::size_t i = 0; i < table.size(); ++i) table[i] = static_cast<int>(i % 10);
+
+    long long by_rows = 0, by_columns = 0;
+    const double rows = ms([&] {
+        for (std::size_t r = 0; r < n; ++r)
+            for (std::size_t c = 0; c < n; ++c) by_rows += table[r * n + c];
+    });
+    const double columns = ms([&] {
+        for (std::size_t c = 0; c < n; ++c)
+            for (std::size_t r = 0; r < n; ++r) by_columns += table[r * n + c];
+    });
+    assert(by_rows == by_columns);                            // the same result
+    std::cerr << "rows " << rows << " ms, columns " << columns << " ms\n";
+
+    static_assert(sizeof(Compact) < sizeof(Wasteful));
+    static_assert(sizeof(Counter) == 64);
+    std::cout << by_rows << ", " << sizeof(Wasteful) << " bytes or " << sizeof(Compact) << '\n';
+}
+```
+
+This program prints `18000000, 24 bytes or 16` on a PC with 64 bits.
+
+### Practice
+
+1. Compile with `-O2` and compare the two times. Then set `n` to 200 and repeat. Why is the difference smaller? (The whole table has 160 KB and fits into the L2 cache.)
+2. Add a `bool active;` at the end of `Compact`. Does the struct grow? (No: there are still empty bytes at the end.)
+3. Fill a `std::list<int>` and a `std::vector<int>` with a million numbers and add them up. How large is the difference? What happens to the list if you sort it first?
+
+**Further reading:** [What every programmer should know about memory](https://people.freebsd.org/~lstewart/articles/cpumemory.pdf), [Data members and padding](https://en.cppreference.com/w/cpp/language/object#Alignment)
+
+## Review: from slow to fast enough
+id: cpp_speed_review
+minutes: 6
+summary: The tools of this chapter on one page, and an estimate that tells you which one you need.
+concepts: review, performance, bits, compile time, memory
+
+**Goal:** decide from the size of the problem which tool is necessary.
+
+### Estimate first
+
+A processor does roughly a billion simple steps per second on data in the cache. Compare the number of steps with that before you write anything:
+
+| Steps | Time | What to do |
+|---|---|---|
+| Up to 10⁸ | Less than a second | Write the clearest version |
+| 10⁹ to 10¹⁰ | Seconds | Save a constant factor: 64 bits at once, better order in memory, several threads |
+| From 10¹¹ | Minutes and more | You need another algorithm |
+
+### Which tool?
+
+| Situation | Tool | Saves |
+|---|---|---|
+| Sets of small numbers: count, compare, search | Bitmap with `<bit>` | Up to a factor of 64 |
+| The same small calculation again and again | A table, built by a `constexpr` function | Depends on the calculation |
+| Many small allocations with the same lifetime | An arena with `std::pmr` | The time for `new` and `delete` |
+| A loop needs few fields of many objects | Struct of arrays | The time for loading the rest |
+| Independent parts | Threads (chapter 18) | At most the number of cores |
+
+### Often forgotten
+
+| Area | Case |
+|---|---|
+| Bits | `1 << i` for `i` from 31 on: the `1` needs 64 bits |
+| Bitmaps | The bits after the last element, when `n` isn't divisible by 64 |
+| Bitmaps | An element that comes twice is still one bit |
+| Tables | A negative `char` as an index |
+| Arenas | A container that lives longer than its arena |
+| Measuring | Without `-O2`, or with a result that nobody uses |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. `word & (word - 1)` clears one bit.
+2. A `constexpr` function can still run in the finished program.
+3. A copy of a `std::pmr::vector` doesn't use the arena.
+
+The next lab combines these ideas and doesn't say which ones it needs.
+
+**Further reading:** [Latency numbers every programmer should know](https://colin-scott.github.io/personal_website/research/interactive_latency.html)
+
+## Find the two most similar customers
+id: closest_customers
+difficulty: hard
+minutes: 35
+summary: Among thousands of customers, find the pair that has bought the most products in common.
+concepts: mixed practice
+
+A shop wants to recommend products: "a customer with nearly the same taste also bought this". For that it needs the two customers with the most products in common. Write:
+
+```cpp
+struct Pair {
+    int first = -1;
+    int second = -1;
+    int common = 0;
+};
+
+Pair closest(const std::vector<std::vector<int>>& bought, int products);
+```
+
+`bought[c]` contains the products that customer `c` has bought, as numbers from 0 to `products - 1`. The order is arbitrary. A product can occur several times for one customer, but it counts once.
+
+Return the two customers with the largest number of common products, and this number. `first` is always smaller than `second`. If several pairs have the same number, take the one with the smallest `first`, and then the one with the smallest `second`. This is also true if no two customers have anything in common. With fewer than two customers, return `{-1, -1, 0}`.
+
+For example, customer 0 bought `{1, 2, 3}`, customer 1 bought `{4, 2}` and customer 2 bought `{3, 1, 3, 9}`. The answer is `{0, 2, 2}`: they share the products 1 and 3.
+
+The largest test has 4000 customers, 8000 products, and about 4000 products for each customer. Estimate the number of steps before you start. There are 8 million pairs.
+
+### Hints
+- You can't avoid comparing all pairs here. How many steps does one comparison take if you go through two lists of 4000 products?
+- How can you compare 64 products in one step?
+- `products` doesn't have to be divisible by 64, and a product can occur twice.
+
+### Starter
+```cpp
+#include <vector>
+
+struct Pair {
+    int first = -1;
+    int second = -1;
+    int common = 0;
+};
+
+Pair closest(const std::vector<std::vector<int>>& bought, int products) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+struct Pair {
+    int first = -1;
+    int second = -1;
+    int common = 0;
+};
+
+Pair closest(const std::vector<std::vector<int>>& bought, int products) {
+    const std::size_t customers = bought.size();
+    const std::size_t words = (static_cast<std::size_t>(products) + 63) / 64;
+
+    // One row of bits per customer, all rows in one block.
+    std::vector<std::uint64_t> bits(customers * words);
+    for (std::size_t c = 0; c < customers; ++c) {
+        for (int product : bought[c]) {
+            const auto p = static_cast<std::size_t>(product);
+            bits[c * words + p / 64] |= std::uint64_t{1} << (p % 64);
+        }
+    }
+
+    Pair best;
+    for (std::size_t a = 0; a < customers; ++a) {
+        const std::uint64_t* row_a = bits.data() + a * words;
+        for (std::size_t b = a + 1; b < customers; ++b) {
+            const std::uint64_t* row_b = bits.data() + b * words;
+            int common = 0;
+            for (std::size_t w = 0; w < words; ++w) common += std::popcount(row_a[w] & row_b[w]);
+            // The first pair always counts, even with nothing in common.
+            if (best.first < 0 || common > best.common) {
+                best = Pair{static_cast<int>(a), static_cast<int>(b), common};
+            }
+        }
+    }
+    return best;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(rows, products):
+    # Each row is a hexadecimal number: bit p is 1 if the customer has bought product p.
+    sets = [int(row, 16) for row in rows]
+    best = [-1, -1, 0]
+    for a, left in enumerate(sets):
+        for b in range(a + 1, len(sets)):
+            common = (left & sets[b]).bit_count()
+            if best[0] < 0 or common > best[2]:
+                best = [a, b, common]
+    return best
+
+
+def row(products):
+    return f"{sum(1 << p for p in set(products)):x}"
+
+
+def shop(seed, customers, products, share):
+    rng = random.Random(seed)
+    # `share` of 1/2 is one random number; smaller shares combine several.
+    rows = []
+    for _ in range(customers):
+        bits = rng.getrandbits(products)
+        for _ in range(share - 1):
+            bits &= rng.getrandbits(products)
+        rows.append(f"{bits:x}")
+    return {"rows": rows, "products": products}
+
+
+def cases():
+    def case(name, lists, products):
+        return {"rows": [row(p) for p in lists], "products": products, "_name": name}
+
+    return [
+        case("the example", [[1, 2, 3], [4, 2], [3, 1, 9]], 10),
+        case("no customers", [], 5),
+        case("one customer", [[1, 2]], 5),
+        case("nothing in common", [[0], [1], [2]], 3),
+        case("nobody bought anything", [[], [], []], 1),
+        case("equal pairs", [[7], [1, 2], [3, 4], [1, 2], [3, 4], [1, 2]], 8),
+        case("product 63 and 64", [[63, 64], [0, 31, 32], [64, 63], [31, 32, 63]], 65),
+        case("far apart in a word", [[0, 1], [32, 33, 40], [32, 33, 40], [0, 8]], 64),
+        case("the last product", [[128], [0], [128]], 129),
+        {**shop(1, 60, 200, 1), "_name": "60 customers"},
+        {**shop(2, 100, 1000, 4), "_name": "100 customers, few products each"},
+        {**shop(3, 4000, 8000, 1), "_name": "4000 customers, 8000 products"},
+    ]
+
+
+def build():
+    return Problem(slug="closest_customers", title="Find the two most similar customers", difficulty="hard",
+                   summary="mixed practice", params=["rows", "products"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: shop(4, 3000, 8000, 1))
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <algorithm>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto rows = gym::as<std::vector<std::string>>(args[0]);
+        const auto products = gym::as<int>(args[1]);
+        // The rows arrive as hexadecimal numbers. Turn them into lists that aren't sorted and contain repeated products.
+        std::vector<std::vector<int>> bought;
+        for (const std::string& row : rows) {
+            std::vector<int> list;
+            for (std::size_t i = 0; i < row.size(); ++i) {
+                const char c = row[row.size() - 1 - i];
+                const int digit = c <= '9' ? c - '0' : c - 'a' + 10;
+                for (int bit = 0; bit < 4; ++bit) {
+                    if (digit >> bit & 1) list.push_back(static_cast<int>(i) * 4 + bit);
+                }
+            }
+            if (!list.empty()) list.push_back(list.front());
+            if (list.size() > 2) std::rotate(list.begin(), list.begin() + static_cast<std::ptrdiff_t>(list.size() / 3), list.end());
+            bought.push_back(std::move(list));
+        }
+        return gym::timed([&] {
+            const Pair p = closest(bought, products);
+            return std::vector<int>{p.first, p.second, p.common};
+        });
+    });
+}
+```
+
+### Editorial
+The estimate decides everything. 4000 customers give 8 million pairs. If you compare two lists of 4000 products each, that is about 8000 steps for a pair and 64 billion in total: a minute or more. The number of pairs can't be reduced here, because the customers are all about equally similar. So one comparison has to become cheaper.
+
+As a bitmap, a customer with 8000 products needs 125 words. The products in common are `a & b`, and `std::popcount` counts them. That is 125 steps instead of 8000, and one billion in total.
+
+All rows are in one vector. In the inner loop, the program reads both rows from left to right, and the next customer follows directly. A `std::vector<std::vector<std::uint64_t>>` would also be fast enough, because each row is long.
+
+A product that occurs twice sets the same bit twice, so it counts once without further work. A solution that counts matches in the lists has to remove the repeated ones first.
+
+`best.first < 0` handles the first pair. With `common > best.common` alone, the result would be `{-1, -1, 0}` if nobody has anything in common. The strict `>` keeps the earliest pair if several are equal.
+
+For millions of customers, 125 steps for each pair are too many again. Then programs use methods that only estimate the similarity, such as MinHash, and compare only the promising pairs exactly.
 
 # 21 · C++14 to C++23 in practice
 What each standard after C++11 added, and how it changes everyday code.
