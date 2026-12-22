@@ -386,6 +386,7 @@ def test_owned_slab_rejects_copyable_or_throwing_moves(course, tmp_path):
 @pytest.mark.parametrize("course", ["python"], indirect=True, scope="module")
 def test_python_lesson_programs(course, tmp_path):
     # Every lesson is one complete program that runs cleanly and prints what the lesson says.
+    import doctest
     import sys
     from concurrent.futures import ThreadPoolExecutor
 
@@ -400,13 +401,20 @@ def test_python_lesson_programs(course, tmp_path):
         assert run.returncode == 0 and not run.stderr, f"{slug}: {run.stderr[-500:]}"
         printed = re.search(r"The program prints `([^`]*)`", text)
         assert printed, slug
-        if slug != "py_generators":  # prints several lines, described in the text
-            assert run.stdout.strip() == printed[1], slug
+        assert run.stdout.strip() == printed[1], slug
 
     lessons = [slug for slug in course.slugs() if course.meta(slug)["kind"] == "lesson"]
-    assert len(lessons) == 70
+    assert len(lessons) == 86
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(check, lessons))
+    # The short prompt sessions in a lesson show what Python really prints.
+    # One at a time: doctest replaces sys.stdout.
+    for slug in lessons:
+        session = "\n\n".join(re.findall(r"```pycon\n(.*?)```", course.statement(slug), re.S))
+        problems = []
+        example = doctest.DocTestParser().get_doctest(session, {"__name__": "__main__"}, slug, None, 0)
+        doctest.DocTestRunner(optionflags=doctest.ELLIPSIS).run(example, out=problems.append)
+        assert not problems, "".join(problems)
 
 
 # One plausible wrong or slow solution per lab whose tests are easy to weaken by accident:
