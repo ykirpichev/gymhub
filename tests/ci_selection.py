@@ -179,7 +179,7 @@ def plan(selected, full=None, shards=6):
 
 def for_base(base):
     if not base:
-        return plan(None, shards=10)
+        return plan(None, shards=8)
     try:
         # checkout@v4 fetches the PR merge commit and both parents at depth 2.
         # Represent renames as delete/add so a removed dependency triggers full coverage.
