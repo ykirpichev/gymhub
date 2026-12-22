@@ -191,6 +191,8 @@ button.ghost, a.button.ghost { background: transparent; }
 .markdown code { font-family: var(--mono); font-size: 12px; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
 .markdown pre { background: var(--code-bg); padding: 10px 12px; border-radius: 8px; overflow: auto; }
 .markdown pre code { background: none; padding: 0; }
+/* The code font joins == into one sign and turns >= into a single character: show what to type. */
+.markdown code, .markdown pre { font-variant-ligatures: none; }
 .markdown table { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
 .markdown th, .markdown td { border: 1px solid var(--line); padding: 4px 10px; text-align: left; }
 .hint { border-left: 3px solid var(--accent); padding: 2px 0 2px 14px; margin-bottom: 18px; }
@@ -428,6 +430,8 @@ a.primary-link { background: var(--good); color: white; border-color: var(--good
 /* A long identifier in inline code (torch.nn.functional.scaled_dot_product_attention) wraps instead of widening the page on phones. */
 .q-choice > span, .q-order-text, .q-match-row > span, .q-match-options li { min-width: 0; }
 .question-page :not(pre) > code { overflow-wrap: anywhere; }
+/* A table on a phone scrolls sideways instead of cutting words and names like IndexError in two. */
+.question-page .markdown :is(th, td), .question-page .markdown td > code { overflow-wrap: normal; }
 .q-actions { margin-top: 12px; }
 .q-result { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .q-feedback p { margin: 8px 0 0; }

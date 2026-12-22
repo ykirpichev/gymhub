@@ -27,7 +27,7 @@ def test_activities(course):
     assert not course.manifest["requires"]["gpu"]
     assert [lang["id"] for lang in course.langs] == [course.id]
     tracks = {
-        "python": 16,
+        "python": 18,
         "rust": 28,
         "cpp": 23,
         "rattle": 26,
@@ -43,14 +43,14 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "python": 57,
+        "python": 96,
         "rust": 45,
         "cpp": 77,
         "rattle": 100,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
-    ladder = {"python": ["duration_part", "parse_duration", "box_office", "rate_limiter", "first_errors", "merge_logs"],
+    ladder = {"python": ["fence_length", "clock_parts", "count_slow", "log_line", "retry_waits", "duration_part", "parse_duration", "sum_lines", "low_stock", "cart_total", "box_office", "rate_limiter", "error_messages", "first_errors", "merge_logs", "expense_storage", "expense_report", "expense_cli", "download_log", "import_log", "run_build", "status_page"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "split_borrows",
                        "rust_text", "utf8_prefix", "rust_result", "retry_setting", "rust_iterators", "peak_window",
                        "rust_lifetimes", "rust_traits", "rule_objects",
@@ -70,10 +70,14 @@ def test_activities(course):
                       "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "kv_store", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
-    # Same shape as the Rust course: no quizzes, and a short lesson right before every lab.
+    # Same shape as the Rust course: no quizzes, and a short lesson right before every lab. Only the Python
+    # course's challenges and labs on existing code stand without one: choosing the technique is the exercise.
     kinds = [course.meta(slug).get("kind", "code") for slug in slugs]
     assert set(kinds) == {"lesson", "code"}
-    assert all(kinds[i - 1] == "lesson" for i, kind in enumerate(kinds) if kind == "code")
+    unprepared = [course.meta(slug)["title"] for i, slug in enumerate(slugs)
+                  if kinds[i] == "code" and kinds[i - 1] != "lesson"]
+    openings = ("Challenge: ", "Repair: ", "Refactor: ", "Test: ", "Review: ") if course.id == "python" else ()
+    assert [title for title in unprepared if not title.startswith(openings)] == []
 
 
 def python_310_errors(source):
@@ -405,7 +409,7 @@ def test_python_lesson_programs(course, tmp_path):
         assert run.stdout.strip() == printed[1], slug
 
     lessons = [slug for slug in course.slugs() if course.meta(slug)["kind"] == "lesson"]
-    assert len(lessons) == 86
+    assert len(lessons) == 100
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(check, lessons))
     # The short prompt sessions in a lesson show what Python really prints.
@@ -421,6 +425,34 @@ def test_python_lesson_programs(course, tmp_path):
 # One plausible wrong or slow solution per lab whose tests are easy to weaken by accident:
 # (lab, [(text in the reference solution, replacement)]).
 PYTHON_MUTANTS = [
+    ("error_messages", [(r'.rstrip("\n")', "")]),
+    ("fix_usage_report", [("len(durations) // 2", "len(durations) // 3")]),
+    ("repair_invoice", [("amount >= 10", "amount > 10")]),
+    ("event_bus", [("list(handlers.values())", "handlers.values()")]),
+    ("refactor_shipping", [("(grams + 999) // 1000", "grams // 1000 + 1")]),
+    ("text_editor", [("        self._undone.clear()\n", "")]),
+    ("load_settings", [("path.parent / rest.strip()", "Path(rest.strip())")]),
+    ("test_discount", [("    assert discount(1001, True) == 950\n", "")]),
+    ("search_query", [("comparable(a, b) and a < b", "a < b")]),
+    ("diff_exports", [("a[1] != b[1]", "a[1] and a[1] != b[1]")]),
+    ("review_pages", [("if token is None", "if not token")]),
+    ("payment_reminders", [(".quantize(CENT, ROUND_HALF_UP)", ".quantize(CENT)")]),
+    ("same_person", [("accounts_with.pop(address, [])", "accounts_with[address]")]),
+    ("render_template", [("html.escape(text)", "html.escape(text, quote=False)")]),
+    ("duplicate_files", [("files, lambda path: path.stat().st_size", "files, lambda path: 0")]),
+    ("review_upload", [(".fullmatch(", ".match(")]),
+    ("review_upload", [("except BaseException", "except ValueError")]),
+    ("place_order", [("with conn:", "if True:")]),
+    ("review_customer_search", [('.replace("_", "\\\\_")', "")]),
+    ("price_search", [("        await asyncio.gather(*tasks.values(), return_exceptions=True)\n", "")]),
+    ("repair_ticket_shop", [("        finally:", "        except ValueError:")]),
+    ("count_visitors", [("(size + 7) // 8", "size // 8")]),
+    ("expense_storage", [("type(value.get(name)) is kind", "isinstance(value.get(name), kind)")]),
+    ("expense_cli", [("(ValueError, OSError)", "ValueError")]),
+    ("download_log", [("type(e).__name__  ", "str(e)  ")]),
+    ("import_log", [("INSERT OR IGNORE", "INSERT OR REPLACE")]),
+    ("slow_pages", [("place * 100 >= total * 95", "place * 100 > total * 95")]),
+    ("status_page", [("len(body)", "len(text)")]),
     ("ttl_cache", [("(args, frozenset(kwargs.items()))", "args + tuple(sorted(kwargs.items()))")]),
     ("transaction", [("self.undo.pop()", "self.undo.pop(mark)")]),
     ("load_config", [("type(value) is not tp", "not isinstance(value, tp)")]),
@@ -452,3 +484,25 @@ def test_python_labs_reject_wrong_solutions(course, tmp_path, slug, edits):
     run = subprocess.run([sys.executable, "-m", "gymkit", str(course.root), "test", slug, "--lang", "python",
                           "--file", str(solution)], capture_output=True, text=True, timeout=120)
     assert run.returncode != 0 and "FAIL" in run.stdout + run.stderr, run.stdout[-500:]
+
+
+# The last lesson of each project lists its files. A learner copies them and runs their tests.
+@pytest.mark.parametrize("course", ["python"], indirect=True, scope="module")
+@pytest.mark.parametrize("slug,oldest", [("py_expense_app", (3, 10)), ("py_log_app", (3, 11)), ("py_build_app", (3, 11))])
+def test_python_projects(course, tmp_path, slug, oldest):
+    import os
+    import sys
+    if sys.version_info < oldest:
+        pytest.skip(f"needs Python {oldest[0]}.{oldest[1]}")
+    text = course.statement(slug)
+    files = re.findall(r"```text\n# (\S+)\n(.*?)```", text, re.S)
+    assert any(name.startswith("tests/") for name, _ in files)
+    for name, source in files:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+    run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist"], cwd=tmp_path,
+                         env={**os.environ, "PYTHONPATH": str(tmp_path), "PYTEST_ADDOPTS": ""},
+                         capture_output=True, text=True, timeout=120)
+    [passed] = re.findall(r"`(\d+ passed)`", text)
+    assert run.returncode == 0 and passed in run.stdout, (run.stdout + run.stderr)[-3000:]

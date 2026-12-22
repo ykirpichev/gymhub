@@ -126,24 +126,16 @@ def test_round_two_timed_browser(live_board):
     subprocess.run(["node", str(Path(__file__).parent / "ui/check_mock.cjs"), base, GYM], check=True, timeout=120)
 
 
-def test_round_two_coverage_and_drill_keys(course):
-    expected = [
-        [15,70,6,15,70,65,80,95,8,15,15,20,21,50,12,16,77,896,36],
-        [13,25,4,32,8,80,27,7,42,26,90,4,8,185,80,11,7,78,15],
-        [60,60,6,12,7,7,12,11,9,512,4,14,30,8,4,160,81,144,8],
-        [16,44,20,192,8,70,576,640,27,10,588,6,48,768,324,150,10,97,768],
-        [3,2,15,9,8,7,400,6,48,2,16,60,9,92,16,480,80,74,48],
-        [192,7,144,75,23,13,120,480,625,200,448,4,11,3,80,10,696,105,50],
-        [4,64,4,75,50,36,48,400,11,72,63,576,12,9,80,6,20,16,9],
-    ]
-    assert len(course.slugs()) == 278
-    for i, track in enumerate(course.manifest["tracks"], 1):
-        levels = Counter(course.meta(s)["difficulty"] for s in track["exercises"])
-        assert levels == {"easy": 10, "medium": [21, 18, 18, 24, 18, 18, 21][i-1], "hard": 10}
-        for j, value in enumerate(expected[i-1], 1):
-            prefix = {18: "transfer", 19: "finale"}.get(j, "drill")
-            slug = f"{prefix}_{i}_{j}"
-            assert course.answer_key(slug)["answers"] == [f"{value:03d}"], slug
+def test_round_two_shape(course):
+    kinds_seen = Counter(course.meta(s)["kind"] for s in course.slugs())
+    assert kinds_seen == {"lesson": 14, "answer": 145, "choice": 30, "code": 47, "order": 3, "match": 2, "fill": 2, "essay": 2}
+    assert len(course.slugs()) == 245
+    for track in course.manifest["tracks"]:
+        boss = course.meta(track["boss"])
+        assert boss["kind"] == "code" and boss["difficulty"] == "hard" and track["exercises"][-1] == track["boss"]
+    # Practice accepts 7 and 007, so only the timed papers ask for three digits.
+    text = "\n".join(course.statement(s) for s in course.slugs())
+    assert "three digits" not in text
 
 
 @pytest.mark.parametrize("live_board", ["round2"], indirect=True)

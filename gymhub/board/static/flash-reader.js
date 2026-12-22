@@ -168,11 +168,12 @@ const flashReader = (() => {
     find("[data-weight]").value=k;
     find("[data-scores]").textContent=k===1 ? "All scores are 0. Each gets weight 1, so each value contributes one third." :
       "The first two scores are 0. Each gets weight 1. The last score is ln "+k+" (about "+fmt(x.m)+"). Its weight is exp(ln "+k+") = "+k+".";
+    const group=t=>t.includes("/") ? "("+t+")" : t;
     const fraction=(n,d)=>Number(fmt(n/d))===n/d ? fmt(n/d) : n+"/"+d;
     const rows=[["Weight",1,1,k,k+2],["÷ "+k,fraction(1,k),fraction(1,k),1,fraction(k+2,k)],
       ["Share","1/"+(k+2),"1/"+(k+2),k+"/"+(k+2),1]];
     find(".fa-table tbody").innerHTML=rows.map(([title,...values])=>`<tr><th scope="row">${title}</th>${values.map(v=>`<td>${v}</td>`).join("")}</tr>`).join("");
-    find("[data-scale]").textContent="First share = "+fraction(1,k)+" ÷ ("+fraction(k+2,k)+") = 1/"+(k+2);
+    find("[data-scale]").textContent="First share = "+group(fraction(1,k))+" ÷ "+group(fraction(k+2,k))+" = 1/"+(k+2);
     const a=fraction(2,k);
     find("[data-merge]").textContent=x.calculation+(k===1?"":"\n("+a+" × 4 + 1 × 10) ÷ ("+a+" + 1)"+result(x.output));
     find("[data-derive]").textContent="First block weight = 2 × exp(0 − "+score+") = "+a+
@@ -180,7 +181,7 @@ const flashReader = (() => {
       "O = ("+a+" × 4 + 1 × 10) ÷ ("+a+" + 1)"+result(x.output);
     find("[data-rebuild]").textContent="The GPU compares the first query and key again to get the first score, 0. It subtracts the saved maximum ("+score+"), takes the exponential and divides by the saved sum, "+fraction(k+2,k)+".";
     find("[data-recover]").textContent="Rescaled weight = exp(0 − "+score+") = "+fraction(1,k)+
-      "\nShare = ("+fraction(1,k)+") ÷ ("+fraction(k+2,k)+") = 1/"+(k+2);
+      "\nShare = "+group(fraction(1,k))+" ÷ "+group(fraction(k+2,k))+" = 1/"+(k+2);
     return x;
   }
 
