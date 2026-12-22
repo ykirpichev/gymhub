@@ -20,12 +20,19 @@ async function check(browser, width) {
     const url = new URL(route.request().url()), key = url.pathname;
     if (url.origin !== origin) return route.fulfill({body: ""});
     if (key === "/" || key.startsWith("/static/")) return route.fulfill({path: path.join(process.argv[2], key === "/" ? "index.html" : path.basename(key))});
+    const resolved = {id:"existing", activity:"gym/demo/task", category:"grader", note:"Old report",
+      version:"abc0", status:"resolved", resolution:"Check the updated example", receipt_revision:1, created_at:123456};
     if (route.request().method() === "POST") {
       requests.push([key, route.request().postDataJSON()]);
+      if (key === "/api/learner-reports/existing") {
+        if (requests.length === 6) return route.fulfill({status:503,json:{detail:"Try again"}});
+        return route.fulfill({json:{...resolved, status:"verified", checked_version:"abc1", receipt_revision:2}});
+      }
       if (requests.length === 1) return route.fulfill({status:503, json:{detail:"Busy"}});
       return route.fulfill({json:{...requests.at(-1)[1], status:"open", id:"abc123", created_at:123456}});
     }
     const fixtures = {
+      "/api/learner-reports": [resolved],
       "/api/me": {user:{name:"Ann", uid:"ann"}, can_run:true, auth:"local"},
       "/api/home": {gyms:[], runners:[]}, "/api/gyms":{gyms:[]}, "/api/runners":{runners:[]},
       "/api/gyms/demo/problems/task": {gym:{title:"Demo"}, problem:{slug:"task", kind:"lesson",
@@ -86,6 +93,16 @@ async function check(browser, width) {
   assert.equal(requests[4][0], "/api/content-feedback");
   assert.equal(requests[4][1].quote, "Sample");
   assert.equal(requests[4][1].comment, "Explain this example");
+  await comment.locator("[data-close]").first().click();
+  await open();
+  await click("My reports");
+  await dialog.getByText(/Revision changed since/).waitFor();
+  await click("Confirm fix on revision abc1");
+  await dialog.getByText("Try again").waitFor();
+  await click("Confirm fix on revision abc1");
+  await dialog.getByText(/You confirmed this fix on revision abc1/).waitFor();
+  assert.deepEqual(requests[5], ["/api/learner-reports/existing", {action:"verify", receipt_revision:1, checked_version:"abc1"}]);
+  assert.deepEqual(requests[5], requests[6]);
   assert.deepEqual(errors, []);
   await page.close();
 }
