@@ -10,12 +10,12 @@ const paperReader = (() => {
     title: "Less traffic, even with more arithmetic",
     caption: "Figure 2 · Forward and backward attention on one A100, GPT-2 medium, batch 64, 16 heads, head size 64, sequence length 1,024.",
     series: ["Standard", "FlashAttention"],
-    rows: [["HBM traffic", 40.3, 4.4, " GB"], ["Runtime", 41.7, 7.3, " ms"], ["Arithmetic", 66.6, 75.2, " GFLOPs"]],
+    rows: [["GPU memory traffic (HBM)", 40.3, 4.4, " GB"], ["Runtime", 41.7, 7.3, " ms"], ["Arithmetic", 66.6, 75.2, " GFLOPs"]],
     result: "For GPT-2 medium, the attention operation ran about 5.7× faster. It moved 35.9 GB less data through GPU main memory per measured forward and backward pass, even with 8.6 billion extra floating-point operations.",
     limit: "These timings cover the attention operation. Whole-model speedup depends on the other layers, the hardware and the sequence length. Dense attention still does quadratic work.",
     takeaway: "When an operation is limited by memory bandwidth, check how many bytes it moves before optimizing its FLOP count.",
     regions: {
-      1: [98,300,515,503], 2: [68,67,545,290], 4: [68,112,545,215],
+      1: [98,300,515,503], 2: [68,67,545,320], 4: [68,112,545,215],
       5: [68,485,545,565], 6: [110,78,285,139],
       8: [68,110,546,224], 21: [68,338,548,396]
     },

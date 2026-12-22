@@ -24,7 +24,10 @@ def test_there_are_five_courses():
     assert COURSE_IDS == ["consensus", "cuda", "gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals", "ml-system-design", "pytorch-numpy", "slo"]
 
 
-@pytest.mark.parametrize("gym_id", ["flash-attention", "ml-fundamentals", "python"])
+@pytest.mark.parametrize("gym_id", [
+    "cuda", "flash-attention", "ml-coding", "ml-fundamentals", "ml-system-design",
+    "python", "pytorch-numpy", "usaaio-round-1", "usaaio-round-2",
+])
 def test_generated_cases_grade_without_bundled_solutions(gym_id, tmp_path, monkeypatch):
     """Run the reference as learner code against the same stripped package that Modal receives."""
     from gymhub import courses

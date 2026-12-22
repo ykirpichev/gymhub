@@ -83,7 +83,6 @@ function learnTopics(gym) {
 function activityFormatMatches(item, type) {
   if (type === "papers") return Boolean(item.paper);
   if (type === "workspaces") return item.workspace;
-  if (type === "simulations") return item.format.endsWith("simulation");
   return !type || type === item.format;
 }
 
@@ -109,8 +108,6 @@ async function renderGyms() {
     format: "Paper path", href: "#/papers/" + encodeURIComponent(p.id),
   }));
   const items = [...practiceItems(rows), ...readings, ...flashCourse.paperReadings(gyms)];
-  items.unshift({title:"Stop the retry storm", topic:"Reliability", format:"Incident simulation",
-    href:"/static/try.html", minutes:2, summary:"Adjust the retry budget and watch response times recover after a slowdown."});
   const tags = new Map(gyms.map(gym => [gym, learnTopics(gym)]));
   const hooks = new Map(gyms.map(gym => [gym, courseStory(gym)?.hook]));
   const names = [...gyms.flatMap(g => tags.get(g)), ...items.map(i => i.topic)];
@@ -130,7 +127,6 @@ async function renderGyms() {
         <select aria-label="Format" id="task-format"><option value="">All formats</option>
           <option value="courses">Courses</option><option value="exercises">Exercises</option>
           <option value="papers">Papers</option>
-          <option value="simulations">Simulations</option>
           ${rows.length ? '<option value="workspaces">All workspaces</option>' : ""}
           <optgroup label="Activity formats">${options(formats)}</optgroup></select>
         ${studioIcon("chevron")}</label>
@@ -140,12 +136,10 @@ async function renderGyms() {
         ${studioIcon("chevron")}</label>
     </div>
     <nav class="practice-links learn-tracks" aria-label="Learning tracks">
-      <a href="#/tasks/engineering">${studioIcon("code")} AI Engineering Gym</a>
-      <a href="#/tasks/benchmarks">${studioIcon("bot")} Agent benchmarks</a>
       <a href="#/skills">Engineering skills</a>
       ${me?.env_tasks ? '<a href="#/scenarios" aria-label="Scenarios · Lead and review agent work">Scenarios</a>' : ""}
       ${paths.length ? '<button id="learn-paths">Guided practice ↓</button>' : ""}
-      ${me?.env_tasks ? '<a href="#/teams">Teams and agents</a><a href="#/challenge">Weekly leaderboard</a>' : ""}
+      ${me?.env_tasks ? '<a href="#/teams">Teams and agents</a>' : ""}
     </nav>
     ${!data || !repos ? `<p class="notice" role="status">${!data && !repos ? "Courses and workspaces" : !data ? "Courses" : "Workspaces"} couldn’t load. <button id="learn-retry">Retry</button></p>` : ""}
     ${resume ? `<section class="panel practice-intro"><h2>Continue where you left off</h2><p>${esc(resume.path.title)} · Step ${resume.number} of ${resume.path.steps.length}</p><a class="button primary practice-resume" href="${resume.step.href}">Continue · ${esc(resume.step.title.replace(/^Lesson: /, ""))} →</a></section>` : ""}
@@ -217,8 +211,7 @@ async function renderGyms() {
     });
     const activities = progress.value ? [] : items.filter(item => {
       if (!activityFormatMatches(item, type) || (tag && tag !== item.topic.toLowerCase())) return false;
-      const track = item.format === "Team simulation" ? "AI Engineering Gym" : item.format === "Agent benchmark" ? "Agent benchmarks" : "";
-      return matches(item.title, item.topic, item.format, item.difficulty, item.summary, item.track, item.gym_title, item.slug, item.paper, track);
+      return matches(item.title, item.topic, item.format, item.difficulty, item.summary, item.track, item.gym_title, item.slug, item.paper);
     });
     const list = group => group.length ? `<section class="catalog-grid">${group.map(gym => gymRow(gym, true, hooks.get(gym))).join("")}</section>` : "";
     const named = query ? shown.filter(gym => matches(gym.title, gym.id)) : [];

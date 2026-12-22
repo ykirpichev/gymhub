@@ -6,10 +6,12 @@ const flashJourney = (() => {
   const cpu = "#/gym/flash-attention/shard_merge";
   const check = "#/review/flash-attention/shard_merge/week";
   const matches = (gym, slug) => gym === "flash-attention" && slug === "shard_merge";
-  const link = guest => (guest ? "/?signin=1" : "") + cpu;
-  const label = guest => guest ? "Sign in and code on CPU →" : "Code the merge on CPU →";
+  // A guest can run the examples in the browser. Only the hidden tests need an account.
+  const link = guest => guest ? "/gyms/flash-attention/shard_merge" : cpu;
+  const label = guest => guest ? "Code the merge in your browser →" : "Code the merge on CPU →";
 
   function message(week) {
+    if (!week && state.guest) return "Sign in and pass the hidden tests to unlock a new coding problem seven days later.";
     if (!week) return "Pass the CPU tests to unlock a new coding problem seven days later.";
     if (week.passed_at) return "Seven-day check passed " + (week.first_ok ? "on the first submission." : "after a retry.");
     if (week.ready) return week.first_ok === false ? "Your seven-day check is ready to retry." : "Your seven-day check is ready.";

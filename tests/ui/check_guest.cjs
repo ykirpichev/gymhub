@@ -31,8 +31,9 @@ async function check(browser, width) {
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
   const headline = await page.locator(".welcome-intro h1").textContent();
-  assert.equal(headline, "Solve hard problems with AI agents.");
+  assert.equal(headline, "Understand a paper. Then build its key idea.");
   assert.equal(await page.locator('.welcome-intro a[href="/gyms"]').count(), 1);
+  assert.equal(await page.locator('.welcome-intro a[href="/guest#/papers/flash-attention/quick"]').count(), 1);
   assert.match(await page.locator(".welcome-intro").textContent(), /benchmark CUDA kernels on your own GPU/);
   await shot("welcome");
   assert.equal(await page.locator(".agent-story").count(), 0);
@@ -41,7 +42,8 @@ async function check(browser, width) {
   await paper.locator("a.button").click();
   await page.locator(".paper-path h1").filter({hasText:"FlashAttention"}).waitFor();
   await shot("paper");
-  // Guests can preview the selected exercise before signing in for grading.
+  // Guests code the paper's idea in the browser. Only the hidden tests need an account.
+  assert.equal(await page.locator("[data-practice] > a.button").getAttribute("href"), "/gyms/flash-attention/shard_merge");
   const exercise = page.locator("#prove .paper-prove-list a").first();
   assert.equal(await exercise.getAttribute("href"), "/gyms/flash-attention/shard_merge");
   await page.evaluate(() => localStorage.removeItem("gymhub:guest:v1:last"));
@@ -75,13 +77,6 @@ async function check(browser, width) {
     assert.equal(await hunt.locator('[data-bug="loss"].done').count(), 1);
   }
   await shot("home");
-  // The simulations stay reachable by link even though the front door no longer promotes them.
-  await page.goto(new URL("/guest#/tasks/boxoffice/1/team", base).href);
-  await page.locator(".bo h1").filter({hasText:"Last 100 Seats"}).waitFor();
-  if (process.env.GYMHUB_GUEST_PYTHON && width>800) {
-    await page.locator(".bo-work").waitFor({timeout:95000});
-    assert.equal(await page.locator('.bo nav[aria-label="Mode"] [aria-current="page"]').innerText(), "Team lead");
-  }
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
   await page.evaluate(() => localStorage.setItem("gymhub:skills:v1:member", "keep"));
@@ -102,8 +97,8 @@ async function check(browser, width) {
   });
   const preview = page.locator(".learning-preview");
   const example = preview.locator("article:visible");
-  assert.match(await example.innerText(), /center_rows/);
-  for (const [name, text] of [["Context agents", /compatible/], ["Agentic study plans", /15 minutes/], ["AI Coach", /center_rows/]]) {
+  assert.match(await example.innerText(), /15 minutes/);
+  for (const [name, text] of [["Help in context", /compatible/], ["AI Coach", /center_rows/], ["Personal study plans", /15 minutes/]]) {
     const choice = preview.getByRole("button", {name: new RegExp(name)});
     await choice.press("Enter");
     assert.equal(await choice.getAttribute("aria-pressed"), "true");
@@ -112,6 +107,13 @@ async function check(browser, width) {
     await shot("preview-" + name.split(" ")[0]);
   }
   assert.equal(await preview.getByRole("link", {name: /NumPy lab/}).getAttribute("href"), "/guest#/plans/numpy");
+  assert.equal(await preview.getByRole("link", {name: /planning prompt/}).getAttribute("href"), "/guest#/plans/export");
+  // The paper path comes right after the headline that promises it.
+  assert.equal(await page.evaluate(() => document.querySelector(".landing-hero").nextElementSibling.className), "studio paper-feature");
+  const promptPage = await page.context().browser().newPage();
+  await promptPage.goto(base + "/guest#/plans/export");
+  await promptPage.locator("#plan-copy").waitFor();
+  await promptPage.close();
   await page.getByRole("link", {name: "personal study plan"}).click();
   await page.locator(".signin-card h2:focus").waitFor();
   assert.equal(page.url(), base + "/#/plans");
@@ -159,55 +161,14 @@ async function check(browser, width) {
   await page.getByLabel("Prediction").waitFor();
   await page.locator("#user a").first().click();
   await page.locator('.guest-heading a[href="#/papers"]').waitFor();
-  await page.goto(new URL("/guest#/arena", base).href);
-  await page.locator(".arena-row").first().waitFor();
-  assert.equal(await page.locator(".arena-row").count(), 2);
-  await shot("arena");
-  if (process.env.GYMHUB_GUEST_PYTHON && width>800) {
-    await page.locator("[data-setup] button").click();
-    await page.locator("#bench-action").waitFor({timeout:60000});
-    await page.locator("#bench-action").fill("submit order B");
-    await page.locator("#bench-action").press("Enter");
-    await page.locator(".arena-row").filter({hasText:"Your trial"}).waitFor();
-    assert.equal(await page.locator("[data-enter]").count(), 0);
+  // Old links to simulations and Arena open the course list.
+  for (const old of ["#/arena", "#/tasks/drill/double-charge", "#/tasks"]) {
+    await page.goto(new URL("/guest" + old, base).href);
+    await page.waitForURL(new URL("/gyms", base).href);
   }
-  await page.locator('.open-arena header a[href="#/"]').click();
-  await page.goto(new URL("/guest#/tasks", base).href);
-  await nav.locator('[href="#/gyms"][aria-current="page"]').waitFor();
-  await page.locator('a[href="#/tasks/benchmarks/reward"]').click();
-  assert.equal(await page.locator("#bench-live").count(),0);
-  if (process.env.GYMHUB_GUEST_PYTHON && width>800) {
-    await page.locator("#bench-human [data-setup] button").click();
-    await page.locator("#bench-action").waitFor({timeout:60000});
-    for (const cmd of ["test old ENSW","test B ENSW","test B WSNE","submit order B"]) {
-      await page.locator("#bench-action").fill(cmd);
-      await page.locator("#bench-action").press("Enter");
-      await page.locator(".bench-history code").filter({hasText:cmd}).waitFor();
-    }
-    assert.match(await page.locator("#bench-human .bench-score").innerText(),/100%/);
-  }
-  await page.locator('.bench header a[href="#/tasks"]').click();
-  await page.locator('a[href="#/tasks/lab/abyss"]').click();
-  await page.locator(".visual-lab").waitFor();
-  assert.equal(await page.locator(".lab-tutor .study-chat").count(), 0);
-  await page.locator("[data-run]").click();
-  await page.locator("[data-run]:enabled").waitFor();
-  assert.equal(await page.locator(".lab-editor [role=alert]").innerText(), "");
-  await page.locator(".visual-lab > a").click();
-  await page.locator('a[href="#/tasks/lab/abyss"]').getByText(/Best/).waitFor();
-  await page.locator('a[href="#/tasks/drill/double-charge"]').click();
-  for (const n of [1,0,1]) {
-    await page.locator('[data-choice="'+n+'"]').click();
-    await page.locator("#drill-turn .primary").click();
-  }
-  await page.getByText("Personal best · 3/3").waitFor();
-  await page.locator(".agent-drill header a").click();
-  await shot("simulations");
-  await page.locator('[href*="try.html"]').click();
-  await page.locator("#budget").fill("5");
-  await page.locator("#verdict.solved a").click();
-  await page.getByText("✓ Recovered").waitFor();
-  await page.locator(".guest-back").click();
+  await page.goto(new URL("/static/try.html", base).href);
+  assert.equal(page.url(), new URL("/gyms", base).href);
+  await page.goto(new URL("/guest", base).href);
   await page.locator('.guest-tools [href="#/plans/map"]').click();
   await page.locator(".skill-focus .button.primary").click();
   await page.locator("#skill-answer").fill("999,999");
@@ -301,8 +262,34 @@ async function check(browser, width) {
   await page.close();
 }
 
+// Stub the browser's Python to check what a guest sees after passing and failing every example.
+async function solved(browser, width) {
+  const page = await browser.newPage({viewport:{width,height:900}});
+  page.setDefaultTimeout(9500);
+  await page.addInitScript(() => localStorage.setItem("gymhub:editor","plain"));
+  await page.route("**/static/scratchpad.js*", route => route.fulfill({contentType:"text/javascript", body:`
+    const reply = (receive, {source}) => receive({report:{passed:+source.includes("x * 2"), total:1, text:"\\n"}});
+    export const session = (box, receive) => ({start:async r => reply(receive,r), send:r => reply(receive,r), close() {}});`}));
+  await page.goto(base + "/gyms/basics/double");
+  const banner = page.locator("#banner"), code = page.locator("#editor textarea");
+  await code.fill("def solve(x):\n    return x");
+  await page.click("#btn-run");
+  await page.locator("#lang-status").filter({hasText:"1 try so far"}).waitFor();
+  assert.equal(await banner.innerText(), "");
+  await code.fill("def solve(x):\n    return x * 2");
+  await page.click("#btn-run");
+  await banner.getByText("Every example passes.").waitFor();
+  assert.equal(await banner.locator("span a").getAttribute("href"), base + "/?signin=1#/gym/basics/double");
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "The pass banner overflows at " + width);
+  const next = await banner.locator(".button.primary").getAttribute("href");
+  assert.match(next, /^\/gyms\/basics\/(?!double$)/);
+  await banner.locator(".button.primary").click();
+  await page.waitForURL(base + next);
+  await page.close();
+}
+
 (async () => {
   const browser=await chromium.launch();
-  try { for (const width of [1280,390]) await check(browser,width); }
+  try { for (const width of [1280,390]) { await solved(browser,width); await check(browser,width); } }
   finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exit(1);});
