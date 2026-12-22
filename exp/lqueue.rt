@@ -1,0 +1,92 @@
+#[total]
+pub fn solve(events: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.served [] events.now }
+{
+    #[derive(Drop)]
+    struct Queue {
+        front: Vec<u8>,
+        back: Vec<u8>,
+    }
+
+    impl core::marker::Model for Queue {
+        ghost Value = { List ℕ };
+        ghost Queue = { λ front back. reverse front ++ back };
+        ghost any = { [] };
+    }
+
+    impl Queue {
+        #[total]
+        fn push(&mut self, ticket: u8)
+            ensures { self.new ≡ self.old ++ (ticket ∷ []) }
+        {
+            self.back.push(ticket);
+        }
+
+        #[total]
+        fn pop(&mut self) -> u8
+            ensures { (result ≡ specs.first self.old) × (self.new ≡ specs.others self.old) }
+        {
+            if self.front.is_empty() {
+                while let Some(x) = self.back.pop() {
+                    self.front.push(x);
+                }
+            }
+            match self.front.pop() {
+                Some(x) => x,
+                None => 0,
+            }
+        }
+    }
+
+    let mut queue = Queue { front: Vec::new(), back: Vec::new() };
+    let mut out = Vec::new();
+    for &event in events {
+        if event == 0 {
+            out.push(queue.pop());
+        } else {
+            queue.push(event);
+        }
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", solve(&[5, 2, 9, 2, 0, 0]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, zero, suc
+from std.List use List, [], ◌∷◌, ◌++◌
+
+abbrev pub first : List ℕ → ℕ
+first [] = 0
+first (x ∷ _) = x
+
+abbrev pub others : List ℕ → List ℕ
+others [] = []
+others (_ ∷ rest) = rest
+
+abbrev pub served : List ℕ → List ℕ → List ℕ
+served _ [] = []
+served queue (zero ∷ rest) = first queue ∷ served (others queue) rest
+served queue (suc n ∷ rest) = served (queue ++ (suc n ∷ [])) rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use served
+from std.List use [], ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-event = λ now. now.out ++ served now.queue now.event-iterator ≡ served [] now.events.now;
+}
+
+//@ proofs/Lib.antt
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)

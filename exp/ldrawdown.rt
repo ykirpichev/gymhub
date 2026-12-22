@@ -1,0 +1,40 @@
+#[total]
+pub fn solve(prices: &[u8]) -> u8
+    ensures { result ≡ specs.worst 0 prices.now }
+{
+    let mut high = 0;
+    let mut worst = 0;
+    for &x in prices {
+        if x > high {
+            high = x;
+        } else if high - x > worst {
+            worst = high - x;
+        }
+    }
+    worst
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", solve(&[5, 2, 9, 2, 0, 0]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌-◌, max
+from std.List use List, [], ◌∷◌
+
+abbrev pub worst : ℕ → List ℕ → ℕ
+worst _ [] = 0
+worst high (x ∷ rest) = max (high - x) (worst (max high x) rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, max
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use worst
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. max now.worst (worst now.high now.x-iterator) ≡ worst 0 now.prices.now;
+}

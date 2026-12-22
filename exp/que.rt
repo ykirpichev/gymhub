@@ -1,0 +1,70 @@
+use core::marker::Model;
+
+#[derive(Drop)]
+struct Queue {
+    front: Vec<u8>,
+    back: Vec<u8>,
+}
+
+impl Model for Queue {
+    ghost Value = { List ℕ };
+    ghost Queue = { λ front back. reverse front ++ back };
+    ghost any = { [] };
+}
+
+impl Queue {
+    #[total]
+    fn new() -> Queue
+        ensures { result ≡ [] }
+    {
+        Queue { front: Vec::new(), back: Vec::new() }
+    }
+
+    #[total]
+    fn push(&mut self, item: u8)
+        ensures { self.new ≡ self.old ++ (item ∷ []) }
+    {
+        self.back.push(item);
+    }
+
+    #[total]
+    fn pop(&mut self) -> u8
+        ensures { (result ≡ specs.first self.old) × (self.new ≡ specs.others self.old) }
+    {
+        if self.front.is_empty() {
+            while let Some(x) = self.back.pop() {
+                self.front.push(x);
+            }
+        }
+        match self.front.pop() {
+            Some(x) => x,
+            None => 0,
+        }
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut q = Queue::new();
+    q.push(4);
+    q.push(7);
+    println!("{} {} {}", q.pop(), q.pop(), q.pop());
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ
+from std.List use List, [], ◌∷◌
+
+abbrev pub first : List ℕ → ℕ
+first [] = 0
+first (x ∷ _) = x
+
+abbrev pub others : List ℕ → List ℕ
+others [] = []
+others (_ ∷ rest) = rest
+
+//@ proofs/Lib.antt
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
