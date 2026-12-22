@@ -20227,80 +20227,131 @@ Two iterators of the same range are equal if their runs begin at the same positi
 The key is compared with that of the **first** element of the run. Comparing neighbours would give the same result, because `==` is transitive, but it needs one more stored key.
 
 # 15 · Files, streams and time
-Read and write files, process any stream, and handle durations and dates with chrono.
+Read and write files line by line or at any position, work with paths, and calculate with durations and dates.
 
-## Files, streams and the filesystem
+## Read and write streams
 id: cpp_files
-minutes: 10
-summary: Read and write files with fstream, process any stream line by line, and walk directories with std::filesystem.
-concepts: fstream, istream, ostream, getline, filesystem, path, error_code
+minutes: 9
+summary: Write functions that read from any stream, and notice when reading goes wrong.
+concepts: ifstream, ofstream, istream, ostream, getline, stream state
+
+**Goal:** process a file line by line, with a function that you can test without a file. You need string streams from chapter 4 and references.
+
+A program counts the errors in a log. It opens the file, reads, counts and prints, all in `main`. To test it, you need a file on the disk. And when the file name is wrong, it reports calmly: 0 errors.
+
+### One interface for all sources
+
+All input streams have the same base class, `std::istream`. All output streams have `std::ostream`:
+
+| Object | Reads from or writes to | Header |
+|---|---|---|
+| `std::cin`, `std::cout`, `std::cerr` | The terminal, or a pipe | `<iostream>` |
+| `std::ifstream in("app.log")` | A file, for reading | `<fstream>` |
+| `std::ofstream out("report.txt")` | A file, for writing. Its old content is deleted | `<fstream>` |
+| `std::istringstream in(text)`, `std::ostringstream out` | A string | `<sstream>` |
+
+So write the actual work as a function with `std::istream&` or `std::ostream&`. The program gives it a file, and the test gives it a string. Only `main` knows about files.
+
+`std::ofstream out("app.log", std::ios::app)` adds to the end instead of deleting the old content.
+
+### Read line by line
 
 ```cpp
-#include <cassert>
-#include <cstdint>
-#include <filesystem>
-#include <fstream>
-#include <iostream>
-#include <map>
-#include <sstream>
-#include <string>
-#include <system_error>
-
-namespace fs = std::filesystem;
-
-int count_errors(std::istream& in) {             // works on a file, std::cin or a string
-    int n = 0;
-    for (std::string line; std::getline(in, line);) {
-        if (line.find(" ERROR ") != std::string::npos) ++n;
-    }
-    return n;
-}
-
-int main() {
-    fs::path dir = fs::temp_directory_path() / "cpp-course-files";
-    fs::remove_all(dir);
-    fs::create_directories(dir / "logs");
-
-    {
-        std::ofstream out(dir / "logs" / "app.log");   // opens (creates) for writing
-        out << "10:00 INFO start\n10:01 ERROR disk full\n10:02 ERROR retry\n";
-    }                                            // closed and flushed by the destructor
-
-    std::ifstream in(dir / "logs" / "app.log");
-    if (!in) { std::cerr << "cannot open\n"; return 1; }   // always check that it opened
-    assert(count_errors(in) == 2);
-
-    std::istringstream fake("a ERROR b\nok\n");
-    assert(count_errors(fake) == 1);             // the same function, tested without a file
-
-    std::ofstream(dir / "logs" / "old.log.1") << "x";
-    std::ofstream(dir / "notes.txt") << "hello";
-    std::map<std::string, int> by_ext;
-    for (const auto& entry : fs::recursive_directory_iterator(dir)) {
-        if (entry.is_regular_file()) ++by_ext[entry.path().extension().string()];
-    }
-    assert(by_ext[".log"] == 1 && by_ext[".1"] == 1 && by_ext[".txt"] == 1);
-
-    fs::path p = "/var/log/nginx/access.log.gz";
-    assert(p.filename() == "access.log.gz" && p.stem() == "access.log" && p.extension() == ".gz");
-    assert(p.parent_path() == "/var/log/nginx");
-    assert(fs::file_size(dir / "notes.txt") == 5);
-
-    std::error_code ec;                          // the non-throwing overloads report through ec
-    auto size = fs::file_size(dir / "missing", ec);
-    assert(ec && size == static_cast<std::uintmax_t>(-1));
-    fs::remove_all(dir);
-    std::cout << by_ext.size() << " extensions\n";
+for (std::string line; std::getline(in, line);) {
+    // line without the '\n' at its end
 }
 ```
 
-The program prints `3 extensions`.
+`std::getline` returns the stream. In a condition, a stream means "the last operation worked". The loop ends after the last line, even if that line has no `'\n'`.
 
-`std::ifstream` reads and `std::ofstream` writes; both are streams, so `>>`, `<<` and `std::getline` work on them exactly as on `std::cin` and string streams. Write your processing functions against `std::istream&` and `std::ostream&`: the same code reads a file, standard input or a test string. The file is closed when the stream is destroyed. Check `if (!in)` after opening: a missing file doesn't throw, it just reads nothing.
+### What can go wrong
 
-`std::getline(in, line)` in the loop condition is the standard way to read line by line; it stops at the end of the input and strips the `'\n'`. Avoid `while (!in.eof())`, which runs the body once more after the last line.
+A stream doesn't throw. It remembers that something failed, and from then on does **nothing** until you call `clear()`:
 
-`std::filesystem` (C++17) handles paths and directories portably. `path` joins with `/`, and `filename`, `stem`, `extension` and `parent_path` split a path without string surgery. Most functions throw `fs::filesystem_error` on failure; each also has an overload taking `std::error_code&` that reports instead. For binary data, open with `std::ios::binary` and use `read`/`write` with a byte count.
+| Situation | `if (in)` | `in.eof()` |
+|---|---|---|
+| The file couldn't be opened | `false` | `false` |
+| `std::getline` has read a line | `true` | Usually `false` |
+| There was no further line | `false` | `true` |
+| `in >> number` found letters | `false` | `false` |
+
+That leads to three rules:
+
+| Rule | Otherwise |
+|---|---|
+| After opening, check `if (!in)` | A missing file looks like an empty one |
+| Put the reading operation itself into the condition of the loop | `while (!in.eof())` runs once too often, because only a failed read notices the end. If the file couldn't be opened, it never ends |
+| After writing, call `out.flush()` or `out.close()`, then check `if (!out)` | A full disk goes unnoticed |
+
+The destructor closes the file, but it can't tell you that the last part couldn't be written.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+struct Summary {
+    int lines = 0;
+    int errors = 0;
+};
+
+Summary summarize(std::istream& in) {                     // a file, std::cin or a string
+    Summary result;
+    for (std::string line; std::getline(in, line);) {
+        ++result.lines;
+        if (line.find(" ERROR ") != std::string::npos) ++result.errors;
+    }
+    return result;
+}
+
+void write(const Summary& summary, std::ostream& out) {
+    out << summary.errors << " of " << summary.lines << " lines are errors\n";
+}
+
+int main() {
+    std::istringstream example("10:00 INFO start\n10:01 ERROR disk full");      // no file needed
+    Summary s = summarize(example);
+    assert(s.lines == 2 && s.errors == 1);
+
+    std::string path = (std::filesystem::temp_directory_path() / "cpp-course-app.log").string();
+    {
+        std::ofstream out(path);
+        out << "10:00 INFO start\n10:01 ERROR disk full\n10:02 ERROR retry\n";
+        out.close();
+        if (!out) {
+            std::cerr << "cannot write " << path << '\n';
+            return 1;
+        }
+    }
+
+    std::ifstream in(path);
+    if (!in) {
+        std::cerr << "cannot open " << path << '\n';
+        return 1;
+    }
+    write(summarize(in), std::cout);
+
+    std::ifstream missing(path + ".missing");
+    assert(!missing);
+    assert(summarize(missing).lines == 0);                // looks like an empty file
+    std::filesystem::remove(path);
+}
+```
+
+This program prints `2 of 3 lines are errors`.
+
+### Practice
+
+1. Rewrite the loop as `while (!in.eof()) { std::getline(in, line); … }`. What does `summarize` return for the text `"a\n"`? (Two lines instead of one.) And why does the program then not stop at the missing file? (No read ever reaches an end.) Undo it.
+2. Open the log a second time with `std::ofstream out(path);` and close it again, before it is read. What does the program print? (`0 of 0 …`: opening has deleted the content.) Undo it.
+3. Let `main` call `summarize(std::cin)` and start the program with `./program < app.log`.
+
+**Further reading:** [Input/output library](https://en.cppreference.com/w/cpp/io), [`std::getline`](https://en.cppreference.com/w/cpp/string/basic_string/getline)
 
 ## Summarize a CSV stream
 id: csv_report
@@ -20493,53 +20544,264 @@ int main() {
 ### Editorial
 Writing the function against `std::istream&` and `std::ostream&` is what makes it testable: the grader passes string streams, the real job passes an `std::ifstream` and `std::cout`. Splitting with `std::getline(row, field, ',')` drops a trailing empty field (`"api,1,200,"` yields three fields), so the solution adds it back; a hand-written split on `find(',')` avoids that special case. `std::map` sorts the services, `long long` keeps the latency sum safe, and `std::fixed << std::setprecision(1)` matches Python's `:.1f`, both rounding the exact binary value of the double. An empty input has no header: `getline` fails, the loop never runs and the report is just `skipped 0`.
 
-## Seek: read only the part you need
-id: cpp_seek
-minutes: 7
-summary: Move around a file with seekg and tellg, read blocks of bytes, and recover a stream that hit the end.
-concepts: seekg, tellg, read, gcount, stream state, binary mode
+## Paths and directories
+id: cpp_filesystem
+minutes: 9
+summary: Take paths apart, go through directories, and decide how a function should report a missing file.
+concepts: filesystem, path, directory_iterator, error_code, atomic replace
+
+**Goal:** find, create and replace files without taking their names apart by hand. You need streams.
+
+A script looks for the extension of a file with `name.find('.')`. This works until a file is called `access.log.gz`, a directory is called `v1.2`, or a file has no extension at all. `std::filesystem` knows these cases. Its functions are usually used with a short name: `namespace fs = std::filesystem;`.
+
+### Paths
+
+A `fs::path` is a name. The file doesn't have to exist. With `fs::path p = "/var/log/nginx/access.log.gz";`:
+
+| Write | Result |
+|---|---|
+| `p.filename()` | `access.log.gz` |
+| `p.extension()` | `.gz`, with the dot |
+| `p.stem()` | `access.log` |
+| `p.parent_path()` | `/var/log/nginx` |
+| `p.parent_path() / "error.log"` | `/var/log/nginx/error.log` |
+| `p.string()` | The path as a `std::string` |
+
+The operator `/` inserts the separator. If the part on its right is an **absolute** path, such as `/etc/passwd`, only this part remains. So check names that come from users.
+
+### Files and directories
+
+| Function | Does |
+|---|---|
+| `fs::exists(p)`, `fs::is_directory(p)`, `fs::file_size(p)` | Asks |
+| `fs::create_directories(p)` | Creates the directory and all missing ones above it |
+| `fs::rename(from, to)` | Renames or moves. An existing file at `to` is replaced |
+| `fs::remove(p)`, `fs::remove_all(p)` | Deletes a file, or a directory with everything in it |
+| `for (const auto& entry : fs::directory_iterator(dir))` | Each entry of a directory, **in no particular order** |
+| `fs::recursive_directory_iterator(dir)` | The entries of all directories below it, too |
+
+If the order matters, collect the paths in a vector and sort them.
+
+### Two ways to report an error
+
+Almost every function exists twice:
+
+| Call | If it fails | Use it when |
+|---|---|---|
+| `fs::file_size(p)` | Throws `fs::filesystem_error` | The file must be there |
+| `fs::file_size(p, ec)` with `std::error_code ec` | Sets `ec`, and `if (ec)` is `true` | A missing file is a normal case |
+
+Don't ask `fs::exists` first and then open the file. In between, another program may delete it. Just open it, and check whether it worked.
+
+### Replace a file safely
+
+If a program writes directly over its settings and is stopped halfway, half a file remains. So write a new file next to it, and rename it at the end. Other programs then see either the old or the new file, never a half:
+
+1. Write everything to `settings.txt.new` and check the stream.
+2. `fs::rename("settings.txt.new", "settings.txt");`
+
+Chapter 17 explains what is also needed to survive a power failure.
+
+### The complete program
 
 ```cpp
+#include <algorithm>
 #include <cassert>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <system_error>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+// All files below dir with this extension, sorted.
+std::vector<fs::path> find_files(const fs::path& dir, const std::string& extension) {
+    std::vector<fs::path> found;
+    for (const fs::directory_entry& entry : fs::recursive_directory_iterator(dir)) {
+        const fs::path& path = entry.path();
+        if (entry.is_regular_file() && path.extension() == extension) found.push_back(path);
+    }
+    std::sort(found.begin(), found.end());
+    return found;
+}
+
+bool replace_file(const fs::path& target, const std::string& text) {
+    fs::path fresh = target;
+    fresh += ".new";
+    std::ofstream out(fresh);
+    out << text;
+    out.close();
+    if (!out) return false;
+    std::error_code error;
+    fs::rename(fresh, target, error);
+    return !error;
+}
 
 int main() {
-    auto path = std::filesystem::temp_directory_path() / "cpp-course-seek.txt";
+    fs::path dir = fs::temp_directory_path() / "cpp-course-paths";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "logs" / "old");
+
+    assert(replace_file(dir / "logs" / "web.log", "first"));
+    assert(replace_file(dir / "logs" / "web.log", "second version"));
+    assert(replace_file(dir / "logs" / "old" / "db.log", "x"));
+    assert(replace_file(dir / "notes.txt", "hello"));
+
+    std::vector<fs::path> logs = find_files(dir, ".log");
+    assert(logs.size() == 2);
+    assert(logs[0].filename() == "db.log");                       // "logs/old/…" comes first
+
+    std::uintmax_t bytes = 0;
+    for (const fs::path& log : logs) bytes += fs::file_size(log);
+
+    std::error_code error;
+    std::uintmax_t size = fs::file_size(dir / "missing", error);
+    assert(error && size == static_cast<std::uintmax_t>(-1));     // no exception, and no usable size
+    fs::remove_all(dir);
+    std::cout << logs.size() << " logs, " << bytes << " bytes\n";
+}
+```
+
+This program prints `2 logs, 15 bytes`.
+
+### Practice
+
+1. Which extension does `fs::path("archive.tar.gz")` have, and which one `fs::path(".bashrc")`? (`.gz`, and none: a leading dot belongs to the name.)
+2. What is `fs::path("/srv/files") / "/etc/passwd"`? (`/etc/passwd`.)
+3. Call `fs::file_size(dir / "missing")` without `error`. What does the program do? (It ends with an exception that names the file.)
+
+**Further reading:** [Filesystem library](https://en.cppreference.com/w/cpp/filesystem), [`std::filesystem::path`](https://en.cppreference.com/w/cpp/filesystem/path)
+
+## Read only the part you need
+id: cpp_seek
+minutes: 8
+summary: Jump to any position of a file, read blocks of bytes, and use a stream again after its end.
+concepts: seekg, tellg, read, gcount, stream state, binary mode
+
+**Goal:** read the end of a large file without reading the rest. You need streams.
+
+You want to see the last lines of a log with 10 GB. Reading line by line from the beginning takes a minute, and almost everything is thrown away. The file itself has no beginning that must come first: the system can read from any position.
+
+### The position
+
+A file stream remembers where the next read begins:
+
+| Call | Effect |
+|---|---|
+| `in.tellg()` | Returns the position, in bytes from the beginning. `-1` if something failed |
+| `in.seekg(100)` | Jumps to byte 100 |
+| `in.seekg(0, std::ios::end)` | Jumps to the end. `tellg()` then returns the size |
+| `in.seekg(-20, std::ios::end)` | Jumps to 20 bytes before the end |
+
+For files that you write, the functions are called `tellp` and `seekp`. Open files with `std::ios::binary` for this. Otherwise Windows converts line ends, and positions no longer match.
+
+A pipe or the terminal has no positions. There, `tellg()` returns `-1`.
+
+### Read bytes
+
+`std::getline` looks for a line end. `read` simply takes a number of bytes:
+
+```cpp
+std::string block(4096, '\0');
+in.read(block.data(), 4096);
+block.resize(static_cast<std::size_t>(in.gcount()));     // how many there really were
+```
+
+If the file ends earlier, the stream is in a failed state afterwards, although `gcount()` bytes are valid. So check `gcount()`, not only the stream.
+
+### After the end
+
+Whoever has read up to the end can't simply jump back:
+
+| Step | Reason |
+|---|---|
+| 1. `in.clear();` | The stream has failed and would ignore everything else |
+| 2. `in.seekg(0);` | Now it jumps |
+
+The other order doesn't work: a failed stream doesn't jump.
+
+### Search backwards
+
+<figure>
+<svg viewBox="0 0 560 130" width="560" role="img" aria-label="A large file as a long bar. The last block is read first, then the block before it. The rest is never read." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path stroke-dasharray="5 4" d="M20 36h340v36H20z"/>
+<path d="M360 36h80v36h-80zM440 36h80v36h-80z"/>
+<path d="M516 88H444m8-5l-8 5 8 5M436 88h-72m8-5l-8 5 8 5"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="190" y="59">never read</text><text x="400" y="59">second</text><text x="480" y="59">first</text>
+<text x="440" y="24">blocks of 64 KiB</text><text x="440" y="112">search from the end</text>
+</g>
+</svg>
+<figcaption>To find the last lines, read blocks from the back until enough line ends have been found.</figcaption>
+</figure>
+
+Why not byte by byte? Each jump discards what the stream has already read ahead. So a single byte costs about as much as a whole block.
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+// The last `count` bytes, or everything if there are fewer.
+std::string last_bytes(std::istream& in, std::streamoff count) {
+    in.clear();
+    in.seekg(0, std::ios::end);
+    const std::streamoff size = in.tellg();
+    if (size < 0) return "";                              // a pipe, or the file isn't open
+    count = std::min(count, size);
+    in.seekg(size - count);
+    std::string block(static_cast<std::size_t>(count), '\0');
+    in.read(block.data(), count);
+    block.resize(static_cast<std::size_t>(in.gcount()));
+    return block;
+}
+
+int main() {
+    std::filesystem::path path = std::filesystem::temp_directory_path() / "cpp-course-seek.txt";
     std::ofstream(path, std::ios::binary) << "header\nrow 1\nrow 2\nrow 3\n";
 
-    std::ifstream in(path, std::ios::binary);        // binary: positions are byte offsets on every system
-    in.seekg(0, std::ios::end);
-    const std::streamoff size = in.tellg();          // the position at the end is the size
-    assert(size == 25);
+    std::ifstream in(path, std::ios::binary);
+    int lines = 0;
+    for (std::string line; std::getline(in, line);) ++lines;
+    assert(lines == 4);
+    assert(!in && in.eof());                              // the stream has reached its end
 
-    in.seekg(size - 6);                              // jump: nothing before it is read
-    std::string block(6, '\0');
-    in.read(block.data(), 6);
-    assert(in.gcount() == 6 && block == "row 3\n");
+    assert(last_bytes(in, 6) == "row 3\n");               // works again, because of clear()
+    assert(last_bytes(in, 1000).size() == 25);
 
-    std::string rest;
-    assert(!std::getline(in, rest) && in.eof());     // at the end: the stream is now in a failed state
-    in.clear();                                      // without this, every later call does nothing
-    in.seekg(7);
-    std::getline(in, rest);
-    std::cout << size << ' ' << rest << '\n';
+    in.clear();
+    in.seekg(7);                                          // behind "header\n"
+    std::string row;
+    std::getline(in, row);
+
+    std::istringstream text("abc");
+    assert(last_bytes(text, 2) == "bc");                  // string streams have positions, too
+    std::cout << row << ' ' << in.tellg() << '\n';
     in.close();
     std::filesystem::remove(path);
 }
 ```
 
-The program prints `25 row 1`.
+This program prints `row 1 13`.
 
-A file stream has a position. `tellg()` reads it, and `seekg(offset)` or `seekg(offset, std::ios::end)` changes it. Seeking costs the same wherever you go, so the end of a 10 GB file is as close as its start. That makes tools like `tail`, database pages and archive indexes possible. The next read fetches one buffer from the new position.
+### Practice
 
-- **`read(p, n)`** reads up to `n` raw bytes. If the file ends first it sets both `eof` and `fail`; `gcount()` says how many bytes arrived.
-- **State.** After a read hits the end, the stream stays failed and later reads do nothing until `clear()`. Since C++11 `seekg` clears `eof` by itself but not `fail`, so call `clear()` first.
-- **Not every stream can seek.** On a pipe or a terminal `tellg()` returns -1.
+1. Remove `in.clear();` from `last_bytes`. Which assert fails first? (The one with `row 3`: `tellg()` returns -1.) Undo it.
+2. What does `last_bytes(in, 0)` return? (An empty text.)
+3. Write `std::string bytes_at(std::istream& in, std::streamoff begin, std::streamoff count)`. What should it return if `begin` is behind the end?
 
-To search a file **backwards**, read it in blocks: seek to `size - 64 KiB`, read 64 KiB, scan the block from its end, and step back by another block if needed. Reading single bytes backwards works too, but each seek drops the stream's buffer, so every byte costs a system call.
+**Further reading:** [`seekg`](https://en.cppreference.com/w/cpp/io/basic_istream/seekg), [`read`](https://en.cppreference.com/w/cpp/io/basic_istream/read)
 
 ## Show the last lines of a huge log
 id: tail_log
@@ -20744,58 +21006,226 @@ The edge cases are all about the last character. A final `\n` ends the last line
 
 Common wrong turns: reading every line and keeping the last `n` in a deque (correct, and hopeless on 16 GB); seeking back one byte at a time (a buffer refill per byte); and forgetting `clear()` after a read reached the end, which makes the final loop return nothing. Real `tail -f` keeps the file open and polls or watches for growth from there.
 
-## Durations, clocks and dates with chrono
+## Durations and clocks
 id: cpp_chrono
-minutes: 10
-summary: Typed durations, time points, steady vs system clocks, rounding with floor, calendar dates, and timing code.
-concepts: chrono, duration, time_point, steady_clock, system_clock, floor, year_month_day
+minutes: 8
+summary: Give every time value a unit that the compiler checks, and measure time with the right clock.
+concepts: chrono, duration, duration_cast, floor, steady_clock, system_clock
+
+**Goal:** calculate with times without mixing up units. You need classes and templates.
+
+`void set_timeout(int timeout);` Is that seconds or milliseconds? One team member thinks this, another one that. The program then waits 30 milliseconds instead of 30 seconds, and nothing in the code looks wrong.
+
+### The unit is part of the type
+
+`std::chrono::seconds` and `std::chrono::milliseconds` are different types. Each contains a number. With `using namespace std::chrono_literals;` you can write them directly:
+
+| Write | Type |
+|---|---|
+| `250ms`, `5s`, `10min`, `2h` | `milliseconds`, `seconds`, `minutes`, `hours` |
+| `2s + 250ms` | `milliseconds`, the finer unit: 2250 |
+| `1500ms > 1s` | `bool`: units are converted for comparisons |
+| `t.count()` | The bare number. Use it only for output |
+
+### Convert
+
+If nothing is lost, the conversion happens by itself. Otherwise you must say how to round:
+
+| Code | Result |
+|---|---|
+| `milliseconds t = 2s;` | 2000 ms |
+| `seconds t = 1500ms;` | **Doesn't compile** |
+| `duration_cast<seconds>(1500ms)` | 1 s: cuts off, toward zero |
+| `floor<seconds>(1500ms)`, `ceil<seconds>(1500ms)` | 1 s and 2 s |
+| `floor<seconds>(-1500ms)` | -2 s: always down |
+| `duration_cast<seconds>(-1500ms)` | -1 s |
+| `duration<double>(1500ms).count()` | 1.5: seconds as a decimal number |
+
+The names are all in `std::chrono`. The difference between `floor` and `duration_cast` matters only for negative values. In the next lesson, it decides about the correct day.
+
+### Which clock?
+
+| Clock | Good for | Watch for |
+|---|---|---|
+| `steady_clock` | Measuring how long something takes, timeouts | Its values mean nothing outside the program |
+| `system_clock` | Date and time | Can jump when the clock of the computer is set |
+
+If you measure with `system_clock` and the clock is corrected in between, a function may have taken minus three seconds.
 
 ```cpp
+auto start = std::chrono::steady_clock::now();
+work();
+auto took = std::chrono::steady_clock::now() - start;     // a duration
+```
+
+### In your own functions
+
+Accept `std::chrono::milliseconds` instead of `int`. The caller writes `set_timeout(30s)`, and `set_timeout(30)` doesn't compile. This also works for the functions of the standard library, for example `std::this_thread::sleep_for(20ms)`.
+
+### The complete program
+
+```cpp
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <iostream>
 #include <thread>
 
-using namespace std::chrono_literals;            // 5s, 250ms, 2h, ...
-namespace ch = std::chrono;
+using namespace std::chrono_literals;
+using std::chrono::milliseconds;
+using std::chrono::seconds;
+
+// The waiting time before a new attempt: doubles each time, up to a limit.
+milliseconds wait_before(int attempt, milliseconds first, milliseconds limit) {
+    milliseconds wait = first;
+    for (int i = 1; i < attempt && wait < limit; ++i) wait *= 2;
+    return std::min(wait, limit);
+}
 
 int main() {
-    ch::milliseconds timeout = 2s + 250ms;       // units convert implicitly when no precision is lost
-    assert(timeout.count() == 2250);
-    auto secs = ch::duration_cast<ch::seconds>(timeout);   // lossy: explicit, truncates toward zero
-    assert(secs == 2s);
-    assert(ch::floor<ch::seconds>(-1500ms) == -2s);        // floor rounds down, even for negatives
-    assert(ch::duration_cast<ch::seconds>(-1500ms) == -1s);
-    // ch::seconds bad = 1500ms;                 // error: would lose precision
+    static_assert(2s + 250ms == 2250ms);
+    static_assert(std::chrono::duration_cast<seconds>(-1500ms) == -1s);
+    static_assert(std::chrono::floor<seconds>(-1500ms) == -2s);
 
-    auto start = ch::steady_clock::now();        // steady: never jumps; use it to measure
+    assert(wait_before(1, 100ms, 5s) == 100ms);
+    assert(wait_before(4, 100ms, 5s) == 800ms);
+    assert(wait_before(50, 100ms, 5s) == 5s);
+
+    auto start = std::chrono::steady_clock::now();
     std::this_thread::sleep_for(20ms);
-    auto took = ch::steady_clock::now() - start;
+    auto took = std::chrono::steady_clock::now() - start;
     assert(took >= 20ms);
 
-    ch::sys_time<ch::milliseconds> t{1'700'000'123'456ms};   // a UTC instant: ms since 1970-01-01
-    ch::sys_days day = ch::floor<ch::days>(t);
-    ch::year_month_day ymd{day};                  // civil date, C++20
-    assert(ymd == ch::year{2023} / 11 / 14);
-    auto into_day = t - day;                      // time since midnight
-    ch::hh_mm_ss hms{ch::floor<ch::seconds>(into_day)};
-    assert(hms.hours() == 22h && hms.minutes() == 15min && hms.seconds() == 23s);
-
-    auto minute = ch::floor<ch::minutes>(t);      // bucket by minute
-    assert(t - minute == 23456ms);
-    auto next_week = day + ch::weeks{1};
-    std::cout << int(ymd.year()) << '-' << unsigned(ymd.month()) << '-' << unsigned(ymd.day()) << ' '
-              << ch::year_month_day{next_week}.day() << '\n';
+    std::chrono::duration<double> in_seconds = wait_before(4, 100ms, 5s);
+    std::cout << in_seconds.count() << " s\n";
 }
 ```
 
-The program prints `2023-11-14 21`.
+This program prints `0.8 s`.
 
-A `std::chrono::duration` is a count with a unit in its type: `milliseconds{1500}` and `seconds{1}` are different types, and adding them gives the finer one. Conversions that could lose precision don't compile implicitly; say how to round with `duration_cast` (toward zero), `floor`, `ceil` or `round`. Never pass bare `int`s for times: `sleep_for(5)` doesn't compile, `sleep_for(5s)` reads itself.
+`static_assert` works here because the compiler can calculate with durations.
 
-A `time_point` is a duration since a clock's epoch. Use `steady_clock` to measure elapsed time (it never jumps when the system clock is corrected) and `system_clock` (`sys_time`) for real-world timestamps, which count UTC time since 1970 and ignore leap seconds.
+### Practice
 
-C++20 adds calendar types: `sys_days` is a day-precision time point, `year_month_day` its civil date, `hh_mm_ss` splits a time of day. `floor<days>` and `floor<minutes>` are the right way to bucket timestamps, including those before 1970, where `duration_cast` would round the wrong way. Time zones (`zoned_time`) and `std::format("{:%F %T}", t)` arrived later in the libraries (GCC 13-14).
+1. Call `wait_before(1, 100, 5s)`. What happens? (It doesn't compile: 100 has no unit.)
+2. Write `seconds s = wait_before(4, 100ms, 5s);`. Why is this refused? (800 ms isn't a whole number of seconds.) Convert it with `ceil`. (1 s.)
+3. Why does the loop in `wait_before` stop at the limit? (Otherwise 100 ms would be doubled 49 times for the 50th attempt, and the number would be too large for the type.)
+
+**Further reading:** [`std::chrono::duration`](https://en.cppreference.com/w/cpp/chrono/duration), [`steady_clock`](https://en.cppreference.com/w/cpp/chrono/steady_clock)
+
+## Dates and points in time
+id: cpp_dates
+minutes: 9
+summary: Turn timestamps into days and dates, and calculate with months of different lengths.
+concepts: time_point, sys_time, sys_days, year_month_day, floor, weekday
+
+**Goal:** find the day of a timestamp and calculate with calendar dates. You need durations.
+
+A log contains `1700000123456`: milliseconds since the beginning of 1970, in UTC. You want to count per day. Dividing by 86 400 000 works at first. But then somebody asks for the month, for the day of the week, or for the 31st of April.
+
+### Two views of time
+
+| Type | Contains | Good for |
+|---|---|---|
+| `sys_time<milliseconds>` | A **point in time**: the time since 1970 in UTC | Comparing, sorting, differences |
+| `sys_days` | A point in time that is exactly a day | Counting days |
+| `year_month_day` | Three numbers: year, month and day | Reading, writing, months |
+
+All of them are in `std::chrono`. The conversions between them:
+
+| From | To | Write |
+|---|---|---|
+| Point in time | Day | `floor<days>(t)` |
+| Day | Date | `year_month_day{day}` |
+| Date | Day | `sys_days{date}` |
+| Point in time | Time of day | `hh_mm_ss{t - floor<days>(t)}` |
+
+Use `floor` and not `duration_cast`: before 1970, the values are negative, and `duration_cast` would give the following day.
+
+### Calculate
+
+Days and months are different things. A day always has the same length in UTC, but a month doesn't:
+
+| Task | With | Example |
+|---|---|---|
+| "In 30 days" | `sys_days` | `sys_days{date} + days{30}` |
+| How many days between two dates | `sys_days` | `(sys_days{b} - sys_days{a}).count()` |
+| Day of the week | `sys_days` | `weekday{sys_days{date}} == Monday` |
+| "In one month" | `year_month_day` | `date + months{1}` |
+| The last day of a month | `year_month_day` | `date.year() / date.month() / last` |
+
+`2026-01-31` plus one month is `2026-02-31`. This date doesn't exist. The type allows it, but `ok()` returns `false`. You must decide what should happen, for example take the last day of the month.
+
+### Read and write
+
+A date is created with `/`: `year{2026} / 3 / 1`, or `year_month_day{year{2026}, month{3}, day{1}}` if you have three numbers. **Check `ok()`** if the numbers come from outside.
+
+For output, convert the parts: `int(date.year())`, `unsigned(date.month())`, `unsigned(date.day())`. Newer compilers can also print dates directly with `std::format`.
+
+### Time zones
+
+Store and calculate in UTC. Convert to local time only for display. A local day can have 23 or 25 hours when the clocks change, and one hour can exist twice.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <chrono>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+namespace ch = std::chrono;
+using Time = ch::sys_time<ch::milliseconds>;
+
+ch::year_month_day date_of(Time t) { return ch::year_month_day{ch::floor<ch::days>(t)}; }
+
+std::string text(ch::year_month_day date) {
+    std::ostringstream out;
+    out << std::setfill('0') << std::setw(4) << int(date.year()) << '-'
+        << std::setw(2) << unsigned(date.month()) << '-' << std::setw(2) << unsigned(date.day());
+    return out.str();
+}
+
+// The same day of the next month, or its last day.
+ch::year_month_day next_month(ch::year_month_day date) {
+    ch::year_month_day next = date + ch::months{1};
+    if (next.ok()) return next;
+    return ch::year_month_day{next.year() / next.month() / ch::last};
+}
+
+int main() {
+    Time t{ch::milliseconds{1'700'000'123'456}};
+    assert(text(date_of(t)) == "2023-11-14");
+    ch::hh_mm_ss time{t - ch::floor<ch::days>(t)};
+    assert(time.hours().count() == 22 && time.minutes().count() == 15);
+
+    Time before{ch::milliseconds{-1}};                    // one millisecond before 1970
+    assert(text(date_of(before)) == "1969-12-31");
+
+    ch::year_month_day january = ch::year{2028} / 1 / 31;
+    assert(text(next_month(january)) == "2028-02-29");
+    assert(!(ch::year{2026} / 2 / 30).ok());
+
+    ch::sys_days start{ch::year{2026} / 3 / 1};
+    assert((ch::sys_days{ch::year{2027} / 3 / 1} - start).count() == 365);
+    assert(ch::weekday{start} == ch::Sunday);
+    std::cout << text(start + ch::days{30}) << '\n';
+}
+```
+
+This program prints `2026-03-31`.
+
+In the last line, `start + days{30}` is a `sys_days`. The parameter of `text` converts it to a date.
+
+### Practice
+
+1. Replace `floor` in `date_of` with `time_point_cast`. Which assert fails? (The one for 1969: the result is 1970-01-01.) Undo it.
+2. On which day of the week does 2030-01-01 fall? (A Tuesday.)
+3. How many days has February 2100? Ask `year{2100} / February / last`. (28: 2100 is not a leap year.)
+
+**Further reading:** [Calendar types](https://en.cppreference.com/w/cpp/chrono#Calendar), [`year_month_day`](https://en.cppreference.com/w/cpp/chrono/year_month_day)
 
 ## Split user activity into sessions
 id: session_split
@@ -20931,6 +21361,322 @@ int main() {
 
 ### Editorial
 The loop is a one-pass scan, and chrono does the unit work: `t - out.back().end` is a `milliseconds` duration and comparing it with `minutes` converts exactly, so there is no `* 60000` to get wrong. Keeping `Ms` (milliseconds since 1970 in UTC) in the struct instead of a raw `long long` means a caller can't mix it up with seconds or with a steady-clock reading. The trap is in the reporting: an event at `-1500` ms is on 1969-12-31, and `duration_cast<days>` truncates toward zero to 1970-01-01. `floor<days>` gives the right day, the same rule as Python's `//`.
+
+## Review: files and time
+id: cpp_files_review
+minutes: 6
+summary: The decisions of this chapter on one page, and a list of cases that programs with files and dates often forget.
+concepts: review, streams, filesystem, chrono
+
+**Goal:** choose the right tools for data that comes from outside, and know which mistakes to expect.
+
+### Decide
+
+| You need | Use |
+|---|---|
+| Process text from any source | A function with `std::istream&` and `std::ostream&` |
+| Take a file name apart | `std::filesystem::path` |
+| A part of a large file | `seekg` and `read` |
+| Replace a file | Write a new one, check it, then `rename` |
+| How long something takes | `steady_clock` |
+| A timestamp | `sys_time` |
+| The day of a timestamp | `floor<days>` |
+| "In 30 days", "how many days" | `sys_days` |
+| "In one month", "the same month" | `year_month_day` |
+
+### A program in three parts
+
+Many tools read something, decide something and write something. Keep the three apart:
+
+| Part | Knows | Test it with |
+|---|---|---|
+| Read | The format of the lines | A string stream |
+| Decide | Only values such as dates and names | A few values in a vector |
+| Write | The format of the output | A string stream |
+
+The current date belongs to the values as well. A function that calls `system_clock::now()` itself gives a different result every day, and its tests fail sooner or later. Pass the date as a parameter.
+
+### Often forgotten
+
+| Area | Case |
+|---|---|
+| Lines | The last one has no `'\n'`. A line is empty. The file is empty |
+| Names | Two dots, no extension, a separator inside the name |
+| Dates | February 30, leap years, December to January, a date in the future |
+| Sorting | A directory is listed in no particular order |
+| Errors | The file is missing, the disk is full, a line can't be read |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. `while (!in.eof())` handles the last line twice.
+2. `duration_cast<days>` gives the wrong day for some timestamps.
+3. `date + months{1}` can be a date that doesn't exist.
+
+The next lab combines these ideas and doesn't say which ones it needs.
+
+**Further reading:** [`<chrono>`](https://en.cppreference.com/w/cpp/header/chrono), [I/O rules in the C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#SS-io)
+
+## Clean up old backups
+id: backup_plan
+difficulty: medium
+minutes: 40
+summary: Decide from a list of file names which backups can be deleted.
+concepts: mixed practice
+
+A server creates backups of several databases. The disk is filling up. Your program reads the names of all files and decides which of them can be deleted. It deletes nothing itself. Write:
+
+```cpp
+void plan(std::istream& in, std::ostream& out, std::chrono::year_month_day today);
+```
+
+**Input:** one file name per line, in any order. A backup is called `<database>-<YYYY>-<MM>-<DD>.tar.gz`, for example `shop-eu-2026-03-01.tar.gz`. The name of the database has at least one character and can contain `-` itself. The date has exactly this form and must exist. **Every other line** is ignored, also an empty one. No name appears twice.
+
+**Keep** a backup if at least one of these is true:
+
+- It is less than 7 days old. The one from today is 0 days old. A date in the future is kept, too.
+- It is the **newest** backup of its database in its month, and this month is the current one or one of the 11 before it.
+
+All other backups can be deleted.
+
+**Output:** the names of the backups to delete, one per line, in the order of the input. Then one last line: `keep K, delete D, ignore I`, with the numbers of backups to keep, of backups to delete, and of ignored lines.
+
+For `today` = 2026-03-10 and this input:
+
+```text
+shop-2026-03-04.tar.gz
+shop-2026-03-03.tar.gz
+shop-2026-02-28.tar.gz
+shop-2026-02-27.tar.gz
+crm-2026-02-27.tar.gz
+shop-2025-03-31.tar.gz
+notes.txt
+```
+
+the output is:
+
+```text
+shop-2026-03-03.tar.gz
+shop-2026-02-27.tar.gz
+shop-2025-03-31.tar.gz
+keep 3, delete 3, ignore 1
+```
+
+`shop-2026-03-04` is 6 days old. `shop-2026-02-28` is the newest one of February. `crm` has its own newest one. The March of 2025 is 12 months back, one too many.
+
+### Hints
+- Read everything first. Whether a backup is the newest of its month can only be decided when you know all of them.
+- The date is always at the same distance from the **end** of the name.
+- What identifies "the same database and the same month"? Something like this can be the key of a map.
+- How many months lie between two dates? Don't use the days for this.
+
+### Starter
+```cpp
+#include <chrono>
+#include <istream>
+#include <ostream>
+#include <string>
+
+void plan(std::istream& in, std::ostream& out, std::chrono::year_month_day today) {
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <chrono>
+#include <istream>
+#include <map>
+#include <optional>
+#include <ostream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace ch = std::chrono;
+
+struct Backup {
+    std::string file;
+    std::string database;
+    ch::year_month_day date;
+};
+
+// Exactly `digits` digits at the position begin, or -1.
+int number_at(std::string_view text, std::size_t begin, std::size_t digits) {
+    int value = 0;
+    for (char c : text.substr(begin, digits)) {
+        if (c < '0' || c > '9') return -1;
+        value = value * 10 + (c - '0');
+    }
+    return value;
+}
+
+std::optional<Backup> parse(const std::string& file) {
+    constexpr std::string_view ending = ".tar.gz";
+    constexpr std::size_t date_size = 11;                         // "-2026-03-01"
+    const std::string_view name = file;
+    if (name.size() < 1 + date_size + ending.size() || !name.ends_with(ending)) return std::nullopt;
+
+    const std::size_t begin = name.size() - ending.size() - date_size;
+    const std::string_view date = name.substr(begin, date_size);
+    if (date[0] != '-' || date[5] != '-' || date[8] != '-') return std::nullopt;
+    const int y = number_at(date, 1, 4), m = number_at(date, 6, 2), d = number_at(date, 9, 2);
+    if (y < 0 || m < 0 || d < 0) return std::nullopt;
+    const ch::year_month_day when{ch::year{y}, ch::month{static_cast<unsigned>(m)}, ch::day{static_cast<unsigned>(d)}};
+    if (!when.ok()) return std::nullopt;
+    return Backup{file, std::string(name.substr(0, begin)), when};
+}
+
+void plan(std::istream& in, std::ostream& out, ch::year_month_day today) {
+    std::vector<Backup> backups;
+    int ignored = 0;
+    for (std::string line; std::getline(in, line);) {
+        if (std::optional<Backup> backup = parse(line)) {
+            backups.push_back(std::move(*backup));
+        } else {
+            ++ignored;
+        }
+    }
+
+    std::map<std::pair<std::string, ch::year_month>, ch::year_month_day> newest;
+    for (const Backup& b : backups) {
+        auto [it, added] = newest.try_emplace({b.database, b.date.year() / b.date.month()}, b.date);
+        if (!added) it->second = std::max(it->second, b.date);
+    }
+
+    int deleted = 0;
+    for (const Backup& b : backups) {
+        const ch::year_month month = b.date.year() / b.date.month();
+        const bool recent = ch::sys_days{today} - ch::sys_days{b.date} < ch::days{7};
+        const bool within_a_year = today.year() / today.month() - month < ch::months{12};
+        if (recent || (within_a_year && newest.at({b.database, month}) == b.date)) continue;
+        out << b.file << '\n';
+        ++deleted;
+    }
+    out << "keep " << backups.size() - deleted << ", delete " << deleted << ", ignore " << ignored << '\n';
+}
+```
+
+### Files
+```python file=problem.py
+import datetime
+import random
+import re
+
+from gymkit.spec import Problem
+
+NAME = re.compile(r"(.+)-([0-9]{4})-([0-9]{2})-([0-9]{2})\.tar\.gz", re.S)
+
+
+def parse(line):
+    m = NAME.fullmatch(line)
+    if not m:
+        return None
+    try:
+        return m[1], datetime.date(int(m[2]), int(m[3]), int(m[4]))
+    except ValueError:
+        return None
+
+
+def reference(text, today):
+    now = datetime.date(*today)
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    backups = [(line, *p) for line in lines if (p := parse(line))]
+    newest = {}
+    for _, db, day in backups:
+        key = db, day.year, day.month
+        newest[key] = max(newest.get(key, day), day)
+    out = []
+    for line, db, day in backups:
+        recent = (now - day).days < 7
+        back = (now.year - day.year) * 12 + now.month - day.month
+        if not recent and not (back < 12 and newest[db, day.year, day.month] == day):
+            out.append(line)
+    n = len(backups)
+    return "\n".join(out + [f"keep {n - len(out)}, delete {len(out)}, ignore {len(lines) - n}"]) + "\n"
+
+
+def names(*dates, db="shop"):
+    return "\n".join(f"{db}-{d}.tar.gz" for d in dates) + "\n"
+
+
+FIXED = [
+    [names("2026-03-04", "2026-03-03", "2026-02-28", "2026-02-27") + names("2026-02-27", db="crm") + names("2025-03-31")
+     + "notes.txt\n", [2026, 3, 10]],
+    ["", [2026, 1, 1]],
+    ["\n\n", [2026, 1, 1]],
+    [names("2026-01-05", "2025-12-31", "2025-12-30", "2025-12-29", "2025-12-28", "2025-02-01", "2025-01-31", "2024-12-31"), [2026, 1, 5]],
+    [names("2024-02-29", "2024-02-28", "2023-02-28", "2023-02-29", "2024-02-30", "2100-02-29"), [2024, 6, 1]],
+    [names("2026-04-31", "2026-13-01", "2026-00-10", "2026-01-00", "2026-01-32", "2026-1-05", "26-01-05"), [2026, 5, 1]],
+    ["-2026-01-01.tar.gz\n2026-01-01.tar.gz\n--2026-01-01.tar.gz\nx-2026-01-01.tar\nx-2026-01-01.tar.gz.old\nx-2026-01-0a.tar.gz\n"
+     "x-2026_01-01.tar.gz\nx2026-01-01.tar.gz\n x-2026-01-01.tar.gz\nx-+202-01-01.tar.gz\n.tar.gz\n", [2026, 9, 9]],
+    [names("2026-05-02", "2026-05-01") + names("2026-05-02", "2026-05-01", db="shop-eu") + "shop-2026-05-01-2026-05-02.tar.gz\n",
+     [2026, 8, 1]],
+    [names("2027-01-01", "2026-07-30", "2026-07-20", "2026-07-10"), [2026, 7, 22]],
+    [names("2026-07-01", "2026-07-02", "2026-07-03", "2026-07-04", "2026-07-05").rstrip("\n"), [2026, 9, 1]],
+    [names("2026-03-02", "2026-03-01", "2026-02-23", "2026-02-22", "2026-02-21"), [2026, 3, 1]],
+]
+
+
+def generated(seed, n):
+    rng = random.Random(seed)
+    today = datetime.date(2026, 1, 1) + datetime.timedelta(days=rng.randint(0, 900))
+    lines = set()
+    while len(lines) < n:
+        day = today - datetime.timedelta(days=int(rng.random() ** 2 * 500) - 3)
+        lines.add(rng.choice(["shop", "crm", "shop-eu", "a b", "x-2026-01-01"]) + f"-{day}" + rng.choice([".tar.gz"] * 9 + [".zip"]))
+    lines = sorted(lines)
+    rng.shuffle(lines)
+    return {"text": "\n".join(lines) + "\n", "today": [today.year, today.month, today.day]}
+
+
+def cases():
+    return ([{"text": t, "today": d} for t, d in FIXED]
+            + [{**generated(s, 20 + 15 * s), "_name": f"random {s}"} for s in range(10)])
+
+
+def build():
+    return Problem(slug="backup_plan", title="Clean up old backups", difficulty="medium", summary="mixed practice",
+                   params=["text", "today"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+#include <chrono>
+#include <sstream>
+#include <string>
+#include <vector>
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto text = gym::as<std::string>(args[0]);
+        const auto d = gym::as<std::vector<int>>(args[1]);
+        const std::chrono::year_month_day today{std::chrono::year{d[0]}, std::chrono::month{static_cast<unsigned>(d[1])},
+                                                std::chrono::day{static_cast<unsigned>(d[2])}};
+        return gym::timed([&] {
+            std::istringstream in(text);
+            std::ostringstream out;
+            plan(in, out, today);
+            return out.str();
+        });
+    });
+}
+```
+
+### Editorial
+The solution has three parts. `parse` knows the form of the names, the middle part knows the rules, and only the beginning and the end of `plan` deal with streams. Each part can be changed without the others.
+
+The date is read from the end of the name. Searching for the first `-` would fail for `shop-eu`, because a database may contain this character itself. Each of the three numbers must have exactly its digits. `ok()` then rejects dates like April 31, including the rules for leap years.
+
+Two passes are necessary. The first one finds the newest date for each pair of database and month. Only then can the second one decide about each file. If the map used only the month as its key, the databases would influence each other. If it used only the month without the year, March 2025 and March 2026 would be the same.
+
+There are two kinds of distances. "Less than 7 days" is a difference of `sys_days`. "The 11 months before" is a difference of `year_month`, which the library gives as `months`. With 365 days instead, the result would depend on the day of the month. For dates in the future both differences are negative, so such a backup counts as recent.
+
+`today` is a parameter. If the function asked the clock itself, no test could check it.
 
 # 16 · Errors and exceptions
 Throw, catch and unwind; or return the reason as a value.

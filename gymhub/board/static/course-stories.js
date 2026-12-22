@@ -139,7 +139,7 @@ const courseStories = {
       cpp_inheritance: "Use virtual functions, std::variant and std::function to evaluate alert rules, replay a ledger, build an event bus and undo the steps of an editor. Fix a missing virtual destructor.",
       cpp17_views: "Use optional, string_view and from_chars to parse integers and FIX messages without copying, and know when a view dangles. Check message templates once and fill them in many times.",
       cpp_templates: "Use templates, concepts, ranges and your own iterators to write a generic summary and max_by, turn any value into JSON, compute a rolling VWAP, batch rows and group neighbours in any sequence.",
-      cpp_files: "Read files and streams and use chrono to summarize a CSV log, read the end of a 16 GB log and split activity into sessions.",
+      cpp_files: "Read files and streams and use chrono to summarize a CSV log, read the end of a 16 GB log and split activity into sessions. Decide which backups can be deleted.",
       cpp_exceptions: "Throw and catch exceptions to reject a bad config, apply settings all or nothing, and return typed errors with std::expected.",
       cpp_scanner: "Build a small database: parse quoted commands, decode a damaged binary log, and keep the data in a file that survives crashes and stays small.",
       cpp20_workers: "Use threads, condition variables and atomics to build a blocking queue, count in parallel and pass ticks through a lock-free ring. Read a race report and fix the race.",
