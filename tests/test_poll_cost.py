@@ -285,8 +285,9 @@ def test_the_exercise_pages_gym_menu_reads_no_jobs(board, monkeypatch):
 
 @pytest.mark.workers_only
 @pytest.mark.parametrize("worker_count", [0, 1, 2])
-def test_whole_idle_day_read_budget(board, monkeypatch, worker_count):
-    """One warm production instance, minute watchdog and staggered idle admin machines."""
+@pytest.mark.parametrize("staging", [False, True])
+def test_whole_idle_day_read_budget(board, monkeypatch, worker_count, staging):
+    """One warm instance, dispatcher watchdog and staggered idle admin machines."""
     from fastapi import Request
 
     from gymhub import guard
@@ -302,6 +303,8 @@ def test_whole_idle_day_read_budget(board, monkeypatch, worker_count):
         headers = [(b"authorization", f"Bearer {token}".encode())]
         return Request({"type": "http", "path": "/v1/worker/" + path, "headers": headers})
 
+    if staging:
+        monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
     # Drive the real handlers and meter synchronously. Offset heartbeats from lease requests.
     monkeypatch.setattr(workers, "_activity", dict.fromkeys(("written", "read", "at"), 0))
     monkeypatch.setattr(workers, "_sweep", {"at": 0})
@@ -314,7 +317,7 @@ def test_whole_idle_day_read_budget(board, monkeypatch, worker_count):
     monkeypatch.setattr(board.store.inner, "fuse", meter)
     beat = [90 * i for i in range(worker_count)]
     for elapsed in range(86400):
-        if elapsed % 60 == 0:
+        if elapsed % (300 if staging else 60) == 0:
             meter.add("requests", 1)
             assert hosted_execution.poll() == {"runs": []}
         for i, token in enumerate(tokens):
@@ -331,8 +334,13 @@ def test_whole_idle_day_read_budget(board, monkeypatch, worker_count):
             meter.flush()
     meter.flush()  # include the final partial batch and its metering transaction
     reads = meter.totals["reads"] + meter.pending["reads"]
-    print("Idle daily reads", reads)
+    writes = meter.totals["writes"] + meter.pending["writes"]
+    print("Idle daily reads and writes", reads, writes)
     assert 384 <= reads < 500  # five-minute work checks and quarter-hour accounting
+    if staging:
+        assert writes <= 105 + 315 * worker_count  # includes hourly checkpoints and five-minute health
+        # The second worker starts 90 seconds later and sends one fewer beat.
+        assert meter.totals["requests"] == (288, 3455, 6621)[worker_count]
     assert not meter.resting
 
 
