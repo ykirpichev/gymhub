@@ -79,7 +79,7 @@ export function mountSuggestions(area, language, insert, runtime) {
     if (area.readOnly || area.selectionStart !== area.selectionEnd || area.value.length > 100000) return;
     const pos = area.selectionStart;
     const before = area.value.slice(0, pos);
-    if (!manual && !/(?:(?:\.|::|->)\w?|\b[a-zA-Z_]\w+)$/.test(before)) return;
+    if (!manual && !/(?:(?:\.|::|->)\w?|\b[a-zA-Z_]\w+|\\\w*)$/.test(before)) return;
     const {prefix, items} = complete(language(), before, runtime);
     choices = items.filter(item => !item.snippet && item.label !== prefix);
     if (!choices.length) return;

@@ -1,5 +1,5 @@
 import api from "./completion-data.js";
-import {associatedNames, attributes, rattleCode, rattleKeywords, rattleTypes} from "./rattle-language.js";
+import {associatedNames, attributes, rattleCode, rattleKeywords, rattleTypes, symbols as rattleGlyphs} from "./rattle-language.js";
 
 const COMPLETIONS = {
   cpp: {
@@ -250,6 +250,12 @@ export function complete(mode, before, runtime) {
   const rattle = language === "rattle";
   const code = rattle ? rattleCode(before) : codeOnly(before, py);
   if (code === null) return result;
+  const typed = rattle && code.match(/\\[A-Za-z]*$/)?.[0];
+  if (typed) {
+    const names = rattleGlyphs.map(([name, glyph]) => ["\\" + name, glyph]).filter(([name]) => name.startsWith(typed));
+    return {prefix:typed, items:names.map(([name, glyph]) => (
+      {label:glyph, kind:"Constant", detail:name, filter:name, priority:0}))};
+  }
   const head = code.slice(0, code.length - prefix.length);
   const seen = new Set();
   const add = (label, kind, detail = "", priority = 2, snippet) => {

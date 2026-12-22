@@ -216,7 +216,7 @@
 "tests/test_profile.py": 4,
 "tests/test_quantum_computing.py": 19,
 "tests/test_quotas.py": 10,
-"tests/test_rattle.py": 15,
+"tests/test_rattle.py": 17,
 "tests/test_redteam_harness.py": 11,
 "tests/test_registration.py": 6,
 "tests/test_relay_exercise.py": 7,

@@ -114,7 +114,7 @@ def _no_request_limits(monkeypatch, request):
 # `python tests/durations.py <pytest --durations=0 log or junit xml>`), longest first onto the least
 # loaded shard, so the shards take about as long as each other. A test with no recorded time counts as a
 # tenth of a second. Tests recorded at 2 s or more (the suite on one 4-core machine, uncontended) are marked `slow`: pull requests skip them
-# (`-m "not slow"`), and main and a daily run run them (.github/workflows/slow-tests.yml).
+# (`-m "not slow"`), and main runs them every two hours (.github/workflows/slow-tests.yml).
 DURATIONS = Path(__file__).with_name("durations.json")
 COUNTS = Path(__file__).with_name("test-counts.json")
 SLOW_SECONDS = 2

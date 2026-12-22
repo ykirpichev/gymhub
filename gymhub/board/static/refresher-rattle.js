@@ -139,7 +139,58 @@ export default course("Rattle", [
       trace: "208 calls the same function with 20. Integer division removes the final digit.\n20 calls it with 2. The base case returns 2 through both waiting calls.",
       pitfall: "Check the largest input handled by the base case."},
   ]],
-  ["10 · Division and batching", [
+  ["10 · Loop invariants", [
+    {exercises: "loop_invariant stacked_rows", lesson: "loop_invariant",
+      title: "State what every pass preserves",
+      rule: "The checker knows only the invariant after a loop. Make it true at the start, preserved by a pass and strong enough at the end.",
+      trace: "tags ≡ row, row = 0 → 0 ≡ 0\nafter the last pass row ≡ rows → tags ≡ rows",
+      pitfall: "A true but weak claim such as tags ≤ row leaves the ensures clause open."},
+    {exercises: "spec_function peak_proof", lesson: "spec_function",
+      title: "Match the loop with a definition",
+      rule: "Define the answer by cases on [] and x ∷ rest. In the invariant, combine the result so far with the answer for x-iterator, the items that are left.",
+      trace: "count + above limit left ≡ above limit all\n1 + above 5 [12, 1] = 1 + 1 = 2",
+      pitfall: "An addition in the loop also needs a bound, such as count + length left ≤ length all."},
+    {exercises: "early_return_proof find_bin", lesson: "early_return_proof",
+      title: "Prove each exit",
+      rule: "The ensures clause must hold at an early return and at the end. The invariant and the branch supply the facts for both.",
+      trace: "find 8 [4, 8, 6]\nplace 1, next item 8 → return 1 + 0",
+      pitfall: "After a pass without a return, you also know that the test was false."},
+    {exercises: "bounded_total capped_total", lesson: "bounded_total",
+      title: "Rule out overflow or cap both sides",
+      rule: "A requires clause can bound a sum of natural numbers. If the program caps the sum, apply the same min to both sides of the invariant.",
+      trace: "min 255 (sum + total left) ≡ min 255 (total all)\nsum = 255 → both sides are 255",
+      pitfall: "sum + total left ≡ total all stops being true once the counter reaches its cap."},
+  ]],
+  ["11 · Termination and recursion", [
+    {exercises: "while_measure remainder_proof", lesson: "while_measure",
+      title: "Find a number that shrinks",
+      rule: "A total while loop needs an invariant and a measure. The measure is a natural number that gets smaller on every pass.",
+      trace: "left = 29, size = 7\n29 → 22 → 15 → 8 → 1",
+      pitfall: "If size can be 0, left stops shrinking. The proof needs 0 < size."},
+    {exercises: "recursion_size digits_proof", lesson: "recursion_size",
+      title: "Trust the smaller call",
+      rule: "A recursive call may use the function’s own contract if its size is smaller. Declare the size as f-size.",
+      trace: "value = 208 → 20 → 2\ndigits 3 ← 2 ← 1",
+      pitfall: "The branch must rule out the base case before the recursive call subtracts or divides."},
+  ]],
+  ["12 · Proofs for lists, branches and types", [
+    {exercises: "proved_vector kept_readings", lesson: "proved_vector",
+      title: "Join the finished part to the expected rest",
+      rule: "out ++ expected left ≡ expected all. A push moves one item across the join.",
+      trace: "[4] ++ kept 6 [8, 6] = [4, 6]\ndrop 8, push 6 → [4, 6] ++ []",
+      pitfall: "The proof needs append-nil and append_assoc in the tactic."},
+    {exercises: "hand_proof clamp_proof", lesson: "hand_proof",
+      title: "Split the goal on a branch",
+      rule: "needs.f-needs has one field per goal. Use elim on known.if-….branch and finish each arm with a tactic.",
+      trace: "inl way: x < y → max x y = y\ninr way: y ≤ x → max x y = x",
+      pitfall: "Put ? in an arm to print what it still needs. A program with a hole is rejected."},
+    {exercises: "type_invariant bin_invariant", lesson: "type_invariant",
+      title: "Put the rule in the type",
+      rule: "A ghost field states a fact about the other fields. Creating or changing a value proves it, and receiving a value lets you use it.",
+      trace: "Bin { used: 3, size: 10 } → 3 ≤ 10 holds\nsize - used is safe in every method",
+      pitfall: "A caller sees only the method’s ensures clause. Say there which fields stay the same."},
+  ]],
+  ["13 · Division and batching", [
     {exercises: "trip_math count_trips", lesson: "trip_math",
       title: "Work with full loads and a remainder",
       rule: "For a positive width, / counts full loads, % counts items left over and div_ceil counts all trips.",
@@ -151,7 +202,7 @@ export default course("Rattle", [
       trace: "After 11 items, five positions in the second group are occupied.\nAt 12 the remainder returns to zero. Two groups are exactly full.",
       pitfall: "Subtracting a zero remainder from the width would charge for an entire extra group."},
   ]],
-  ["11 · Closures and iterator pipelines", [
+  ["14 · Closures and iterator pipelines", [
     {exercises: "iterator_tools sum_filtered", lesson: "iterator_tools",
       title: "Follow the item through a pipeline",
       rule: "filter keeps matches. map changes the item. fold combines it with a running value. A closure may need to establish its own index bounds.",
@@ -163,7 +214,7 @@ export default course("Rattle", [
       trace: "The first window holds 8 and 3. Their absolute difference is 5.\nSliding forward by one gives 3 and 6, a difference of 3.",
       pitfall: "Non-overlapping chunks would miss the pair spanning two chunks."},
   ]],
-  ["12 · Selection, sorting and binary search", [
+  ["15 · Selection, sorting and binary search", [
     {exercises: "ordered_data median_reading", lesson: "ordered_data",
       title: "Select a median or find the first match",
       rule: "Ordering a pair puts bounds on the median of three. A lower-bound search discards values strictly below the key.",
@@ -180,7 +231,7 @@ export default course("Rattle", [
       trace: "[3, 3, 7, 9] and key 3\nleft = 0, right = 2",
       pitfall: "A successful binary_search can identify any matching slot."},
   ]],
-  ["13 · Maps, sets, queues and heaps", [
+  ["16 · Maps, sets, queues and heaps", [
     {exercises: "map_set first_duplicate", lesson: "map_set",
       title: "Keep membership or a count",
       rule: "HashSet insertion reports whether a key is new. HashMap entry gives access to a stored value. Use BTreeSet or BTreeMap for sorted traversal.",
@@ -207,7 +258,7 @@ export default course("Rattle", [
       trace: "The line starts with 8 followed by 3.\nRemoving the front serves 8. Adding 6 leaves the order 3, 6.",
       pitfall: "A removal from an empty queue needs an explicit policy."},
   ]],
-  ["14 · Project · A dock controller", [
+  ["17 · Project · A dock controller", [
     {exercises: "admission_policy admit_batch", lesson: "admission_policy",
       title: "Preserve capacity and account for every crate",
       rule: "Calculate room at the instant of admission. Check that the receipt is maximal and that the final count balances incoming and outgoing crates.",
@@ -219,7 +270,7 @@ export default course("Rattle", [
       trace: "Start with 10 of 12 slots occupied. Only 2 slots are free.\nShipping 4 reduces the occupied count to 6.",
       pitfall: "A saved snapshot describes the instant when you took it."},
   ]],
-  ["15 · Project · File I/O and a journal importer", [
+  ["18 · Project · File I/O and a journal importer", [
     {exercises: "file_api read_journal", lesson: "file_api",
       title: "Preserve a read failure",
       rule: "std::fs::read returns a Result. A successful read owns a vector of raw bytes. Match Err separately.",
@@ -236,7 +287,7 @@ export default course("Rattle", [
       trace: "The text contains two ASCII digits, with codes 52 and 50.\nThe numeric array stores one byte, 42. Run in a fresh directory because the write replaces export.bin.",
       pitfall: "Writing the printed representation changes the file format."},
   ]],
-  ["16 · Project · Networking with UDP and TCP", [
+  ["19 · Project · Networking with UDP and TCP", [
     {exercises: "datagrams udp_beacon", lesson: "datagrams",
       title: "Receive a whole datagram",
       rule: "Bind to loopback port 0 and read the assigned port with local_addr. Send first, then receive a packet and check its length.",
@@ -253,7 +304,7 @@ export default course("Rattle", [
       trace: "Both inputs start with length 1 and payload 8.\nIn the first input, length 0 consumes its header and leaves an empty tail.",
       pitfall: "Buffer a reply until the last frame is valid to avoid sending partial results."},
   ]],
-  ["17 · Threads and borrowed data", [
+  ["20 · Threads and borrowed data", [
     {exercises: "thread_lifecycle spawn_job", lesson: "thread_lifecycle",
       title: "Move work into a thread",
       rule: "A move closure owns its captures. spawn returns a handle. Do independent work before joining. In plain Rattle, join returns the worker’s value directly.",
@@ -265,7 +316,7 @@ export default course("Rattle", [
       trace: "length 5 → lengths 2 and 3\nlength 1 → lengths 0 and 1",
       pitfall: "An empty half still needs a defined result."},
   ]],
-  ["18 · Shared state, atomics and channels", [
+  ["21 · Shared state, atomics and channels", [
     {exercises: "shared_state shared_count", lesson: "shared_state",
       title: "Keep the update under one guard",
       rule: "Arc shares ownership. Mutex protects access. Hold a guard from the read through the write and release it before waiting for another thread.",
@@ -282,7 +333,7 @@ export default course("Rattle", [
       trace: "Cloning the sender gives the same channel two sending handles.\nDropping the first handle still lets the second send 9.",
       pitfall: "One forgotten sender can prevent a receive loop from ending."},
   ]],
-  ["19 · Project · A multithreaded scanner report", [
+  ["22 · Project · A multithreaded scanner report", [
     {exercises: "merge_design parallel_distinct", lesson: "merge_design",
       title: "Preserve information across partitions",
       rule: "Workers can return owned sets and merge them by union. Count after combining, so a key found by both workers contributes only once.",
@@ -299,7 +350,7 @@ export default course("Rattle", [
       trace: "Zone 1 reports first. Its counts are 2 and 7.\nTuple ordering compares IDs first, so zone 0 moves ahead of zone 1.",
       pitfall: "Removing IDs before the sort would order rows by their counts."},
   ]],
-  ["20 · Futures and async control flow", [
+  ["23 · Futures and async control flow", [
     {exercises: "async_control poll_once", lesson: "async_control",
       title: "Drive a future",
       rule: "An async block creates a future. Poll a pinned future with a context. Ready delivers the answer. Pending needs a wakeup for further progress.",
@@ -311,7 +362,7 @@ export default course("Rattle", [
       trace: "two ticks → Pending, Pending, Ready\ntrace → [0,0,1]",
       pitfall: "Recreating the future can reset the counter on every poll."},
   ]],
-  ["21 · Project · An async retry dispatcher", [
+  ["24 · Project · An async retry dispatcher", [
     {exercises: "retry_policy retry_plan", lesson: "retry_policy",
       title: "Respect the retry deadline",
       rule: "Compare each delay to the remaining budget before subtracting. Stop at the first delay that cannot fit.",
@@ -323,7 +374,7 @@ export default course("Rattle", [
       trace: "delay 1 → wake, Pending\ndelay 0 → finish in the next poll",
       pitfall: "The flag check assumes a synchronous self-wake. External events can signal later."},
   ]],
-  ["22 · Capstone · A parallel log search tool", [
+  ["25 · Capstone · A parallel log search tool", [
     {exercises: "line_match search_rows", lesson: "line_match",
       title: "Match within one line",
       rule: "Guard against an empty query. Slide a window of query length along each line and use any to stop on the first hit.",

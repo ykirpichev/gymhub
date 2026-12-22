@@ -9158,7 +9158,8 @@ def reference(text, pad):
         if not header:
             return ["error header"]
         names.append(header[1].decode().lower())
-        out.append(f"{header[1].decode()}={header[2].strip(b' \t').decode()}")
+        value = header[2].strip(b" \t").decode()
+        out.append(f"{header[1].decode()}={value}")
     if names.count("content-length") > 1 or {"content-length", "transfer-encoding"} <= set(names):
         return ["error ambiguous length"]
     return out + [f"length {end + 4}", "borrowed"]
