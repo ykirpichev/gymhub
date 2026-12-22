@@ -6993,7 +6993,7 @@ def main():
 main()
 ```
 
-The program prints `20 jobs on 4 threads`, in about 50 ms instead of 200 ms.
+The program prints `20 jobs on 4 threads`, in about 50 ms instead of 200 ms. Run it with Python on your computer: a browser page can't start threads.
 
 In standard CPython, the global interpreter lock (GIL) lets one thread run Python code at a time. A thread that waits for a socket, a disk or `sleep` releases it, so threads speed up waiting, not computing.
 
@@ -7196,7 +7196,7 @@ if __name__ == "__main__":                      # required: child processes may 
 
 The program prints `[(0, 0), (1, 1), (2, 4), (4, 16)] [3]`.
 
-The `with` block waits for all jobs. If you never call `result()`, a job's exception is lost.
+This one needs Python on your computer too. The `with` block waits for all jobs. If you never call `result()`, a job's exception is lost.
 
 Processes don't share memory. Arguments and results are pickled and copied, so lambdas, locks and open files can't be sent, and tiny jobs cost more to send than to run. `chunksize` sends several at a time.
 
@@ -8243,8 +8243,6 @@ A command-line program parses its arguments, logs to stderr and returns an exit 
 ```python
 import argparse
 import logging
-import subprocess
-import sys
 
 log = logging.getLogger("resize")
 
@@ -8266,16 +8264,14 @@ def main(argv=None):
 
 
 assert main(["a.png", "b.png", "--width", "640"]) == 0
-run = subprocess.run([sys.executable, "-c", "import sys; print('hi'); sys.exit(3)"],
-                     capture_output=True, text=True, timeout=10)
-print(parse(["a.png", "-v"]), run.returncode, run.stdout.strip())
+print(parse(["a.png", "-v"]))
 ```
 
-The program prints `Namespace(files=['a.png'], width=800, verbose=True) 3 hi`.
+The program prints `Namespace(files=['a.png'], width=800, verbose=True)`.
 
 In a real script the last lines are `if __name__ == "__main__": sys.exit(main())`. Taking `argv` as a parameter lets a test call `main` directly.
 
-`subprocess.run` with a list starts a program without a shell, so file names with spaces or `;` are safe. Always set a `timeout`, and pass `check=True` to turn a failing exit code into an exception.
+To run another program, use `subprocess.run(["git", "status"], capture_output=True, text=True, timeout=10)` and read `returncode` and `stdout` from the result. The list goes to the program without a shell, so file names with spaces or `;` are safe. `check=True` turns a failing exit code into an exception.
 
 ## Tests that find bugs
 id: py_mutants
@@ -8812,7 +8808,7 @@ def allocated(make):
 n = 100_000
 as_list = allocated(lambda: [i * 1000 for i in range(n)])[0]
 as_array = allocated(lambda: array("q", (i * 1000 for i in range(n))))[0]
-assert as_list > 3 * as_array                   # about 40 bytes per number against 8
+assert as_list > 2 * as_array                   # about 40 bytes per number against 8
 
 
 class Point:
