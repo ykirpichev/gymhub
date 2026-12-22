@@ -11,7 +11,7 @@ levels: Basics, Advanced, Expert
 
 This course prepares you for Round 2 of the USA-NA-AIO. It assumes [Round 1](#/gym/usaaio-round-1), meaning Python, NumPy, calculus, basic PyTorch and CNNs.
 
-Each topic starts with two lessons. Then come questions at contest pace, short coding tasks, and labs. A lab is a small version of a real contest problem. You recover the source of a force field, separate two mixed signals, classify shapes from 30 labels, or train a diffusion model. Every topic ends with a **boss**. Plan 25 to 60 minutes for a lab and expect to fail the first test a few times.
+Each topic starts with short lessons. Further lessons sit right before the tasks that need them. Then come questions at contest pace, short coding tasks, and labs. A lab is a small version of a real contest problem. You recover the source of a force field, separate two mixed signals, classify shapes from 30 labels, or train a diffusion model. Every topic ends with a **boss**. Plan 25 to 60 minutes for a lab and expect to fail the first test a few times.
 
 Not sure where to begin? [Find my starting point](#/gym/usaaio-round-2/diagnostic/start). Save the [timed mock](#/gym/usaaio-round-2/diagnostic/mock) for a fresh attempt, because its tasks also appear in the topics.
 
@@ -215,6 +215,54 @@ A model is right on 80% of 300 images from two sites together. On the 240 images
 ### Explanation
 There are 240 correct answers in total, and site A supplies 216 of them. That leaves 24 of 60 for site B, only 40%. The mean of 90% and 40% is 65%. The pooled 80% looked fine because site A has four times as many images.
 
+## Is the lead real?
+id: lead
+difficulty: medium
+minutes: 8
+concepts: paired comparison, standard error, multiple comparisons
+summary: Decide whether a better score is more than luck.
+
+Model B gets 440 of 500 test images right, model A 424. That is a lead of 3.2 points. Would B win again on 500 new images?
+
+#### Look only at the disagreements
+
+Both models saw the same images. Images on which both are right, or both are wrong, say nothing about who is better.
+
+<figure class="diagram">
+<svg role="img" aria-label="500 images: both right on 400, only A on 24, only B on 40, both wrong on 36." viewBox="0 0 340 126" width="520" text-anchor="middle">
+<rect class="d-fill" x="14" y="20" width="200" height="44" rx="3"/>
+<rect class="d-c" x="214" y="20" width="30" height="44"/>
+<rect class="d-a" x="244" y="20" width="50" height="44"/>
+<rect class="d-fill" x="294" y="20" width="34" height="44" rx="3"/>
+<text class="d-text" x="114" y="46">both right, 400</text>
+<text class="d-text d-bold" x="229" y="46">24</text><text class="d-text d-bold" x="269" y="46">40</text><text class="d-text" x="311" y="46">36</text>
+<text class="d-text" x="214" y="88">only A</text><text class="d-text" x="268" y="88">only B</text><text class="d-text" x="296" y="106">both wrong</text>
+</svg>
+<figcaption>Only 64 images separate the models. B wins 40 of them. (Widths are not to scale.)</figcaption>
+</figure>
+
+If the models were equally good, each of the 64 disagreements would be a fair coin flip. You would expect 32 wins for B with a standard deviation of $\sqrt{64\cdot\frac14}=4$. B has 40, which is 2 standard deviations more. That is some evidence, but not proof.
+
+You can say the same with a **standard error**. Give each image the value +1, −1 or 0 for a win of B, a win of A or a draw. The variance of one such value is close to ${64}/500$. The mean of 500 values has the standard error $\sqrt{(64/500)/500}=1.6$ points. The lead is twice as large.
+
+An uncertainty shrinks with ${1}/\sqrt n$. To halve it, you need four times as many images.
+
+#### When there is no formula
+
+For F1 or average precision, use the **bootstrap**. Draw 500 images from your test set with replacement, compute the lead on this sample, and repeat a thousand times. The spread of these leads shows how much yours depends on the chosen images. Always draw whole images, or whole patients, and keep both models' answers together.
+
+#### Every extra try is a lottery ticket
+
+Test one useless idea and it looks good by luck 5% of the time. Test five and at least one looks good with probability ${1}-0.95^5\approx23\%$. So choose on validation data and use the test set once, for the final claim.
+
+**Try it.** In a second study with 500 images, B wins 58 disagreements and A wins 42. The lead is again 3.2 points. Is it as convincing?
+
+<details><summary>Check your reasoning</summary>
+
+No. There are 100 coin flips now, with an expected 50 and a standard deviation of 5. B is only 1.6 standard deviations ahead. The same lead is weaker evidence when the models disagree more often.
+
+</details>
+
 ## Could the lead be luck?
 id: paired_bootstrap
 difficulty: medium
@@ -303,22 +351,30 @@ A model sorts cases by risk. The top 20 contain 18 real ones and the next 20 con
 ### Explanation
 There are ${1}8+10+12=40$ real cases. After 40 flags you have 28 of them, a precision of 70%. With $k$ more flags you need ${2}8+k/5\ge0.6(40+k)$, so $k\le10$. That gives 30 real cases among 50 flags and a recall of ${3}0/40=75\%$. A block with only 20% precision can still be worth entering, because the good start pays for it.
 
-## Count the pairs
-id: auc_count
+## Three answers instead of a score
+id: binned_auc
 difficulty: medium
 minutes: 3
-concepts: ROC, AUC
+concepts: ROC, AUC, ties
 
-A model scores three positives 0.9, 0.6 and 0.4, and four negatives 0.8, 0.5, 0.3 and 0.1. Give the area under its ROC curve in percent.
+A moderation model gives one of three answers.
+
+| Answer | Harmful comments | Harmless comments |
+| --- | --- | --- |
+| block | 30 | 20 |
+| unsure | 15 | 20 |
+| allow | 5 | 60 |
+
+Treat the answers as scores with block above unsure above allow. What is the area under the ROC curve in percent? A tie counts one half.
 
 ### Answer
-- 075
+- 078
 
 ### Hints
-- The area equals the share of positive-negative pairs that are in the right order.
+- Go through the harmful comments row by row. How many harmless ones does each beat, and how many does it tie with?
 
 ### Explanation
-There are 3 × 4 = 12 pairs. The positive at 0.9 beats all four negatives, 0.6 beats three and 0.4 beats two. That is 9 of 12, or 75%. Counting pairs is much faster than drawing the curve.
+There are 50 × 100 = 5,000 pairs. A blocked harmful comment beats the 80 harmless ones below and ties with 20, which counts as 90. An unsure one beats 60 and ties with 20, so 70. An allowed one only ties with 60, so 30. The total is 30 × 90 + 15 × 70 + 5 × 30 = 3,900 of 5,000, or 78%. If you ignore the ties, you get 66% and blame the model for its coarse answers.
 
 ## Luck or a better model?
 id: fair_coin_models
@@ -353,6 +409,56 @@ You try 20 useless ideas. Each one has a 5% chance of looking like a real improv
 
 ### Explanation
 All 20 look useless with probability 0.358, so at least one looks real with probability 0.642, about 64%. This is why the final test set should be used once. Pick ideas on validation data.
+
+## Fair, private and aligned
+id: responsible
+difficulty: medium
+minutes: 9
+concepts: calibration, fairness, privacy, alignment
+summary: Turn four questions about responsible AI into numbers you can check.
+
+Good intentions do not show up in a test set. These four questions have answers you can compute.
+
+#### Does 70% mean 70%?
+
+A model is **calibrated** if, among all cases to which it gives 70%, about 70% are positive. Only then can you put a price on a decision. If a miss costs 90 and a false alarm 10, flag a case when ${9}0p>10(1-p)$, which means $p>10\%$. A high AUC does not guarantee calibration, because AUC sees only the order of the scores.
+
+#### Fair in which sense?
+
+There are several definitions, and they can contradict each other.
+
+- **Equal selection rates.** The same share of each group is flagged.
+- **Equal recall.** The same share of the true positives in each group is found.
+- **Equal precision.** A flag means the same in each group.
+
+<figure class="diagram">
+<svg role="img" aria-label="Two groups of 100 people with 20 and 40 positives. With recall 50 percent and no false alarms, 10 and 20 people are flagged." viewBox="0 0 340 132" width="520" text-anchor="middle">
+<rect class="d-fill" x="70" y="16" width="200" height="34" rx="3"/><rect class="d-b" x="70" y="16" width="40" height="34" rx="3"/><rect class="d-a" x="70" y="16" width="20" height="34" rx="3"/>
+<rect class="d-fill" x="70" y="66" width="200" height="34" rx="3"/><rect class="d-b" x="70" y="66" width="80" height="34" rx="3"/><rect class="d-a" x="70" y="66" width="40" height="34" rx="3"/>
+<text class="d-text" x="36" y="37">group A</text><text class="d-text" x="36" y="87">group B</text>
+<text class="d-text" x="304" y="37">10 flags</text><text class="d-text" x="304" y="87">20 flags</text>
+<text class="d-text" x="170" y="122">blue: found, green: missed, gray: negative</text>
+</svg>
+<figcaption>Both groups have a recall of 50%. Because B has twice as many positives, it also gets twice as many flags.</figcaption>
+</figure>
+
+If the groups have different base rates, no model that finds anything can satisfy all three, not even a perfect one. You have to say which one you chose, and why the use case calls for it.
+
+#### Can one person be found in the numbers?
+
+Removing names is not enough. If a company publishes the average salary before and after one person joins, anyone can compute that salary. **Differential privacy** adds random noise to each published number. A smaller privacy budget $\varepsilon$ means more noise. For a count, Laplace noise has the scale ${1}/\varepsilon$. Budgets add up over questions, so ten answers with $\varepsilon=0.1$ cost 1 in total.
+
+#### Does the reward ask for what you want?
+
+A model optimizes the number you give it, not the wish behind it. Reward clicks and you get shocking headlines. This is called **reward hacking**. Language models are often tuned with a **reward model**, which learns from pairs of answers which one people prefer. It is only an estimate of what people want, and a strong optimizer will find its mistakes. So keep a check that the optimizer never sees, such as human reviews of random samples.
+
+**Try it.** A chatbot is rewarded for high ratings right after each answer. Which bad habit could it learn, and what would you measure to notice it?
+
+<details><summary>Check your reasoning</summary>
+
+It could agree with users who are wrong, because agreement feels good at that moment. Ask questions that contain a false claim and measure how often the bot corrects it. The rating itself can never reveal the problem, since it is the number being exploited.
+
+</details>
 
 ## Audit incentives
 id: reward_loophole
@@ -718,22 +824,23 @@ Group A has 40 real cases, and one is found per 2 reviews. Group B has 60, and o
 ### Explanation
 Without the rule you finish group A first, with 80 reviews for 40 cases. The other 80 reviews find 20 cases in group B, 60 in total. With equal recall $r$ you need ${4}0r\cdot2+60r\cdot4=320r$ reviews, so $r=1/2$. That finds ${2}0+30=50$ cases, 10 fewer. The efficient plan reaches 100% recall in group A and 33% in group B.
 
-## Base rate reversal
-id: drill_1_14
+## A coin protects the answer
+id: secret_coin
 difficulty: hard
 minutes: 5
-concepts: Bayes, base rate
+concepts: randomized response, standard error
 
-A group has 20 positives and 180 negatives. A test finds 90% of the positives and also flags 10% of the negatives. What percent of its flags are correct?
+You ask 2,100 people a sensitive question. Each one tosses a coin in secret. On heads they answer truthfully. On tails they toss again and say yes for heads and no for tails. You see 30% yes answers. Estimate the true share of yes from this. How many standard errors is your estimate above zero?
 
 ### Answer
-- 050
+- 005
 
 ### Hints
-- Count true flags and false flags separately.
+- Half of the answers are truthful and a quarter are a forced yes. Solve for the true share first.
+- The estimate is a multiple of the observed share, so its standard error grows by the same factor.
 
 ### Explanation
-There are 18 true flags and also 18 false flags, so only half are correct. In a group with equal numbers of positives and negatives, the same test would reach 90% precision. Precision does not travel between populations.
+If $t$ is the true share, the observed share is $q=\frac12t+\frac14$. With $q=0.3$ you get $t=2(0.3-0.25)=0.1$. The standard error of $q$ is $\sqrt{0.3\cdot0.7/2100}=0.01$, and doubling it gives 0.02 for $t$. So the estimate is 0.1/0.02 = 5 standard errors above zero. No single yes proves anything about a person, yet the group's share is clearly visible. The price is a less certain estimate than direct and honest answers would give.
 
 ## Two kinds of fair
 id: equal_odds
@@ -786,22 +893,22 @@ Two models predict yes or no for 120 records. Only 90 records have labels. On th
 ### Explanation
 A leads by 15 on the labeled records. Where the two predictions agree, both models are right or both are wrong, so the lead stays the same. On the other 12 records exactly one model is right. In the worst case that is always B, and A still leads by ${1}5-12=3$. The bound that ignores the predictions, ${1}5-30$, would leave the winner open.
 
-## Three moderators
-id: transfer_1_18
+## The test labels are wrong too
+id: noisy_labels
 difficulty: hard
 minutes: 5
-concepts: majority vote, independence
+concepts: label noise, independence
 
-Three moderators vote independently. Each is right with probability 0.8. In how many of 1,000 decisions do you expect the majority to be right?
+A yes-or-no task has a test set in which 10% of the labels are wrong. Model A agrees with these labels on 74% of the examples, model B on 82%. The label errors are independent of the models' errors. By how many percentage points does the true accuracy of B exceed that of A?
 
 ### Answer
-- 896
+- 010
 
 ### Hints
-- Add the cases of exactly two and exactly three correct votes.
+- A model can agree with a label in two ways. Both are right, or both are wrong.
 
 ### Explanation
-Exactly two are right with probability ${3}\cdot0.8^2\cdot0.2=0.384$, all three with ${0}.8^3=0.512$. Together that is 0.896, or 896 decisions. The gain disappears if the moderators make the same mistakes. Independence does the work here.
+With true accuracy $a$, a model agrees with the label when both are right or both are wrong, which has probability ${0}.9a+0.1(1-a)=0.1+0.8a$. For A, ${0}.74=0.1+0.8a$ gives 80%. For B, 0.82 gives 90%. The true lead is 10 points, not 8. Label noise squeezes all scores toward 50%, and a perfect model would reach only 90% here. The formula fails if the model learned the same mistakes as the labelers.
 
 ## Agreement beyond luck
 id: label_agreement
@@ -1399,6 +1506,61 @@ Expand $(\varphi_i-m)\cdot(\varphi_j-m)$. The terms are $k_{ij}$, two products w
 
 `keepdims=True` gives the means the shapes (1, n) and (n, 1), so one is subtracted along rows and the other along columns. Without it both have shape (n,), and the same mean is subtracted twice in one direction. For a symmetric matrix the result is then wrong but looks plausible. Check that every row of the result sums to 0.
 
+## Which parameters make the data likely?
+id: evidence
+difficulty: medium
+minutes: 9
+concepts: maximum likelihood, Gaussian posterior, EM
+summary: Fit models, combine two measurements and share points between clusters with one idea.
+
+Much of machine learning asks one question. How probable is what I saw, if the parameters were these?
+
+#### Maximum likelihood
+
+Write down the probability of each observation, multiply, take the logarithm and maximize. Suppose waiting times have the density $\lambda e^{-\lambda t}$ and you saw 4 and 8 minutes. The log likelihood is
+
+$$2\ln\lambda-12\lambda$$
+
+Its slope ${2}/\lambda-12$ is zero at $\lambda=1/6$, one event per 6 minutes. Each observation enters with the probability of **exactly what you know**. If you only know that something took longer than $T$, that has the probability $e^{-\lambda T}$.
+
+Familiar losses come from the same recipe. Gaussian noise leads to squared error, and class probabilities lead to cross-entropy.
+
+#### Combine a guess with a measurement
+
+You believe a value is near 10, with variance 6. A sensor with noise of variance 3 shows 16. The best estimate is a weighted mean, and each source is weighted by **one over its variance**. The weights 1/6 and 1/3 give
+
+$$\frac{10/6+16/3}{1/6+1/3}=14,\qquad\text{variance }\frac{1}{1/6+1/3}=2$$
+
+<figure class="diagram">
+<svg role="img" aria-label="A wide prior around 10, a narrower measurement around 16 and a narrow posterior around 14." viewBox="0 0 340 150" width="520" text-anchor="middle">
+<path class="d-line" d="M20 126H320"/>
+<path d="M30 113C70 104 86 80 130 80C174 80 190 104 230 113C250 117 280 123 310 125" fill="none" stroke="var(--d-c-ink)" stroke-width="2.5"/>
+<path d="M130 124C172 120 186 61 220 61C254 61 268 120 310 124" fill="none" stroke="var(--d-a-ink)" stroke-width="2.5"/>
+<path d="M112 125C158 122 166 46 190 46C214 46 222 122 268 125" fill="none" stroke="var(--d-b-ink)" stroke-width="3"/>
+<text class="d-text" x="92" y="70">belief, 10</text><text class="d-text" x="272" y="58">sensor, 16</text><text class="d-text d-bold" x="186" y="34">both, 14</text>
+<text class="d-text" x="130" y="144">10</text><text class="d-text" x="190" y="144">14</text><text class="d-text" x="220" y="144">16</text>
+</svg>
+<figcaption>The result lies closer to the more precise source, and it is more certain than either one.</figcaption>
+</figure>
+
+The denoiser of a diffusion model does the same. The data is the belief, and the noisy image is the measurement.
+
+If two variables are jointly Gaussian, knowing $X$ removes part of the variance of $Y$. What remains is $\text{Var}(Y)-\text{Cov}(X,Y)^2/\text{Var}(X)$, whatever value $X$ has.
+
+#### When you do not know who made a point
+
+A **Gaussian mixture** draws each point from one of several bells. The share of the density that belongs to a bell is its **responsibility** for the point. Take two equally common bells with centers 0 and 4 and variance 1. At $x=1$ the log odds for the first are $\frac{(1-4)^2-(1-0)^2}{2}=4$, so its responsibility is $\frac{e^4}{e^4+1}\approx98\%$.
+
+The **EM algorithm** repeats two steps. Compute all responsibilities, then refit each bell to all points, weighted by them. It is k-means with soft assignments.
+
+**Try it.** In the sensor example, your belief gets the variance 6,000 instead of 6. What do you get?
+
+<details><summary>Check your reasoning</summary>
+
+The weights are now 1/6,000 and 1/3. The estimate is almost exactly 16 and the variance almost 3. A vague belief hardly matters. This is why a prior helps most when data is scarce.
+
+</details>
+
 ## Where the rare class begins
 id: shifted_boundary
 difficulty: medium
@@ -1415,6 +1577,53 @@ Two classes have Gaussian features with the same variance 4. The mean is 0 for c
 
 ### Explanation
 Class 1 wins when $-\frac{(x-6)^2}{8}>-\frac{x^2}{8}+3$. This simplifies to $\frac{12x-36}{8}>3$, so $x>5$. With equal priors the boundary would be halfway, at 3. The rare class needs stronger evidence, and the boundary moves toward its mean by $\frac{4}{6}\ln e^3=2$.
+
+## The best point on a fence
+id: constraints
+difficulty: medium
+minutes: 9
+concepts: convexity, Lagrange multipliers, Newton's method
+summary: Minimize with a constraint, read the multiplier and choose a safe step.
+
+#### Convex means no traps
+
+A function is **convex** if it curves upward in every direction. The matrix of second derivatives, the **Hessian**, then has no negative eigenvalue. Any point with zero gradient is a global minimum. Least squares, ridge, logistic regression and SVMs are convex. Neural networks are not.
+
+#### Stay on a line
+
+Minimize $x^2+2y^2$ on the line $x+y=6$. At the best point you cannot improve by moving along the line, so the gradient of the function must point straight across it, in the direction $(1,1)$.
+
+<figure class="diagram">
+<svg role="img" aria-label="Ellipses of equal value around the origin. The line x + y = 6 touches one of them at (4, 2)." viewBox="0 0 340 176" width="520" text-anchor="middle">
+<path class="d-line" d="M40 150H320M60 166V8"/>
+<g fill="none" stroke="var(--d-a-ink)" stroke-width="1.6"><path d="M104.1 150A44.1 31.2 0 0 0 60 118.8"/><path d="M148.2 150A88.2 62.4 0 0 0 60 87.6"/><path d="M192.3 150A132.3 93.5 0 0 0 60 56.5" stroke-width="3"/></g>
+<path d="M78 6L222 150" fill="none" stroke="var(--d-c-ink)" stroke-width="2.5"/>
+<path d="M168 96L196 68" fill="none" stroke="var(--d-b-ink)" stroke-width="2.5"/><path d="M200 64L189 69L195 75Z" fill="var(--d-b-ink)"/>
+<circle class="d-b" cx="168" cy="96" r="5"/>
+<text class="d-text d-bold" x="142" y="104">(4, 2)</text><text class="d-text" x="244" y="66">gradient</text><text class="d-text" x="264" y="136">x + y = 6</text>
+</svg>
+<figcaption>The line touches the ellipse of value 24. Any smaller ellipse misses it.</figcaption>
+</figure>
+
+Call the common factor $\lambda$, the **Lagrange multiplier**. Then ${2}x=\lambda$ and ${4}y=\lambda$, so $x=2y$. The line gives $(4,2)$ with the value 24 and $\lambda=8$.
+
+The multiplier is a price. If the line moves to $x+y=6.01$, the minimum rises by about ${8}\cdot0.01=0.08$.
+
+An **inequality** such as $x+y\ge6$ adds one more question. Is the constraint active? If the best point already satisfies it with room to spare, you can drop it, and its multiplier is 0. Otherwise the solution lies on the border and the multiplier is positive. These are the **KKT conditions**. In an SVM every training point brings one constraint. Points outside the margin have the multiplier 0, and the others are the support vectors.
+
+#### How far may you step?
+
+Near a minimum, gradient descent multiplies the error along each eigenvector of the Hessian by ${1}-\eta\lambda_i$, where $\lambda_i$ is now an eigenvalue. The largest eigenvalue limits the learning rate, and the smallest one decides how long you wait. For a mean squared error over $n$ rows, the Hessian is $\frac2nX^TX$.
+
+**Newton's method** divides by the curvature instead, $w\leftarrow w-f'(w)/f''(w)$. For $f(w)=w^2-6w$ at $w=10$ the slope is 14 and the curvature 2, so one step lands on 3, the exact minimum. For other functions the parabola is only an approximation, and you repeat the step.
+
+**Try it.** Minimize $x^2+2y^2$ subject to $x+y\le6$. What is the solution, and what is the multiplier?
+
+<details><summary>Check your reasoning</summary>
+
+The point $(0,0)$ is the minimum without any constraint, and it is allowed since ${0}\le6$. The constraint is not active, so its multiplier is 0. Always test the free minimum first.
+
+</details>
 
 ## How fast may this fit learn?
 id: data_step_limit
@@ -1875,22 +2084,27 @@ The best possible prediction at a point is 10. Depending on the training set, yo
 ### Explanation
 The mean prediction is 8, so the squared bias is 4. The variance is also 4. With the noise, ${4}+4+3=11$. Averaging many models would remove the variance and leave 7.
 
-## Correlated votes
-id: drill_2_17
+## Keep it convex
+id: convex_limit
 difficulty: hard
 minutes: 6
-concepts: bagging, covariance
+concepts: convexity, Hessian, positive semidefinite
 
-Four models have prediction variance 16, and every pair has covariance 4. What is the variance of their average?
+For which numbers $a$ is this function convex?
+
+$$f(x,y,z)=5x^2+9y^2+4z^2+2a\,xy+4xz$$
+
+Give the largest one.
 
 ### Answer
-- 007
+- 006
 
 ### Hints
-- How many ordered pairs are there in the variance of a sum?
+- The function is a quadratic form. Write down its symmetric matrix, and mind the halves off the diagonal.
+- Complete the square in $z$ and then in $y$. What must be true of the coefficient of $x^2$ that remains?
 
 ### Explanation
-The sum has variance ${4}\cdot16+12\cdot4=112$, and the average has 112/16 = 7. Independent models would reach 4. With more and more models this ensemble would never get below the covariance, 4. That is why random forests work to make their trees different.
+Complete the squares. ${4}z^2+4xz=(2z+x)^2-x^2$ and ${9}y^2+2a\,xy=(3y+\frac a3x)^2-\frac{a^2}9x^2$. What remains is $\left(5-1-\frac{a^2}9\right)x^2$. The function is convex exactly when this coefficient is not negative, so $a^2\le36$ and the largest value is 6. If you check only the pair $x,y$, you get $a^2\le45$ and accept values that fail. All variables have to be considered together.
 
 ## Undo the downsampling
 id: biased_sampling
@@ -2554,6 +2768,69 @@ z = x - x.mean()
 
 ### Explanation
 The mean is 3, so `z` is (−2, −1, 0, 3) and its gradient ${2}wz$ is (−4, −4, 0, 24). Going back through the centering subtracts the mean of this gradient, which is 4. The result is (−8, −8, −4, 20). The third entry sits exactly at the mean and has $z=0$, but moving it shifts the mean and changes all other terms.
+
+## From a gradient to a step
+id: optimizers
+difficulty: medium
+minutes: 9
+concepts: momentum, Adam, weight decay, gradient clipping
+summary: Follow two parameters through momentum and Adam and see which problem each part solves.
+
+Backpropagation gives you a gradient. The optimizer decides what to do with it. Each addition to plain SGD fixes one problem.
+
+#### The gradient is noisy
+
+A batch is a sample. If single examples have gradients with standard deviation $\sigma$, the mean over $B$ examples has the standard error $\sigma/\sqrt B$. **Momentum** averages over time as well:
+
+$$v\leftarrow\beta v+g,\qquad w\leftarrow w-\eta v$$
+
+With $\beta=0.5$ and a constant gradient of 1, $v$ is 1, 1.5, 1.75 and approaches ${1}/(1-\beta)=2$. A gradient that flips its sign in every step mostly cancels.
+
+<figure class="diagram">
+<svg role="img" aria-label="In a narrow valley, plain gradient steps zigzag from wall to wall. Steps with momentum curve quickly along the valley floor." viewBox="0 0 340 130" width="520" text-anchor="middle">
+<g class="d-line"><ellipse class="d-line" cx="170" cy="64" rx="156" ry="50"/><ellipse class="d-line" cx="186" cy="64" rx="116" ry="34"/><ellipse class="d-line" cx="202" cy="64" rx="76" ry="19"/></g>
+<path d="M34 46L52 84L72 44L92 82L112 47L132 79L152 50L172 76" fill="none" stroke="var(--d-c-ink)" stroke-width="2.2"/>
+<path d="M34 46C56 92 84 84 112 62C140 44 180 60 246 64" fill="none" stroke="var(--d-a-ink)" stroke-width="3"/>
+<circle class="d-b" cx="250" cy="64" r="5"/>
+<text class="d-text" x="112" y="34">plain</text><text class="d-text d-bold" x="214" y="52">momentum</text>
+</svg>
+<figcaption>Across the valley the gradients alternate and cancel. Along the valley they add up.</figcaption>
+</figure>
+
+#### Every weight has its own scale
+
+**Adam** also tracks the mean square of each weight's gradient and divides by its root.
+
+$$m\leftarrow\beta_1m+(1-\beta_1)g,\qquad s\leftarrow\beta_2s+(1-\beta_2)g^2,\qquad w\leftarrow w-\eta\,\frac{\hat m}{\sqrt{\hat s}+\epsilon}$$
+
+Both averages start at 0 and are too small at first. The hats repair that with $\hat m=m/(1-\beta_1^t)$ and $\hat s=s/(1-\beta_2^t)$ in step $t$. Take $\beta_1=0.9$, $\beta_2=0.999$ and the gradients 4 and then −4:
+
+| Step | $\hat m$ | $\hat s$ | Move, as a multiple of $\eta$ |
+| --- | --- | --- | --- |
+| 1 | 0.4 / 0.1 = 4 | 16 | −1 |
+| 2 | −0.04 / 0.19 ≈ −0.21 | 16 | +0.05 |
+
+The second gradient contradicts the first, and Adam nearly stops. You pay with memory, because $m$ and $s$ each take as much room as the weights.
+
+#### One bad batch
+
+**Gradient clipping** limits the length of the whole gradient. If it is longer than $c$, scale all parts by the same factor. The direction stays.
+
+#### Weights that grow without need
+
+With SGD, a penalty $\frac\lambda2\|w\|^2$ in the loss is the same as shrinking the weights a little in each step. With Adam it is not, because the penalty's gradient is divided by $\sqrt{\hat s}$ like everything else. **AdamW** shrinks the weights directly, outside of that division.
+
+#### The start and the end
+
+A **warmup** raises the learning rate slowly while the averages are still unreliable. Later the rate falls, so that the noise of single batches matters less. Count optimizer steps for this, not batches, if you accumulate gradients.
+
+**Try it.** You multiply the loss by 100. What changes for SGD without momentum and for Adam, if nothing is clipped and $\epsilon$ is negligible?
+
+<details><summary>Check your reasoning</summary>
+
+SGD takes steps that are 100 times larger and probably diverges. For Adam, $\hat m$ and $\sqrt{\hat s}$ both grow by 100, so the steps stay the same. For the same reason, clipping every gradient to a fixed length changes little for Adam.
+
+</details>
 
 ## Clip first, then coast
 id: clip_then_coast
@@ -3595,6 +3872,53 @@ solve([[5,1,1],[0,0,1],[2,0,0]],[10,20,60]) == [10.0, 15.0, 16.390418735152046]
 
 Multiplying the weights by a mask **after** the softmax is the classic mistake. In the first test the 99 would take nearly all the weight, and removing it leaves almost nothing. PyTorch's softmax subtracts the maximum itself, so scores near 1,000 are safe.
 
+## Position and neighbors
+id: positions
+difficulty: medium
+minutes: 8
+concepts: positional encoding, rotary embeddings, graph convolution
+summary: Tell attention where a token is, or who its neighbors are.
+
+Attention sees a set of tokens. For text and images the order matters, so you must add it. For graphs you add the edges instead.
+
+#### Three ways to add a position
+
+- **Absolute.** Add a vector for position 0, 1, 2 and so on to each token. This is simple, but a learned table ends at the longest training text.
+- **Relative.** Add a learned number to the score of query $i$ and key $j$ that depends only on the offset $j-i$. In a window of 4 tokens the offsets go from −3 to 3, so there are 7 numbers per head.
+- **Rotary.** Turn each query and key by an angle proportional to its position. Large language models often use this.
+
+Rotary embeddings work because a dot product depends on the lengths and the angle **between** two vectors. Suppose each position turns a vector by 30°.
+
+<figure class="diagram">
+<svg role="img" aria-label="Two arrows start in the same direction. Turned by 150 and 90 degrees, they are 60 degrees apart. Two positions later both have turned by 60 degrees more and the angle between them is the same." viewBox="0 0 340 150" width="520" text-anchor="middle">
+<circle class="d-line" cx="90" cy="76" r="50"/><circle class="d-line" cx="250" cy="76" r="50"/>
+<path d="M90 76L46.7 51" stroke="var(--d-a-ink)" stroke-width="3" fill="none"/><path d="M90 76L90 26" stroke="var(--d-c-ink)" stroke-width="3" fill="none"/>
+<path d="M250 76L206.7 101" stroke="var(--d-a-ink)" stroke-width="3" fill="none"/><path d="M250 76L206.7 51" stroke="var(--d-c-ink)" stroke-width="3" fill="none"/>
+<text class="d-text" x="90" y="16">key at 3</text><text class="d-text" x="26" y="42">query</text><text class="d-text" x="24" y="56">at 5</text>
+<text class="d-text" x="174" y="42">key at 5</text><text class="d-text" x="172" y="118">query at 7</text>
+<text class="d-text d-bold" x="74" y="50">60°</text><text class="d-text d-bold" x="222" y="80">60°</text>
+</svg>
+<figcaption>Both arrows turn when the text moves by two positions. The angle between them stays, so the score stays.</figcaption>
+</figure>
+
+If the two vectors had the same direction before turning and their lengths multiply to 6, their score at distance 2 is ${6}\cos60°=3$.
+
+#### Use the edges
+
+In a graph network, each layer lets a node hear its direct neighbors. After $L$ layers it knows about nodes up to $L$ edges away and nothing about the rest.
+
+A **graph convolution** adds up the neighbors' features with fixed weights, ${1}/\sqrt{d_id_j}$. Here $d$ counts a node's neighbors and itself. Without the division, nodes with many neighbors would get huge values. A node with $d=2$ and its neighbor with $d=8$ exchange messages with the weight ${1}/\sqrt{16}=1/4$.
+
+To classify a whole graph, add or average all node vectors at the end. The result must not depend on how you numbered the nodes. That is also a good test for your code.
+
+**Try it.** Turn the numbering of a graph's nodes around and run one graph convolution. What happens to the output rows? Would the same happen after adding absolute position vectors?
+
+<details><summary>Check your reasoning</summary>
+
+The rows appear in the new order and are otherwise unchanged. With position vectors, a node's features would depend on its number, so the same graph would give different results. Node numbers mean nothing, and the model must not see them.
+
+</details>
+
 ## Remove positional signals
 id: attend_order
 difficulty: medium
@@ -3615,6 +3939,54 @@ A self-attention layer has no mask, no position signals and no dropout. You perm
 
 ### Explanation
 Each query still sees the same set of keys and values, only in another order, and a weighted sum does not care about order. So each token gets the same output as before, in its new place. Without position signals, attention reads a bag of tokens.
+
+## Attention for long texts
+id: cheap_attention
+difficulty: medium
+minutes: 8
+concepts: linear attention, sliding window, KV cache
+summary: Avoid the n by n table, or at least avoid computing it twice.
+
+Ten times as much text makes the attention table 100 times larger. There are three common ways out.
+
+#### Look at fewer tokens
+
+With a **sliding window**, each token sees only the $k$ most recent ones, itself included. The table shrinks from $n^2$ to about $nk$ entries. Information still travels, because each layer passes it on by up to $k-1$ positions. With gaps in the window, the same number of keys reaches farther.
+
+#### Move the brackets
+
+Without the softmax, attention is a product of three matrices, and you may choose the order. Let $Q$, $K$ and $V$ have $n=1000$ rows and $d=10$ columns.
+
+<figure class="diagram">
+<svg role="img" aria-label="Multiplying Q with K transposed first builds a 1000 by 1000 table. Multiplying K transposed with V first builds a 10 by 10 table." viewBox="0 0 340 160" width="520" text-anchor="middle">
+<rect class="d-a" x="20" y="14" width="10" height="76"/><rect class="d-c" x="38" y="14" width="76" height="76"/><rect class="d-b" x="122" y="14" width="10" height="76"/>
+<rect class="d-a" x="210" y="14" width="10" height="76"/><rect class="d-c" x="228" y="14" width="10" height="10"/><rect class="d-fill" x="270" y="14" width="10" height="76"/>
+<text class="d-text" x="254" y="24">=</text>
+<text class="d-text d-bold" x="76" y="50">n × n</text><text class="d-text d-bold" x="248" y="50">d × d</text>
+<text class="d-text" x="25" y="108">Q</text><text class="d-text" x="76" y="108">QKᵀ</text><text class="d-text" x="127" y="108">V</text>
+<text class="d-text" x="215" y="108">Q</text><text class="d-text" x="242" y="108">KᵀV</text>
+<text class="d-text" x="76" y="140">20,000,000</text><text class="d-text" x="246" y="140">200,000</text>
+</svg>
+<figcaption>Both orders give the same result. The numbers count the multiplications.</figcaption>
+</figure>
+
+The first order needs $n^2d$ multiplications twice, the second $nd^2$ twice. **Linear attention** makes this possible. It replaces $e^{q\cdot k}$ by a product of features, $\varphi(q)\cdot\varphi(k)$, which must be positive so that the weights are positive.
+
+A causal version may use only earlier keys. Then keep two running totals while you walk through the text, $\sum_j\varphi(k_j)v_j^T$ and $\sum_j\varphi(k_j)$. Each new token adds its own part, and no table is ever built.
+
+#### Do not compute it twice
+
+A decoder writes one token at a time. The mask keeps earlier tokens from seeing later ones, so their keys and values never change. The **KV cache** stores them, and a new token only computes its own query, key and value.
+
+The price is memory. Multiply the number of layers, the key-value heads, the width of a head, the number of tokens, 2 for keys and values, and the bytes per number. Two layers with four heads of width 8, 100 tokens and 2 bytes per number need ${2}\cdot4\cdot8\cdot100\cdot2\cdot2=25{,}600$ bytes. **Grouped-query attention** saves memory by letting several query heads share one key-value head.
+
+**Try it.** The text becomes twice as long. By what factor do the table of full attention, the work of linear attention and the KV cache grow?
+
+<details><summary>Check your reasoning</summary>
+
+The table grows by 4, the other two by 2. For short texts linear attention can still be slower. In the example above it wins by the factor $n/d$, and with $n<d$ it would lose.
+
+</details>
 
 ## Move the brackets
 id: reorder_product
@@ -4866,6 +5238,52 @@ You cannot conclude that. Each token now covers twice as much text, so it is har
 
 </details>
 
+## What pretraining learns
+id: pretraining
+difficulty: easy
+minutes: 8
+concepts: word embeddings, BERT, GPT
+summary: Go from word vectors to models that read a whole sentence.
+
+Labels are expensive, but text is free. Pretraining turns plain text into an exercise with known answers by hiding a part of it.
+
+#### One vector per word
+
+**Word2vec** slides over a text and trains a small model to predict the neighbors of each word. Words that occur in similar places get similar vectors, so "coffee" lands near "tea". Compare two vectors with the **cosine similarity**, the dot product divided by both lengths. It ignores the length, which often reflects how frequent a word is.
+
+In a sentence of five words with a window of one word on each side, there are eight training pairs. The two outer words have one neighbor and the other three have two.
+
+These vectors are **static**. "Bank" gets one vector for the river and the money together.
+
+#### One vector per word and sentence
+
+A transformer computes a new vector for every token from its whole context. There are two popular exercises to train it.
+
+<figure class="diagram">
+<svg role="img" aria-label="A causal model predicts each word from the words before it. A masked model predicts a hidden word from both sides." viewBox="0 0 340 158" width="520" text-anchor="middle">
+<rect class="d-a" x="20" y="28" width="66" height="28" rx="4"/><rect class="d-a" x="92" y="28" width="66" height="28" rx="4"/><rect class="d-c" x="164" y="28" width="66" height="28" rx="4"/><rect class="d-fill" x="236" y="28" width="84" height="28" rx="4"/>
+<rect class="d-a" x="20" y="104" width="66" height="28" rx="4"/><rect class="d-a" x="92" y="104" width="66" height="28" rx="4"/><rect class="d-c" x="164" y="104" width="66" height="28" rx="4"/><rect class="d-a" x="236" y="104" width="84" height="28" rx="4"/>
+<text class="d-text" x="53" y="46">the</text><text class="d-text" x="125" y="46">bank</text><text class="d-text d-bold" x="197" y="46">?</text><text class="d-text" x="278" y="46">not visible</text>
+<text class="d-text" x="53" y="122">the</text><text class="d-text" x="125" y="122">bank</text><text class="d-text d-bold" x="197" y="122">?</text><text class="d-text" x="278" y="122">the river</text>
+<text class="d-text" x="90" y="18">causal, like GPT</text><text class="d-text" x="92" y="94">masked, like BERT</text>
+</svg>
+<figcaption>The causal model learns to continue a text. The masked model may use both sides, but it cannot write a text word by word.</figcaption>
+</figure>
+
+- **Causal language models** predict the next token at every position. Use them to generate text.
+- **Masked language models** hide about 15% of the tokens and predict them from both sides. Use them to classify or compare texts. A few chosen tokens are left unchanged or replaced by a random word, so the model cannot rely on the mask symbol alone.
+- **Encoder-decoder models** read one text and write another, for example a translation.
+
+Afterwards you **fine-tune** the model on your task. It already knows grammar and many facts, so a few hundred labeled examples can be enough. The next lesson compares the ways to do that.
+
+**Try it.** You want to sort support emails into five categories and have 500 examples. Which kind of model would you try first, and which vector would you feed to the classifier?
+
+<details><summary>Check your reasoning</summary>
+
+A masked language model is a good start, since the whole email is known and nothing has to be written. Use the mean of its token vectors, or the vector of a special class token, and train one linear layer on it. This costs little and gives you a baseline for anything larger.
+
+</details>
+
 ## Change a large model with a few numbers
 id: adapt
 difficulty: easy
@@ -4999,6 +5417,61 @@ For the next token, a teacher model gives four words the probabilities 1/2, 1/4,
 
 ### Explanation
 The logarithms are 2, 1, −1 and −2. Weighted with the teacher's probabilities they give ${1}+0.25-0.125-0.25=0.875$ bits, so the answer is 875. The teacher's entropy is 1.75 bits. A student trained on its samples therefore has a loss of 2.625 bits, and only the 0.875 can be trained away.
+
+## Choose the next token
+id: decoding
+difficulty: medium
+minutes: 8
+concepts: sampling, beam search, KL divergence
+summary: Turn next-token probabilities into text, and compare two models token by token.
+
+A language model gives you probabilities. Writing a text means choosing, again and again.
+
+#### Search for a likely text
+
+**Greedy** decoding takes the most likely token each time. It can regret that later. Suppose A has probability 0.6 and its best continuation 0.3, while B has 0.4 and is followed by a token with 0.9. Greedy ends with ${0}.6\cdot0.3=0.18$ and misses ${0}.4\cdot0.9=0.36$.
+
+**Beam search** keeps the best few beginnings instead of one. It adds log probabilities, because the product of many small numbers becomes 0 on a computer. Every extra token lowers the sum, so longer texts lose. Dividing by the number of tokens corrects this.
+
+#### Draw a varied text
+
+For a story you want variety, so you sample. Two settings control how risky that is. A **temperature** $T$ divides the logits before the softmax, which raises each probability to the power ${1}/T$ and rescales. **Nucleus sampling** keeps the smallest set of top tokens that reaches a total of $p$ and rescales it.
+
+<figure class="diagram">
+<svg role="img" aria-label="Probabilities 0.6, 0.3, 0.1. Temperature one half gives 0.78, 0.20, 0.02. A nucleus of 0.8 gives 0.67, 0.33 and 0." viewBox="0 0 340 158" width="520" text-anchor="middle">
+<path class="d-line" d="M14 124H326"/>
+<rect class="d-a" x="22" y="64" width="24" height="60"/><rect class="d-a" x="50" y="94" width="24" height="30"/><rect class="d-a" x="78" y="114" width="24" height="10"/>
+<rect class="d-c" x="130" y="46" width="24" height="78"/><rect class="d-c" x="158" y="104" width="24" height="20"/><rect class="d-c" x="186" y="122" width="24" height="2"/>
+<rect class="d-b" x="238" y="57" width="24" height="67"/><rect class="d-b" x="266" y="91" width="24" height="33"/>
+<text class="d-text" x="34" y="58">.60</text><text class="d-text" x="62" y="88">.30</text><text class="d-text" x="90" y="108">.10</text>
+<text class="d-text" x="142" y="40">.78</text><text class="d-text" x="170" y="98">.20</text><text class="d-text" x="198" y="116">.02</text>
+<text class="d-text" x="250" y="51">.67</text><text class="d-text" x="278" y="85">.33</text><text class="d-text" x="306" y="118">0</text>
+<text class="d-text" x="62" y="144">model</text><text class="d-text" x="170" y="144">T = 0.5</text><text class="d-text" x="278" y="144">p = 0.8</text>
+</svg>
+<figcaption>A low temperature favors the leader but keeps every token. The nucleus removes the tail completely.</figcaption>
+</figure>
+
+#### Compare two models
+
+A small **student** learns from a large **teacher** by matching its probabilities. The **KL divergence** measures the gap:
+
+$$\text{KL}(p\,\|\,q)=\sum_ip_i\log\frac{p_i}{q_i}$$
+
+For the teacher $p=(\frac12,\frac12)$ and the student $q=(\frac14,\frac34)$ it is 0.208 bits. With the roles swapped it is 0.189, so the order matters. The first form punishes a student that gives almost no probability to something the teacher does say.
+
+A student can also save time. In **speculative decoding** it proposes a few tokens, and the large model checks them all in one pass. It keeps them up to the first one it rejects.
+
+#### Learn from preferences
+
+People find it easier to compare two answers than to grade one. A **reward model** gives each answer a score $r$ and says that A is preferred to B with probability $\sigma(r_A-r_B)$, where $\sigma$ is the sigmoid. The odds are $e^{r_A-r_B}$, so score differences add and odds multiply. **DPO** skips the reward model. It raises the log probability of preferred answers and lowers that of rejected ones, both compared with the original model.
+
+**Try it.** A draft model proposes two tokens. Each is accepted with probability 0.8, given that the one before it was. How many accepted tokens do you expect?
+
+<details><summary>Check your reasoning</summary>
+
+The first is accepted with probability 0.8, and the second only if both are, with ${0}.8^2=0.64$. The expected number is the sum, 1.44. A longer draft helps less and less.
+
+</details>
 
 ## Filter the next token
 id: nucleus_filter
@@ -6050,6 +6523,55 @@ Along one axis the overlap runs from the larger left edge to the smaller right e
 
 The union is the sum of both areas minus the overlap, which was counted twice. Two boxes without area have union 0, which needs its own case.
 
+## Pixels that land between pixels
+id: pixels
+difficulty: medium
+minutes: 8
+concepts: transposed convolution, bilinear interpolation, focal loss
+summary: Enlarge a map, move a box through a pipeline and train on rare objects.
+
+Detection and segmentation move between images of different sizes all the time. Many bugs are small coordinate errors that nobody sees in the loss.
+
+#### Read between the cells
+
+If a feature map has stride 8, neighboring cells lie 8 image pixels apart. A point usually falls between them. **Bilinear interpolation** mixes the four nearest cells, first along one axis and then along the other. A cell that is twice as close gets twice the weight. A point a quarter of the way from a cell with value 8 to one with value 16 gets ${8}+\frac14\cdot8=10$. **RoI align** reads a feature map this way. The older RoI pooling rounded to whole cells, which shifted masks by several pixels.
+
+#### Make a map larger
+
+A **transposed convolution** lets every input cell stamp a copy of the kernel onto the output, scaled by its value. With stride 2 the stamps start two cells apart. Where they overlap, they add up. An input of length $n$ gives an output of length $(n-1)s+k$.
+
+<figure class="diagram">
+<svg role="img" aria-label="Input 1, 2 with kernel 1, 1, 1 and stride 2. The stamps overlap in the third cell, and the output is 1, 1, 3, 2, 2." viewBox="0 0 340 168" width="520" text-anchor="middle">
+<rect class="d-a" x="120" y="14" width="36" height="28"/><rect class="d-b" x="192" y="14" width="36" height="28"/>
+<text class="d-text d-bold" x="138" y="32">1</text><text class="d-text d-bold" x="210" y="32">2</text>
+<rect class="d-a" x="84" y="58" width="108" height="24"/><rect class="d-b" x="156" y="86" width="108" height="24"/>
+<text class="d-text" x="102" y="74">1</text><text class="d-text" x="138" y="74">1</text><text class="d-text" x="174" y="74">1</text>
+<text class="d-text" x="174" y="102">2</text><text class="d-text" x="210" y="102">2</text><text class="d-text" x="246" y="102">2</text>
+<rect class="d-fill" x="84" y="126" width="36" height="28"/><rect class="d-fill" x="120" y="126" width="36" height="28"/><rect class="d-c" x="156" y="126" width="36" height="28"/><rect class="d-fill" x="192" y="126" width="36" height="28"/><rect class="d-fill" x="228" y="126" width="36" height="28"/>
+<text class="d-text d-bold" x="102" y="144">1</text><text class="d-text d-bold" x="138" y="144">1</text><text class="d-text d-bold" x="174" y="144">3</text><text class="d-text d-bold" x="210" y="144">2</text><text class="d-text d-bold" x="246" y="144">2</text>
+<text class="d-text" x="46" y="32">input</text><text class="d-text" x="42" y="88">stamps</text><text class="d-text" x="44" y="144">output</text>
+</svg>
+<figcaption>Only the middle cell gets two stamps. In an image this uneven overlap shows up as a checkerboard.</figcaption>
+</figure>
+
+Overlaps are even if the kernel size is a multiple of the stride. A safe alternative is to enlarge the map by interpolation and then apply a normal convolution.
+
+#### Move the boxes with the image
+
+Transform the box with every step you apply to the image, in the same order. Resizing multiplies the coordinates, and cropping subtracts the offset. Mirroring an image of width $W$ sends $x$ to $W-x$, so the left and the right edge **swap their roles**.
+
+#### Rare objects
+
+Most positions in an image show background, and most of them are easy. Together their small losses can drown the few objects. **Focal loss** multiplies the cross-entropy by $(1-p)^\gamma$, where $p$ is the probability of the true class. With $\gamma=2$ an easy example with $p=0.9$ keeps 1% of its loss, and an uncertain one with $p=0.5$ keeps 25%.
+
+**Try it.** An image is 200 wide, and a box spans $x$ from 30 to 50. You mirror the image, cut 20 columns off the left and double the size. Where is the box now?
+
+<details><summary>Check your reasoning</summary>
+
+Mirroring gives 150 to 170, the crop 130 to 150, and doubling 260 to 300. The box started with width 20 and now has width 40, as it should after doubling. Checking the width catches many mistakes.
+
+</details>
+
 ## Where checkerboards come from
 id: uneven_overlap
 difficulty: medium
@@ -6118,22 +6640,22 @@ Focal loss multiplies the cross-entropy $-\log_2p$ of an example by $(1-p)^2$, w
 ### Explanation
 The hard example has 2 bits and the factor $\frac9{16}$, which gives $\frac98$. The easier one has 1 bit and the factor $\frac14$. The ratio is 4.5, so the answer is 450. Plain cross-entropy would give a ratio of only 2. In detection this keeps thousands of easy background boxes from outweighing a few hard objects.
 
-## Area under two steps
-id: average_precision_small
+## The price of a duplicate
+id: duplicate_cost
 difficulty: medium
 minutes: 3
-concepts: average precision
+concepts: average precision, non-maximum suppression
 
-An image has two objects. The detections, sorted by score, are a hit, a miss and a hit. Average precision is the mean of the precision at each hit, over all objects. Give it in whole percent.
+A test image has five objects. Sorted by score, the detections are a hit, two duplicates of that same object, a hit, another hit and a false alarm. The other two objects are never found. Better suppression removes both duplicates and nothing else. By how many percentage points does the average precision rise?
 
 ### Answer
-- 083
+- 018
 
 ### Hints
-- Precision at a hit uses only the detections up to that point.
+- A duplicate counts as a false alarm. At each hit, divide the hits so far by the detections so far.
 
 ### Explanation
-At the first hit the precision is 1, at the second it is 2/3. The mean is 5/6, about 83%. If the miss had the lowest score, the result would be 100%. Order matters, not the scores themselves.
+With the duplicates, the hits stand at ranks 1, 4 and 5, with precisions 1, 2/4 and 3/5. The sum is 2.1, and dividing by five objects gives 42%. Without them, the hits have ranks 1, 2 and 3 with precision 1 each, so the result is 3/5 = 60%. The rise is 18 points. The false alarm at the end costs nothing in either case, because no hit follows it. Duplicates hurt most when their scores are high.
 
 ## Resize a label map
 id: resize_labels
@@ -7071,6 +7593,67 @@ An encoder outputs four latent dimensions with variance 1 and the means 0, 1, 2 
 
 ### Explanation
 With variance 1 the divergence is $\mu^2/2$, which gives 0, 0.5, 2 and 8. The first two are raised to 1, so the total is 12 instead of 10.5. Below the limit the penalty is constant and has no gradient. The encoder can use up to 1 nat per dimension for free, which keeps it from switching dimensions off early in training.
+
+## Steer the sampler
+id: steer
+difficulty: medium
+minutes: 9
+concepts: DDIM, guidance, latent diffusion, flow matching
+summary: Follow one sampling step by hand, add a prompt and see how Stable Diffusion fits together.
+
+A trained noise predictor is only half of an image generator. The other half is the walk from noise to image.
+
+#### One step without new noise
+
+Suppose a pixel is $x_t=0.6x_0+0.8\epsilon$. It has the value 2.2, and the network predicts $\epsilon=2$. Solve for the clean value, then mix again at the next, less noisy level:
+
+$$\hat x_0=\frac{2.2-0.8\cdot2}{0.6}=1$$
+
+$$x_{\text{next}}=0.8\cdot1+0.6\cdot2=2$$
+
+This is a **DDIM** step. It adds no randomness, so the same starting noise always gives the same image, and you can skip many noise levels. **DDPM** adds a little fresh noise in each step and usually needs more of them.
+
+Not every model predicts $\epsilon$. Some predict $x_0$, or the mix $v=\sqrt{\bar\alpha}\,\epsilon-\sqrt{1-\bar\alpha}\,x_0$. If you know $x_t$ and any one of them, you can compute the others.
+
+#### Follow a prompt
+
+Train the network with captions, but drop the caption now and then. It learns to predict with a prompt, $\epsilon_c$, and without, $\epsilon_u$. **Classifier-free guidance** goes beyond the prediction with the prompt:
+
+$$\epsilon=\epsilon_u+w\,(\epsilon_c-\epsilon_u)$$
+
+For $\epsilon_u=1$, $\epsilon_c=1.5$ and $w=3$ you get 2.5. With $w=1$ the formula returns $\epsilon_c$. Larger weights follow the prompt more closely, but the images become less varied, and extreme weights produce unnatural colors.
+
+#### Work on a small image
+
+**Stable Diffusion** runs the diffusion on a compressed image, which makes every step much cheaper.
+
+<figure class="diagram">
+<svg role="img" aria-label="Noise in latent space goes through a U-Net many times and then once through the VAE decoder. The prompt enters the U-Net through cross-attention." viewBox="0 0 340 150" width="520" text-anchor="middle">
+<path class="d-line" d="M70 52H98M194 52H222M286 52H294M146 98V82M116 24C116 4 176 4 176 24"/>
+<path d="M98 52L91 48V56ZM222 52L215 48V56ZM146 80L142 88H150ZM176 25L172 17H180Z" fill="var(--muted)"/>
+<rect class="d-fill" x="10" y="34" width="60" height="36" rx="5"/><rect class="d-a" x="98" y="24" width="96" height="56" rx="5"/><rect class="d-b" x="222" y="28" width="64" height="48" rx="5"/><rect class="d-c" x="82" y="98" width="128" height="36" rx="5"/>
+<text class="d-text" x="40" y="50">latent</text><text class="d-text" x="40" y="63">noise</text>
+<text class="d-text d-bold" x="146" y="48">U-Net</text><text class="d-text" x="146" y="64">many steps</text>
+<text class="d-text d-bold" x="254" y="49">VAE</text><text class="d-text" x="254" y="64">decoder</text>
+<text class="d-text" x="146" y="113">prompt through</text><text class="d-text" x="146" y="126">cross-attention</text>
+<text class="d-text" x="318" y="56">image</text>
+</svg>
+<figcaption>The encoder of the VAE is needed only for training, or when you start from an existing image.</figcaption>
+</figure>
+
+The queries of the cross-attention come from image positions. The keys and values come from the text, so every position can look up the words it needs. The decoder limits the quality. A detail that the VAE cannot store is lost, however good the diffusion model is.
+
+#### Walk in a straight line
+
+**Flow matching** connects a noise point $x_0$ and a data point $x_1$ by $x_t=(1-t)x_0+tx_1$. (Here $x_0$ is the noise.) The network learns the velocity $x_1-x_0$. From noise 2 to data 6 the velocity is 4. At $t=0.25$ the point is at 3, and a step of length 0.25 moves it to 4.
+
+**Try it.** The noise prediction is off by 0.3. How large is the error of $\hat x_0$ for the factors 0.6 and 0.8? What if the signal factor is only 0.1?
+
+<details><summary>Check your reasoning</summary>
+
+The error is ${0}.8\cdot0.3/0.6=0.4$. With the signal factor 0.1, the noise factor is $\sqrt{0.99}\approx0.995$ and the error is about 3. Early clean estimates are unreliable, so the sampler takes many small steps instead of one large one.
+
+</details>
 
 ## Step with a velocity
 id: velocity_step

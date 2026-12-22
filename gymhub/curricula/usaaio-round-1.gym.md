@@ -25,7 +25,7 @@ summary: Write a formula, run a calculation and compare the two.
 
 Every coding task in Round 1 starts in a notebook. This lesson covers the part you need. You write a rule, run it and check that the two agree.
 
-**How this course works.** Basics has most of the lessons and a few warm-ups. Advanced has contest-speed questions and code, about three minutes per question. Expert has the challenge labs, where you design, break or repair something. Six topics end with a boss lab. Solve the boss and the whole topic counts as done, so if you already know the material, start there. Nothing is locked.
+**How this course works.** Basics has most of the lessons and a few warm-ups. Advanced has contest-speed questions and code, about three minutes per question, with a lesson before the tasks that need a new idea. Expert has the challenge labs, where you design, break or repair something. Six topics end with a boss lab. Solve the boss and the whole topic counts as done, so if you already know the material, start there. Nothing is locked.
 
 **New to Python?** After this lesson, read [From records to arrays](#/gym/usaaio-round-1/coding_lesson) and [From a table to a decision](#/gym/usaaio-round-1/data_tools), then return to [the math track](#/gym/usaaio-round-1/math_lesson).
 
@@ -550,6 +550,62 @@ At the bottom of this upward-opening parabola, the slope is zero. Solve ${5}w-12
 
 </details>
 
+## Shadows, stretches and repeated steps
+id: geometry_lesson
+difficulty: medium
+minutes: 8
+concepts: projections, eigenvalues, determinants, gradient descent
+summary: Split a vector into useful parts and predict what many steps will do.
+
+Many contest problems get short once you split a vector into two perpendicular parts. This lesson shows two ways to do that.
+
+#### Shadows
+
+The **projection** of $x$ onto the line through $v$ is the point of the line closest to $x$. It is a multiple of $v$.
+
+$$\text{proj}_v(x)=\frac{x\cdot v}{v\cdot v}\,v$$
+
+Take $x=(4,3)$ and $v=(1,2)$. The two dot products are 10 and 5, so the shadow is ${2}v=(2,4)$. What remains is $(4,3)-(2,4)=(2,-1)$.
+
+<figure class="diagram">
+<svg role="img" aria-label="The vector (4, 3) splits into its shadow (2, 4) on the line through (1, 2) and the perpendicular remainder (2, -1)." viewBox="0 0 340 176" width="520" text-anchor="middle">
+<path class="d-line" d="M60 156H300M80 170V10"/>
+<path class="d-line d-dash" d="M80 156L152 12"/>
+<path d="M80 156L144 28" fill="none" stroke="var(--d-a-ink)" stroke-width="3"/>
+<path d="M80 156L208 60" fill="none" stroke="var(--text)" stroke-width="2.5"/>
+<path d="M144 28L208 60" fill="none" stroke="var(--d-c-ink)" stroke-width="3"/>
+<circle class="d-a" cx="144" cy="28" r="4"/><circle class="d-c" cx="208" cy="60" r="4"/>
+<text class="d-text d-bold" x="98" y="72">(2, 4)</text>
+<text class="d-text d-bold" x="238" y="64">(4, 3)</text>
+<text class="d-text d-bold" x="196" y="34">(2, −1)</text>
+</svg>
+<figcaption>The shadow and the remainder meet at a right angle, so their squared lengths add up, 20 + 5 = 25.</figcaption>
+</figure>
+
+Check a projection with one dot product. The remainder must be perpendicular to $v$, and ${2}\cdot1-1\cdot2=0$. For a plane in three dimensions, it is often easier to remove the shadow on the plane's **normal vector**, the direction perpendicular to the whole plane.
+
+#### Stretches
+
+A symmetric matrix has perpendicular eigenvectors. Along each one it only stretches. That gives you several results without multiplying matrices.
+
+- The eigenvalues add up to the **trace**, the sum of the diagonal. They multiply to the **determinant**.
+- $A^k$ has the same eigenvectors, and each eigenvalue is raised to the power $k$. Adding $cI$ adds $c$ to every eigenvalue.
+- For a vector $u$ of length one, $u^\top Au$ lies between the smallest and the largest eigenvalue. If $A$ is a covariance matrix, this number is the variance of the data along $u$.
+
+For $A=\begin{pmatrix}3&1\\1&3\end{pmatrix}$ the trace is 6 and the determinant 8, so the eigenvalues are 4 and 2.
+
+#### Many steps
+
+Gradient descent on $\frac12w^\top Aw$ replaces $w$ by $w-\eta Aw$. Along an eigenvector with eigenvalue $\lambda$, every step multiplies the component by ${1}-\eta\lambda$. You can follow each direction on its own.
+
+**Try it.** Use the matrix above and $\eta=0.4$. What happens to the two components in each step? What changes at $\eta=0.6$?
+
+<details><summary>Check your reasoning</summary>
+
+At 0.4 the factors are ${1}-1.6=-0.6$ and ${1}-0.8=0.2$. The first component changes its sign in every step but shrinks. At 0.6 its factor is −1.4, so it grows without limit, although the other direction still converges. The steepest direction decides how large a step may be.
+
+</details>
+
 ## Apply a matrix three times
 id: matrix_power
 difficulty: medium
@@ -715,6 +771,59 @@ return [w - lr*dw/len(xs), b - lr*db/len(xs)]
 ```
 
 One pass takes linear time and constant extra space. If every input is zero, only the intercept should move.
+
+## How randomness adds up
+id: spread_lesson
+difficulty: medium
+minutes: 8
+concepts: variance, covariance, independence
+summary: Find the variance of sums, averages and mixtures with four short rules.
+
+You average the predictions of several models. By how much does the result jump around? You can answer this without a simulation.
+
+#### Four rules
+
+The variance is the mean squared distance from the mean. Multiplying out gives a form that is easier to compute, $\text{Var}(X)=E[X^2]-E[X]^2$, where $E$ is the average over all outcomes.
+
+1. **Scale.** $\text{Var}(aX+b)=a^2\,\text{Var}(X)$. A shift changes nothing.
+2. **Sum.** $\text{Var}(X+Y)=\text{Var}(X)+\text{Var}(Y)+2\,\text{Cov}(X,Y)$.
+3. **Independence.** Independent variables have covariance 0, so their variances simply add.
+4. **Hidden state.** If a coin flip decides which source you see, the total variance is the mean of the variances plus the variance of the means.
+
+Let $X$ and $Y$ have variances 5 and 2 and covariance 1. Then $X-Y$ has variance ${5}+2-2=5$. The minus sign flips only the covariance term. For ${2}X+Y$ you get ${4}\cdot5+2+2\cdot2=26$.
+
+For rule 4, take two machines that you see equally often. Their readings have means 0 and 4 and variances 1 and 3. The mean variance is 2. The means lie 2 away from their center, which adds 4. The total is 6.
+
+#### Why more models stop helping
+
+Average $n$ predictions, each with variance $v$, where every pair has covariance $c$. The sum has $n$ variances and $n(n-1)$ ordered pairs. Divide by $n^2$.
+
+<figure class="diagram">
+<svg role="img" aria-label="Variance of an average of 1, 4 and 16 models with variance 12 and covariance 3. It falls from 12 to 5.25 and 3.56, but never below 3." viewBox="0 0 340 168" width="520" text-anchor="middle">
+<rect class="d-a" x="50" y="20" width="56" height="120" rx="3"/>
+<rect class="d-a" x="142" y="87.5" width="56" height="52.5" rx="3"/>
+<rect class="d-a" x="234" y="104.4" width="56" height="35.6" rx="3"/>
+<path class="d-line" d="M30 140H310"/>
+<path class="d-line d-dash" d="M30 110H310"/>
+<text class="d-text d-bold" x="78" y="15">12</text>
+<text class="d-text d-bold" x="170" y="82">5.25</text>
+<text class="d-text d-bold" x="262" y="98">3.56</text>
+<text class="d-text" x="78" y="158">1 model</text>
+<text class="d-text" x="170" y="158">4 models</text>
+<text class="d-text" x="262" y="158">16 models</text>
+</svg>
+<figcaption>Here v = 12 and c = 3. The average can never get below the dashed line at 3, the part that all models share.</figcaption>
+</figure>
+
+For four models you get $(4\cdot12+12\cdot3)/16=5.25$. Four independent models would reach 3.
+
+**Try it.** During training, dropout sets an activation of 3 to zero with probability one half and doubles it otherwise. What are the mean and the variance of the result?
+
+<details><summary>Check your reasoning</summary>
+
+The outcomes are 0 and 6. The mean is still 3, which is why dropout rescales. The mean square is $(0+36)/2=18$, so the variance is ${1}8-9=9$. A weight of 2 on this activation would turn 9 into 36.
+
+</details>
 
 ## A sensor with two moods
 id: mixture_spread
@@ -1661,6 +1770,56 @@ solve([3, 2, 3, 1, 0, 2], [1, 0, 3, 1, 3, 2], 4) == [[0, 0, 0, 1], [0, 1, 0, 0],
 ### Editorial
 Build rows with `[[0]*k for _ in range(k)]`. For each pair `(i, j)`, increment `table[i][j]`. The sum of row `i` should equal `truth.count(i)` and the diagonal counts correct predictions. Initialization takes $O(k^2)$ time and storage. Counting takes $O(n)$ time.
 
+## A window or a copy?
+id: views_lesson
+difficulty: medium
+minutes: 7
+concepts: views, strides, indexing
+summary: Know which NumPy expressions share memory and find an entry without printing the array.
+
+Two lines of NumPy look almost the same. One of them changes your original data.
+
+```python
+import numpy as np
+x = np.arange(12).reshape(3, 4)
+a = x[:, ::2]       # slices give a window, called a view
+b = x[[0, 2]]       # a list of indices gives a copy
+a[0, 0] = 100
+b[0, 1] = -1
+print(x[0])         # [100   1   2   3]
+```
+
+Slices, `.T` and most `reshape` calls return a **view**. It has its own shape but reads the same memory. Index lists and boolean masks return a **copy**. When either one stands on the **left** of an assignment, as in `x[mask] = 0`, NumPy writes into `x` itself.
+
+#### Where does an entry live?
+
+Memory is one long line. NumPy stores the rows one after the other, so in a 3 × 4 array the entry in row $i$ and column $j$ has the flat position ${4}i+j$. The **strides** say how many bytes to move for one step along each axis. Here each number takes 8 bytes, so the strides are `(32, 8)`.
+
+<figure class="diagram">
+<svg role="img" aria-label="Twelve cells in one line of memory. The view x[:, ::2] reads cells 0, 2, 4, 6, 8 and 10." viewBox="0 0 340 92" width="520" text-anchor="middle">
+<rect class="d-a" x="14" y="24" width="26" height="30"/><rect class="d-fill" x="40" y="24" width="26" height="30"/><rect class="d-a" x="66" y="24" width="26" height="30"/><rect class="d-fill" x="92" y="24" width="26" height="30"/>
+<rect class="d-a" x="118" y="24" width="26" height="30"/><rect class="d-fill" x="144" y="24" width="26" height="30"/><rect class="d-a" x="170" y="24" width="26" height="30"/><rect class="d-fill" x="196" y="24" width="26" height="30"/>
+<rect class="d-a" x="222" y="24" width="26" height="30"/><rect class="d-fill" x="248" y="24" width="26" height="30"/><rect class="d-a" x="274" y="24" width="26" height="30"/><rect class="d-fill" x="300" y="24" width="26" height="30"/>
+<text class="d-text d-bold" x="27" y="44">0</text><text class="d-text" x="53" y="44">1</text><text class="d-text d-bold" x="79" y="44">2</text><text class="d-text" x="105" y="44">3</text><text class="d-text d-bold" x="131" y="44">4</text><text class="d-text" x="157" y="44">5</text><text class="d-text d-bold" x="183" y="44">6</text><text class="d-text" x="209" y="44">7</text><text class="d-text d-bold" x="235" y="44">8</text><text class="d-text" x="261" y="44">9</text><text class="d-text d-bold" x="287" y="44">10</text><text class="d-text" x="313" y="44">11</text>
+<text class="d-text" x="66" y="74">row 0</text><text class="d-text" x="170" y="74">row 1</text><text class="d-text" x="274" y="74">row 2</text>
+</svg>
+<figcaption>The view a reads the colored cells. Its strides are (32, 16), because one step to the right skips a cell.</figcaption>
+</figure>
+
+A transpose moves no data. It only swaps the strides to `(8, 32)`. To find an entry of a complicated view, translate its indices back to the original array one step at a time.
+
+#### Repeated indices
+
+`x[idx] += 1` reads the chosen entries, adds one and writes them back. Each entry is written once, even if its index appears in `idx` twice. `np.add.at(x, idx, 1)` counts every appearance.
+
+**Try it.** Start again from `x = np.arange(12).reshape(3, 4)`. Run `c = x[1:, 1:]`, `c += 10`, `d = x[[0]]` and `d[:] = 0`. What is `x.sum()`?
+
+<details><summary>Check your reasoning</summary>
+
+The numbers 0 to 11 add up to 66. The view `c` covers six entries, and each grows by 10, which gives 126. The array `d` is a copy, so setting it to zero leaves `x` alone. The answer is 126.
+
+</details>
+
 ## Filter rows, then columns
 id: mask_two_axes
 difficulty: medium
@@ -1992,6 +2151,88 @@ What does this return?
 
 ### Explanation
 Customer 1 has two cards, so both of their orders appear twice and count ${2}\cdot30=60$. Customer 2 has no card, but a left join keeps the row, which adds 5. Customer 3 adds 7. The result is 72, although the shop sold for 42. A left join never loses rows, but it can multiply them. Check `cards["customer"].is_unique` first.
+
+## Fit once or fit twice
+id: refit_scaler
+difficulty: medium
+minutes: 3
+concepts: scikit-learn, standardization, leakage
+placeholder: e.g. 007
+
+What does this print?
+
+```python
+import numpy as np
+from sklearn.preprocessing import StandardScaler
+train = np.array([[2.], [2.], [6.], [6.]])
+test = np.array([[10.], [16.]])
+scaler = StandardScaler().fit(train)
+a = scaler.transform(test)
+b = scaler.fit_transform(test)
+print(round(((a - b) ** 2).sum()))
+```
+
+`StandardScaler` divides by the population standard deviation, whose variance divides by $n$.
+
+### Answer
+- 041
+
+### Hints
+- `fit_transform` forgets the training data and learns a new mean and spread from the two test rows.
+
+### Explanation
+The training data has mean 4 and standard deviation 2, so `a` holds 3 and 6. The second call learns from the test rows alone. Their mean is 13 and their standard deviation 3, so `b` holds −1 and 1. The squared differences are 16 and 25, together 41. The test rows lie far outside the training range, and `b` hides exactly that. Call `fit` on training data only and `transform` on everything else.
+
+## How tall is the last bar?
+id: bar_height
+difficulty: medium
+minutes: 3
+concepts: matplotlib, histogram, density
+placeholder: e.g. 007
+
+What is **1,000 times** the height of the last bar?
+
+```python
+values = [0, 1, 2, 2, 3, 3, 3, 4, 7, 10]
+plt.hist(values, bins=[0, 2, 4, 10], density=True)
+```
+
+With `density=True`, the areas of all bars add up to 1. A value on a border counts for the bin on its right, except that the last bin includes its right end.
+
+### Answer
+- 050
+
+### Hints
+- A bar's area is the share of the values in its bin. Which width does the last bin have?
+
+### Explanation
+The last bin holds 4, 7 and 10, which is a share of 0.3. Its width is 6, so the height is 0.3/6 = 0.05, and 1,000 times that is 50. The first bin holds only 2 values, but its bar has the height 0.2/2 = 0.1, twice as tall. With bins of different widths, compare areas and not heights. Without `density=True` the bars show counts, and wide bins look too important.
+
+## Two bars from the same table
+id: bar_estimator
+difficulty: medium
+minutes: 3
+concepts: seaborn, mean and median, groups
+placeholder: e.g. 007
+
+A table `df` has a row for each game. Team red scored 10, 12, 14 and 60 points, and team blue scored 20 and 30.
+
+```python
+fig, ax = plt.subplots(1, 2, sharey=True)
+sns.barplot(data=df, x="team", y="points", ax=ax[0])
+sns.barplot(data=df, x="team", y="points", estimator="median", ax=ax[1])
+```
+
+By default, `sns.barplot` draws the mean of each group. In the left plot, red minus blue is $L$. In the right plot, it is $R$. What is $L-R$?
+
+### Answer
+- 011
+
+### Hints
+- Compute four bar heights. For an even number of values, the median is the mean of the two in the middle.
+
+### Explanation
+The left bars show the means, 96/4 = 24 for red and 25 for blue, so $L=-1$. The right bars show the medians, 13 and 25, so $R=-12$. The difference is 11. One game with 60 points nearly doubles red's mean and leaves its median alone. A bar hides this, so plot the single points as well, for example with `sns.stripplot`.
 
 ## Count the inner steps
 id: halving_loop
@@ -3016,6 +3257,61 @@ winner = min(votes, key=lambda y: (-votes[y], y))
 
 Sorting by label during distance selection would fail the first example. With $n$ rows and $d$ features, each query takes $O(nd+n\log n)$ time and $O(n)$ extra space.
 
+## Move the threshold
+id: curve_lesson
+difficulty: medium
+minutes: 8
+concepts: thresholds, ROC, AUC, expected cost
+summary: Turn scores into decisions and judge a ranking without choosing a threshold.
+
+A classifier usually returns a score, not a decision. You choose the threshold. Here are five examples, sorted by score.
+
+| Score | 0.9 | 0.8 | 0.7 | 0.4 | 0.3 |
+| --- | --- | --- | --- | --- | --- |
+| True label | 1 | 0 | 1 | 1 | 0 |
+
+Predict positive for scores of at least $t$ and lower $t$ step by step. Each step flags one more example, so you only update two counts.
+
+| Threshold | Hits | False alarms | F1 | Cost |
+| --- | --- | --- | --- | --- |
+| 0.9 | 1 | 0 | 0.50 | 10 |
+| 0.8 | 1 | 1 | 0.40 | 12 |
+| 0.7 | 2 | 1 | 0.67 | 7 |
+| 0.4 | 3 | 1 | 0.86 | 2 |
+| 0.3 | 3 | 2 | 0.75 | 4 |
+
+The last column charges 5 for a missed positive and 2 for a false alarm. Other prices can move the best threshold, even though the model stays the same.
+
+#### Judge the ranking itself
+
+The **true positive rate** is the share of positives you flag, which is recall. The **false positive rate** is the share of negatives you flag. Plot one against the other for all thresholds and you get the **ROC curve**.
+
+<figure class="diagram">
+<svg role="img" aria-label="ROC staircase through (0, 1/3), (1/2, 1/3), (1/2, 1) and (1, 1). The area below it is two thirds." viewBox="0 0 340 190" width="520" text-anchor="middle">
+<rect class="d-a" x="110" y="110" width="65" height="45"/>
+<rect class="d-a" x="175" y="20" width="65" height="135"/>
+<path class="d-line" d="M110 20V155H250"/>
+<path d="M110 155V110H175V20H240" fill="none" stroke="var(--text)" stroke-width="2.5"/>
+<text class="d-text d-bold" x="142" y="137">1/6</text>
+<text class="d-text d-bold" x="207" y="92">1/2</text>
+<text class="d-text" x="175" y="178">false positive rate</text>
+<text class="d-text" x="58" y="84">true</text><text class="d-text" x="58" y="100">positive rate</text>
+</svg>
+<figcaption>Go up for a positive and right for a negative. The area under the staircase is 1/6 + 1/2 = 2/3.</figcaption>
+</figure>
+
+The area under the curve, **AUC**, has a simple meaning. Pick a random positive and a random negative. AUC is the chance that the positive has the higher score, where a tie counts one half. The example has ${3}\cdot2=6$ pairs. The scores 0.9, 0.7 and 0.4 win 2, 1 and 1 of them, so AUC is 4/6. Counting pairs is faster than drawing.
+
+AUC compares positives only with negatives, so it stays the same when negatives become ten times as common. Precision does not. For a rare class, look at precision too.
+
+**Try it.** A broken model gives every example the score 0.5. What are its AUC and its best accuracy on our five examples?
+
+<details><summary>Check your reasoning</summary>
+
+Every pair is a tie, so AUC is 0.5, as bad as guessing. Its best accuracy is still 60%, because calling everything positive is right three times out of five.
+
+</details>
+
 ## F1 for both classes
 id: macro_f1
 difficulty: medium
@@ -3052,6 +3348,74 @@ Minimize $(u-7)^2+(v-2)^2+6\left(|u|+|v|\right)$ over real $u$ and $v$. What is 
 
 ### Explanation
 For $u$ the slope ${2}(u-7)+6$ is zero at $u=4$, which costs ${9}+24=33$. For $v$ the same step would give −1, but the pull changes direction at zero, so the best is $v=0$ with cost 4. The total is 37.
+
+## Three models by hand
+id: model_math_lesson
+difficulty: medium
+minutes: 9
+concepts: logistic regression, decision tree, SVM, scikit-learn
+summary: Compute what a logistic model, a tree and a support vector machine optimize.
+
+You know what these models are for. Contest questions ask what they compute.
+
+#### Logistic regression adds up odds
+
+A probability $p$ has the **odds** $p/(1-p)$. Logistic regression says that the logarithm of the odds is a weighted sum, $\ln\frac{p}{1-p}=w^\top x+b$. Raising feature $j$ by one therefore **multiplies the odds** by $e^{w_j}$.
+
+Suppose $p=0.2$, so the odds are 1 to 4. A weight is $\ln2$, and you raise its feature by 3. The odds grow by the factor ${2}^3=8$ and become 2 to 1. The new probability is ${2}/3$. It did not grow eightfold.
+
+#### A tree tries every cut
+
+A group in which a share $p$ of the labels is 1 has the **Gini impurity** ${2}p(1-p)$. It is 0 for a pure group and at most one half. To score a cut, average the impurity of both sides, weighted by their sizes.
+
+Sort eight examples by one feature and read the labels `0 0 0 1 1 1 1 0`. Cutting after the third gives a pure left side and a right side with $p=4/5$, so the score is $\frac58\cdot2\cdot\frac45\cdot\frac15=0.2$. Cutting in the middle gives $p=\frac14$ and $p=\frac34$, and a score of 0.375. The tree takes the first cut. Only the order of the feature values matters, so rescaling a feature does not change a tree.
+
+#### A support vector machine ignores easy examples
+
+Write the labels as $y=\pm1$ and call the score $s$. The **hinge loss** is $\max(0,1-ys)$.
+
+<figure class="diagram">
+<svg role="img" aria-label="Hinge loss over the margin y times s. It falls in a straight line and is zero from margin 1 on." viewBox="0 0 340 160" width="520" text-anchor="middle">
+<path class="d-line" d="M30 130H310M130 140V14"/>
+<path d="M50 20L190 130H305" fill="none" stroke="var(--d-a-ink)" stroke-width="3"/>
+<circle class="d-c" cx="82" cy="45" r="5"/><circle class="d-b" cx="162" cy="108" r="5"/><circle class="d-a" cx="250" cy="130" r="5"/>
+<text class="d-text" x="58" y="64">wrong</text>
+<text class="d-text" x="216" y="100">right, but close</text>
+<text class="d-text" x="250" y="118">safe</text>
+<text class="d-text" x="130" y="154">0</text><text class="d-text" x="190" y="148">1</text>
+<text class="d-text d-bold" x="292" y="148">y · s</text>
+</svg>
+<figcaption>From a margin of 1 on, the loss and its slope are zero. Such a point no longer influences the boundary.</figcaption>
+</figure>
+
+Below a margin of 1, the gradient with respect to $w$ is $-yx$. A penalty on $\|w\|^2$ keeps the scores from growing just to reach the margin.
+
+#### The same models in scikit-learn
+
+```python
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import GridSearchCV, train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
+
+X, y = load_breast_cancer(return_X_y=True)
+X_train, X_test, y_train, y_test = train_test_split(X, y, stratify=y, random_state=0)
+pipe = make_pipeline(StandardScaler(), SVC(kernel="linear"))
+search = GridSearchCV(pipe, {"svc__C": [0.01, 0.1, 1]}, cv=5)
+search.fit(X_train, y_train)
+print(search.best_params_, search.score(X_test, y_test))
+```
+
+`fit` learns from data, `transform` applies what was learned, and `fit_transform` does both. Because the scaler is part of the pipeline, every fold fits its own scaler on its own training rows.
+
+**Try it.** How many support vector machines does this program train?
+
+<details><summary>Check your reasoning</summary>
+
+It tries three settings in five folds each, which makes 15. Then `GridSearchCV` trains the best setting once more on all training rows. That is 16.
+
+</details>
 
 ## Three weak judges
 id: majority_vote
@@ -4250,6 +4614,61 @@ summary: Select the probability axis for a sequence model.
 
 ### Explanation
 The last axis contains the competing classes. Softmax exponentiates and normalizes over that axis. Sigmoid treats classes independently, and dividing raw scores by their sum can produce negative values or a zero denominator.
+
+## Where gradients add up and where they stop
+id: gradient_flow_lesson
+difficulty: medium
+minutes: 8
+concepts: autograd, broadcasting, detach, gradient accumulation
+summary: Predict what backward() writes into .grad for the cases that cause real bugs.
+
+Autograd follows a few fixed rules. If you know them, you can predict `.grad` without running the code.
+
+#### A value used twice gets a sum
+
+Broadcasting is hidden reuse. One bias added to two entries is used twice, so its gradient is the sum over both.
+
+```python
+import torch
+x = torch.tensor([1., 2.], requires_grad=True)
+b = torch.tensor(3., requires_grad=True)
+((x + b) ** 2).sum().backward()
+print(x.grad, b.grad)    # tensor([ 8., 10.]) tensor(18.)
+```
+
+<figure class="diagram">
+<svg role="img" aria-label="The bias b feeds two sums, 4 and 5. Gradients 8 and 10 flow back and add up to 18 at b." viewBox="0 0 340 150" width="520" text-anchor="middle">
+<path class="d-line" d="M96 32H196M96 116H196M96 74L196 38M96 74L196 110"/>
+<rect class="d-fill" x="26" y="16" width="70" height="32" rx="5"/><rect class="d-a" x="26" y="58" width="70" height="32" rx="5"/><rect class="d-fill" x="26" y="100" width="70" height="32" rx="5"/>
+<rect class="d-b" x="196" y="16" width="118" height="32" rx="5"/><rect class="d-b" x="196" y="100" width="118" height="32" rx="5"/>
+<text class="d-text" x="61" y="37">x₀ = 1</text><text class="d-text d-bold" x="61" y="79">b = 3</text><text class="d-text" x="61" y="121">x₁ = 2</text>
+<text class="d-text" x="255" y="37">4² , slope 8</text><text class="d-text" x="255" y="121">5² , slope 10</text>
+<text class="d-text d-bold" x="255" y="79">b gets 8 + 10</text>
+</svg>
+<figcaption>Going forward, b is copied to both sums. Going back, the two slopes add up.</figcaption>
+</figure>
+
+The other cases follow the same idea.
+
+- **Indexing** sends the gradient back to the chosen entries. An entry chosen twice gets two contributions, the others get 0.
+- **`max`** sends everything to the winner.
+- **`detach()`** returns the same number without its history. Autograd treats it as a constant.
+
+For $y=x\cdot x$ at $x=3$ the gradient is 6. For `x * x.detach()` it is 3, because only the first factor counts. The value of the loss is the same in both cases, so printing the loss will not show you the difference.
+
+#### `.grad` is a running total
+
+`backward()` **adds** to `.grad`. That is why a training loop calls `zero_grad()`. It is also useful when a batch does not fit in memory, because you can process it in parts and step once.
+
+Take care with the averages. Four examples have the gradients 2, 4, 6 and 12, with mean 6. Two parts of two examples have the means 3 and 9. After two calls of `backward()`, `.grad` holds 12, twice the right value. Divide each part's loss by the number of parts. If the parts have different sizes, weight each one by its share of the examples.
+
+**Try it.** Let `w` be 2 and `loss = w * w.detach() + w`. You run the forward pass and `backward()` twice without clearing. What is `w.grad`?
+
+<details><summary>Check your reasoning</summary>
+
+One pass gives ${2}+1=3$, since the detached factor is the constant 2. The second pass adds another 3. The answer is 6.
+
+</details>
 
 ## Detach one copy
 id: half_detached
@@ -5493,6 +5912,57 @@ return (W.T @ dz).tolist()
 
 Both passes take $O(hd)$ time. The saved pre-activations require $O(h)$ space. Using `>=` at zero violates the chosen derivative convention.
 
+## Keep the signal alive
+id: signal_lesson
+difficulty: medium
+minutes: 8
+concepts: initialization, residual connections, momentum
+summary: See why deep networks explode or fade, and three standard repairs.
+
+Stack 20 layers with random weights. If each layer makes the signal a little larger, the output is huge. If each makes it a little smaller, nothing arrives. The gradient has the same problem on its way back.
+
+#### Choose the size of the weights
+
+One output is a sum over $n$ inputs, $z=\sum_i w_ix_i$. With independent weights of mean 0 and variance $s^2$, the variances of the terms add up:
+
+$$E[z^2]=n\,s^2\,E[x^2]$$
+
+So a layer multiplies the mean square by $ns^2$. With $n=100$ and a standard deviation of 0.1, the factor is 1. Doubling the weights makes it 4.
+
+<figure class="diagram">
+<svg role="img" aria-label="Mean square after five layers on a logarithmic scale. Factor 4 per layer reaches 1024, factor 1 stays at 1 and factor one quarter falls to about 0.001." viewBox="0 0 340 170" width="520" text-anchor="middle">
+<path class="d-line" d="M40 85H270M40 14V156"/>
+<path d="M40 85L260 20" fill="none" stroke="var(--d-c-ink)" stroke-width="3"/>
+<path d="M40 85L260 85" fill="none" stroke="var(--d-a-ink)" stroke-width="3"/>
+<path d="M40 85L260 150" fill="none" stroke="var(--d-b-ink)" stroke-width="3"/>
+<text class="d-text d-bold" x="298" y="24">1,024</text><text class="d-text d-bold" x="298" y="89">1</text><text class="d-text d-bold" x="298" y="154">0.001</text>
+<text class="d-text" x="132" y="38">s = 0.2</text><text class="d-text" x="180" y="78">s = 0.1</text><text class="d-text" x="132" y="142">s = 0.05</text>
+</svg>
+<figcaption>Five layers with 100 inputs each, on a logarithmic scale. A factor of two in the weights decides between a dead and an exploding network.</figcaption>
+</figure>
+
+ReLU sets the negative half to zero. If $z$ is symmetric around 0, that halves the mean square, so the weights need twice the variance.
+
+#### Give the gradient a shortcut
+
+A **residual block** computes $x+F(x)$. Its slope is ${1}+F'(x)$. Three layers with slope 0.1 pass on a gradient of ${0}.1^3=0.001$. As residual blocks they pass on ${1}.1^3\approx1.33$. Even a block that has learned nothing lets the gradient through.
+
+#### Start the backward pass right
+
+For softmax followed by cross-entropy, the gradient with respect to the scores is $p-y$, the probabilities minus the target. With $p=(0.7,0.3)$ and the second class correct, it is $(0.7,-0.7)$. It is large when the model is wrong and fades when it is right. No slope of a saturated function gets in the way.
+
+#### Steady the steps
+
+**Momentum** keeps a velocity, $v\leftarrow\beta v+g$, and moves the weights by $-\eta v$. Gradients that keep their direction add up. For a constant gradient, $v$ approaches $g/(1-\beta)$, so $\beta=0.9$ makes the steps up to ten times longer. Gradients that change their sign cancel.
+
+**Try it.** A layer has 50 inputs and is followed by ReLU. Which weight variance keeps the mean square the same from layer to layer?
+
+<details><summary>Check your reasoning</summary>
+
+The layer multiplies the mean square by ${50}s^2$, and ReLU halves it. The product is 1 for $s^2=2/50=0.04$, a standard deviation of 0.2. This choice is called He initialization, and PyTorch offers it as `kaiming_normal_`.
+
+</details>
+
 ## Keep the signal the same size
 id: init_scale
 difficulty: medium
@@ -6697,6 +7167,66 @@ A standard convolution applies five filters to each RGB image in a batch of eigh
 
 ### Explanation
 Each filter reads all three color channels and produces one map, so five filters give five output channels. The batch size only says how many images are processed at once. The color channels are summed inside each filter, so 15 would be wrong too.
+
+## See more with fewer weights
+id: wide_view_lesson
+difficulty: medium
+minutes: 8
+concepts: receptive field, dilation, 1x1 convolution, cost
+summary: Count weights and multiplications, and track how far a stack of layers can see.
+
+A convolution has two prices. The weights take memory and data to learn. The multiplications take time. They do not move together.
+
+#### Count both
+
+A $k\times k$ convolution from $C$ to $D$ channels has $k^2CD$ weights, plus $D$ if it has biases. It uses all of them at **every output position**. Halving both sides of the output with stride 2 leaves the weights alone and divides the multiplications by four.
+
+A **1 × 1 convolution** looks at one pixel and mixes only channels. Two cheap designs use it.
+
+| From 32 to 32 channels | Weights |
+| --- | --- |
+| One 3 × 3 convolution | 9 · 32 · 32 = 9,216 |
+| Down to 8 channels, 3 × 3, back to 32 | 256 + 576 + 256 = 1,088 |
+| One 3 × 3 filter per channel, then 1 × 1 | 288 + 1,024 = 1,312 |
+
+#### Track how far it sees
+
+Go through the layers and keep two numbers. $R$ is the receptive field, and $J$ is the distance in the input between neighboring positions of the current map. Both start at 1. A layer with kernel $k$ and stride $s$ does
+
+$$R\leftarrow R+(k-1)\,J,\qquad J\leftarrow J\,s$$
+
+Kernel 5, then kernel 3 with stride 2, then kernel 3 gives
+
+- $R=1+4\cdot1=5$ and $J=1$
+- $R=5+2\cdot1=7$ and $J=2$
+- $R=7+2\cdot2=11$ and $J=2$
+
+Pooling counts like any other layer. A stride helps only the layers **after** it.
+
+#### Skip pixels on purpose
+
+**Dilation** $d$ leaves gaps of $d-1$ between the pixels of a filter. A kernel of width $k$ then covers $d(k-1)+1$ pixels with the same number of weights. In the rule above, replace $k-1$ by $d(k-1)$.
+
+<figure class="diagram">
+<svg role="img" aria-label="Two layers of width 3 with dilation 1 and 2. One output reaches seven neighboring inputs." viewBox="0 0 340 150" width="520" text-anchor="middle">
+<path class="d-line" d="M170 24L90 74M170 24V74M170 24L250 74M90 74L50 124M90 74V124M90 74L130 124M170 74L130 124M170 74V124M170 74L210 124M250 74L210 124M250 74V124M250 74L290 124"/>
+<circle class="d-b" cx="170" cy="24" r="9"/>
+<circle class="d-a" cx="90" cy="74" r="9"/><circle class="d-fill" cx="130" cy="74" r="9"/><circle class="d-a" cx="170" cy="74" r="9"/><circle class="d-fill" cx="210" cy="74" r="9"/><circle class="d-a" cx="250" cy="74" r="9"/>
+<circle class="d-a" cx="50" cy="124" r="9"/><circle class="d-a" cx="90" cy="124" r="9"/><circle class="d-a" cx="130" cy="124" r="9"/><circle class="d-a" cx="170" cy="124" r="9"/><circle class="d-a" cx="210" cy="124" r="9"/><circle class="d-a" cx="250" cy="124" r="9"/><circle class="d-a" cx="290" cy="124" r="9"/>
+<text class="d-text" x="236" y="28">dilation 2</text><text class="d-text" x="304" y="78">dilation 1</text>
+</svg>
+<figcaption>The output at the top reaches 1 + 2 + 4 = 7 inputs with only six weights. No input between them is skipped.</figcaption>
+</figure>
+
+For signals over time, put all the padding on the left. Then no output can see the future.
+
+**Try it.** Three layers have kernel size 2 and dilations 1, 2 and 4. How many inputs does one output see? How many layers without dilation would you need?
+
+<details><summary>Check your reasoning</summary>
+
+Each layer adds its dilation, so $R=1+1+2+4=8$. Without dilation every layer adds one input, and you would need seven layers.
+
+</details>
 
 ## How wide may the bottleneck be?
 id: bottleneck_width
