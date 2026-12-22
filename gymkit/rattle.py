@@ -114,8 +114,9 @@ def _program(source: str, starter: str, inputs: list[list]) -> str:
     # Local helpers in practice labs stay inside solve. No extra top-level
     # item can redefine a name in a contract or replace the test driver.
     body = re.sub(r"//[^\n]*", "", source[header.end():])
-    if fixed["total"]:  # a helper type or function here can have a contract of its own
-        body = re.sub(r"#\[(total|derive\([\w, ]+\))\]", "", body)
+    body = re.sub(r"#\[derive\([\w, ]+\)\]", "", body)
+    if fixed["total"]:  # a helper here can have a contract of its own
+        body = body.replace("#[total]", "")
     depth = 1
     for token in re.findall(r"\w+|\S", body):
         if not depth or token in ('"', "'", "#", "mod", "extern", "use", "unsafe", "macro_rules"):

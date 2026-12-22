@@ -15,14 +15,14 @@ async function check(browser, base, width) {
   await link.waitFor();
   assert.equal(await link.innerText(), "Rattle");
   const card = page.locator(".landing-gym").filter({has:page.locator('a[href="/gyms/rattle"]')});
-  assert.match(await card.textContent(), /134 activities/);
+  assert.match(await card.textContent(), /178 activities/);
   await fits();
   await link.click();
   await page.waitForURL(base + "/gyms/rattle");
   const first = page.locator('a[href="/gyms/rattle/first_program"]').first();
   await first.waitFor({state:"attached"});
-  await page.getByText(/Each of the 67 coding exercises follows/).first().waitFor();
-  assert.match(await page.locator("body").innerText(), /67\s+lessons/);
+  await page.getByText(/Each of the 89 coding exercises follows/).first().waitFor();
+  assert.match(await page.locator("body").innerText(), /89\s+lessons/);
   await fits();
   await first.click();
   const lesson = page.locator(".q-statement");

@@ -68,9 +68,9 @@ def test_language_course_search_pages(board, public, monkeypatch, tmp_path, gym,
         from gymhub.board import gyms
         monkeypatch.setattr(gyms, "SHOWCASE_GYMS", 0)
         [entry] = public.get("/api/showcase").json()["gyms"]
-        assert entry["id"] == gym and entry["preview"] and entry["problems"] == 134
+        assert entry["id"] == gym and entry["preview"] and entry["problems"] == 178
         first = public.get(path + "/first_program").text
-        assert "unpack(3)" in first and "Chapter check" in first
+        assert "unpack(3)" in first and "Quick check" in first
         assert "<details><summary>Check your answer</summary>" in first
         assert "&lt;details&gt;" not in first
     page = public.get(path).text
