@@ -644,6 +644,7 @@ def test_staging_uploads_poll_checks_one_marker_then_reloads_on_change(board, mo
 def test_staging_task_list_reuses_public_rows_until_publish_or_expiry(board, monkeypatch):
     from gymhub import catalog
     from gymhub.envtasks.catalog import PUBLISHED_DOC
+    from gymhub.envtasks.routes import TASK_LIST_SECONDS, _task_list
 
     monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
     store = board.store
@@ -652,28 +653,28 @@ def test_staging_task_list_reuses_public_rows_until_publish_or_expiry(board, mon
         store.set("env_tasks", str(n), {"gym": "lab", "slug": str(n), "order": n})
     remote.set("settings", PUBLISHED_DOC, {"sha": "one"})
     reads = board.fuse.pending["reads"]
-    rows = catalog.env_tasks(store)
+    rows = _task_list(store)
     assert [r["order"] for r in rows] == list(range(50))
     assert board.fuse.pending["reads"] - reads == 51
     rows[0]["passed"] = True
     for _ in range(10):
-        assert "passed" not in catalog.env_tasks(store)[0]
+        assert "passed" not in _task_list(store)[0]
     assert board.fuse.pending["reads"] - reads == 61
 
     store.delete("env_tasks", "49")
-    assert len(catalog.env_tasks(store)) == 49
+    assert len(_task_list(store)) == 49
     remote.delete("env_tasks", "48")
     remote.set("settings", PUBLISHED_DOC, {"sha": "two"})
-    assert len(catalog.env_tasks(store)) == 48
+    assert len(_task_list(store)) == 48
     remote.delete("env_tasks", "47")  # interrupted publish without a new marker
-    stamp = time.monotonic() + catalog.GYMS_SECONDS + 1
+    stamp = time.monotonic() + TASK_LIST_SECONDS + 1
     monkeypatch.setattr(time, "monotonic", lambda: stamp)
-    assert len(catalog.env_tasks(store)) == 47
+    assert len(_task_list(store)) == 47
     remote.delete("settings", PUBLISHED_DOC)
     remote.delete("env_tasks", "46")
-    assert len(catalog.env_tasks(store)) == 46
+    assert len(_task_list(store)) == 46
     remote.delete("env_tasks", "45")
-    assert len(catalog.env_tasks(store)) == 45
+    assert len(_task_list(store)) == 45
 
 
 def test_work_and_guest_markers_are_scoped_and_heartbeats_do_not_wake(tmp_path):
