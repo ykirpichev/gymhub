@@ -489,6 +489,12 @@ def build():
                    summary='integer division, remainder, overflow, std::pair', params=['total', 'per_page'],
                    reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "38f043cc72108c1c": "an even division leaves an empty last page",
+ "f83742c1616e4333": "no results still make a page"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -690,6 +696,14 @@ def build():
     return Problem(slug='status_class', title='Decide what to do with an HTTP status', difficulty='easy',
                    summary='switch, if, integer division, std::string', params=['code'], reference=reference,
                    functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "7f3106ae4faac338": "follows every 3xx",
+ "e067eb2176757389": "retries every 5xx",
+ "724b2f0e6d256ee3": "600 is a failure",
+ "5f9f3322f4be6737": "forgets 408"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -1025,6 +1039,15 @@ def build():
                    summary='loops, char arithmetic, std::string, reverse iteration', params=['s'], reference=reference,
                    functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "ea249e5bc319816b": "doubles from the left",
+ "509434452a5be8dd": "spaces count as digits",
+ "5ec9165ca83b359b": "accepts one digit",
+ "897a1064debf7edc": "skips letters",
+ "2ac2d5de47fdec1f": "10 stays 10"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -1173,6 +1196,16 @@ def cases():
 def build():
     return Problem(slug='longest_outage', title='Find the longest outage', difficulty='easy',
                    summary='mixed practice', params=['checks'], reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "1f86d8104b07eb35": "returns the last of equal outages",
+ "227ac74f6352783b": "a missing response counts as running",
+ "dba73e77c053034e": "every code from 400 up is a failure",
+ "8649cda6491a4541": "adds up separate outages",
+ "3183a95900e66b29": "returns the end of the outage",
+ "804ea4906cb80804": "misses an outage that lasts until the end"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -1495,6 +1528,13 @@ def build():
                    summary='references, std::vector, range-for, return values', params=['readings', 'lo', 'hi'],
                    reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "126e815023c86f7c": "changes a copy",
+ "82a716056e1922d4": "counts values on the limit",
+ "6bd669d5e3f5858f": "ignores the upper limit"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -1697,6 +1737,13 @@ def build():
                    summary='std::string, char, integers, validation', params=['s'], reference=reference,
                    functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "ecdb14c29443fa68": "accepts a leading zero",
+ "759aa27b1cc90bdd": "65535 is out of range",
+ "0409d785a8901021": "stops at the first bad character"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -1876,6 +1923,15 @@ def cases():
 def build():
     return Problem(slug='append_levels', title='Add levels from a settings line', difficulty='medium',
                    summary='mixed practice', params=['levels', 'line'], reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "a9a88f52e787b2e7": "keeps the levels before a bad part",
+ "a92bc4ccd44dfeb4": "loses the last level",
+ "34f9055905bd3f29": "skips empty parts",
+ "ddc3930fc611386f": "accepts a leading zero",
+ "466a44e2acdff833": "accepts 101"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -2404,6 +2460,13 @@ def build():
                    summary="testing, edge cases, function pointers, mutation testing, specifications",
                    params=["version"], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "cc7aa44788b8ffc3": "only tests the examples",
+ "05ac4f00c44e480a": "never tests another separator",
+ "900fddfe71fe5b15": "compares only the number of pieces"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <algorithm>
@@ -2737,6 +2800,14 @@ def build():
     return Problem(slug='repair_averages', title="Repair the chart's averages", difficulty='medium',
                    summary='mixed practice', params=['samples', 'size'], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "1742c6f4ce7ec623": "drops the last, smaller group",
+ "bb9b8e7b00043a23": "drops the fraction",
+ "9d0aa3d35b16f2ee": "divides by an unsigned count",
+ "3b3241b4e77e658d": "divides a short group by the full size"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -3042,6 +3113,13 @@ def build():
                    summary='std::string, ostringstream, iomanip, integer division', params=['ms'], reference=reference,
                    functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "5b2bfcf1e5533d99": "no padding",
+ "8829b8e8128caf56": "hours wrap after a day",
+ "6a2b5cd327f26678": "loses the sign"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -3272,6 +3350,15 @@ def build():
     return Problem(slug='query_param', title='Read a URL query parameter', difficulty='easy',
                    summary='find, substr, std::string, npos', params=['url', 'key'], reference=reference,
                    functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "de3a61621344dba5": "matches the end of a longer name",
+ "82886ff10871615e": "reads the fragment",
+ "677050c134fc910a": "a name without a value is missing",
+ "514ad79d7c0911cd": "finds a query inside the fragment",
+ "6044b520d0000e41": "cuts the value at its last equals sign"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -3508,6 +3595,14 @@ def build():
     return Problem(slug='wrap_text', title='Wrap text to a width', difficulty='medium',
                    summary='istringstream, std::string, std::vector, greedy algorithm', params=['text', 'width'],
                    reference=reference, functional_cases=cases, performance_case=big)
+```
+```json file=mistakes.json
+{
+ "3ae0b008e4f0a59d": "forgets the last line",
+ "954e1d67911e5766": "forgets the space when measuring",
+ "011c747858d062f3": "a full line is too long",
+ "a1714bc5ab2efac5": "a long word leaves an empty line before it"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -3794,6 +3889,17 @@ def cases():
 def build():
     return Problem(slug='tidy_settings', title='Tidy a settings file', difficulty='medium',
                    summary='mixed practice', params=['text'], reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "694bacda0c5f9265": "splits at the last equals sign",
+ "80641292db56de0e": "treats a comment as a setting",
+ "4af84da43fc783ca": "leaves a space after an empty value",
+ "cd5c9cf8d420313e": "aligns only with the lines above",
+ "cd02c6f0217528cc": "drops empty lines",
+ "709981ad1376144f": "keeps tabs",
+ "4fdadeca9415b546": "measures the key with its spaces"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -4124,6 +4230,11 @@ def build():
                    summary='pointers, pointer arithmetic, swapping, in-place algorithms', params=['data', 'k'],
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "838685dbca46befb": "rotates right"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -4372,6 +4483,13 @@ def build():
     return Problem(slug="copy_tile", title="Copy a tile between grids", difficulty="medium",
                    summary="pointers, stride, row-major layout, overlap", params=PARAMS,
                    reference=reference, functional_cases=cases, performance_case=big)
+```
+```json file=mistakes.json
+{
+ "de2de555a721654d": "always copies forwards",
+ "ed41e31f89bbace4": "always copies backwards",
+ "8e7ee35dbe64d455": "mixes up the strides"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -4661,6 +4779,12 @@ def build():
                    summary="debugging, out-of-bounds writes, AddressSanitizer, edge cases",
                    params=["cap", "values"], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "f31f191fbce96168": "drops the first value",
+ "6d28263f4119889b": "never replaces the largest"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <memory>
@@ -4819,6 +4943,15 @@ def cases():
 def build():
     return Problem(slug='merge_late', title='Merge late samples into a buffer', difficulty='medium',
                    summary='mixed practice', params=['data', 'cap', 'late'], reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "70b8d6b8ffcfa995": "refuses an exact fit",
+ "a290c5d1efe2af14": "adds what fits",
+ "b06054e90736bbd3": "stops when the buffer is used up",
+ "7f1bf67d660bd8dd": "merges from the front",
+ "40f9a881a497ff0a": "returns the number added"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -5189,6 +5322,14 @@ def build():
     return Problem(slug='token_bucket', title='Build a token bucket rate limiter', difficulty='medium',
                    summary='classes, invariants, integer arithmetic, overflow', params=['capacity', 'rate', 'ops'],
                    reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "d47bf14acf2724b8": "drops fractions of a token",
+ "0a669fe3332b6248": "charges a refused request",
+ "b78a8829763ea595": "starts empty",
+ "232000e23b2ae044": "a refused call loses the clock"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -5585,6 +5726,15 @@ def build():
                    summary='classes, operator<=>, operator==, parsing, std::vector', params=['versions', 'pairs'],
                    reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "57028fb4932f73d9": "compares identifiers as text",
+ "c0f0e1ea563883fa": "a release sorts first",
+ "0ca368bd688ed130": "build metadata matters",
+ "34699ac157a5c5a6": "numbers sort after words",
+ "1b9b0f09cf3b6999": "ignores extra identifiers"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <algorithm>
@@ -5792,6 +5942,16 @@ def cases():
 def build():
     return Problem(slug='scoreboard', title='Keep a scoreboard', difficulty='medium', summary='mixed practice',
                    params=['capacity', 'results'], reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "90f6d19adddabd26": "keeps the latest score",
+ "00aeeea991e0bf29": "an equal score counts as a change",
+ "0fa1244c07b8db69": "ignores the names of equal scores",
+ "d303da04558ebc8a": "never removes anyone",
+ "84b2d6fa48b38ac4": "reports a change when the new entry left",
+ "7e91c3248df55df0": "adds a name twice"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -6018,6 +6178,12 @@ def build():
                    summary='unordered_set, vector, reserve', params=['ids'], reference=reference,
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 150})
 ```
+```json file=mistakes.json
+{
+ "3c67e5d221aedd59": "sorts the ids",
+ "71afe17c8929de0c": "only drops neighbours"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -6220,6 +6386,13 @@ def build():
     return Problem(slug='word_freq', title='Rank words by frequency', difficulty='easy',
                    summary='unordered_map, vector, sort, istringstream', params=['text', 'k'], reference=reference,
                    functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "e53ad9c7a4892c3c": "keeps case",
+ "7a62bdbc804bbb42": "ties in any order",
+ "fb7fbfea31852c31": "ties in reverse"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -6508,6 +6681,13 @@ def build():
                    summary='priority_queue, greater, heaps', params=['latencies', 'k'], reference=reference,
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 200})
 ```
+```json file=mistakes.json
+{
+ "7f7d9090136640fb": "keeps the fastest",
+ "19adeb22a8c027d6": "fastest first",
+ "e968b435275567de": "keeps one too few"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -6789,6 +6969,13 @@ def build():
     return Problem(slug='lru_cache', title='Build an LRU cache', difficulty='medium',
                    summary='std::list, unordered_map, iterators, splice', params=['capacity', 'ops'], reference=reference,
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 400})
+```
+```json file=mistakes.json
+{
+ "2088ee5cda3ae7cf": "a hit doesn't count as use",
+ "1e844ba2ad4b593a": "an update doesn't count as use",
+ "2158b3828548e2fb": "holds one entry too many"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -7087,6 +7274,14 @@ def build():
                    summary="std::hash, unordered_map, operator==, hash combining", params=["packets", "kind"],
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "1a4c47bc93a2b246": "hashes one direction like the other",
+ "f91093270d019b1d": "leaves the ports out of the hash",
+ "33ce9f6b3941dc18": "equality forgets the protocol",
+ "7533b1606fea23f4": "totals overflow an int"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <algorithm>
@@ -7368,6 +7563,13 @@ def build():
                    summary="debugging, iterator invalidation, vector growth, breadth-first traversal",
                    params=["needs", "target"], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "47ed1dec9d4ab075": "a job can repeat",
+ "f92701ec5ec280cd": "blames the target for everything",
+ "e78f9cd3f99493c9": "the target can be added again"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -7612,6 +7814,16 @@ def build():
     return Problem(slug='room_bookings', title='Take bookings for a room', difficulty='medium', summary='mixed practice',
                    params=['calls'], reference=reference, functional_cases=cases, performance_case=big,
                    time_limit_ms={"cpp": 400})
+```
+```json file=mistakes.json
+{
+ "3f511cd766519077": "checks only the ends of the new booking",
+ "f30c522e2baeac1d": "bookings can't touch",
+ "ae304c26febd2009": "the last minute counts",
+ "eb98c8c157a433b0": "misses the first minute",
+ "b66150b66e14622d": "a cancelled id stays taken",
+ "aee644fecfa9a115": "takes an id twice"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -7908,6 +8120,12 @@ def build():
                    summary="C++14, generic lambdas, init-capture", params=["xs"], reference=reference, functional_cases=cases)
 ```
 
+```json file=mistakes.json
+{
+ "b4a0559fea0fdb54": "takes whole numbers only",
+ "77d878709ea397a8": "alarms on the threshold"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -8114,6 +8332,12 @@ def build():
                    summary='lower_bound, binary search, std::vector', params=['bounds', 'samples'],
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "bbcc0aa5d4a5df48": "a sample on the bound goes one up",
+ "733928ada3c39592": "no overflow bucket"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -8312,6 +8536,12 @@ def build():
                    summary='partial_sum, prefix sums, long long, std::vector', params=['bytes', 'queries'],
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "1c88f25d2e2d7e8a": "sums overflow an int",
+ "bbcad72d99dac4cb": "includes day r"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -8481,6 +8711,12 @@ def build():
     return Problem(slug='erase_expired', title='Erase expired sessions in place', difficulty='easy',
                    summary='erase-remove, remove_if, lambdas', params=['sessions', 'now'], reference=reference,
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 150})
+```
+```json file=mistakes.json
+{
+ "c1b6d04783404ce3": "keeps a session that expires now",
+ "e181ee25b7f9824f": "never shrinks the vector"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -8695,6 +8931,13 @@ def build():
                    summary='sort, vector, sweep', params=['windows'], reference=reference,
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 300})
 ```
+```json file=mistakes.json
+{
+ "d09b01225c943788": "touching windows stay apart",
+ "a007a359923d8982": "the later window sets the end",
+ "159458a0926b35fa": "forgets to sort"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -8878,6 +9121,13 @@ def build():
                    summary='stable_sort, comparators, tuples', params=['rows'], reference=reference,
                    functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "7b5201241dbcab12": "equal rows change places",
+ "7ed7467ccbcaddd6": "slowest first",
+ "57057deb8464f443": "ignores the time"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -9049,6 +9299,13 @@ def build():
     return Problem(slug='p99', title='Compute p50, p90 and p99', difficulty='medium',
                    summary='nth_element, percentiles', params=['ms'], reference=reference,
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 150})
+```
+```json file=mistakes.json
+{
+ "25b8a86870270312": "rounds the rank down",
+ "ec3203cf7592a373": "off by one",
+ "351562b7192938d3": "forgets to sort"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -9237,6 +9494,16 @@ def build():
     return Problem(slug='account_report', title='Report the balance between two dates', difficulty='medium',
                    summary='mixed practice', params=['payments', 'questions'], reference=reference,
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 400})
+```
+```json file=mistakes.json
+{
+ "1ee4a6c5148c3aae": "forgets to sort",
+ "6233c81f72527701": "includes the end",
+ "6811d9b7ff410fd5": "adds up in int",
+ "c2c68366ec428daa": "misses payments at the start",
+ "c39b39a2c75ff2ed": "accepts a reversed question",
+ "dfb8e52c54a57d33": "one amount late"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -9777,6 +10044,12 @@ def build():
                    summary="RAII, move semantics, rule of five", params=["ops"], reference=reference,
                    functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "4c1a1ef32b382af9": "the source keeps its pointer",
+ "657c1930bd981c8b": "the source keeps its size"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -10103,6 +10376,14 @@ def build():
                    summary="debugging, use after move, std::exchange, counters", params=["limit", "rows"],
                    reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "e60e3ae107e63e9c": "counts after the move",
+ "91c553d8a7d4d51b": "sends empty batches",
+ "dc49c3303db6f228": "longest row of the last batch only",
+ "697a82539ca2a336": "sends one row late"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <optional>
@@ -10370,6 +10651,13 @@ def build():
     return Problem(slug='prefix_counts', title='Count words by prefix with a trie', difficulty='medium',
                    summary='unique_ptr, std::array, tries, ownership', params=['words', 'queries'],
                    reference=reference, functional_cases=cases, performance_case=big)
+```
+```json file=mistakes.json
+{
+ "c4d42a03096430ac": "counts whole words only",
+ "31b9eaae31e19f94": "counts a repeated word once",
+ "7acd625e6782aebd": "a missing prefix is the last match"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -10854,6 +11142,14 @@ def build():
                    summary="templates, move semantics, optional", params=["capacity", "ops"],
                    reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "35057b2656ac2697": "holds one too many",
+ "3b3e11e4aec61400": "leaves the moved-from element",
+ "155a3abff8ecd98c": "pops the oldest",
+ "6f3d0b921ecc9fa1": "a full stack replaces the top"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -11146,6 +11442,13 @@ def build():
     return Problem(slug="ring_buffer", title="Build a ring buffer for move-only orders", difficulty="hard",
                    summary="RAII, move semantics, templates, optional", params=["capacity", "ops"],
                    reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "0a368cc1903bef78": "a popped slot stays alive",
+ "a54c42cb8752b43f": "evicts the newest",
+ "2b25242f2561dbed": "refuses when full"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -11525,6 +11828,13 @@ def build():
     return Problem(slug="small_vector", title="Write a vector with inline storage", difficulty="hard",
                    summary="placement new, aligned storage, rule of five, growth, move semantics", params=["kind", "n"],
                    reference=reference, functional_cases=cases, performance_case=big)
+```
+```json file=mistakes.json
+{
+ "5203f00c29ca5a97": "growth forgets the moved-from elements",
+ "9f6508d9c324f937": "growth copies",
+ "897d14e108fd2c3a": "assigning to itself empties it"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -11959,6 +12269,18 @@ def build():
     return Problem(slug="connection_pool", title="Lend out connections", difficulty="hard", summary="mixed practice",
                    params=["ops"], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "f3858ff1139bbac3": "a lease keeps the waiting connections open",
+ "44a7ce076dfd80c7": "forgets the connection when the pool is gone",
+ "50d5d34f7639deb6": "lends the one returned first",
+ "e32b97587e8007fe": "the source still returns it",
+ "5ee74c27b1b33f88": "a move forgets the target's connection",
+ "2bc220e1cf55146a": "a move to itself returns the connection",
+ "fa5c4740af363782": "opens one too many",
+ "dd9b7494a4bf3e5d": "leaves the waiting ones open"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -12361,6 +12683,14 @@ def build():
                    summary='abstract classes, virtual functions, unique_ptr, factories, recursion',
                    params=['specs', 'values'], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "b1f9973dd410835d": "above includes the limit",
+ "d588f67f75cdbb0a": "between leaves out its ends",
+ "f76b71dfb7669834": "any needs both",
+ "c76d581108ce7267": "not doesn't nest"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -12711,6 +13041,12 @@ def build():
                    summary="debugging, virtual destructor, inheritance, RAII, unique_ptr", params=["jobs"],
                    reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "36df8023cfaaa60c": "writes each line at once",
+ "463b95167543ab8a": "counts from one"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -13025,6 +13361,14 @@ def build():
     return Problem(slug='ledger_balance', title='Apply ledger events with std::visit', difficulty='medium',
                    summary='std::variant, std::visit, std::map, overloaded lambdas', params=['events'],
                    reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "c14d768f714a5ba9": "a transfer can overdraw",
+ "43608783cd592083": "refuses to empty an account",
+ "f3a66184cf511b73": "a rejected transfer forgets the receiver",
+ "01dc6228b6d68cfb": "a rejected withdrawal still pays"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -13373,6 +13717,12 @@ def build():
                    summary='std::function, callbacks, unordered_map, iterator invalidation, re-entrancy', params=['ops'],
                    reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "9160ef7b87c19f86": "calls handlers removed meanwhile",
+ "882c525530ab1f73": "newest first"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -13685,6 +14035,18 @@ def cases():
 def build():
     return Problem(slug="undo_history", title="Undo and redo", difficulty="medium", summary="mixed practice",
                    params=["limit", "ops"], reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "24b8c6a9e3ac164a": "reverts a group from the front",
+ "a14993dfc66223d0": "keeps the undone steps after a new action",
+ "0e22a95088663e2e": "forgets the newest step at the limit",
+ "0806e1c467bd14e8": "ignores the limit",
+ "043af1a6d9688fb0": "an empty group is a step",
+ "1a9d743d254099f1": "an inner end closes the group",
+ "f5c7df7a6cc14542": "an inner begin starts a new group",
+ "5f5ecd8b486d5a00": "applies a group only at its end"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -14097,6 +14459,13 @@ def build():
                    summary="debugging, string_view, dangling, ownership", params=["raw"],
                    reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "277e238307dafe27": "keeps lines without a colon",
+ "7897f63f221a9ad4": "cuts at the last colon",
+ "4fee04deb8735e51": "keeps case"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -14305,6 +14674,13 @@ def build():
                    summary="C++17, optional, structured bindings", params=["xs"], reference=reference, functional_cases=cases)
 ```
 
+```json file=mistakes.json
+{
+ "fe3b86f19bf68161": "a zero offset counts as nothing",
+ "64ed14f1aaed9f1b": "returns 0 when none is online",
+ "3b2ccf8f5237e63a": "returns the last one"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -14537,6 +14913,14 @@ def build():
     return Problem(slug='parse_ints', title='Parse a list of integers without copies', difficulty='medium',
                    summary='string_view, from_chars, optional', params=['text'], reference=reference,
                    functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "62af643df4502458": "ignores what follows the number",
+ "1504110477d889aa": "an empty input is an error",
+ "ad1803d187c12ec3": "accepts a number that doesn't fit",
+ "f84d3f4bd09b7de1": "accepts an empty last field"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -14887,6 +15271,15 @@ def build():
     return Problem(slug="fix_fields", title="Parse and verify a FIX message", difficulty="hard",
                    summary="C++17, string_view, variant, from_chars, parsing", params=["msg"], reference=reference,
                    functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "be08bf988357f596": "splits at the last equals sign",
+ "7d6bd7f7a5d17028": "checks the checksum before the length",
+ "3b838917f7787d0e": "accepts a repeated tag",
+ "2fb022fcbca2645b": "accepts a tag that starts with 0",
+ "701f58ede31d1ea5": "a checksum of any length"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -15284,6 +15677,19 @@ def build():
     return Problem(slug="message_template", title="Message templates", difficulty="medium", summary="mixed practice",
                    params=["source", "rows"], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "ef8d41077eed5f70": "a single closing brace is text",
+ "27abce42edde2f70": "cuts long values",
+ "e4ad7f9c5891fe7f": "aligns to the right",
+ "f45b6f79d2450b45": "accepts leading zeros",
+ "f451c5e615c2c4f4": "ignores what follows the width",
+ "75afbd1411bef558": "ignores a width that is too large",
+ "4e3b62b9969d57b1": "a missing value is empty",
+ "98dc09ea060d6599": "a placeholder needs no name",
+ "80ddedf6df584a53": "reports the end of the placeholder"
+}
+```
 ```cpp file=cpp/harness.cpp
 #include "gym_io.hpp"
 #include <functional>
@@ -15577,6 +15983,13 @@ def build():
     return Problem(slug='summary_stats', title='Write a generic running summary', difficulty='medium',
                    summary='class templates, type traits, if constexpr, std::optional',
                    params=['ints', 'floats', 'labels'], reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "86f0c3d90a501ed1": "the sum overflows",
+ "c48265198c9109ca": "an empty mean divides by zero",
+ "3bc5a873f814bb3f": "the minimum starts at zero"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -15969,6 +16382,16 @@ def build():
     return Problem(slug="to_json", title="Turn any value into JSON", difficulty="hard",
                    summary="if constexpr, concepts, type traits, recursion on types, ranges", params=["kind"],
                    reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "03f410690c6fa2dc": "a bool is a number",
+ "a7aa3c01ee245127": "forgets the backslash",
+ "48614245e20e1508": "writes a newline as it is",
+ "77997f0c991cec3b": "a map is a list of values",
+ "16abd0bd0b93529f": "an empty optional is an empty string",
+ "f6ba7c10e7d3f39c": "keys aren't escaped"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -16393,6 +16816,24 @@ def build():
                    summary="partial specialization, concepts, std::optional, std::from_chars, customization",
                    params=["kind", "text"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"kind": "list", "text": "80,443,8080"})
+```
+```json file=mistakes.json
+{
+ "15562040cb5139b3": "accepts text behind the number",
+ "7bc62ed82b41bbc1": "an overflow is 0",
+ "273af99498dbfae7": "every text but true is false",
+ "95f9365293edc27d": "splits a pair at the last colon",
+ "5a2ace08a2ccef79": "a wrong part of a pair is empty",
+ "951e739a7288448e": "none is a wrong text",
+ "8f10c7db91382b45": "a wrong optional is empty",
+ "6e42393ece834156": "an empty list has one element",
+ "63f424d6527a8fc0": "ignores an empty last element",
+ "f7b0a1c07147506a": "skips wrong elements",
+ "f749a051c291b8d4": "a comma at the end",
+ "c7c793eeeb13295f": "says yes to a list of anything",
+ "046c33e4cb708fa8": "says yes to a pair of anything",
+ "a7317115a55dd894": "only for int"
+}
 ```
 ```cpp file=cpp/harness.cpp
 #include <memory>
@@ -16823,6 +17264,14 @@ def build():
     return Problem(slug="alerts", title="Extract the first three alerts", difficulty="medium",
                    summary="C++20, ranges, iterators", params=["xs"], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "b577c578bfc0e11e": "takes three before filtering",
+ "c705a7171e32204d": "includes 4",
+ "8e6c3b7be2cbfd1b": "reports the reading",
+ "d2fd464d9082f183": "keeps them all"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -17050,6 +17499,12 @@ def build():
     return Problem(slug='max_by', title='Write a generic max_by', difficulty='medium',
                    summary='templates, concepts, invoke, iterators', params=['nums', 'hosts', 'words'], reference=reference,
                    functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "369177db799982a1": "the last one wins ties",
+ "aa97c8c258c12cf5": "never updates the key"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -17346,6 +17801,14 @@ def build():
                    summary="C++20, span, two pointers, integer overflow", params=["trades", "window"],
                    reference=reference, functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 40},
                    rtol=1e-9, atol=1e-9)
+```
+```json file=mistakes.json
+{
+ "fc7fe4bbcddce1d1": "counts a partial trade whole",
+ "e24656524c49541c": "drops a partial trade",
+ "ecd6d732f34f830d": "the notional overflows an int",
+ "cd081f2787bec82e": "averages the prices"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -17654,6 +18117,12 @@ def build():
                    summary='custom iterators, std::span, forward_iterator, range-for', params=['rows', 'n', 'summary'],
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "8dac4e5c2c70a87c": "drops a short last batch",
+ "10c2f7b20ecc9217": "post-increment returns the new place"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <iterator>
@@ -17937,6 +18406,16 @@ def build():
                    summary="value categories, perfect forwarding, decltype(auto), RAII, std::invoke",
                    params=["test"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"test": "a value"})
+```
+```json file=mistakes.json
+{
+ "e3d43aec34c6cb5f": "auto copies a reference",
+ "4f07a0ba19df59e3": "any exception counts",
+ "0b233b22bb76bd88": "never reports a failure",
+ "9dfd7f89f030a012": "swallows the exception type",
+ "49058095d828ed1a": "ends before the call",
+ "4f9f0194c9167541": "calls twice"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -18357,6 +18836,18 @@ def build():
                    params=["test"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"test": "a queue of tasks"})
 ```
+```json file=mistakes.json
+{
+ "ee85e97e2b9078c4": "accepts everything",
+ "df8a2010edda8489": "accepts what works only once",
+ "0eb398161d2c97f5": "an empty task does nothing",
+ "339ee8561c263173": "runs only once",
+ "569227a8c62757c2": "becomes a bool silently",
+ "679ec16cf0b70831": "copies share the content",
+ "d4e5add8e41ec02b": "the source keeps the content",
+ "fe8558c34fd4196a": "swallows exceptions"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <stdexcept>
@@ -18753,6 +19244,15 @@ def build():
     return Problem(slug="runs_by", title="Group neighbours", difficulty="hard", summary="mixed practice",
                    params=["numbers", "words"], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "62af32a3ca00bf82": "every element is a run",
+ "577743e4c0319775": "leaves out the last run",
+ "239165dbb0634545": "searches the end of each run twice",
+ "1671606f1620f5ee": "calls key in advance",
+ "02bafefbd345589b": "a run ends one element early"
+}
+```
 ```cpp file=cpp/harness.cpp
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -19120,6 +19620,13 @@ def build():
     return Problem(slug="hop_counts", title="Count hops through a service mesh", difficulty="easy",
                    summary="BFS, adjacency lists, directed graphs, std::queue", params=["n", "calls", "source"],
                    reference=reference, functional_cases=cases, performance_case=big)
+```
+```json file=mistakes.json
+{
+ "ec7b30657cb213e7": "depth first",
+ "20b768e552aaffb7": "calls go both ways",
+ "478277cc97919faa": "unreachable is 0"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -19505,6 +20012,12 @@ def build():
                    summary="union-find, path compression, union by size, std::array", params=["n", "ops"],
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "7834d3c99a67880a": "links the nodes, not their groups",
+ "9e1e7d23c1f5c67e": "reads the size of the node"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -19754,6 +20267,13 @@ def build():
                    summary="Fenwick tree, prefix sums, long long, std::array", params=["n", "ops"],
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "3c24128f14a107ac": "includes second r",
+ "fdd4b088937e914d": "ignores corrections",
+ "b6fc135739b27b40": "totals overflow an int"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -19968,6 +20488,15 @@ def build():
     return Problem(slug='failing_links', title='Follow a failing network', difficulty='medium', summary='mixed practice',
                    params=['n', 'links', 'failures'], reference=reference, functional_cases=cases,
                    performance_case=big, time_limit_ms={"cpp": 300})
+```
+```json file=mistakes.json
+{
+ "c355a5f775b15e06": "counts before the failure",
+ "eb95ffcdeabc2525": "starts with all links",
+ "b120123cfa24d264": "starts without any link",
+ "649738e79dda2061": "every link joins two parts",
+ "dbcaea2dfde5046f": "connects the members"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -20262,6 +20791,14 @@ def build():
                    summary="Dijkstra, priority_queue, long long, adjacency lists", params=["n", "links", "source"],
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "8f60afe6cf805a05": "keeps the first route found",
+ "942c6a128026e53a": "totals overflow an int",
+ "23c3d9ca57acfca3": "links go both ways",
+ "2a7a592c53758d46": "unreachable stays infinite"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -20522,6 +21059,14 @@ def build():
     return Problem(slug="deploy_order", title="Plan a deploy order", difficulty="medium",
                    summary="topological sort, Kahn's algorithm, priority_queue, cycle detection", params=["n", "deps"],
                    reference=reference, functional_cases=cases, performance_case=big)
+```
+```json file=mistakes.json
+{
+ "0ab0b26d2438c99e": "any valid order",
+ "dbd85062eb300d5d": "returns part of an order for a cycle",
+ "fc28f7534d03dec0": "a repeated pair blocks forever",
+ "09d3fc747b6fba77": "reverses the pairs"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -20832,6 +21377,14 @@ def build():
                    params=["a", "b", "ins", "dele", "sub"],
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "58184e52cceb98f1": "swaps insert and delete",
+ "ab0571b099e03994": "charges for an identical line",
+ "d59c0d4aceccd4fb": "first column is free",
+ "0620f331405f3d78": "always replaces"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -21072,6 +21625,14 @@ def build():
                    summary="binary search on the answer, greedy, prefix sums, long long", params=["costs", "k"],
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "199b8d58fae5dbb7": "a stage can be smaller than its largest layer",
+ "729f057d0e9b90ab": "one stage too many",
+ "daf55197747a6dd3": "even split",
+ "ac3f1aa05e299d37": "the sum overflows an int"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -21302,6 +21863,13 @@ def build():
     return Problem(slug="find_all", title="Find every match in a log", difficulty="hard",
                    summary="string matching, KMP, prefix function, overlapping matches", params=["text", "pattern"],
                    reference=reference, functional_cases=cases, performance_case=big)
+```
+```json file=mistakes.json
+{
+ "a84d78983d482fb1": "misses overlaps",
+ "10073c83d4e9fe0f": "falls back to zero",
+ "32ff1de0eff03ef5": "returns where a match ends"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -21546,6 +22114,15 @@ def build():
     return Problem(slug='critical_tasks', title='Find the tasks that must not be late', difficulty='hard', summary='mixed practice',
                    params=['minutes', 'deps'], reference=reference, functional_cases=cases,
                    performance_case=big, time_limit_ms={"cpp": 300})
+```
+```json file=mistakes.json
+{
+ "aec0c9db090bc1a8": "ignores the time after a task",
+ "630eb5b0db86c5c2": "ignores the time before a task",
+ "ba3c12029ecba1c8": "keeps the last chain, not the longest",
+ "40d743ed6ad13574": "does not notice a cycle",
+ "a35bc68d1e26ca2c": "trusts the numbers as an order"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -21868,6 +22445,16 @@ def build():
     return Problem(slug='csv_report', title='Summarize a CSV stream', difficulty='medium',
                    summary='istream, ostream, getline, iomanip, std::map, validation', params=['text'],
                    reference=reference, functional_cases=cases, performance_case=big)
+```
+```json file=mistakes.json
+{
+ "ed3ef8c880f4b7d9": "whole-number average",
+ "c5f387107b3f7ff4": "counts 4xx as errors",
+ "0409f5ec8c9fbffe": "accepts a trailing comma",
+ "0a0ed747c947a4b3": "reads the header as a row",
+ "9bdb1b086891159b": "accepts any three-digit status",
+ "5daf07a50f83c8d8": "stops at a bad number"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -22271,6 +22858,14 @@ def build():
     return Problem(slug="tail_log", title="Show the last lines of a huge log", difficulty="medium",
                    summary="seekg, tellg, read, block I/O, edge cases", params=["text", "n", "huge"],
                    reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "88fc41972f58242e": "counts the last line feed as a line",
+ "d7dbd110d2ee339e": "loses a line at a block's edge",
+ "93c704fe45cb04a6": "skips empty lines",
+ "2b60106defa1ad0b": "one line too many"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -22678,6 +23273,14 @@ def build():
                    summary='chrono, sys_time, floor, year_month_day, durations', params=['events', 'idle'],
                    reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "559c1a16e3b9c979": "a gap of exactly idle splits",
+ "f356e29490dd1048": "measures from the start of the session",
+ "b09954f713761cc2": "rounds the gap to minutes",
+ "c42c382b44a4fdcf": "one event has no end"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <cstdio>
@@ -22990,6 +23593,19 @@ def build():
     return Problem(slug="backup_plan", title="Clean up old backups", difficulty="medium", summary="mixed practice",
                    params=["text", "today"], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "a042b68e776bc5dc": "seven days old is still recent",
+ "defb661b7db1a02d": "a year has 365 days",
+ "ab9a34d22117dffe": "counts the same month of last year",
+ "151b1b90d26aff87": "keeps the oldest of the month",
+ "30cfd9b9fca5a6c8": "the databases share a month",
+ "e07642a414418ba8": "accepts February 30",
+ "342015fcebddfd7a": "accepts a missing name",
+ "597d05114de62dcb": "forgets the months without recent backups",
+ "be724f68973c47af": "ignores empty lines silently"
+}
+```
 ```cpp file=cpp/harness.cpp
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -23296,6 +23912,16 @@ def build():
     return Problem(slug='parse_config', title='Parse a config file with exceptions', difficulty='medium',
                    summary='exceptions, custom exception types, std::map, string parsing', params=['text'],
                    reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "6bc3b64ef0d27ca8": "blank lines aren't counted",
+ "406c1f49478b8139": "splits at the last equals sign",
+ "d74ff94c6d9e169f": "the last duplicate wins",
+ "4b43f1bd72b4de2e": "accepts an empty key",
+ "b1cf1b7d0c7bbc40": "a comment must start the line",
+ "f43196a9d2124055": "keeps spaces around the value"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -23737,6 +24363,14 @@ def build():
     return Problem(slug="atomic_settings", title="Apply settings atomically", difficulty="hard",
                    summary="strong exception guarantee, undo log, rollback, std::map, exceptions",
                    params=["batches"], reference=reference, functional_cases=cases, performance_case=big)
+```
+```json file=mistakes.json
+{
+ "4b028dc9ee79078d": "keeps half a batch",
+ "edb6b0991e77e9be": "undoes oldest first",
+ "efceb0f8dbe65015": "removing a missing key is fine",
+ "eb8a600dc4588c58": "a removal with an equals sign sets"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -24248,6 +24882,21 @@ def build():
     return Problem(slug="roll_out", title="Roll out a release", difficulty="medium", summary="mixed practice",
                    params=["steps"], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "69d66c3471fe1813": "undoes the first step first",
+ "e495b8f09d103558": "undoes the failed step too",
+ "3a2a468f7d4cfb06": "stops when an undo fails",
+ "c5c2215ee6619bb9": "forgets what an undo threw",
+ "7a8c50dd6ec86115": "two calls",
+ "d8754df694f1f137": "four calls",
+ "1cfc386c6e5d11ae": "repeats every error",
+ "4159986a0450e413": "repeats an undo",
+ "c289425e5774763a": "catches the base class by value",
+ "61b598d4a99df028": "only standard exceptions",
+ "d06d029227348ac5": "calls an empty undo"
+}
+```
 ```cpp file=cpp/harness.cpp
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -24651,6 +25300,15 @@ def build():
                    summary="scanners, escapes, std::variant, error handling, parsing", params=["line"],
                    reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "cfa3caaed889a1d0": "accepts any escape",
+ "40450c98495eb4d5": "a quote can end a bare word",
+ "b694ca90c5107b04": "checks the command before the quotes",
+ "2d47ab85958ccb6e": "accepts an empty key",
+ "f9579a4564576ab7": "ignores extra words"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -24988,6 +25646,16 @@ def build():
     return Problem(slug="kv_replay", title="Rebuild the data from a damaged log", difficulty="hard",
                    summary="binary parsing, framing, checksums, overflow, crash recovery", params=["log"],
                    reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "c1d3fb26c5b4ac64": "adds the lengths in 32 bits",
+ "cbd5368758182beb": "reads past a cut-off record",
+ "5928e316dc335c55": "skips a damaged record",
+ "83e5c0d45a38329b": "the first value wins",
+ "eec7ef1794702c95": "an erase record stores an empty value",
+ "68ad7d00a91a9a94": "doesn't check the sum"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -25422,6 +26090,16 @@ def build():
     return Problem(slug="kv_store", title="A store that survives crashes", difficulty="hard",
                    summary="log-structured storage, crash recovery, compaction, atomic rename, amortized cost",
                    params=["ops", "churn"], reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "63fc9ac11834a539": "changes stay in the buffer",
+ "96782c9043217b03": "leaves the damaged tail",
+ "092724094d8ebf32": "never compacts",
+ "0afad9f8f18fa18a": "writes to the replaced file",
+ "47f385934f5aebfd": "erasing a missing key grows the file",
+ "8ea6573a34d572a6": "an erase isn't written"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -26012,6 +26690,17 @@ def build():
     return Problem(slug="kv_session", title="Answer a session with transactions", difficulty="hard", summary="mixed practice",
                    params=["script"], reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "69412dd030f45af5": "an inner commit forgets the changes",
+ "f071c999160316dc": "commit ends all transactions",
+ "e4e338a661b7cd5e": "rollback ends all transactions",
+ "3ad33e1443b1ce03": "goes back in the wrong order",
+ "b59b6abd115154e6": "rollback leaves new keys",
+ "9b2a1eeea764fd38": "rollback without a transaction is silent",
+ "ef57f4fd97c70090": "extra words are fine"
+}
+```
 ```cpp file=cpp/harness.cpp
 #include "gym_io.hpp"
 #include "solution.cpp"
@@ -26236,6 +26925,13 @@ def build():
     return Problem(slug='parallel_histogram', title='Count with worker threads', difficulty='medium',
                    summary='std::thread, jthread, data races, sharding', params=['values', 'buckets', 'limit', 'workers'], reference=reference,
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 400})
+```
+```json file=mistakes.json
+{
+ "817a9257f2948ba3": "drops the remainder",
+ "90dba8104ba49f9b": "skips the last bucket",
+ "ff7bef2ee1193b50": "the product overflows an int"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: sanitize=thread
@@ -27061,6 +27757,12 @@ def build():
                    summary='std::mutex, std::condition_variable, std::optional, shutdown, backpressure',
                    params=['capacity', 'ops', 'threads'], reference=reference, functional_cases=cases,
                    performance_case=big)
+```
+```json file=mistakes.json
+{
+ "320b781a075d81e1": "accepts items after close",
+ "f1651d233f6a8b5c": "holds one too many"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: sanitize=thread
@@ -29303,6 +30005,11 @@ def build():
                    params=["kind", "n", "text"], reference=reference, functional_cases=cases,
                    performance_case=bench)
 ```
+```json file=mistakes.json
+{
+ "bed505b810edd698": "swallows exceptions"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <stdexcept>
@@ -30287,6 +30994,15 @@ def build():
                    summary='bitmaps, std::countr_zero, uint64_t, two-level indexes', params=['n', 'ops'],
                    reference=reference, functional_cases=cases, performance_case=big)
 ```
+```json file=mistakes.json
+{
+ "6b2f92b0f649b6f3": "releasing a free slot counts twice",
+ "e402cc7e67d68e44": "hands out slots past the end",
+ "4be0b5e484cb888a": "accepts an out-of-range slot",
+ "ea3dfadabfe8be6e": "highest free slot first",
+ "7164bfa70c36cbc4": "a shift in 32 bits"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -30520,6 +31236,11 @@ def build():
     return Problem(slug='crc_table', title='Build a CRC-32 table at compile time', difficulty='medium',
                    summary='constexpr, std::array, lookup tables, bit manipulation, string_view',
                    params=['texts', 'repeat'], reference=reference, functional_cases=cases, performance_case=big)
+```
+```json file=mistakes.json
+{
+ "a50334fc99018ed7": "signed bytes"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -30792,6 +31513,15 @@ def build():
     return Problem(slug="arena_words", title="Count words without touching the heap", difficulty="hard",
                    summary="std::pmr, monotonic_buffer_resource, unordered_map, string_view, allocation counting",
                    params=["text"], reference=reference, functional_cases=cases, performance_case=big)
+```
+```json file=mistakes.json
+{
+ "74b385727c3235ef": "a copy of each word on the heap",
+ "8879642e60a766cd": "the map uses the heap",
+ "06cac3a9a06db278": "the last word wins ties",
+ "11182161dd2234c8": "keeps case",
+ "f1cd14dda052cedf": "position of the last occurrence"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -31294,6 +32024,17 @@ def build():
                    summary="mixed practice", params=["rows", "products"], reference=reference, functional_cases=cases,
                    performance_case=lambda: shop(4, 3000, 8000, 1))
 ```
+```json file=mistakes.json
+{
+ "ae1740699ed702e8": "forgets the last word",
+ "9b0dc72d95c6a1b6": "shifts an int",
+ "1d982d2d9689e018": "counts repeated products",
+ "3bce1b86f5bfd906": "keeps the last of equal pairs",
+ "63b75e8f0e253956": "finds no pair without common products",
+ "f7f034206f920728": "counts products in either",
+ "15f618208037091b": "counts different products"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <algorithm>
@@ -31677,6 +32418,16 @@ def build():
                    summary="profiling, unordered_map, unordered_set, sorting, performance",
                    params=["sales", "large", "count"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"sales": [], "large": [300_000, 50_000, 9_000], "count": 100})
+```
+```json file=mistakes.json
+{
+ "9aad64be6fd7b2c1": "counts every sale as a customer",
+ "6d7be3d1e2f0c852": "equal totals in any order",
+ "032a0259a6137a90": "the smallest total first",
+ "9a8c82953a5a014b": "always returns count lines",
+ "729f48200c018bfe": "one set for all products",
+ "04785fc9f5f87095": "the total is an int"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -32806,6 +33557,15 @@ def build():
                    params=["width", "height", "pixels", "radius"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"width": 2000, "height": 1500, "pixels": [], "radius": 40})
 ```
+```json file=mistakes.json
+{
+ "b441577f9fb478f4": "divides by the full square at the border",
+ "b6a50031ab25b97b": "forgets the corner",
+ "05ccc2d954662771": "rounds to the nearest",
+ "843b6bc5309cecf2": "sums in 16 bits",
+ "d8874e63a2922c10": "averages the result again"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <csignal>
@@ -33597,6 +34357,18 @@ def build():
                    params=["messages"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"messages": [random_message(random.Random(i)).hex() for i in range(20_000)]})
 ```
+```json file=mistakes.json
+{
+ "afb20d0d1af0ffff": "ignores the end of the group",
+ "37d232ae4279fa02": "stops at an incomplete field",
+ "ff03c720b27dd141": "accepts tag 0",
+ "a89324bbfcf988b3": "the low byte comes first",
+ "399cfca1dc790847": "tag 128 is a simple field",
+ "8aff476b855cbf75": "only 7 groups",
+ "9e99d5a5d3fa271b": "empty groups count for the depth",
+ "0481d982077e6490": "skips a broken group"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <memory>
@@ -34189,6 +34961,17 @@ def build():
                    performance_case=lambda: {"ops": [["set", i % 4, 0, f"name {i % 997}", str(i)] for i in range(100_000)]
                                              + [["size", 0, 0, "", ""]]})
 ```
+```json file=mistakes.json
+{
+ "cfe1aaba7463379a": "assignment keeps the old names",
+ "9b340225e0cc0b92": "assigning an empty book does nothing",
+ "bc7014e5c2d999b4": "self-assignment empties the book",
+ "b8c7427cb51e033f": "a move copies",
+ "2cc23a9db9a4cd50": "move assignment swaps",
+ "b460d2f2910f0282": "the first number stays",
+ "d69459615afc4a98": "a second member"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <type_traits>
@@ -34461,6 +35244,20 @@ def build():
 
 def case_for_bench():
     return {"rules": False, "x": 100.0, "y": 8.0, "z": 2.0}
+```
+```json file=mistakes.json
+{
+ "6b3716b0632ae334": "converts from double",
+ "f9e72c9691b12af8": "converts to double",
+ "0c119765e9553338": "another unit on request",
+ "557fce7e327425a7": "compares different units",
+ "2c819d4e97633fb8": "not at compile time",
+ "8b20914e1d71d2db": "a quotient of the same unit has a unit",
+ "e8452c55cbed5feb": "adds numbers",
+ "b55877579976a3b8": "divides in the wrong order",
+ "173d1fdf09e2f299": "stores the unit",
+ "bdbf22575028c9c5": "minus changes nothing"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -34910,6 +35707,15 @@ def build():
                    summary="variadic templates, fold expressions, if constexpr, type traits, CSV",
                    params=["shape", "values"], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "77c6b8b729e4930c": "quotes aren't doubled",
+ "c13738988dfc64ee": "a carriage return isn't quoted",
+ "54bc91542648650f": "a bool is a number",
+ "10bef6f6e4243765": "comma after the last field",
+ "2b2fb05661a03d7b": "skips empty optionals"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <cstdint>
@@ -35228,6 +36034,14 @@ def build():
     return Problem(slug="sort_records", title="Order endpoints with operator<=>", difficulty="medium",
                    summary="operator<=>, std::weak_ordering, defaulted comparisons, sorting",
                    params=["endpoints", "pairs"], reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "463071633aa86ca0": "names keep their case",
+ "17bfe448dafcb560": "equal only when spelled alike",
+ "92f2590359681d35": "gives back a lower-case name",
+ "6293b2b59099950d": "ignores the path"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -35795,6 +36609,24 @@ def build():
     return Problem(slug="release_order", title="Put releases in the right order", difficulty="hard",
                    summary="mixed practice", params=["tags"], reference=reference, functional_cases=cases,
                    performance_case=lambda: many(3, 200_000))
+```
+```json file=mistakes.json
+{
+ "212480c2924f9bd9": "compares versions as texts",
+ "46b031676c3be980": "the pre-release comes last, or the pre-release comes first by accident only",
+ "9165bb536a2492b1": "texts before numbers",
+ "27ea61c372db5c8f": "numbers in the pre-release are texts",
+ "87128b816209e501": "equal versions are sorted by their text",
+ "c32b80a402b04824": "newest first",
+ "731967e27efa50e5": "accepts zeros at the front",
+ "07de4d68ae699c27": "refuses zeros in texts",
+ "befbc02b1a0e8a03": "refuses 007 in the build",
+ "b600d1abbca96e4e": "doesn't check the build",
+ "6dcf2becd54f2475": "accepts empty parts",
+ "51f9340c8342266f": "looks for the minus before the plus",
+ "64964636629e11e0": "accepts more than three numbers",
+ "14ce9380f1f878e6": "numbers have 32 bits"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -36639,6 +37471,15 @@ def build():
     return Problem(slug="borrow_callable", title="Borrow any callable", difficulty="hard",
                    summary="mixed practice", params=["check", "numbers"], reference=reference, functional_cases=cases)
 ```
+```json file=mistakes.json
+{
+ "62d227d0a26fd62a": "accepts everything",
+ "f8221d1f702ea533": "accepts any result",
+ "a74f4ac9b32d29fc": "accepts const objects that can't be called",
+ "075fad1069a059f4": "forgets const",
+ "80883269b0f99dcc": "is larger than two pointers"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <array>
@@ -37208,6 +38049,20 @@ def build():
                    params=["kind", "text", "piece"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"kind": "many", "text": "", "piece": 4096})
 ```
+```json file=mistakes.json
+{
+ "39e43f00ca154bda": "starts a request again for each piece",
+ "9fda462a9c154201": "splits arguments at line ends",
+ "1a53345db4430d59": "takes the end of an argument on trust",
+ "d3aad7ed52c75e33": "doesn't wait for the line end",
+ "f0d4b63c514e629d": "no limit for the length",
+ "1719734abf865f18": "no limit for the number",
+ "69b7ba0790be1acd": "allows a request without arguments",
+ "d1aad73f787b7d52": "the limit is too small",
+ "92a2f377d8df1a35": "ignores text after the number",
+ "718b34bdc9b42650": "waits for ever for a line end"
+}
+```
 ```cpp file=cpp/harness.cpp
 #include <algorithm>
 #include <memory>
@@ -37569,6 +38424,15 @@ def build():
     return Problem(slug="test_database", title="Test a database before you write it", difficulty="medium",
                    summary="testing, specifications, boundary values, std::function, mutation testing",
                    params=["version"], reference=reference, functional_cases=cases)
+```
+```json file=mistakes.json
+{
+ "9c2e99155d6dfcd9": "only the simplest case",
+ "33aafebcad8d44fa": "one database for all tests",
+ "e4475710d4aee729": "nothing at the deadline itself",
+ "7ad901f70fb33747": "no largest number",
+ "e746d38b7442ebfc": "expects more than the table says"
+}
 ```
 ```cpp file=cpp/harness.cpp
 #include <algorithm>
@@ -38255,6 +39119,20 @@ def build():
                    summary="indexes, invariants, member function pointers, time as input, error values",
                    params=["times", "requests", "repeat"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"times": [], "requests": [], "repeat": 200_000})
+```
+```json file=mistakes.json
+{
+ "0f0c66e49c98235f": "ends one millisecond late",
+ "b587ee957a9414b9": "PTTL returns the deadline",
+ "31c5404402b76df0": "removes a key only when somebody asks for it",
+ "2df507d67dda318c": "INCR drops the deadline",
+ "9383fca8ca66033f": "names in lower case only",
+ "f4dacbf8a851994b": "PX in capitals only",
+ "0f54a9075fceaacd": "no limit for a duration",
+ "e12747ab32f07980": "0 is a duration",
+ "13c9555935b1244d": "DEL counts keys that aren't there",
+ "33a202c1a1173894": "PEXPIRE looks for the key first"
+}
 ```
 ```cpp file=cpp/harness.cpp
 #include "gym_io.hpp"
@@ -40231,6 +41109,17 @@ def build():
                    params=["script", "size"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"script": "", "size": 100_000})
 ```
+```json file=mistakes.json
+{
+ "097313928cc66078": "the time is over one tick late",
+ "3854f5492f45284e": "push doesn't look at the time",
+ "d32ea00d88d64cf0": "pop doesn't look at the time",
+ "17ae22befffe61d0": "the last one in the line comes first",
+ "c1b3ad42f774449a": "the smallest client comes first",
+ "79608b4c7d150240": "patience 0 waits",
+ "26bb8f6ffb0ef257": "values come back in the wrong order"
+}
+```
 ```cpp file=cpp/harness.cpp
 #include <algorithm>
 #include <set>
@@ -40883,6 +41772,19 @@ def build():
                    params=["script", "large"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"script": [], "large": True})
 ```
+```json file=mistakes.json
+{
+ "b87300e90bb590b6": "a slice forgets where it begins",
+ "e8d55737465c6a34": "a slice of a slice begins at the first number",
+ "9a0496201e59ffb1": "a slice moves by elements instead of steps",
+ "3dc4776de44534ea": "copies share their numbers",
+ "f0494b77663c9432": "reshape ignores that the numbers aren't in order",
+ "ed5da7b81afe86ba": "reshape always copies",
+ "765e4c737bd3469e": "contiguous compares an axis of size 1",
+ "80ec011c939e9a16": "at accepts too few indices",
+ "2975f00dd5c62e2f": "steps in the wrong order"
+}
+```
 ```cpp file=cpp/harness.cpp
 #include <optional>
 #include <sstream>
@@ -41344,6 +42246,17 @@ def build():
                    summary="broadcasting, strides, recursion, function templates, numerical shapes",
                    params=["kind", "a", "b", "turned"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"kind": "speed", "a": [], "b": [], "turned": False})
+```
+```json file=mistakes.json
+{
+ "9f6fb37ef2e21a47": "shapes are compared from the first axis",
+ "d75f961777a5dabd": "sizes that don't fit are accepted",
+ "03b9625c638f9541": "a tensor that is too large isn't noticed",
+ "2e6bdaef00664fe6": "own steps instead of the steps of the view",
+ "7c18408fb1e99630": "f gets its arguments in the wrong order",
+ "9048d9323fc3f4dd": "sum_to keeps only the last number",
+ "895d3f1a34dbc651": "the result of sum_to is a broadcast shape"
+}
 ```
 ```cpp file=cpp/harness.cpp
 #include <algorithm>
@@ -42511,6 +43424,20 @@ def build():
                    params=["program", "shapes", "kind"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"program": "", "shapes": [], "kind": "chain"})
 ```
+```json file=mistakes.json
+{
+ "8962ff40fcd3fef6": "the last gradient replaces the others",
+ "93300e8e36e455f3": "a gradient keeps the broadcast shape",
+ "187f8bdf33e912ed": "a second backward adds to the first",
+ "17f750b682082579": "a product passes back its own factor",
+ "568002e3902b393d": "the factors of a matrix product in the wrong order",
+ "22db4a650b06ace2": "a matrix product forgets to transpose",
+ "1163c438a7598659": "tanh uses its argument instead of its result",
+ "d7b919de61ba4ac0": "sum passes back 0 for all but one",
+ "f4287cd77db9f9c5": "nodes are visited in the order of a search from the end",
+ "ecc7cea856193d5b": "backward accepts any shape"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <cmath>
@@ -43345,6 +44272,17 @@ def build():
                    params=["formula", "shapes", "turned"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"formula": "large", "shapes": [], "turned": False})
 ```
+```json file=mistakes.json
+{
+ "8760ea50338cdfc9": "a letter that appears twice counts once",
+ "a777e563a1e64858": "a letter twice in the result",
+ "1d0df54e34ffad40": "a new letter in the result isn't checked",
+ "04021dea49ffd0c0": "any character is a letter",
+ "04e1228f60b1f414": "ignores the steps of a view",
+ "14122cb3c9df1b08": "only the last term counts",
+ "5d127402dbf6149b": "a result without letters is always 0"
+}
+```
 ```cpp file=cpp/harness.cpp
 #include <algorithm>
 #include <numeric>
@@ -43867,6 +44805,13 @@ def build():
                    summary="std::map, unordered_map, comparators, invariants", params=["ops"], reference=reference,
                    functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 400})
 ```
+```json file=mistakes.json
+{
+ "1e53d14d00768048": "empty levels stay",
+ "961022413e7f23d0": "lowest bid first",
+ "304f79925cdee4a3": "a repeated id adds to the level"
+}
+```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include "gym_io.hpp"
@@ -44338,6 +45283,15 @@ def build():
     return Problem(slug="order_book", title="Match orders with price-time priority", difficulty="hard",
                    summary="order books, std::map, std::list, unordered_map, templates", params=["ops"],
                    reference=reference, functional_cases=cases, performance_case=big, time_limit_ms={"cpp": 800})
+```
+```json file=mistakes.json
+{
+ "2045270d5a0aa3d3": "trades at the taker's price",
+ "4b12e7d622cadee6": "newest order first",
+ "51baeaf20d7948fd": "equal prices don't cross",
+ "040ef5fba3d63f14": "the level total misses fills",
+ "2ca8a9a5b0a0c258": "a market order rests"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -45070,6 +46024,22 @@ def build():
     return Problem(slug="order_types", title="Add new kinds of orders", difficulty="hard",
                    summary="mixed practice", params=["ops", "levels"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"ops": traffic(7, 100_000, 5000, 9000, 9600, 400), "levels": 5})
+```
+```json file=mistakes.json
+{
+ "8fb5d9520241388e": "trades a part of all or nothing",
+ "9a5746cca230dea8": "all or nothing looks at one price",
+ "022310622200f8e4": "all or nothing ignores the limit",
+ "9502a466545e1ff7": "all or nothing needs more than enough",
+ "752d81ec23efd856": "the rest of immediate stays",
+ "c762902e37124e4a": "only_rest trades at the same price",
+ "d478675c43521e36": "every change loses the place",
+ "d3bb334e3c757214": "a larger order keeps its place",
+ "75860a8959b3fb71": "a changed order never trades",
+ "d442b6962bdef890": "a smaller order keeps the old total",
+ "a5defd633c85857e": "trades at the price of the new order",
+ "77aa74e4ef8eda3c": "shows one level too many"
+}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
