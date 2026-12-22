@@ -29,7 +29,9 @@ const exerciseCoach = (() => {
     const passed = items.filter(p => records[p.slug]?.independent_at);
     const due = passed.filter(p => records[p.slug].ready);
     const mastered = passed.filter(p => records[p.slug].mastered_at);
-    return `<div class="coach-summary"><b>${passed.length}</b> independent · <b>${mastered.length}</b> mastered
+    if (!passed.length) return "";
+    return `<div class="coach-summary">${passed.length} passed without help
+      ${mastered.length ? ` · ${mastered.length} passed again later` : ""}
       ${due.length ? `<a href="${path(gym, due[0].slug)}">Mastery check · ${due.length} ready →</a>` : ""}</div>`;
   }
 

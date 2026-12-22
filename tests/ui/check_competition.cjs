@@ -58,6 +58,7 @@ async function check(browser, base, exercise, width) {
       total: entries.length, me: entries[0]}});
   });
   await page.goto(base + "/" + exercise);
+  await page.locator("#more-menu summary").click();
   await page.locator('[data-tab="leaderboard"]').click();
   await page.locator("table.leaderboard .me").waitFor();
   await fits();

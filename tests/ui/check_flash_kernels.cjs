@@ -60,7 +60,10 @@ async function check(browser, base, slug, width) {
   }
   assert.equal(posts.length, 0);
   for (const lang of slug === "shard_merge_triton" ? ["triton"] : ["triton", "cuda"]) {
-    await page.locator("#lang").selectOption(lang);
+    if (slug === "shard_merge_triton") {
+      assert(await page.locator("#lang").isHidden());
+      assert.equal(await page.locator("#lang").inputValue(), lang);
+    } else await page.locator("#lang").selectOption(lang);
     await page.waitForFunction(lang => state.editor?.getValue().includes(lang === "triton" ? "@triton.jit" : 'extern "C"'), lang);
     const code = await page.evaluate(() => state.editor.getValue());
     assert.match(code, /TODO/);

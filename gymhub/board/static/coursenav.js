@@ -197,8 +197,8 @@ function typingIn(target) {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable || Boolean(target.closest?.(".monaco-editor"));
 }
 
-// Called by route() once an exercise page is drawn. Draws nothing for a gym with a single exercise.
-async function mountCourseNav(gymId, slug, previousSlug) {
+// Called by route() once an exercise page is drawn. A standalone lesson still needs a way back to its course.
+async function mountCourseNav(gymId, slug) {
   const hash = location.hash;
   let outline;
   try {
@@ -212,7 +212,7 @@ async function mountCourseNav(gymId, slug, previousSlug) {
   outline = { ...outline, problems: courseSelection(gymId, slug, outline.gym, outline.problems) };
   const items = outline.problems;
   const index = items.findIndex((item) => item.slug === slug);
-  if (index < 0 || items.length < 2) return;
+  if (index < 0 || (items.length < 2 && items[index].kind !== "lesson")) return;
   const prev = items[index - 1];
   const next = items[index + 1];
   const here = items[index];
@@ -239,12 +239,20 @@ async function mountCourseNav(gymId, slug, previousSlug) {
   // A question or lesson reads in one centred column: the bars go in it, above and under the content
   // (where a reader finishes a lesson). The code workspace fills the screen, so it gets only the top bar.
   const page = view.querySelector(".question-page");
-  const moment = storyMoment(outline.story, items, index, previousSlug);
-  (page || view).querySelector(".q-head")?.insertAdjacentHTML("afterend", moment.before);
-  (page || view.querySelector("#tab-statement"))?.insertAdjacentHTML("beforeend", moment.after);
+  // Contents already carries the chapter objective, even on deep links.
+  if (!next && outline.story) {
+    (page || view.querySelector("#tab-statement"))?.insertAdjacentHTML("beforeend", storyReflection(outline.story));
+  }
   (page || view).insertAdjacentHTML("afterbegin", top);
-  if (page) page.insertAdjacentHTML("beforeend", `<nav class="course-nav cn-bottom" aria-label="Course navigation">
-    ${link(prev, "prev", true)}${link(next, "next", true)}</nav>`);
+  if (page && here.kind === "lesson") {
+    page.classList.add("lesson-page");
+    page.insertAdjacentHTML("beforeend", `<nav class="course-nav cn-bottom" aria-label="Continue learning">
+      <a class="cn-link cn-next" href="${next ? outlineHref(gymId, next) : "#/gym/" + encodeURIComponent(gymId)}">
+        ${next ? "Next: " + esc(next.title) : "Back to course"} ${studioIcon("arrow")}</a></nav>`);
+  } else if (page) {
+    page.insertAdjacentHTML("beforeend", `<nav class="course-nav cn-bottom" aria-label="Course navigation">
+      ${link(prev, "prev", true)}${link(next, "next", true)}</nav>`);
+  }
   view.insertAdjacentHTML(
     "beforeend",
     `<div class="course-toc-backdrop hidden" data-toc-close></div>

@@ -203,12 +203,10 @@ body.ide-mode > main { padding: 0; max-width: none; }
   height: 22px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 10px;
   background: var(--ide-status); color: var(--ide-status-fg); font-size: 12px; white-space: nowrap; overflow: hidden;
 }
-/* Comment and Report, moved here from the page corner (content-feedback.js). */
-.ide-status .feedback-launch { position: static; max-width: none; gap: 0; }
-.ide .ide-status .content-comment-launch {
+.ide .ide-status [data-open-feedback] {
   height: 22px; padding: 0 8px; font-size: 12px; font-weight: 400; color: inherit; background: transparent; border: none; border-radius: 0; box-shadow: none;
 }
-.ide .ide-status .content-comment-launch:is(:hover, .has-selection) { background: #ffffff33; }
+.ide .ide-status [data-open-feedback]:hover { background: #ffffff33; }
 .ide-status .warn { color: #ffe08a; }
 .ide-status .spin { display: inline-block; animation: ide-spin 1s linear infinite; }
 @keyframes ide-spin { to { transform: rotate(360deg); } }

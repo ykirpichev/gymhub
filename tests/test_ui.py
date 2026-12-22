@@ -78,7 +78,7 @@ def _populate(store, tmp_path, request, env):
         store.set("runners", worker_id, {"name": name, "worker_id": worker_id, "gpu": "GPU", "platform": "Linux aarch64",
                                          "gyms": ["algo"], "capabilities": caps, "heartbeat_at": now()})
     built_in = {"flash-week": "flash-attention", "diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
-                "catalog": None, "rattle": "rattle", "rattle-guest": "rattle",
+                "catalog": None, "cpp": "cpp", "rattle": "rattle", "rattle-guest": "rattle",
                 "kernels": "flash-kernels", "chip-design": "chip-design", "distributed": "distributed-gpu"}
     if getattr(request, "param", None) in built_in:
         from gymhub import courses
@@ -253,6 +253,12 @@ def test_main_pages_load_without_errors(live_board):
 def test_distributed_gpu_lab(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_distributed_gpu.cjs"), base], cwd=REPO, check=True, timeout=180)
+
+
+@pytest.mark.parametrize("live_board", ["cpp"], indirect=True)
+def test_course_to_lab(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_course_to_lab.cjs"), base], cwd=REPO, check=True, timeout=100)
 
 
 def test_course_navigation_on_exercise_pages(live_board):

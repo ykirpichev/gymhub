@@ -1,4 +1,5 @@
 // A lookup is local, preserves the draft and leaves the desktop editor usable.
+const {openRefresher} = require("./learner_controls.cjs");
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 const base = process.argv[2];
@@ -15,7 +16,6 @@ async function check(browser, width, mode) {
     localStorage.setItem("gymhub:editor", mode === "plain" ? "plain" : "full");
     localStorage.setItem("gymhub:view", mode === "ide" ? "ide" : "simple");
   }, mode);
-  const button = page.getByRole("button", {name:"Quick refresher", exact:true});
   const drawer = page.getByRole("dialog", {name:/quick refresher/i});
   const query = drawer.getByRole("searchbox");
   const shot = async name => {
@@ -30,7 +30,7 @@ async function check(browser, width, mode) {
   const draft = "# working draft";
   await page.evaluate(text => state.editor.setValue(text), draft);
   await shot("exercise");
-  await button.click();
+  await openRefresher(page);
   await query.fill("unsqueeze");
   const torch = drawer.locator('td[data-label="PyTorch"]');
   assert.match(await torch.innerText(), /x\[:, None, :\][\s\S]+x\.unsqueeze\(1\)/);
@@ -86,14 +86,14 @@ async function check(browser, width, mode) {
   if (mode === "plain") {
     for (const route of ["ml100/pytorch-numpy/broadcast_shape_answer", "plans/numpy/distance", "plans/practice/broadcast/1/123"]) {
       await page.goto(base + "/#/" + route);
-      await button.click();
+      await openRefresher(page);
       await query.fill("mean");
       await drawer.getByText("Mean per row", {exact:true}).waitFor();
       await drawer.getByRole("button",{name:"Close quick refresher"}).click();
     }
     await page.goto(base + "/#/gym/algo/merge_intervals");
     await page.locator("#editor textarea").waitFor();
-    await button.click();
+    await openRefresher(page);
     await drawer.getByRole("heading", {name:"Merge intervals", exact:true}).waitFor();
     assert.equal(await drawer.locator("tensor-refresher").count(), 0);
     await shot("merge");

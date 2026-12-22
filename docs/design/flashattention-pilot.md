@@ -13,7 +13,7 @@ Check your prediction against the paper, then try two follow-up exercises.
 You can read and explore for free without an account or a GPU. Graded work requires sign-in.
 The GPU exercise needs an available runner.
 
-Tell us where you got stuck. Signed-in learners can use **Report** for private feedback.
+Tell us where you got stuck. Signed-in learners can use **Feedback → Report a problem** for private feedback.
 If you opt into the learning study, we’ll ask you to come back in a week for one unfamiliar question.
 
 ## Before inviting anyone
@@ -26,8 +26,8 @@ If you opt into the learning study, we’ll ask you to come back in a week for o
 
 ## Walkthrough for a facilitator
 
-1. **Read and predict.** Time the first meaningful interaction. Compare equal masses, unequal sizes and a late maximum. Ask why both numerator and denominator must change units. Close the paper before recall. Record whether the first prediction was correct, missed or revealed. A skipped step is still available on return. Signed-in learners can use **Report** to flag a specific paper step. Check the step and revision in the preview before sending.
-2. **Implement on CPU.** Open [Merge attention across devices](https://gymhub.dev/#/gym/flash-attention/shard_merge). Ask for a counterexample to averaging normalized outputs. Try uneven partitions and an empty worker. Use **Report** for difficulties or grader problems. Check the same receipt after a maintainer responds.
+1. **Read and predict.** Time the first meaningful interaction. Compare equal masses, unequal sizes and a late maximum. Ask why both numerator and denominator must change units. Close the paper before recall. Record whether the first prediction was correct, missed or revealed. A skipped step is still available on return. Signed-in learners can use **Feedback → Report a problem** to flag a specific paper step. Check the step and revision in the preview before sending.
+2. **Implement on CPU.** Open [Merge attention across devices](https://gymhub.dev/#/gym/flash-attention/shard_merge). Ask for a counterexample to averaging normalized outputs. Try uneven partitions and an empty worker. Use **Feedback → Report a problem** for difficulties or grader problems. Check the same receipt after a maintainer responds.
 3. **Implement on one GPU.** Open [Merge shard summaries](https://gymhub.dev/#/gym/flash-attention/shard_merge_triton). Have the learner relate a nonempty worker's stored log-sum-exp to its maximum and mass. Test a late maximum and a fully masked row. Record availability separately from correctness. Shards are simulated on one device.
 
 For the optional [comparison](https://gymhub.dev/#/papers/flash-attention/pilot), enroll **before** the shared walkthrough to avoid priming the diagnostic. Keep any added practice consistent across groups. Use the [measurement protocol](study-recall-pilot.md) and collect enrollment, first-visit and follow-up exports privately. Do not post them on GitHub.

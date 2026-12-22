@@ -14,6 +14,10 @@ async function check(page, base) {
   });
   const box = selector => page.locator(selector).boundingBox();
   const layout = name => page.locator(`[data-layout="${name}"]`);
+  async function changeLayout(name) {
+    if (await page.locator("#more-menu").count()) await page.locator("#more-menu summary").click();
+    await layout(name).click();
+  }
   async function focusShortcut() {
     await page.keyboard.press("ControlOrMeta+Alt+Enter");
   }
@@ -29,7 +33,12 @@ async function check(page, base) {
   await page.goto(base + "/#/gym/algo/merge_intervals");
   await page.locator("#editor .monaco-editor").waitFor();
   await page.locator(".course-nav").waitFor();
-  await layout("focus").waitFor();
+  await layout("focus").waitFor({state:"attached"});
+  assert(await layout("focus").isHidden());
+  await page.locator("#more-menu summary").click();
+  await page.locator('[data-tab="history"]').click();
+  await page.locator("#tab-history").waitFor();
+  await page.locator('[data-tab="statement"]').click();
   const complete = async (source, suffix, expected, key = "Enter") => {
     await page.evaluate(source => {
       state.editor.setValue(source);
@@ -71,18 +80,18 @@ async function check(page, base) {
   const resized = await box("#editor");
   assert(Math.abs(resized.width - initial.width - 90) < 2);
   assert(Math.abs(resized.height - initial.height - 75) < 2);
-  await layout("problem").click();
+  await changeLayout("problem");
   assert(await page.locator("#problem-grip").isHidden());
-  await layout("focus").click();
+  await changeLayout("focus");
   assert(await page.locator("#output").isHidden());
   assert(await page.locator(".app-header").isHidden());
   assert((await box("#editor")).height > resized.height);
-  await layout("problem").click();
+  await changeLayout("problem");
   assert(await page.locator("#problem-pane").isVisible());
   await focusShortcut();
   assert(await page.locator("#problem-pane").isHidden());
   assert(await page.locator("#output").isVisible());
-  await layout("problem").click();
+  await changeLayout("problem");
   await page.waitForFunction(width => Math.abs(document.querySelector("#editor").offsetWidth - width) < 2, resized.width);
   await page.reload();
   await page.locator("#editor .monaco-editor").waitFor();
@@ -129,7 +138,7 @@ async function check(page, base) {
   await page.keyboard.type(":w");
   await page.keyboard.press("Enter");
   await page.locator("#output").filter({hasText:"Intercepted 1"}).waitFor();
-  await layout("focus").click();
+  await changeLayout("focus");
   await page.keyboard.type("i");
   await focusShortcut();
   assert(await page.locator("#problem-pane").isVisible());
@@ -141,7 +150,7 @@ async function check(page, base) {
   await page.keyboard.press("ControlOrMeta+Enter");
   await page.locator("#output").filter({hasText:"Intercepted 2"}).waitFor();
   assert(await page.locator("#problem-pane").isHidden());
-  await layout("focus").click();
+  await changeLayout("focus");
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await page.locator("#output").filter({hasText:"Intercepted 3"}).waitFor();
   assert.deepEqual(actions, ["save", "run", "test"]);
@@ -160,10 +169,10 @@ async function check(page, base) {
   assert(Math.abs((await box("#ide-editor")).height - before.height - 45) < 2);
   await focusShortcut();
   for (const id of ["ide-sidebar","ide-preview-group","ide-panel"]) assert(await page.locator("#" + id).isHidden());
-  await layout("output").click();
+  await changeLayout("output");
   assert(await page.locator("#ide-panel").isVisible());
   await page.locator("#ide-panel-close").click();
-  await layout("focus").click();
+  await changeLayout("focus");
   for (const id of ["ide-sidebar","ide-preview-group","ide-panel"]) assert(await page.locator("#" + id).isVisible());
   await page.evaluate(() => { state.editor.focus(); state.editor.setPosition({lineNumber:1,column:1}); });
   await page.keyboard.type("j");
@@ -229,7 +238,17 @@ async function check(page, base) {
   assert.equal(await page.locator('#ide-course [aria-current="page"]').getAttribute("href"), "#/gym/algo");
   await page.locator("#ide-preview").click();
   assert(await page.locator("#ide-course nav").isHidden());
-  await page.locator(".ide-status .content-comment-launch").first().waitFor();
+  const {feedback} = require("./learner_controls.cjs");
+  const title = page.locator("#ide-preview h1").first();
+  await title.evaluate(node => window.getSelection().selectAllChildren(node));
+  await feedback(page, "Comment on selection");
+  assert.equal(await page.locator(".content-comment [name=quote]").inputValue(), await title.innerText());
+  await page.keyboard.press("Escape");
+  await feedback(page);
+  const report = page.locator(".learner-reports");
+  await report.getByRole("button", {name:"Preview private report"}).click();
+  assert.match(await report.innerText(), /gym\/algo\/merge_intervals/);
+  await page.keyboard.press("Escape");
 
   const initialSide = await sideWidth();
   await drag('[data-resize="sidebar"]', 80, 0);
@@ -256,9 +275,10 @@ async function check(page, base) {
   await page.locator('.ide-node.file[data-slug="merge_intervals"][data-lang="cpp"]').click();
   await page.locator('.ide-tab.active[data-tab="merge_intervals/cpp"]').waitFor();
   await side.waitFor({state:"hidden"});
-  // Leaving the editor puts Comment and Report back in the page corner.
+  // In a narrow window, leaving the IDE restores feedback in the account menu.
   await page.evaluate(() => { location.hash = "#/gyms"; });
-  await page.locator("body > .feedback-launch").waitFor();
+  await page.locator(".app-header .user-menu summary").click();
+  await page.locator(".user-menu [data-open-feedback]").waitFor();
   assert.deepEqual(errors, []);
 }
 
