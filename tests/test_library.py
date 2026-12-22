@@ -68,7 +68,7 @@ def test_language_course_search_pages(board, public, monkeypatch, tmp_path, gym,
         from gymhub.board import gyms
         monkeypatch.setattr(gyms, "SHOWCASE_GYMS", 0)
         [entry] = public.get("/api/showcase").json()["gyms"]
-        assert entry["id"] == gym and entry["preview"] and entry["problems"] == 178
+        assert entry["id"] == gym and entry["preview"] and entry["problems"] == 180
         first = public.get(path + "/why_proofs").text  # the free sample lesson
         assert "midpoint(200, 250)" in first
         assert "<details><summary>Show the reasoning</summary>" in first

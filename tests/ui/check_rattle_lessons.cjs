@@ -33,7 +33,7 @@ async function check(browser, base) {
   });
   const catalog = await page.request.get(base + "/api/gyms/rattle");
   const lessons = (await catalog.json()).problems.filter(item => item.kind === "lesson");
-  assert.equal(lessons.length, 89);
+  assert.equal(lessons.length, 90);
   for (const {slug} of lessons) {
     await page.goto(base + "/#/gym/rattle/" + slug);
     await page.locator(`[data-quick-refresher="rattle/${slug}"]`).waitFor();

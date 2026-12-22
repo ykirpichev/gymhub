@@ -374,6 +374,11 @@ export default course("Rattle", [
       rule: "Divide by d with 2^k / d rounded up and a shift by k. Prove it for the range of the input type.",
       trace: "90 * 37 >> 8 → 13, wrong\n90 * 293 >> 11 → 12",
       pitfall: "A constant that works for a byte can fail for a larger type."},
+    {exercises: "binary_search count_up_to", lesson: "binary_search",
+      title: "Prove a binary search",
+      rule: "State what holds before low and from high on. A comparison at middle settles one side, because the slice is sorted. Use middle + 1 so that every pass shrinks the open part.",
+      trace: "[2, 4, 4, 9], first ≥ 4: low 0, high 4\nmiddle 2 → high 2, middle 1 → high 1\nmiddle 0 → low 1 → position 1",
+      pitfall: "low = middle never ends when one item is left."},
   ]],
   ["18 · Project · File I/O and a journal importer", [
     {exercises: "file_api read_journal", lesson: "file_api",
