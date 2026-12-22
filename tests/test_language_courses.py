@@ -43,14 +43,14 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "python": 57,
+        "python": 60,
         "rust": 45,
         "cpp": 77,
         "rattle": 67,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
-    ladder = {"python": ["duration_part", "parse_duration", "box_office", "rate_limiter", "first_errors", "merge_logs"],
+    ladder = {"python": ["fence_length", "clock_parts", "count_slow", "duration_part", "parse_duration", "box_office", "rate_limiter", "first_errors", "merge_logs"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "split_borrows",
                        "rust_text", "utf8_prefix", "rust_result", "retry_setting", "rust_iterators", "peak_window",
                        "rust_lifetimes", "rust_traits", "rule_objects",
