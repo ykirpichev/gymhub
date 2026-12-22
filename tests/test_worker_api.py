@@ -26,13 +26,12 @@ def _queue(board, **fields):
     return job_id
 
 
-def test_staging_last_seen_checkpoints_preserve_status_and_restart(board, monkeypatch):
+def test_last_seen_checkpoints_preserve_status_and_restart(board, monkeypatch):
     from gymhub.board import workers
 
     owner, token = _admin_and_token(board, shared=False)
     machine = _worker(board, token)
     worker_id = token.split("_")[1]
-    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
     start = time.time()
     monkeypatch.setattr(time, "time", lambda: start + elapsed)
 

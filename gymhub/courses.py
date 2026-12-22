@@ -325,12 +325,12 @@ def seed_bundles(store: Store, blobs, folder: Path, admins: set[str], log: Calla
     prior = (store.get("settings", "seeded_courses") or {}) if deploy else {}
     if prior.get("sha") == fingerprint:
         return {entry["id"]: "skipped" for entry in manifest.get("courses", [])}
-    # Staging creates several revisions per rollout. Cache only confirmed live hashes.
+    # Reuse only confirmed live hashes across revisions of the same board.
     # Read the marker BEFORE looking up courses: a concurrent change (including our
     # own uploads) invalidates this snapshot on the next deploy. Failed, pending and
     # owner-managed changes still go through the normal checks for each revision.
     snapshot = {"sha": fingerprint}
-    if deploy and os.environ.get("GYMHUB_STORE_PREFIX") == "staging-":
+    if deploy:
         marker = (store.get("board_cache", "guest") or {}).get("rev")
         if marker:
             published = prior.get("published", {}) if prior.get("marker") == marker else {}

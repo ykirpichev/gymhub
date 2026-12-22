@@ -232,11 +232,16 @@ def test_courses_pack_puts_env_gyms_beside_the_manifest_and_the_board_publishes_
     assert catalog.publish_bundles(board.store, out) == {}
     board.store.set("settings", catalog.PUBLISHED_DOC, {"sha": "older deploy"})
     assert catalog.publish_bundles(board.store, out) == published  # immutable: publishing again changes nothing
-    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
-    monkeypatch.setenv("K_REVISION", "first")
+    from gymhub import guard
+    meter = guard.Fuse(lambda: board.store)
+    monkeypatch.setenv("K_REVISION", "new-revision")
+    assert catalog.publish_bundles(guard.Metered(board.store, meter), out) == {}
+    assert meter.pending["reads"] == 1 and meter.pending["writes"] == 0
+    # Changes to the publisher still refresh the task pointers.
+    publisher = tmp_path / "packages.py"
+    publisher.write_text("# changed")
+    monkeypatch.setattr(catalog.packages, "__file__", str(publisher))
     assert catalog.publish_bundles(board.store, out) == published
-    monkeypatch.setenv("K_REVISION", "second")
-    assert catalog.publish_bundles(board.store, out) == {}
 
 
 @pytest.mark.skipif(os.environ.get("GYMHUB_DOCKER_TESTS") != "1" or not shutil.which("docker"),

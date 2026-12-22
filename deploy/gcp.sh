@@ -369,6 +369,9 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   # --set-env-vars replaces the service configuration. Keep the serving board's
   # read limit on rebuilds and promotions without raising the staging limit.
   if [[ "$target" == production ]]; then
+    # Production readers already understand version-bound keys. Newly validated
+    # repository courses can now skip copying each private key to Firestore.
+    env="$env|GYMHUB_BUNDLE_GRADING=1"
     local daily_reads="${PRODUCTION_DAILY_READS:-}"
     if [[ -z "$daily_reads" ]]; then
       daily_reads="$("$PYTHON" "$HERE/hosted_production.py" "$PROJECT_ID" "$REGION" --daily-reads)"

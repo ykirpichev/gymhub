@@ -337,8 +337,8 @@ def test_whole_idle_day_read_budget(board, monkeypatch, worker_count, staging):
     writes = meter.totals["writes"] + meter.pending["writes"]
     print("Idle daily reads and writes", reads, writes)
     assert 384 <= reads < 500  # five-minute work checks and quarter-hour accounting
+    assert writes <= 105 + 315 * worker_count  # includes hourly checkpoints and five-minute health
     if staging:
-        assert writes <= 105 + 315 * worker_count  # includes hourly checkpoints and five-minute health
         # The second worker starts 90 seconds later and sends one fewer beat.
         assert meter.totals["requests"] == (288, 3455, 6621)[worker_count]
     assert not meter.resting
@@ -536,6 +536,23 @@ def test_idle_worker_sees_remote_changes_within_five_minutes(board, monkeypatch,
 
 
 @pytest.mark.workers_only
+def test_fallback_poll_ignores_cpu_validation_backlog(board, monkeypatch):
+    from tests.test_gpu_fallback import WAKE, _machine
+
+    owner = client(board)
+    sign_in(owner, "owner")
+    machine = _machine(board, owner, "modal", {"wake_url": WAKE, "task_host": True, "rattle_fallback": True})
+    for i in range(100):
+        board.store.set("jobs", f"cpu{i}", {**JOB, "action": "validate", "uid": "g_1", "status": "queued"})
+    assert _lease(machine) is None
+    counter = _counting(board, monkeypatch)
+    assert _lease(machine) is None
+    assert counter.reads == 1
+    board.store.set("jobs", "env", {**JOB, "action": "verify_env", "uid": "g_1", "status": "queued"})
+    assert _lease(machine)["id"] == "env"
+
+
+@pytest.mark.workers_only
 def test_staging_busy_host_skips_unchanged_backlog_but_sees_new_work(board, monkeypatch):
     from gymhub import catalog
     from gymhub.board import workers
@@ -627,8 +644,9 @@ def test_staging_marker_listener_bounds_poll_cost_and_recovers_missed_notificati
 
 
 @pytest.mark.workers_only
-def test_staging_uploads_poll_checks_one_marker_then_reloads_on_change(board, monkeypatch):
-    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+@pytest.mark.parametrize("prefix", ["", "staging-"])
+def test_uploads_poll_checks_one_marker_then_reloads_on_change(board, monkeypatch, prefix):
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", prefix)
     owner = client(board)
     sign_in(owner, "owner")
     assert owner.get("/api/me").json()["runner_poll_ms"] == 120_000
@@ -649,12 +667,13 @@ def test_staging_uploads_poll_checks_one_marker_then_reloads_on_change(board, mo
     assert owner.get("/api/gym-versions", params={"since": updated["revision"]}).json()["versions"][0]["live"]
 
 
-def test_staging_task_list_reuses_public_rows_until_publish_or_expiry(board, monkeypatch):
+@pytest.mark.parametrize("prefix", ["", "staging-"])
+def test_task_list_reuses_public_rows_until_publish_or_expiry(board, monkeypatch, prefix):
     from gymhub import catalog
     from gymhub.envtasks.catalog import PUBLISHED_DOC
     from gymhub.envtasks.routes import TASK_LIST_SECONDS, _task_list
 
-    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", prefix)
     store = board.store
     remote = catalog.Watched(store.inner)
     for n in range(50):

@@ -338,14 +338,15 @@ def test_editorials_open_after_an_attempt(board, people):
     assert eve.post("/api/gyms/mixed/problems/capital/editorial", json={}, headers=H).status_code == 404
 
 
-def test_staging_repo_keys_follow_the_validated_bundle(board, people, monkeypatch, tmp_path):
+@pytest.mark.parametrize("setting,value", [("GYMHUB_STORE_PREFIX", "staging-"), ("GYMHUB_BUNDLE_GRADING", "1")])
+def test_repo_keys_follow_the_validated_bundle(board, people, monkeypatch, tmp_path, setting, value):
     import shutil
 
     from gymhub import gymversions
     from gymhub.blobs import open_blobs
     from gymhub.board import mocks
 
-    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    monkeypatch.setenv(setting, value)
     owner, eve = people["owner"], people["eve"]
     worker = _worker(board, owner)
     store = board.store
