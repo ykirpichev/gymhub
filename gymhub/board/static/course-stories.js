@@ -18,7 +18,7 @@ const courseStories = {
   },
   rattle: {
     hook: "Learn to write programs that come with a proof, from a one-line contract to a log search tool that runs on two threads.",
-    journey: "Each of the 90 coding exercises follows a runnable lesson. See why proofs are worth the trouble, review Rust and learn the language with a card for each construct. Then prove loops, lemmas and contracts in AnTT, use linear types as protocols and build a file importer, a TCP service and an async dispatcher.",
+    journey: "Each of the 96 coding exercises follows a runnable lesson. See why proofs are worth the trouble, review Rust and learn the language with a card for each construct. Then prove loops, lemmas and contracts in AnTT, use linear types as protocols and build a file importer, a TCP service and an async dispatcher.",
     reflect: "If the second worker finishes first, how does your search tool still produce the same file as a single pass over the log?",
     chapters: {
       why_proofs: "Find an overflow that tests miss, then attack a contract that promises too little.",
@@ -38,10 +38,11 @@ const courseStories = {
       contract_strength: "Write contracts that a caller can use and find the clauses that say nothing.",
       linear_values: "Make a forgotten reservation a compile error and account for every coin.",
       closed_form: "Swap a loop for a formula and a division for a shift, and prove that the answers stay the same.",
+      unsafe_contract: "Prove the calls that Rust only trusts, and repair a proof about one byte of memory.",
       file_api: "Distinguish a missing journal from an empty one and write valid readings to a binary file.",
       datagrams: "Receive a UDP beacon and build a TCP service that replies only to complete requests.",
       thread_lifecycle: "Decide what each thread can own or borrow and combine independent results after a join.",
-      shared_state: "Protect a complete update, publish an atomic maximum and shut down a channel.",
+      shared_owner: "Give one ledger two owners, protect a complete update and shut down a channel.",
       merge_design: "Choose the information each worker sends and restore zone order after both workers finish.",
       async_control: "Trace a countdown across suspensions and prove what a canceled task leaves behind.",
       retry_policy: "Fit retries into a time budget and resume a waiting task when its waker signals.",

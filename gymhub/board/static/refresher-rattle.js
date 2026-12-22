@@ -123,6 +123,11 @@ export default course("Rattle", [
       rule: "1 << k is a mask for bit k. x | mask turns it on, x & !mask turns it off and x & mask tests it. In a clause, ^ is a power.",
       trace: "0111 & 1101 → 0101\n0101 & 1101 → 0101",
       pitfall: "Subtracting the mask is wrong when the bit is already off."},
+    {exercises: "float_card percent_full", lesson: "float_card",
+      title: "Compute with fractions",
+      rule: "An operator on f64 must not give a NaN. MaybeNan allows it. cast cuts the fraction, stops at the ends of the type and turns a NaN into 0.",
+      trace: "2 / 3 * 100 → 66.67\nround, then cast → 67",
+      pitfall: "4 divided by 0 is infinity, and the cast makes it 255."},
   ]],
   ["5 · Slices, vectors and reductions", [
     {exercises: "collection_api read_bin", lesson: "collection_api",
@@ -245,6 +250,11 @@ export default course("Rattle", [
       rule: "Use a max-heap to select the next largest item after each removal.",
       trace: "The initial maximum is 8, even though 3 arrived last.\nPopping 8 leaves two separate jobs with priority 3.",
       pitfall: "A set would merge jobs with identical priorities."},
+    {exercises: "recursive_types tree_depth", lesson: "recursive_types",
+      title: "Build a type from boxes",
+      rule: "Box<T> owns a value on the heap and has a fixed size. Take the structure apart with match, change one part and build it again.",
+      trace: "Node(5, Leaf, Leaf), insert 3\n→ Node(5, Node(3, Leaf, Leaf), Leaf)",
+      pitfall: "Each level is an open call. A very long chain uses up the stack."},
   ]],
   ["11 · Loop invariants", [
     {exercises: "loop_invariant stacked_rows", lesson: "loop_invariant",
@@ -350,6 +360,11 @@ export default course("Rattle", [
       rule: "A name in a pattern is a new variable. An impossible requires proves anything. Subtraction in a clause stops at zero.",
       trace: "Some LIMIT ↦ ⊤ accepts Some 77\nresult ≡ Some types.LIMIT doesn’t",
       pitfall: "Break the body on purpose. If it still passes, the clause is empty."},
+    {exercises: "panic_contract narrow_panic", lesson: "panic_contract",
+      title: "Say when you panic",
+      rule: "panics_only_if names the condition under which a call may panic. A total caller has to rule it out. State it as narrowly as it is true.",
+      trace: "panics_only_if { size ≡ 0 }\ncall with size 1 → can’t panic",
+      pitfall: "A condition that is too wide is true and blocks honest callers."},
   ]],
   ["16 · Linear types as protocols", [
     {exercises: "linear_values settle_hold", lesson: "linear_values",
@@ -380,7 +395,19 @@ export default course("Rattle", [
       trace: "[2, 4, 4, 9], first ≥ 4: low 0, high 4\nmiddle 2 → high 2, middle 1 → high 1\nmiddle 0 → low 1 → position 1",
       pitfall: "low = middle never ends when one item is left."},
   ]],
-  ["18 · Project · File I/O and a journal importer", [
+  ["18 · Unsafe code and raw memory", [
+    {exercises: "unsafe_contract guarded_read", lesson: "unsafe_contract",
+      title: "Prove an unchecked call",
+      rule: "An unsafe function states its rules in requires, and the checker verifies each call. Test the boundary before the call.",
+      trace: "2 readings: places 0 and 1\nplace 2 → past the end",
+      pitfall: "place <= length lets the first bad place through."},
+    {exercises: "raw_pointer store_and_return", lesson: "raw_pointer",
+      title: "Follow a proof script",
+      rule: "The script names what you own and takes one step for each statement: addressing, storing, assigning, returning. Open a borrow before you write and close it afterward.",
+      trace: "*p = 7 → storing\nresult = 7 → assigning\nreturn → returning",
+      pitfall: "The error shows the statement that is really next."},
+  ]],
+  ["19 · Project · File I/O and a journal importer", [
     {exercises: "file_api read_journal", lesson: "file_api",
       title: "Preserve a read failure",
       rule: "std::fs::read returns a Result. A successful read owns a vector of raw bytes. Match Err separately.",
@@ -397,7 +424,7 @@ export default course("Rattle", [
       trace: "The text contains two ASCII digits, with codes 52 and 50.\nThe numeric array stores one byte, 42. Run in a fresh directory because the write replaces export.bin.",
       pitfall: "Writing the printed representation changes the file format."},
   ]],
-  ["19 · Project · Networking with UDP and TCP", [
+  ["20 · Project · Networking with UDP and TCP", [
     {exercises: "datagrams udp_beacon", lesson: "datagrams",
       title: "Receive a whole datagram",
       rule: "Bind to loopback port 0 and read the assigned port with local_addr. Send first, then receive a packet and check its length.",
@@ -414,7 +441,7 @@ export default course("Rattle", [
       trace: "Both inputs start with length 1 and payload 8.\nIn the first input, length 0 consumes its header and leaves an empty tail.",
       pitfall: "Buffer a reply until the last frame is valid to avoid sending partial results."},
   ]],
-  ["20 · Threads and borrowed data", [
+  ["21 · Threads and borrowed data", [
     {exercises: "thread_lifecycle spawn_job", lesson: "thread_lifecycle",
       title: "Move work into a thread",
       rule: "A move closure owns its captures. spawn returns a handle. Do independent work before joining. In plain Rattle, join returns the worker’s value directly.",
@@ -426,7 +453,12 @@ export default course("Rattle", [
       trace: "length 5 → lengths 2 and 3\nlength 1 → lengths 0 and 1",
       pitfall: "An empty half still needs a defined result."},
   ]],
-  ["21 · Shared state, atomics and channels", [
+  ["22 · Shared state, atomics and channels", [
+    {exercises: "shared_owner shared_ledger", lesson: "shared_owner",
+      title: "Share a value in one thread",
+      rule: "Rc counts owners, and RefCell tests borrows at run time. Rc::clone makes another owner of the same value. Copy what you need out of the cell before you write.",
+      trace: "two Rc::new → two ledgers\nRc::new and Rc::clone → one ledger",
+      pitfall: "borrow_mut panics while another borrow is open."},
     {exercises: "shared_state shared_count", lesson: "shared_state",
       title: "Keep the update under one guard",
       rule: "Arc shares ownership. Mutex protects access. Hold a guard from the read through the write and release it before waiting for another thread.",
@@ -443,7 +475,7 @@ export default course("Rattle", [
       trace: "Cloning the sender gives the same channel two sending handles.\nDropping the first handle still lets the second send 9.",
       pitfall: "One forgotten sender can prevent a receive loop from ending."},
   ]],
-  ["22 · Project · A multithreaded scanner report", [
+  ["23 · Project · A multithreaded scanner report", [
     {exercises: "merge_design parallel_distinct", lesson: "merge_design",
       title: "Preserve information across partitions",
       rule: "Workers can return owned sets and merge them by union. Count after combining, so a key found by both workers contributes only once.",
@@ -460,7 +492,7 @@ export default course("Rattle", [
       trace: "Zone 1 reports first. Its counts are 2 and 7.\nTuple ordering compares IDs first, so zone 0 moves ahead of zone 1.",
       pitfall: "Removing IDs before the sort would order rows by their counts."},
   ]],
-  ["23 · Futures, async control flow and cancellation", [
+  ["24 · Futures, async control flow and cancellation", [
     {exercises: "async_control poll_once", lesson: "async_control",
       title: "Drive a future",
       rule: "An async block creates a future. Poll a pinned future with a context. Ready delivers the answer. Pending needs a wakeup for further progress.",
@@ -477,7 +509,7 @@ export default course("Rattle", [
       trace: "wait, then add → old level or new level\nadd, then wait → changed but not finished",
       pitfall: "A task that always finishes in tests hides the problem."},
   ]],
-  ["24 · Project · An async retry dispatcher", [
+  ["25 · Project · An async retry dispatcher", [
     {exercises: "retry_policy retry_plan", lesson: "retry_policy",
       title: "Respect the retry deadline",
       rule: "Compare each delay to the remaining budget before subtracting. Stop at the first delay that cannot fit.",
@@ -489,7 +521,7 @@ export default course("Rattle", [
       trace: "delay 1 → wake, Pending\ndelay 0 → finish in the next poll",
       pitfall: "The flag check assumes a synchronous self-wake. External events can signal later."},
   ]],
-  ["25 · Capstone · A parallel log search tool", [
+  ["26 · Capstone · A parallel log search tool", [
     {exercises: "line_match search_rows", lesson: "line_match",
       title: "Match within one line",
       rule: "Guard against an empty query. Slide a window of query length along each line and use any to stop on the first hit.",
