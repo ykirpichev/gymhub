@@ -75,4 +75,4 @@ jobs:
         run: |
           pip install -q numpy rich pyyaml
           sudo mkdir -p /opt/gym && sudo ln -s /tmp/rattle /opt/gym/rattle
-          PYTHONPATH=. python -u exp/run.py ${{ matrix.shard }}/3 2>&1 | grep -v 'Rattle · '
+          PYTHONPATH=. (python -u exp/run.py ${{ matrix.shard }}/3; python -u exp/pairs.py --shard ${{ matrix.shard }}/3) 2>&1

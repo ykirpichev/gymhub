@@ -1,6 +1,0 @@
-#[unconfined]
-fn main() {
-    let n = 5u8;
-    let p = &raw const n;
-    println!("{}", unsafe { *p });
-}

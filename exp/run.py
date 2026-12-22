@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from gymkit import rattle
 from gymkit.cpp import CompileError
+rattle.print = lambda *a, **k: None
 part, parts = map(int, sys.argv[1].split("/"))
 files = sorted(Path("exp").glob("*.rt"))[part-1::parts]
 def one(f):

@@ -17,3 +17,27 @@ fn main() {
     let one = Tree::Node(Box::new(Tree::Leaf), 4, Box::new(Tree::Leaf));
     println!("{}", size(&one));
 }
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, max
+use Rattle.dock.types as types
+from Rattle.dock.types use Tree, Leaf, Node
+
+abbrev pub height : Tree → ℕ
+height Leaf = 0
+height (Node left _ right) = 1 + max (height left) (height right)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+use Rattle.dock.crate.given as given
+from Rattle.dock.specs use height
+
+abbrev pub Tree-impl-Drop-drop-size {𝓁} : given.Tree-impl-Drop-drop-size-type {𝓁}
+Tree-impl-Drop-drop-size = height
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Auto use auto
+pub ruleset default_tactic = (auto)

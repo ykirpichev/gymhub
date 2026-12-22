@@ -38,6 +38,7 @@ solve = record {
 //@ proofs/Lib.antt
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+from std.Path use ap, sym
 from RattleGenerated.Prelude use ℕ, ◌+◌, ◌≡◌, ◌-◌, ◌<◌, refl
 from Prim.Native.Nat use zero, suc
 from Rattle.dock.specs use triangle
@@ -45,6 +46,6 @@ from Rattle.core.specs.Lemmas.Auto use auto
 
 pub peel : (n : ℕ) → 0 < n → triangle n ≡ n + triangle (n - 1)
 peel zero some = absurd omega
-peel (suc n) some = refl
+peel (suc n) some = let back : suc n - 1 ≡ n = omega in ap (λ m. suc n + triangle m) (sym back)
 
 pub ruleset default_tactic = (auto, peel)

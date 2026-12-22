@@ -2,6 +2,8 @@
 pub fn solve(a: u8, b: u8, c: u8) -> u8
     ensures { result ≡ max a c }
 {
+    ghost { from native.List use get_elem? };
+
     #[total]
     fn put(bins: &mut [u8; 3], place: usize, value: u8)
         requires { place < 3 }

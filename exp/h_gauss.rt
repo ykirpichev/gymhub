@@ -23,7 +23,7 @@ from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌≡◌, ◌/◌, refl
 from Prim.Native.Nat use zero, suc
 from Rattle.dock.specs use triangle
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.dock.crate.needs use solve-returns-goal, solve-cast-result-goal
+from Rattle.dock.crate.needs use solve-returns-goal, solve-cast-result-3-goal
 
 pub doubled : (n : ℕ) → 2 * triangle n ≡ n * (n + 1)
 doubled zero = refl
@@ -32,7 +32,7 @@ doubled (suc n) = grind (doubled n)
 pub solve-returns {𝓁} : solve-returns-goal {𝓁}
 solve-returns known = grind (doubled known.args.n)
 
-pub solve-cast-result {𝓁} : solve-cast-result-goal {𝓁}
-solve-cast-result known = grind (doubled known.args.n)
+pub solve-cast-result-3 {𝓁} : solve-cast-result-3-goal {𝓁}
+solve-cast-result-3 known = grind (doubled known.args.n)
 
 pub ruleset default_tactic = (auto)
