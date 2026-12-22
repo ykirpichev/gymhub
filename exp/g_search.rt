@@ -87,8 +87,8 @@ lines query line (x ∷ rest) =
   cond (eqb x 10) (kept query line ++ lines query [] rest) (lines query (line ++ (x ∷ [])) rest)
 
 abbrev pub matching : List ℕ → List ℕ → List ℕ
-matching [] data = []
-matching (q ∷ query) data = lines (q ∷ query) [] data
+matching [] text = []
+matching (q ∷ query) text = lines (q ∷ query) [] text
 
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget

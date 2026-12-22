@@ -1,5 +1,6 @@
-#[total]
 pub fn solve(data: &[u8]) -> u8
+    total_if { 0 < this-call.lock_limit }
+    panics_only_if { ⊥ }
     ensures { result ≡ specs.peak data.now }
 {
     #[total]
@@ -48,7 +49,8 @@ solve-block-1-highest = record {
 //@ proofs/Lib.antt
 from Prim.Native.Nat use zero, suc
 from RattleGenerated.Prelude use ℕ, ◌≡◌, max
-from std.List use List, [], ◌∷◌, ◌++◌, take, drop
+from native.List use take, drop
+from std.List use List, [], ◌∷◌
 from Rattle.dock.specs use peak
 from Rattle.core.specs.Lemmas.Auto use auto
 

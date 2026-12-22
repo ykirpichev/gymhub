@@ -1,6 +1,7 @@
-#[total]
 pub fn solve(data: &[u8], limit: u8) -> Vec<u8>
     requires { length data.now ≤ 255 }
+    total_if { 0 < this-call.lock_limit }
+    panics_only_if { ⊥ }
     ensures { result ≡ specs.report limit (take (length data.now / 2) data.now) (drop (length data.now / 2) data.now) }
 {
     #[total]
