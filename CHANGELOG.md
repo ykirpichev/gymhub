@@ -33,6 +33,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- **C++ course:** the five labs that start threads are now graded under ThreadSanitizer, so a data race fails with the two conflicting lines instead of passing by luck. Bench compares your time with the course solution on the same machine, in the C++ and Rust courses. A timeout says which case was still running.
 - Public course and activity links accept a trailing slash. The PyTorch and NumPy outline links directly to the idioms index and notebook. Sliding windows now checks shared storage, custom log-sum-exp tests the backward method directly, and packed sums accepts and returns tensors.
 
 - **Paper library** now shows eight compact rows per page. Search by title or arXiv ID, filter by topic and reading progress, sort by title or reading time, and turn on summaries when needed. Going back from a paper restores the list. The library no longer displays prediction or quick practice panels.

@@ -338,7 +338,13 @@ from gymkit.spec import Problem
 C++ and Rust exercises also need a harness that reads the JSON arguments and calls the solution: `cpp/harness.cpp`
 (`#include "gym_io.hpp"` and `#include "solution.cpp"`, see `gymkit/cpp/gym_io.hpp`) or `rust/harness.rs`
 (`mod gym_io;` and `include!("solution.rs");`, see `gymkit/rust/gym_io.rs`). `cpp/reference.cpp` and
-`rust/reference.rs` are the reference solutions in those languages. Copy one from `gyms/algo`.
+`rust/reference.rs` are the reference solutions in those languages. Copy one from `gyms/algo`. When `problem.py` has
+a `performance_case`, a `cpp` or `rust` block in `### Solution` becomes that reference, so Bench shows how a learner's
+time compares with it on the same machine.
+
+C++ tests run under AddressSanitizer and UBSan. For an exercise about threads, put the line
+`// gymkit: sanitize=thread` in `cpp/harness.cpp`: tests then run under ThreadSanitizer, and a data race fails them.
+It slows threads down about tenfold, so keep the functional cases small. `std::atomic_thread_fence` is not understood.
 
 The [Rattle labs](curricula/rattle.gym.md) use `langs: rattle` and `rattle` fences for `solution.rt`.
 Supply a single `#[total] pub fn solve(...) -> u8` with byte arguments, optionally borrowing
