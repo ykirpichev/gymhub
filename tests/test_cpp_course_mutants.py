@@ -355,6 +355,16 @@ MUTANTS = {
         "a placeholder needs no name": ("        if (name.empty()) return std::nullopt;\n", ""),
         "reports the end of the placeholder": ("if (!field) return i;", "if (!field) return close;"),
     },
+    "runs_by": {
+        "every element is a run": ("            if (!(std::invoke(key_, *it) == key)) break;", "            break;"),
+        "leaves out the last run": ("return first_ == std::ranges::end(*runs_->range_);", "return next_ == std::ranges::end(*runs_->range_);"),
+        "searches the end of each run twice": ("*first_), first_, next_};", "*first_), first_, runs_->end_of_run(first_)};"),
+        "calls key in advance": (": range_(&range), key_(std::move(key)) {}", ": range_(&range), key_(std::move(key)) { for (auto&& x : range) std::invoke(key_, x); }"),
+        "it++ returns the new position": ("            ++*this;\n            return old;", "            ++*this;\n            old = *this;\n            return old;"),
+        "a run ends one element early": ("        return it;\n    }\n\n    R* range_;", "        Position before = first;\n        for (Position next = first; ++next != it;) before = next;\n        return ++first == it ? it : before;\n    }\n\n    R* range_;"),
+        "compile: the key is a reference": ("std::remove_cvref_t<std::invoke_result_t<Key&, std::ranges::range_reference_t<R>>>", "std::invoke_result_t<Key&, std::ranges::range_reference_t<R>>"),
+        "compile: needs random access": ("for (++it; it != last; ++it)", "for (it = it + 1; it != last; ++it)"),
+    },
     "owned_slab": {
         "move assignment drops the old buffer": ("            slab_free(p_);\n            p_ =", "            p_ ="),
         "the source keeps its pointer": ("p_(std::exchange(other.p_, nullptr)), n_", "p_(other.p_), n_"),
