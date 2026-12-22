@@ -153,11 +153,11 @@ async function renderQuestion(gymId, slug, data) {
   view.innerHTML = `
     <div class="question-page course-reading">
       <section class="panel q-panel">
+        <div class="markdown q-statement">${activityStatement(problem)}</div>
         <div class="q-head">${activityLabel(gym, problem)}
           ${solved ? `<span class="mark good">✓</span> <span class="muted small">solved</span>` : ""}
           ${changed && solved ? `<span class="tests-changed small">· the answer key changed since you solved it</span>` : ""}
           ${exerciseMeta(problem)}${quickRefresher.button(gymId + "/" + slug)}</div>
-        <div class="markdown q-statement">${md(problem.statement)}</div>
         <form id="q-form" onsubmit="return false">${questionWidget({ ...problem, slug },
           location.hash.startsWith("#/ml100/weekly/") ? null : answer, widgetProgress)}
           ${restoreChecks || (problem.last_answer == null && practice.answer != null) ?
@@ -186,14 +186,14 @@ async function renderQuestion(gymId, slug, data) {
         }
       }
       if (["idioms_lesson", "token_project", "token_benchmark"].includes(slug)) {
-        statement.before(Object.assign(document.createElement("a"), {
+        statement.after(Object.assign(document.createElement("a"), {
           href:"/static/numpy-pytorch-idioms.ipynb", download:"numpy-pytorch-idioms.ipynb",
           textContent:"Download the idioms notebook"
         }));
       }
       const links = Object.entries(studySkills.topics).filter(([,topic])=>topic[2] === slug)
         .map(([id,[title]])=>`<a href="#/plans/practice/${id}">${title} →</a>`);
-      if (links.length) statement.before(Object.assign(document.createElement("nav"), {
+      if (links.length) statement.after(Object.assign(document.createElement("nav"), {
         className:"tensor-links tensor-lesson", innerHTML:"<strong>Try a prediction</strong>"+links.join("")
       }));
     }

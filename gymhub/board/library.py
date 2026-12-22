@@ -187,7 +187,7 @@ def check(gym: str, slug: str, body: gyms.Answer):
     if slug not in previews.samples(gym, steps):
         raise HTTPException(401, "Sign in to practice this activity.")
     p = _problem(gym, step, doc["version"])
-    key = gyms._board().store.get("answer_keys", problem_id(gym, slug)) or {}
+    key = gymversions.answer_key(gyms._board().store, gym, slug, doc, p)
     if (not key.get("key") or key.get("version") != doc["version"] or key.get("kind") != p["kind"]
             or key.get("gym") != gym or key.get("slug") != slug):
         raise HTTPException(404, "Practice check unavailable")

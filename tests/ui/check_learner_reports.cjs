@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 
 async function check(browser, width) {
-  const page = await browser.newPage({viewport: {width, height: 800}});
+  const page = await browser.newPage({viewport: {width, height: width === 390 ? 844 : 900}});
   page.setDefaultTimeout(5000);
   const errors = [], requests = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -36,7 +36,8 @@ async function check(browser, width) {
   await page.goto(origin + "/#/plans/p/local/step/0");
   const notes = page.locator("#scratch-code");
   await notes.fill("private code");
-  const open = () => page.getByRole("button", {name:"Report", exact:true}).click();
+  const {feedback} = require("./learner_controls.cjs");
+  const open = () => feedback(page);
   const dialog = page.locator("dialog.learner-reports");
   const click = name => dialog.getByRole("button", {name}).click();
   await open();
@@ -63,12 +64,34 @@ async function check(browser, width) {
   await click("Send privately");
   await dialog.getByText(/open · #abc/).waitFor();
   assert.deepEqual(requests[2][1], {activity:"gym/demo/task", version:"abc1", category:"unclear", note:""});
+  await click("Close");
+  const comment = page.locator("dialog.content-comment:has([name=quote])");
+  await feedback(page, "Comment on content");
+  assert.equal(await comment.locator("[name=quote]").inputValue(), "");
+  await comment.locator("[name=comment]").fill("Add a worked example");
+  await comment.locator("[data-send]").click();
+  await comment.getByText("Sent", {exact:true}).waitFor();
+  assert.equal(requests[3][0], "/api/content-feedback");
+  assert.equal(requests[3][1].quote, "");
+  await comment.locator("[data-close]").first().click();
+  await page.locator(".q-statement").evaluate(el => {
+    const text = el.lastChild;
+    window.getSelection().setBaseAndExtent(text, 0, text, text.length);
+  });
+  await feedback(page, "Comment on selection");
+  assert.equal(await comment.locator("[name=quote]").inputValue(), "Sample");
+  await comment.locator("[name=comment]").fill("Explain this example");
+  await comment.locator("[data-send]").click();
+  await comment.getByText("Sent", {exact:true}).waitFor();
+  assert.equal(requests[4][0], "/api/content-feedback");
+  assert.equal(requests[4][1].quote, "Sample");
+  assert.equal(requests[4][1].comment, "Explain this example");
   assert.deepEqual(errors, []);
   await page.close();
 }
 
 (async () => {
   const browser = await chromium.launch();
-  try { for (const width of [390,1280]) await check(browser, width); }
+  try { for (const width of [390,1440]) await check(browser, width); }
   finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

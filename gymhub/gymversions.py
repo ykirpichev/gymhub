@@ -21,12 +21,15 @@ Shared by the board (uploads, worker API) and runners in direct mode (completing
 """
 
 import json
+import os
 import re
 import tempfile
+from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 
 from gymhub import packages
-from gymhub.blobs import bundle_key
+from gymhub.blobs import bundle_key, open_blobs
 from gymhub.store import Store, new_id, now, problem_id
 
 STATUSES = {"validating", "published", "failed"}
@@ -50,7 +53,7 @@ def catalog_key(gym_id: str, sha: str) -> str:
 
 
 def keys_key(gym_id: str, sha: str) -> str:
-    """Answer keys of the non-code exercises: published to answer_keys/, never to problems/."""
+    """Answer keys of the non-code exercises: private, never in the public catalog."""
     return f"keys/{gym_id}/{sha}.json"
 
 
@@ -139,6 +142,12 @@ def _missing_checks(blobs, version: dict, checks: list[dict]) -> list[tuple[str,
         with tempfile.TemporaryDirectory(prefix="gym-finish-") as tmp:
             package = packages.unpack(blobs.get(bundle_key(version["gym"], version["sha"])), Path(tmp))
             required = packages.required_checks(package)
+            if _bundle_grading(version):
+                # The same immutable object will serve grading. Verify it against the
+                # actual package before replacing any live exercises.
+                keys = json.loads(blobs.get(keys_key(version["gym"], version["sha"])))
+                if keys != packages.answer_keys(package):
+                    return [("", "", "the stored answer keys do not match the bundle")]
     except Exception as exc:  # no bundle to compare with: nothing can be published from it
         return [("", "", f"the stored bundle could not be read ({type(exc).__name__})")]
     passing = {(c["slug"], c["lang"], c["what"]) for c in checks if c["ok"]}
@@ -151,6 +160,32 @@ def fail(store: Store, job: dict, reason: str) -> None:
     version = store.get("gym_versions", doc_id) if doc_id else None
     if version is not None and version.get("status") == "validating":
         store.set("gym_versions", doc_id, {"status": "failed", "errors": [reason], "finished_at": now()}, merge=True)
+
+
+@contextmanager
+def _publication(store, version):
+    """Keep overlapping staging publishers from interleaving writes to the live problems.
+    A crashed publisher cannot block the course indefinitely.
+    """
+    if not _bundle_grading(version):
+        yield True
+        return
+    gym = version["gym"]
+    token = new_id()
+
+    def take(current):
+        if current and current.get("until", 0) > now():
+            return current
+        return {"holder": token, "until": now() + VALIDATE_TIMEOUT}
+
+    lock = store.transact("course_publications", gym, take)
+    if lock["holder"] != token:
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        store.claim("course_publications", gym, {"holder": token}, {"until": 0})
 
 
 def finish(store: Store, blobs, job: dict, final: dict) -> None:
@@ -175,6 +210,15 @@ def finish(store: Store, blobs, job: dict, final: dict) -> None:
     if not passed:
         store.set("gym_versions", doc_id, {**fields, "status": "failed"}, merge=True)
         return
+    with _publication(store, version) as acquired:
+        if not acquired:
+            store.set("gym_versions", doc_id, {**fields, "status": "failed",
+                                              "errors": ["Another version is publishing. Retry this version."]}, merge=True)
+            return
+        _publish_validated(store, blobs, doc_id, version, result, fields)
+
+
+def _publish_validated(store, blobs, doc_id, version, result, fields):
     gym_id = version["gym"]
     live = store.get("gyms", gym_id) or {}
     if live.get("version", 0) > version["version"]:
@@ -183,10 +227,12 @@ def finish(store: Store, blobs, job: dict, final: dict) -> None:
         return
     catalog = json.loads(blobs.get(catalog_key(gym_id, version["sha"])))
     enrich = result.get("enrich") if isinstance(result.get("enrich"), dict) else {}
-    try:
-        keys = json.loads(blobs.get(keys_key(gym_id, version["sha"])))
-    except Exception:  # versions uploaded before non-code kinds existed have none
-        keys = {}
+    bundled = _bundle_grading(version)
+    if not bundled:
+        try:
+            keys = json.loads(blobs.get(keys_key(gym_id, version["sha"])))
+        except Exception:  # versions uploaded before non-code kinds existed have none
+            keys = {}
     previous = _previous_catalog(blobs, gym_id, live)
     published = _publish(store, gym_id, version, catalog, enrich, previous)
     if version.get("source") == "repo":
@@ -195,7 +241,8 @@ def finish(store: Store, blobs, job: dict, final: dict) -> None:
         summary = json.dumps(guest_steps(published, version["version"]), separators=(",", ":"))
         if len(summary) + len(json.dumps({**version, **fields}, default=str)) < 800_000:
             fields["guest_steps"] = summary
-    _publish_keys(store, gym_id, version, catalog, keys, previous)
+    if not bundled:
+        _publish_keys(store, gym_id, version, catalog, keys, previous)
     store.set("gym_versions", doc_id, {**fields, "status": "published"}, merge=True)
 
 
@@ -280,6 +327,10 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
         **catalog["gym"], "id": gym_id, "problems": len(slugs), "source": "bundle", "version": version["version"],
         "bundle": bundle, "published_at": now(), "updated_at": now(),
     }
+    if _bundle_grading(version):
+        fields["grading_manifest"] = f'{version["version"]}:{version["sha"]}'
+    elif (live or {}).get("grading_manifest"):
+        fields["grading_manifest"] = None
     if not is_bundle_gym(live):  # first publish (or taking over a machine's gym): the uploader owns it
         # A hosted board's own gyms (gymhub/courses.py seed_bundles) start public; everything else private.
         # A gym taken over from a machine keeps the settings made on the board.
@@ -292,6 +343,41 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
             fields["forked_from"] = version["forked_from"]
     store.set("gyms", gym_id, fields, merge=True)  # keep the owner's settings across versions
     return published
+
+
+def _bundle_grading(version):
+    return version.get("source") == "repo" and os.environ.get("GYMHUB_STORE_PREFIX") == "staging-"
+
+
+@lru_cache(maxsize=16)
+def _private_keys(blobs, gym, sha):
+    """Only immutable, validated bundles. Never put these in the shared browse cache."""
+    keys = json.loads(blobs.get(keys_key(gym, sha), timeout=5))
+    catalog = json.loads(blobs.get(catalog_key(gym, sha), timeout=5))
+    return {p["slug"]: (p["kind"], keys[p["slug"]]) for p in catalog["problems"]
+            if p.get("kind", "code") not in ("code", packages.ENV_KIND)}
+
+
+def answer_key(store, gym, slug, doc, problem):
+    """Resolve the live version's private key. Never fall back to an older row on failure."""
+    marker = doc.get("grading_manifest")
+    if marker is None:
+        return store.get("answer_keys", problem_id(gym, slug)) or {}
+    version = doc.get("version")
+    bundle = doc.get("bundle") or {}
+    sha = bundle.get("sha")
+    if (not is_bundle_gym(doc) or doc.get("id") != gym or not isinstance(version, int)
+            or not isinstance(sha, str) or not _SAFE.fullmatch(sha) or marker != f"{version}:{sha}"
+            or bundle.get("key") != bundle_key(gym, sha) or bundle.get("version") != version
+            or problem.get("gym") != gym or problem.get("slug") != slug or problem.get("version") != version):
+        return {}
+    try:
+        kind, key = _private_keys(open_blobs(), gym, sha)[slug]
+    except (Exception, SystemExit):  # storage unavailable, corrupt or unconfigured
+        return {}
+    if kind != problem.get("kind") or not isinstance(key, dict):
+        return {}
+    return {"gym": gym, "slug": slug, "version": version, "kind": kind, "key": key}
 
 
 def _publish_keys(store: Store, gym_id: str, version: dict, catalog: dict, keys: dict, previous=None) -> None:

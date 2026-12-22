@@ -36,12 +36,15 @@ async function check(browser, guided) {
   };
   await page.goto(origin + "/#/papers/flash-attention");
   await page.waitForSelector(".fa-reader");
-  assert.equal(await page.getByText("Try the short learning pilot").count(),0);
+  const pilotLink = page.locator('.fa-reader a[href="#/papers/flash-attention/pilot"]');
+  assert.equal(await pilotLink.count(), 0);
   await page.goto(origin+"/#/papers/flash-attention/pilot");
   await click("[data-start]");
   const first = await download();
   assert.equal(first.arm, guided ? "guided" : "reading");
   assert.deepEqual(first.results, {});
+  await click("footer a");
+  await page.getByText("Resume learning pilot").click();
   await answer(guided ? 8 : 4, 1);
   if (guided) {
     await click("[data-retry]");
@@ -68,18 +71,49 @@ async function check(browser, guided) {
   assert.equal(before.id, first.id);
   assert(!JSON.stringify(before).includes("ann"));
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await click("footer a");
+  await page.getByText("View pilot results and return date").waitFor();
   uid = "eve";
   await page.reload();
+  await page.waitForSelector(".fa-reader");
+  assert.equal(await pilotLink.count(), 0);
+  await page.goto(origin+"/#/papers/flash-attention/pilot");
   await page.locator("[data-start]").waitFor();
+  await click("footer a");
+  await page.waitForSelector(".fa-reader");
   uid = "ann";
-  await page.evaluate(() => localStorage.setItem("offset", String(7 * 86400000)));
+  await page.reload();
+  if (guided) {
+    // Leave the results screen open while the participant is away.
+    await pilotLink.click();
+    await page.getByText(/Recover masses/).waitFor();
+    await page.evaluate(() => {
+      localStorage.setItem("offset", String(7 * 86400000));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  } else {
+    await page.evaluate(() => localStorage.setItem("offset", String(7 * 86400000)));
+    await page.reload();
+    await page.getByText("Take the delayed check before reviewing").waitFor();
+    await page.evaluate(() => localStorage.setItem("offset", String(8 * 86400000)));
+    await page.reload();
+    await page.getByText("Try the delayed question for practice").click();
+    await page.getByText(/window has closed/).waitFor();
+  }
+  await page.getByText("A week later").waitFor();
   await page.reload();
   await page.getByText("A week later").waitFor();
+  if (guided) await page.getByText(/onward count as practice/).waitFor();
   assert.equal(await page.getByText(/Recover masses/).count(), 0);
   await answer(5, 1);
   const after = await download();
   assert(after.results.recall.correct && after.results.recall.delayHours >= 168);
+  assert.equal(after.results.recall.delayHours >= 192, !guided);
+  assert.equal(await page.getByText(/late practice/).count(), guided ? 0 : 1);
   assert.deepEqual(before.results.transfer, after.results.transfer);
+  await click("footer a");
+  await page.getByText("Review pilot results").click();
+  assert.deepEqual((await download()).results, after.results);
   assert.deepEqual(errors, []);
   await page.close();
 }

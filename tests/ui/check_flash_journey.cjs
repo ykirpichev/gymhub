@@ -3,7 +3,7 @@ const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 
 async function check(browser, base, width) {
-  const page = await browser.newPage({viewport: {width, height: 850}});
+  const page = await browser.newPage({viewport: {width, height: width === 390 ? 844 : 900}});
   page.setDefaultTimeout(10000);
   await page.addInitScript(() => localStorage.setItem("gymhub:editor", "plain"));
   const errors = [], submissions = [];
@@ -15,7 +15,7 @@ async function check(browser, base, width) {
     if (["/api/content-feedback", "/api/jobs"].includes(path)) errors.push(path);
   });
   const reader = base + "/#/papers/flash-attention";
-  const report = page.getByRole("button", {name:"Report", exact:true});
+  const {feedback} = require("./learner_controls.cjs");
   const dialog = page.locator("dialog.learner-reports");
   const step = dialog.locator("[name=step]");
   const preview = dialog.getByRole("button", {name:"Preview private report"});
@@ -36,11 +36,17 @@ async function check(browser, base, width) {
   await page.locator("#step-equation > summary").click();
   await page.click("#step-equation .fa-check summary");
   await page.locator("#step-equation .paper-number").fill("123.45");
-  await report.click();
+  const title = page.locator("#step-equation .paper-step-title b");
+  await title.evaluate(node => window.getSelection().selectAllChildren(node));
+  await feedback(page, "Comment on selection");
+  assert.equal(await page.locator(".content-comment [name=quote]").inputValue(), await title.innerText());
+  await page.keyboard.press("Escape");
+  await feedback(page);
+  assert.equal(await dialog.locator("textarea").inputValue(), "");
   assert.equal(await step.inputValue(), "2"); // The reader opens just one step at a time.
   await close();
   await page.locator("#step-equation > summary").click();
-  await report.click();
+  await feedback(page);
   assert.equal(await step.inputValue(), ""); // No step open. Don't guess which one.
   await step.selectOption("2");
   await dialog.locator("textarea").fill("Explain the units " + width);
@@ -54,7 +60,7 @@ async function check(browser, base, width) {
 
   await page.goto(reader+"/master/problem");
   await page.locator("#step-problem[open]").waitFor();
-  await report.click();
+  await feedback(page);
   assert.equal(await step.inputValue(), "0");
   assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
   await step.selectOption("2");
@@ -78,7 +84,7 @@ async function check(browser, base, width) {
     await page.locator('#prove a[href$="/shard_merge_triton"]').waitFor();
     await page.locator('#prove a[href$="/' + slug + '"]').click();
     assert.equal(await page.locator("#lang").inputValue(), lang);
-    await report.click();
+    await feedback(page);
     assert.equal(await step.count(), 0);
     await dialog.locator("[name=category]").selectOption("grader");
     await dialog.locator("textarea").fill("Fixture " + width);
@@ -93,7 +99,7 @@ async function check(browser, base, width) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [1280, 390]) await check(browser, process.argv[2], width);
+    for (const width of [1440, 390]) await check(browser, process.argv[2], width);
   } finally {
     await browser.close();
   }

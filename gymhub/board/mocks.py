@@ -5,8 +5,7 @@ from dataclasses import dataclass
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from gymhub import catalog, kinds
-from gymhub.store import problem_id
+from gymhub import catalog, gymversions, kinds
 
 
 @dataclass(frozen=True)
@@ -167,11 +166,11 @@ def form(store, gym, paper="a"):
                  if slug in spec.coding else p.get("kind") in ("choice", "answer") and not p.get("multiple"))
         if not valid:
             raise HTTPException(409, "This mock is missing a compatible activity.")
-    return spec, items
+    return spec, items, doc
 
 
 def prompts(store, gym, paper="a"):
-    spec, items = form(store, gym, paper)
+    spec, items, _ = form(store, gym, paper)
     def prompt(slug):
         return _public_question(items[slug])
 
@@ -182,10 +181,10 @@ def prompts(store, gym, paper="a"):
 
 
 def grade(store, gym, attempt, paper="a"):
-    spec, items = form(store, gym, paper)
+    spec, items, doc = form(store, gym, paper)
     if spec.version != attempt.version or attempt.answers.keys() - set(spec.questions):
         raise HTTPException(409, "This attempt does not match the current mock.")
-    marks, explanations = _check(store, gym, items, attempt.answers)
+    marks, explanations = _check(store, gym, doc, items, attempt.answers)
     blanks = len(spec.questions) - len(marks)
     return {"marks": marks, "explanations": explanations,
             "points": spec.correct * sum(marks.values()) + spec.blank * blanks}
@@ -199,14 +198,14 @@ def _public_question(item):
     return shown
 
 
-def _check(store, gym, items, answers):
+def _check(store, gym, doc, items, answers):
     marks, explanations = {}, {}
     for slug, response in answers.items():
         item = items[slug]
         if item["kind"] == "answer" and not re.fullmatch("[0-9]{3}", response):
             marks[slug] = False
             continue
-        row = store.get("answer_keys", problem_id(gym, slug)) or {}
+        row = gymversions.answer_key(store, gym, slug, doc, item)
         if not row.get("key") or row.get("version") != item.get("version"):
             raise HTTPException(503, "A question is updating. Try grading again shortly.")
         try:
@@ -240,5 +239,5 @@ def quiz(store, gym, doc, body):
         raise HTTPException(409, "These quiz questions are unavailable. Start a new quiz.")
     if body.answers is None:
         return {"questions": [_public_question(items[s]) for s in body.slugs]}
-    marks, explanations = _check(store, gym, items, body.answers)
+    marks, explanations = _check(store, gym, doc, items, body.answers)
     return {"marks": marks, "explanations": explanations}

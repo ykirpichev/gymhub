@@ -100,8 +100,9 @@ From day 7 until day 30, check a sensor calibration. From day 30, check a video 
 
 ## FlashAttention comparison for [#353](https://github.com/ykirpichev/gymhub/issues/353)
 
-Open **Papers → FlashAttention → Try the short learning pilot**. Bookmark
-`#/papers/flash-attention/pilot` for the delayed check so the learner sees the question before any review.
+Open the [pilot directly](https://gymhub.dev/#/papers/flash-attention/pilot) before reading the paper.
+Bookmark `#/papers/flash-attention/pilot` for the delayed check so the learner sees the question before any review.
+After enrollment, the FlashAttention paper also links back to the saved pilot in the same browser and account.
 Enrollment is optional. Each browser profile keeps one local run per signed-in account, separate from guest
 progress. People sharing a browser profile can inspect local storage. Use separate profiles for a study.
 
@@ -118,10 +119,11 @@ Obtain consent and agree on a cutoff and retention period before recruiting. Use
 python examples/compare_flash_pilot.py /path/to/consented-exports/*.json
 ```
 
-The report keeps the most complete snapshot per ID and rejects conflicting attempts. For each arm:
+The report keeps the most complete snapshot per ID. It rejects changes to completed answers, recorded study time or the decision to skip a retry after study ended. Each arm has its own results.
 
 - **First independent pass** measures median active seconds from enrollment through the first correct unaided application or transfer attempt. Show the observed and unobserved counts beside it. The study clock excludes hidden time and caps long idle intervals. Study allowance uses wall time, including time away from the page.
 - **Transfer and seven-day recall** report correct independent responses divided by independent responses, with null for no observations. Report assisted outcomes, out-of-window attempts and missing observations separately. The recall window is [168, 192) hours from the end of the first visit.
+- **Missing recall** includes two groups. `missing_before_scheduling` counts people whose exports lack a device answer, so no return date is recorded. `missing_after_scheduling` counts people with a device answer and no delayed answer in their exports. A missing export can reflect an upcoming check or an unshared result. Use the agreed cutoff and follow-up records before interpreting absences.
 - **Example with synthetic data** — Three guided enrollments yield one correct unaided transfer, one unaided miss and one missing transfer. Accuracy is 1/2. One correct day-seven return, one late return and one absence yield recall of 1/1, with only one of three learners measured on time. The example is covered by `tests/test_flash_pilot.py`.
 
 Review baseline differences, assistance, participation and time together. An independent response means no recorded hint and no self-reported outside help. The browser cannot verify external assistance, enforce a single enrollment across devices or establish prior exposure. Small cohorts, selective return and a single structured item per outcome limit interpretation. Faster successful attempts alone cannot establish better retention or independent kernel-writing ability.

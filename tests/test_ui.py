@@ -255,6 +255,12 @@ def test_distributed_gpu_lab(live_board):
     subprocess.run(["node", str(REPO / "tests/ui/check_distributed_gpu.cjs"), base], cwd=REPO, check=True, timeout=180)
 
 
+@pytest.mark.parametrize("live_board", ["cpp"], indirect=True)
+def test_course_to_lab(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_course_to_lab.cjs"), base], cwd=REPO, check=True, timeout=100)
+
+
 def test_course_navigation_on_exercise_pages(live_board):
     """Prev / Next along the course and a Contents drawer (gymhub/board/static/coursenav.js)."""
     base, _ = live_board

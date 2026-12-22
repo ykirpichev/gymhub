@@ -10,6 +10,19 @@ To explore recent developments, open [Plans](http://localhost:8080/guest#/plans)
 
 The board includes an editor and progress tracking. For graded code submissions, machines you add pick up jobs and run the tests (see [Self-hosting](self-hosting.md)).
 
+## Finding your next activity
+
+Open a course from **Learn** and choose **Start** or **Continue**. The outline opens the chapter containing your next activity. Select a chapter title to expand or collapse it. **Filter** shows only matching activities and expands their chapters. If you see **Filter · On**, open it and choose **Clear filters** to return to the full outline.
+
+In a lesson, use **Contents** for chapter summaries. Choose **Mark as read** to record progress, then follow the named **Next** link at the bottom. The last lesson links back to the course if there are no more activities.
+
+## Giving feedback
+
+When signed in, choose **Feedback** in the header, in the account menu on a phone, or in the IDE status bar.
+
+- **Comment on content** suggests a change that may become a public GitHub issue. To quote a passage, select it before opening **Feedback** and choose **Comment on selection**. Review the quote before sending.
+- **Report a problem** opens private reports. On supported activities you can preview a new report before sending it to board admins. Choose **My reports** to check for replies.
+
 ## From the FlashAttention paper to Python
 
 Start with the [20-minute reader](http://localhost:8080/guest#/papers/flash-attention/quick). After the last step, choose **Code the merge in your browser**. You can run the examples without an account. When they pass, sign in to run the hidden tests and choose **Keep my work**. Your reading position, completed steps, first predictions and notebook move to your account in this browser. On a shared device, choose **Leave separate** to leave guest work untouched.
@@ -20,7 +33,7 @@ Seven days after the first pass, open **Start without hints** on Home or in the 
 
 ## Quick refresher
 
-All 26 built-in gyms have a topic reference for every practice exercise and lesson. Click the book beside an exercise or press **Alt+Shift+R** (Option+Shift+R on Mac). On desktop you can keep editing with the reference open. **Escape** returns you to your work. Looking up a concept leaves your draft and hint count unchanged.
+All 26 built-in gyms have a topic reference for every practice exercise and lesson. Choose **⋯ → Quick refresher** in a code lab or **Quick refresher** after a lesson. You can also press **Alt+Shift+R** (Option+Shift+R on Mac). On desktop you can keep editing with the reference open. **Escape** returns you to your work. Looking up a concept leaves your draft and hint count unchanged.
 
 Every Algo gym practice problem and lesson opens a relevant card. Choose **All topics** to browse by lesson, or search for “fewest steps”, “prefix sum” or “Fenwick tree” and press Enter. Many cards let you expand pseudocode or switch a short example between Python, C++ and Rust. **This exercise** brings back the opening card. When choosing an algorithm is part of the problem, **Show suggested method** lets you decide when to see it.
 
@@ -232,13 +245,13 @@ See the [solo and agent-assisted pilot](practice-pilot.md) for a small group tri
 
 **Known mistakes.** If a failed C++ submission gives exactly the answers of a typical wrong solution, the output ends with its description, for example "this result matches a known mistake: an even division leaves an empty last page". A different bug gets no such line. An independent check never shows it.
 
-**Try in browser.** Python exercises also have *Try in browser* (*Try* on a phone): it runs the exercise's built-in example cases on the code in the editor right in your browser, with [Pyodide](https://pyodide.org) and NumPy, so it gives instant feedback with no runner online, even on a phone. Nothing is recorded, there are no time limits (a run that takes over 20 seconds is stopped), and an exercise that checks answers its own way may accept an answer that differs there. *Submit* grades. The first try downloads Python into the browser (about 10 MB, then cached). The examples are the same inputs and expected outputs Run shows; the board never sends a grader to the browser. A machine that has the grader builds them when it publishes or validates the gym (`gymkit/examples.py`), keeping only cases the reference solution passes there, so exercises whose grader drives the solution its own way (a class, say), PyTorch exercises and C++ have none.
+**Try examples in browser.** On supported Python exercises, choose **⋯ → Try examples in browser** to run the built-in examples with [Pyodide](https://pyodide.org) and NumPy. This also works on phones and requires no online runner. Nothing is recorded, there are no time limits (a run that takes over 20 seconds is stopped), and an exercise that checks answers its own way may accept an answer that differs there. *Submit* grades. The first try downloads Python into the browser (about 10 MB, then cached). The examples are the same inputs and expected outputs Run shows; the board never sends a grader to the browser. A machine that has the grader builds them when it publishes or validates the gym (`gymkit/examples.py`), keeping only cases the reference solution passes there, so exercises whose grader drives the solution its own way (a class, say), PyTorch exercises and C++ have none.
 
-**Custom cases.** *Cases* (or the IDE's CASES tab) holds your own test cases for Run, prefilled from the problem's example. One JSON object per case, every argument by name; tensors are `{"tensor": [[1, 2], [3, 4]]}`, `{"randn": [64, 128], "seed": 1}`, `{"randint": [16], "low": 0, "high": 10}`, `{"zeros": [4]}`, `{"empty": [32]}` and so on (full format in `gymkit/cases.py`). The reference computes the expected output. Tick *Only my cases* to skip the built-in ones. On the command line: `gpu-gym run vector_add --cases my_cases.json --only-custom` (same flags for `llm-gym` and `algo-gym`).
+**Custom cases.** **⋯ → Custom cases** (or the IDE's CASES tab) holds your own test cases for Run, prefilled from the problem's example. One JSON object per case, every argument by name; tensors are `{"tensor": [[1, 2], [3, 4]]}`, `{"randn": [64, 128], "seed": 1}`, `{"randint": [16], "low": 0, "high": 10}`, `{"zeros": [4]}`, `{"empty": [32]}` and so on (full format in `gymkit/cases.py`). The reference computes the expected output. Tick *Only my cases* to skip the built-in ones. On the command line: `gpu-gym run vector_add --cases my_cases.json --only-custom` (same flags for `llm-gym` and `algo-gym`).
 
 **Browser IDE (optional).** Exercises open in a simple editor page by default. *IDE view* switches to a VS Code-style workspace (remembered per browser; *Simple view* switches back): explorer with every exercise and its files, problem and hints beside the code, tabs, output panel, status bar, Ctrl+P quick open, and completions for CUDA, C++, PyTorch, Triton and Python. Nothing to install. Locally, VS Code / Cursor work too: Ctrl+Shift+B submits the open exercise file in any gym; *Run Task → gym: run this file* is the debug run.
 
-**Editor layout.** On desktop, drag a divider or focus it and use the arrow keys to resize panes. Double-click the divider or press Enter to reset it. In the full editor and IDE, the layout buttons toggle the problem and output panes. Choose **Focus editor** or press **Cmd+Option+Enter** on Mac or **Ctrl+Alt+Enter** on Windows and Linux to maximize the editor. Run and Submit reveal the results. Use the same shortcut or **Exit focus** to restore your previous layout.
+**Editor layout.** On desktop, drag a divider or focus it and use the arrow keys to resize panes. Double-click the divider or press Enter to reset it. In the full editor, open **⋯** to toggle the problem and output panes or view past submissions under **Runs**. The IDE has its own pane controls. Choose **Focus editor** or press **Cmd+Option+Enter** on Mac or **Ctrl+Alt+Enter** on Windows and Linux to maximize the editor. Run and Submit reveal the results. Use the same shortcut or **Exit focus** to restore your previous layout.
 
 **Vim keys.** Choose **⋯ → Vim keybindings** to start in Normal mode. Press `i` to insert text and Escape to return to Normal mode. Use `:w` to save where Save is available. The browser remembers your pane sizes and Vim preference.
 
@@ -358,7 +371,7 @@ How essays are graded depends on whether the board has an Anthropic API key:
 
 ### Exercise coach
 
-Choose **Coach** in the IDE title bar or beside **Problem** in the simple editor. Both views offer authored hints one at a time. You can practice with self-check questions even without an AI provider. Asking for help never removes a previous achievement.
+In a code lab, open **Help** beside **Problem**. Reveal one hint at a time, open **Coach**, or choose **Editorial** when available. In the IDE, open **Coach** from the side panel. You can practice with self-check questions even without an AI provider. Asking for help never removes a previous achievement.
 
 With AI enabled, describe your approach or ask about a concept. **Review my approach** looks at your current draft. **Interview me** asks a question about your implementation. Explain your reasoning and choose **Check my reasoning** for feedback. **Explain my last failure** uses your own failed submission for the current language. Conversation drafts stay separate by exercise and language while the editor is open.
 

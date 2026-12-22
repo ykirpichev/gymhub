@@ -12444,7 +12444,7 @@ concepts: complexity, deque, heapq, OrderedDict, choosing structures
 > [!NOTE]
 > After this chapter you can:
 > - choose a container by the operation you repeat (lab *Build an LRU cache*)
-> - follow connections between things (labs *Find the cheapest route* and *Challenge: Which accounts belong together?*)
+> - follow connections between things (labs *Find the way through a warehouse*, *Find the cheapest route* and *Challenge: Which accounts belong together?*)
 > - reuse results of smaller problems (lab *Suggest the command they meant*)
 > - repair a binary search that never ends (lab *Repair: The search that never ends*)
 
@@ -12555,6 +12555,170 @@ The check `neighbor not in dist` does two things. It stops the search from going
 Each node enters the queue once, and each edge is looked at once from either side. The cost is O(nodes + edges), which is as good as it gets, since you have to look at everything once.
 
 BFS counts steps. If the connections have different lengths, the way with the fewest steps may not be the shortest. A later lesson in this chapter replaces the queue with a heap to handle that.
+
+## Find the way through a warehouse
+id: warehouse_steps
+difficulty: easy
+minutes: 18
+concepts: BFS, grids, queue
+
+A robot in a warehouse starts at `S` and has to reach `G`. It can move up, down, left or right, one square per step. It can't enter a square with a shelf (`#`), and it can't leave the plan.
+
+`solve(plan)` gets the plan as a list of texts, all of the same length. Return the smallest number of steps from `S` to `G`, or `None` if there is no way.
+
+```text
+S.#G
+..#.        7 steps, around the shelves
+....
+```
+
+This plan is `["S.#G", "..#.", "...."]`, and the result is `7`.
+
+A plan can have 200 rows and 200 columns.
+
+### Hints
+- Nobody gives you a graph here. What are the nodes, and which up to four neighbors does a square have?
+- A square is known by its row and its column. What can you use as a key in the dict of the distances?
+- What happens in Python if a robot in row 0 goes up, and you read `plan[-1]`? Which check do you need before you look at the square?
+- The rest is `distances` from the lesson. When can you stop?
+
+### Starter
+```python
+def solve(plan):
+    return None
+```
+
+### Solution
+```python
+from collections import deque
+
+
+def solve(plan):
+    for r, row in enumerate(plan):
+        if "S" in row:
+            start = r, row.index("S")
+    dist = {start: 0}
+    queue = deque([start])
+    while queue:
+        r, c = queue.popleft()
+        if plan[r][c] == "G":
+            return dist[r, c]
+        for nr, nc in [(r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)]:
+            if not (0 <= nr < len(plan) and 0 <= nc < len(plan[0])):
+                continue                        # outside of the plan
+            if plan[nr][nc] == "#" or (nr, nc) in dist:
+                continue                        # a shelf, or reached before
+            dist[nr, nc] = dist[r, c] + 1
+            queue.append((nr, nc))
+    return None
+```
+
+### Files
+```python file=problem.py
+import signal
+
+from gymkit.spec import Problem
+
+
+def _limited(fn, seconds=8):
+    # Processor time, not wall time: a busy machine must not fail a correct solution.
+    def stop(*_):
+        raise TimeoutError(f"still running after {seconds} s of processor time: is a square handled more than once?")
+    try:
+        old = signal.signal(signal.SIGPROF, stop)
+    except (ValueError, AttributeError):
+        return fn()
+    signal.setitimer(signal.ITIMER_PROF, seconds)
+    try:
+        return fn()
+    finally:
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.signal(signal.SIGPROF, old)
+
+
+def reference(plan):
+    squares = {(r, c): x for r, row in enumerate(plan) for c, x in enumerate(row) if x != "#"}
+    ring = {p for p, x in squares.items() if x == "S"}
+    seen, steps = set(ring), 0
+    while ring:
+        if any(squares[p] == "G" for p in ring):
+            return steps
+        ring = {q for r, c in ring for q in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)) if q in squares} - seen
+        seen |= ring
+        steps += 1
+    return None
+
+
+def call(module, args):
+    (plan,) = args
+    return _limited(lambda: module.solve(list(plan)))
+
+
+def cases():
+    n = 200
+    empty = ["S" + "." * (n - 1)] + ["." * n] * (n - 2) + ["." * (n - 1) + "G"]
+    snake = []
+    for r in range(n - 1):
+        snake.append("." * n if r % 2 == 0 else "#" * (n - 1) + "." if r % 4 == 1 else "." + "#" * (n - 1))
+    snake[0] = "S" + snake[0][1:]
+    snake[-1] = snake[-1][:-1] + "G"
+    rows = [
+        (["S.#G", "..#.", "...."], "around the shelves"),
+        (["SG"], "next to each other"),
+        (["S.G"], "one row"),
+        (["S", ".", "G"], "one column"),
+        (["S#G"], "no way"),
+        (["S..", "###", "..G"], "a wall across the plan"),
+        (["S#.", "##.", "..G"], "locked in"),
+        (["S...", "###.", "G..."], "only one gap"),
+        (["#G#", "...", ".S."], "goal in the first row"),
+        (["S.", "#.", "G#"], "corners don't count as neighbors"),
+        ([".#G", ".#.", "S#."], "the edges aren't connected"),
+        (empty, "200 x 200, empty"),
+        (snake, "200 x 199, one long way"),
+    ]
+    return [{"plan": p, "_name": name} for p, name in rows]
+
+
+def build():
+    return Problem(slug="warehouse_steps", title="Find the way through a warehouse", difficulty="easy",
+                   summary="BFS, grids, queue", params=["plan"], reference=reference, functional_cases=cases, call=call)
+```
+
+### Editorial
+Each free square is a node, and its neighbors are calculated instead of looked up:
+
+```python
+from collections import deque
+
+
+def solve(plan):
+    for r, row in enumerate(plan):
+        if "S" in row:
+            start = r, row.index("S")
+    dist = {start: 0}
+    queue = deque([start])
+    while queue:
+        r, c = queue.popleft()
+        if plan[r][c] == "G":
+            return dist[r, c]
+        for nr, nc in [(r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1)]:
+            if not (0 <= nr < len(plan) and 0 <= nc < len(plan[0])):
+                continue                        # outside of the plan
+            if plan[nr][nc] == "#" or (nr, nc) in dist:
+                continue                        # a shelf, or reached before
+            dist[nr, nc] = dist[r, c] + 1
+            queue.append((nr, nc))
+    return None
+```
+
+The rest is the search from the lesson. It explores the plan in rings, so the first time it takes `G` out of the queue, the distance is the smallest.
+
+The range check comes **before** `plan[nr][nc]`. Without it, going up from row 0 reads `plan[-1]`, the last row, and the robot walks through the wall of the building. No error tells you.
+
+Note the square in `dist` when you put it **into** the queue. If you wait until it comes out, up to four neighbors add it first, each copy adds its own neighbors, and on an empty plan the queue explodes.
+
+Maps in games, floods in a landscape and the "fill" tool of a painting program are the same problem.
 
 ## A stack of open questions
 id: py_monotonic
@@ -14076,11 +14240,11 @@ concepts: json, csv, parsing, serialization, encoding
 > - read JSON and CSV, and report bad rows clearly (labs *Clean the replica requests* and *Split a CSV record strictly*)
 > - walk through nested data with recursion (lab *Flatten a JSON config*)
 > - calculate with times in different zones (lab *Count events in a UTC window*)
-> - find patterns in text, and put text safely into a web page (labs *Summarize an access log* and *Challenge: Fill in a template*)
+> - find patterns in text, and put text safely into a web page (labs *Check product codes*, *Summarize an access log* and *Challenge: Fill in a template*)
 
 Inside your program there are numbers, lists and dates. A file or a network connection carries only text. Turning text into values is called **parsing**, and the way back is called serializing. For the common formats, the standard library does both.
 
-**JSON** describes nested data. Its objects, arrays, strings and numbers become dicts, lists, strings and numbers:
+**JSON** describes nested data. You stored your expenses in it in chapter 10. Its objects, arrays, strings and numbers become dicts, lists, strings and numbers:
 
 ```pycon
 >>> import json
@@ -14139,8 +14303,6 @@ print(people[0], problem[0])
 ```
 
 The program prints `{'id': 2, 'name': 'Lee, Ann', 'score': 7} 1`.
-
-`X if condition else Y` is an `if` in the form of an expression: it has the value `X` or `Y`.
 
 Convert **at the edge**. As soon as data comes in, turn strings into numbers, empty fields into `None` and names of states into enums, and reject what doesn't fit. The rest of the program then works with proper values. If the string `"7"` travels on, it will cause trouble far away, where `"7" > "10"` turns out to be true.
 
@@ -14426,6 +14588,8 @@ id: py_datetime
 minutes: 9
 summary: A clock reading isn't a moment until you know where the clock is.
 concepts: datetime, timezone, UTC, ISO 8601, timedelta
+
+In chapter 9 you calculated with days. Now the clock comes in, and it brings a new problem.
 
 "The server failed at 9:30." In Berlin or in New York? A clock reading alone doesn't fix a moment. You also need the distance to a common reference, **UTC**. In the usual notation, ISO 8601, the distance is written at the end: `2026-03-08T01:30:00-08:00` is a clock that is 8 hours behind UTC.
 
@@ -14727,8 +14891,8 @@ def solve(line):
 
 ## Regular expressions
 id: py_regex
-minutes: 12
-summary: Describe a text pattern in a small language, and take out the parts you need.
+minutes: 10
+summary: Describe a text pattern in a small language, and check or search a text with it.
 concepts: re, character classes, groups, fullmatch, raw strings
 
 You could write a scanner for lines such as `allow db.local:5432`. For flat patterns there's a shorter way: describe what the text looks like, and let the `re` module search for it. The description is a **regular expression**.
@@ -14739,7 +14903,8 @@ Most characters stand for themselves. A few have a special meaning, and nearly e
 |---|---|
 | `\d` `\w` `\s` | a digit, a word character (letter, digit, `_`), a whitespace character |
 | `[abc]` `[a-z]` `[^"]` | one of these, one from this range, anything except this |
-| `x*` `x+` `x?` `x{3}` | any number of `x`, at least one, at most one, exactly three |
+| `x*` `x+` `x?` | any number of `x`, at least one, at most one |
+| `x{3}` `x{2,3}` | exactly three `x`, two or three |
 | `a\|b` | `a` or `b` |
 | `( )` | a group: treat as one unit, and remember what it matched |
 | `.` and `\.` | any character, and a real dot |
@@ -14755,9 +14920,196 @@ Most characters stand for themselves. A few have a special meaning, and nearly e
 
 `m[0]` is the whole match, `m[1]` the first group. If nothing matches, the result is `None`, so check before you use it.
 
+The module has a function for each question:
+
+| You want | Write | You get |
+|---|---|---|
+| the first match, anywhere | `re.search(p, text)` | a match or `None` |
+| to know whether the **whole** text fits | `re.fullmatch(p, text)` | a match or `None` |
+| all matches as texts | `re.findall(p, text)` | a list |
+| all matches with their groups | `re.finditer(p, text)` | an iterator of matches |
+| to replace every match | `re.sub(p, new, text)` | a new text |
+
+If you use a pattern often, `re.compile(p)` gives you an object with the same functions as methods, such as `rule.fullmatch(text)`.
+
 The `r` before the string makes it **raw**: Python then leaves backslashes alone. Always write patterns that way.
 
-For a longer pattern, give the groups names and spread it over several lines. With `re.VERBOSE`, spaces and comments in the pattern are ignored:
+The program below reads table names from a restaurant. A rule such as "a letter, a dash, then a number of one or two digits, and perhaps `window` behind it" becomes one line:
+
+```python
+import re
+
+TABLE = re.compile(r"([A-F])-([0-9]{1,2})(?: (window|garden))?")
+
+
+def read_table(text):
+    m = TABLE.fullmatch(text)
+    if m is None:
+        return None                             # always check this first
+    return m[1], int(m[2]), m[3]
+
+
+assert read_table("B-7") == ("B", 7, None)      # a group that took no part is None
+assert read_table("Z-7") is None
+assert read_table("B-7 window please") is None  # fullmatch: all of it has to fit
+assert TABLE.match("B-7 window please")         # match: only the beginning has to fit
+print(read_table("C-12 garden"))
+```
+
+The program prints `('C', 12, 'garden')`.
+
+Read the pattern from left to right:
+
+| Piece | Means |
+|---|---|
+| `([A-F])` | group 1: one letter from `A` to `F` |
+| `-` | a dash |
+| `([0-9]{1,2})` | group 2: one or two digits |
+| `(?: ... )?` | everything in here together, or nothing; `(?:` groups without remembering |
+| `(window\|garden)` | group 3: one of these words |
+
+Two mistakes are common when a pattern should **validate** a text:
+
+- **Using `search` or `match`.** They are content if a part fits. Use `fullmatch`.
+- **Using `\d` for digits.** It also matches the digits of other scripts, such as `٤`. Write `[0-9]`, or pass `re.ASCII`.
+
+## Check product codes
+id: product_codes
+difficulty: easy
+minutes: 15
+concepts: regular expressions, groups, fullmatch
+
+A shop's product codes look like `TS-0042/XL`:
+
+| Part | Rule |
+|---|---|
+| kind | 2 or 3 letters from `A` to `Z` |
+| `-` | |
+| number | exactly 4 digits from `0` to `9` |
+| size | may be missing; otherwise `/` and one of `S`, `M`, `L`, `XL` |
+
+`solve(code)` returns `[kind, number, size]` with the number as an `int`. If the size is missing, it's `None`. If anything about the text doesn't fit, return `None`.
+
+`solve("TS-0042/XL")` gives `["TS", 42, "XL"]`, and `solve("CAP-1000")` gives `["CAP", 1000, None]`.
+
+### Hints
+- Write a pattern for each row of the table, and test it alone with `re.fullmatch`.
+- How do you say "2 or 3 times", and how "exactly 4 times"? The first table in the lesson has a row for both.
+- The `/` is allowed only together with a size. Which parts belong into one group that may be missing as a whole?
+- What do you get for a group that took no part in the match?
+
+### Starter
+```python
+import re
+
+
+def solve(code):
+    m = re.match(r"(\w+)-(\d+)", code)
+    return [m[1], int(m[2]), None]
+```
+
+### Solution
+```python
+import re
+
+CODE = re.compile(r"([A-Z]{2,3})-([0-9]{4})(?:/(S|M|L|XL))?")
+
+
+def solve(code):
+    m = CODE.fullmatch(code)
+    if m is None:
+        return None
+    return [m[1], int(m[2]), m[3]]
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+UPPER = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+DIGITS = set("0123456789")
+
+
+def solve(code):
+    front, slash, size = code.partition("/")
+    kind, dash, number = front.partition("-")
+    if not dash or not 2 <= len(kind) <= 3 or not set(kind) <= UPPER:
+        return None
+    if len(number) != 4 or not set(number) <= DIGITS:
+        return None
+    if slash and size not in ("S", "M", "L", "XL"):
+        return None
+    return [kind, int(number), size if slash else None]
+
+
+def cases():
+    rows = [
+        ("TS-0042/XL", "with a size"),
+        ("CAP-1000", "without a size"),
+        ("TS-0000/S", "number 0"),
+        ("TS-0042/M", "size M"),
+        ("TS-0042/L", "size L"),
+        ("T-0042", "one letter"),
+        ("TSHI-0042", "four letters"),
+        ("ts-0042", "small letters"),
+        ("TS-042", "three digits"),
+        ("TS-00421", "five digits"),
+        ("TS-0042/", "a slash without a size"),
+        ("TS-0042XL", "a size without a slash"),
+        ("TS-0042/XXL", "a size that doesn't exist"),
+        ("TS-0042/XL, sold out", "text behind it"),
+        ("my TS-0042", "text in front of it"),
+        ("TS-0042\n", "a line break at the end"),
+        ("ÄÖ-0042", "letters outside A to Z"),
+        ("TS-٠٠٤٢", "digits of another script"),
+        ("TS0042", "no dash"),
+        ("", "empty text"),
+    ]
+    return [{"code": c, "_name": n} for c, n in rows]
+
+
+def build():
+    return Problem(slug="product_codes", title="Check product codes", difficulty="easy",
+                   summary="regular expressions, groups, fullmatch", params=["code"], reference=solve,
+                   functional_cases=cases)
+```
+
+### Editorial
+Each part of the pattern is one row of the table:
+
+| Pattern | Part |
+|---|---|
+| `([A-Z]{2,3})` | the kind |
+| `-` | the dash |
+| `([0-9]{4})` | the number |
+| `(?:/(S\|M\|L\|XL))?` | slash and size together, or neither |
+
+```python
+import re
+
+CODE = re.compile(r"([A-Z]{2,3})-([0-9]{4})(?:/(S|M|L|XL))?")
+
+
+def solve(code):
+    m = CODE.fullmatch(code)
+    if m is None:
+        return None
+    return [m[1], int(m[2]), m[3]]
+```
+
+`fullmatch` returns `None` if anything is left over, so `TS-0042/XXL` and `TS-0042\n` are refused. With `match`, both would be accepted.
+
+`[0-9]` is clearer than `\d` here, because `\d` also accepts digits of other scripts. And `int` would convert them without complaint.
+
+A group that took no part gives `None`, which is just what the task wants for a missing size.
+
+## Longer patterns
+id: py_regex_long
+minutes: 10
+summary: Give the parts names, spread a pattern over several lines, and keep it from taking too much.
+concepts: re, named groups, VERBOSE, greedy matching, escapes
+
+A pattern for a whole line of a log gets long, and soon nobody can read it, not even its author. `m[4]` doesn't say what it is either. So for a longer pattern, give the groups names and spread it over several lines. With `re.VERBOSE`, spaces and comments in the pattern are ignored:
 
 ```python
 import re
@@ -14773,9 +15125,7 @@ m = RULE.fullmatch("allow db.local:5432")
 assert m["action"] == "allow" and m["host"] == "db.local" and int(m["port"]) == 5432
 assert RULE.fullmatch("deny web")["port"] is None
 assert RULE.fullmatch("drop web") is None
-
-assert RULE.match("deny web; rm -rf /")         # match: only the beginning has to fit
-assert not RULE.fullmatch("deny web; rm -rf /") # fullmatch: all of it has to fit
+assert RULE.fullmatch("deny web; rm -rf /") is None
 
 line = 'a="1" b="2"'
 assert re.findall(r'"(.*)"', line) == ['1" b="2']     # takes as much as possible
@@ -14787,13 +15137,9 @@ print(quoted.search(r'say "a \"b\" c" now')[1])
 
 The program prints `a \"b\" c`.
 
-`(?: )` groups without remembering, which keeps the other groups' numbers clean.
+`(?P<port> ... )` is a group with the name `port`, and `m["port"]` reads it.
 
-Three points cause most mistakes:
-
-- **To validate, use `fullmatch`.** `search` and `match` are content if a part fits.
-- **`*` and `+` are greedy.** They take as much as they can. Say what must not be inside, `[^"]*`, instead of `.*`.
-- **`\d` also matches digits of other scripts**, unless you pass `re.ASCII`.
+**`*` and `+` are greedy.** They take as much as they can. That's why `"(.*)"` found one long text, from the first quote to the last one. Say what must not be inside, `[^"]*`, instead of `.*`.
 
 Read the last pattern piece by piece, because the next lab needs one like it. Inside the quotes, each step takes either a character that is neither quote nor backslash, or a backslash together with whatever follows it. So `\"` is consumed as a pair and can't end the text.
 
@@ -15053,7 +15399,7 @@ Professional: Replace files safely, read only the end of a big one, split a byte
 
 ## Files, paths and safe replacement
 id: py_files
-minutes: 9
+minutes: 13
 summary: Work with paths and folders, and replace a file so that nobody ever sees half of it.
 concepts: pathlib, with, tempfile, os.replace, atomicity
 
@@ -15061,7 +15407,7 @@ concepts: pathlib, with, tempfile, os.replace, atomicity
 > After this chapter you can:
 > - replace a file so that a crash leaves the old or the new one (lab *Replace a file safely*)
 > - read only the part of a huge file that you need (lab *Show the last lines of a big file*)
-> - read and write binary data (labs *Split a byte stream into records* and *Recover a write-ahead log*)
+> - read and write binary data (labs *Read the size of a picture*, *Split a byte stream into records* and *Recover a write-ahead log*)
 > - accept files from strangers without opening a hole (lab *Review: Saving an upload*)
 
 In chapter 6 you read and wrote text files. Now a closer look at paths, and at what can go wrong while you write. A `Path` knows its parts, and `/` puts paths together, on every operating system:
@@ -15133,7 +15479,35 @@ The program prints `[6, 4]`.
 Two details make the difference between "usually works" and "works":
 
 - **Same folder.** Renaming is one step only within one file system. The system's folder for temporary files may be on another disk, and then `os.replace` fails.
-- **Clean up.** If writing fails, delete the temporary file and let the exception continue. `tempfile.mkstemp(dir=...)` picks a name that doesn't exist yet, so two programs can't write into the same draft.
+- **Clean up.** If writing fails, delete the temporary file and let the exception continue.
+
+For the draft you need a name that nobody else uses. `tempfile.mkstemp` creates such a file. It returns two things, the number under which the system has already opened it, and its path. `os.fdopen` turns the number into the file object you know:
+
+```pycon
+>>> import os, tempfile
+>>> number, draft = tempfile.mkstemp(dir=".")
+>>> with os.fdopen(number, "wb") as f:
+...     f.write("né\n".encode("utf-8"))
+4
+>>> os.path.exists(draft)
+True
+>>> os.unlink(draft)
+```
+
+`write` returns how much it has written: bytes for a file in binary mode, characters for one in text mode. In text mode, Windows also writes `\n` as two bytes, `\r\n`, unless you open the file with `newline="\n"`. In binary mode, what you write is what you get.
+
+Cleaning up has the same form every time. This is one of the few places for `except BaseException`. It also catches Ctrl+C (`KeyboardInterrupt`), which `except Exception` lets through. That's fine here, because the bare `raise` sends the same exception on:
+
+```text
+try:
+    ...                       # write the draft, then os.replace(draft, path)
+except BaseException:
+    os.unlink(draft)          # whatever went wrong: no draft stays behind
+    raise                     # and the caller hears about it
+```
+
+> [!NOTE]
+> A closed file isn't always on the disk yet. The system may keep it in memory for some seconds, and a power cut in that time loses it. For data that must survive one, call `f.flush()` and `os.fsync(f.fileno())` before you close the draft. The first hands Python's buffer to the system, the second waits until the disk has it.
 
 ## Replace a file safely
 id: safe_write
@@ -15471,7 +15845,7 @@ Decoding each block separately fails when a block starts inside `é`. Byte `0x0A
 
 ## Bytes and buffers
 id: py_bytes
-minutes: 9
+minutes: 10
 summary: Text is encoded as bytes. Collect incoming pieces in a buffer until a message is complete.
 concepts: bytes, bytearray, encode, decode, buffering
 
@@ -15537,6 +15911,15 @@ print(list(words([half[:1], half[1:]])))
 The program prints `['é']`.
 
 Decode only when the message is complete. Decoding each piece would fail on the last example, where a character is split between two pieces.
+
+Sometimes the bytes are simply not valid UTF-8, because they're damaged or in another encoding. You choose what happens then:
+
+| Write | Effect on `b"n\xff"` |
+|---|---|
+| `data.decode("utf-8")` | a `UnicodeDecodeError`, which is a kind of `ValueError` |
+| `data.decode("utf-8", errors="replace")` | `"n�"`: the character `�` stands for what couldn't be read |
+
+`open` accepts `errors="replace"` too. Use it for text that only people read, such as a log. For data your program relies on, take the error.
 
 There are two ways to make this very slow, and both are quadratic:
 
@@ -15681,15 +16064,15 @@ Decode complete records only. A chunk can end after the first byte of `ï`, and 
 
 The same loop, with a length prefix instead of a separator, reads most binary protocols. `asyncio.StreamReader.readuntil(b"\r\n")` and `socket.makefile` do this buffering for you.
 
-## Binary records with struct
+## Numbers in binary files
 id: py_struct
-minutes: 11
-summary: Store numbers in a fixed number of bytes, say how long each record is, and notice damage.
-concepts: struct, byte order, framing, crc32
+minutes: 8
+summary: Store numbers in a fixed number of bytes, and read them from any position.
+concepts: struct, byte order, binary formats
 
-A text format needs separators, and then the data must not contain them. Binary formats use another idea: write **how long** the record is, then the record. The reader takes the length first and then knows exactly how many bytes belong to it. This is called framing, and almost every file format and network protocol does it.
+In a text file, the number 1920 takes four bytes and 7 takes one. So you can't jump to the hundredth number. You have to read all of them and look for the separators.
 
-For that, a number has to occupy a fixed number of bytes. `struct` converts between numbers and bytes, following a format string:
+Pictures, sound and databases use **binary** formats. There, each number occupies a fixed number of bytes, and you know in advance where everything is. `struct` converts between numbers and bytes, following a format string:
 
 ```pycon
 >>> import struct
@@ -15708,6 +16091,165 @@ b'\x00\x00\x01\x02'
 | `f` `d` | 4, 8 | float |
 
 `unpack` always returns a tuple, because a format can hold several values: `">HI"` is a 2-byte number followed by a 4-byte one.
+
+As an example, take a small format for sound, a simplified form of WAV. Its description tells you what is where:
+
+| Position | Bytes | Content |
+|---|---|---|
+| 0 | 4 | the letters `RIFF` |
+| 4 | 2 | number of channels |
+| 6 | 4 | samples per second |
+
+```python
+import struct
+
+
+def read_sound(data):
+    if len(data) < 10 or data[:4] != b"RIFF":   # too short, or something else
+        return None
+    channels, rate = struct.unpack_from("<HI", data, 4)   # from position 4: 2 bytes, then 4
+    return channels, rate
+
+
+data = b"RIFF" + struct.pack("<HI", 2, 44100) + b"the sound itself..."
+assert struct.calcsize("<HI") == 6              # how many bytes the format takes
+assert read_sound(data[:9]) is None
+assert read_sound(b"RIFX" + data[4:]) is None
+assert struct.unpack_from(">HI", data, 4) == (512, 1152122880)   # the wrong byte order
+print(read_sound(data))
+```
+
+The program prints `(2, 44100)`.
+
+`unpack_from(format, data, position)` reads in the middle of the data without cutting out a piece first. The rest behind it doesn't matter. `unpack` is stricter: the data must have exactly the right length.
+
+If there are too few bytes, both raise a `struct.error`. It's not a `ValueError`, so check the length before you read.
+
+Most formats begin with a few fixed bytes, such as `RIFF`. Compare them first. If they don't fit, the numbers behind them mean nothing.
+
+## Read the size of a picture
+id: png_size
+difficulty: easy
+minutes: 15
+concepts: struct, bytes, binary formats
+
+A web page needs the width and height of each picture. Loading and decoding a whole picture for that would be a waste, because in a PNG file they're in the first 24 bytes:
+
+| Position | Bytes | Content |
+|---|---|---|
+| 0 | 8 | always `b"\x89PNG\r\n\x1a\n"` |
+| 8 | 4 | length of the first block |
+| 12 | 4 | always `b"IHDR"`, the name of the first block |
+| 16 | 4 | width |
+| 20 | 4 | height |
+
+The numbers are unsigned and big-endian.
+
+`solve(data)` gets the beginning of a file as `bytes` and returns `[width, height]`. If it isn't a PNG file, or if there are fewer than 24 bytes, return `None`.
+
+### Hints
+- Which slice of `data` contains the first 8 bytes? What can you compare it with?
+- Which code of `struct` stands for an unsigned number in 4 bytes? The table in the lesson has it.
+- `unpack_from(format, data, position)` can read two numbers in one call. What does the format look like, and where does it begin?
+- What does `struct` do if the data is too short? Can you find that out before it happens?
+
+### Starter
+```python
+import struct
+
+
+def solve(data):
+    return None
+```
+
+### Solution
+```python
+import struct
+
+
+def solve(data):
+    if len(data) < 24:
+        return None
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    width, height = struct.unpack_from(">II", data, 16)
+    return [width, height]
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+START = b"\x89PNG\r\n\x1a\n"
+
+
+def png(width, height, rest=b""):
+    return (START + (13).to_bytes(4, "big") + b"IHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big") + rest).hex()
+
+
+def reference(data_hex):
+    data = bytes.fromhex(data_hex)
+    if len(data) < 24 or not data.startswith(START) or data[12:16] != b"IHDR":
+        return None
+    return [int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")]
+
+
+def call(module, args):
+    got = module.solve(bytes.fromhex(args[0]))
+    return list(got) if isinstance(got, tuple) else got
+
+
+def cases():
+    rows = [
+        (png(640, 480), "exactly 24 bytes"),
+        (png(1920, 1080, bytes(range(200))), "more data behind it"),
+        (png(1, 70000), "more than two bytes for a number"),
+        (png(3_000_000_000, 1), "unsigned numbers"),
+        (png(640, 480)[:-2], "one byte is missing"),
+        (START.hex(), "only the first 8 bytes"),
+        ("", "an empty file"),
+        ((b"GIF89a" + bytes(30)).hex(), "a GIF file"),
+        ((START.replace(b"\r\n", b"\n") + bytes.fromhex(png(2, 3))[8:] + b"x").hex(), "damaged line ends"),
+        (png(640, 480).replace(b"IHDR".hex(), b"IDAT".hex()), "another block comes first"),
+    ]
+    return [{"data_hex": d, "_name": n} for d, n in rows]
+
+
+def build():
+    return Problem(slug="png_size", title="Read the size of a picture", difficulty="easy",
+                   summary="struct, bytes, binary formats", params=["data_hex"], reference=reference,
+                   functional_cases=cases, call=call)
+```
+
+### Editorial
+Check the length first, then the fixed parts, and only then believe the numbers:
+
+```python
+import struct
+
+
+def solve(data):
+    if len(data) < 24:
+        return None
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    width, height = struct.unpack_from(">II", data, 16)
+    return [width, height]
+```
+
+`">II"` reads two numbers of 4 bytes each, beginning at position 16. With `"<II"`, a width of 640 would become 2 147 614 720.
+
+The fixed bytes at the beginning of a file are called its **signature**. Those of PNG are chosen with care. The line breaks `\r\n` and `\n` in it notice if a program has treated the picture as text and "repaired" its line ends. Never trust the ending of the name: a file called `cat.png` can contain anything.
+
+With a real file, `open(path, "rb").read(24)` is all you need to read.
+
+## Records with a length and a checksum
+id: py_framing
+minutes: 10
+summary: Say how long each record is, notice where the file was cut off, and detect damage.
+concepts: framing, struct, crc32, crash recovery
+
+A text format needs separators, and then the data must not contain them. Binary formats use another idea: write **how long** the record is, then the record. The reader takes the length first and then knows exactly how many bytes belong to it. This is called framing, and almost every file format and network protocol does it.
 
 ```text
 kind   length        payload
@@ -15756,7 +16298,7 @@ Never trust a length you have read. If those bytes are damaged, the length may b
 
 A **checksum** detects damage inside a record. The writer calculates it from the payload and stores it as well. The reader calculates it again, and if the numbers differ, something has changed.
 
-`unpack_from(data, pos)` reads at a position without copying. The tempting alternative, cutting off each finished record with `data = data[n:]`, copies the rest of the file every time.
+`struct.Struct` prepares a format that you use often: `HEADER.size` is its length in bytes, and `HEADER.unpack_from(data, pos)` reads it at a position. The tempting alternative, cutting off each finished record with `data = data[n:]`, copies the rest of the file every time.
 
 ## Recover a write-ahead log
 id: wal_replay
@@ -16336,15 +16878,15 @@ Professional: SQL from the first SELECT to joins and window functions, in the da
 
 ## Tables, rows and SELECT
 id: py_sql_basics
-minutes: 9
+minutes: 11
 summary: Describe what you want and let the database find it: create a table, insert rows, filter and sort.
 concepts: SQL, tables, SELECT, WHERE, ORDER BY, primary key
 
 > [!NOTE]
 > After this chapter you can:
-> - store data in tables and get back exactly the rows you need
+> - store data in tables and get back exactly the rows you need (lab *Find the open invoices*)
 > - make several changes count as one (labs *Count page visits in SQLite* and *Challenge: Place an order*)
-> - combine tables and rank rows (lab *Report the last good deploy*)
+> - combine tables and rank rows (labs *Total up every customer* and *Report the last good deploy*)
 > - keep strangers from running their own SQL (lab *Review: Search for customers*)
 
 A file is fine for reading everything and writing everything. A **database** is for finding a few rows among millions, changing one of them safely, and letting several programs do so at once. The data is in tables. Each table has fixed columns and any number of rows.
@@ -16382,7 +16924,17 @@ A column has a type. SQLite knows few, and each has its partner in Python:
 | `BLOB` | `bytes` |
 | `NULL` | `None` |
 
-Text stands in **single** quotes, and equality is a single `=`.
+Text stands in **single** quotes, and equality is a single `=`. These are the conditions you can write after `WHERE`:
+
+| Condition | True if |
+|---|---|
+| `a = 1`, `a <> 1`, `a < 1`, `a >= 1` | equal, not equal, smaller, at least |
+| `a > 1 AND b = 'x'` | both are true |
+| `a > 1 OR b = 'x'` | at least one is true; put it in parentheses if there is an `AND` too |
+| `a BETWEEN 1 AND 5` | from 1 to 5, both included |
+| `b IN ('x', 'y')` | it's one of these |
+| `b LIKE 'D%'` | the text begins with `D`; `%` stands for any characters |
+| `a IS NULL`, `a IS NOT NULL` | there's no value, there is one |
 
 A **primary key** identifies a row. The database refuses a second row with the same key, and it can find a row by its key without reading the whole table.
 
@@ -16426,13 +16978,133 @@ The program prints `[(1, 900), (2, 400), (4, 700)] UNIQUE constraint failed: boo
 
 `NULL` means "unknown", like `None` in Python, and it comes back as `None`. Comparing anything with an unknown value is unknown as well, not true. So `year = NULL` finds nothing, and you write `IS NULL`.
 
-Without `ORDER BY` the database may return rows in any order it likes. If the order matters, ask for it.
+Without `ORDER BY` the database may return rows in any order it likes. If the order matters, ask for it. `ORDER BY year DESC, title` sorts by the year, the newest first, and by the title where the years are equal.
 
 Forgetting `WHERE` in an `UPDATE` or `DELETE` changes the whole table. Run a `SELECT` with the same condition first and look at what it finds.
 
+## Find the open invoices
+id: open_invoices
+difficulty: easy
+minutes: 12
+concepts: SELECT, WHERE, NULL, ORDER BY, LIMIT
+
+A small company keeps its invoices in this table:
+
+```sql
+CREATE TABLE invoices (
+    id       INTEGER PRIMARY KEY,
+    customer TEXT NOT NULL,
+    cents    INTEGER NOT NULL,
+    paid_on  TEXT               -- such as '2026-03-01', or NULL
+)
+```
+
+As long as nobody has paid, `paid_on` is `NULL`. Each morning somebody calls the three customers who owe the most.
+
+Write `open_invoices(db)`, which returns `id`, `customer` and `cents` of the unpaid invoices of **at least 5000 cents**. The largest comes first. If two are equal, the one with the smaller `id` comes first. Return at most three rows.
+
+Let the database choose, sort and stop. The result of `fetchall()` has the right form already.
+
+### Hints
+- Say the query as a sentence first: which columns, from which table, which rows, in which order, how many?
+- How do you ask for a missing value? Remember what `= NULL` finds.
+- Two conditions have to be true at the same time. The table in the lesson shows the word for that.
+- `ORDER BY` accepts more than one column. Which of the two needs `DESC`?
+
+### Starter
+```python
+def open_invoices(db):
+    return db.execute("SELECT * FROM invoices").fetchall()
+```
+
+### Solution
+```python
+def open_invoices(db):
+    return db.execute("""
+        SELECT id, customer, cents
+        FROM invoices
+        WHERE paid_on IS NULL AND cents >= 5000
+        ORDER BY cents DESC, id
+        LIMIT 3
+    """).fetchall()
+```
+
+### Files
+```python file=problem.py
+import sqlite3
+
+from gymkit.spec import Problem
+
+
+def reference(invoices):
+    rows = [[i, c, n] for i, c, n, paid in invoices if paid is None and n >= 5000]
+    return sorted(rows, key=lambda r: (-r[2], r[0]))[:3]
+
+
+def call(module, args):
+    (invoices,) = args
+    db = sqlite3.connect(":memory:")
+    try:
+        db.execute("CREATE TABLE invoices (id INTEGER PRIMARY KEY, customer TEXT NOT NULL, cents INTEGER NOT NULL, paid_on TEXT)")
+        db.executemany("INSERT INTO invoices VALUES (?, ?, ?, ?)", invoices)
+        db.commit()
+        fetched = [0]
+
+        def count_row(cursor, row):
+            fetched[0] += 1
+            return row
+
+        db.row_factory = count_row
+        got = [list(r) for r in module.open_invoices(db)]
+        if fetched[0] > 3:
+            raise AssertionError(f"fetched {fetched[0]} rows; let the database return only the three you need")
+        return got
+    finally:
+        db.close()
+
+
+def cases():
+    rows = [
+        ([[1, "Ann", 9000, None], [2, "Bo", 7000, "2026-03-01"], [3, "Cy", 12000, None]], "one is paid"),
+        ([[1, "Ann", 5000, None], [2, "Bo", 4999, None]], "exactly 5000 counts"),
+        ([[1, "Ann", 5100, None], [2, "Bo", 9000, None], [3, "Cy", 8000, None], [4, "Di", 7000, None], [5, "Ed", 10000, None]], "only three"),
+        ([[4, "Di", 6000, None], [2, "Bo", 6000, None], [3, "Cy", 6000, None], [1, "Ann", 6000, "2026-01-01"], [5, "Ed", 6000, None]], "equal amounts"),
+        ([[1, "Ann", 100000, None], [2, "Bo", 20000, None], [3, "Cy", 9000, None]], "sorted as numbers"),
+        ([[1, "Ann", 9000, "2026-03-01"]], "all paid"),
+        ([], "no invoices"),
+    ]
+    return [{"invoices": i, "_name": n} for i, n in rows]
+
+
+def build():
+    return Problem(slug="open_invoices", title="Find the open invoices", difficulty="easy",
+                   summary="SELECT, WHERE, NULL, ORDER BY, LIMIT", params=["invoices"], reference=reference,
+                   functional_cases=cases, call=call)
+```
+
+### Editorial
+The query follows the sentence in the task, one line for each part:
+
+```python
+def open_invoices(db):
+    return db.execute("""
+        SELECT id, customer, cents
+        FROM invoices
+        WHERE paid_on IS NULL AND cents >= 5000
+        ORDER BY cents DESC, id
+        LIMIT 3
+    """).fetchall()
+```
+
+- `paid_on = NULL` is never true, not even for a `NULL`. You'd get an empty list and no error.
+- `ORDER BY cents DESC, id` sorts by the amount, and by `id` only where the amounts are equal. `DESC` belongs to one column, so `id` still goes upwards.
+- `LIMIT` cuts after sorting. That's why you get the three largest and not any three.
+
+`SELECT *` returns all columns in the order of the table. In a program, name the columns you want. Then a new column in the table doesn't change your result.
+
 ## Parameters, transactions and upserts
 id: py_sqlite
-minutes: 10
+minutes: 11
 summary: Pass values safely, make several changes count as one, and insert or update in a single statement.
 concepts: parameters, SQL injection, transactions, commit, upsert
 
@@ -16487,6 +17159,14 @@ db.close()
 The program prints `{'bolt': 10, 'gear': 1, 'nut': 30}`.
 
 The last statement is an **upsert**: insert the row, and if the key exists already, update that row instead. Inside `DO UPDATE`, `count` is the value in the table and `excluded.count` the one you tried to insert.
+
+| If the key exists already | Write |
+|---|---|
+| raise an `IntegrityError` | `INSERT INTO t VALUES (?, ?)` |
+| keep the old row and go on | `INSERT INTO t VALUES (?, ?) ON CONFLICT (sku) DO NOTHING` |
+| change the old row | `INSERT INTO t VALUES (?, ?) ON CONFLICT (sku) DO UPDATE SET ...` |
+
+`db.execute(...)` returns a cursor, and its `rowcount` says how many rows the statement has added or changed. After `DO NOTHING` it's 1 for a new row and 0 for a known one. SQLite also has the shorter form `INSERT OR IGNORE INTO t ...`. It skips rows that break other rules too, such as `NOT NULL`, so check your values first.
 
 You could also `SELECT` first and then decide between `INSERT` and `UPDATE`. But between the two steps, another program can insert the same key. A single statement leaves no gap, and it's faster as well.
 
@@ -16638,7 +17318,7 @@ PostgreSQL has the same statement; there you write `visits.hits + 1` and `greate
 
 ## Group and join
 id: py_sql_queries
-minutes: 10
+minutes: 12
 summary: Summarize many rows into one per group, and combine tables without losing rows.
 concepts: GROUP BY, COUNT, LEFT JOIN, COALESCE, indexes
 
@@ -16710,15 +17390,164 @@ The second query contains three details that you'll use often:
 - **`COUNT(CASE WHEN … THEN 1 END)`** counts only rows with a condition. Without `ELSE`, the `CASE` gives `NULL` for all others, and `NULL`s aren't counted.
 - **`COALESCE(x, 0)`** returns the first of its arguments that isn't `NULL`.
 
+With a `LEFT JOIN`, the place of a condition matters. Suppose you want all sensors, but only readings above 4:
+
+| Condition on the right table | Sensor `c`, which has no readings |
+|---|---|
+| `... LEFT JOIN readings r ON r.sensor = s.name AND r.value > 4` | stays, with `NULL` |
+| `... LEFT JOIN readings r ON r.sensor = s.name WHERE r.value > 4` | is gone, because `NULL > 4` isn't true |
+
+`AS` gives a result column a name, as in `COUNT(r.at) AS n`. You can use it in `ORDER BY n DESC`.
+
 `sensors s` gives the table a short name for this query.
 
 An **index** is a sorted copy of some columns with pointers to the rows, like the index of a book. With it, the database finds the readings of one sensor by binary search. Without it, it reads the whole table.
 
 Resist the temptation to fetch all sensors and then run one query per sensor in a loop. Every query costs a trip to the database. With 500 sensors that's 501 trips, for something a join does in one.
 
+## Total up every customer
+id: customer_totals
+difficulty: medium
+minutes: 20
+concepts: LEFT JOIN, GROUP BY, COALESCE
+
+A shop has two tables:
+
+```sql
+CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE orders (
+    id       INTEGER PRIMARY KEY,
+    customer INTEGER NOT NULL,          -- the id of the customer
+    cents    INTEGER NOT NULL,
+    state    TEXT NOT NULL              -- 'paid', 'open' or 'cancelled'
+);
+```
+
+Write `customer_totals(db)`. It returns one row `(name, orders, cents)` for **every** customer: how many **paid** orders they have, and the sum of these.
+
+- A customer without a paid order is in the list too, with 0 and 0.
+- Two customers can have the same name. They are two rows.
+- The largest sum comes first. Equal ones go by name, then by the customer's `id`.
+- Run **one** query. The grader counts.
+
+### Hints
+- Begin with the names and all orders side by side, without grouping. Look at the result: which customers are missing?
+- Which kind of join keeps a customer without orders? What stands in the columns of the order then?
+- Put `state = 'paid'` after `WHERE`, and look at a customer who has only cancelled orders. Where else can the condition go?
+- What do you group by, if two people are called Ann?
+- `SUM` of nothing isn't 0. Which function from the lesson replaces it?
+
+### Starter
+```python
+def customer_totals(db):
+    return db.execute("""
+        SELECT c.name, COUNT(*), SUM(o.cents)
+        FROM customers c JOIN orders o ON o.customer = c.id
+        GROUP BY c.name
+    """).fetchall()
+```
+
+### Solution
+```python
+def customer_totals(db):
+    return db.execute("""
+        SELECT c.name, COUNT(o.id), COALESCE(SUM(o.cents), 0) AS total
+        FROM customers c
+        LEFT JOIN orders o ON o.customer = c.id AND o.state = 'paid'
+        GROUP BY c.id
+        ORDER BY total DESC, c.name, c.id
+    """).fetchall()
+```
+
+### Files
+```python file=problem.py
+import sqlite3
+
+from gymkit.spec import Problem
+
+SCHEMA = """
+CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE orders (id INTEGER PRIMARY KEY, customer INTEGER NOT NULL, cents INTEGER NOT NULL, state TEXT NOT NULL);
+"""
+
+
+def reference(customers, orders):
+    rows = []
+    for i, name in customers:
+        paid = [cents for _, customer, cents, state in orders if customer == i and state == "paid"]
+        rows.append((-sum(paid), name, i, len(paid)))
+    return [[name, n, -minus] for minus, name, _, n in sorted(rows)]
+
+
+def call(module, args):
+    customers, orders = args
+    db = sqlite3.connect(":memory:")
+    try:
+        db.executescript(SCHEMA)
+        db.executemany("INSERT INTO customers VALUES (?, ?)", customers)
+        db.executemany("INSERT INTO orders VALUES (?, ?, ?, ?)", orders)
+        db.commit()
+        queries = []
+        db.set_trace_callback(queries.append)
+        got = [list(r) for r in module.customer_totals(db)]
+        db.set_trace_callback(None)
+        if len(queries) > 1:
+            raise AssertionError(f"ran {len(queries)} queries; one is enough")
+        return got
+    finally:
+        db.close()
+
+
+def cases():
+    two = [[1, "Ann"], [2, "Bo"]]
+    rows = [
+        (two, [[1, 1, 500, "paid"], [2, 1, 700, "paid"], [3, 2, 900, "paid"]], "two customers"),
+        (two, [[1, 1, 500, "paid"]], "a customer without orders"),
+        (two, [[1, 1, 500, "paid"], [2, 1, 800, "open"], [3, 2, 900, "cancelled"]], "only paid orders count"),
+        ([[1, "Ann"], [2, "Bo"], [3, "Ann"]], [[1, 1, 500, "paid"], [2, 3, 900, "paid"], [3, 3, 100, "paid"]], "two people called Ann"),
+        ([[3, "Ann"], [2, "Cy"], [1, "Ann"], [4, "Bo"]], [[1, 3, 100, "paid"], [2, 1, 50, "paid"], [3, 1, 50, "paid"], [4, 2, 100, "paid"], [5, 4, 100, "paid"]], "equal sums"),
+        (two, [[1, 2, 0, "paid"]], "a free order is an order"),
+        (two, [], "no orders at all"),
+        ([], [], "no customers"),
+    ]
+    return [{"customers": c, "orders": o, "_name": n} for c, o, n in rows]
+
+
+def build():
+    return Problem(slug="customer_totals", title="Total up every customer", difficulty="medium",
+                   summary="LEFT JOIN, GROUP BY, COALESCE", params=["customers", "orders"], reference=reference,
+                   functional_cases=cases, call=call)
+```
+
+### Editorial
+Every detail of the query answers one line of the task:
+
+```python
+def customer_totals(db):
+    return db.execute("""
+        SELECT c.name, COUNT(o.id), COALESCE(SUM(o.cents), 0) AS total
+        FROM customers c
+        LEFT JOIN orders o ON o.customer = c.id AND o.state = 'paid'
+        GROUP BY c.id
+        ORDER BY total DESC, c.name, c.id
+    """).fetchall()
+```
+
+| Detail | Without it |
+|---|---|
+| `LEFT JOIN` | customers without orders are missing |
+| `o.state = 'paid'` after `ON` | in `WHERE`, it throws out customers without a paid order: their `o.state` is `NULL` |
+| `COUNT(o.id)` | `COUNT(*)` gives 1 for a customer without orders |
+| `COALESCE(..., 0)` | the sum of nothing is `NULL` |
+| `GROUP BY c.id` | grouping by the name makes one person out of two |
+
+The third column got a name with `AS total`, so that `ORDER BY` can use it.
+
+`SELECT c.name` with `GROUP BY c.id` is fine, since an `id` has exactly one name. SQLite would also let you select a column that has several values in the group, and then it picks one of them. Many other databases refuse that, and they're right.
+
 ## Rank rows with window functions
 id: py_sql_windows
-minutes: 9
+minutes: 10
 summary: Find the latest row of each group by numbering rows, and build a query from named steps.
 concepts: window functions, ROW_NUMBER, PARTITION BY, WITH
 
@@ -16737,6 +17566,15 @@ b       1   4       2
 ```
 
 `PARTITION BY` says what forms a group, and `ORDER BY` how to number inside it. Now "the latest" is simply `n = 1`.
+
+Numbering is only one of them. These are used most:
+
+| Function | The new column holds |
+|---|---|
+| `ROW_NUMBER() OVER (PARTITION BY sensor ORDER BY at)` | the position inside the group |
+| `COUNT(*) OVER (PARTITION BY sensor)` | the size of the group, the same in each of its rows |
+| `SUM(value) OVER (PARTITION BY sensor ORDER BY at)` | the running total up to this row |
+| `LAG(value) OVER (PARTITION BY sensor ORDER BY at)` | the value of the row before, or `NULL` in the first one |
 
 You can't write `WHERE n = 1` in the same query, because `WHERE` is evaluated before the numbering. You need two steps, and `WITH` gives the first one a name so that the second can use it like a table:
 
@@ -19730,7 +20568,7 @@ async def stream(fetch_page):
 
 ## Timeouts and cancellation
 id: py_cancel
-minutes: 11
+minutes: 12
 summary: Stop waiting after a while, take whichever task finishes first, and clean up the rest.
 concepts: wait_for, asyncio.wait, CancelledError, FIRST_COMPLETED
 
@@ -19804,9 +20642,16 @@ The program prints `['quick', 'late cancelled']`.
 
 `asyncio.wait` never raises what a task raised. Ask each finished task: `exception()` returns the exception or `None`, and `result()` returns the result or raises.
 
-If you wait in several rounds, be careful with the time. A fresh timeout of one second per round adds up. Calculate the **deadline** once, `loop.time() + limit`, and pass what's left in each round.
+If you wait in several rounds, be careful with the time. A fresh timeout of one second per round adds up. Calculate the **deadline** once, and pass what's left in each round:
 
-`except Exception` doesn't catch a `CancelledError`, on purpose: a task that should stop must not be kept alive by general error handling. If you catch it to clean up, raise it again.
+```text
+loop = asyncio.get_running_loop()               # loop.time() is the clock of the event loop, in seconds
+deadline = loop.time() + limit
+...
+done, pending = await asyncio.wait(pending, timeout=deadline - loop.time(), return_when=...)
+```
+
+`except Exception` doesn't catch a `CancelledError`, on purpose. Like `KeyboardInterrupt`, it's only a `BaseException`: a task that should stop must not be kept alive by general error handling. If you catch it to clean up, raise it again.
 
 From Python 3.11 on, `async with asyncio.timeout(1):` sets a limit for a whole block, and a `TaskGroup` waits for its tasks and cancels the others if one fails.
 
@@ -21444,7 +22289,7 @@ Professional project: order targets, skip what hasn't changed, run the rest in p
 
 ## Order work by dependencies
 id: py_project
-minutes: 11
+minutes: 12
 summary: Bring tasks into an order in which every task comes after the ones it needs, and detect cycles.
 concepts: graphs, topological sort, cycles, build tools
 
@@ -21515,7 +22360,15 @@ The duplicate `"calc"` in the list is a trap. If you count it twice and take it 
 
 Often several orders are valid. A build tool should give the same one every time, or its output changes for no reason. So decide on a rule. For "always the alphabetically smallest target that's ready", a queue isn't enough, because something that becomes ready later may have a smaller name. Which structure gives you the smallest of a changing collection?
 
-The standard library has `graphlib.TopologicalSorter` for everyday use.
+For everyday use, the standard library has this ready. It takes the same kind of dict:
+
+```pycon
+>>> from graphlib import TopologicalSorter
+>>> list(TopologicalSorter({"ml": ["stats"], "stats": ["calc"], "calc": []}).static_order())
+['calc', 'stats', 'ml']
+```
+
+It raises a `CycleError` if there is a cycle. In the next lab you write it yourself, since there you have to choose among several valid orders.
 
 ## Order the build
 id: build_order

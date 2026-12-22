@@ -224,6 +224,7 @@ async function check(browser, width) {
   }
   await page.locator("#btn-test").click();
   assert.equal(await page.locator("#banner a").getAttribute("href"),base+"/?signin=1#/gym/basics/double");
+  await page.getByRole("button", {name:"Help", exact:true}).click();
   await page.locator('[data-tab="tutor"]').click();
   await page.locator('#tab-tutor a').waitFor();
   await page.locator('[data-tab="hints"]').click();

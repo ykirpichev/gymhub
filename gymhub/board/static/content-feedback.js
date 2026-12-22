@@ -5,17 +5,19 @@
 // once; learners' comments are checked first. Uses app.js's api(), esc() and state.
 (function contentFeedback() {
   if (state.guest) return;
-  let lastQuote = "";
-  const button = document.createElement("button");
-  button.className = "content-comment-launch";
-  button.type = "button";
-  button.hidden = true;
-  button.title = "Comment on this page: what is wrong or unclear becomes an issue to improve it";
-  button.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-    <span>Comment</span>`;
+  const choice = document.createElement("dialog");
+  choice.className = "content-comment feedback-choice";
+  choice.setAttribute("aria-label", "Feedback");
+  choice.innerHTML = `<form method="dialog">
+    <header><strong>Feedback</strong><button aria-label="Close">×</button></header>
+    <button type="button" data-comment aria-describedby="comment-note"></button>
+    <p class="muted small" id="comment-note">Suggest a change to the content. Your comment and any selected text may appear in a public GitHub issue.</p>
+    <button type="button" data-report aria-describedby="report-note">Report a problem</button>
+    <p class="muted small" id="report-note">Send a private report or review past reports. Only you and board admins can see them.</p>
+  </form>`;
   const dialog = document.createElement("dialog");
   dialog.className = "content-comment";
+  dialog.setAttribute("aria-label", "Comment on this page");
   dialog.innerHTML = `<form method="dialog">
       <header><strong>Comment on this page</strong><button type="button" data-close aria-label="Close">×</button></header>
       <p class="muted small" data-where></p>
@@ -28,10 +30,7 @@
       <div class="content-comment-actions"><span role="status" data-status></span>
         <button type="button" class="ghost" data-close>Cancel</button><button class="primary" data-send>Send</button></div>
     </form>`;
-  const launch = document.createElement("div");
-  launch.className = "feedback-launch";
-  launch.append(button, learnerReports.button);
-  document.body.append(launch, dialog);
+  document.body.append(choice, dialog);
   const form = dialog.querySelector("form");
   const status = dialog.querySelector("[data-status]");
   const send = dialog.querySelector("[data-send]");
@@ -47,22 +46,38 @@
     const h = document.querySelector("#view h1, #view h2, .ide-title, h1");
     return (h?.textContent || document.title || "").trim().slice(0, 200);
   }
-  function refresh() {
-    launch.hidden = !(typeof state !== "undefined" && state.me) || dialog.open;
-    button.hidden = launch.hidden;
-  }
-  document.addEventListener("selectionchange", () => {
-    const text = selectedText();
-    if (text) lastQuote = text;
-    button.classList.toggle("has-selection", !!text);
-    button.querySelector("span").textContent = text ? "Comment on selection" : "Comment";
+  // Opening the account menu on a phone can collapse the selection.
+  const launcher = ".app-header [data-open-feedback], .ide-status [data-open-feedback]";
+  let quote = "";
+  document.addEventListener("pointerdown", event => {
+    if (event.target.closest(".user-menu") || event.target.closest(launcher)) {
+      if (!event.target.closest(".user-menu[open]")) quote = selectedText();
+    } else if (!choice.open) quote = "";
   });
-  window.addEventListener("hashchange", () => { lastQuote = ""; refresh(); });
-  setInterval(refresh, 1500);  // the signed-in state arrives after boot
-  // Keep the page's selection when the button is pressed.
-  button.addEventListener("mousedown", (event) => event.preventDefault());
-  button.addEventListener("click", () => {
-    const quote = selectedText() || lastQuote;
+  document.addEventListener("click", event => {
+    const button = event.target.closest(launcher);
+    if (!button || !state.me) return;
+    quote = selectedText() || quote;
+    const menu = button.closest(".user-menu");
+    if (menu) {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    }
+    choice.querySelector("[data-comment]").textContent = quote ? "Comment on selection" : "Comment on content";
+    choice.showModal();
+  });
+  window.addEventListener("hashchange", () => {
+    quote = "";
+    choice.close();
+    dialog.close();
+  });
+  choice.querySelector("[data-report]").onclick = () => {
+    choice.close();
+    quote = "";
+    learnerReports.open();
+  };
+  choice.querySelector("[data-comment]").onclick = () => {
+    choice.close();
     form.quote.value = quote;
     form.comment.value = "";
     status.textContent = "";
@@ -73,11 +88,10 @@
       ? "Becomes a public GitHub issue right away (no name or email), for the agents that fix content."
       : "We check it, then it becomes a public GitHub issue for the people and agents who fix content. Your name and email are not included.";
     dialog.showModal();
-    refresh();
     form.comment.focus();
-  });
+  };
   dialog.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => dialog.close()));
-  dialog.addEventListener("close", refresh);
+  choice.addEventListener("close", () => { quote = ""; });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (form.comment.value.trim().length < 3) { status.textContent = "Say what is wrong or unclear."; return; }
@@ -89,7 +103,6 @@
       status.innerHTML = esc(result.message || "Sent.") + (result.issue_url
         ? ` <a href="${esc(result.issue_url)}" target="_blank" rel="noopener">Issue #${esc(String(result.issue))}</a>` : "");
       send.textContent = "Sent";
-      lastQuote = "";
     } catch (error) {
       status.textContent = error.message || "Could not send. Your text is still here; try again.";
       send.disabled = false;
