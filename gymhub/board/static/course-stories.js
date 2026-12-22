@@ -111,7 +111,7 @@ const courseStories = {
     journey: "Start with syntax, types, control flow and functions. Build, test and debug with CMake and gdb. Work with strings, pointers and your own classes, then the standard containers and algorithms, graphs and other data structures, and advanced algorithms. Learn ownership, polymorphism, templates and iterators, files and time, exceptions, threads, atomics, thread pools and coroutines, bits and compile-time code, and what each standard from C++14 to C++26 added. Build a crash-safe key-value store, and finish with a price-time-priority order book.",
     reflect: "Which mistakes did the compiler catch, which needed a sanitizer, and which only a test with the right input?",
     chapters: {
-      cpp_program: "Compile programs and use types, arithmetic, branches and loops to count pages, classify HTTP statuses and check card numbers.",
+      cpp_program: "Compile programs and use types, arithmetic, branches and loops to count pages, classify HTTP statuses, check card numbers and find the longest outage.",
       cpp_basics: "Pass values and references to functions and validate ports.",
       cpp_headers: "Split a program into files, build and test it with CMake, write a test that catches eight planted bugs, and find a wrong average with a debugger.",
       cpp_strings: "Search, split and format std::string to format durations, read URL parameters and wrap text.",

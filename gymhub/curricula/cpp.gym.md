@@ -18,23 +18,96 @@ The board compiles labs as C++20 with g++. Lessons on C++23 and C++26 include lo
 - [FIX Trading Community standards](https://www.fixtrading.org/standards/): The message format behind the parsing lab.
 
 # 1 · First programs
-Compile and run programs: variables, types, arithmetic, branches and loops.
+Compile and run programs that calculate, make decisions and work through lists and text.
 
 ## Your first C++ program
 id: cpp_program
-minutes: 7
-summary: Compile and run a program, read its structure and let the compiler and sanitizers find mistakes.
-concepts: g++, main, #include, iostream, assert, compiler warnings
+minutes: 10
+summary: Compile and run a program, read its structure and learn which tool finds which mistake.
+concepts: g++, main, #include, iostream, functions, assert, compiler warnings
 
-You need a compiler. On Linux install `g++` (`sudo apt install g++`), on macOS run `xcode-select --install` (it provides `clang++`, which accepts the same flags), on Windows use WSL or MSYS2. Check with `g++ --version`; any GCC 11+ or Clang 14+ handles this course.
+**Goal:** compile and run a C++ program, and know what to read when it fails. You need a terminal and some experience in any programming language.
+
+In Python or JavaScript you hand your source file to another program, which runs it. In C++ you first translate the source into an **executable**, a file of machine instructions that the computer runs directly. The translator is the **compiler**. It checks the whole program before any of it runs, so many mistakes, such as a misspelled name or a value of the wrong kind, never reach your users.
+
+<figure class="diagram">
+<svg role="img" aria-label="The compiler turns hello.cpp into the executable hello, which prints output when it runs" viewBox="0 0 480 92" width="480" style="max-width:100%" text-anchor="middle">
+<rect x="4" y="14" width="112" height="46" rx="7" class="d-a"/>
+<text x="60" y="34" class="d-text d-bold">hello.cpp</text>
+<text x="60" y="51" class="d-muted">source you write</text>
+<path class="d-line" d="M120 37L176 37" marker-end="url(#d-arrow)"/>
+<text x="148" y="29" class="d-text">g++</text>
+<rect x="184" y="14" width="112" height="46" rx="7" class="d-b"/>
+<text x="240" y="34" class="d-text d-bold">hello</text>
+<text x="240" y="51" class="d-muted">executable</text>
+<path class="d-line" d="M300 37L356 37" marker-end="url(#d-arrow)"/>
+<text x="328" y="29" class="d-text">./hello</text>
+<rect x="364" y="14" width="112" height="46" rx="7" class="d-c"/>
+<text x="420" y="34" class="d-text d-bold">Hello</text>
+<text x="420" y="51" class="d-muted">output</text>
+<text x="148" y="82" class="d-muted">finds errors in the code</text>
+<text x="328" y="82" class="d-muted">finds errors in the run</text>
+</svg>
+<figcaption>Compile once, then run the executable as often as you like.</figcaption>
+</figure>
+
+### Set up a compiler
+
+| System | Install |
+|---|---|
+| Linux (Debian, Ubuntu) | `sudo apt install g++` |
+| macOS | `xcode-select --install`, which provides Clang. Its `g++` command accepts the flags used here. |
+| Windows | Install WSL and follow the Linux row, or use MSYS2. |
+
+Check it with `g++ --version`. This course needs GCC 11 or newer, or Clang 14 or newer.
+
+### The smallest useful program
 
 Save this as `hello.cpp`:
+
+```cpp
+#include <iostream>
+
+int main() {
+    std::cout << "Hello\n";
+}
+```
+
+Compile it, then run it:
+
+```sh
+g++ -std=c++20 hello.cpp -o hello
+./hello
+```
+
+It prints `Hello`. Each part has one job:
+
+| Part | What it does | Common mistake |
+|---|---|---|
+| `#include <iostream>` | Makes the standard input and output tools available | Leaving it out, so `std::cout` is unknown |
+| `int main() { }` | The function where the program starts | Naming it `Main`: C++ distinguishes upper and lower case |
+| `std::cout << x` | Writes `x` to the terminal. `std::` marks a name from the standard library. | Writing `>>`, which is for reading input |
+| `"Hello\n"` | Text in double quotes. `\n` starts a new line. | Using single quotes, which hold one character |
+| `;` | Ends a statement | Leaving it out: the error often points at the *next* line |
+
+### Add a function and a check
+
+A **function** gives a name to a piece of work. In C++ you state the type of every input and of the result:
+
+```cpp
+int area(int width, int height) {
+    return width * height;
+}
+```
+
+Read it as: `area` takes two whole numbers, `width` and `height`, and returns a whole number. `int` is the type of everyday whole numbers. A function must appear in the file before the code that calls it.
+
+`assert(condition)` states something that must be true. If it is false, the program stops and prints the line. The lessons use it to show facts you can check by running them. `//` starts a comment, which the compiler ignores.
 
 ```cpp
 #include <cassert>
 #include <iostream>
 
-// A function: name, parameter types, return type.
 int area(int width, int height) {
     return width * height;
 }
@@ -43,91 +116,242 @@ int main() {
     int w = 6;
     int h = 4;
     int result = area(w, h);
+    assert(result == 24);   // stops here if the area is wrong
     std::cout << w << " by " << h << " = " << result << '\n';
-    assert(result == 24);   // stops the program with a message if false
-    return 0;               // 0 tells the shell the program succeeded
 }
 ```
 
-Compile and run it:
+This program prints `6 by 4 = 24`.
+
+### Let the tools find mistakes
+
+Compile your own programs with this longer command:
 
 ```sh
 g++ -std=c++20 -Wall -Wextra -g -fsanitize=address,undefined hello.cpp -o hello
-./hello
 ```
 
-It prints `6 by 4 = 24`.
-
-| Piece | Meaning |
+| Flag | What it adds |
 |---|---|
-| `#include <iostream>` | Paste in the declarations of the standard stream library before compiling. |
-| `int area(int width, int height)` | A function taking two `int`s and returning an `int`. A function must be declared before it is called. |
-| `int main()` | Where execution starts. Returning from `main` ends the program. |
-| `std::cout << x` | Write `x` to standard output. `std::` is the namespace of the standard library. |
-| `'\n'` | A newline character. `std::endl` also flushes the stream, which is slower in loops. |
-| `;` | Ends every statement. Blocks `{ }` group statements and need no semicolon. |
+| `-std=c++20` | Uses the 2020 version of the language, as the labs do |
+| `-Wall -Wextra` | Warns about code that is allowed but probably wrong |
+| `-g` | Records line numbers, so error reports can name them |
+| `-fsanitize=...` | Adds checks while the program runs, such as reading outside a list. These checks are called **sanitizers**. |
 
-C++ is compiled ahead of time: `g++` turns the source into a native executable, and the type of every variable is fixed at compile time. Most mistakes show up as compiler errors or warnings, so build with `-Wall -Wextra` and read the first message, not the last. `-fsanitize=address,undefined` adds run-time checks for out-of-bounds access, use after free and signed overflow, the bugs the compiler can't see. Drop it (and add `-O2`) for a fast release build.
+For a program you release, replace the last two with `-O2`, which makes it faster.
 
-In the labs you write only the function the task asks for; the grader supplies `main`, compiles with g++ in C++20 mode, and calls your function with each test case.
+### Practice
 
-## Variables, types and arithmetic
+Make each change to the program above, compile it again, find the line number in the report, then undo the change.
+
+| Change | Found by | The report contains |
+|---|---|---|
+| Delete the `;` after `int h = 4` | the compiler | `expected ',' or ';'`, or `expected ';'` from Clang |
+| Add `int spare = 1;` inside `main` | a warning | `unused variable 'spare'` |
+| Return `width + height` | `assert`, when it runs | ``Assertion `result == 24' failed`` |
+
+When there are many compiler errors, fix the first one and compile again. Later errors often follow from it.
+
+In the labs you write only the function the task asks for, named `solve`. The grader supplies `main`, compiles your code as C++20 and calls `solve` with each test case.
+
+**Further reading:** [GCC warning options](https://gcc.gnu.org/onlinedocs/gcc/Warning-Options.html)
+
+## Variables and types
 id: cpp_variables
-minutes: 10
-summary: Fundamental types, initialization, auto, const and constexpr, integer division, overflow and conversions.
-concepts: int, double, auto, const, constexpr, casts, overflow
+minutes: 9
+summary: Choose a type by the values it must hold, initialize it, and mark what never changes.
+concepts: int, std::int64_t, double, bool, char, auto, const, constexpr
+
+**Goal:** choose the right type for a value and declare a variable safely. You need the previous lesson.
+
+A video site counts views in an `int`. The largest `int` is 2,147,483,647, so the next view doesn't fit and the count can no longer be trusted. In Python an integer grows as needed. In C++ every variable has a fixed type, and the type decides which values fit. So the first question is always: how large can this value get?
+
+### The types you will use most
+
+| Write | Holds | Use it for | Common mistake |
+|---|---|---|---|
+| `int retries = 3;` | About ±2.1 billion | Everyday whole numbers | Counting something that can pass 2 billion |
+| `std::int64_t views = 0;` | About ±9.2 × 10¹⁸ | Large counts, milliseconds, money in cents | Leaving out `#include <cstdint>` |
+| `std::size_t length = 12;` | Zero and up | Sizes and positions | Subtracting below zero, which gives a huge number |
+| `double ratio = 0.25;` | About 15 significant digits | Measurements and averages | Storing money, or comparing with `==` |
+| `bool ready = false;` | `true` or `false` | Conditions | Writing `=` where `==` was meant |
+| `char grade = 'A';` | One byte | One ASCII character | Expecting it to hold any Unicode character |
+
+The first word is the type, followed by the name of the variable and its first value. You will also see `long long`. It holds at least the same range as `std::int64_t`, and the labs use it for large numbers. The sizes above are for common 64-bit systems.
+
+<figure class="diagram">
+<svg role="img" aria-label="Memory used: char 1 byte, int 4 bytes, std::int64_t and double 8 bytes" viewBox="0 0 480 122" width="480" style="max-width:100%">
+<text x="118" y="26" class="d-text" text-anchor="end">char</text>
+<rect x="130" y="10" width="26" height="24" rx="3" class="d-a"/>
+<text x="350" y="26" class="d-muted">1 byte</text>
+<text x="118" y="64" class="d-text" text-anchor="end">int</text>
+<rect x="130" y="48" width="26" height="24" rx="3" class="d-b"/><rect x="156" y="48" width="26" height="24" rx="3" class="d-b"/><rect x="182" y="48" width="26" height="24" rx="3" class="d-b"/><rect x="208" y="48" width="26" height="24" rx="3" class="d-b"/>
+<text x="350" y="64" class="d-muted">4 bytes</text>
+<text x="118" y="102" class="d-text" text-anchor="end">int64_t, double</text>
+<rect x="130" y="86" width="26" height="24" rx="3" class="d-c"/><rect x="156" y="86" width="26" height="24" rx="3" class="d-c"/><rect x="182" y="86" width="26" height="24" rx="3" class="d-c"/><rect x="208" y="86" width="26" height="24" rx="3" class="d-c"/><rect x="234" y="86" width="26" height="24" rx="3" class="d-c"/><rect x="260" y="86" width="26" height="24" rx="3" class="d-c"/><rect x="286" y="86" width="26" height="24" rx="3" class="d-c"/><rect x="312" y="86" width="26" height="24" rx="3" class="d-c"/>
+<text x="350" y="102" class="d-muted">8 bytes</text>
+</svg>
+<figcaption>A type fixes how much memory a variable takes, and so which values fit in it.</figcaption>
+</figure>
+
+### Give every variable a value
+
+`int total;` inside a function creates a variable without a value. Reading it is a bug: you may get anything. Always write the first value where you declare the variable. This is called **initialization**.
+
+| Write | Meaning | When to use it |
+|---|---|---|
+| `int n = 3;` | `n` starts at 3 | The usual form |
+| `int n{3};` | The same, but a value that doesn't fit is an error | When you want that check: `int n{2.5};` doesn't compile |
+| `auto ratio = 0.25;` | The compiler takes the type from the value on the right, here `double` | When the type is long or obvious from the right side |
+| `const int limit = 100;` | `limit` can't change afterwards | Every variable that you don't intend to change |
+| `constexpr int kib = 1024;` | Also known while compiling | Fixed constants |
+
+`auto` doesn't make the variable flexible. Its type is still fixed, only not written out.
+
+### Floating point is approximate
+
+A `double` stores numbers in binary, and 0.1 has no exact binary form, just as ⅓ has no exact decimal form. So `0.1 + 0.2 == 0.3` is false. Compare with a small tolerance instead, and keep money as a whole number of cents.
+
+### The complete program
 
 ```cpp
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <iostream>
 
 int main() {
-    int count = 7;                  // signed, 32 bits on every mainstream platform
-    long long bytes = 5'000'000'000; // 64 bits; ' separates digits
-    double ratio = 0.25;            // 64-bit floating point
-    bool ok = true;
-    char grade = 'A';               // one byte; 'A' is the number 65
-    std::int64_t ts = 1'700'000'000'000;  // exact widths from <cstdint>
-    auto n = 42;                    // the type is deduced from the initializer: int
-    const int limit = 100;          // cannot be changed after initialization
-    constexpr int kib = 1 << 10;    // computed at compile time: 1024
+    std::int64_t views = 2'147'483'647;   // ' separates digits and has no effect
+    ++views;                              // add one: this would not fit in an int
+    assert(views == 2'147'483'648);
 
-    int x{3};                       // brace initialization refuses narrowing:
-    // int bad{2.5};                // error: double -> int loses data
+    const double price = 0.1 + 0.2;
+    assert(price != 0.3);
+    assert(std::abs(price - 0.3) < 1e-9); // close enough: the gap is below 0.000000001
 
-    assert(7 / 2 == 3);             // integer division truncates toward zero
-    assert(-7 / 2 == -3);
-    assert(-7 % 2 == -1);           // the remainder has the sign of the left side
-    assert(7 / 2.0 == 3.5);         // one double operand makes it floating point
-    assert(static_cast<double>(count) / 2 == 3.5);
-    assert(static_cast<int>(2.9) == 2);   // conversion to int truncates
-    assert(grade + 1 == 66);
-    assert(kib == 1024 && x == 3 && ok && n == 42 && limit == 100);
+    constexpr int kib = 1024;
+    auto cache = 8 * kib;                 // int, because both factors are int
+    bool large = cache > 4000;
+    char unit = 'B';
 
-    unsigned int u = 0;
-    u = u - 1;                      // unsigned arithmetic wraps: 4294967295
-    assert(u == 4294967295u);
-    int big = 2'000'000'000;
-    long long sum = static_cast<long long>(big) + big;   // widen before adding
-    assert(sum == 4'000'000'000);
-
-    count += 3;  ++count;  count *= 2;    // compound assignment and increment
-    std::cout << count << ' ' << bytes / 1'000'000'000 << ' ' << ratio * 4 << ' ' << ts % 1000 << '\n';
+    std::cout << views << ' ' << cache << unit << ' ' << large << '\n';
 }
 ```
 
-The program prints `22 5 1 0`.
+This program prints `2147483648 8192B 1`. A `bool` is written as `1` or `0`.
 
-**Pick types by range.** `int` holds about ±2.1 billion. Sizes, byte counts, timestamps in milliseconds and money in cents go in `long long` or `std::int64_t`. `std::size_t` is the unsigned type of sizes and indices that the standard containers return.
+### Practice
 
-**Signed overflow is undefined behavior.** `big + big` on two `int`s isn't "a negative number", it is a bug the optimizer may assume never happens. Convert one operand to the wider type first. Unsigned types wrap modulo 2ⁿ instead, which is defined but surprising: `s.size() - 1` is huge when `s` is empty.
+1. Change `kib` after its declaration with `kib = 1000;`. The compiler refuses, because `kib` is constant. Undo it.
+2. Change `views` to `int views{2'147'483'648};`. The compiler reports that the value doesn't fit. Write the same line with `=` instead of braces. Now it compiles, GCC doesn't even warn with the flags above, and the `assert` on the next lines finds a wrong value.
 
-**Conversions.** `static_cast<T>(x)` is the explicit conversion. Mixed arithmetic converts to the "bigger" type, and mixing signed with unsigned converts the signed value to unsigned: `-1 < 1u` is `false`. `-Wall -Wextra` warns about that comparison.
+**Further reading:** [Fundamental types](https://en.cppreference.com/w/cpp/language/types), [Always initialize an object](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Res-always)
 
-**`const` and `constexpr`.** Mark everything that doesn't change `const`. `constexpr` additionally requires a compile-time value, so it can size arrays and appear in templates.
+## Arithmetic, overflow and conversions
+id: cpp_arithmetic
+minutes: 9
+summary: Integer division and remainder, results that don't fit, and converting between types.
+concepts: integer division, remainder, overflow, static_cast, unsigned, std::pair
 
-**Floating point** is binary: `0.1 + 0.2 != 0.3`. Compare with a tolerance and never store money as `double`.
+**Goal:** calculate with whole numbers without losing a fraction or running out of range. You need the types from the previous lesson.
+
+A search page shows 3 results at a time. How many pages do 10 results need? `10 / 3` in C++ is `3`, not 3.33, and the tenth result has nowhere to go. Dividing two whole numbers drops the fraction. The **remainder** operator `%` tells you what was left over.
+
+<figure class="diagram">
+<svg role="img" aria-label="Ten results split into three full pages of three, with one left over" viewBox="0 0 480 82" width="480" style="max-width:100%" text-anchor="middle">
+<rect x="20" y="12" width="28" height="28" rx="3" class="d-a"/><rect x="50" y="12" width="28" height="28" rx="3" class="d-a"/><rect x="80" y="12" width="28" height="28" rx="3" class="d-a"/>
+<rect x="140" y="12" width="28" height="28" rx="3" class="d-a"/><rect x="170" y="12" width="28" height="28" rx="3" class="d-a"/><rect x="200" y="12" width="28" height="28" rx="3" class="d-a"/>
+<rect x="260" y="12" width="28" height="28" rx="3" class="d-a"/><rect x="290" y="12" width="28" height="28" rx="3" class="d-a"/><rect x="320" y="12" width="28" height="28" rx="3" class="d-a"/>
+<rect x="390" y="12" width="28" height="28" rx="3" class="d-c"/>
+<text x="184" y="66" class="d-text">10 / 3 = 3 full pages</text>
+<text x="404" y="66" class="d-text">10 % 3 = 1 left over</text>
+</svg>
+<figcaption>Division counts the full groups. The remainder is what doesn't fill a group.</figcaption>
+</figure>
+
+### Operators
+
+| Write | Meaning | Example | Watch for |
+|---|---|---|---|
+| `a + b`, `a - b`, `a * b` | Add, subtract, multiply | `6 * 4` is 24 | A result too large for the type |
+| `a / b` | Divide. Two whole numbers give a whole number. | `7 / 2` is 3, `-7 / 2` is -3 | A lost fraction, or division by zero |
+| `a % b` | Remainder of whole numbers | `7 % 2` is 1, `-7 % 2` is -1 | A negative `a` gives a negative or zero result |
+| `a += b` | Short for `a = a + b`. Also `-=`, `*=`, `/=`, `%=`. | `count += 3;` | |
+| `++a`, `--a` | Add or subtract one | `++count;` | |
+
+`*`, `/` and `%` are done before `+` and `-`. Use parentheses when a reader might have to think about it.
+
+### Results that don't fit
+
+When a calculation produces a value outside the range of its type, it **overflows**. What happens next depends on the type:
+
+| Type | On overflow | Example |
+|---|---|---|
+| `int`, `std::int64_t`, `long long` | **Undefined behavior**: the language promises nothing. You may see a wrong number, or the compiler may remove code that relied on the result. | Adding 1 to the largest `int` |
+| `std::size_t` and other `unsigned` types | Wraps around to the other end of the range | `0 - 1` becomes 18,446,744,073,709,551,615 |
+
+The compiler decides the type of a calculation from its operands, not from where you store the result. This line overflows before the value ever reaches `total`:
+
+```cpp
+int a = 2'000'000'000;
+long long total = a + a;                          // wrong: adds two ints
+```
+
+Convert one operand first. `static_cast<T>(x)` gives the value of `x` as type `T`:
+
+```cpp
+long long total = static_cast<long long>(a) + a;  // right: adds two long longs
+```
+
+### Conversions
+
+| Situation | What C++ does | What to write |
+|---|---|---|
+| `int` with `double` | Uses `double` | `static_cast<double>(sum) / count` keeps the fraction |
+| `double` to `int` | Drops the fraction: 2.9 becomes 2 | `static_cast<int>(x)`, so readers see it is intended |
+| `int` with `std::size_t` | Turns the `int` into an unsigned value, so -1 becomes huge | Keep both sides the same type. `-Wall -Wextra` warns about comparisons. |
+
+### Return two values
+
+A function returns one value. To return two numbers together, use `std::pair` from `<utility>`. Braces build the pair, and `.first` and `.second` read it.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <utility>
+
+// Splits minutes into whole hours and the minutes left over.
+std::pair<int, int> hours_and_minutes(int minutes) {
+    return {minutes / 60, minutes % 60};
+}
+
+int main() {
+    std::pair<int, int> t = hours_and_minutes(135);
+    assert(t.first == 2);
+    assert(t.second == 15);
+
+    int sum = 7, count = 2;
+    assert(sum / count == 3);                        // the fraction is lost
+    assert(static_cast<double>(sum) / count == 3.5); // converted before dividing
+
+    int a = 2'000'000'000;
+    long long total = static_cast<long long>(a) + a;
+    assert(total == 4'000'000'000);
+
+    std::cout << t.first << "h " << t.second << "m\n";
+}
+```
+
+This program prints `2h 15m`.
+
+### Practice
+
+1. Change `total` to `long long total = a + a;` and compile with the sanitizer flags from the first lesson. The run reports `signed integer overflow` with the line number. Undo it.
+2. Write `int round_up_to_hour(int minutes)`, which returns the number of hours needed to cover the minutes. Check it with `assert(round_up_to_hour(60) == 1);` and `assert(round_up_to_hour(61) == 2);`. The next lab needs the same idea.
+
+**Further reading:** [Arithmetic operators](https://en.cppreference.com/w/cpp/language/operator_arithmetic), [Don't mix signed and unsigned arithmetic](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Res-mix)
 
 ## Count result pages
 id: page_count
@@ -139,7 +363,7 @@ A search API returns `total` results, `per_page` at a time (`per_page ≥ 1`, `t
 
 `(10, 3)` gives `{4, 1}`. `(9, 3)` gives `{3, 3}`. `(0, 20)` gives `{0, 0}`.
 
-`total` can be as large as `LLONG_MAX`.
+`total` can be the largest `long long`, 9,223,372,036,854,775,807. Its name in C++ is `LLONG_MAX`.
 
 ### Hints
 - `total / per_page` counts full pages and `total % per_page` is what is left over.
@@ -216,17 +440,73 @@ int main() {
 ### Editorial
 Division and remainder split `total` exactly, with no rounding and no intermediate value larger than `total`. The rounding-up formula `(total + per_page - 1) / per_page` is correct in math and wrong in `long long`: for `total = LLONG_MAX` the sum overflows, which is undefined behavior for signed integers. A full last page is the case people get wrong: a remainder of 0 means the last page is full, unless there are no results at all.
 
-## Branches and loops
+## Make decisions
 id: cpp_control
-minutes: 9
-summary: if, switch, the conditional operator, while, for, range-for, break and continue.
-concepts: if, switch, while, for, range-for, break, continue
+minutes: 8
+summary: Choose what runs with if, switch and the conditional operator, and combine conditions safely.
+concepts: if, else, switch, conditional operator, logical operators, scope
+
+**Goal:** choose between actions with clear, complete conditions. You need functions and types from the previous lessons.
+
+A program that calls a web server gets a status code with every response: 200 means success, 404 means the page doesn't exist and 503 means the server is too busy. The program must do something different in each case. A missed case is a common cause of outages, for example a client that keeps retrying a request that can never succeed.
+
+### Conditions
+
+A condition is an expression that is `true` or `false`.
+
+| Write | True when | Common mistake |
+|---|---|---|
+| `a == b`, `a != b` | They are equal, or not equal | `if (a = 5)` stores 5 in `a` and is always true. `-Wall` warns. |
+| `a < b`, `a <= b`, `a > b`, `a >= b` | They are in that order | `0 < x < 10` doesn't test a range. Write `0 < x && x < 10`. |
+| `p && q` | Both are true. `q` is skipped if `p` is false. | Putting the safety check second: write `n != 0 && total / n > 5` |
+| `p \|\| q` | At least one is true. `q` is skipped if `p` is true. | `x == 1 \|\| 2` is always true. Write `x == 1 \|\| x == 2`. |
+| `!p` | `p` is false | `!x == 5` negates `x` first. Write `x != 5`. |
+
+### Three ways to choose
+
+| Form | Use it for | Watch for |
+|---|---|---|
+| `if (c) { } else if (d) { } else { }` | Ranges and combined conditions | Order matters: the first true condition wins |
+| `switch (x) { case 1: ... default: ... }` | One whole number or character compared with fixed values | Without `break` or `return`, the next `case` runs too |
+| `c ? a : b` | Choosing between two values in an expression | Nested ones are hard to read |
+
+In this `if`, the second test doesn't repeat `score < 90`. The program reaches it only when the first test failed:
+
+```cpp
+if (score >= 90) {
+    return "high";
+} else if (score >= 50) {
+    return "medium";
+}
+return "low";
+```
+
+In a `switch`, several labels can share one action:
+
+```cpp
+switch (day) {      // 0 is Monday, 6 is Sunday
+    case 5:
+    case 6:
+        return 0;   // both days
+    default:
+        return 8;   // every other value
+}
+```
+
+Running from one `case` into the next is called **fallthrough**. It is useful between stacked labels like `case 5:` and `case 6:`, and usually a bug after a statement.
+
+### Where a variable exists
+
+A variable declared inside `{ }` exists only until the closing brace. That region is its **scope**. Declare a variable in the smallest scope that needs it, so nothing else can change it by accident.
+
+### The complete program
+
+The functions return text, which has the type `std::string` from `<string>`. A later lesson in this chapter looks inside strings.
 
 ```cpp
 #include <cassert>
 #include <iostream>
 #include <string>
-#include <vector>
 
 std::string level(int score) {
     if (score >= 90) {
@@ -237,60 +517,39 @@ std::string level(int score) {
     return "low";
 }
 
-int weekday_hours(int day) {        // 0 = Monday ... 6 = Sunday
+int opening_hours(int day) {    // 0 is Monday, 6 is Sunday
     switch (day) {
         case 5:
         case 6:
-            return 0;               // no break needed after return
+            return 0;
         case 4:
-            return 6;
+            return 6;           // Friday closes early
         default:
             return 8;
     }
 }
 
 int main() {
-    assert(level(95) == "high" && level(50) == "medium" && level(3) == "low");
+    assert(level(90) == "high");
+    assert(level(89) == "medium");
+    assert(level(49) == "low");
+    assert(opening_hours(4) == 6);
+    assert(opening_hours(6) == 0);
 
-    int total = 0;
-    for (int d = 0; d < 7; ++d) total += weekday_hours(d);   // init; condition; step
-    assert(total == 38);
-
-    std::vector<int> latencies{12, 250, 31, 900, 45};
-    int slow = 0;
-    for (int ms : latencies) {      // range-for visits each element
-        if (ms < 100) continue;     // skip to the next element
-        ++slow;
-    }
-    assert(slow == 2);
-
-    int n = 1000, steps = 0;
-    while (n > 1) {                 // test first, then run the body
-        n /= 2;
-        ++steps;
-    }
-    assert(steps == 9);
-
-    int first_big = -1;
-    for (std::size_t i = 0; i < latencies.size(); ++i) {
-        if (latencies[i] > 200) { first_big = static_cast<int>(i); break; }   // leave the loop
-    }
-    assert(first_big == 1);
-
-    bool retry = steps > 5 && !latencies.empty();   // && and || stop early
-    std::cout << (retry ? "retry" : "give up") << '\n';      // condition ? a : b
+    int day = 2;
+    bool open = opening_hours(day) > 0;
+    std::cout << level(75) << ", " << (open ? "open" : "closed") << '\n';
 }
 ```
 
-The program prints `retry`.
+This program prints `medium, open`. The checks use 90, 89 and 49, the values next to each limit, because that is where mistakes with `>` and `>=` show up.
 
-**Conditions.** Comparisons (`== != < <= > >=`) give a `bool`. `&&` and `||` evaluate the right side only if needed, so `p != nullptr && p->ok` is safe. Write `==` in conditions: `if (x = 5)` assigns and is always true; `-Wall` warns.
+### Practice
 
-**`switch`** works on integers, characters and enums. Without `break` or `return`, execution falls through into the next `case`, which is how `case 5:` and `case 6:` share a body. Put a `default`.
+1. `opening_hours(9)` returns 8, although there is no day 9. Return -1 for any day outside 0 to 6, and add an `assert` for -1, 7 and 9.
+2. Delete `return 6;`. Compile with `-Wall -Wextra`. The program still builds, and Friday now runs into the `default` case, so the `assert` for day 4 fails. Undo it.
 
-**Loops.** `for (init; condition; step)` counts; range-for visits a container; `while` repeats while a condition holds; `do { } while (c);` runs the body at least once. Compare a signed counter against `size()` (unsigned) and the compiler warns: use `std::size_t i`, or a range-for when you don't need the index.
-
-A variable declared inside `{ }` lives until the closing brace. Declare variables in the smallest scope that needs them.
+**Further reading:** [`if`](https://en.cppreference.com/w/cpp/language/if), [`switch`](https://en.cppreference.com/w/cpp/language/switch)
 
 ## Decide what to do with an HTTP status
 id: status_class
@@ -382,54 +641,215 @@ int main() {
 ### Editorial
 Validate the range before anything else: `-200 / 100` is `-2` and `600 / 100` is `6`, which a class switch would treat as some class or the `default`. Special codes are checked before the class so they win over it; a `switch` with stacked labels says "any of these" without a chain of `||`. 304 (Not Modified) is a 3xx that isn't a redirect to follow, and 501 (Not Implemented) won't succeed on retry.
 
-## Characters and digits
-id: cpp_chars
-minutes: 6
-summary: char is a small integer: digit arithmetic, <cctype> checks and walking a string from the right.
-concepts: char, <cctype>, digit arithmetic, reverse iteration
+## Lists and loops
+id: cpp_loops
+minutes: 10
+summary: Store many values in a std::vector and visit them with range-for, for and while.
+concepts: std::vector, range-for, for, while, break, continue, index
+
+**Goal:** go through a list of values and stop or skip where needed. You need conditions from the previous lesson and `std::size_t` from the lesson on types.
+
+A server records how many milliseconds each request took: 12, 250, 31, 900, 45. How many were slow? You don't want a variable per request, and tomorrow there will be more of them. You need one variable that holds the whole list, and a way to repeat a step for each value.
+
+### `std::vector`: a list that can grow
+
+`std::vector<int>` from `<vector>` holds any number of `int` values, stored next to each other. Every element has the type named between `<` and `>`.
+
+<figure class="diagram">
+<svg role="img" aria-label="A vector of five values at positions 0 to 4; size is 5 and position 5 is outside" viewBox="0 0 480 98" width="480" style="max-width:100%" text-anchor="middle">
+<text x="40" y="22" class="d-muted">index</text><text x="40" y="54" class="d-muted">value</text>
+<text x="110" y="22" class="d-muted">0</text><text x="170" y="22" class="d-muted">1</text><text x="230" y="22" class="d-muted">2</text><text x="290" y="22" class="d-muted">3</text><text x="350" y="22" class="d-muted">4</text><text x="420" y="22" class="d-muted">5</text>
+<rect x="80" y="32" width="60" height="34" class="d-a"/><rect x="140" y="32" width="60" height="34" class="d-a"/><rect x="200" y="32" width="60" height="34" class="d-a"/><rect x="260" y="32" width="60" height="34" class="d-a"/><rect x="320" y="32" width="60" height="34" class="d-a"/>
+<text x="110" y="54" class="d-text">12</text><text x="170" y="54" class="d-text">250</text><text x="230" y="54" class="d-text">31</text><text x="290" y="54" class="d-text">900</text><text x="350" y="54" class="d-text">45</text>
+<rect x="390" y="32" width="60" height="34" class="d-box" stroke-dasharray="4 3"/><text x="420" y="54" class="d-muted">outside</text>
+<text x="230" y="88" class="d-text">size() is 5, so the last index is size() - 1 = 4</text>
+</svg>
+<figcaption>Positions start at 0. Reading index 5 of this vector is a bug.</figcaption>
+</figure>
+
+| Write | Meaning | Common mistake |
+|---|---|---|
+| `std::vector<int> v{12, 250};` | A vector with two values | `std::vector<int> v(12, 250);` holds twelve values, all 250 |
+| `v.size()` | The number of elements, as a `std::size_t` | `v.size() - 1` is huge when `v` is empty |
+| `v.empty()` | `true` if there are no elements | |
+| `v[i]` | The element at index `i` | Nothing checks `i`. Going outside is undefined behavior. |
+| `v.push_back(x);` | Adds `x` at the end | |
+
+### Choose a loop
+
+| Form | Use it when | Watch for |
+|---|---|---|
+| `for (int x : v) { }` | You need each value. This is a **range-for**. | `x` is a copy, so changing it doesn't change `v` |
+| `for (std::size_t i = 0; i < v.size(); ++i) { }` | You also need the position | `i <= v.size()` goes one too far |
+| `while (condition) { }` | You don't know the number of steps | Something in the body must make the condition false |
+| `do { } while (condition);` | The body must run at least once | Rarely needed |
+
+The `for` header has three parts: a start, a condition tested before each round, and a step done after each round. Start with a range-for, and use the index only when you need it.
+
+`break;` leaves the loop. `continue;` skips to the next round.
+
+### The complete program
+
+`const std::vector<int>& v` in the function below lets it read the caller's vector without copying it. Labs often declare inputs this way. Chapter 2 explains the `&`.
 
 ```cpp
 #include <cassert>
-#include <cctype>
 #include <iostream>
-#include <string>
+#include <vector>
 
-int digit_value(char c) { return c - '0'; }        // '7' - '0' == 7
+int count_slow(const std::vector<int>& v, int limit) {
+    int slow = 0;
+    for (int ms : v) {
+        if (ms > limit) ++slow;
+    }
+    return slow;
+}
 
-bool is_digit(char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; }
+// Index of the first value above the limit, or -1 if there is none.
+int first_slow(const std::vector<int>& v, int limit) {
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        if (v[i] > limit) return static_cast<int>(i);
+    }
+    return -1;
+}
 
 int main() {
-    assert(digit_value('7') == 7);
-    assert('A' < 'Z' && 'Z' < 'a');                // ASCII order: digits, upper case, lower case
+    std::vector<int> latencies{12, 250, 31, 900};
+    latencies.push_back(45);
+    assert(latencies.size() == 5);
 
-    std::string phone = "+1 (555) 010-9999";
-    std::string digits;
-    for (char c : phone) {
-        if (is_digit(c)) digits += c;
+    assert(count_slow(latencies, 100) == 2);
+    assert(first_slow(latencies, 100) == 1);
+    assert(first_slow(latencies, 1000) == -1);
+    assert(count_slow({}, 100) == 0);   // an empty vector: the body never runs
+
+    int size = 1000, halvings = 0;
+    while (size > 1) {
+        size /= 2;
+        ++halvings;
     }
-    assert(digits == "15550109999");
-
-    // walk from the right: pos 0 is the last character
-    int weighted = 0;
-    for (std::size_t pos = 0; pos < digits.size(); ++pos) {
-        char c = digits[digits.size() - 1 - pos];
-        weighted += (pos % 2 == 0 ? 1 : 3) * digit_value(c);
-    }
-    assert(weighted == 111);
-
-    std::string reversed(digits.rbegin(), digits.rend());
-    assert(reversed.front() == '9' && reversed.back() == '1');
-    std::cout << digits.size() << ' ' << weighted % 10 << '\n';
+    std::cout << count_slow(latencies, 100) << " slow, " << halvings << " halvings\n";
 }
 ```
 
-The program prints `11 1`.
+This program prints `2 slow, 9 halvings`.
 
-A `char` holds a small integer, and the digit characters `'0'` to `'9'` are consecutive, so `c - '0'` turns a digit character into its value. Test a range with `c >= '0' && c <= '9'`, or use `<cctype>`: `std::isdigit`, `std::isalpha`, `std::isspace`, `std::tolower`.
+### Practice
 
-The `<cctype>` functions take an `int` that must be a valid `unsigned char` value. A plain `char` may be signed, so a byte above 127 becomes negative and the call is undefined behavior. Cast first: `std::isdigit(static_cast<unsigned char>(c))`.
+1. Write `int slowest(const std::vector<int>& v)`, which returns the largest value, or -1 for an empty vector. Check it with the list above, a list of one value and an empty list.
+2. In `first_slow`, change `<` to `<=`. The check with the limit 1000 now reads index 5, which is outside, and yet the program may still pass, even with the sanitizers: a vector often reserves spare memory for growth, and index 5 falls in it. With GCC, add the flag `-D_GLIBCXX_ASSERTIONS`, which compares every index with the size. The run now stops with `__n < this->size()`. Undo the change and keep the flag for your own tests.
 
-To walk a string from the right, count a position `pos` from 0 and read `s[s.size() - 1 - pos]`. A loop `for (std::size_t i = s.size() - 1; i >= 0; --i)` never ends: an unsigned `i` is always `>= 0`, and `0 - 1` wraps around to a huge value. `rbegin()` and `rend()` give reverse iterators when you don't need the position.
+**Further reading:** [`std::vector`](https://en.cppreference.com/w/cpp/container/vector), [Prefer a range-for when there is a choice](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Res-for-range)
+
+## Characters and digits
+id: cpp_chars
+minutes: 8
+summary: Read a string character by character, turn digits into numbers and walk from the right.
+concepts: std::string, char, <cctype>, digit arithmetic, reverse loop
+
+**Goal:** check and convert text one character at a time, from either end. You need loops and indexes from the previous lesson.
+
+A form asks for a phone number and people type `+1 (555) 010-9999`. Before you can store it or calculate with it, you have to pick out the digits. The digits are also still characters: `'7'` is a symbol, not the number 7.
+
+### A string is a list of characters
+
+`std::string` from `<string>` works much like a vector of `char`.
+
+| Write | Meaning | Common mistake |
+|---|---|---|
+| `std::string s = "tea";` | Text with three characters | `'tea'` in single quotes isn't a string |
+| `s.size()`, `s.empty()` | Length, and whether it is zero | `size()` counts bytes: `"é"` in UTF-8 has size 2 |
+| `s[i]` | The character at index `i` | Reading past the end |
+| `s += c;` | Adds a character or a string at the end | `s += 7` adds the character with code 7, not `"7"` |
+| `for (char c : s) { }` | Visits each character | |
+
+### A character is a small number
+
+The computer stores each character as a number, its **code**. In ASCII, `'0'` is 48, `'1'` is 49 and so on up to `'9'`, which is 57. The digits follow each other, so subtracting `'0'` gives the value: `'7' - '0'` is `55 - 48`, which is 7.
+
+| You want | Write | Watch for |
+|---|---|---|
+| The value of a digit | `c - '0'` | Check first that `c` is a digit |
+| Is it a digit? | `c >= '0' && c <= '9'` | Comparing with `0` and `9`, the numbers |
+| Is it a letter or a space? | `std::isalpha(...)`, `std::isspace(...)` from `<cctype>` | The argument must be converted, as below |
+
+The `<cctype>` functions accept only codes from 0 up, plus one special value. A `char` above 127, such as part of `é`, can be negative, and then the call is undefined behavior. Convert it first: `std::isalpha(static_cast<unsigned char>(c))`.
+
+### Walk from the right
+
+Some rules count from the last character. The obvious loop never ends:
+
+```cpp
+for (std::size_t i = s.size() - 1; i >= 0; --i)   // wrong
+```
+
+`std::size_t` has no negative values, so `i >= 0` is always true, and after 0 comes a huge index. Count a distance from the right end instead:
+
+<figure class="diagram">
+<svg role="img" aria-label="The string 5047 with indexes 0 to 3 from the left and distances 3 to 0 from the right" viewBox="0 0 480 104" width="480" style="max-width:100%" text-anchor="middle">
+<text x="80" y="22" class="d-muted">index i</text><text x="80" y="54" class="d-muted">s[i]</text><text x="80" y="88" class="d-muted">from the right</text>
+<text x="180" y="22" class="d-muted">0</text><text x="240" y="22" class="d-muted">1</text><text x="300" y="22" class="d-muted">2</text><text x="360" y="22" class="d-muted">3</text>
+<rect x="150" y="32" width="60" height="34" class="d-a"/><rect x="210" y="32" width="60" height="34" class="d-a"/><rect x="270" y="32" width="60" height="34" class="d-a"/><rect x="330" y="32" width="60" height="34" class="d-c"/>
+<text x="180" y="54" class="d-text">'5'</text><text x="240" y="54" class="d-text">'0'</text><text x="300" y="54" class="d-text">'4'</text><text x="360" y="54" class="d-text">'7'</text>
+<text x="180" y="88" class="d-text">3</text><text x="240" y="88" class="d-text">2</text><text x="300" y="88" class="d-text">1</text><text x="360" y="88" class="d-text d-bold">0</text>
+</svg>
+<figcaption>The character at distance <code>pos</code> from the right is <code>s[s.size() - 1 - pos]</code>.</figcaption>
+</figure>
+
+```cpp
+for (std::size_t pos = 0; pos < s.size(); ++pos) {
+    char c = s[s.size() - 1 - pos];
+}
+```
+
+For an empty string the loop body never runs, so the subtraction is safe.
+
+### The complete program
+
+The last digit of many product codes is a **check digit**, chosen so that a weighted sum of all the digits ends in 0. A typing mistake usually breaks the sum. This program checks an EAN-13 barcode, whose weights from the right are 1, 3, 1, 3 and so on.
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <string>
+
+std::string only_digits(const std::string& text) {
+    std::string digits;
+    for (char c : text) {
+        if (c >= '0' && c <= '9') digits += c;
+    }
+    return digits;
+}
+
+int weighted_sum(const std::string& digits) {
+    int sum = 0;
+    for (std::size_t pos = 0; pos < digits.size(); ++pos) {
+        int value = digits[digits.size() - 1 - pos] - '0';
+        sum += (pos % 2 == 0) ? value : 3 * value;
+    }
+    return sum;
+}
+
+int main() {
+    assert(only_digits("+1 (555) 010-9999") == "15550109999");
+    assert(only_digits("none") == "");
+
+    std::string code = only_digits("4 006381 333931");
+    assert(code.size() == 13);
+    assert(weighted_sum(code) % 10 == 0);              // valid
+    assert(weighted_sum("4006381333932") % 10 != 0);   // last digit mistyped
+    std::cout << code << " sum " << weighted_sum(code) << '\n';
+}
+```
+
+This program prints `4006381333931 sum 90`.
+
+### Practice
+
+1. Write `bool all_digits(const std::string& text)`, which returns `false` for an empty string or if any character isn't a digit. Check it with `"0420"`, `"04a0"`, `"-5"` and `""`.
+2. In `weighted_sum`, remove `- '0'`. The sum becomes 1290 instead of 90, because the codes 48 to 57 are added instead of the values 0 to 9. Yet every check still passes: the extra 1200 also ends in 0. Add `assert(weighted_sum(code) == 90);` to catch the mistake, then undo it. A check is useful only if a wrong program can fail it.
+
+**Further reading:** [`std::string`](https://en.cppreference.com/w/cpp/string/basic_string), [`std::isdigit`](https://en.cppreference.com/w/cpp/string/byte/isdigit), which explains the conversion to `unsigned char`
 
 ## Check a card number with Luhn
 id: luhn_valid
@@ -554,6 +974,161 @@ int main() {
 
 ### Editorial
 Walking from the right makes "every second digit" a simple parity test on a digit counter. Counting characters instead of digits breaks on spaced input, and walking from the left gets the parity wrong for odd-length numbers. The reverse loop `for (std::size_t i = s.size(); i-- > 0;)` is the idiomatic way to count down with an unsigned index: `for (std::size_t i = s.size() - 1; i >= 0; --i)` never ends, because an unsigned value is always `>= 0`, and starts at a huge index when `s` is empty.
+
+## Chapter 1 review
+id: cpp_first_review
+minutes: 5
+summary: The chapter on one page, and a routine for problems that don't name the technique.
+concepts: review, choosing a type, choosing a loop, edge cases, testing
+
+**Goal:** choose the right tool from this chapter yourself. The next lab doesn't tell you which one to use.
+
+### Choose the tool
+
+| You need to | Use | Check |
+|---|---|---|
+| Count or add up | `int`, or `long long` if it can pass 2 billion | Is an operand converted *before* the calculation? |
+| Split into equal groups | `/` and `%` | What if nothing is left over? What if the total is 0? |
+| Keep a fraction | `static_cast<double>(a) / b` | Can `b` be 0? |
+| Test ranges | `if` and `else if` | The values on both sides of each limit |
+| Match fixed values | `switch` | Does every `case` end with `return` or `break`? |
+| Look at every value | `for (int x : v)` | Does it work for an empty list? |
+| Know the position too | `for (std::size_t i = 0; i < v.size(); ++i)` | `<`, not `<=` |
+| Remember something between rounds | A variable declared before the loop | When must it be reset? |
+| Read a digit | `c - '0'` | Is `c` known to be a digit? |
+| Return two values | `std::pair`, built with `{a, b}` | Are they in the order the task asks for? |
+
+### A routine for a new problem
+
+1. **Restate it.** Write down what goes in, what comes out, and what happens when there is nothing to report.
+2. **Work one example by hand.** Notice what you had to remember while reading from left to right. Each of those is a variable.
+3. **List the edge cases:** an empty input, a single value, the first and last positions, ties, and the values next to each limit.
+4. **Write the simplest version** and check it with `assert` on your example and your edge cases.
+5. **Compile with the sanitizer flags** and fix every warning before you submit.
+
+If you get stuck on step 2, return to the lesson that matches your example. You don't need anything from later chapters.
+
+## Find the longest outage
+id: longest_outage
+difficulty: easy
+minutes: 15
+summary: Report when the longest outage of a service started and how long it lasted.
+concepts: mixed practice
+
+A monitor sends a request to a service once a minute and records the HTTP status code of each response. It records `0` when no response arrives. A check **failed** if it recorded `0` or a code from 500 to 599. Every other code means the service was running.
+
+An outage is an unbroken run of failed checks. Return the longest one as `{start, length}`, where `start` is the index of its first check.
+
+- If several outages are equally long, return the earliest.
+- If no check failed, return `{-1, 0}`.
+
+`[200, 500, 0, 200, 503]` gives `{1, 2}`: checks 1 and 2 failed in a row. `[503, 200, 502]` gives `{0, 1}`. `[200, 404]` gives `{-1, 0}`.
+
+There can be 200,000 checks, and an outage can cover all of them.
+
+### Hints
+- Work through `[200, 500, 0, 200, 503]` by hand. What do you need to remember when you move from one check to the next?
+- You need the length of the outage you are in now, and the best outage so far. One of them goes back to 0 when a check succeeds.
+- If the outage you are in has length `run` and ends at index `i`, it started at `i - run + 1`. Compare after every check, so an outage that lasts until the end isn't missed.
+
+### Starter
+```cpp
+#include <utility>
+#include <vector>
+
+std::pair<int, int> solve(const std::vector<int>& checks) {
+    return {0, 0};
+}
+```
+
+### Solution
+```cpp
+#include <utility>
+#include <vector>
+
+std::pair<int, int> solve(const std::vector<int>& checks) {
+    int best_start = -1, best = 0;
+    int run = 0;   // length of the outage that ends at the current check
+    for (std::size_t i = 0; i < checks.size(); ++i) {
+        bool failed = checks[i] == 0 || checks[i] / 100 == 5;
+        run = failed ? run + 1 : 0;
+        if (run > best) {
+            best = run;
+            best_start = static_cast<int>(i) - run + 1;
+        }
+    }
+    return {best_start, best};
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(checks):
+    best_start, best, run = -1, 0, 0
+    for i, code in enumerate(checks):
+        run = run + 1 if code == 0 or 500 <= code <= 599 else 0
+        if run > best:
+            best_start, best = i - run + 1, run
+    return [best_start, best]
+
+
+CASES = [
+    [200, 500, 0, 200, 503],
+    [503, 200, 502],
+    [200, 404],
+    [],
+    [200],
+    [0],
+    [500, 599, 0],
+    [499, 500, 499],
+    [200, 599, 599, 404],
+    [200, 503, 200, 503, 503, 503],
+    [503, 503, 200, 0, 0, 200, 502, 502],
+    [0, 0, 0, 200, 500, 500],
+    [100, 301, 429, 408, 404],
+]
+
+
+def cases():
+    rng = random.Random(11)
+    out = [{"checks": c} for c in CASES]
+    for _ in range(30):
+        n = rng.randrange(1, 40)
+        out.append({"checks": [rng.choice([200, 204, 302, 404, 0, 500, 502, 503]) for _ in range(n)]})
+    out.append({"checks": [503] * 200_000})
+    return out
+
+
+def build():
+    return Problem(slug='longest_outage', title='Find the longest outage', difficulty='easy',
+                   summary='mixed practice', params=['checks'], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto checks = gym::as<std::vector<int>>(args[0]);
+        return gym::timed([&] { return solve(checks); });
+    });
+}
+```
+
+### Editorial
+Read the checks once and keep three numbers: the length of the current outage, the longest length so far and where that one started. A failed check makes the current outage one longer. Any other check resets it to 0.
+
+Updating the best result after every check, and not only when an outage ends, handles an outage that lasts until the final check without extra code after the loop. Comparing with `>` keeps the earliest of several equally long outages; `>=` would return the last. Starting `best_start` at -1 and `best` at 0 gives the right answer when nothing failed or the list is empty.
+
+Integer division from the paging lab makes the range test short: `code / 100 == 5` is true for exactly 500 to 599. The test for `0` has to be separate, because `0 / 100` is 0, as it is for every number below 100.
+
+Starting a new scan at every index also gives the right answers, but an outage that covers all 200,000 checks then takes about 20 billion steps. One pass takes 200,000.
 
 # 2 · Functions and references
 Pass and return values, split a program into files and build it.

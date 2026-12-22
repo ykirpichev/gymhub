@@ -45,7 +45,7 @@ def test_activities(course):
     lab_counts = {
         "python": 57,
         "rust": 45,
-        "cpp": 77,
+        "cpp": 78,
         "rattle": 67,
     }
     assert len(labs) == lab_counts[course.id]
@@ -65,7 +65,7 @@ def test_activities(course):
               "rattle": ["first_program", "syntax_units", "dock_contract", "space_left", "native_proof",
                          "dock_borrow", "dequeue", "loop_invariant", "peak_proof", "clamp_proof", "admit_batch", "dock_shift", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
-              "cpp": ["cpp_program", "page_count", "cpp_basics", "catch_bugs", "cpp_strings", "cpp_pointers", "cpp_classes",
+              "cpp": ["cpp_program", "page_count", "longest_outage", "cpp_basics", "catch_bugs", "cpp_strings", "cpp_pointers", "cpp_classes",
                       "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "kv_store", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
@@ -210,17 +210,18 @@ def test_cpp_lesson_programs(course, tmp_path):
         if course.meta(slug)["kind"] != "lesson" or slug in EXPERIMENTS:
             continue
         statement = course.statement(slug)
-        for source in re.findall(r"```cpp\n(.*?)```", statement, re.S):
-            if "int main(" not in source or '#include "' in source:
-                continue
+        sources = [source for source in re.findall(r"```cpp\n(.*?)```", statement, re.S)
+                   if "int main(" in source and '#include "' not in source]
+        outputs = re.findall(r"prints `([^`]*)`", statement) if sources else []
+        assert len(outputs) == len(sources), slug
+        for source, printed in zip(sources, outputs):
             binary = tmp_path / slug
             subprocess.run(["g++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
                             "-x", "c++", "-", "-o", str(binary)], input=source, text=True, check=True)
             run = subprocess.run([binary], capture_output=True, text=True, check=True)
-            [printed] = re.findall(r"prints `([^`]*)`", statement)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 79, checked
+    assert len(checked) == 82, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")

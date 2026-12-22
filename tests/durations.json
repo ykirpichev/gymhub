@@ -142,6 +142,7 @@
 "tests/test_cpp_course_mutants.py::test_rejects[ledger_balance]": 25.0,
 "tests/test_cpp_course_mutants.py::test_rejects[link_groups]": 50.0,
 "tests/test_cpp_course_mutants.py::test_rejects[live_counts]": 51.9,
+"tests/test_cpp_course_mutants.py::test_rejects[longest_outage]": 25.0,
 "tests/test_cpp_course_mutants.py::test_rejects[lru_cache]": 42.0,
 "tests/test_cpp_course_mutants.py::test_rejects[luhn_valid]": 25.4,
 "tests/test_cpp_course_mutants.py::test_rejects[make_alarm]": 19.1,

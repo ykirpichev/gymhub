@@ -32,6 +32,14 @@ MUTANTS = {
         "skips letters": ("return false;", "continue;"),
         "10 stays 10": ("if (d > 9)", "if (d > 10)"),
     },
+    "longest_outage": {
+        "returns the last of equal outages": ("run > best", "run >= best && run > 0"),
+        "a missing response counts as running": ("checks[i] == 0 || ", ""),
+        "every code from 400 up is a failure": ("checks[i] / 100 == 5", "checks[i] >= 400"),
+        "adds up separate outages": ("failed ? run + 1 : 0", "failed ? run + 1 : run"),
+        "returns the end of the outage": (" - run + 1;", ";"),
+        "misses an outage that lasts until the end": ("i < checks.size()", "i + 1 < checks.size()"),
+    },
     "clamp_all": {
         "changes a copy": ("for (int& x", "for (int x"),
         "counts values on the limit": ("if (y != x)", "if (x <= lo || x >= hi)"),
