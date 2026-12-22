@@ -148,6 +148,7 @@
 "tests/test_cpp_course_mutants.py::test_rejects[make_alarm]": 19.1,
 "tests/test_cpp_course_mutants.py::test_rejects[max_by]": 22.9,
 "tests/test_cpp_course_mutants.py::test_rejects[merge_intervals]": 41.8,
+"tests/test_cpp_course_mutants.py::test_rejects[merge_late]": 28.0,
 "tests/test_cpp_course_mutants.py::test_rejects[order_book]": 43.2,
 "tests/test_cpp_course_mutants.py::test_rejects[owned_slab]": 26.9,
 "tests/test_cpp_course_mutants.py::test_rejects[p99]": 17.3,

@@ -134,6 +134,17 @@ MUTANTS = {
         "drops the first value": ("while (i > 0 &&", "while (i > 1 &&"),
         "never replaces the largest": ("if (cap == 0 || data[cap - 1] <= x) return cap;", "return cap;"),
     },
+    "merge_late": {
+        "ignores the capacity": ("if (m > cap - n) return n;", ""),
+        "refuses an exact fit": ("m > cap - n", "m >= cap - n"),
+        "adds what fits": ("if (m > cap - n) return n;", "if (m > cap - n) m = cap - n;"),
+        "stops when the buffer is used up": ("while (j > 0)", "while (i > 0 && j > 0)"),
+        "reads before the buffer": ("i > 0 && data[i - 1]", "data[i - 1]"),
+        "merges from the front": ("std::size_t to = i + j - 1;\n        if (i > 0 && data[i - 1] > late[j - 1]) {\n            data[to] = data[i - 1];\n            --i;",
+                                  "std::size_t to = n + m - i - j;\n        if (i > 0 && data[n - i] < late[m - j]) {\n            data[to] = data[n - i];\n            --i;",
+                                  "data[to] = late[j - 1];", "data[to] = late[m - j];"),
+        "returns the number added": ("return n + m;", "return m;"),
+    },
     "token_bucket": {
         "drops fractions of a token": ("milli_ + std::min(elapsed, to_full) * rate_)", "milli_ + std::min(elapsed, to_full) * rate_ / 1000 * 1000)"),
         "overflows after a long pause": ("std::min(elapsed, to_full) * rate_", "elapsed * rate_"),

@@ -3755,76 +3755,214 @@ Three details decide the odd cases:
 # 5 · Arrays, pointers and memory
 Addresses, pointer arithmetic, the stack and the heap: what the containers hide.
 
-## Arrays, pointers and the free store
+## Pointers
 id: cpp_pointers
-minutes: 11
-summary: Built-in arrays, std::array, pointers and pointer arithmetic, nullptr, const pointers, the stack and the heap.
-concepts: arrays, std::array, pointers, nullptr, pointer arithmetic, new, delete, heap
+minutes: 8
+summary: Store the address of an object, follow it, handle nullptr, and choose between a pointer and a reference.
+concepts: pointers, address-of, dereference, nullptr, const pointers, arrow operator
+
+**Goal:** read and write code that uses addresses. You need references from chapter 2.
+
+You write a function that finds a user by name and lets the caller change that user. It can't return a copy, because the changes would be lost. It can't return a reference either, because sometimes there is no such user, and a reference must always refer to something. A **pointer** can do both: it says where an object is, or that there is none.
+
+### An address in a variable
+
+Every object is stored somewhere in memory, and that place has a number, its **address**. A pointer is a variable that holds an address.
+
+<figure class="diagram">
+<svg role="img" aria-label="The pointer p holds address 1000, where the int variable hits with value 7 is stored" viewBox="0 0 480 100" width="480" style="max-width:100%" text-anchor="middle">
+<text x="130" y="18" class="d-muted">int* p = &amp;hits;</text><rect x="80" y="28" width="100" height="40" rx="4" class="d-c"/><text x="130" y="53" class="d-text">1000</text><text x="130" y="88" class="d-muted">p, an address</text>
+<path class="d-line" d="M184 48L292 48" marker-end="url(#d-arrow)"/><text x="238" y="40" class="d-text">*p</text>
+<text x="350" y="18" class="d-muted">address 1000</text><rect x="300" y="28" width="100" height="40" rx="4" class="d-a"/><text x="350" y="53" class="d-text">7</text><text x="350" y="88" class="d-muted">hits, an int</text>
+</svg>
+<figcaption><code>p</code> is the address. <code>*p</code> is the object at that address.</figcaption>
+</figure>
+
+| Write | Meaning | Common mistake |
+|---|---|---|
+| `int* p = &hits;` | `p` holds the address of `hits` | `int* a, b;` makes `b` a plain `int` |
+| `*p` | The object `p` points to: read or write it | Using it when `p` points to nothing |
+| `p = &misses;` | `p` now points to another object | Expecting `hits` to change |
+| `int* p = nullptr;` | `p` points to nothing | Leaving out the value, so that `p` holds a random address |
+| `if (p != nullptr)`, `if (p)` | Does it point to something? | |
+| `u->name` | Member `name` of the object `u` points to, short for `(*u).name` | `u.name`, which doesn't compile |
+
+The `&` has two jobs. In a type, `int& r` makes a reference. In front of a variable, `&hits` takes its address.
+
+### Pointer or reference?
+
+| | Reference `T&` | Pointer `T*` |
+|---|---|---|
+| Can be "nothing" | No | Yes, `nullptr` |
+| Can refer to another object later | No | Yes |
+| Use it for | Almost every parameter | An optional object, or a link that changes |
+
+Following a null pointer is undefined behavior and usually ends the program. A function that takes or returns a pointer should say in a comment whether it can be null. Check before you follow one that can.
+
+### What can change?
+
+Read the declaration from right to left.
+
+| Write | Can change `*p`? | Can change `p`? |
+|---|---|---|
+| `int* p` | Yes | Yes |
+| `const int* p`: pointer to a constant `int` | No | Yes |
+| `int* const p`: constant pointer to an `int` | Yes | No |
+
+You will use the second form most often. Like `const T&`, it promises to read only.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct User {
+    std::string name;
+    int logins;
+};
+
+// The user with this name, or nullptr if there is none.
+User* find_user(std::vector<User>& users, const std::string& name) {
+    for (User& u : users) {
+        if (u.name == name) return &u;
+    }
+    return nullptr;
+}
+
+int main() {
+    int hits = 7, misses = 2;
+    int* p = &hits;
+    *p += 1;
+    assert(hits == 8);
+    p = &misses;                    // points elsewhere; hits stays 8
+    assert(*p == 2 && hits == 8);
+
+    const int* reader = &hits;      // reads hits, can't change it
+    assert(*reader == 8);
+
+    std::vector<User> users{{"ana", 3}, {"bo", 0}};
+    User* ana = find_user(users, "ana");
+    if (ana != nullptr) ana->logins += 1;
+    assert(users[0].logins == 4);
+    assert(find_user(users, "cy") == nullptr);
+
+    std::cout << users[0].name << ' ' << users[0].logins << '\n';
+}
+```
+
+This program prints `ana 4`.
+
+### Practice
+
+1. In `find_user`, change `User& u` to `User u`. The compiler warns that you return the address of a local variable: `u` is now a copy that disappears. Undo it.
+2. Add `*reader = 1;`. The compiler refuses, because `reader` points to a constant. Undo it.
+3. Write `const int* largest(const std::vector<int>& v)`, which returns the address of the largest element, or `nullptr` for an empty vector.
+
+**Further reading:** [Pointer declaration](https://en.cppreference.com/w/cpp/language/pointer)
+
+## Arrays and pointer arithmetic
+id: cpp_arrays
+minutes: 8
+summary: Use arrays through a pointer and a length, walk a range with two pointers, and stay inside it.
+concepts: arrays, std::array, decay, pointer arithmetic, half-open ranges, std::span
+
+**Goal:** work on a block of values through its address. You need pointers from the previous lesson.
+
+An audio driver hands your function a block of samples. The driver is written in C, so there is no vector, only the address of the first sample and a count. Graphics, network and operating system libraries work in the same way. A vector also stores its elements in one such block.
+
+### One block, equal steps
+
+An array holds elements of one type next to each other. Adding 1 to a pointer moves it to the next **element**, not to the next byte.
+
+<figure class="diagram">
+<svg role="img" aria-label="Four elements 3 1 4 1 with pointers data, data plus 1, and so on, and data plus 4 one past the end" viewBox="0 0 480 116" width="480" style="max-width:100%" text-anchor="middle">
+<rect x="40" y="20" width="80" height="40" class="d-a"/><text x="80" y="45" class="d-text">3</text>
+<rect x="120" y="20" width="80" height="40" class="d-a"/><text x="160" y="45" class="d-text">1</text>
+<rect x="200" y="20" width="80" height="40" class="d-a"/><text x="240" y="45" class="d-text">4</text>
+<rect x="280" y="20" width="80" height="40" class="d-a"/><text x="320" y="45" class="d-text">1</text>
+<text x="80" y="80" class="d-text">data</text><text x="160" y="80" class="d-text">data + 1</text><text x="240" y="80" class="d-text">data + 2</text><text x="320" y="80" class="d-text">data + 3</text><text x="410" y="80" class="d-text d-bold">data + 4</text>
+<text x="410" y="45" class="d-muted">no element</text><text x="410" y="102" class="d-muted">compare only</text>
+</svg>
+<figcaption>With 4 elements, <code>data + 4</code> is one past the last. You may compare with it, but not read it.</figcaption>
+</figure>
+
+| Write | Meaning |
+|---|---|
+| `int a[4] = {3, 1, 4, 1};` | Built-in array. The size is fixed while compiling. |
+| `std::array<int, 4> a{3, 1, 4, 1};` | The same block, with `size()`, copying and comparison |
+| `v.data()` | Address of the first element of a vector or `std::array` |
+| `data[i]` | Element `i`, the same as `*(data + i)` |
+| `last - first` | Number of elements between two pointers into one array |
+
+When you pass a built-in array to a function, the function gets only a pointer to the first element. The size is lost, so pass it as well. In your own code, prefer `std::array` and `std::vector`, which know their size. C++20 has `std::span<const int>`, which carries the pointer and the length in one parameter.
+
+### Two ways to describe a range
+
+| Style | Parameters | Loop |
+|---|---|---|
+| Pointer and length | `const int* data, std::size_t n` | `for (std::size_t i = 0; i < n; ++i)` |
+| First and last | `const int* first, const int* last` | `for (const int* p = first; p != last; ++p)` |
+
+In the second style, `last` is one past the final element. This is a **half-open range**, written `[first, last)`. An empty range has `first == last`, and two neighbouring ranges share a boundary: `[a, m)` and `[m, b)` together are `[a, b)`. The standard library uses the same convention, so you will meet it again with iterators.
+
+### Stay inside
+
+Pointers don't know where their array ends. Reading or writing outside it is undefined behavior, and so is calculating an address further than one past the end. The sanitizers from chapter 3 catch most such accesses.
+
+### The complete program
 
 ```cpp
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <cstring>
 #include <iostream>
+#include <vector>
 
-int sum(const int* first, std::size_t n) {      // a pointer and a length: the C way to pass an array
-    int s = 0;
-    for (std::size_t i = 0; i < n; ++i) s += first[i];   // first[i] is *(first + i)
-    return s;
+long long sum(const int* data, std::size_t n) {
+    long long total = 0;
+    for (std::size_t i = 0; i < n; ++i) total += data[i];
+    return total;
 }
 
-void reset(int* p) {
-    if (p != nullptr) *p = 0;                    // check before dereferencing
+// First element equal to x in [first, last), or last if there is none.
+const int* find(const int* first, const int* last, int x) {
+    for (const int* p = first; p != last; ++p) {
+        if (*p == x) return p;
+    }
+    return last;
 }
 
 int main() {
-    int raw[4] = {3, 1, 4, 1};                   // fixed size, lives on the stack
-    assert(sizeof(raw) / sizeof(raw[0]) == 4);
-    assert(sum(raw, 4) == 9);                    // the array decays to a pointer to raw[0]
+    int raw[4] = {3, 1, 4, 1};
+    std::array<int, 4> fixed{3, 1, 4, 1};
+    std::vector<int> grows{3, 1, 4, 1};
+    assert(sum(raw, 4) == 9);
+    assert(sum(fixed.data(), fixed.size()) == 9);
+    assert(sum(grows.data(), grows.size()) == 9);
+    assert(sum(raw + 1, 2) == 5);                 // the two middle elements
 
-    std::array<int, 4> arr{3, 1, 4, 1};          // the same storage, with size() and copying
-    assert(arr.size() == 4 && sum(arr.data(), arr.size()) == 9);
+    const int* end = raw + 4;
+    const int* four = find(raw, end, 4);
+    assert(four - raw == 2);                      // its index
+    assert(find(raw, end, 7) == end);             // not found
+    assert(find(four + 1, end, 1) == raw + 3);    // go on after the match
 
-    int x = 10;
-    int* p = &x;                                 // & takes an address, * dereferences
-    *p += 5;
-    assert(x == 15);
-    reset(p);
-    reset(nullptr);                              // nullptr: points to nothing
-    assert(x == 0);
-
-    int* end = raw + 4;                          // one past the last element: valid to compare, not to read
-    int count = 0;
-    for (int* it = raw; it != end; ++it) count += (*it == 1);
-    assert(count == 2 && end - raw == 4);        // subtracting pointers gives a distance
-
-    const int* ro = &x;                          // can't write through ro
-    int* const fixed = &x;                       // can't point fixed elsewhere
-    *fixed = 7;
-    assert(*ro == 7);
-
-    const char* name = "gpu";                    // a C string: chars ending in '\0'
-    assert(std::strlen(name) == 3 && name[3] == '\0');
-
-    int* heap = new int[3]{1, 2, 3};             // the free store: lives until delete[]
-    assert(sum(heap, 3) == 6);
-    delete[] heap;                               // forget this and it leaks; do it twice and it crashes
-    heap = nullptr;
-
-    std::cout << sizeof(int*) << ' ' << arr[2] << '\n';
+    std::cout << *four << " at " << four - raw << '\n';
 }
 ```
 
-On a 64-bit machine the program prints `8 4`.
+This program prints `4 at 2`.
 
-A **pointer** holds an address. `&x` is the address of `x`, `*p` is the object `p` points to, `p->field` is `(*p).field`. Unlike a reference, a pointer can be null and can be re-pointed, which is why you use it for "optional" or "re-seatable" links and why every dereference needs a reason to be safe.
+### Practice
 
-A built-in array decays to a pointer to its first element when passed to a function, losing its size; pass the size alongside it, or use `std::array` (fixed size) or `std::vector` (growable), which know their size. `std::span<const int>` (C++20) bundles a pointer and a length into one parameter.
+1. In `sum`, change `i < n` to `i <= n` and run with sanitizers. The report says `stack-buffer-overflow`, because `raw` is a local array. Undo it.
+2. Write `void swap_values(int* a, int* b)`, which exchanges two values through their addresses.
+3. Write `std::size_t count(const int* first, const int* last, int x)`. Check it with an empty range.
 
-Pointer arithmetic moves by whole elements: `p + 1` is the next `int`, 4 bytes on. You may form the pointer one past the end of an array but not read through it; going further, or reading uninitialized or freed memory, is **undefined behavior**. AddressSanitizer catches most of it.
-
-**Stack and heap.** Local variables live on the stack and are destroyed at the end of their scope, automatically. `new` allocates on the heap and the object lives until `delete`. Manual `new`/`delete` is the main source of leaks and double frees in old code. In modern C++ you almost never write them: containers own their elements and `std::unique_ptr` owns a single heap object (chapter 11).
+**Further reading:** [Array declaration](https://en.cppreference.com/w/cpp/language/array), [`std::array`](https://en.cppreference.com/w/cpp/container/array), [`std::span`](https://en.cppreference.com/w/cpp/container/span)
 
 ## Rotate a buffer in place
 id: rotate_left
@@ -3938,9 +4076,83 @@ Rotating left by `k` is the same as swapping two blocks, A B → B A, and three 
 
 ## Grids in one block: row strides
 id: cpp_strides
-minutes: 7
+minutes: 8
 summary: Store a 2D grid in one array, address any cell with a stride, and copy a rectangle with pointers.
 concepts: row-major layout, stride, pointer arithmetic, padding, overlap
+
+**Goal:** work on a rectangle inside a larger grid without copying it. You need arrays and pointer arithmetic from this chapter.
+
+An image has 1920 × 1080 pixels, and you want to blur only a face in it. Memory has no rows and columns, only one long line of cells. You need a rule that turns a row and a column into a position, also for a rectangle in the middle.
+
+### Rows one after another
+
+Store row 0, then row 1, and so on. This order is called **row-major**. In a grid with `cols` columns, cell `(r, c)` is at index `r * cols + c`: skip `r` full rows, then `c` cells.
+
+<figure class="diagram">
+<svg role="img" aria-label="A grid with 4 rows and 6 columns. The 2 by 3 tile that starts at row 1, column 2 covers cells 12 to 14 and 22 to 24. One row down is 6 elements further." viewBox="0 0 480 170" width="480" style="max-width:100%" text-anchor="middle">
+<rect x="40" y="20" width="48" height="32" class="d-a"/><text x="64" y="41" class="d-text">0</text>
+<rect x="88" y="20" width="48" height="32" class="d-a"/><text x="112" y="41" class="d-text">1</text>
+<rect x="136" y="20" width="48" height="32" class="d-a"/><text x="160" y="41" class="d-text">2</text>
+<rect x="184" y="20" width="48" height="32" class="d-a"/><text x="208" y="41" class="d-text">3</text>
+<rect x="232" y="20" width="48" height="32" class="d-a"/><text x="256" y="41" class="d-text">4</text>
+<rect x="280" y="20" width="48" height="32" class="d-a"/><text x="304" y="41" class="d-text">5</text>
+<rect x="40" y="52" width="48" height="32" class="d-a"/><text x="64" y="73" class="d-text">10</text>
+<rect x="88" y="52" width="48" height="32" class="d-a"/><text x="112" y="73" class="d-text">11</text>
+<rect x="136" y="52" width="48" height="32" class="d-c"/><text x="160" y="73" class="d-text">12</text>
+<rect x="184" y="52" width="48" height="32" class="d-c"/><text x="208" y="73" class="d-text">13</text>
+<rect x="232" y="52" width="48" height="32" class="d-c"/><text x="256" y="73" class="d-text">14</text>
+<rect x="280" y="52" width="48" height="32" class="d-a"/><text x="304" y="73" class="d-text">15</text>
+<rect x="40" y="84" width="48" height="32" class="d-a"/><text x="64" y="105" class="d-text">20</text>
+<rect x="88" y="84" width="48" height="32" class="d-a"/><text x="112" y="105" class="d-text">21</text>
+<rect x="136" y="84" width="48" height="32" class="d-c"/><text x="160" y="105" class="d-text">22</text>
+<rect x="184" y="84" width="48" height="32" class="d-c"/><text x="208" y="105" class="d-text">23</text>
+<rect x="232" y="84" width="48" height="32" class="d-c"/><text x="256" y="105" class="d-text">24</text>
+<rect x="280" y="84" width="48" height="32" class="d-a"/><text x="304" y="105" class="d-text">25</text>
+<rect x="40" y="116" width="48" height="32" class="d-a"/><text x="64" y="137" class="d-text">30</text>
+<rect x="88" y="116" width="48" height="32" class="d-a"/><text x="112" y="137" class="d-text">31</text>
+<rect x="136" y="116" width="48" height="32" class="d-a"/><text x="160" y="137" class="d-text">32</text>
+<rect x="184" y="116" width="48" height="32" class="d-a"/><text x="208" y="137" class="d-text">33</text>
+<rect x="232" y="116" width="48" height="32" class="d-a"/><text x="256" y="137" class="d-text">34</text>
+<rect x="280" y="116" width="48" height="32" class="d-a"/><text x="304" y="137" class="d-text">35</text>
+<text x="410" y="80" class="d-text">tile[0] is 12</text><text x="410" y="112" class="d-text">tile[6] is 22</text><text x="410" y="140" class="d-muted">stride = 6</text>
+</svg>
+<figcaption>The tile is 3 cells wide, but one row down is 6 elements further, the width of the grid.</figcaption>
+</figure>
+
+One block has two advantages over a `std::vector<std::vector<int>>`. There is one allocation instead of one for each row, and neighbouring cells are next to each other in memory, which processors read much faster.
+
+### A rectangle is a pointer and three numbers
+
+A **tile** needs no memory of its own. Four values describe it:
+
+| Value | For the tile above | Meaning |
+|---|---|---|
+| `tile` | `grid.data() + 1 * 6 + 2` | Address of its first cell |
+| `rows`, `cols` | 2, 3 | Its size |
+| `stride` | 6 | Elements from one row to the next |
+
+Cell `(r, c)` of the tile is `tile[r * stride + c]`. The stride belongs to the grid, not to the tile. The most common mistake is to multiply by the tile's own width.
+
+Image and matrix libraries take the same parameter, often called `pitch` or `leading dimension`. It can be larger than the visible width, because libraries add unused cells at the end of each row to place rows at favourable addresses.
+
+### Copying within one grid
+
+If the source and the destination overlap, a loop can overwrite cells that it still has to read. Move `1 2 3` one place to the right, from left to right:
+
+| Step | Cells |
+|---|---|
+| Before | `1 2 3 _` |
+| Copy cell 0 to 1 | `1 1 3 _`: the 2 is lost |
+| Copy cell 1 to 2 | `1 1 1 _` |
+
+From right to left, every cell is read before it is overwritten, and the result is `1 1 2 3`. For a move to the left, it is the other way round.
+
+| The destination starts | Copy |
+|---|---|
+| Later in memory than the source | From the last cell to the first |
+| Earlier | From the first cell to the last |
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -3949,33 +4161,37 @@ concepts: row-major layout, stride, pointer arithmetic, padding, overlap
 #include <vector>
 
 long long sum_tile(const int* tile, std::size_t stride, std::size_t rows, std::size_t cols) {
-    long long s = 0;
+    long long total = 0;
     for (std::size_t r = 0; r < rows; ++r) {
-        const int* row = tile + r * stride;          // start of row r: skip r full rows of the grid
-        for (std::size_t c = 0; c < cols; ++c) s += row[c];
+        const int* row = tile + r * stride;       // start of row r of the tile
+        for (std::size_t c = 0; c < cols; ++c) total += row[c];
     }
-    return s;
+    return total;
 }
 
 int main() {
     const std::size_t rows = 4, cols = 6;
-    std::vector<int> grid(rows * cols);              // one block, row after row
-    for (std::size_t r = 0; r < rows; ++r)
+    std::vector<int> grid(rows * cols);
+    for (std::size_t r = 0; r < rows; ++r) {
         for (std::size_t c = 0; c < cols; ++c) grid[r * cols + c] = static_cast<int>(10 * r + c);
+    }
 
-    const int* tile = grid.data() + 1 * cols + 2;    // the 2 x 3 tile whose corner is row 1, column 2
-    assert(tile[0] == 12 && tile[cols] == 22);       // one row down is `stride` elements on, not 3
+    const int* tile = grid.data() + 1 * cols + 2;   // row 1, column 2
+    assert(tile[0] == 12);
+    assert(tile[cols] == 22);                       // one row down
     std::cout << sum_tile(tile, cols, 2, 3) << '\n';
 }
 ```
 
-The program prints `108`.
+This program prints `108`, the sum of 12, 13, 14, 22, 23 and 24.
 
-A grid with `cols` columns stored **row-major** keeps cell `(r, c)` at index `r * cols + c`. One block is one allocation and reads in order, which is what the CPU's cache is built for; a `std::vector<std::vector<int>>` allocates every row separately.
+### Practice
 
-A **tile** (a rectangle inside the grid) needs no storage of its own. It is a pointer to its first cell, a height, a width and the **stride**: how many elements to step to reach the same column of the next row. The stride is the width of the grid, not of the tile. Image libraries, BLAS and GPU APIs all take this extra parameter (`pitch`, `lda`), often larger than the row because rows are padded for alignment.
+1. Pass 3 instead of `cols` as the stride. The result is 95, because the second "row" is now 15, 20 and 21. Nothing warns you. Undo it.
+2. Call `sum_tile` for the last column only: which address, and which size? The result is 80.
+3. Write `void fill_tile(int* tile, std::size_t stride, std::size_t rows, std::size_t cols, int value)`. Check that the cells around the tile don't change.
 
-When source and destination are parts of the same grid, they may **overlap**, and a loop can overwrite cells before it has read them. If the destination starts at a higher address than the source, copy from the last cell to the first; otherwise from the first to the last. `std::memmove` makes the same choice for one row.
+**Further reading:** [Row-major order](https://en.wikipedia.org/wiki/Row-_and_column-major_order)
 
 ## Copy a tile between grids
 id: copy_tile
@@ -4117,20 +4333,126 @@ The copy is a double loop over `r * stride + c`; the overlap is the exercise. Co
 
 `std::less` is used because `<` on pointers into unrelated arrays is unspecified, while `std::less` always gives a consistent order. In production you would copy each row with `std::memmove` or `std::copy` / `std::copy_backward`, and still choose the order of the **rows** yourself.
 
+## Stack, heap and lifetime
+id: cpp_lifetime
+minutes: 9
+summary: Know how long each object lives, and recognize leaks and dangling pointers.
+concepts: stack, heap, lifetime, new, delete, dangling pointers, memory leaks
+
+**Goal:** tell whether the object behind a pointer still exists. You need pointers and vectors.
+
+Your program keeps a pointer to the first element of a vector. Later it adds one element, and the pointer now leads to memory that belongs to something else. The program works in every test and fails once a week in production. A pointer stores only an address. It can't tell you that the object has gone.
+
+### How long does an object live?
+
+| Kind | Example | Lives until |
+|---|---|---|
+| Local variable, on the **stack** | `int n = 3;` | The end of its block `{ }` |
+| Elements of a container | `std::vector<int> v{1, 2};` | The container removes or moves them, or ends itself |
+| Object on the **heap** | `int* p = new int(3);` | You call `delete p;` |
+| Global or `static` variable | `static int calls = 0;` | The end of the program |
+
+The stack is a small area, often 8 MB or less, where local variables come and go with each function call. The heap is the rest of the memory. Use it for data that is large, or whose size is known only when the program runs, or that must outlive the function. A vector is a small object whose elements are on the heap. It frees them at the end of its own life.
+
+### Three ways to go wrong
+
+| Mistake | How it happens | What you see |
+|---|---|---|
+| **Dangling pointer**: the object is gone | Returning `&local`; keeping a pointer into a vector that grows; using `p` after `delete p` | Wrong values or a crash, often much later |
+| **Leak**: nobody frees the object | Losing the last pointer to it; returning early before `delete` | Memory use that grows until the program dies |
+| **Double free**: it is freed twice | Two pointers to one object, and both delete it | A crash inside the memory library |
+
+A vector moves its elements to a larger block when it runs out of space. All pointers and references to its elements are then invalid, and so are the variables of a range-for over it. Store an **index** instead of a pointer if the vector may grow.
+
+### `new` and `delete`
+
+| Create | Free |
+|---|---|
+| `int* p = new int(3);` | `delete p;` |
+| `int* a = new int[100];` | `delete[] a;` |
+
+The two forms can't be mixed. You will see them in older code and inside containers. In your own programs, you almost never need them:
+
+| You need | Use |
+|---|---|
+| Many values | `std::vector` |
+| Text | `std::string` |
+| One object on the heap | `std::unique_ptr`, in chapter 11 |
+
+These free their memory by themselves, also when a function returns early.
+
+### The complete program
+
+`Buffer` owns a block for as long as it lives. The code after `~` runs when the object is destroyed. Chapter 6 explains it in detail.
+
+```cpp
+#include <cassert>
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+struct Buffer {
+    int* data;
+    Buffer(std::size_t n) : data(new int[n]{}) {}
+    ~Buffer() { delete[] data; }                  // runs by itself at the end of the block
+    Buffer(const Buffer&) = delete;               // no copies: two owners would free it twice
+    Buffer& operator=(const Buffer&) = delete;
+};
+
+int main() {
+    int* p = new int(3);
+    *p += 1;
+    assert(*p == 4);
+    delete p;
+    p = nullptr;                                  // can't be used by accident any more
+
+    {
+        Buffer b(100);
+        b.data[99] = 7;
+        assert(b.data[0] == 0);
+    }                                             // freed here
+
+    std::vector<int> v{10, 20, 30};
+    std::size_t second = 1;                       // an index stays valid when v grows
+    for (int i = 0; i < 1000; ++i) v.push_back(i);
+    assert(v[second] == 20);
+
+    std::cout << v[second] << ' ' << v.size() << '\n';
+}
+```
+
+This program prints `20 1003`.
+
+### Practice
+
+1. Remove `delete p;` and run with sanitizers on Linux. At the end, the program reports a leak of 4 bytes. Undo it.
+2. Before the loop, add `int* q = &v[1];` and after it `std::cout << *q;`. The sanitizer reports `heap-use-after-free` and shows where the memory was freed: in `push_back`. Undo it.
+3. Remove the two `= delete` lines from `Buffer` and add `Buffer c = b;` inside the block. The report says `attempting double-free`. Undo it.
+
+**Further reading:** [Storage duration](https://en.cppreference.com/w/cpp/language/storage_duration), [Avoid calling new and delete explicitly](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rr-newdelete)
+
 ## Read a sanitizer report
 id: cpp_sanitizers
 minutes: 7
-summary: What AddressSanitizer and UBSan print, which line to read first, and how to get from the report to the bug.
+summary: What AddressSanitizer prints for memory errors, which line to read first, and how to get from the report to the bug.
 concepts: AddressSanitizer, UBSan, heap-buffer-overflow, debugging, undefined behavior
+
+**Goal:** get from a memory error report to the wrong assumption in the code. You need the kinds of memory errors from the previous lesson.
+
+Chapter 3 showed how to find the line where a bad access happens. For memory errors, that line is often innocent. A function that writes one step too far did what it was told: the caller gave it a block that is too small. The rest of the report helps you find out who is wrong.
+
+### An example
+
+`open_gap` moves elements to the right to make room for a new one.
 
 ```cpp
 #include <cassert>
 #include <cstddef>
 #include <iostream>
 
-// Shifts data[at..n) one place right to make room. The array must have space for n + 1 values.
+// Shifts data[at..n) one place right to make room. data must have space for capacity values.
 void open_gap(int* data, std::size_t n, std::size_t capacity, std::size_t at) {
-    assert(at <= n && n < capacity);             // state the precondition: it fails before the bad write
+    assert(at <= n && n < capacity);
     for (std::size_t i = n; i > at; --i) data[i] = data[i - 1];
 }
 
@@ -4143,29 +4465,48 @@ int main() {
 }
 ```
 
-The program prints `10,20,30,40`.
-
-Change `new int[4]` to `new int[3]` and the capacity passed to `open_gap` stays a lie: `data[3]` is one past the end. Without a sanitizer the program usually still prints the right answer, which is why such bugs reach production. Built with `-g -fsanitize=address,undefined` it stops at the write:
+This program prints `10,20,30,40`. Now change `new int[4]` to `new int[3]`. The caller still claims a capacity of 4, so the `assert` doesn't help. Without sanitizers the program usually prints the right answer, which is why such bugs reach production. With them, it stops:
 
 ```text
-ERROR: AddressSanitizer: heap-buffer-overflow on address 0x602000000edc
-WRITE of size 4 at 0x602000000edc thread T0
-    #0 open_gap(int*, unsigned long, unsigned long, unsigned long) gap.cpp:8
-    #1 main gap.cpp:13
-0x602000000edc is located 0 bytes after 12-byte region [...]
+ERROR: AddressSanitizer: heap-buffer-overflow on address 0x50200000001c ...
+WRITE of size 4 at 0x50200000001c thread T0
+    #0 in open_gap(int*, unsigned long, unsigned long, unsigned long) gap.cpp:8
+    #1 in main gap.cpp:13
+0x50200000001c is located 0 bytes after 12-byte region ...
 allocated by thread T0 here:
-    #1 main gap.cpp:12
+    #1 in main gap.cpp:12
 ```
 
-Read it in this order:
+### Read it in this order
 
-1. **The kind.** `heap-buffer-overflow` is an index out of range on the heap, `stack-buffer-overflow` the same on a local array, `heap-use-after-free` a dangling pointer, `attempting double-free` two owners.
-2. **`READ` or `WRITE`, and the first frame in your file.** That's the access. Frames above it may be inside the standard library.
-3. **The region.** "0 bytes after 12-byte region" is an off-by-one: 12 bytes are three `int`s, and the code touched the fourth. A use-after-free report also shows where the memory was **freed**, which is usually where the bug is.
+1. **The kind of error,** in the first line.
+2. **The access:** `READ` or `WRITE`, and the first line that names your file. Here it is the write in line 8.
+3. **The region:** how large the block is, and where the access was. "0 bytes after a 12-byte region" means the element right after the end: 12 bytes are three `int` values, and the code touched a fourth.
+4. **The history:** where the block was allocated, and for a dangling pointer also where it was freed.
 
-UBSan prints one line per problem, such as `signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'`, with the file and line. The labs in this course are tested with both, and a failed submission shows you the report.
+| Kind | Meaning | Look first at |
+|---|---|---|
+| `heap-buffer-overflow` | Outside a heap block, such as a vector's elements | The size at the allocation, and the loop limit |
+| `stack-buffer-overflow` | Outside a local array | The loop limit |
+| `heap-use-after-free` | The block was already freed | `freed by thread`: who freed or moved it? |
+| `attempting double-free` | Freed twice | Which two objects own it? |
+| `detected memory leaks` | Never freed | `allocated from`: who should own it? |
 
-The reported line is where the damage shows, not always the line to change. Ask which assumption was false there (here: there is room for one more) and fix the code that broke it.
+The labs in this course run with these checks, and a failed submission shows you the report.
+
+### Fix the assumption
+
+The report shows where the damage happens. Ask which assumption was false there, and who should have made sure of it. In the example, `open_gap` assumes room for one more value. The mistake is in line 12, not in line 8.
+
+Skipping the write with an extra `if` would silence the report and lose a value without a word. A fix that only removes the report is not a fix.
+
+### Practice
+
+1. Make the change to `new int[3]`, build with `-g -fsanitize=address,undefined` and find all four parts in the report.
+2. Pass the true capacity, 3, as well. The `assert` now stops the program before the bad write, with a message that names the broken rule. Undo both changes.
+3. After `delete[] data;`, add `std::cout << data[0];`. Compare the lines `freed by` and `allocated by` with your code.
+
+**Further reading:** [AddressSanitizer](https://clang.llvm.org/docs/AddressSanitizer.html)
 
 ## Fix the bug: keep the lowest latencies
 id: fix_sorted_insert
@@ -4274,6 +4615,173 @@ int main() {
 The loop assumes there is a free slot at `data[n]`. That holds until the array fills up, and from then on every accepted value writes `data[cap]`, one `int` past the allocation. The answer still looks right because the count is clamped to `cap`; what breaks is whatever the allocator put next to the array.
 
 The fix is to establish the assumption rather than patch the write. When the array is full, either `x` is not among the lowest and nothing happens, or the largest value leaves and `n` really is smaller than `cap`. Wrapping the write in `if (i < cap)` would also silence the report, but the loop would still read and shift one element too many. `cap == 0` needs its own check: `data[cap - 1]` would index with a huge unsigned number.
+
+## Chapter 5 review
+id: cpp_memory_review
+minutes: 5
+summary: Pointers, ranges and lifetime on one page, and a check list for code that works in place.
+concepts: review, half-open ranges, in-place algorithms, lifetime
+
+**Goal:** plan code that works directly on memory. The next lab combines pointers with the all-or-nothing rule from chapter 2.
+
+### Choose the tool
+
+| You need to | Use | Check |
+|---|---|---|
+| Refer to an object that may be missing | `T*`, with `nullptr` for "none" | Do you check it before `*` or `->`? |
+| Read a block from another library | `const T* data, std::size_t n` | Is `n` the number of elements, not bytes? |
+| Describe a part of an array | Half-open range `[first, last)` | Does the empty range work? |
+| Address a cell of a grid | `r * stride + c` | Is the stride the width of the grid? |
+| Remember an element of a growing vector | Its index | |
+| Own many values | `std::vector` | |
+
+### Before you write in place
+
+1. **How much room is there?** Compare the number of used elements with the capacity before the first write.
+2. **What does each write destroy?** Work in the direction in which every value is read before it is overwritten.
+3. **What happens with 0 elements?** Subtracting from an unsigned 0 wraps around, so test before you subtract.
+4. **Does it work for the first and the last element?** Most errors in such code are one step too far or one step short.
+
+Draw a row of four or five boxes and go through the loop by hand. It takes a minute and finds most of these mistakes.
+
+## Merge late samples into a buffer
+id: merge_late
+difficulty: medium
+minutes: 20
+summary: Add sorted samples to a sorted buffer without a second array, or leave it unchanged if there is no room.
+concepts: mixed practice
+
+A sensor hub keeps timestamps in a fixed buffer, sorted in ascending order. After a network failure, a sorted batch of late timestamps arrives. The hub has no memory to spare for a copy.
+
+Write `std::size_t solve(int* data, std::size_t n, std::size_t cap, const int* late, std::size_t m)`:
+
+- `data` has room for exactly `cap` values, and the first `n` are in use. `n` is never larger than `cap`.
+- `late` holds `m` values. It doesn't overlap with `data`.
+- If all values fit, put them in `data`, so that its first `n + m` values are sorted, and return `n + m`.
+- If they don't all fit, change nothing and return `n`.
+
+Equal timestamps are all kept. Don't use a second array or a container. If `m` is 0, `late` may be `nullptr`.
+
+| `data` in use | `cap` | `late` | Returns | `data` in use after |
+|---|---|---|---|---|
+| `1 4 9` | 6 | `2 4` | 5 | `1 2 4 4 9` |
+| `1 4 9` | 4 | `2 4` | 3 | `1 4 9` |
+| nothing | 2 | `5 6` | 2 | `5 6` |
+
+### Hints
+- If you start with the smallest values, where do you put the 4 that is in the way of the 2?
+- The free room is at the end of the buffer. Which value belongs in the last place of the result?
+- Keep three positions: the last unread value of `data`, the last unread value of `late`, and the place to write next. When `late` is used up, everything else is already in place.
+
+### Starter
+```cpp
+#include <cstddef>
+
+std::size_t solve(int* data, std::size_t n, std::size_t cap, const int* late, std::size_t m) {
+    return n;
+}
+```
+
+### Solution
+```cpp
+#include <cstddef>
+
+std::size_t solve(int* data, std::size_t n, std::size_t cap, const int* late, std::size_t m) {
+    if (m > cap - n) return n;
+    std::size_t i = n;              // unread values in data
+    std::size_t j = m;              // unread values in late
+    while (j > 0) {
+        std::size_t to = i + j - 1;
+        if (i > 0 && data[i - 1] > late[j - 1]) {
+            data[to] = data[i - 1];
+            --i;
+        } else {
+            data[to] = late[j - 1];
+            --j;
+        }
+    }
+    return n + m;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+BIG = 2**31 - 1
+
+
+def reference(data, cap, late):
+    merged = sorted(data + late) if len(data) + len(late) <= cap else data
+    return [len(merged), merged]
+
+
+CASES = [
+    [[1, 4, 9], 6, [2, 4]],
+    [[1, 4, 9], 4, [2, 4]],
+    [[], 2, [5, 6]],
+    [[], 0, []],
+    [[], 0, [1]],
+    [[3], 1, []],
+    [[3], 1, [1]],
+    [[5, 6, 7], 6, [1, 2, 3]],
+    [[1, 2, 3], 6, [5, 6, 7]],
+    [[1, 2, 3], 5, [5, 6, 7]],
+    [[2, 2], 4, [2, 2]],
+    [[-BIG - 1, BIG], 4, [-BIG - 1, BIG]],
+    [[10], 9, [1, 2, 3, 11]],
+]
+
+
+def cases():
+    rng = random.Random(8)
+    out = [{"data": data, "cap": cap, "late": late} for data, cap, late in CASES]
+    for _ in range(25):
+        data = sorted(rng.randrange(0, 60) for _ in range(rng.randrange(0, 20)))
+        late = sorted(rng.randrange(0, 60) for _ in range(rng.randrange(0, 20)))
+        cap = max(len(data), len(data) + len(late) + rng.choice([-1, 0, 0, 0, 5]))
+        out.append({"data": data, "cap": cap, "late": late})
+    return out
+
+
+def build():
+    return Problem(slug='merge_late', title='Merge late samples into a buffer', difficulty='medium',
+                   summary='mixed practice', params=['data', 'cap', 'late'], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <algorithm>
+#include <memory>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto data = gym::as<std::vector<int>>(args[0]);
+        auto cap = gym::as<std::size_t>(args[1]);
+        auto late = gym::as<std::vector<int>>(args[2]);
+        std::unique_ptr<int[]> buffer(new int[cap]);      // exactly cap: a write past it is reported
+        std::copy(data.begin(), data.end(), buffer.get());
+        return gym::timed([&] {
+            std::size_t used = solve(buffer.get(), data.size(), cap, late.empty() ? nullptr : late.data(), late.size());
+            return std::make_pair(used, std::vector<int>(buffer.get(), buffer.get() + std::min(used, cap)));
+        });
+    });
+}
+```
+
+### Editorial
+The free room is at the end, so fill the result from the end. The largest value of all is the last one of `data` or the last one of `late`. Write it to position `n + m - 1`, step back in the array it came from, and repeat. This is the same idea as copying an overlapping tile backwards: no value is overwritten before it has been read.
+
+That is always safe, because the place to write is `i + j - 1`. While `late` still has values, `j` is at least 1, so this position is never before `data[i - 1]`, the last unread value.
+
+The loop ends when `late` is used up. The remaining values of `data` are already where they belong. In the opposite case, when `data` runs out first, the loop goes on and copies the rest of `late`; the test `i > 0` protects `data[i - 1]`.
+
+The check comes before any write, which gives the all-or-nothing result. It is written `m > cap - n` because `n` is never larger than `cap`, so the subtraction can't wrap around.
+
+Every value moves at most once. Inserting the late values one by one also works, but it shifts the end of the buffer again for each of them.
 
 # 6 · Classes and operators
 Your own types: constructors, invariants, const members, operators and comparisons.

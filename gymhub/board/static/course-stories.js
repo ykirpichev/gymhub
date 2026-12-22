@@ -128,7 +128,7 @@ const courseStories = {
       cpp_basics: "Write functions, change data through references, validate ports and read a settings line all or nothing.",
       cpp_headers: "Split a program into files, build and test it with CMake, write a test that catches eight planted bugs, find a wrong average with a debugger, and repair a function that has four bugs.",
       cpp_strings: "Build, search, split and format text to print durations, read URL parameters, wrap lines and tidy a settings file.",
-      cpp_pointers: "Use arrays, pointers and strides to rotate a buffer and move tiles in a grid, and read a sanitizer report to fix an out-of-bounds write.",
+      cpp_pointers: "Use pointers, arrays and strides to rotate a buffer, move tiles in a grid, fix an out-of-bounds write from its report and merge samples in place.",
       cpp_classes: "Write classes that keep an invariant and overload operators to build a rate limiter and order versions.",
       cpp_containers: "Use vector, unordered_map, priority_queue and list to dedupe ids, rank words, keep the top k and build an LRU cache. Hash your own types and fix a dangling reference.",
       cpp_algorithms: "Use standard algorithms, binary search, prefix sums and lambdas to filter, merge, rank and summarize.",
