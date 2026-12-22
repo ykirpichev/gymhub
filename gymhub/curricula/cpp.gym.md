@@ -28492,15 +28492,6 @@ def build():
     return Problem(slug="load_once", title="Load every page only once", difficulty="hard", summary="mixed practice",
                    params=["mode", "names", "failures", "threads"], reference=reference, functional_cases=cases)
 ```
-```json file=mistakes.json
-{
- "dbbdc207ae1e92cd": "only finished pages are in the map",
- "5160277852ba8cec": "remembers the error",
- "7e0ab6856b010628": "waiting threads load again after an error",
- "7ce62e59018f4f27": "changes the type of the error",
- "0eda2d66329aa010": "size counts pages that are loading"
-}
-```
 ```cpp file=cpp/harness.cpp
 // gymkit: sanitize=thread
 #include <atomic>
@@ -29238,11 +29229,6 @@ def build():
                    params=["threads", "kind", "n"], reference=reference, functional_cases=cases,
                    performance_case=bench)
 ```
-```json file=mistakes.json
-{
- "cd017f952cb1d3b3": "one worker whatever you ask for"
-}
-```
 ```cpp file=cpp/harness.cpp
 // gymkit: sanitize=thread
 #include <atomic>
@@ -29593,12 +29579,6 @@ def build():
     return Problem(slug="throttle", title="Cap concurrent calls with a semaphore", difficulty="medium",
                    summary="std::counting_semaphore, RAII, exceptions, templates, concurrency limits",
                    params=["limit", "kind"], reference=reference, functional_cases=cases)
-```
-```json file=mistakes.json
-{
- "293ce72fceacdfae": "one call at a time",
- "33ad28e1d3460310": "one call too many"
-}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: sanitize=thread
@@ -30479,14 +30459,6 @@ def cases():
 def build():
     return Problem(slug="fetch_all", title="Fetch everything or stop early", difficulty="hard", summary="mixed practice",
                    params=["urls", "limit", "hold"], reference=reference, functional_cases=cases)
-```
-```json file=mistakes.json
-{
- "73cdbc85137e8b66": "starts calls after an error",
- "a262248dbfce2604": "requests the stop before it stores the error, or throws the last error",
- "6e7881122829e0e0": "changes the type of the error",
- "a7f46dbe2eba01ed": "ignores the error"
-}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: sanitize=thread
@@ -33313,16 +33285,6 @@ def build():
                    summary="SIMD, std::experimental::simd, masks, overflow, std::uint8_t",
                    params=["before", "after", "limit", "offset"], reference=reference, functional_cases=cases,
                    performance_case=lambda: images(3, 4_000_000, 25, noise=60))
-```
-```json file=mistakes.json
-{
- "fe6389bb6e502780": "forgets the last pixels",
- "8aef14e3eef9cbd7": "the difference wraps around",
- "5ea408d1789af7f9": "wraps around in the other direction",
- "bec723a9931a1219": "counts the limit itself",
- "136d5ca5cfafceb1": "counts in 8 bits",
- "c06665d7260e8292": "the rest counts only brighter pixels"
-}
 ```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
@@ -39585,23 +39547,6 @@ def build():
                    params=["name"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"name": "a value of 8 MB"})
 ```
-```json file=mistakes.json
-{
- "2a88033b1de198e6": "one recv is one reply",
- "6cd7b8817b489595": "forgets the bytes after a reply",
- "09d74c6399bf8e9f": "a value ends at its first line end",
- "0573069e051109f2": "waits for the bytes of a missing value",
- "af3a3e919503e073": "one call to send",
- "37c63e7e554eb1ab": "a signal ends send",
- "1d932ad46bcd13b7": "a signal ends recv",
- "da8f47913feafe71": "returns half a reply at the end",
- "cfc0f5ae8b457380": "doesn't close",
- "212c775b62444c50": "closes a moved connection",
- "331029c72200a7a9": "forgets the received bytes in a move",
- "871a77185b2abc6b": "assignment doesn't close the old connection",
- "f44baf246d6cfb36": "the length of the request is wrong"
-}
-```
 ```cpp file=cpp/harness.cpp
 // gymkit: check=leaks
 #include <atomic>
@@ -40203,20 +40148,6 @@ def build():
                    summary="event loops, poll, non-blocking sockets, backpressure, RAII",
                    params=["name"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"name": "200 clients at the same time"})
-```
-```json file=mistakes.json
-{
- "a6c4693f4c703c86": "always waits for POLLOUT",
- "c86565b1c33fecc2": "always waits for POLLIN",
- "8fc9d79797aed225": "polls without waiting",
- "a0a575701e8cff27": "no limit for the waiting bytes",
- "e2fb021884255918": "sockets stay blocking",
- "7b275be9e51425d8": "the end of the input is ignored",
- "413077b327dd00f8": "ignores Answer::close",
- "f1f24d207fa9e8ab": "a full socket is an error",
- "bb6ef3d5a2d89923": "an error of send is ignored",
- "052c43e66f423f1f": "closes the listener"
-}
 ```
 ```cpp file=cpp/harness.cpp
 #include <atomic>
@@ -42766,16 +42697,6 @@ def build():
                    summary="matrix multiplication, loop order, caches, contiguous memory, views",
                    params=["kind", "a", "b", "turned"], reference=reference, functional_cases=cases,
                    performance_case=lambda: {"kind": "speed", "a": [24, 2048], "b": [2048, 2048], "turned": ""})
-```
-```json file=mistakes.json
-{
- "75af9a65c19988f5": "three simple loops",
- "0312d064cb6bd258": "views are read as if they were in order",
- "25364a59cf78c455": "only the left matrix may be a view",
- "0f0c0a4a6b7a5cb8": "only whole blocks",
- "eb416e135af77440": "the rows of the wrong matrix are checked",
- "bbdddbe30249d31a": "each block starts again"
-}
 ```
 ```cpp file=cpp/harness.cpp
 #include <algorithm>

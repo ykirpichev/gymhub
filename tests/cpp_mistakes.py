@@ -4,6 +4,7 @@
 
 Run it for a lab after its cases, its harness or its wrong solutions (tests/test_cpp_course_mutants.py) change.
 Wrong solutions that don't compile, crash or run out of time have no fingerprint: their output names the cause.
+Labs that measure time or use the machine's SIMD width have none either: there, a mistake's answers differ by machine.
 """
 
 import json
@@ -21,6 +22,7 @@ from gymkit.gym import load_gym  # noqa: E402
 from tests.test_cpp_course_mutants import MUTANTS, edited  # noqa: E402
 
 COURSE = Path(__file__).resolve().parents[1] / "gymhub" / "curricula" / "cpp.gym.md"
+MACHINE = re.compile(r"sleep_for|steady_clock|SO_RCVTIMEO|<experimental/simd>")
 
 
 def answers(problem, inputs, source, folder):
@@ -39,6 +41,8 @@ def answers(problem, inputs, source, folder):
 
 def known(course, gym, slug, folder, pool):
     problem = gym.load(slug)
+    if any(MACHINE.search(path.read_text()) for path in (cpp.harness_path(problem.directory), course.references(slug)["cpp"])):
+        return {}
     inputs = [[case[name] for name in problem.params] for case in problem.functional_cases()]
     names = [name for name in MUTANTS[slug] if not re.match(r"(compile|slow|hang): ", name)]
     sources = [course.starters(slug)["cpp"], *(edited(course, slug, MUTANTS[slug][name]) for name in names)]
