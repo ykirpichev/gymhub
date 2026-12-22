@@ -253,3 +253,26 @@ def test_cold_write_pause_defers_publication_and_recovers_at_midnight(board, mon
     assert not board.fuse.resting and not board._catalog_deferred
     assert guest.get("/guest").status_code == 200
     assert len(calls) == 3
+
+
+def test_anonymous_requests_never_flush_pending_member_metrics(board, monkeypatch):
+    from gymhub import metrics
+    from tests.test_guard import _member
+
+    _, member = _member(board)
+    activity = metrics.Activity()
+    monkeypatch.setattr(metrics, "activity", activity)
+    activity.seen("previous-member")
+    activity.flushed_at -= 120
+    assert activity.due()
+    guest = client(board)
+    before = board.fuse.pending.copy()
+    assert guest.get("/guest").status_code == 200
+    assert member.get("/guest").status_code == 200
+    assert guest.post("/api/jobs", headers=H, json={}).status_code == 401
+    assert activity.due()
+    for kind in ("reads", "writes"):
+        assert board.fuse.pending[kind] == before[kind]
+    assert member.get("/api/me").status_code == 200
+    assert not activity.due()
+    assert board.store.get(metrics.ACTIVE, metrics.today())["ids"]

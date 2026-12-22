@@ -452,7 +452,9 @@ async def guard_requests(request: Request, call_next):
 async def count_active_members(request: Request, call_next):
     """Product metrics (gymhub/metrics.py): members seen are kept in memory and written about once a minute."""
     response = await call_next(request)
-    if metrics.activity.due():
+    # A guest visit (even with a cookie) must not flush unrelated member
+    # activity. The next authenticated visit or graceful shutdown will do it.
+    if getattr(request.state, "member_activity", False) and metrics.activity.due():
         asyncio.get_running_loop().run_in_executor(None, metrics.activity.flush, store)
     return response
 
