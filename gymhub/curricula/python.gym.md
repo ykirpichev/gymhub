@@ -7,14 +7,14 @@ gpu: false
 order: 2.2
 ---
 
-Learn Python by writing it, from your first script to typed code, binary files, SQL, concurrency and performance. Every lesson starts with a problem, explains the idea in small steps and ends with a program you can run. A coding lab follows, with realistic input, edge cases and sizes that slow solutions fail. You don't need to know another language. The labs run on Python 3.10 or newer. The course ends with a build tool in three parts.
+Learn Python by writing it, from your first script to typed code, binary files, SQL, concurrency and performance. Every lesson starts with a problem, explains the idea in small steps and ends with a program you can run. A coding lab follows, with realistic input, edge cases and sizes that slow solutions fail. You don't need to know another language. The labs run on Python 3.10 or newer. Chapters 1 to 9 are the Core part: the language, testing and the standard library. Chapters 10 to 16 are the Professional part: algorithms, data formats, databases, concurrency, performance and a build tool as the final project.
 
 - [The Python Tutorial](https://docs.python.org/3/tutorial/): The language, in order.
 - [The Python Standard Library](https://docs.python.org/3/library/): Every module used here.
 - [Python time complexity](https://wiki.python.org/moin/TimeComplexity): Costs of list, dict, set and deque operations.
 
 # 1 · First program, numbers and functions
-What happens when a program runs: numbers, names, functions, conditions and a first loop.
+Core: What happens when a program runs: numbers, names, functions, conditions and a first loop.
 
 ## Your first Python program
 id: py_first
@@ -34,6 +34,22 @@ A **program** solves that. It's a text file with the steps written down. You can
 > - let a program decide between cases, and test the limits (lab *Bill an API batch*)
 > - go through a list and build up a result (lab *Count slow requests*)
 > - show a number the way a person wants to read it (lab *Format a byte count*)
+
+**Two parts.** Chapters 1 to 9 are the **Core** part. They give you what you need to write, test and repair your own programs. Chapters 10 to 16 are the **Professional** part, for work on servers and larger systems. You can start with the chapter your work needs most. The project in chapter 16 uses ideas from several of them, so keep it for the end.
+
+**Do you program already?** Then don't read what you know. Try these labs from top to bottom, without hints. Start reading at the first one that gives you trouble:
+
+| Try the lab | If it gives you trouble, start with |
+|---|---|
+| *Bill an API batch* and *Format a byte count* (chapter 1) | chapter 1, right here |
+| *Parse a duration string* (chapter 2) | chapter 2 |
+| *Merge outage windows* (chapter 3) | chapter 3 |
+| *Write a retry decorator* (chapter 4) | chapter 4 |
+| *Roll back a failed transaction* (chapter 5) | chapter 5 |
+| *Fix the usage report* (chapter 6) | chapter 6 |
+| none of them | chapter 7 |
+
+If this is your first language, skip the table and read on.
 
 **Install Python** 3.11 or newer from [python.org](https://www.python.org/downloads/). Then open a terminal, the window in which you type commands:
 
@@ -869,13 +885,21 @@ solve(1048552) == "1.0 MiB"
 Dividing until the value is below 1024 is not enough: 1023.97 KiB prints as `1024.0 KiB`. Decide on the rounded value. Beyond the last unit, keep the last unit.
 
 # 2 · Control flow and strings
-Take text apart, keep state in a loop, write a small parser and handle errors.
+Core: Take text apart, keep state in a loop, write a small parser and handle errors.
 
 ## Strings are sequences
 id: py_strings
 minutes: 13
 summary: Index and slice text, and use the string methods that search, split and join it.
 concepts: str, index, slicing, immutability, split, join
+
+> [!NOTE]
+> After this chapter you can:
+> - cut a text into the pieces you need (lab *Read a log line*)
+> - repeat something until a condition changes (lab *Count the retries*)
+> - keep a running value in a loop and record it (lab *Track a connection pool*)
+> - read a text by rules and reject invalid input (labs *Parse one duration component* and *Parse a duration string*)
+> - handle an error and go on (lab *Add up the good lines*)
 
 A web server receives the line `GET /users?id=7`. To answer it, your program needs the pieces: the method `GET`, the path `/users` and the query `id=7`. So you have to look inside a text and cut it.
 
@@ -1793,13 +1817,21 @@ def solve(lines):
 ```
 
 # 3 · Lists, tuples, dicts and sets
-The four built-in containers, what makes some operations fast and others slow, and sorting.
+Core: The four built-in containers, what makes some operations fast and others slow, and sorting.
 
 ## Lists and tuples
 id: py_collections
 minutes: 13
 summary: A list grows and changes in place; a tuple is a fixed record. Slices, unpacking and what each operation costs.
 concepts: list, tuple, slicing, unpacking, append
+
+> [!NOTE]
+> After this chapter you can:
+> - choose between a list, a tuple, a dict and a set (labs *Find what to reorder* and *Add up a shopping cart*)
+> - collect items into groups (lab *Build an inverted index*)
+> - sort by several rules at once (lab *Rank endpoints by traffic*)
+> - remember what came before, in one step per item (lab *Flag retried requests*)
+> - merge overlapping time spans, also for very large inputs (lab *Merge outage windows*)
 
 A small shop keeps the prices of the day's sales. In the morning there are none, and nobody knows how many there will be in the evening. You can't make a name for each (`price1`, `price2`, …). You need one name for a row of values that can grow. That's a **list**.
 
@@ -2803,13 +2835,19 @@ def solve(reports):
 ```
 
 # 4 · Functions as values
-Functions that take, return and remember things, up to decorators and caches of your own.
+Core: Functions that take, return and remember things, up to decorators and caches of your own.
 
 ## Functions are values
 id: py_functions
 minutes: 13
 summary: Pass functions around like any other object, and build functions that remember something.
 concepts: first-class functions, closures, nonlocal, lambda
+
+> [!NOTE]
+> After this chapter you can:
+> - choose what to do from a table of functions (lab *Run a transform pipeline*)
+> - add behavior to a function without changing it (lab *Write a retry decorator*)
+> - remember results, and know when they are too old (lab *Cache results for a while*)
 
 You have written one function that keeps the words longer than 3 letters. Now you need one for longer than 5, and one that keeps the words starting with `a`. The loop is the same each time, and only the question differs. You would like to write the loop once and hand it the question.
 
@@ -3628,13 +3666,20 @@ Test for the entry, not for the result: `if cached_result:` recomputes every `No
 This cache never shrinks: expired entries stay until the same key is asked for again. A long-running service also needs a size limit, which the LRU cache lab adds.
 
 # 5 · Classes and errors
-Classes that protect a rule about their data, compare and sort, and clean up after themselves.
+Core: Classes that protect a rule about their data, compare and sort, and clean up after themselves.
 
 ## Classes: data with its functions
 id: py_classes
 minutes: 15
 summary: Bundle data with the functions that work on it, and let only those functions change it.
 concepts: class, __init__, self, methods, property, __repr__
+
+> [!NOTE]
+> After this chapter you can:
+> - write a class whose objects can be compared and sorted (lab *Sort release versions*)
+> - name a rule about your data and never break it (lab *Lease pool connections*)
+> - answer questions about "the last 10 seconds" (lab *Build a sliding-window rate limiter*)
+> - undo changes when something fails (lab *Roll back a failed transaction*)
 
 A program downloads files and shows how far it is. For each file you need the name, the size and the bytes received so far. You could use a dict:
 
@@ -4809,13 +4854,20 @@ One shared list handles nesting. A transaction remembers where the list ended wh
 `except BaseException` also covers `KeyboardInterrupt` and `asyncio.CancelledError`, which don't inherit from `Exception`. SQLite's rollback journal uses the same idea: it saves the old pages before it changes them.
 
 # 6 · Files, modules, tests and debugging
-Read and write files, organize code into modules, write tests that catch real bugs and fix code that isn't yours.
+Core: Read and write files, organize code into modules, write tests that catch real bugs and fix code that isn't yours.
 
 ## Read and write text files
 id: py_text_files
 minutes: 13
 summary: Open a file, go through its lines, write a new one, and know what encodings and line ends do.
 concepts: open, with, read, write, encoding, pathlib
+
+> [!NOTE]
+> After this chapter you can:
+> - read a file line by line (lab *Collect the errors from a log*)
+> - split a program into modules and give it a command line
+> - write tests that fail when the code is wrong (lab *Write tests that catch the bugs*)
+> - find bugs in code that someone else wrote (lab *Fix the usage report*)
 
 Everything your programs knew so far was gone when they ended. A program that keeps a shopping list, reads settings or looks for errors in a log needs **files**: data that stays on the disk.
 
@@ -5654,7 +5706,7 @@ solve([["a", 8], ["a", 6]], 1, [7]) == [["a", 8, [1]]]
 Only one of these fails loudly on a simple input. The first is the worst: every single-call test passes. A linter finds two of them without running anything: `ruff check --select B` reports the mutable default (B006) and the loop variable in the lambda (B023).
 
 # 7 · Types and pattern matching
-Type hints, protocols, match, dataclass schemas and descriptors.
+Core: Type hints, protocols, match, dataclass schemas and descriptors.
 
 ## Type hints
 id: py_types
@@ -6388,7 +6440,7 @@ The descriptor is created once, when the class body runs. `self.value = value` i
 `type(value) is not int` rejects `True`, which `isinstance(value, int)` accepts. Raising `AttributeError` for an unset value keeps `hasattr` and `getattr(obj, name, default)` working. ORMs and form libraries use the same three methods for their column and field objects.
 
 # 8 · Iterators and generators
-Produce values on demand, read only what you need and merge streams with a heap.
+Core: Produce values on demand, read only what you need and merge streams with a heap.
 
 ## Generators: values on demand
 id: py_generators
@@ -7011,7 +7063,7 @@ def solve(streams, limit):
 ```
 
 # 9 · The standard library toolbox
-`collections`, `bisect`, `itertools` and `decimal` replace most hand-written helpers.
+Core: `collections`, `bisect`, `itertools` and `decimal` replace most hand-written helpers.
 
 ## A tour of the toolbox
 id: py_stdlib
@@ -7699,7 +7751,7 @@ def solve(samples, p, k, min_count):
 ```
 
 # 10 · Data structures and algorithms
-Choose a structure by the operation you repeat, and see how each algorithm follows from it.
+Professional: Choose a structure by the operation you repeat, and see how each algorithm follows from it.
 
 ## Pick the structure by its cheap operation
 id: py_structures
@@ -9003,7 +9055,7 @@ The last edit is one of three things: delete a character of `word`, insert a cha
 `min` over `(distance, name)` tuples handles the alphabetical tie. Two shortcuts help with many commands: skip a command whose length differs from the word's by more than `limit`, and stop as soon as every cell in a row exceeds it. `difflib.get_close_matches` in the standard library uses a different similarity measure and is good enough for most tools.
 
 # 11 · Text and data formats
-Strings, regular expressions, CSV, JSON and dates. Parse strictly and decide what a bad record does.
+Professional: Strings, regular expressions, CSV, JSON and dates. Parse strictly and decide what a bad record does.
 
 ## From text to data and back
 id: py_parsing
@@ -9800,7 +9852,7 @@ def solve(lines):
 ```
 
 # 12 · Files, bytes and binary formats
-Replace files safely, read only the end of a big one, split a byte stream and recover a damaged log.
+Professional: Replace files safely, read only the end of a big one, split a byte stream and recover a damaged log.
 
 ## Files, paths and safe replacement
 id: py_files
@@ -10674,7 +10726,7 @@ The two kinds of failure need different answers. A torn tail is expected after a
 Continuing after a damaged record is tempting and wrong. Later records may depend on the lost one, and with a damaged length you don't know where the next record starts. PostgreSQL, SQLite's WAL mode and Kafka all frame records with a length and a checksum.
 
 # 13 · SQL with sqlite3
-SQL from the first SELECT to joins and window functions, in the database that ships with Python.
+Professional: SQL from the first SELECT to joins and window functions, in the database that ships with Python.
 
 ## Tables, rows and SELECT
 id: py_sql_basics
@@ -11212,7 +11264,7 @@ An inner join would drop services that never succeeded, the ones the page exists
 The starter runs one query per service. Each is fast on your laptop, but with a database across the network, 400 services at 2 ms each take most of a second. This pattern has a name, *N+1 queries*, and object-relational mappers produce it easily. An index on `(service, at)` helps this report on a large table.
 
 # 14 · Concurrency
-Do many things at overlapping times: threads, processes and `asyncio`, and when each one helps.
+Professional: Do many things at overlapping times: threads, processes and `asyncio`, and when each one helps.
 
 ## Waiting and computing
 id: py_concurrency
@@ -12731,7 +12783,7 @@ Two events end a batch: the last free place and the timer. Both go through `_sen
 `max_size` and `max_wait_ms` trade latency for throughput. Inference servers for language models go a step further and add new requests to a batch while it is generating (*continuous batching*).
 
 # 15 · Performance and memory
-Profile first, remove quadratic work and store numbers compactly.
+Professional: Profile first, remove quadratic work and store numbers compactly.
 
 ## Measure before you optimize
 id: py_profiling
@@ -13191,7 +13243,7 @@ Two arrays of 64-bit integers take 16 bytes per point, plus a little spare room 
 The guard `first < last` handles reversed ranges, where the subtraction would give a negative total. Time-series databases go further: they store the difference between neighboring timestamps, which often fits in one or two bits.
 
 # 16 · Project · A build tool
-Order targets by their dependencies, skip what hasn't changed and run the rest in parallel.
+Professional: Order targets by their dependencies, skip what hasn't changed and run the rest in parallel.
 
 ## Order work by dependencies
 id: py_project
