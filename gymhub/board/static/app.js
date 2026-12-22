@@ -2450,7 +2450,7 @@ async function boot(signedIn = false) {
     booted = true;
     window.removeEventListener("hashchange", publicBookmark);
     await api("/api/runners").then((data) => setRunnerPill(data.runners)).catch(() => {});
-    setInterval(() => !document.hidden && state.me && api("/api/runners").then((data) => setRunnerPill(data.runners)).catch(() => {}), 30000);
+    setInterval(() => !document.hidden && state.me && api("/api/runners").then((data) => setRunnerPill(data.runners)).catch(() => {}), state.me?.runner_poll_ms || 30000);
     window.addEventListener("hashchange", route);
   }
   route();
@@ -3426,10 +3426,14 @@ function versionDetails(version) {
   return parts.join("");
 }
 
-async function loadVersions() {
-  const box = document.getElementById("versions");
-  if (!box) return false;
-  const { versions } = await api("/api/gym-versions");
+async function loadVersions(box, current) {
+  const since = box.dataset.revision;
+  const { versions, revision, unchanged } = await api("/api/gym-versions" + (since ? "?since=" + encodeURIComponent(since) : ""));
+  if (!current()) return false;
+  if (unchanged) return box.dataset.pending === "true";
+  box.dataset.revision = revision || "";
+  const pending = versions.some((version) => version.status === "validating");
+  box.dataset.pending = String(pending);
   if (!versions.length) {
     box.innerHTML = `<p class="muted small">No gyms uploaded yet.</p>`;
     return false;
@@ -3446,21 +3450,35 @@ async function loadVersions() {
           <td class="version-detail">${versionDetails(version)}</td></tr>`
       )
       .join("")}</tbody></table>`;
-  return versions.some((version) => version.status === "validating");
+  return pending;
 }
 
 function setupGymUploads() {
+  const panel = document.getElementById("create-gym");
+  const box = panel.querySelector("#versions");
   let timer = null;
+  let generation = 0;
   const refresh = async () => {
+    clearTimeout(timer);
+    const request = ++generation;
+    const current = () => request === generation && panel.isConnected && panel.open && !document.hidden;
+    if (!current()) return;
     try {
-      const pending = await loadVersions();
-      if (pending) timer = setTimeout(refresh, 3000);
+      const pending = await loadVersions(box, current);
+      if (pending && current()) timer = setTimeout(refresh, box.dataset.revision ? 15000 : 3000);
     } catch (error) {
-      const box = document.getElementById("versions");
-      if (box) box.innerHTML = `<p class="error small">${esc(error.message)}</p>`;
+      if (!current()) return;
+      delete box.dataset.revision;
+      box.innerHTML = `<p class="error small">${esc(error.message)}</p>`;
     }
   };
-  state.disposers.push(() => clearTimeout(timer));
+  panel.addEventListener("toggle", refresh);
+  document.addEventListener("visibilitychange", refresh);
+  state.disposers.push(() => {
+    generation++;
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", refresh);
+  });
   refresh();
   document.getElementById("upload-form").addEventListener("submit", async (event) => {
     event.preventDefault();

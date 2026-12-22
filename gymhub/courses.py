@@ -252,17 +252,24 @@ def _retry_failed(tried: list[dict], deploy: str) -> bool:
         and deploy not in {doc.get("deploy") for doc in tried}
 
 
-def hosted_needs_seed(store: Store, gym_id: str, sha: str, admins: set[str], deploy: str = "") -> str | None:
+def hosted_needs_seed(store: Store, gym_id: str, sha: str, admins: set[str], deploy: str = "",
+                      *, published: dict[str, str] | None = None) -> str | None:
     """Why a hosted board should upload the repository's bundle `sha` of this course, or None.
     `deploy`: this board's revision (K_REVISION on Cloud Run); a failed upload is tried again once per deploy."""
+    if published is not None and published.get(gym_id) == sha:
+        return None
+    live = store.get("gyms", gym_id)
+    if live is not None and gymversions.is_bundle_gym(live) and live.get("bundle", {}).get("sha") == sha:
+        if published is not None:
+            published[gym_id] = sha
+        return None
+    # Most courses already match. Only a prospective upload needs the ownership
+    # checks, and only attempts at these exact bytes affect the retry decision.
     if store.get("gym_tombstones", gym_id) is not None:
         return None  # deleted on this board: stays deleted
     if store.get("gym_sources", gym_id) is not None:
         return None  # publishes from its own GitHub connection
-    live = store.get("gyms", gym_id)
-    if live is not None and gymversions.is_bundle_gym(live) and live.get("bundle", {}).get("sha") == sha:
-        return None
-    tried = [doc for doc in gymversions.versions(store, gym_id) if doc.get("sha") == sha]
+    tried = [doc for _, doc in store.where_all("gym_versions", {"gym": gym_id, "sha": sha})]
     if tried and not _retry_failed(tried, deploy):
         return None  # uploaded already (validating, published, or failed under this deploy)
     again = " (it failed validation before; this deploy tries again)" if tried else ""
@@ -315,14 +322,25 @@ def seed_bundles(store: Store, blobs, folder: Path, admins: set[str], log: Calla
     deploy = os.environ.get("K_REVISION", "")  # Cloud Run's revision: new at every deploy
     # Only a complete pass is reusable. Prefixing the store isolates staging and production.
     fingerprint = hashlib.sha256(json.dumps([deploy, manifest, sorted(admins)], sort_keys=True).encode()).hexdigest()
-    if deploy and (store.get("settings", "seeded_courses") or {}).get("sha") == fingerprint:
+    prior = (store.get("settings", "seeded_courses") or {}) if deploy else {}
+    if prior.get("sha") == fingerprint:
         return {entry["id"]: "skipped" for entry in manifest.get("courses", [])}
+    # Staging creates several revisions per rollout. Cache only confirmed live hashes.
+    # Read the marker BEFORE looking up courses: a concurrent change (including our
+    # own uploads) invalidates this snapshot on the next deploy. Failed, pending and
+    # owner-managed changes still go through the normal checks for each revision.
+    snapshot = {"sha": fingerprint}
+    if deploy and os.environ.get("GYMHUB_STORE_PREFIX") == "staging-":
+        marker = (store.get("board_cache", "guest") or {}).get("rev")
+        if marker:
+            published = prior.get("published", {}) if prior.get("marker") == marker else {}
+            snapshot.update(marker=marker, published=published)
     complete = True
     outcomes = {}
     for entry in manifest.get("courses", []):
         gym_id, sha = entry["id"], entry["sha"]
         try:
-            reason = hosted_needs_seed(store, gym_id, sha, admins, deploy)
+            reason = hosted_needs_seed(store, gym_id, sha, admins, deploy, published=snapshot.get("published"))
             if reason is None:
                 outcomes[gym_id] = "skipped"
                 continue
@@ -347,7 +365,7 @@ def seed_bundles(store: Store, blobs, folder: Path, admins: set[str], log: Calla
             outcomes[gym_id] = "failed"
             complete = False
     if deploy and complete:
-        store.set("settings", "seeded_courses", {"sha": fingerprint})
+        store.set("settings", "seeded_courses", snapshot)
     return outcomes
 
 

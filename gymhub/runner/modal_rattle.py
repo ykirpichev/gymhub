@@ -171,11 +171,14 @@ def grade(job: dict, backend) -> dict:
     action = job["action"]
     timeout = gymversions.VALIDATE_TIMEOUT if action == "validate" else 300
     started = time.monotonic()
-    last = 0.0
+    # Whole-course checks can spend many minutes verifying proofs. Their progress
+    # is private to the publisher. Keep interactive grading responsive.
+    interval = 15 if action == "validate" and os.environ.get("GYMHUB_MODAL_APP") == "gymhub-taskhost-staging" else 3
+    last = started - interval
 
     def update(text):
         nonlocal last
-        if time.monotonic() - last >= 3:
+        if time.monotonic() - last >= interval:
             last = time.monotonic()
             return backend.update(job["id"], text)
         return False

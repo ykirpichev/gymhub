@@ -6,6 +6,20 @@ from gymhub import jobqueue
 from gymhub.store import SqliteStore
 
 
+def test_progress_uses_one_read_and_never_creates_a_missing_job(tmp_path):
+    from gymhub import guard
+
+    raw = SqliteStore(tmp_path / "jobs.db")
+    meter = guard.Fuse(lambda: raw)
+    store = guard.Metered(raw, meter)
+    raw.set("jobs", "job", {"runner": "worker", "lease_id": "lease", "status": "running", "code": "keep"})
+    assert not jobqueue.update(store, "job", "worker", "progress", "lease")
+    assert meter.pending["reads"] == meter.pending["writes"] == 1
+    assert raw.get("jobs", "job")["code"] == "keep"
+    assert jobqueue.update(store, "missing", "worker", "progress", "lease")
+    assert raw.get("jobs", "missing") is None
+
+
 @pytest.mark.parametrize("operation", ["update", "complete"])
 @pytest.mark.parametrize("replacement", ["same-worker", "other-worker", "queued", "cancelled"])
 def test_reassignment_between_read_and_write_preserves_new_owner(tmp_path, monkeypatch, operation, replacement):
@@ -39,6 +53,15 @@ def test_reassignment_between_read_and_write_preserves_new_owner(tmp_path, monke
 
     monkeypatch.setattr(stale, "get", interleaved_get)
     if operation == "update":
+        # Emulate Firestore retrying the transaction after the first snapshot
+        # lost a race. Only the result on the second snapshot can commit.
+        transact = stale.transact
+
+        def retry(collection, identity, renew):
+            renew(interleaved_get(collection, identity))
+            return transact(collection, identity, renew)
+
+        monkeypatch.setattr(stale, "transact", retry)
         assert jobqueue.update(stale, "job", "worker", "stale output", first["lease_id"], host="stale-host") is True
     else:
         assert jobqueue.complete(stale, "job", "worker", {"status": "done", "ok": True, "output": "stale output"},

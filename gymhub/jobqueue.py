@@ -216,21 +216,30 @@ def where_ran(report: dict, worker_name: str | None = None) -> dict:
     return fields
 
 
+class _LeaseLost(Exception):
+    """Abort a progress transaction without writing to a missing or reassigned job."""
+
+
 def update(store: Store, job_id: str, worker: str, output: str | None, lease_id: str | None = None,
            host: str | None = None) -> bool:
     """Record progress output and extend the lease (and, once known, the pool machine running it).
     Returns True when the worker should stop."""
-    doc = store.get("jobs", job_id)
-    if (not doc or routing.benchmark_job(doc) or doc.get("runner") != worker
-            or doc.get("status") != "running" or doc.get("lease_id") != lease_id):
-        return True  # cancelled while queued, or the lease moved to another worker or another attempt
-    fields: dict = {"lease_expires_at": now() + LEASE_SECONDS}
-    if output is not None:
-        fields["output"] = output[-MAX_OUTPUT:]
-    if host and host != doc.get("host"):
-        fields.update(where_ran({"host": host}, doc.get("via") or doc.get("host")))
-    # The sweep can reassign this job after the read, including to the same worker.
-    if not store.claim("jobs", job_id, {"status": "running", "runner": worker, "lease_id": lease_id}, fields):
+    def renew(doc):
+        # Check ownership and cancellation on the same snapshot we extend, including
+        # on a Firestore retry after a sweep. No separate read before the transaction.
+        if (not doc or routing.benchmark_job(doc) or doc.get("runner") != worker
+                or doc.get("status") != "running" or doc.get("lease_id") != lease_id):
+            raise _LeaseLost
+        fields: dict = {"lease_expires_at": now() + LEASE_SECONDS}
+        if output is not None:
+            fields["output"] = output[-MAX_OUTPUT:]
+        if host and host != doc.get("host"):
+            fields.update(where_ran({"host": host}, doc.get("via") or doc.get("host")))
+        return {**doc, **fields}
+
+    try:
+        doc = store.transact("jobs", job_id, renew)
+    except _LeaseLost:
         return True
     return bool(doc.get("cancel"))
 

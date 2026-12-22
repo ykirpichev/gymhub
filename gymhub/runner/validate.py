@@ -48,8 +48,9 @@ def _tail(text: str, lines: int = 6) -> str:
     return " / ".join(kept)[-500:]
 
 
-def _test(root: Path, slug: str, lang: str, file: Path, scratch: Path, runtime: str = "gymkit") -> tuple[bool, str]:
-    """Grade `file`; `scratch` is this run's own folder (runs go in parallel), for its progress file."""
+def _test(root: Path, slug: str, lang: str, file: Path, scratch: Path, runtime: str = "gymkit",
+          parallel: int = 1) -> tuple[bool, str]:
+    """Grade `file`; `scratch` is this run's own folder (`parallel` runs go at once), for its progress file."""
     progress = scratch / "progress.json"
     env = {
         **os.environ,
@@ -59,6 +60,11 @@ def _test(root: Path, slug: str, lang: str, file: Path, scratch: Path, runtime: 
         "NO_COLOR": "1",
         "TERM": "dumb",
     }
+    if parallel > 1:
+        # NumPy and PyTorch start a thread per core in every run. Several runs at once then wait on each
+        # other: on a 6-core Jetson a 2 s exercise took over 10 s and failed its time limit.
+        for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            env.setdefault(name, "1")
     if runtime == "gpu_gym":
         env["GPU_GYM_ROOT"] = str(root)
         env["GPU_GYM_GRADE_STARTER"] = "1"  # a starter is graded, not skipped as "not started"
@@ -117,7 +123,7 @@ def validate(root: Path) -> dict:
     def later(slug: str, lang: str, what: str, file: Path) -> None:
         run_dir = scratch / f"{what.split()[0]}-{slug}-{lang}"
         run_dir.mkdir(parents=True, exist_ok=True)
-        pending.append((slug, lang, what, runner.submit(_test, package.root, slug, lang, file, run_dir, runtime)))
+        pending.append((slug, lang, what, runner.submit(_test, package.root, slug, lang, file, run_dir, runtime, workers)))
 
     workers = 1 if "rattle" in packages.requirements(package)["tools"] else _parallel_checks(runtime)
     with tempfile.TemporaryDirectory(prefix="gym-validate-") as tmp, \

@@ -16040,6 +16040,471 @@ Each test asks what the type **can do** instead of naming types: anything conver
 
 The recursion is on types: `to_json<map<string, vector<optional<int>>>>` instantiates `to_json` for the vector, the optional and the `int`, each compiled once and with no run-time dispatch. Concatenating strings copies nested parts repeatedly; a production serializer appends to one output buffer passed by reference.
 
+## Exceptions to the rule: specialization
+id: cpp_specialization
+minutes: 10
+summary: Give a template a different implementation for certain types, and let others add their own types.
+concepts: template specialization, partial specialization, std::hash, customization, overloading
+
+**Goal:** write a template that other people can extend without changing your code. You need concepts and type traits.
+
+`describe` in the lesson on type traits asks one question after another: is it a `bool`, a number, an `optional`? That works as long as you know all types. But what if your code is a library, and a user wants to describe their own class `Order`? They would have to edit your function.
+
+A **specialization** solves this. It is a second implementation of a template for certain types. Anybody can add one, in their own file.
+
+### Three forms
+
+| Form | Example | Used for |
+|---|---|---|
+| **Primary template**: the rule | `template <class T> struct Name { … };` | All types without a better match |
+| **Full specialization**: one type | `template <> struct Name<bool> { … };` | Exactly `bool` |
+| **Partial specialization**: a pattern | `template <class U> struct Name<std::vector<U>> { … };` | Every vector |
+
+The compiler takes the implementation that fits most closely: first an exact type, then the narrowest pattern, then the rule. The order in the file doesn't matter here, unlike with `if constexpr`.
+
+A pattern can also contain a condition: `template <std::integral T> struct Name<T>` fits all whole numbers. The full specialization for `bool` still wins, because it is more exact.
+
+Nothing is inherited. A specialization is a class of its own and contains only what you write into it.
+
+### A rule without an implementation
+
+Often there is no sensible rule for all types. Then only declare the primary template:
+
+```cpp
+template <class T> struct Name;                       // no implementation
+```
+
+`Name<Order>` then gives an error during compilation until somebody writes a specialization. And a concept can ask whether there is one:
+
+```cpp
+template <class T>
+concept HasName = requires { sizeof(Name<T>); };      // a type without implementation has no size
+```
+
+### You know this already
+
+The standard library uses this pattern in several places. `std::unordered_map` doesn't know your key type, so it asks `std::hash<Key>`:
+
+```cpp
+template <>
+struct std::hash<OrderId> {
+    std::size_t operator()(const OrderId& id) const { return std::hash<int>{}(id.value); }
+};
+```
+
+| Template | Specialize it, so that |
+|---|---|
+| `std::hash<T>` | `T` is a key in `std::unordered_map` |
+| `std::formatter<T>`, since C++20 | `std::format("{}", t)` works |
+| `std::numeric_limits<T>` | Your own number type tells its limits |
+
+You may add specializations to `std` for **your own** types, if the standard permits it for this template. For `std::vector<int>` or `int` you may not: two libraries could do it differently.
+
+### Which tool when?
+
+| Situation | Use |
+|---|---|
+| You know all types, and the cases are short | `if constexpr` |
+| Others should be able to add types | A class template with specializations |
+| An ordinary function should treat one type differently | An overload: a second function with the same name |
+
+You can also specialize function templates, but only fully. And there is a trap: the compiler first chooses among the functions and templates, and only then looks for specializations. So a specialization can be ignored although it fits. For functions, use overloads. Or let a small function call a class template, as below.
+
+### Where it has to stand
+
+A specialization must be visible **before** its first use. So put it into the header that defines the type. If one file sees it and another one doesn't, the program contains two versions of the same class. That is a mistake that no compiler has to report.
+
+### The complete program
+
+```cpp
+#include <concepts>
+#include <iostream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+// The library: it knows nothing about OrderId.
+template <class T> struct Name;
+
+template <class T>
+concept HasName = requires { sizeof(Name<T>); };
+
+template <std::integral T> struct Name<T> {
+    static std::string get() { return sizeof(T) > 4 ? "large number" : "number"; }
+};
+template <> struct Name<bool> {
+    static std::string get() { return "yes or no"; }
+};
+template <HasName U> struct Name<std::vector<U>> {
+    static std::string get() { return "list of " + Name<U>::get(); }
+};
+
+template <HasName T>
+std::string name_of(const T&) { return Name<T>::get(); }
+
+// The user: adds a type without changing the library.
+struct OrderId {
+    int value;
+    bool operator==(const OrderId&) const = default;
+};
+template <> struct Name<OrderId> {
+    static std::string get() { return "order"; }
+};
+template <> struct std::hash<OrderId> {
+    std::size_t operator()(const OrderId& id) const { return std::hash<int>{}(id.value); }
+};
+
+int main() {
+    static_assert(HasName<std::vector<OrderId>> && !HasName<double> && !HasName<std::vector<double>>);
+
+    std::unordered_map<OrderId, int> amounts{{OrderId{7}, 100}};
+    const std::vector<std::vector<OrderId>> groups;
+    std::cout << name_of(true) << ", " << name_of(5) << ", " << name_of(groups) << ", "
+              << amounts.at(OrderId{7}) << '\n';
+}
+```
+
+This program prints `yes or no, number, list of list of order, 100`.
+
+### Practice
+
+1. Delete the specialization for `bool`. What does `name_of(true)` return? (`number`: `bool` also fulfills `std::integral`.) Undo it.
+2. Call `name_of(2.5)`. What does the compiler complain about? (No function fits, because `HasName<double>` is false. The message is at the call.)
+3. Add a partial specialization for `std::unordered_map<K, V>` that returns, for example, `number for each order`.
+
+**Further reading:** [Partial specialization](https://en.cppreference.com/w/cpp/language/partial_specialization), [Why not specialize function templates? (Herb Sutter)](http://www.gotw.ca/publications/mill17.htm), [Extending `std`](https://en.cppreference.com/w/cpp/language/extending_std)
+
+## Read settings of any type
+id: text_format
+difficulty: medium
+minutes: 30
+summary: Turn text into values and back, for numbers, lists, pairs and types that other people add later.
+concepts: partial specialization, concepts, std::optional, std::from_chars, customization
+
+A program reads its settings as text: `8080`, `true`, `80,443,8080`. Write a small library that converts text to any type and back:
+
+```cpp
+template <class T> struct TextFormat;      // specialize it for each type
+
+from_text<int>("8080")                     // std::optional<int>: 8080
+from_text<std::vector<int>>("80,443")      // 80 and 443
+to_text(std::vector{80, 443})              // "80,443"
+```
+
+Each specialization has two static functions: `static std::optional<T> parse(std::string_view text)` returns nothing if the text is wrong, and `static std::string format(const T& value)` returns the text.
+
+| Type | Text |
+|---|---|
+| Whole numbers of any size | Decimal digits, with a leading `-` if the type has a sign. No spaces, no `+`. A number that doesn't fit into the type is wrong |
+| `bool` | `true` or `false`, nothing else |
+| `std::string` | The text itself |
+| `std::pair<A, B>` | Both parts with `:` between them. The **first** `:` separates |
+| `std::optional<T>` | `none`, or the text of a `T` |
+| `std::vector<T>` | The elements, separated by `,`. An empty text is an empty list |
+
+If one part of a list or a pair is wrong, the whole text is wrong. The types can be combined: `std::vector<std::pair<std::string, int>>` reads `web:80,api:8080`.
+
+These are the requirements for the design:
+
+- The user adds their own types by specializing `TextFormat`. Lists, pairs and optionals of these types then work, too.
+- The concept `HasTextFormat<T>` is true if `T` can be converted. It is false for `double`, and also for `std::vector<double>` and `std::pair<int, double>`.
+- `from_text<T>` and `to_text` accept only such types.
+
+No text contains `,` or `:` in any other meaning, except in the last part of a pair.
+
+### Hints
+- Start with the whole numbers, then `bool`. Run the tests after each type: the others only report that a `TextFormat` is missing.
+- `std::from_chars` tells you where it stopped. All characters must be used.
+- `template <HasTextFormat T> struct TextFormat<std::vector<T>>` limits the pattern to lists that you can really convert.
+
+### Starter
+```cpp
+#include <charconv>
+#include <concepts>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+template <class T> struct TextFormat;
+
+template <class T>
+concept HasTextFormat = requires { sizeof(TextFormat<T>); };
+
+template <> struct TextFormat<std::string> {
+    static std::optional<std::string> parse(std::string_view text) { return std::string(text); }
+    static std::string format(const std::string& value) { return value; }
+};
+
+template <HasTextFormat T>
+std::optional<T> from_text(std::string_view text) { return TextFormat<T>::parse(text); }
+
+template <HasTextFormat T>
+std::string to_text(const T& value) { return TextFormat<T>::format(value); }
+```
+
+### Solution
+```cpp
+#include <charconv>
+#include <concepts>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+template <class T> struct TextFormat;
+
+template <class T>
+concept HasTextFormat = requires { sizeof(TextFormat<T>); };
+
+template <std::integral T> struct TextFormat<T> {
+    static std::optional<T> parse(std::string_view text) {
+        T value{};
+        const char* end = text.data() + text.size();
+        const auto [stop, error] = std::from_chars(text.data(), end, value);
+        if (error != std::errc{} || stop != end) return std::nullopt;
+        return value;
+    }
+    static std::string format(const T& value) { return std::to_string(value); }
+};
+
+template <> struct TextFormat<bool> {
+    static std::optional<bool> parse(std::string_view text) {
+        if (text == "true") return true;
+        if (text == "false") return false;
+        return std::nullopt;
+    }
+    static std::string format(const bool& value) { return value ? "true" : "false"; }
+};
+
+template <> struct TextFormat<std::string> {
+    static std::optional<std::string> parse(std::string_view text) { return std::string(text); }
+    static std::string format(const std::string& value) { return value; }
+};
+
+template <HasTextFormat A, HasTextFormat B> struct TextFormat<std::pair<A, B>> {
+    static std::optional<std::pair<A, B>> parse(std::string_view text) {
+        const auto colon = text.find(':');
+        if (colon == std::string_view::npos) return std::nullopt;
+        auto first = TextFormat<A>::parse(text.substr(0, colon));
+        auto second = TextFormat<B>::parse(text.substr(colon + 1));
+        if (!first || !second) return std::nullopt;
+        return std::pair<A, B>(std::move(*first), std::move(*second));
+    }
+    static std::string format(const std::pair<A, B>& value) {
+        return TextFormat<A>::format(value.first) + ":" + TextFormat<B>::format(value.second);
+    }
+};
+
+template <HasTextFormat T> struct TextFormat<std::optional<T>> {
+    // Two levels: the outer one says whether the text was right, the inner one is the value.
+    static std::optional<std::optional<T>> parse(std::string_view text) {
+        if (text == "none") return std::optional<std::optional<T>>(std::in_place);
+        auto value = TextFormat<T>::parse(text);
+        if (!value) return std::nullopt;
+        return std::optional<std::optional<T>>(std::in_place, std::move(*value));
+    }
+    static std::string format(const std::optional<T>& value) {
+        return value ? TextFormat<T>::format(*value) : "none";
+    }
+};
+
+template <HasTextFormat T> struct TextFormat<std::vector<T>> {
+    static std::optional<std::vector<T>> parse(std::string_view text) {
+        std::vector<T> values;
+        if (text.empty()) return values;
+        while (true) {
+            const auto comma = text.find(',');
+            auto value = TextFormat<T>::parse(text.substr(0, comma));
+            if (!value) return std::nullopt;
+            values.push_back(std::move(*value));
+            if (comma == std::string_view::npos) return values;
+            text.remove_prefix(comma + 1);
+        }
+    }
+    static std::string format(const std::vector<T>& values) {
+        std::string text;
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            if (i > 0) text += ',';
+            text += TextFormat<T>::format(values[i]);
+        }
+        return text;
+    }
+};
+
+template <HasTextFormat T>
+std::optional<T> from_text(std::string_view text) { return TextFormat<T>::parse(text); }
+
+template <HasTextFormat T>
+std::string to_text(const T& value) { return TextFormat<T>::format(value); }
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+# [type, text]: the harness parses the text and formats the value again.
+CASES = [
+    ["int", "8080"], ["int", "-5"], ["int", ""], ["int", "+5"], ["int", " 5"], ["int", "5 "], ["int", "12x"], ["int", "2147483648"],
+    ["unsigned char", "255"], ["unsigned char", "256"], ["unsigned", "-1"], ["long long", "-9223372036854775808"],
+    ["bool", "true"], ["bool", "false"], ["bool", "1"], ["bool", "True"],
+    ["string", "hello world"], ["string", ""],
+    ["pair", "web:80"], ["pair", "web"], ["pair", "web:x"], ["pair", ":80"], ["pair of strings", "time:12:30"],
+    ["optional", "none"], ["optional", "7"], ["optional", "x"], ["optional", ""],
+    ["list", "80,443,8080"], ["list", ""], ["list", "80"], ["list", "80,,443"], ["list", "80,"], ["list", ",80"], ["list", "80,x"],
+    ["list of bools", "true,false,true"], ["list of strings", "a,,b"], ["list of pairs", "web:80,api:8080"], ["list of pairs", "web:80,api"],
+    ["list of optionals", "1,none,3"],
+    ["level", "high"], ["level", "medium"], ["list of levels", "low,high"], ["list of levels", "low,none"],
+    ["pair of levels", "db:high"], ["optional level", "none"], ["optional level", "low"],
+    ["rules", ""], ["empty values", ""],
+]
+WRONG = "wrong text"
+INVALID = {("int", t) for t in ("", "+5", " 5", "5 ", "12x", "2147483648")} | {
+    ("unsigned char", "256"), ("unsigned", "-1"), ("bool", "1"), ("bool", "True"), ("pair", "web"), ("pair", "web:x"),
+    ("optional", "x"), ("optional", ""), ("list", "80,,443"), ("list", "80,"), ("list", ",80"), ("list", "80,x"),
+    ("list of pairs", "web:80,api"), ("level", "medium"), ("list of levels", "low,none")}
+DETAILS = {
+    ("pair", "web:80"): "web and 80", ("pair", ":80"): " and 80", ("pair of strings", "time:12:30"): "time and 12:30",
+    ("optional", "none"): "empty", ("optional", "7"): "7",
+    ("list", "80,443,8080"): "3 elements", ("list", ""): "0 elements", ("list", "80"): "1 elements",
+    ("list of strings", "a,,b"): "3 elements",
+}
+
+
+def reference(kind, text):
+    if kind == "rules":
+        return []
+    if kind == "empty values":
+        return ["", "none", "none,none"]
+    if (kind, text) in INVALID:
+        return [WRONG]
+    detail = DETAILS.get((kind, text))
+    return [text] + ([detail] if detail else [])
+
+
+def cases():
+    return [{"kind": kind, "text": text, "_name": f"{kind} {text!r}" if kind not in ("rules", "empty values") else kind} for kind, text in CASES]
+
+
+def build():
+    return Problem(slug="text_format", title="Read settings of any type", difficulty="medium",
+                   summary="partial specialization, concepts, std::optional, std::from_chars, customization",
+                   params=["kind", "text"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"kind": "list", "text": "80,443,8080"})
+```
+```cpp file=cpp/harness.cpp
+#include <memory>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+// A type that the solution doesn't know.
+enum class Level { low, high };
+template <> struct TextFormat<Level> {
+    static std::optional<Level> parse(std::string_view text) {
+        if (text == "low") return Level::low;
+        if (text == "high") return Level::high;
+        return std::nullopt;
+    }
+    static std::string format(const Level& level) { return level == Level::low ? "low" : "high"; }
+};
+
+namespace {
+using Lines = std::vector<std::string>;
+struct Unknown {};
+
+template <class T>
+std::string text_of(const T& value) {
+    if constexpr (HasTextFormat<T>) return to_text(value);
+    else return "there is no TextFormat for this type yet";
+}
+
+template <class T>
+Lines both_ways(const std::string& text) {
+    if constexpr (!HasTextFormat<T>) return {"there is no TextFormat for this type yet"};
+    else {
+    // A block of exactly this size: reading behind the view is an error.
+    const std::unique_ptr<char[]> exact(new char[text.size()]);
+    std::copy(text.begin(), text.end(), exact.get());
+    const std::optional<T> value = from_text<T>(std::string_view(exact.get(), text.size()));
+    if (!value) return {"wrong text"};
+    return {to_text(*value)};
+    }
+}
+
+template <class T, class F>
+Lines with_detail(const std::string& text, F detail) {
+    Lines out = both_ways<T>(text);
+    if constexpr (HasTextFormat<T>)
+        if (const std::optional<T> value = from_text<T>(text)) out.push_back(detail(*value));
+    return out;
+}
+
+template <class T> concept Reads = requires(std::string_view text) { from_text<T>(text); };
+template <class T> concept Writes = requires(const T& value) { to_text(value); };
+
+Lines rules() {
+    Lines out;
+    const auto rule = [&](bool kept, const char* text) { if (!kept) out.push_back(text); };
+    rule(HasTextFormat<short> && HasTextFormat<unsigned long long>, "some whole numbers don't have a TextFormat");
+    rule(HasTextFormat<std::vector<std::pair<int, std::optional<bool>>>>, "a combined type doesn't have a TextFormat");
+    rule(HasTextFormat<std::vector<Level>> && HasTextFormat<std::pair<Level, int>> && HasTextFormat<std::optional<Level>>, "a combination with a type of the user doesn't have a TextFormat");
+    rule(!HasTextFormat<double> && !HasTextFormat<Unknown>, "HasTextFormat is true for a type that can't be converted");
+    rule(!HasTextFormat<std::vector<double>>, "HasTextFormat is true for a list of double");
+    rule(!HasTextFormat<std::pair<int, double>> && !HasTextFormat<std::pair<Unknown, int>>, "HasTextFormat is true for a pair with an unknown type");
+    rule(!HasTextFormat<std::optional<Unknown>>, "HasTextFormat is true for an optional of an unknown type");
+    rule(!Reads<double> && !Writes<double>, "from_text or to_text accept double");
+    return out;
+}
+
+Lines run(const std::string& kind, const std::string& text) {
+    const auto size = [](const auto& list) { return std::to_string(list.size()) + " elements"; };
+    if (kind == "rules") return rules();
+    if (kind == "empty values") return {text_of(std::vector<int>{}), text_of(std::optional<int>{}), text_of(std::vector<std::optional<int>>(2))};
+    if (kind == "int") return both_ways<int>(text);
+    if (kind == "unsigned char") return both_ways<unsigned char>(text);
+    if (kind == "unsigned") return both_ways<unsigned>(text);
+    if (kind == "long long") return both_ways<long long>(text);
+    if (kind == "bool") return both_ways<bool>(text);
+    if (kind == "string") return both_ways<std::string>(text);
+    if (kind == "pair") return with_detail<std::pair<std::string, int>>(text, [](const auto& p) { return p.first + " and " + std::to_string(p.second); });
+    if (kind == "pair of strings") return with_detail<std::pair<std::string, std::string>>(text, [](const auto& p) { return p.first + " and " + p.second; });
+    if (kind == "optional") return with_detail<std::optional<int>>(text, [](const auto& o) { return o ? std::to_string(*o) : "empty"; });
+    if (kind == "list") return with_detail<std::vector<int>>(text, size);
+    if (kind == "list of bools") return both_ways<std::vector<bool>>(text);
+    if (kind == "list of strings") return with_detail<std::vector<std::string>>(text, size);
+    if (kind == "list of pairs") return both_ways<std::vector<std::pair<std::string, int>>>(text);
+    if (kind == "list of optionals") return both_ways<std::vector<std::optional<int>>>(text);
+    if (kind == "level") return both_ways<Level>(text);
+    if (kind == "list of levels") return both_ways<std::vector<Level>>(text);
+    if (kind == "pair of levels") return both_ways<std::pair<std::string, Level>>(text);
+    return both_ways<std::optional<Level>>(text);
+}
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto kind = gym::as<std::string>(args[0]);
+        const auto text = gym::as<std::string>(args[1]);
+        return gym::timed([&] { return run(kind, text); });
+    });
+}
+```
+
+### Editorial
+Every specialization handles one level and passes the rest on. `TextFormat<std::vector<T>>` knows only commas, and `TextFormat<T>` does the elements. So six short classes cover an unlimited number of types, and a type that the user adds later fits into all of them. With one function full of `if constexpr`, the user would have to change your code.
+
+`bool` needs its own full specialization, although it fulfills `std::integral`. The exact type wins over the pattern, wherever it stands in the file.
+
+The condition in `template <HasTextFormat T> struct TextFormat<std::vector<T>>` makes the concept honest. Without it, `TextFormat<std::vector<double>>` would exist, and the concept would say yes. The error would come later, deep inside `parse`.
+
+The `optional` is the difficult one, because there are two levels. `return std::nullopt;` for the text `none` would mean "wrong text". You want the opposite: the text is right, and its value is empty. `std::in_place` creates the inner object, so there is no doubt which level is meant.
+
+In a list, the text after the last comma is an element, too. That is why `80,` is wrong for numbers, and `a,,b` has three strings. A loop that runs "while there is text left" loses the last empty element.
+
+`std::to_string` also works for `unsigned char`: the value is converted to `int` and appears as a number, not as a character.
+
 ## Any number of arguments
 id: cpp_forwarding
 minutes: 10
@@ -18042,6 +18507,7 @@ concepts: review, templates, concepts, ranges, iterators
 | The same function for several types | A function template |
 | A clear message if a type doesn't fit | A concept |
 | Different code for different types | `if constexpr`, from the special to the general |
+| Let others add their own types | A class template that they specialize |
 | Pass arguments on unchanged | `Args&&...` and `std::forward` |
 | Return exactly what another function returns | `decltype(auto)` |
 | Store objects of unrelated types that can do the same | Type erasure: an interface inside, and a template that fulfills it |
@@ -28995,7 +29461,7 @@ Because a coroutine pauses only at `co_await`, coroutines in **one** thread need
 | Parameters as references | The object must live until the coroutine has ended |
 | A lambda with captures as a coroutine | The captures belong to the lambda object, not to the frame. Pass them as parameters |
 
-C++20 contains only the language part. For networks and timers, use a library such as Asio. C++26 adds a common basis with `std::execution`.
+C++20 contains only the language part. For networks and timers, use a library such as Asio. C++26 adds a common basis with `std::execution`, which chapter 24 explains.
 
 ### The complete program
 
@@ -35357,7 +35823,7 @@ The sort compares only the versions, not the pairs. Otherwise `1.0.0+a` and `1.0
 `std::from_chars` accepts `007`, and also `12x`, where it stops at the `x`. So the characters are checked first. `std::stoull` would also accept spaces and signs.
 
 # 24 · C++26 by experiment
-Try the newest standard on a real compiler: reflection, contracts and safer library types. Decide what your project can already use.
+Try the newest standard on a real compiler: reflection, contracts, safer library types and the idea behind `std::execution`. Decide what your project can already use.
 
 ## Try a new standard
 id: cpp26_pack
@@ -35379,7 +35845,7 @@ The committee finished the technical work in 2026. The largest parts:
 | **Contracts** | Conditions become part of a function | The one after that |
 | Safer defaults | Some undefined behavior is gone, and the library checks more | "Safer by default" |
 | New library types | `std::inplace_vector`, `std::function_ref`, `std::optional<T&>` | "Safer by default" |
-| `std::execution` | A common basis for asynchronous work | Not in this course |
+| `std::execution` | A common basis for asynchronous work | "Describe the work first" |
 | Small language changes | For example pack indexing | Below |
 
 ### Get a compiler
@@ -35766,6 +36232,187 @@ This program prints `13 10 255`.
 
 **Further reading:** [`std::inplace_vector`](https://en.cppreference.com/w/cpp/container/inplace_vector), [`std::function_ref`](https://en.cppreference.com/w/cpp/utility/functional/function_ref), [Hardening in libc++](https://libcxx.llvm.org/Hardening.html)
 
+## Describe the work first: std::execution
+id: cpp26_execution
+minutes: 12
+summary: Understand how C++26 describes asynchronous work, by building the three most important parts yourself.
+concepts: C++26, std::execution, senders, receivers, schedulers, asynchronous work
+
+**Goal:** read code that uses `std::execution`, and explain what a sender is. You need futures and threads from chapter 19, and forwarding from chapter 12.
+
+A service loads a file, then unpacks it, then counts the words. Each step should run in the background. With `std::async`, the first step starts at once, and its future has no way to say "and then do this". So a thread waits in `get()` only to start the next step.
+
+`std::execution` turns this around. First you **describe** the whole chain. Nothing runs. Then you start it once, and each step calls the next one directly.
+
+### Four words
+
+| Word | Meaning | Compare with |
+|---|---|---|
+| **Sender** | A description of work that will deliver something | A recipe, not a meal |
+| **Receiver** | Gets the result. It is called in exactly one of three ways: value, error or stopped | The two sides of a `std::promise`, plus "stopped" |
+| **Scheduler** | Says where work runs, for example in a thread pool | The queue of your thread pool |
+| **Operation** | A sender connected to a receiver. It can be started | The running task, with all its data |
+
+You mostly write senders. Receivers are created by the library.
+
+### The library in C++26
+
+| Expression | Sender that |
+|---|---|
+| `just(7)` | Delivers 7 |
+| `schedule(s)` | Delivers nothing, but continues on the scheduler `s` |
+| `x \| then(f)` | Calls `f` with the result of `x` and delivers what `f` returns |
+| `x \| let_value(f)` | Like `then`, but `f` returns another sender |
+| `x \| upon_error(f)` | Turns an error into a value |
+| `when_all(x, y)` | Runs both and delivers both results |
+| `starts_on(s, x)` | Runs `x` on the scheduler `s` |
+
+They are in the namespace `std::execution`. `std::this_thread::sync_wait(x)` starts `x` and waits for its result. With a library that has it, the service looks like this:
+
+```cpp
+namespace ex = std::execution;
+
+auto pool = ex::get_parallel_scheduler();
+auto count = ex::just(path) | ex::then(load) | ex::then(unpack) | ex::then(count_words);
+auto [words] = std::this_thread::sync_wait(ex::starts_on(pool, std::move(count))).value();
+```
+
+An exception in `load` skips the other steps and comes out of `sync_wait`.
+
+### Why not simply futures?
+
+| | `std::future` | Sender |
+|---|---|---|
+| Starts | When it is created | When somebody starts it |
+| Next step | `get()` blocks a thread | Called directly |
+| Memory | The shared state is on the heap | Usually none: the operation can be a local variable |
+| Stop early | Build it yourself with a `stop_token` | Part of the model |
+| Where it runs | Decided at the call | Decided separately, with a scheduler |
+
+Coroutines fit into this: a sender can be used with `co_await`.
+
+### Can you use it today?
+
+GCC 16 doesn't contain it yet. Ask for the macro `__cpp_lib_senders`. Until then there is [stdexec](https://github.com/NVIDIA/stdexec), a library by the authors of the proposal with almost the same names. It works with C++20.
+
+### Build it yourself
+
+The best way to understand it is a small version. The program has three senders and `sync_wait`. A sender is a class with a function `start(receiver)`, and a receiver has `value(…)` and `error(…)`. "Stopped", schedulers as separate objects and the operation are missing. In the real library, `connect` first creates the operation, so that all data has a fixed place and no allocation is needed.
+
+```cpp
+#include <exception>
+#include <functional>
+#include <future>
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <thread>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+template <class T>
+struct Just {                                         // delivers a value
+    using Value = T;
+    T content;
+
+    template <class Receiver>
+    void start(Receiver receiver) && { receiver.value(std::move(content)); }
+};
+
+template <class Before, class F>
+struct Then {                                         // calls f with the result of the sender before it
+    using Value = std::invoke_result_t<F, typename Before::Value>;
+    Before before;
+    F f;
+
+    template <class Receiver>
+    struct Middle {                                   // a receiver for the one, the start of the other
+        F f;
+        Receiver next;
+        void value(typename Before::Value input) {
+            std::optional<Value> result;
+            try {
+                result.emplace(std::invoke(f, std::move(input)));
+            } catch (...) {
+                return next.error(std::current_exception());
+            }
+            next.value(std::move(*result));
+        }
+        void error(std::exception_ptr e) { next.error(e); }      // skips f
+    };
+
+    template <class Receiver>
+    void start(Receiver receiver) && {
+        std::move(before).start(Middle<Receiver>{std::move(f), std::move(receiver)});
+    }
+};
+
+using Threads = std::vector<std::jthread>;
+
+template <class Work>
+struct OnNewThread {                                  // starts the work in another thread
+    using Value = typename Work::Value;
+    Threads& threads;
+    Work work;
+
+    template <class Receiver>
+    void start(Receiver receiver) && {
+        threads.emplace_back([w = std::move(work), r = std::move(receiver)]() mutable {
+            std::move(w).start(std::move(r));
+        });
+    }
+};
+
+template <class Sender>
+typename Sender::Value sync_wait(Sender sender) {
+    using Value = typename Sender::Value;
+    struct Last {                                     // the last receiver
+        std::promise<Value> promise;
+        void value(Value result) { promise.set_value(std::move(result)); }
+        void error(std::exception_ptr e) { promise.set_exception(e); }
+    };
+    Last last;
+    std::future<Value> result = last.promise.get_future();
+    std::move(sender).start(std::move(last));
+    return result.get();
+}
+
+int main() {
+    Threads threads;
+    int steps = 0;
+    const auto add_one = [&steps](int n) { ++steps; return n + 1; };
+    const auto twice = [&steps](int n) { ++steps; return n * 2; };
+    const auto fail = [](int) -> int { throw std::runtime_error("no data"); };
+
+    Then work{Then{Just{20}, add_one}, twice};
+    std::cout << steps << " steps, ";                 // nothing has run
+
+    const int result = sync_wait(OnNewThread{threads, std::move(work)});
+    std::cout << result << " after " << steps << " steps, ";
+
+    try {
+        sync_wait(Then{Then{Just{1}, fail}, twice});
+    } catch (const std::runtime_error& e) {
+        std::cout << e.what() << " after " << steps << " steps\n";
+    }
+}
+```
+
+This program prints `0 steps, 42 after 2 steps, no data after 2 steps`.
+
+Read `work` from the inside out: `Just{20}`, then `add_one`, then `twice`. The operator `|` of the library only exists so that you can write this from left to right.
+
+Each type contains the types before it. So the compiler knows the whole chain and can translate it like ordinary function calls. The price is long type names in error messages.
+
+### Practice
+
+1. Add a third step that prints its input and returns it. In which order do the functions run? (`add_one`, `twice`, then yours.) What happens if it returns nothing? (It doesn't compile: `std::optional<void>` doesn't exist. The real library handles this case.)
+2. Write a sender `UponError<Before, F>` that calls `f` with the `std::exception_ptr` and delivers its result as a value. Which of the two functions of its receiver just passes on?
+3. Create `work` twice, in two variables, and start both with `OnNewThread`. Why may the counter `steps` now be wrong? (Two threads change it without protection: a data race.)
+
+**Further reading:** [Execution library](https://en.cppreference.com/w/cpp/execution), [P2300, the proposal, with many examples](https://wg21.link/P2300)
+
 ## Review: use it now or wait?
 id: cpp26_review
 minutes: 5
@@ -35783,6 +36430,7 @@ concepts: review, C++26, project decisions
 | Reflection | For experiments and internal tools | A `switch`, or a list of members |
 | Contracts | Try them out. Observe the reports | `assert`, and the condition in a comment |
 | New types such as `function_ref` | If your library has them | A small class of your own, or a library such as Boost |
+| `std::execution` | With the library stdexec, for experiments | Futures, a thread pool, or Asio |
 
 ### Three questions before you switch
 
