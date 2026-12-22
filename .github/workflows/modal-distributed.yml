@@ -11,6 +11,9 @@ on:
         type: choice
         options: [cpu, scripts, pair, labs]
         default: cpu
+  push:  # one approved run
+    branches: ["claude/distributed-modal-check"]
+    paths: ["examples/modal-distributed/pilot.txt"]
 permissions:
   contents: read
 concurrency:
@@ -23,7 +26,7 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      LEVEL: ${{ inputs.level }}
+      LEVEL: pair
     steps:
       - name: Check for a Modal token
         id: token
