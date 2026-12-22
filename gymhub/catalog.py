@@ -35,7 +35,7 @@ _lock = threading.Lock()
 # Only fields used in the navigation UI. The worker adds "benchable" during
 # validation, so the full API and exercise detail still use the live catalog.
 BROWSE_FIELDS = ("slug", "title", "difficulty", "summary", "track", "order", "warmup", "langs",
-                 "tests_hash", "kind", "minutes")
+                 "tests_hash", "kind", "minutes", "concepts")
 BROWSE_FILE = "browse.json"
 
 

@@ -396,7 +396,7 @@ sudo update-initramfs -u && sudo reboot
 
 ### Spaced review
 
-**Completed** means your submission passed the grader. Use the hints, editorial and coach freely in practice. Home also lists solved exercises for review, including those solved from a terminal.
+**Completed** means your submission passed the grader. Use the hints, editorial and coach freely in practice. Home lists key exercises for review after 1, 7 and 30 days, including those solved from a terminal. Up to two exercises of each track come back: its boss, then the hardest and latest ones you have solved. An exercise whose review you have started stays in the list. If you solve a new exercise with the same concept once a review is due, it counts as that review. Any solved exercise can still be opened for an independent check.
 
 **Independent** means you passed a separate check. Choose **Start independent check** in Coach or after a pass. You can also start here without first submitting in practice. The check opens the starter in a scratch editor without coach, hints, editorial or submission history. Run as often as you need. Submit checks a scratch copy and preserves your practice draft and saved solution. Reloading the same tab can resume the current attempt. Use **Copy attempt** before returning to practice if you want to keep the scratch code. A fresh check begins with the starter.
 

@@ -1076,6 +1076,22 @@ def test_empty_dispatcher_backs_off_and_launch_wakes_next_tick(live, monkeypatch
     assert queries == [0, 600, 660, 720]
 
 
+def test_staging_dispatcher_checks_remote_stop_before_work(live, board, monkeypatch):
+    from gymhub import guard
+    from gymhub.envtasks import hosted_execution
+
+    launched(live)
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    board.fuse.flush()
+    live.store.set(guard.USAGE, guard.today(), {"reads": 10001, "resting": True})
+    board.fuse.flushed_at -= 61
+    assert not board.fuse.due()
+    assert hosted_execution.poll() == {"runs": []}
+    assert board.fuse.staging_paused()
+    monkeypatch.setattr(guard, "today", lambda: "29990101")
+    assert len(hosted_execution.poll()["runs"]) == 2
+
+
 def test_launch_during_empty_query_cannot_be_lost(live, monkeypatch):
     t = live
     where = t.store.where
