@@ -29,7 +29,9 @@ fn main() {
         b.join();
     });
     let sum = total.lock();
-    println!("{}", *sum);
+    let answer = *sum;
+    sum.unlock();
+    println!("{}", answer);
 }
 
 //@ specs/Lib.antt

@@ -61,6 +61,7 @@ from Rattle.dock.crate.given use solve-given
 from Rattle.dock.specs use cache, report
 from std.List use [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
+from RattleGenerated.Prelude use ◌≤◌
 
 abbrev pub solve {𝓁} : solve-given {𝓁, _}
 solve = record {
