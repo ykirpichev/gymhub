@@ -4,6 +4,8 @@ Open `#/papers/flash-attention/skim` or `#/papers/loopserve/skim`. For papers wi
 
 The guide and original PDF open together after the prediction. The PDF scrolls continuously. Select a diagram node or open a section to follow its source. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper and puts the source away during recall.
 
+The bar above the PDF walks through the passages of the open step, first the sections to read and then the quoted claims. **Next** highlights the following passage and marks its citation in the guide. Below 600 pixels the PDF stays closed until the reader taps a citation or **PDF**.
+
 Each pane scrolls separately. Drag the divider or use the arrow keys to resize it. Home restores the default split. Below 800 pixels the PDF sits above the guide and the divider moves vertically. At 1,000 pixels and up, **Discuss** opens a third pane. On smaller screens the discussion opens over the reader.
 
 The PDF loads directly from arXiv using the pinned PDF.js build. `paper-scroll.js` renders visible pages and adjacent pages, trimming blank print margins while retaining original coordinates. Saved positions use a page and a fractional offset so resizing and zooming keep the same passage in view. The guide remains usable if the PDF cannot load.
@@ -12,7 +14,7 @@ The PDF loads directly from arXiv using the pinned PDF.js build. `paper-scroll.j
 
 ## Adding a guide
 
-The workspace is enabled for paths that receive a guide in `paperReader.prepare`. The default reading map uses the paper's own non-recall sections, reading aids and page references. Section IDs should be stable. Use `method` for the main technique. The existing reader also recognizes a step with a merge lab and otherwise links to the second reading step.
+The workspace is enabled for paths that receive a guide in `paperReader.prepare`. In Skim, the default reading map uses the paper's own non-recall sections, reading aids and page references. Section IDs should be stable. Use `method` for the main technique. The existing reader also recognizes a step with a merge lab and otherwise links to the second reading step.
 
 For a custom graphical abstract, edit the following files under `gymhub/board/static/`.
 

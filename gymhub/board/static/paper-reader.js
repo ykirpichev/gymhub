@@ -192,18 +192,25 @@ const paperReader = (() => {
     </figure>`;
   }
 
-  function summary(paper) {
-    const g = paper.guide, skim = paper.mode === "skim";
+  function findings(paper) {
+    const g = paper.guide;
     const limitSource = g === loop ? citation(paper,10,"p. 10","data-prototype")
       : g === flash ? citation(paper,5,"p. 5","data-theorem") : "";
-    const body = `<h3>What the authors measured</h3><p>${esc(g.result)} ${citation(paper,g.page,"p. " + g.page)}</p>
+    return `<h3>What the authors measured</h3><p>${esc(g.result)} ${citation(paper,g.page,"p. " + g.page)}</p>
       <h3>Limitations</h3><p>${esc(g.limit)} ${limitSource}</p>
       <h3>Practical takeaway</h3><p>${esc(g.takeaway)}</p>`;
-    const map = paperWorkspace.html(paper);
-    return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${map}${figure(paper)}${body}
-        <a class="button primary" href="#/papers/${paper.id}/understand/${esc(paperWorkspace.method(paper).id)}">Walk through the method →</a></article>`
-      : `${map}<details class="panel pr-summary"><summary>Results &amp; limitations</summary>${body}</details>`;
   }
+
+  function summary(paper) {
+    const g = paper.guide, skim = paper.mode === "skim";
+    const map = paperWorkspace.html(paper);
+    return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${map}${figure(paper)}${findings(paper)}
+        <a class="button primary" href="#/papers/${paper.id}/understand/${esc(paperWorkspace.method(paper).id)}">Walk through the method →</a></article>`
+      : map;
+  }
+
+  // The results close the longer guides, after the steps that explain them.
+  const outcome = paper => `<details class="panel pr-summary"><summary>Results &amp; limitations</summary>${findings(paper)}</details>`;
 
   function derivation(paper, step) {
     if (step.id === "method" && paper.guide?.walkthrough) {
@@ -267,15 +274,65 @@ const paperReader = (() => {
       }
       section.addEventListener("toggle", () => {
         if (!section.open || !root.isConnected) return;
+        setTour(section);
         if (step.recall) {
           pdf.suspend();
           root.querySelector(".pr-summary").open = false;
         } else pdf.follow(section);
       });
     }
+    // Walk through the open step's passages in order from the PDF toolbar.
+    const tour = root.querySelector(".pr-tour");
+    const [tourBack,tourLabel,tourNext] = tour.querySelectorAll("button");
+    let stops = [], stop = -1, tourSection;
+    function setStop(i) {
+      stops[stop]?.link.removeAttribute("aria-current");
+      stop = i;
+      stops[stop]?.link.setAttribute("aria-current","true");
+      tour.hidden = stops.length<2;
+      tourBack.disabled = stop<1;
+      tourNext.disabled = stop===stops.length-1;
+      const at = stops[stop];
+      tourLabel.textContent = at ? `${stop+1} of ${stops.length} · ${at.label}` : `Follow this step’s ${stops.length} passages`;
+      tourLabel.title = at?.label || "";
+    }
+    function setTour(section) {
+      if (section===tourSection) return;
+      setStop(-1);
+      tourSection = section;
+      const step = paper.steps.find(s=>s.id===section?.dataset.id);
+      const seen = new Set();
+      stops = [];
+      for (const [selector,items] of [[".paper-read a",step?.read],[".paper-claims a",step?.claims]]) {
+        section?.querySelectorAll(selector).forEach((link,i)=>{
+          const key = JSON.stringify(targets.get(link));
+          if (!seen.has(key)) stops.push({link,label:items[i][0]});
+          seen.add(key);
+        });
+      }
+      setStop(-1);
+    }
+    // Opening the PDF on a phone shrinks the guide. Keep the citation in sight.
+    function open(link) {
+      pdf.show(...targets.get(link));
+      link.scrollIntoView({block:"nearest"});
+    }
+    function visit(i) {
+      setStop(i);
+      open(stops[i].link);
+    }
+    tourBack.onclick = ()=>visit(stop-1);
+    tourLabel.onclick = ()=>visit(Math.max(0,stop));
+    tourNext.onclick = ()=>visit(stop+1);
+    setTour(root.querySelector(".paper-step[open]"));
+
     function sectionTarget(section,nodeTarget) {
       const link = section?.querySelector(".paper-read a");
-      if (link) return targets.get(link);
+      if (link) {
+        setTour(section);
+        setStop(0);
+        return targets.get(link);
+      }
       const [n,box] = nodeTarget();
       return n ? [n,box || passage(n)] : [g.page,passage(g.page)];
     }
@@ -283,7 +340,9 @@ const paperReader = (() => {
       link.onclick = event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
-        pdf.show(...target);
+        const key = JSON.stringify(target);
+        setStop(stops.findIndex(s=>JSON.stringify(targets.get(s.link))===key));
+        open(link);
       };
     }
     // Reuse the page's verified passage for companion links. Passing null
@@ -296,5 +355,5 @@ const paperReader = (() => {
       show:(n,box=passage(n),noteId)=>pdf.show(n,box,noteId)
     };
   }
-  return {prepare, modes, comparison, figure, summary, derivation, viewer:paperScroll.viewer, bind};
+  return {prepare, modes, comparison, figure, summary, outcome, derivation, viewer:paperScroll.viewer, bind};
 })();

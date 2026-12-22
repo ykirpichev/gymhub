@@ -278,7 +278,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const {prompt, options, correct, why} = prediction;
     const answered = pick !== undefined;
     const lead = pick === -1 ? "Reported outcome" : pick === correct ? "You predicted it" : "The authors found the opposite";
-    return `<section class="paper-predict">
+    return `<section class="paper-predict${answered ? " answered" : ""}">
       <span class="paper-tag">Predict the result · ungraded</span>
       <p><b>${esc(prompt)}</b></p>
       ${answered ? `<p tabindex="-1" role="status"><b>${lead} — ${esc(options[correct])}</b> ${esc(why)}</p>`
@@ -300,7 +300,6 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         ${step.prediction ? predictionHtml(step.prediction, pick) : ""}
         <div class="paper-evidence" ${step.prediction && pick === undefined ? "hidden" : ""}>
         ${reads ? `<div class="paper-read"><b>${studioIcon("book")} In the paper</b>${reads}</div>` : ""}
-        ${paper.guide && !step.recall ? '<div class="pw-links pw-guide-link"><button data-discuss-step>Discuss section</button><button data-keep-step>Pin beside guide</button></div>' : ""}
         ${step.aid ? `<div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>` : ""}
         ${step.expanded ? `<details class="pr-expand"><summary>Read the full explanation</summary><div class="paper-aid">${text(step.expanded)}</div></details>` : ""}
         ${paperReader.derivation(paper,step)}
@@ -311,7 +310,10 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         ${claims}
         ${checkHtml(step, data)}
         </div>
-        ${!done && !step.recall ? `<button class="small-button ghost" data-skip="${step.id}">Skip this step for now</button>` : ""}
+        <div class="paper-step-tools">
+          ${paper.guide && !step.recall ? '<button class="small-button ghost" data-discuss-step>Discuss section</button><button class="small-button ghost" data-keep-step>Pin beside guide</button>' : ""}
+          ${!done && !step.recall ? `<button class="small-button ghost" data-skip="${step.id}">Skip this step for now</button>` : ""}
+        </div>
         ${step.study ? `<p class="small"><a href="${studyHref(paper, step.study)}">Go deeper in the study reader →</a></p>` : ""}
       </div>
     </details>`;
@@ -746,26 +748,31 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
     const skim = paper.mode === "skim";
     const guide = paper.guide;
+    // Keep an unreviewed or automatic draft's notice in sight. A reviewed one goes with the source details.
+    const banner = library.banner(paper);
+    const notice = !guide || paper.status || paper.drafted?.automatic;
+    const progress = `<div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>`;
+    const hint = "Select any text here or in the PDF to highlight it, take a note or ask about it.";
     view.innerHTML = `<div class="studio paper-path${guide ? " pr-reader" : ""}">
-      ${guide ? paperReader.viewer() + '<div class="pr-guide">' + paperWorkspace.nav(paper) : ""}
+      ${guide ? paperReader.viewer() + '<div class="pr-guide">' + paperWorkspace.nav(paper, skim ? "" : progress) : ""}
       <header class="paper-head">
         <small>${skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
-        <h1>${esc(paper.title)}</h1>
-        ${guide ? "<details><summary>Authors &amp; original paper</summary>" : ""}
+        ${study ? `<div class="pr-title"><h1>${esc(paper.title)}</h1>${paperStudy.controls()}</div>` : `<h1>${esc(paper.title)}</h1>`}
+        ${guide ? `<details><summary>Authors, source${banner && !notice ? " and how this guide was made" : ""}</summary>` : ""}
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
-        ${guide ? "</details>" : ""}
+        ${guide ? (notice ? "" : banner) + "</details>" : ""}
         ${guide ? `<div class="pr-controls">${paperReader.modes(paper)}</div>` : ""}
-        ${skim ? "" : `
-        <div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>
-        ${library.banner(paper)}
-        <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : guide ? "Choose a citation to see the passage. Progress is shared across modes in this browser." : guestMode() ? "Open the PDF next to this page. Your progress stays in this browser." : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>`}
+        ${notice && !skim ? banner : ""}
+        ${skim ? `<p class="small muted">${hint}</p>` : `
+        ${guide ? "" : progress}
+        <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : guide ? hint : guestMode() ? "Open the PDF next to this page. Your progress stays in this browser." : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>`}
         ${!skim && id === "flash-attention" ? flashPilot.link() : ""}
       </header>
-      ${study ? paperStudy.controls() : ""}
       ${openingPick !== undefined && result && !(guide && openingPick === -1) ? predictionHtml(result.prediction, openingPick) : ""}
       ${guide ? paperReader.summary(paper) : ""}
       ${study && skim ? paperLabs.html(paper,"skim") : ""}
       ${skim ? "" : `${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
+      ${guide ? paperReader.outcome(paper) : ""}
       ${proveHtml(paper, new Set())}
       ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}`}
       ${guide ? "</div>" : ""}
@@ -877,7 +884,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       el.querySelector(".paper-num").textContent = "✓";
       el.querySelector(".paper-step-title small").textContent = step.minutes + " min · done";
       view.querySelector(".paper-progress div").style.width = Math.round(100 * data.done.length / paper.steps.length) + "%";
-      const status = view.querySelector(".paper-head [role=status]");
+      const status = view.querySelector(".paper-head > [role=status]");
       status.textContent = data.done.length === paper.steps.length ?
         (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") :
         `${data.done.length} of ${paper.steps.length} done.`;

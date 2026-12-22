@@ -3,6 +3,7 @@
 import json
 import re
 import shutil
+import subprocess
 
 import pytest
 
@@ -50,6 +51,28 @@ def test_data_race_fails(grade, slug, edits):
     ok, out = grade(slug, *edits)
     assert not ok
     assert "data race: two threads used the same memory" in out and "solution.cpp:" in out, out
+
+
+def test_rethrown_exception_is_not_a_race(course, tmp_path):
+    # A future rethrows in one thread and the worker frees the exception: correct, but libstdc++.so hides why.
+    solution = course.references("thread_pool")["cpp"]
+    main = tmp_path / "main.cpp"
+    main.write_text(f'''#include <stdexcept>
+#include <string>
+#include "{solution}"
+int main() {{
+    for (int i = 0; i < 2000; ++i) {{
+        ThreadPool pool(2);
+        auto bad = pool.submit([]() -> int {{ throw std::runtime_error("boom"); }});
+        try {{ bad.get(); }} catch (const std::runtime_error& e) {{ if (std::string(e.what()) != "boom") return 1; }}
+    }}
+}}''')
+    exe = cpp._build(main, solution, cpp.THREAD_FLAGS)
+    for _ in range(cpp.THREAD_STARTS):
+        run = subprocess.run([exe], env={"TSAN_OPTIONS": "halt_on_error=1:exitcode=66"}, capture_output=True, text=True)
+        if cpp.THREAD_NO_START not in run.stderr:
+            break
+    assert run.returncode == 0, run.stderr[:3000]
 
 
 def test_without_thread_sanitizer_the_lab_still_runs(grade, monkeypatch):
