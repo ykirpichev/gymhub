@@ -606,23 +606,30 @@ impl-Queue-pop = record {
 }
 
 //@ proofs/Lib.antt
-from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌, ◌+◌
+from Prim.Native.Nat use zero, suc
 from native.List use get_elem?, length, take
 from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
 from std.Option use some as Some
 from Rattle.core.specs.Lemmas.Auto use auto
 
--- The last item of the front vector is the first of the queue
+-- A list is everything before its last item, and then that item
+pub split-at : (xs : List ℕ) (i last : ℕ) → length xs ≡ i + 1 → get_elem? xs i ≡ Some last
+    → take i xs ++ (last ∷ []) ≡ xs
+split-at [] i last size found = grind
+split-at (x ∷ []) zero last size found = grind
+split-at (x ∷ y ∷ rest) zero last size found = grind
+split-at (x ∷ rest) (suc i) last size found = grind (split-at rest i last)
+
 pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
     → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
 split-last [] last found = grind
-split-last (x ∷ []) last found = grind
-split-last (x ∷ y ∷ rest) last found = grind (split-last (y ∷ rest) last found)
+split-last (x ∷ rest) last found = grind (split-at (x ∷ rest) (length rest) last)
 
 pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
     → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
 reverse-last xs last found =
-    grind (split-last xs last found) (reverse-append (take (length xs - 1) xs) (last ∷ []))
+    grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
 ```
@@ -728,7 +735,7 @@ pub fn solve(events: &[u8]) -> Vec<u8>
 
 //@ specs/Lib.antt
 from Prim.Native.Nat use ℕ, zero, suc
-from std.List use List, [], ◌∷◌, reverse
+from std.List use List, [], ◌∷◌, ◌++◌, reverse
 
 abbrev pub backward : List ℕ → List ℕ
 backward xs = reverse xs
@@ -768,23 +775,30 @@ solve = record {
 }
 
 //@ proofs/Lib.antt
-from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌, ◌+◌
+from Prim.Native.Nat use zero, suc
 from native.List use get_elem?, length, take
 from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
 from std.Option use some as Some
 from Rattle.core.specs.Lemmas.Auto use auto
 
--- The last item of the front vector is the first of the queue
+-- A list is everything before its last item, and then that item
+pub split-at : (xs : List ℕ) (i last : ℕ) → length xs ≡ i + 1 → get_elem? xs i ≡ Some last
+    → take i xs ++ (last ∷ []) ≡ xs
+split-at [] i last size found = grind
+split-at (x ∷ []) zero last size found = grind
+split-at (x ∷ y ∷ rest) zero last size found = grind
+split-at (x ∷ rest) (suc i) last size found = grind (split-at rest i last)
+
 pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
     → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
 split-last [] last found = grind
-split-last (x ∷ []) last found = grind
-split-last (x ∷ y ∷ rest) last found = grind (split-last (y ∷ rest) last found)
+split-last (x ∷ rest) last found = grind (split-at (x ∷ rest) (length rest) last)
 
 pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
     → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
 reverse-last xs last found =
-    grind (split-last xs last found) (reverse-append (take (length xs - 1) xs) (last ∷ []))
+    grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
 ```
@@ -845,7 +859,7 @@ pub fn solve(events: &[u8]) -> Vec<u8>
 
 //@ specs/Lib.antt
 from Prim.Native.Nat use ℕ, zero, suc
-from std.List use List, [], ◌∷◌, reverse
+from std.List use List, [], ◌∷◌, ◌++◌, reverse
 
 abbrev pub backward : List ℕ → List ℕ
 backward xs = reverse xs
@@ -885,23 +899,30 @@ solve = record {
 }
 
 //@ proofs/Lib.antt
-from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌, ◌+◌
+from Prim.Native.Nat use zero, suc
 from native.List use get_elem?, length, take
 from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
 from std.Option use some as Some
 from Rattle.core.specs.Lemmas.Auto use auto
 
--- The last item of the front vector is the first of the queue
+-- A list is everything before its last item, and then that item
+pub split-at : (xs : List ℕ) (i last : ℕ) → length xs ≡ i + 1 → get_elem? xs i ≡ Some last
+    → take i xs ++ (last ∷ []) ≡ xs
+split-at [] i last size found = grind
+split-at (x ∷ []) zero last size found = grind
+split-at (x ∷ y ∷ rest) zero last size found = grind
+split-at (x ∷ rest) (suc i) last size found = grind (split-at rest i last)
+
 pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
     → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
 split-last [] last found = grind
-split-last (x ∷ []) last found = grind
-split-last (x ∷ y ∷ rest) last found = grind (split-last (y ∷ rest) last found)
+split-last (x ∷ rest) last found = grind (split-at (x ∷ rest) (length rest) last)
 
 pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
     → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
 reverse-last xs last found =
-    grind (split-last xs last found) (reverse-append (take (length xs - 1) xs) (last ∷ []))
+    grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
 ```
@@ -998,7 +1019,7 @@ pub fn solve(events: &[u8]) -> Vec<u8>
 
 //@ specs/Lib.antt
 from Prim.Native.Nat use ℕ, zero, suc
-from std.List use List, [], ◌∷◌, reverse
+from std.List use List, [], ◌∷◌, ◌++◌, reverse
 
 abbrev pub backward : List ℕ → List ℕ
 backward xs = reverse xs
@@ -1038,23 +1059,30 @@ solve = record {
 }
 
 //@ proofs/Lib.antt
-from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌-◌, ◌+◌
+from Prim.Native.Nat use zero, suc
 from native.List use get_elem?, length, take
 from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc, reverse, reverse-append, reverse-cons
 from std.Option use some as Some
 from Rattle.core.specs.Lemmas.Auto use auto
 
--- The last item of the front vector is the first of the queue
+-- A list is everything before its last item, and then that item
+pub split-at : (xs : List ℕ) (i last : ℕ) → length xs ≡ i + 1 → get_elem? xs i ≡ Some last
+    → take i xs ++ (last ∷ []) ≡ xs
+split-at [] i last size found = grind
+split-at (x ∷ []) zero last size found = grind
+split-at (x ∷ y ∷ rest) zero last size found = grind
+split-at (x ∷ rest) (suc i) last size found = grind (split-at rest i last)
+
 pub split-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
     → take (length xs - 1) xs ++ (last ∷ []) ≡ xs
 split-last [] last found = grind
-split-last (x ∷ []) last found = grind
-split-last (x ∷ y ∷ rest) last found = grind (split-last (y ∷ rest) last found)
+split-last (x ∷ rest) last found = grind (split-at (x ∷ rest) (length rest) last)
 
 pub reverse-last : (xs : List ℕ) (last : ℕ) → get_elem? xs (length xs - 1) ≡ Some last
     → reverse xs ≡ last ∷ reverse (take (length xs - 1) xs)
 reverse-last xs last found =
-    grind (split-last xs last found) (reverse-append (take (length xs - 1) xs) (last ∷ []))
+    grind (split-last xs last found, reverse-append (take (length xs - 1) xs) (last ∷ []))
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc, reverse-cons, reverse-last, split-last)
 ```
@@ -1132,7 +1160,7 @@ no-days = refl
 
 pub at-most-all : (run : ℕ) (days : List ℕ) → longest run days ≤ run + length days
 at-most-all run [] = grind
-at-most-all run (x ∷ rest) = grind (at-most-all (run + 1) rest) (at-most-all 0 rest)
+at-most-all run (x ∷ rest) = grind (at-most-all (run + 1) rest, at-most-all 0 rest)
 
 pub ruleset default_tactic = (auto, at-most-all)
 ```
@@ -1354,10 +1382,11 @@ fn move_stock(bins: &mut [u8], from: usize, to: usize, count: u8)
     requires { (from < length bins.old) × (to < length bins.old) }
     ensures { specs.total bins.new ≡ specs.total bins.old }
 {
-    if bins[from] >= count && bins[to] <= 255 - count {
-        bins[from] -= count;
-        bins[to] += count;
+    if from == to || bins[from] < count || bins[to] > 255 - count {
+        return;
     }
+    bins[from] -= count;
+    bins[to] += count;
 }
 
 #[unconfined]
@@ -1401,7 +1430,7 @@ pub ruleset default_tactic = (auto, total-set)
 **Step by step**
 
 1. The contract compares one number before and after the call: the total of all bins. The two positions must exist, and nothing else is asked of the caller.
-2. The body first checks both bins. If the first has too few boxes or the second has no room, nothing changes. The second call in `main` is refused for that reason, since 250 + 7 is more than 255.
+2. The body checks everything before the first write. If the first bin has too few boxes or the second has no room, nothing changes. The second call in `main` is refused for that reason, since 250 + 7 is more than 255.
 3. `total-set` says what one changed item does to the total: the new total plus the old item equals the old total plus the new item. It avoids subtraction, which would stop at 0.
 4. The tactic uses the lemma twice, once for each changed bin. The `count` taken from one bin is the `count` added to the other, so the two changes cancel out.
 
@@ -1415,9 +1444,9 @@ pub ruleset default_tactic = (auto, total-set)
 
 So use it as one clause among others. The other clauses may be long and may change with every version of the program. This one stays, and it is the one to show to an auditor.
 
-**The same bin twice.** Look at `from` equal to `to`. The body takes `count` out and puts it back, and the law holds. That works because `+=` reads the bin again. A version that reads both bins first and then writes both would create boxes from nothing, and the checker would find it.
+**The same bin twice.** Why does the body ask `from == to`? Remove that test, and the checker can’t show that the last addition fits. The room was checked before the first write, and if both positions are the same, that write changed the bin. A version that reads both bins first and then writes both sums would be worse: with one bin in both roles it creates boxes from nothing. This pair of equal arguments is a famous source of bugs in payment code.
 
-**Predict** · Suppose the second write were `bins[to] = bins[to].saturating_add(count)`, and the check for room were gone. Would the contract still be proved?
+**Predict** · Suppose the last line were `bins[to] = bins[to].saturating_add(count)`, and the check for room were gone. Would the contract still be proved?
 
 <details><summary>Show the reasoning</summary>
 
@@ -1442,7 +1471,7 @@ For `[9, 4, 250]`, from 0 to 1, with 5 coins, the result is `[4, 9, 250]`. From 
 The starter uses `saturating_add`, so coins vanish when the receiver is nearly full. Repair the body. Then complete the lemma `total-set` in `proofs/Lib.antt`, which says what one changed item does to a total.
 
 ### Hints
-- Before the coins are added, ask whether they fit: `book[to] > 255 - amount`. By then the sender has already paid, so what has to happen before you return?
+- Before anybody pays, ask whether the coins fit: `book[to] > 255 - amount`. Then an ordinary addition is safe, unless the receiver’s account changed in between. When does that happen?
 - The lemma has the same shape as in the lesson: the new total plus the old item equals the old total plus the new item.
 - Its proof splits on the position. For position 0, the changed item is the first one, and `grind` can finish. For `suc i`, give `grind` the lemma for `rest` and `i`.
 
@@ -1500,14 +1529,10 @@ pub fn solve(accounts: &[u8], sender: u8, receiver: u8, amount: u8) -> Vec<u8>
     if from >= book.len() || to >= book.len() {
         return book;
     }
-    if book[from] < amount {
+    if from == to || book[from] < amount || book[to] > 255 - amount {
         return book;
     }
     book[from] -= amount;
-    if book[to] > 255 - amount {
-        book[from] += amount;
-        return book;
-    }
     book[to] += amount;
     book
 }
@@ -1570,9 +1595,9 @@ def build():
 ```
 
 ### Editorial
-The proof goes through the body path by path. When a transfer is refused, the list is the old one, or the sender got the coins back. When it goes through, `total-set` applies once for each write.
+The proof goes through the body path by path. When a transfer is refused, the list is the old one. When it goes through, `total-set` applies once for each write.
 
-When sender and receiver are the same, the account pays first and has room for exactly what it paid. So the transfer always goes through, and the account ends where it began.
+The test `from == to` keeps the check for room valid. Without it, `book[to]` might be the account that has just paid, and the checker can’t connect it with the value that you compared before. A transfer to yourself changes nothing, so refusing it gives the right accounts.
 
 The contract still accepts a body that never moves anything, and only the test cases rule that out. If you want more practice, add a second clause that says what the receiver holds after a successful transfer.
 
@@ -1587,14 +1612,10 @@ pub fn solve(accounts: &[u8], sender: u8, receiver: u8, amount: u8) -> Vec<u8>
     if from >= book.len() || to >= book.len() {
         return book;
     }
-    if book[from] < amount {
+    if from == to || book[from] < amount || book[to] > 255 - amount {
         return book;
     }
     book[from] -= amount;
-    if book[to] > 255 - amount {
-        book[from] += amount;
-        return book;
-    }
     book[to] += amount;
     book
 }
