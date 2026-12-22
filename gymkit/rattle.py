@@ -130,13 +130,12 @@ def _contract_hint(detail: str, inputs: list[list]) -> str:
         return detail
     i = int(failed[1])
     given = ", ".join(map(str, inputs[i - 1]))
-    # Only the goals of this caller: the next error may be about another one.
-    goals = detail[failed.end():].partition("\nerror: ")[0]
-    if "goal solve-requires" in goals:
+    error = detail[failed.start():].partition("\nerror: ")[0]  # the other cases would only repeat it
+    if "goal solve-requires" in error:
         reason = "Your `requires` refuses these inputs, and callers may pass them."
     else:
         reason = "From your `ensures` alone, a caller can’t tell the right answer. Look for a value of `solve.result` below that it still allows."
-    return f"The contract doesn’t settle case {i}: solve({given}). {reason}\n\n{detail}"
+    return f"The contract doesn’t settle case {i}: solve({given}). {reason}\n\n{error}"
 
 
 def _program(source: str, starter: str, inputs: list[list], expected=None) -> str:
@@ -176,7 +175,7 @@ def _program(source: str, starter: str, inputs: list[list], expected=None) -> st
     lines = [source]
     if mode == "tcp":
         lines.append(_TCP_DRIVER)
-    callers = []
+    callers = len(lines)  # above main, so that the compiler reports a contract that says too little first
     lines.extend(["#[unconfined]", "fn main() {"])
     for i, row in enumerate(inputs):
         if len(row) != len(kinds):
@@ -193,7 +192,7 @@ def _program(source: str, starter: str, inputs: list[list], expected=None) -> st
                 lines.append(f"    std::fs::write({path}, data{i}).unwrap();")
             args.append(path)
         if _open(fixed) and expected:
-            callers.append(_caller(i, mode, args, expected(i)))
+            lines.insert(callers + i, _caller(i, mode, args, expected(i)))
         if mode == "tcp":
             lines.append(f"    exchange({args[0]});")
             continue
@@ -211,7 +210,7 @@ def _program(source: str, starter: str, inputs: list[list], expected=None) -> st
             lines.append(f'    println!("{{:?}}", value{i});')
         else:
             lines.append(f'    println!("{{}}", value{i});')
-    return "\n".join([*lines, "}", *callers, "", *(f"//@ {name}{text}" for name, text in files.items())])
+    return "\n".join([*lines, "}", "", *(f"//@ {name}{text}" for name, text in files.items())])
 
 
 def _result(row: str, mode: str):
@@ -243,7 +242,9 @@ def _invoke(command: list[str], work: Path, timeout: int) -> str:
     if done.returncode:
         phase = command[1] if len(command) > 1 else "execution"
         detail = re.sub(r"\blab/(?=proofs/|specs/)", "", (done.stdout + done.stderr).replace("lab/src/main.rt", "solution.rt"))
-        raise CompileError(f"Rattle {phase} failed ({done.returncode})\n{detail[-12000:]}")
+        # The compiler puts the first mistake first. A program that fails says why at the end.
+        detail = detail[:12000] if phase in ("theorem", "verdict") else detail[-12000:]
+        raise CompileError(f"Rattle {phase} failed ({done.returncode})\n{detail}")
     return done.stdout
 
 
