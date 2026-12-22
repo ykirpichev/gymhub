@@ -7,7 +7,6 @@
 // graded exercises: CPU Python first, then a kernel benchmarked on a real GPU.
 const paperPaths = (() => {
   const PDF = "https://arxiv.org/pdf/2205.14135";
-  const page = n => `${PDF}#page=${n}`;
 
   const papers = {
     "flash-attention": {
@@ -17,138 +16,8 @@ const paperPaths = (() => {
       authors: "Dao, Fu, Ermon, Rudra and Ré · NeurIPS 2022",
       arxiv: "2205.14135",
       pdf: PDF,
-      blurb: "Why exact attention can run faster despite doing more arithmetic. Try the short path or read the full explanation.",
-      course: "flash-attention",
-      steps: [
-        {
-          id: "problem",
-          title: "The problem and the core idea",
-          minutes: 10,
-          read: [["Abstract and Section 1", 1], ["Figure 1", 2]],
-          study: "memory_traffic",
-          aid: `Attention for one head computes $\\mathrm{softmax}(QK^\\top)V$. For a sequence of $N$ tokens, the standard implementation writes two $N \\times N$ matrices, the scores $S$ and the probabilities $P$, to GPU main memory (HBM) and reads them back. HBM is large but slow. The on-chip SRAM is about ten times faster but tiny.
-
-**The core idea:** never write $S$ or $P$ to HBM. Load blocks of $Q$, $K$ and $V$ into SRAM, finish all the work for those blocks there, and write only the output. The answer is exact, not an approximation. The trick that makes it possible is in step 2.
-
-The paper calls this **IO-awareness**: count memory reads and writes, not just arithmetic.`,
-          claims: [
-            ["Figure 1 labels: SRAM about 19 TB/s (20 MB); HBM 1.5 TB/s (40 GB) on an A100.", 2],
-            ["“FlashAttention … 7.6× speedup on the attention computation” on GPT-2 (Figure 1, right).", 2],
-            ["Figure 2: standard attention 66.6 GFLOPs, 40.3 GB HBM traffic, 41.7 ms; FlashAttention 75.2 GFLOPs, 4.4 GB, 7.3 ms (GPT-2 medium, A100, forward + backward, batch 64, 16 heads, head size 64, length 1024).", 6],
-          ],
-          check: {
-            kind: "choice",
-            prompt: "In Figure 2, FlashAttention does **more** arithmetic (75.2 vs 66.6 GFLOPs) yet runs in 7.3 ms instead of 41.7 ms. What explains it?",
-            choices: [
-              ["It moves about 9× fewer bytes through HBM, and attention is limited by memory traffic, not arithmetic.", true],
-              ["It approximates softmax, so the extra FLOPs are cheaper.", false],
-              ["It skips keys with small scores.", false],
-              ["It uses a larger batch than the baseline.", false],
-            ],
-            why: "40.3 GB vs 4.4 GB of HBM reads and writes. The result is exact and every key is used; the win comes from bytes, not FLOPs.",
-          },
-        },
-        {
-          id: "equation",
-          title: "The key equation: merge blocks of softmax",
-          minutes: 15,
-          read: [["Section 3.1, softmax decomposition", 5], ["Algorithm 1, lines 9–13", 5]],
-          study: "version_map",
-          aid: `Softmax needs the whole row: every weight is divided by the sum over all keys. So how can a block of keys be finished on its own? Keep three running numbers per query row:
-
-- $m$: the largest score seen so far (for numerical safety),
-- $\\ell$: the sum of $e^{s - m}$ over the keys seen so far (the **mass**),
-- $O$: the output so far, already divided by $\\ell$.
-
-When a new block arrives with its own $\\tilde m$, $\\tilde\\ell$ and unnormalized $\\tilde P V$:
-
-$$m_{\\text{new}} = \\max(m, \\tilde m), \\qquad \\ell_{\\text{new}} = e^{m - m_{\\text{new}}}\\,\\ell + e^{\\tilde m - m_{\\text{new}}}\\,\\tilde\\ell$$
-
-$$O_{\\text{new}} = \\frac{e^{m - m_{\\text{new}}}\\,\\ell\\,O + e^{\\tilde m - m_{\\text{new}}}\\,\\tilde P V}{\\ell_{\\text{new}}}$$
-
-This is lines 11 and 12 of Algorithm 1. In words: **the old output is one extra value whose weight is its mass, converted to the new maximum.** Try it below.`,
-          lab: true,
-          claims: [
-            ["Theorem 1: Algorithm 1 returns exactly softmax(QKᵀ)V with O(N²d) FLOPs and O(N) extra memory.", 5],
-          ],
-          check: {
-            kind: "number",
-            prompt: "One row has seen keys with $m = 0$, $\\ell = 2$ and output $O = 4$. A new block holds one key with score $0$ and value $10$. What is $O_{\\text{new}}$?",
-            answer: 6, tolerance: 0.01,
-            why: "Masses 2 and 1 in the same units (both maxima are 0): (2 × 4 + 1 × 10) / 3 = 6. Averaging the two outputs would give 7.",
-          },
-        },
-        {
-          id: "backward",
-          title: "Backward pass: recompute instead of store",
-          minutes: 8,
-          read: [["Section 3.1, “Recomputation”", 5], ["Appendix B.4, Algorithm 4 (full backward)", 21]],
-          study: "backward",
-          aid: `Training needs gradients, and the standard backward pass reads the stored $N \\times N$ matrix $P$. FlashAttention does not keep it. It stores only the output $O$ and the per-row statistics $m$ and $\\ell$, which take $O(N)$ memory. In the backward pass it reloads blocks of $Q$, $K$ and $V$, **recomputes** the scores and probabilities in SRAM, and uses them immediately.
-
-That is more FLOPs than reading $P$ back, but far fewer HBM bytes. The same trade as the forward pass: arithmetic is cheap, memory traffic is not.`,
-          claims: [
-            ["Theorem 2: standard attention needs Θ(Nd + N²) HBM accesses; FlashAttention needs Θ(N²d²M⁻¹), where M is the SRAM size.", 6],
-          ],
-          check: {
-            kind: "choice",
-            prompt: "What does FlashAttention keep from the forward pass so it can run the backward pass?",
-            choices: [
-              ["The output O and the row statistics m and ℓ.", true],
-              ["The full probability matrix P, compressed to FP16.", false],
-              ["Nothing; it reruns the whole forward pass from scratch.", false],
-              ["Only Q, K and V; it also discards O.", false],
-            ],
-            why: "O, m and ℓ are O(N) per head. With them, each block of P can be rebuilt exactly in SRAM: P = exp(S − m) / ℓ.",
-          },
-        },
-        {
-          id: "new",
-          title: "What is actually new",
-          minutes: 7,
-          read: [["Section 1, related approaches", 1], ["Table 3, comparison with approximate attention", 8], ["Section 3.3, block-sparse FlashAttention", 6]],
-          aid: `Before this paper, the main route to faster long-context attention was **approximation**: Linformer, Performer, Reformer, Linear and Local attention, Smyrf and others reduce FLOPs by changing what attention computes. The paper points out that many of them do not run faster in wall-clock time, because they still move a lot of memory.
-
-What is new:
-
-1. **IO-awareness as the design principle.** Optimize HBM reads and writes, and prove a bound on them (Theorem 2).
-2. **Exact attention.** Same output as the standard algorithm, up to rounding, so no quality trade-off.
-3. **Fused GPU kernels.** Forward and backward each combine operations. Backward recomputes the probabilities.
-4. **Block-sparse FlashAttention** as an extension: skip whole blocks that a sparsity mask zeroes out.
-
-Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and Staats, 2021). The contribution is combining tiling, recomputation and IO analysis into a practical GPU kernel.`,
-          claims: [
-            ["BERT-large training 15% faster than the MLPerf 1.1 record (Table 1, 8× A100).", 7],
-            ["GPT-2 training up to 3× faster than HuggingFace (Table 2).", 8],
-            ["Long-range arena up to 2.4× faster (Table 3).", 8],
-            ["First Transformers better than chance on Path-X (61.4%) and, with block-sparse, Path-256 (63.1%) (Table 6).", 9],
-          ],
-          check: {
-            kind: "choice",
-            prompt: "Why did many approximate attention methods fail to give real speedups, according to the paper?",
-            choices: [
-              ["They reduce FLOPs but not memory traffic, and attention time is dominated by memory access.", true],
-              ["They were written in Python instead of CUDA.", false],
-              ["They lose accuracy, so they need more training steps.", false],
-              ["They only work for batch size 1.", false],
-            ],
-            why: "Section 1 argues they ignore IO. That is the gap the paper fills, without approximating anything.",
-          },
-        },
-        {
-          id: "recall",
-          title: "Recall without notes",
-          minutes: 5,
-          recall: true,
-          aid: `Close the paper. The steps above are folded away. This question uses numbers you have not seen, and the same idea at a larger scale: two GPUs each hold half of a long KV cache.`,
-          check: {
-            kind: "number",
-            prompt: "For one query row, GPU A reports $m = 3$, $\\ell = 2$, output $5$. GPU B reports $m = 5$, $\\ell = 1$, output $1$. What is the merged output? (Two decimals.)",
-            answer: 1 + 0.270670566 * 4 / 1.270670566, tolerance: 0.01,
-            why: "In units of the global maximum 5, A's mass is 2·e^(3−5) ≈ 0.271 and B's is 1. Output = (0.271 × 5 + 1 × 1) / 1.271 ≈ 1.85. Averaging gives 3, which is badly wrong.",
-          },
-        },
-      ],
+      blurb: "Follow one attention row to see why moving less data makes a GPU faster.",
+      course: "flash-attention", flash:true, steps:flashReader.steps,
       prove: [
         {slug: "shard_merge", gym: "flash-attention", title: "Merge attention across devices", detail: "Python · CPU-graded · 12 min. Hidden tests include uneven shards, empty devices and a case where averaging fails."},
         {slug: "normalized_row", gym: "flash-attention", title: "Recover the old numerator", detail: "Python · CPU-graded · 10 min. Algorithm 1 for one row, tile by tile."},
@@ -157,33 +26,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     },
   };
 
-  // Keep the same checks, source material and bookmarks when switching reading pace.
-  const quickSteps = {
-    problem: {
-      minutes: 3, read: [["Figure 2, left panel", 6]],
-      aid: "Start with the left panel. On the same GPT-2 workload, the faster implementation does more arithmetic. Trace what disappears from GPU main memory (HBM): the full score and probability matrices. Instead, each small block is used immediately in fast on-chip memory."
-    },
-    equation: {
-      minutes: 7, read: [["Section 3.1, tiling", 4], ["Algorithm 1, lines 9–13", 5]],
-      aid: "Each block reports a maximum m, mass ℓ = Σ exp(score − m), and normalized output O. Compare the blocks at the larger maximum M. Each block now weighs w = ℓ × exp(m − M). Multiply each O by its w, sum those products, then divide by the sum of the weights. Try equal masses first. Then change the score and see where the shortcut breaks."
-    },
-    backward: {
-      minutes: 3, read: [["Section 3.1, recomputation", 5]],
-      aid: "Training needs the probabilities again. Save each output and its row statistics m and ℓ. During backward, reconstruct each probability as exp(score − m) / ℓ from a small block of scores, use it for gradients, then discard it."
-    },
-    new: {
-      minutes: 3, read: [["Section 1, alternatives", 1]],
-      aid: "Online softmax already existed. This paper combines tiling, fusion and recomputation to reduce memory transfers while keeping dense attention exact up to rounding. Reducing arithmetic alone can leave the memory bottleneck intact."
-    },
-    recall: {minutes: 4}
-  };
-
-  function quickPath(paper) {
-    return {...paper, quick:true, steps:paper.steps.map(step => ({
-      ...step, ...quickSteps[step.id], claims:step.id === "problem" ? step.claims.slice(-1) : []
-    }))};
-  }
-  const quickMinutes = quickPath(papers["flash-attention"]).steps.reduce((sum, step) => sum + step.minutes, 0);
+  const quickMinutes = flashReader.steps.reduce((sum, step) => sum + step.minutes, 0);
 
   // Markdown and KaTeX come from a CDN. If they did not load, show the plain text.
   const text = source => typeof md === "function" && window.marked && window.DOMPurify ? md(source) : `<p>${esc(source)}</p>`;
@@ -204,56 +47,6 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   const pathHref = id => `#/papers/${id}`;
   const pageOf = (paper, n) => `${paper.pdf}#page=${n}`;
 
-  // The interactive part of step 2: the same two blocks merged two ways.
-  function mergeLab() {
-    return `<div class="paper-lab" data-lab>
-      <p class="paper-lab-q"><b>Two blocks of one row.</b> Block 1: scores [0, 0], values [2, 6]. Block 2: score [<span data-s2>0</span>], value [10].</p>
-      <div class="paper-check-actions">
-        <button type="button" data-score="equal">Equal masses</button>
-        <button type="button" data-score="0">Unequal sizes</button>
-        <button type="button" data-score="2">Late maximum</button>
-      </div>
-      <label class="paper-lab-slider">Block 2 score <input type="range" min="-2" max="3" step="any" value="0" aria-label="Block 2 score"></label>
-      <div class="paper-lab-cols">
-        <div class="paper-lab-bad"><b>Average the block outputs</b><span data-avg></span></div>
-        <div class="paper-lab-good"><b>Rescale and merge (Algorithm 1)</b><span data-merge></span></div>
-        <div><b>Full softmax over all 3 keys</b><span data-exact></span></div>
-      </div>
-      <p class="small" data-trace></p>
-      <p class="muted small" data-note></p>
-    </div>`;
-  }
-  function bindLab(root) {
-    const lab = root.querySelector("[data-lab]");
-    if (!lab) return;
-    const input = lab.querySelector("input");
-    const fmt = x => (Math.round(x * 1000) / 1000).toString();
-    const update = (s2 = Number(input.value)) => {
-      lab.querySelector("[data-s2]").textContent = s2 === Math.LN2 ? "ln 2" : s2;
-      const o1 = 4, l1 = 2, m1 = 0;            // block 1: two scores of 0, values 2 and 6
-      const m = Math.max(m1, s2);
-      const w1 = l1 * Math.exp(m1 - m), w2 = Math.exp(s2 - m);
-      const merged = (w1 * o1 + w2 * 10) / (w1 + w2);
-      const e = [1, 1, Math.exp(s2)], exact = (e[0] * 2 + e[1] * 6 + e[2] * 10) / (e[0] + e[1] + e[2]);
-      lab.querySelector("[data-avg]").textContent = fmt((o1 + 10) / 2);
-      lab.querySelector("[data-merge]").textContent = `${fmt(merged)}  (m = ${fmt(m)}, ℓ = ${fmt(w1 + w2)})`;
-      lab.querySelector("[data-exact]").textContent = fmt(exact);
-      lab.querySelector("[data-trace]").textContent = `Masses at m = ${fmt(m)}: ${fmt(w1)} and ${fmt(w2)}. Weighted sum ${fmt(w1 * o1 + w2 * 10)} ÷ total mass ${fmt(w1 + w2)} = ${fmt(merged)}.`;
-      lab.querySelector("[data-note]").textContent = Math.abs((o1 + 10) / 2 - exact) < 1e-9
-        ? "At this score the average happens to be right: both blocks carry the same mass. Move the slider."
-        : `Averaging is off by ${fmt(Math.abs((o1 + 10) / 2 - exact))}. The merge weighs block 1 by its mass ${fmt(w1)} in units of the new maximum.`;
-    };
-    input.oninput = () => update();
-    for (const button of lab.querySelectorAll("[data-score]")) {
-      button.onclick = () => {
-        const score = button.dataset.score === "equal" ? Math.LN2 : Number(button.dataset.score);
-        input.value = score;
-        update(score);
-      };
-    }
-    update();
-  }
-
   function recallLabel(result) {
     return ({correct:"Correct on the first prediction.", missed:"First prediction missed. Further attempts are practice.",
       revealed:"Answer revealed before a prediction. Try the next exercise independently."})[result] || "";
@@ -266,7 +59,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
           `<label><input type="radio" name="pc-${step.id}" value="${i}"> <span>${text(text_)}</span></label>`).join("")}</div>`
       : `<input class="paper-number" type="text" inputmode="decimal" aria-label="Your answer" autocomplete="off">`;
     return `<form class="paper-check" data-step="${step.id}">
-      ${step.recall ? `<p class="small" data-recall>${esc(recallLabel(data.recall))}</p>` : ""}
+      ${step.recall || c.recall ? `<p class="small" data-recall>${esc(recallLabel(data.recall))}</p>` : ""}
       <div class="paper-check-q">${text(c.prompt)}</div>${input}
       <div class="paper-check-actions"><button class="button primary">Check</button>
         <button type="button" class="paper-reveal">Show the answer</button></div>
@@ -278,7 +71,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const {prompt, options, correct, why} = prediction;
     const answered = pick !== undefined;
     const lead = pick === -1 ? "Reported outcome" : pick === correct ? "You predicted it" : "The authors found the opposite";
-    return `<section class="paper-predict">
+    return `<section class="paper-predict${answered ? " answered" : ""}">
       <span class="paper-tag">Predict the result · ungraded</span>
       <p><b>${esc(prompt)}</b></p>
       ${answered ? `<p tabindex="-1" role="status"><b>${lead} — ${esc(options[correct])}</b> ${esc(why)}</p>`
@@ -291,33 +84,57 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const done = data.done.includes(step.id);
     const pick = data.predictions?.[step.id] ?? (done ? -1 : undefined);
     const reads = (step.read || []).map(([label, n]) => `<a href="${pageOf(paper, n)}" target="_blank" rel="noopener noreferrer">${esc(label)} · p. ${n} ↗</a>`).join("");
+    if (paper.singlePath) {
+      const next = paper.steps[index+1];
+      return `<details class="panel paper-step${done ? " done" : ""}" id="step-${step.id}" data-id="${step.id}" ${open?"open":""}>
+        <summary><span class="paper-num">${done?"✓":index+1}</span>
+          <span class="paper-step-title"><b>${esc(step.title)}</b></span>${studioIcon("chevron")}</summary>
+        <div class="paper-step-body">
+          <div class="paper-aid">${step.aid.split("\n\n").map(p=>"<p>"+esc(p)+"</p>").join("")}</div>
+          <div class="paper-read">${reads}</div>
+          ${paper.flash ? flashReader.body(paper,step) : paperLessons.body(paper,step)}
+          ${step.expanded ? `<details class="fa-extra"><summary>Read the full explanation</summary><div class="paper-aid">${text(step.expanded)}</div></details>` : ""}
+          ${step.check ? `<details class="fa-check"><summary>${paper.story ? (step.check.recall?"Try a new case":"Change one input") :
+              (step.check.recall?"Try a different row":"What can the GPU discard?")} · optional</summary>
+            ${checkHtml(step,{...data,done:[]})}</details>` : ""}
+          ${next ? `<button class="button primary paper-next" type="button" data-continue="${next.id}">Next · ${esc(next.title)} →</button>` :
+            `<button type="button" class="button primary paper-next" data-finish ${done?"hidden":""}>Finish reading</button>
+            <div data-practice ${done?"":"hidden"}>
+              <p class="small" role="status" data-finished>${done?"✓ Reading finished":""}</p>
+              ${paper.story ? nextHtml(paper) : `<a class="button" href="${flashJourney.link(guestMode())}">${flashJourney.label(guestMode())}</a>
+              <details class="fa-extra"><summary>Practice details and exercise previews</summary>${proveHtml(paper,new Set())}</details>`}
+            </div>`}
+        </div></details>`;
+    }
     const claims = (step.claims || []).length ? `<div class="paper-claims"><b>The authors claim</b> <span class="muted small">${esc(paper.claimsNote || "(their measurements, on A100 GPUs; not re-run by GymHub)")}</span>
       <ul>${step.claims.map(([text, n, quote]) => `<li>${esc(text)} <a href="${pageOf(paper, n)}" target="_blank" rel="noopener noreferrer">p. ${n}</a>${quote ? `<q class="paper-quote">${esc(quote)}</q>` : ""}</li>`).join("")}</ul></div>` : "";
     return `<details class="panel paper-step${done ? " done" : ""}" id="step-${step.id}" data-id="${step.id}" ${open ? "open" : ""}>
       <summary><span class="paper-num">${done ? "✓" : index + 1}</span><span class="paper-step-title"><b>${esc(step.title)}</b>
         <small>${step.minutes} min${done ? " · done" : data.skipped?.includes(step.id) ? " · skipped" : ""}</small></span>${studioIcon("chevron")}</summary>
       <div class="paper-step-body">
-        ${step.prediction ? predictionHtml(step.prediction, pick) : ""}
+        ${step.prediction ? predictionHtml(step.prediction,pick) : ""}
         <div class="paper-evidence" ${step.prediction && pick === undefined ? "hidden" : ""}>
         ${reads ? `<div class="paper-read"><b>${studioIcon("book")} In the paper</b>${reads}</div>` : ""}
-        ${paper.guide && !step.recall ? '<div class="pw-links pw-guide-link"><button data-discuss-step>Discuss section</button><button data-keep-step>Pin beside guide</button></div>' : ""}
         ${step.aid ? `<div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>` : ""}
         ${step.expanded ? `<details class="pr-expand"><summary>Read the full explanation</summary><div class="paper-aid">${text(step.expanded)}</div></details>` : ""}
         ${paperReader.derivation(paper,step)}
         ${paper.guide?.figureStep === step.id ? paperReader.figure(paper) : ""}
         ${step.exercise ? `<aside class="pr-exercise"><b>${esc(step.exercise[1])} · ${step.exercise[0]} min</b><p>${esc(step.exercise[2])}</p></aside>` : ""}
         ${paperStudy.enabled(paper) ? paperLabs.html(paper,step.id) : ""}
-        ${step.lab ? mergeLab() : ""}
+
         ${claims}
         ${checkHtml(step, data)}
         </div>
-        ${!done && !step.recall ? `<button class="small-button ghost" data-skip="${step.id}">Skip this step for now</button>` : ""}
+        <div class="paper-step-tools">
+          ${paper.guide && !step.recall ? '<button class="small-button ghost" data-discuss-step>Discuss section</button><button class="small-button ghost" data-keep-step>Pin beside guide</button>' : ""}
+          ${!done && !step.recall ? `<button class="small-button ghost" data-skip="${step.id}">Skip this step for now</button>` : ""}
+        </div>
         ${step.study ? `<p class="small"><a href="${studyHref(paper, step.study)}">Go deeper in the study reader →</a></p>` : ""}
       </div>
     </details>`;
   }
 
-  function proveHtml(paper, solved, hasMerge = false) {
+  function proveHtml(paper, solved, hasMerge = false, week = null) {
     if (!(paper.prove || []).length) return nextHtml(paper);
     const exercises = [...paper.prove];
     if (hasMerge) exercises.splice(1, 0, {
@@ -326,15 +143,14 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     });
     const guest = guestMode();
     return `<section class="panel paper-prove" id="prove">
-      <div class="studio-head"><h2>${studioIcon("chip")} Prove it: build the key idea</h2></div>
-      <p>Start on CPU with two workers. What information is missing if each sends only a local average?
-        ${hasMerge ? "Then use the same rule on the GPU. Convert a nonempty shard’s summary to log-sum-exp with m + ln(ℓ)." : "Try the GPU kernel when a runner is available."}</p>
+      <p>Merge the outputs from two workers in Python. The CPU exercise takes about 12 minutes.</p>
+      <p class="small">${flashJourney.status(week)}</p>
       <div class="paper-prove-list">${exercises.map(item => {
         const ok = solved.has(item.slug);
         const href = guest ? `/gyms/${flashCourse.runtime(paper.course,item.slug)}/${item.slug}` : `#/gym/${paper.course}/${item.slug}`;
         return `<a href="${href}" class="${ok ? "solved" : ""}"><span><b>${ok ? "✓ " : ""}${esc(item.title)}</b><small>${esc(item.detail)}</small></span>${studioIcon("arrow")}</a>`;
       }).join("")}</div>
-      ${guest ? `<p class="muted small"><a data-paper-signin href="/?signin=1#/papers/${esc(paper.id)}">Sign in</a> to save grades and run the kernel on a GPU.</p>` : ""}
+      ${guest ? `<p class="muted small"><a data-paper-signin href="/?signin=1#/papers/${esc(paper.id)}/${paper.legacy ? "quick" : paper.mode}">Sign in and stay on this step</a></p>` : ""}
     </section>`;
   }
 
@@ -348,16 +164,16 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         if (Object.values(entry?.langs || {}).some(lang => lang?.first_solved)) solved.add(slug);
     const hasMerge = lists[1]?.problems?.some(p => p.slug === "shard_merge_triton")
       && typeof flashCourse !== "undefined" && flashCourse.runtime(paper.course, "shard_merge_triton") === "flash-kernels";
-    return {solved, hasMerge};
+    return {solved, hasMerge, week:lists[0]?.flash_week};
   }
 
   async function list() {
-    if (typeof setCrumbs === "function") setCrumbs([["Papers", null]]);
+    if (typeof setCrumbs === "function") setCrumbs([]);
     document.title = "Papers · GymHub";
     view.innerHTML = `<div class="studio papers">
       <header class="studio-head">
         <div><h1>Paper library</h1>
-          <p class="papers-lead">Skim in 3 minutes, understand the method in 15 or spend about 45 minutes on the full guide.</p></div>
+          <p class="papers-lead">Follow a worked example, then check the results in the original paper.</p></div>
         <button class="studio-link" aria-expanded="false" aria-controls="paper-import">${studioIcon("plus")} Open by link</button>
       </header>
       <div id="paper-import" hidden>${anyPaperHtml()}</div>
@@ -400,8 +216,8 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         : Math.min(done.length, card.steps);
       const progress = !completed ? "new" : completed === card.steps ? "done" : "started";
       const text = [card.full, card.title, "arXiv " + card.arxiv, card.blurb, ...topics.map(topicLabel)].join(" ").toLowerCase();
-      // The Master path includes extra work on the method and results (paper-reader.js).
-      const minutes = card.steps >= 4 ? Math.max(45, card.minutes || 0) : card.minutes;
+      // Reviewed papers share one reading time across all legacy routes.
+      const minutes = paperLessons.reviewed(card) ? 15 : !card.flash && card.steps >= 4 ? Math.max(45, card.minutes || 0) : card.minutes;
       return {card, topics, completed, progress, text, minutes};
     });
     const topics = [...counts.keys()].sort((a,b) => topicLabel(a).localeCompare(topicLabel(b)));
@@ -528,7 +344,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
           ${card.status && card.status !== "published" ? ` · <strong class="paper-status">${esc(card.status)}</strong>` : ""}</small>
         ${card.blurb ? `<span class="paper-blurb">${esc(card.blurb)}</span>` : ""}</span>
       <span class="paper-topic" data-topic="${esc(primary)}">${esc(primary === "rsi" ? "RSI" : topicLabel(primary))}</span>
-      <span class="paper-time"><span>${studioIcon("clock")}${card.steps >= 4 ? "3–" : ""}${esc(minutes)} min</span>
+      <span class="paper-time"><span>${studioIcon("clock")}${!card.flash && !paperLessons.reviewed(card) && card.steps >= 4 ? "3–" : ""}${esc(minutes)} min</span>
         <small class="${completed ? "paper-started" : ""}">${esc(steps)}</small></span>
       ${studioIcon("arrow")}</a>`;
   }
@@ -685,7 +501,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   function nextHtml(paper) {
     return `<section class="panel paper-prove" id="prove">
       <div class="studio-head"><h2>${studioIcon("book")} Next</h2></div>
-      <p>Use the recall question to check whether you can apply the idea without notes.</p>
+      ${paper.story ? "" : "<p>Use the recall question to check whether you can apply the idea without notes.</p>"}
       <p><a href="${base()}#/papers">More papers →</a></p>
       <div data-related></div>
     </section>`;
@@ -696,7 +512,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     if (!id) return list();
     const here = location.hash;
     const original = papers[id] || await library.path(id);
-    const paper = original && await paperReader.prepare(original, parts[2], quickPath);
+    const paper = original && await paperReader.prepare(original, parts[2]);
     if (here !== location.hash) return;
     if (!paper) {
       view.innerHTML = `<section class="studio panel"><h2>Paper not found</h2><p><a href="#/papers">All papers →</a></p></section>`;
@@ -710,7 +526,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const result = paper.steps.find(s => s.prediction);
     if (result && Number.isInteger(picked) && result.prediction.options[picked] && data.predictions?.[result.id] == null)
       data.predictions = {...data.predictions, [result.id]:picked};
-    // A page anchor still opens the entire PDF. Mount no lesson content until the first choice.
+    // Preserve prediction gates on unreviewed imports.
     if (paper.prediction_first && result) {
       if (openingPick !== undefined) data.predictions = {...data.predictions, [result.id]:openingPick};
       if (data.predictions?.[result.id] == null && !data.done.includes(result.id)) {
@@ -741,32 +557,37 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const next = paper.steps.indexOf(current);
     const study = paperStudy.enabled(paper);
     const focus = study && parts[3] ? parts[3] : ["method","results"].includes(parts[2]) ? parts[2] : null;
-    const requested = paper.steps.findIndex(s => s.id === focus);
+    const requested = paper.steps.findIndex(s => s.id === (paper.singlePath && focus==="overview" ? "problem" : focus));
     const done = paper.steps.filter(s => data.done.includes(s.id)).length;
     const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
     const skim = paper.mode === "skim";
     const guide = paper.guide;
-    view.innerHTML = `<div class="studio paper-path${guide ? " pr-reader" : ""}">
-      ${guide ? paperReader.viewer() + '<div class="pr-guide">' + paperWorkspace.nav(paper) : ""}
+    // Keep an unreviewed or automatic draft's notice in sight. A reviewed one goes with the source details.
+    const banner = library.banner(paper);
+    const notice = !guide || paper.status || paper.drafted?.automatic;
+    const progress = `<div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>`;
+    const hint = "Select any text here or in the PDF to highlight it, take a note or ask about it.";
+    view.innerHTML = `<div class="studio paper-path${paper.singlePath?" fa-reader":""}${guide ? " pr-reader" : ""}">
+      ${guide ? paperReader.viewer() + '<div class="pr-guide">' + paperWorkspace.nav(paper, skim ? "" : progress) : ""}
       <header class="paper-head">
-        <small>${skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
-        <h1>${esc(paper.title)}</h1>
-        ${guide ? "<details><summary>Authors &amp; original paper</summary>" : ""}
+        <small>${paper.singlePath ? `Five questions · ${minutes} min` : skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
+        ${study ? `<div class="pr-title"><h1>${esc(paper.title)}</h1>${paperStudy.controls()}</div>` : `<h1>${esc(paper.title)}</h1>`}
+        ${guide ? `<details><summary>Authors, source${banner && !notice ? " and how this guide was made" : ""}</summary>` : ""}
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
-        ${guide ? "</details>" : ""}
-        ${guide ? `<div class="pr-controls">${paperReader.modes(paper)}</div>` : ""}
-        ${skim ? "" : `
-        <div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>
-        ${library.banner(paper)}
-        <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : guide ? "Choose a citation to see the passage. Progress is shared across modes in this browser." : guestMode() ? "Open the PDF next to this page. Your progress stays in this browser." : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>`}
-        ${!skim && id === "flash-attention" ? flashPilot.link() : ""}
+        ${guide ? (notice ? "" : banner) + "</details>" : ""}
+        ${guide && !paper.singlePath ? `<div class="pr-controls">${paperReader.modes(paper)}</div>` : ""}
+        ${notice && !skim ? banner : ""}
+        ${paper.singlePath ? `<p class="small" role="status">${done ? done+" of 5 read" : ""}</p>` : skim ? `<p class="small muted">${hint}</p>` : `
+        ${guide ? "" : progress}
+        <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : guide ? hint : guestMode() ? "Open the PDF next to this page. Your progress stays in this browser." : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>`}
       </header>
-      ${study ? paperStudy.controls() : ""}
       ${openingPick !== undefined && result && !(guide && openingPick === -1) ? predictionHtml(result.prediction, openingPick) : ""}
-      ${guide ? paperReader.summary(paper) : ""}
+      ${guide && !paper.singlePath ? paperReader.summary(paper) : ""}
       ${study && skim ? paperLabs.html(paper,"skim") : ""}
       ${skim ? "" : `${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
-      ${proveHtml(paper, new Set())}
+      ${paper.singlePath ? "" : `
+      ${guide ? paperReader.outcome(paper) : ""}
+      ${proveHtml(paper, new Set())}`}
       ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}`}
       ${guide ? "</div>" : ""}
     </div>`;
@@ -785,14 +606,14 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     if (requested >= 0 || parts[3]) parts = parts.slice(0,parts[3] ? 3 : 2);
     const related = view.querySelector("[data-related]");
     if (related && done === paper.steps.length) research.related(related, paper, guestMode());
-    bindLab(view);
+
     if (!guestMode() && state.me && state.selectionScope) {
       // Fingerprint the published step, never the rendered DOM or a learner's answers.
       const pace = paper.quick || paper.mode === "understand" ? "quick" : "full";
       const options = paper.steps.map((step, i) => ({
         title: (i + 1) + ". " + step.title,
         activity: `paper/${paper.id}/${pace}/${step.id}`,
-        version: (studySkills.fingerprint(JSON.stringify([paper.arxiv, step, step.lab && mergeLab()])) >>> 0).toString(16)
+        version: (studySkills.fingerprint(JSON.stringify([paper.arxiv, step, step.lab && flashReader.lab()])) >>> 0).toString(16)
       }));
       state.selectionScope.reportOptions = () => {
         const open = view.querySelectorAll(".paper-step[open]");
@@ -800,19 +621,21 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         return {options, index};
       };
     }
+    function recordPrediction(step,button) {
+      const el = button.closest(".paper-step, article.pr-summary");
+      const pick = Number(button.dataset.pick);
+      const latest = load(id);
+      latest.predictions = {...latest.predictions, [step.id]: pick};
+      if (pick >= 0) research.fromReader(paper, step, pick);
+      save(id, latest);
+      el.querySelector(".paper-predict").outerHTML = predictionHtml(step.prediction, pick);
+      const evidence = el.querySelector(".paper-evidence");
+      if (evidence) evidence.hidden = false;
+      el.querySelector(".paper-predict [role=status]").focus();
+    }
     for (const button of view.querySelectorAll("[data-pick]")) {
-      button.onclick = () => {
-        const el = button.closest(".paper-step");
-        const step = paper.steps.find(s => s.id === el.dataset.id);
-        const pick = Number(button.dataset.pick);
-        const latest = load(id);
-        latest.predictions = {...latest.predictions, [step.id]: pick};
-        if (pick >= 0) research.fromReader(paper, step, pick);
-        save(id, latest);
-        el.querySelector(".paper-predict").outerHTML = predictionHtml(step.prediction, pick);
-        el.querySelector(".paper-evidence").hidden = false;
-        el.querySelector(".paper-predict [role=status]").focus();
-      };
+      const step = paper.steps.find(s=>s.id===button.closest(".paper-step").dataset.id);
+      button.onclick = ()=>recordPrediction(step,button);
     }
     for (const button of view.querySelectorAll("[data-skip]")) {
       button.onclick = () => {
@@ -842,24 +665,25 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       save(id,{done:[]});
       render(parts);
     });
-    for (const form of view.querySelectorAll(".paper-check")) bindCheck(paper, form, parts);
+    for (const section of view.querySelectorAll(".paper-step")) bindStep(paper, section, parts);
     const initial = view.querySelector("#prove");
-    const {solved, hasMerge} = await exerciseStatus(paper);
+    const {solved, hasMerge, week} = await exerciseStatus(paper);
     const slot = view.querySelector("#prove");
-    if (slot && slot === initial && (solved.size || hasMerge)) slot.outerHTML = proveHtml(paper, solved, hasMerge);
+    if (slot && slot === initial && (solved.size || hasMerge || week)) slot.outerHTML = proveHtml(paper, solved, hasMerge, week);
   }
 
-  function bindCheck(paper, form, parts) {
-    const step = paper.steps.find(s => s.id === form.dataset.step);
-    const c = step.check;
-    const feedback = form.querySelector(".paper-feedback");
+  function bindStep(paper, el, parts) {
+    const form = el.querySelector(".paper-check");
+    if (!form && !paper.singlePath) return;
+    const step = paper.steps.find(s => s.id === el.dataset.id);
+    const feedback = form?.querySelector(".paper-feedback");
     const finish = (text, good) => {
       feedback.hidden = false;
       feedback.className = "paper-feedback " + (good ? "good" : "bad");
       feedback.textContent = text;
     };
     function recordFirst(outcome) {
-      if (!step.recall) return;
+      if (!step.recall && !step.check.recall) return;
       const latest = load(paper.id);
       if (latest.recall) return;
       latest.recall = outcome;
@@ -871,18 +695,31 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       if (!data.done.includes(step.id)) data.done.push(step.id);
       if (data.skipped) data.skipped = data.skipped.filter(id => id !== step.id);
       save(paper.id, data);
-      const el = form.closest(".paper-step");
       el.classList.add("done");
       el.querySelector("[data-skip]")?.remove();
       el.querySelector(".paper-num").textContent = "✓";
-      el.querySelector(".paper-step-title small").textContent = step.minutes + " min · done";
+      if (!paper.singlePath) el.querySelector(".paper-step-title small").textContent = step.minutes + " min · done";
       view.querySelector(".paper-progress div").style.width = Math.round(100 * data.done.length / paper.steps.length) + "%";
-      const status = view.querySelector(".paper-head [role=status]");
+      const status = view.querySelector(".paper-head > [role=status]");
+      if (paper.singlePath) {
+        status.textContent = data.done.length+" of 5 read";
+        const finish = el.querySelector("[data-finish]");
+        if (finish) {
+          finish.hidden=true;
+          el.querySelector("[data-practice]").hidden=false;
+          el.querySelector("[data-finished]").textContent="✓ Reading finished";
+          el.querySelector("[data-practice] a").focus({preventScroll:true});
+          const related=el.querySelector("[data-related]");
+          if (related) research.related(related,paper,guestMode());
+        }
+        return;
+      }
       status.textContent = data.done.length === paper.steps.length ?
         (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") :
         `${data.done.length} of ${paper.steps.length} done.`;
       const related = view.querySelector("[data-related]");
       if (related && data.done.length === paper.steps.length) research.related(related, paper, guestMode());
+      form.querySelector(".paper-next")?.remove();
       const nextBtn = document.createElement("button");
       nextBtn.type = "button";
       nextBtn.className = "button paper-next";
@@ -899,38 +736,51 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
           });
         } else view.querySelector("#prove")?.scrollIntoView({block: "start"});
       };
-      form.querySelector(".paper-next")?.remove();
       form.append(nextBtn);
     };
+    if (paper.singlePath) {
+      el.querySelector(".paper-next").addEventListener("click", event=>{
+        markDone();
+        const next = event.currentTarget.dataset.continue;
+        if (next) view.querySelector(".pr-reader").dispatchEvent(new CustomEvent("paperjump",{detail:next}));
+      });
+    }
+    if (!form) return;
+    // A practice answer should never advance past the final reading section.
+    function checked() {
+      if (!paper.story) markDone();
+    }
     form.onsubmit = event => {
       event.preventDefault();
+      const c=form.currentCheck || step.check;
       if (c.kind === "choice") {
         const picked = form.querySelector("input:checked");
         if (!picked) return finish("Pick an answer first.", false);
         const right = c.choices[Number(picked.value)][1];
         recordFirst(right ? "correct" : "missed");
-        if (right) { finish("✓ " + c.why, true); markDone(); }
+        if (right) { finish("✓ " + c.why, true); checked(); }
         else finish("Not quite. " + (c.hint || "Reconsider the mechanism and try again."), false);
       } else {
         const raw = form.querySelector(".paper-number").value.trim().replace(",", ".");
         const value = Number(raw);
-        if (!raw || Number.isNaN(value)) return finish("Enter a number.", false);
+        if (!raw || !Number.isFinite(value)) return finish("Enter a number.", false);
         recordFirst(Math.abs(value - c.answer) <= c.tolerance ? "correct" : "missed");
-        if (Math.abs(value - c.answer) <= c.tolerance) { finish("✓ " + c.why, true); markDone(); }
+        if (Math.abs(value - c.answer) <= c.tolerance) { finish("✓ " + c.why, true); checked(); }
         else finish(c.hint ? "Not yet. " + c.hint : "Not yet. Check the units and try again.", false);
       }
     };
     form.querySelector(".paper-reveal").onclick = () => {
       recordFirst("revealed");
+      const c=form.currentCheck || step.check;
       const answer = c.kind === "choice" ? c.choices.find(([, ok]) => ok)[0] : String(c.answer);
       finish(`Answer: ${answer.replace(/\*\*/g, "")}. ${c.why}`, true);
-      markDone();
+      checked();
     };
   }
 
   // Home and landing: one card that leads to the first paper.
-  function feature(visitor = false) {
-    const paper = quickPath(papers["flash-attention"]);
+  function feature(visitor = false, week = null) {
+    const paper = papers["flash-attention"];
     const data = load(paper.id);
     const done = paper.steps.filter(s => data.done.includes(s.id)).length;
     const href = (visitor ? "/guest" : "") + pathHref(paper.id) + "/quick";
@@ -938,11 +788,12 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       <div class="paper-feature-copy">
         <div class="story-label">${studioIcon("book")} Read a paper fast</div>
         <h2 id="paper-feature-title">FlashAttention · ${quickMinutes}-minute reading path</h2>
-        <p>Follow one row through the paper. Predict when averaging fails, repair the merge on CPU, then test a kernel on a GPU. The reading time is an estimate.</p>
+        <p>Follow one row of attention from its first score to the final answer. Try the Python exercise when you’re ready.</p>
       </div>
       <div class="paper-feature-steps">
         <ol>${paper.steps.map(s => `<li class="${data.done.includes(s.id) ? "done" : ""}"><b>${esc(s.title)}</b><span>${s.minutes} min</span></li>`).join("")}
-          <li><b>Then build it on CPU and GPU</b></li></ol>
+          <li class="${week ? "done" : ""}"><span>12 min</span><b><a href="${flashJourney.link(visitor || guestMode())}">Merge on CPU</a></b></li>
+          <li class="${week?.passed_at ? "done" : ""}"><b>Seven-day coding check</b></li></ol>
         <a class="button primary" href="${href}">${done ? `Continue · ${done} of ${paper.steps.length} done` : "Start reading"} ${studioIcon("arrow")}</a>
       </div>
     </section>`;

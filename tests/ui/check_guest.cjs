@@ -44,8 +44,36 @@ async function check(browser, width) {
   // Guests can preview the selected exercise before signing in for grading.
   const exercise = page.locator("#prove .paper-prove-list a").first();
   assert.equal(await exercise.getAttribute("href"), "/gyms/flash-attention/shard_merge");
+  await page.evaluate(() => localStorage.removeItem("gymhub:guest:v1:last"));
   await page.goto(new URL("/guest", base).href);
   await page.locator(".goal-banner").waitFor();
+  // A new visitor starts with a bug to fix. The front door never promotes the simulations.
+  const hunt = page.locator(".bug-hunt");
+  assert.equal(await page.locator("h1").count(), 1);
+  assert.match(await hunt.locator("h1").innerText(), /This code runs/);
+  assert.equal(await page.locator('.guest-library a[href^="#/tasks"]').count(), 0);
+  assert.doesNotMatch(await page.locator("#view").innerText(), /simulat/i);
+  // None of the featured labs exist on this small board, so their section goes away.
+  await page.waitForFunction(() => document.querySelector(".guest-labs").hidden);
+  const bugCode = hunt.locator(".bug-editor textarea");
+  await hunt.locator('[data-bug="loss"]').click();
+  assert.equal(await hunt.locator('[aria-pressed="true"]').count(), 1);
+  await hunt.locator("[data-hint]").click();
+  assert(await hunt.locator(".bug-hint").isVisible());
+  await bugCode.fill("draft = 1");
+  await page.reload();
+  await hunt.locator('[data-bug="loss"]').click();
+  assert.equal(await bugCode.inputValue(), "draft = 1");
+  await hunt.locator("[data-reset]").click();
+  assert.match(await bugCode.inputValue(), /error = pred - target/);
+  if (process.env.GYMHUB_GUEST_PYTHON && width>800) {
+    await hunt.locator(".bug-actions .primary").click();
+    await hunt.locator(".bug-output").filter({hasText:"Still wrong"}).waitFor({timeout:95000});
+    await bugCode.fill((await bugCode.inputValue()).replace("pred - target", "pred - target[:, 0]"));
+    await hunt.locator(".bug-actions .primary").click();
+    await hunt.locator(".bug-fixed b").waitFor();
+    assert.equal(await hunt.locator('[data-bug="loss"].done').count(), 1);
+  }
   await shot("home");
   // The simulations stay reachable by link even though the front door no longer promotes them.
   await page.goto(new URL("/guest#/tasks/boxoffice/1/team", base).href);
@@ -117,6 +145,7 @@ async function check(browser, width) {
   await page.locator(".goal-banner").waitFor();
   assert.equal(await nav.locator("[aria-current=page]").innerText(), "Home");
   assert.equal(await page.locator(".home-resume").getAttribute("href"), "#/gym/basics/double");
+  assert.equal(await page.locator("h1").innerText(), "Home"); // Someone with work in progress picks up there first.
   await shot("resume");
   await page.locator("#learning-goal").fill("double");
   await page.locator(".goal-form button").click();
@@ -129,7 +158,7 @@ async function check(browser, width) {
   await page.locator(".np-today a").first().click();
   await page.getByLabel("Prediction").waitFor();
   await page.locator("#user a").first().click();
-  await page.locator('.guest-library a[href="#/papers"]').waitFor();
+  await page.locator('.guest-heading a[href="#/papers"]').waitFor();
   await page.goto(new URL("/guest#/arena", base).href);
   await page.locator(".arena-row").first().waitFor();
   assert.equal(await page.locator(".arena-row").count(), 2);
@@ -143,7 +172,7 @@ async function check(browser, width) {
     assert.equal(await page.locator("[data-enter]").count(), 0);
   }
   await page.locator('.open-arena header a[href="#/"]').click();
-  await page.locator('.guest-choices [href="#/tasks"]').click();
+  await page.goto(new URL("/guest#/tasks", base).href);
   await nav.locator('[href="#/gyms"][aria-current="page"]').waitFor();
   await page.locator('a[href="#/tasks/benchmarks/reward"]').click();
   assert.equal(await page.locator("#bench-live").count(),0);
@@ -179,7 +208,7 @@ async function check(browser, width) {
   await page.locator("#verdict.solved a").click();
   await page.getByText("✓ Recovered").waitFor();
   await page.locator(".guest-back").click();
-  await page.locator('.guest-choices [href="#/plans/map"]').click();
+  await page.locator('.guest-tools [href="#/plans/map"]').click();
   await page.locator(".skill-focus .button.primary").click();
   await page.locator("#skill-answer").fill("999,999");
   await page.locator(".plan-check button").click();
@@ -187,7 +216,7 @@ async function check(browser, width) {
   await page.locator(".plan-feedback [data-book-link]").click();
   await page.locator(".book-entries article").waitFor();
   await page.locator("#user a").first().click();
-  await page.locator('.guest-choices [href="#/plans/scratch"]').click();
+  await page.locator('.guest-tools [href="#/plans/scratch"]').click();
   await page.locator("#scratch textarea").fill("40 + 2");
   await shot("scratch");
   if (process.env.GYMHUB_GUEST_PYTHON && width>800) {

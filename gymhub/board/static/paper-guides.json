@@ -459,7 +459,7 @@
   },
   "2612.16318": {
     "version": "2612.16318v1",
-    "walkthrough": "Subtracting log probabilities gives the log of a ratio. If a teacher assigns a sampled token probability 0.4 and the rollout model assigns 0.2, the gap is log(2), about 0.69. The task weight scales this signal before the outcome gate is applied.",
+    "walkthrough": "The student gives a token probability 0.2. At the starting teacher probability of 0.1, the log ratio is ln(0.1 ÷ 0.2) ≈ −0.69. Success clips that penalty to zero on this gated task. If you raise the teacher probability to 0.4 instead, the signal is ln(2) ≈ 0.69 and passes through.",
     "page": 28,
     "idea": "LingSante trains a student on its own attempts with specialist teachers. E-MOPD protects successful attempts from negative token updates.",
     "title": "Full E-MOPD versus standard MOPD across 15 evaluations",
@@ -656,7 +656,16 @@
       "13 Table 4, proprietary vs open-weight adapting model": "Adapting the same frozen skills with a proprietary and an open-weight model.",
       "4 Section 2, Related Work: skills and experience for agents": "Skills and experience for agents.",
       "6 Section 3.2, task skills (format caveat)": "This organization is one simple instantiation",
-      "14 Section 4.5.2, joint multi-instance distillation": "4.5.2 Joint multi-instance distillation"
+      "14 Section 4.5.2, joint multi-instance distillation": "4.5.2 Joint multi-instance distillation",
+      "2 Figure 1, weights vs. skills": "Figure 1. From weights to skills.",
+      "5 Section 3.1, Problem formulation": "3.1 Problem Formulation",
+      "6 Figure 2, example artifacts": "An example of the artifacts in OpenSauce.",
+      "7 Section 3.4, Adaptation procedure": "3.4 Skill Adaptation and Deployment",
+      "10 Table 2, summary of transfer": "Summary of cross-platform transfer.",
+      "11 Section 4.2, reliability after first success": "Reliability after the first success.",
+      "12 Table 3, comparison with VLA/WAM": "Comparison with learning-based adaptation.",
+      "4 Section 2, Skills and experience for agents": "Skills and experience for agents.",
+      "3 Section 1, scope statement": "This work validates a new possibility rather than proposing a method for distilling skills."
     }
   },
   "2612.21234": {
@@ -1098,7 +1107,7 @@
   },
   "2612.11568": {
     "version": "2612.11568v1",
-    "walkthrough": "A reply has 6 lines and the user's next message addresses only line 5, so G = {5}. A model whose top group is P1 = {4, 5} touches a gold line, so Hit@1 = 1, but only one of its two lines is gold, so Precision@1 = 1/2 = 0.5. Predicting P1 = {5} alone would score 1 on both.",
+    "walkthrough": "In the eight-line example, the next message addresses line 3. The top group contains lines 2 and 3. It hits the target, so Hit@1 = 1. Only one of its two lines is relevant, so Precision@1 = 1/2. Move the start to 3 and select one line to reach 1 on both measures.",
     "page": 7,
     "idea": "The lines of an assistant reply that the user's next message addresses are treated as the user's focus, and models must predict them before seeing that message.",
     "title": "Overall Hit@1 on the 4,283-turn test set (%)",
@@ -1141,7 +1150,7 @@
   },
   "2612.18501": {
     "version": "2612.18501v1",
-    "walkthrough": "Say a task's reference is 0.50 and its advance target 0.56, with points linear between them (20 at the reference, 100 at the target). A verified 0.515 is a quarter of the way, so π = 20 + 80 × 0.25 = 40. The run beats the reference, so it reaches L3 with a cap of 50, and p = min(50, 40) = 40. Had it reached 0.545, π would be 80 but the L3 cap would hold the score at 50.",
+    "walkthrough": "The lab uses percentages. The reference of 50 means 0.50 and the target of 56 means 0.56. The verified value 53 lies halfway between them, giving 20 + 80 × 0.5 = 60 points before the cap. At milestone L3 the cap is 50, so the score is min(60, 50) = 50.",
     "page": 9,
     "idea": "OpenPhysics-Bench scores AI agents on 50 physics research tasks, most of them open, by checking each submitted result with a programmatic verifier and measuring progress past the best known result.",
     "title": "Share of open-task evaluations that exceed the research reference (L3+), by objective type",
@@ -1184,7 +1193,7 @@
   },
   "2612.19038": {
     "version": "2612.19038v1",
-    "walkthrough": "For \"something to keep food fresh\", the model might write a fridge box with center ĉ = (0.4, −0.2, 3.1) m, size d̂ = (0.8, 1.8, 0.7) m and rotation R̂ = (0, 0, 0.5) rad. That is nine numbers in JSON text. The box covers 0.8 × 1.8 × 0.7 ≈ 1.0 m³, and AP_I scores it only if center, size and yaw all overlap the true box well.",
+    "walkthrough": "At the initial settings the center is 200 pixels right of the image center, depth is 4 m and focal length is 1,000 pixels. The sideways displacement is 200 × 4 ÷ 1,000 = 0.8 m. A front-facing car 1.8 m wide spans 1,000 × 1.8 ÷ 4 = 450 pixels. The full 3D box also needs the other coordinates, dimensions and rotation.",
     "page": 9,
     "idea": "ArcheOne-3D fine-tunes a 4B multimodal LLM on 8.5M instruction-to-box pairs so it writes metric 3D boxes for the objects an instruction refers to, with depth as an optional input.",
     "title": "Overall in-domain AP_D, without and with depth input",
@@ -1260,7 +1269,7 @@
   },
   "2612.22573": {
     "version": "2612.22573v2",
-    "walkthrough": "Take two masked patches, one on the equator (weight cos 0° = 1, error 0.4) and one at 60° latitude (weight cos 60° = 0.5, error 0.8). D(M) = (1×0.4 + 0.5×0.8) / 1.5 ≈ 0.53, so the stretched polar patch counts half as much. With one visible equator patch of error 0.2, D(C) = 0.2 and the default λ = 0.5 gives L ≈ 0.53 + 0.10 = 0.63.",
+    "walkthrough": "At the starting settings, the equator patch has error 1 and weight 1. The patch at 60° has error 4 but weight cos(60°) = 0.5. Their weighted error is (1 + 0.5 × 4) ÷ 1.5 = 2. The plain mean is 2.5. This illustrates D(M), the masked part of the loss. The paper also adds a weighted term for visible patches.",
     "page": 7,
     "idea": "360°-JEPA adapts a plain pretrained ViT to panoramas by having a rotated, masked student predict an upright teacher's features at the exact same physical viewing ray.",
     "title": "Polar mIoU on DINOv3-L after one 85k-panorama pass",
@@ -1302,7 +1311,7 @@
   },
   "2612.22951": {
     "version": "2612.22951v1",
-    "walkthrough": "Take one image token inside the stool's box and two keys: the stool's own description token with scaled score 2.0, and the lamp's description token with score 1.0. Without masks, softmax gives e^2/(e^2+e^1) ≈ 0.73 and 0.27, so the lamp text leaks in. M^reg adds −∞ to the lamp pair because it is in another entity's group, so the weights become 1 and 0 and the token reads only the stool description.",
+    "walkthrough": "At depth 4 the stool’s projection spans 0.375 to 0.625 of the frame. A wall covers everything left of 0.5, leaving a visible width of 0.125. Within that visible box, the attention mask can let an image token read the stool’s description and block the lamp’s description. This keeps the two objects’ text separate.",
     "page": 7,
     "idea": "JiT-World lets coding agents keep a growing 3D world as boxes and lets a streaming video model paint each view from those boxes projected to 2D.",
     "title": "Average time to construct one world chunk",
@@ -1368,7 +1377,7 @@
       "11 Where AASIST4 fits": "Where AASIST4 fits",
       "52 Section 7.1, Arena philosophy": "7.1 Philosophy"
     },
-    "walkthrough": "With 25 equal layer scores, each softmax weight is 1/25 = 0.04, a plain average. Raise one layer's score by 0.1: its weight becomes e^0.1 / (24 + e^0.1) = 1.105 / 25.105 ≈ 0.044, and each other layer drops to about 0.0398, about the 0.038–0.041 spread the authors report."
+    "walkthrough": "With 25 equal layer scores each gets 1/25 = 0.04. Give one layer a lead of 1. It gets exp(1) ÷ (24 + exp(1)) ≈ 0.102. Each other layer gets about 0.037. The lead is illustrative. The authors report a much narrower spread of roughly 0.038 to 0.041."
   },
   "2612.28817": {
     "version": "2612.28817v1",
@@ -1415,7 +1424,7 @@
   },
   "2612.29160": {
     "version": "2612.29160v1",
-    "walkthrough": "Suppose one layer needs 8 ms to read its misses from SSD, 5 ms to copy its host-only hits over PCIe, and 2 ms to copy the freshly read misses. Done one after another this takes 15 ms. LUMI copies the host hits during the SSD read, so the layer takes max(8, 5) + 2 = 10 ms, and the outputs are the same.",
+    "walkthrough": "Two misses at 4 ms each take 8 ms to read. The four ready experts take 4 ms to copy, and copying the two misses takes 2 ms more. Serial time is 8 + 4 + 2 = 14 ms. With overlap it is max(8, 4) + 2 = 10 ms. Try setting the number of host-only hits to zero.",
     "page": 13,
     "idea": "ESPA treats SSD, host RAM and GPU memory as one inclusive expert cache, keeps the prompt append-only so the KV cache survives across turns, and fuses a web lookup into one tool call.",
     "title": "Decode on DeepSeek-V4.1-Flash FP8, MacBook Pro (exceeds 128 GiB memory)",

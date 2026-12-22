@@ -2,7 +2,7 @@
 .contest {
   --wash: color-mix(in srgb, var(--accent) 9%, var(--panel));
   --pad: 24px;
-  max-width: 1152px; margin: 18px auto 48px; overflow-wrap: anywhere;
+  margin: 18px auto 48px; overflow-wrap: anywhere;
 }
 .contest [hidden] { display: none; }
 .contest h1, .contest h2, .contest h3 { margin: 0; letter-spacing: -.025em; }

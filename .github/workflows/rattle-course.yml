@@ -1,0 +1,72 @@
+# Checks every Rattle lesson and lab with the real compiler: the pinned toolchain image, the checked standard
+# library and native AVX2. No other workflow runs a Rattle proof.
+name: rattle course
+
+on:
+  pull_request:
+    paths: &paths
+      - gymhub/curricula/rattle.gym.md
+      - gymkit/rattle.py
+      - deploy/rattle/**
+      - .github/workflows/rattle-course.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rattle-course-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The same image as PREBUILT in gymhub/runner/modal_rattle.py
+  IMAGE: ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8
+
+jobs:
+  toolchain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: toolchain
+        with:
+          lookup-only: true
+          path: /tmp/rattle
+          key: rattle-toolchain-${{ hashFiles('deploy/rattle/prepare.sh', 'deploy/rattle/export.py', 'deploy/rattle/lab/**') }}
+      - name: Prepare the toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          docker run --name prep -u root --entrypoint sh -v "$PWD/deploy/rattle:/opt/prepare:ro" "$IMAGE" -c '
+            apt-get update -qq && apt-get install -qq -y --no-install-recommends python3 >/dev/null && sh /opt/prepare/prepare.sh'
+          mkdir -p /tmp/rattle
+          sudo docker cp prep:/opt/gym/rattle/. /tmp/rattle
+          sudo chown -R "$USER" /tmp/rattle && chmod -R u+rwX /tmp/rattle
+
+  check:
+    name: check (${{ matrix.shard }}/6)
+    needs: toolchain
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: /tmp/rattle
+          key: rattle-toolchain-${{ hashFiles('deploy/rattle/prepare.sh', 'deploy/rattle/export.py', 'deploy/rattle/lab/**') }}
+          fail-on-cache-miss: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the lessons and labs
+        run: |
+          pip install -q numpy rich pyyaml
+          sudo mkdir -p /opt/gym && sudo ln -s /tmp/rattle /opt/gym/rattle
+          PYTHONPATH=. python deploy/rattle/check_course.py --shard ${{ matrix.shard }}/6

@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from gymhub import bundle, gpufallback, gymaccess, gymversions, health, jobqueue, poolview, routing
+from gymhub import bundle, gpufallback, guard, gymaccess, gymversions, health, jobqueue, poolview, routing
 from gymhub.board import auth
 from gymhub.board.auth import User, current_user, require_admin
 from gymhub.store import expires_in, now, problem_id
@@ -65,6 +65,9 @@ _last_seen: dict[str, float] = {}
 _own_workers: dict[tuple[int, str], tuple[float, list[str]]] = {}  # (store, uid) -> (time, ids of the workers they own)
 _user_activity_written: dict[tuple[int, str], float] = {}  # (store, uid) -> when this instance last marked their workers
 _idle_checked: dict[str, tuple[float, bool]] = {}  # last idle queue check and whether board jobs can wake it
+# On-demand hosts poll each second while busy, even with a backlog only other machines can run.
+STAGING_RESCAN_SECONDS = 30
+_staging_misses: dict[str, tuple[float, str, list[str], dict]] = {}
 _heartbeats: dict[str, tuple[float, dict, dict]] = {}  # worker id -> (when written, its fields, the doc written)
 
 
@@ -569,7 +572,7 @@ def lease(body: LeaseRequest, worker: Worker | None = Depends(_lease_worker)):
         return {"job": None, "poll_ms": IDLE_POLL_MS}
     store = _store()
     poll_ms = poll_interval_ms(worker)
-    # An on-demand host (one with a wake link) runs only when the board woke it for a job: always look.
+    # An on-demand host (one with a wake link) must see newly queued work on its next poll.
     woken = worker.owner_is_admin and bool((_worker_capabilities(store, worker.id) or {}).get("wake_url"))
     idle = poll_ms == IDLE_POLL_MS and not pools_enabled() and not woken
     revision = store.work_revision()
@@ -585,8 +588,23 @@ def lease(body: LeaseRequest, worker: Worker | None = Depends(_lease_worker)):
         _sweep["at"] = time.time()
         jobqueue.sweep(store)
     capabilities = _worker_capabilities(store, worker.id)
+    marker = None
+    if woken and guard.Fuse.staging():
+        # Every enqueue and requeue atomically replaces this marker. Read it before scanning,
+        # without the idle workers' five-minute cache. A miss can only defer another scan.
+        marker = (store.get("board_cache", "work") or {}).get("rev")
+        miss = _staging_misses.get(worker.id)
+        if (marker and miss and time.monotonic() < miss[0]
+                and miss[1:] == (marker, body.gyms, capabilities)):
+            return {"job": None, "poll_ms": _next_poll(worker.id, poll_ms, False)}
     job = jobqueue.lease(store, body.gyms, worker.id, capabilities=capabilities, skip=_lease_rules(store, worker, capabilities),
                          name=worker.name, scopes=_lease_scopes(worker, capabilities))
+    if marker:
+        if job is None:
+            # Existing jobs can become eligible without a write, e.g. their owner's machine goes offline.
+            _staging_misses[worker.id] = (time.monotonic() + STAGING_RESCAN_SECONDS, marker, body.gyms, capabilities)
+        else:
+            _staging_misses.pop(worker.id, None)
     # Only skip recovery sweeps on a genuinely empty board. Running jobs still
     # need expiry checks, even if they belong to a different machine.
     if (idle and job is None
@@ -666,6 +684,7 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
     """skip(job): the rules of who may run what on this worker. `head_start`: also leave a fresh job
     to its submitter's own machine (off when only asking whether the worker could take it)."""
     prefer_own = _prefer_own_machine(store, worker) if is_shared(worker) and head_start else None
+    leave_to_faster = _leave_to_faster_machine(store, worker, capabilities) if head_start else None
     # Home already has this course for its availability hint. Actual leases always
     # start with an empty cache and read current permissions from the store.
     gym_docs: dict[str, dict | None] = {}
@@ -735,6 +754,8 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
         # counts only with GYMHUB_TRUST_RUNNER_SANDBOX=1.
         if job.get("isolated") and uid != worker.owner_uid and not isolates(capabilities, job):
             return True
+        if leave_to_faster and leave_to_faster(job):
+            return True
         return bool(prefer_own and prefer_own(job))
 
     return skip
@@ -769,6 +790,45 @@ def _prefer_own_machine(store, worker: "Worker"):
             and routing.unmet(routing.for_job(runner.get("capabilities"), job), job.get("requires")) is None
             for runner in own_machines(job["uid"])
         )
+
+    return skip
+
+
+# Checking an uploaded course compiles and runs all of it, and a machine does one job at a time: on a
+# small one (a Jetson) that takes many minutes, while its owner's runs wait. So a much bigger machine
+# that is online gets the check first. Shorter than ACTIVE_WINDOW, so the small machine is still polling
+# fast when its turn comes.
+FASTER_MACHINE_HEAD_START = 5 * 60
+FASTER_MACHINE_CPUS = 1.5  # "much bigger": at least this many times the CPUs
+ONLINE_RUNNERS_SECONDS = 30  # a waiting check is looked at on every poll: do not read the runners each time
+_online_runners: dict = {"at": 0.0, "store": None, "rows": []}
+
+
+def _recent_runners(store) -> list[tuple[str, dict]]:
+    if _online_runners["store"] is not store or time.time() - _online_runners["at"] > ONLINE_RUNNERS_SECONDS:
+        _online_runners.update(at=time.time(), store=store, rows=list(store.recent("runners", "heartbeat_at", 50)))
+    return _online_runners["rows"]
+
+
+def _leave_to_faster_machine(store, worker: "Worker", capabilities: dict | None):
+    """For course checks: leave a fresh one to a much bigger online machine that may take it and can."""
+    from gymhub.board import runtargets
+
+    cpus = (capabilities or {}).get("cpus")
+
+    def skip(job: dict) -> bool:
+        if job.get("action") != "validate" or job.get("target") or not isinstance(cpus, int):
+            return False
+        if time.time() - job.get("created_at", 0) > FASTER_MACHINE_HEAD_START:
+            return False
+        for runner_id, runner in _recent_runners(store):
+            theirs = (runner.get("capabilities") or {}).get("cpus")
+            if (runner_id != worker.id and isinstance(theirs, int) and theirs >= cpus * FASTER_MACHINE_CPUS
+                    and runtargets.online(runner) and not legacy_runner(runner)
+                    and not gpufallback.is_fallback_host(runner.get("capabilities"))
+                    and runtargets.able(runner_id, runner, job) and runtargets.allowed(store, runner_id, runner, job)):
+                return True
+        return False
 
     return skip
 
@@ -1033,6 +1093,7 @@ def _revoke(worker_id: str) -> dict:
     # row behind for a worker that had never connected).
     store.delete("runners", worker_id)
     _heartbeats.pop(worker_id, None)
+    _staging_misses.pop(worker_id, None)
     with _lock:
         _cache.pop(worker_id, None)
     # The machine can no longer report, so its running jobs end here: a cancelled one is closed,

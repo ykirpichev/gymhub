@@ -1,0 +1,68 @@
+/* Each example lives inside the resizable guide, including in three-pane mode. */
+.pl-scene { margin:14px 0; padding:14px; border-radius:12px; background:var(--wash); color:var(--text); font-size:14px; }
+.pl-scene .paper-tag { display:block; margin-bottom:9px; color:var(--good); }
+.pl-options { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+.pl-scene select {
+  color:var(--text); font:inherit; font-size:13px; font-weight:550; background:var(--panel); border:1px solid var(--line);
+  padding:6px 10px; border-radius:8px; cursor:pointer; max-width:100%; min-height:34px;
+}
+.pl-scene svg { display:block; width:100%; max-width:430px; margin:auto; }
+.pl-scene svg text, .pi-picture svg text { fill:var(--muted); text-anchor:middle; font-size:11px; }
+.pl-target { color:var(--good); }
+.pl-target rect { stroke:currentColor; fill:var(--wash); }
+.pl-flow { display:flex; align-items:center; justify-content:space-around; margin:10px 0; font-weight:650; text-align:center; gap:6px; color:var(--good); }
+.pl-scene output, [data-symbol] { display:block; font-size:14px; line-height:1.5; }
+.pl-math { margin:12px 0; font-size:14px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.pl-math table { border-collapse:collapse; width:100%; font-size:13px; text-align:left; }
+.pl-math :is(th,td) { padding:6px 3px; border-bottom:1px solid var(--line); }
+.pl-math tr.pl-best { color:var(--good); font-weight:700; background:var(--wash); }
+.pl-math .pl-invalid { color:var(--muted); }
+.pl-math strong { display:block; margin:10px 0; }
+
+.pr-reader .pr-summary > [hidden] { display:none; }
+
+.pr-guide .pl-inline { border:0; background:none; color:var(--good); padding:0; cursor:help; font:inherit; text-decoration:underline dotted; text-underline-offset:3px; }
+
+/* Paired examples in the introduction and the method. */
+.pi-picture { font-size:13px; font-variant-numeric:tabular-nums; margin:14px 0 8px; }
+.pi-picture .pr-bars { margin:0; }
+.pi-picture .pr-bars > div { grid-template-columns:minmax(0,1fr); gap:2px; margin:8px 0; }
+.pi-picture .pr-bars dd { grid-template-columns:minmax(0,1fr) auto; }
+.pi-picture svg { max-width:360px; }
+.pi-picture + output { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.pl-scene > strong { display:block; line-height:1.4; font-size:16px; }
+.pl-scene .pl-options label { min-width:0; }
+.pl-scene .pl-options select { margin-block:2px; }
+.pi-row,.pi-work > div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 12px; margin:9px 0; }
+.pi-row > div,.pi-turns,.pi-parts { height:12px; display:flex; overflow:hidden; border-radius:4px; background:color-mix(in srgb,var(--text) 8%,transparent); }
+.pi-row > div,.pi-work code { grid-column:1/-1; }
+.pi-row i,.pi-turns i,.pi-p0 { background:var(--good); }
+.pi-row:first-child:not(:last-child) i,.pi-turns:first-of-type i,.pi-p1 { background:#708bad; }
+.pi-turns { gap:2px; margin:4px 0 10px; }
+.pi-turns i { flex:1; }
+.pi-parts { height:18px; }
+.pi-labels { display:flex; gap:5px 14px; flex-wrap:wrap; margin:8px 0; }
+.pi-labels i { display:inline-block; width:10px; height:10px; margin-right:5px; border-radius:2px; }
+.pi-p2 { background:#d58d2b; }
+.pi-p3 { background:#936ac6; }
+.pi-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(25px,1fr)); gap:3px; margin:5px 0 10px; }
+.pi-tiles span { background:var(--panel); text-align:center; border-radius:5px; font-size:12px; padding:6px 0; }
+.pi-tiles .pi-on { color:var(--panel); background:var(--good); font-weight:650; }
+.pi-tiles .pi-wait { color:#663600; background:#ffe3b4; }
+.pi-work > div { border-top:1px solid var(--line); padding-top:8px; }
+.pi-work code { background:transparent; padding:0; font-size:13px; white-space:normal; overflow-wrap:anywhere; }
+.pi-work b { font-variant-numeric:tabular-nums; }
+
+.fa-reader .ps-experiment { padding-top:14px; }
+.fa-reader .ps-experiment > small { display:block; color:var(--muted); margin-top:12px; font-size:13px; }
+.fa-reader .ps-experiment .pi-picture svg { width:100%; display:block; margin:auto; }
+.fa-reader .ps-experiment output { font-size:14px; }
+.fa-reader .ps-caption:empty { display:none; }
+.fa-reader .pi-current { background:var(--wash); box-shadow:inset 3px 0 var(--good); }
+.fa-reader .pi-work > div { padding:7px 9px; margin:2px 0; }
+.fa-reader .pi-work > div:not(.pi-current) :is(code,small) { display:none; }
+.fa-reader .pi-work > div small { grid-column:1/-1; font-size:14px; color:var(--text); }
+.fa-reader .ps-experiment .fa-controls { margin:0; }
+.fa-reader .fa-controls [data-count] { font-size:13px; white-space:nowrap; }
+.fa-reader .fa-check[hidden] { display:none; }
+.fa-reader .fa-extra .paper-aid { margin-top:12px; }

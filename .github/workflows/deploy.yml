@@ -1,15 +1,18 @@
-# Deploys the board. Staging (gymhub-board-staging) after every push to main whose tests passed;
-# production when a tag v* is pushed (its commit must have passed the tests on main), or by hand
-# (Actions tab > deploy > Run workflow > target: production).
+# Deploys the board. Staging (gymhub-board-staging) on every push to main, right away: each change already
+# passed its pull request's tests, and the full suite on main runs alongside (it takes 10+ minutes when
+# runners are busy). Production when a tag v* is pushed (its commit must have passed the tests on main), or
+# by hand (Actions tab > deploy > Run workflow > target: production).
 # Production runs the image staging serves (deploy/gcp.sh promote): no second build, about a minute, and prod
 # gets exactly what was checked on staging. Input `rebuild` builds production from source instead.
-# Repository variable AUTO_PROMOTE=1: every green staging deploy is promoted to production in the same run.
+# Repository variable AUTO_PROMOTE=1: each commit whose tests pass on main is promoted to production (if staging
+# still serves it).
 # Credentials come from Workload Identity Federation (deploy/gcp.sh github-ci): no key is stored here.
 name: deploy
 
 on:
   push:
     tags: ["v*"]
+    branches: [main]
   workflow_run:
     workflows: [tests]
     types: [completed]
@@ -28,11 +31,11 @@ on:
 
 permissions:
   contents: read
-  actions: read # a tag deploy checks that the tests passed for its commit
+  actions: read # production checks that the tests on main passed for its commit
   id-token: write # GitHub's OIDC token, exchanged for short-lived Google credentials
 
 concurrency:
-  group: deploy-${{ github.event_name == 'push' && 'production' || github.event.inputs.target || 'staging' }}
+  group: deploy-${{ startsWith(github.ref, 'refs/tags/v') && 'production' || github.event_name == 'workflow_run' && 'production' || github.event.inputs.target || 'staging' }}
   cancel-in-progress: false
 
 jobs:
@@ -43,39 +46,28 @@ jobs:
     if: >-
       vars.GCP_WIF_PROVIDER != '' && (
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-      (github.event.workflow_run.conclusion == 'success' &&
+      github.event_name == 'push' ||
+      (vars.AUTO_PROMOTE == '1' && github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      TARGET: ${{ github.event_name == 'push' && 'production' || github.event.inputs.target || 'staging' }}
+      TARGET: ${{ startsWith(github.ref, 'refs/tags/v') && 'production' || github.event_name == 'workflow_run' && 'production' || github.event.inputs.target || 'staging' }}
     steps:
-      - name: Tests passed for the tagged commit
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
-        # Only a commit whose tests ran green on a push to main goes to production. A tag pushed right
-        # after its commit waits for those tests (up to 40 minutes).
-        run: |
-          for _ in $(seq 80); do
-            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$SHA&event=push&branch=main" \
-              --jq '[.workflow_runs[] | "\(.status) \(.conclusion)"] | first // "none"')"
-            case "$state" in
-              "completed success") echo "Tests passed on main for $SHA."; exit 0 ;;
-              none) echo "::error::$SHA was never pushed to main (no tests run for it); not deploying a tag of it."; exit 1 ;;
-              completed*) echo "::error::Tests for $SHA on main ended: $state. Not deploying."; exit 1 ;;
-            esac
-            echo "Tests for $SHA: $state; waiting."
-            sleep 30
-          done
-          echo "::error::Tests for $SHA did not finish in time."; exit 1
       - uses: actions/checkout@v4
         with:
           # The commit whose tests passed, not whatever main points at now.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Tests passed on main for the commit production gets
+        # Staging deploys every push to main at once, so production checks the full suite on main first: a tag
+        # or a rebuild for its own commit, a promote for the commit staging serves (deploy/gcp.sh promote calls
+        # this script once it knows that commit). Waits up to 40 minutes for tests still running.
+        if: env.TARGET == 'production' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rebuild == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: deploy/main-tests-passed.sh "$SHA"
       - name: Promote or build
         id: mode
         env:
@@ -84,15 +76,19 @@ jobs:
         # its commit (gcp.sh promote <sha> refuses otherwise).
         run: |
           if [ "$TARGET" = production ] && [ "$REBUILD" != true ]; then echo build=false; else echo build=true; fi >> "$GITHUB_OUTPUT"
-      - name: Fetch the gyms (gyms.lock pins a commit of the gyms repository)
-        if: steps.mode.outputs.build == 'true'
-        run: python3 -m gymhub.gymsfetch
+      - name: Only course text changed?
+        # A push to main that changes only gymhub/curricula/*.gym.md uploads those courses to staging (a Cloud
+        # Run job, about a minute) instead of building and deploying the board (several minutes). Staging keeps
+        # its image, so production (promote) is unchanged and still waits for main's tests.
+        id: courses
+        if: env.TARGET == 'staging' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: deploy/courses-only.sh "$BEFORE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install standalone study reader build dependencies
-        if: steps.mode.outputs.build == 'true'
-        run: python -m pip install --require-hashes -r deploy/requirements-study.txt
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
@@ -113,7 +109,22 @@ jobs:
             printf 'PRODUCTION_PLANNER_ENDPOINT=%q\nPRODUCTION_PLANNER_SECRET=%q\n' \
               "$PLANNER_ENDPOINT" "$PLANNER_REF" >> deploy/gcp.env
           fi
+      - name: Upload the changed courses to staging
+        id: sync
+        if: steps.courses.outputs.paths != ''
+        continue-on-error: true # a staging image from before sync-courses, say: the full deploy below runs instead
+        env:
+          PYTHON: python
+          PATHS: ${{ steps.courses.outputs.paths }}
+        run: deploy/gcp.sh sync-courses "$GITHUB_SHA" $PATHS
+      - name: Fetch the gyms (gyms.lock pins a commit of the gyms repository)
+        if: steps.mode.outputs.build == 'true' && steps.sync.outcome != 'success'
+        run: python -m gymhub.gymsfetch
+      - name: Install standalone study reader build dependencies
+        if: steps.mode.outputs.build == 'true' && steps.sync.outcome != 'success'
+        run: python -m pip install --require-hashes -r deploy/requirements-study.txt
       - name: Deploy
+        if: steps.sync.outcome != 'success'
         env:
           DEPLOY_CI: "1"
           PYTHON: python
@@ -121,18 +132,13 @@ jobs:
           GYMHUB_QWEN4_ENDPOINT: ${{ env.TARGET == 'production' && secrets.PRODUCTION_QWEN4_ENDPOINT || '' }}
           BUILD: ${{ steps.mode.outputs.build }}
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-          TAG: ${{ github.event_name == 'push' && 'yes' || '' }}
+          TAG: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_run') && 'yes' || '' }}
+          # deploy/gcp.sh promote checks the tests on main for the commit staging serves.
+          PROMOTE_REQUIRES_MAIN_TESTS: "1"
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$TARGET" = staging ]; then deploy/gcp.sh deploy staging
           elif [ "$BUILD" = true ]; then deploy/gcp.sh deploy
           elif [ -n "$TAG" ]; then deploy/gcp.sh promote "$SHA"
           else deploy/gcp.sh promote
           fi
-      - name: Promote to production (AUTO_PROMOTE=1)
-        if: env.TARGET == 'staging' && vars.AUTO_PROMOTE == '1' && github.event_name == 'workflow_run'
-        env:
-          DEPLOY_CI: "1"
-          PYTHON: python
-          GYMHUB_QWEN4_ENDPOINT: ${{ secrets.PRODUCTION_QWEN4_ENDPOINT }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
-        run: deploy/gcp.sh promote "$SHA"

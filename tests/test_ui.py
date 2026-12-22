@@ -77,7 +77,7 @@ def _populate(store, tmp_path, request, env):
     for worker_id, name in (("w-mine", "jetson"), ("w-other", "spark-10dc")):
         store.set("runners", worker_id, {"name": name, "worker_id": worker_id, "gpu": "GPU", "platform": "Linux aarch64",
                                          "gyms": ["algo"], "capabilities": caps, "heartbeat_at": now()})
-    built_in = {"diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
+    built_in = {"flash-week": "flash-attention", "diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
                 "catalog": None, "rattle": "rattle", "rattle-guest": "rattle",
                 "kernels": "flash-kernels", "chip-design": "chip-design", "distributed": "distributed-gpu"}
     if getattr(request, "param", None) in built_in:
@@ -113,6 +113,10 @@ def _populate(store, tmp_path, request, env):
                             times["A100"] = {"ms": 0.5, "at": 1}
                         store.set("bests", f"local-dev__flash-kernels__{item['slug']}__triton", {"by_hardware": times})
                 store.set("problems", problem_id(package.id, item["slug"]), {**item, "gym": package.id})
+    if getattr(request, "param", None) == "flash-week":
+        store.set("invites", "flash-week", {"uses_left": 2, "uses_total": 2, "expires_at": time.time() + 3600})
+        store.set("settings", "auth", {"members_can_run": True})
+        env.update(GYMHUB_AUTH="local", GYMHUB_SESSION_KEY="t" * 48)
     if getattr(request, "param", None) == "rattle-guest":
         from gymhub.gymversions import version_id
 
@@ -474,6 +478,10 @@ def test_paper_path():
 
 def test_paper_reader():
     _check_static_ui("check_paper_reader.cjs")
+
+
+def test_paper_lessons():
+    _check_static_ui("check_paper_lessons.cjs")
 
 
 def test_paper_study():

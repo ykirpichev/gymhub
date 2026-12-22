@@ -31,15 +31,6 @@
 .ps-params label { display: grid; font-size: 13px; gap: 3px; }
 .ps-params select { font-size: 16px; padding: 6px 8px; }
 .ps-model { margin: 16px 0; font-size: 14px; font-variant-numeric: tabular-nums; }
-.ps-tiles { display: grid; gap: 2px; grid-template-columns: repeat(var(--tiles),minmax(0,1fr)); margin-bottom: 8px; }
-.ps-tiles i { height: 18px; background: color-mix(in srgb, var(--good) 24%, var(--panel)); border-radius: 2px; }
-.ps-tiles i:first-child { background: var(--good); }
-.ps-volume { margin: 14px 0; }
-.ps-volume > div { display: flex; justify-content: space-between; gap: 4px; }
-.ps-volume .ps-track { height: 12px; border-radius: 4px; overflow: hidden; margin: 5px 0; background: var(--code-bg); justify-content: start; gap: 0; }
-.ps-track i { background: #597899; }
-.ps-track i + i { background: #b78036; }
-.ps-volume:last-child i + i { background: var(--good); }
 .ps-model small, .ps-dialog small { color: var(--muted); }
 .ps-caption, .ps-example { background: var(--wash); border-radius: 10px; padding: 12px; line-height: 1.55; }
 .ps-timeline { margin: 6px 0 14px; display: grid; grid-template-columns: repeat(var(--waves),minmax(0,1fr)); gap: 3px; }

@@ -67,15 +67,16 @@ async function check(browser, width) {
     if (fixtures) assert(await canvas.evaluate(c =>
       c.getContext("2d").getImageData(0,0,c.width,c.height).data.some(v=>v<100)));
   };
-  const mode = name => page.locator('.pr-modes a[href$="/'+name+'"]').click();
   await page.goto(origin + "/#/papers/loopserve/skim");
-  await page.locator("[data-pick='0']").waitFor();
-  assert.equal(await page.locator(".pr-chart, .pr-pdf, .paper-step").count(),0);
-  assert.deepEqual(requests,[]);
-  await page.click("[data-pick='0']");
-  await page.locator(".pr-chart").waitFor();
-  assert.match(await page.locator(".pr-summary").innerText(),/1.32×[\s\S]*0.84×[\s\S]*single-GPU/);
-  assert.equal(await page.locator(".paper-check").count(),0);
+  await page.waitForSelector("#step-problem[open]");
+  assert.equal(await page.locator(".pr-modes,.pw-map,.pl-review,[data-pick]").count(),0);
+  if (width<600) assert.deepEqual(requests,[]);
+  assert.equal(await page.locator(".paper-check").count(),2);
+  // A phone starts with the explanation. The PDF waits for a citation or its button.
+  if (width<600) {
+    assert.equal(await page.locator(".pr-pdf[open]").count(),0);
+    await page.click("[data-open-paper]");
+  }
   await source(4);
   await shot("skim");
   const grip=page.locator(".pw-pdf-grip");
@@ -88,9 +89,10 @@ async function check(browser, width) {
     assert.equal(await grip.getAttribute("aria-valuenow"),"44");
     await grip.press("Home");
   }
-  await page.click('[data-node="1"]');
+  await page.selectOption(".pw-nav select","method");
   await source(7);
-  assert.match(await page.innerText(".pw-detail"),/pass-2 keys/);
+  await page.selectOption(".pw-nav select","results");
+  assert.match(await page.innerText("#step-results"),/1.32×[\s\S]*0.84×/);
   await page.click("[data-figure]");
   await source(11);
   await shot("loop");
@@ -113,9 +115,7 @@ async function check(browser, width) {
   assert.equal(await page.locator(".ps-text[data-page='4']").count(),0);
   await page.locator(".pr-sheet canvas[aria-label$='page 12']").waitFor();
   await page.click("[data-close]");
-  await page.click('[data-node="2"]');
-  assert.match(await page.innerText(".pw-detail"),/C starts/);
-  await page.click(".pr-summary .primary");
+  await page.selectOption(".pw-nav select","method");
   await page.waitForSelector("#step-method[open]");
   assert.equal(await page.locator(".pr-pdf[open]").count(),0);
   await page.click("[data-open-paper]");
@@ -123,19 +123,27 @@ async function check(browser, width) {
   await page.selectOption(".pw-nav select","problem");
   await page.locator("#step-problem[open]").waitFor();
   await source(4);
+  // Follow the step's passages from the PDF. The matching citation stays marked in the guide.
+  const tour = page.locator(".pr-tour"), marked = page.locator(".pr-guide a[aria-current=true]");
+  assert.match(await tour.innerText(),/1 of 2 · Section 3.1/);
+  assert.equal(await marked.count(),1);
+  await tour.locator("button").last().click();
+  assert.match(await tour.innerText(),/2 of 2/);
+  assert.equal(await marked.count(),1);
+  await tour.locator("button").first().click();
+  await source(4);
+  assert.match(await page.locator(".pw-nav option").first().textContent(),/^1 of 5 · /);
   await page.click("[data-back]");
   await page.waitForSelector("#step-method[open]");
   await page.click("[data-forward]");
   await page.waitForSelector("#step-problem[open]");
   assert.match(await page.locator(".paper-head").innerText(),/15 min/);
-  await page.check("#step-problem input[value='1']");
-  await page.click("#step-problem .primary");
-  await mode("master");
-  await page.locator("#step-method[open] .pr-exercise").waitFor();
-  assert.match(await page.locator(".paper-head").innerText(),/45 min[\s\S]*1 of 5 done/);
-  await page.click(".pr-summary summary");
-  assert.match(await page.locator(".pr-summary").innerText(), /Limitations/);
-  await page.click("#step-method .paper-claims a");
+  await page.click("#step-problem .paper-next");
+  await page.waitForSelector("#step-method[open]");
+  assert.match(await page.locator(".paper-head").innerText(),/15 min[\s\S]*1 of 5 read/);
+  await page.click("#step-method .fa-extra summary");
+  await page.waitForSelector("#step-method .fa-extra .paper-aid");
+  await page.selectOption(".pw-nav select","problem");
   await source(4);
   if (width >= 1000) {
     await page.click("[data-pin]");
@@ -175,22 +183,34 @@ async function check(browser, width) {
     await source(11);
     await shot("split");
     await page.click("#step-recall summary");
-    await page.locator(".pr-pdf").waitFor({state:"hidden"});
+    await source(10);
   } else await page.click("[data-close]");
   await page.goto(origin + "/#/papers/flash-attention/skim");
   await page.locator(".pr-chart").filter({hasText:"40.3 GB"}).waitFor();
-  await source(2);
-  await page.click('[data-node="1"]');
-  await source(5);
-  assert.match(await page.innerText(".pw-detail"),/Rescale.*= 8/);
-  await page.click("[data-branch]");
-  await page.waitForSelector(".ps-dialog .ps-example");
-  assert.match(await page.innerText(".ps-dialog"),/Merge tiles/i);
-  if (width<1000) await page.click("[data-close-study]");
-  await page.click('[data-node="3"]');
+  if (width<600) await page.click("[data-open-paper]");
+  await source(6);
+  await page.locator("#step-problem .paper-read a").last().click();
+  await source(4);
+  await page.click("[data-figure]");
   await source(6);
   await shot("fa");
+  assert(await page.locator(".pr-roll").evaluate(el=>el.offsetWidth>el.parentElement.clientWidth*2));
+  await page.selectOption(".pw-nav select","recall");
+  await page.getByRole("link",{name:/Table 2 · GPT/}).click();
+  await source(8);
+  const region = async (start,end)=>assert(await page.locator(".pr-sheet mark").evaluate((m,[a,b])=>{
+    const y=Number.parseFloat(m.style.top)*7.92;
+    return y>=a && y<=b;
+  },[start,end]));
+  await region(105,115);
+  await page.selectOption(".pw-nav select","backward");
+  await page.getByRole("link",{name:/Algorithm 4/}).click();
+  await source(21);
+  await region(332,341);
+  await page.selectOption(".pw-nav select","problem");
+  await source(6);
   if (width>=1000) {
+    await page.click("[data-companion]");
     await page.waitForSelector(".pw-chat-grip");
     const bounds = await page.locator(".pr-guide, .pr-pdf, .ps-dialog").evaluateAll(els=>
       els.map(el=>[el.getBoundingClientRect().bottom,el.scrollWidth-el.clientWidth]));
@@ -200,6 +220,16 @@ async function check(browser, width) {
   }
   const passage = page.locator(".ps-text[data-page='6'] span").filter({hasText:/[a-z]{3}/i}).first();
   await passage.scrollIntoViewIfNeeded();
+  await passage.evaluate(node=>window.getSelection().selectAllChildren(node));
+  await page.getByRole("button",{name:"Explain",exact:true}).click();
+  const explanation = page.locator(".fa-floating");
+  await explanation.waitFor();
+  assert(await explanation.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight &&
+      el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+  }));
+  await explanation.locator(".fa-close").click();
   await passage.evaluate(node=>window.getSelection().selectAllChildren(node));
   await page.click(".ps-select button:first-child");
   await page.click("[data-close]");
@@ -211,7 +241,7 @@ async function check(browser, width) {
     await page.waitForFunction(()=>CSS.highlights.get("paper-notes")?.size===1);
     await page.click("[data-close]");
   }
-  await mode("understand");
+
   await page.click("#step-equation summary");
   await page.click(".pr-derive summary");
   await page.click("[data-decomposition]");
@@ -220,17 +250,18 @@ async function check(browser, width) {
   assert(requests.includes("/pdf/2612.20507v1"));
   await page.click("[data-close]");
   fail = true;
-  await mode("master");
+  await page.goto(origin+"/#/papers/flash-attention/master/problem");
+  await page.waitForSelector("#step-problem[open]");
   await page.click("[data-open-paper]");
   await page.locator(".pr-pages button").waitFor();
-  assert.match(await page.locator("[data-external]").getAttribute("href"),/2205.14135v2#page=1/);
+  assert.match(await page.locator("[data-external]").getAttribute("href"),/2205.14135v2#page=6/);
   fail = false;
   await page.click(".pr-pages button");
-  await source(1);
+  await source(6);
   await page.click("[data-close]");
   await page.goto(origin + "/#/papers/flash-attention/quick");
-  await page.locator(".paper-head > small").filter({hasText:"20 min"}).waitFor();
-  assert.equal(await page.locator(".pr-modes [aria-current]").count(),1);
+  await page.locator(".paper-head > small").filter({hasText:"15 min"}).waitFor();
+  assert.equal(await page.locator(".pr-modes").count(),0);
   assert.deepEqual(errors,[]);
   await page.close();
 }

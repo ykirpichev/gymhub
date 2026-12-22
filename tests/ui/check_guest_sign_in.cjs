@@ -128,13 +128,16 @@ async function check(browser, width) {
   await page.evaluate(([paper,notebook]) => {
     localStorage.setItem(paper,JSON.stringify({done:["new"],recall:"missed",predictions:{problem:0}}));
     localStorage.setItem(notebook,JSON.stringify({mode:"master",time:1,
-      workspace:{version:"2205.14135v2",threads:[{id:"old-thread",channels:{},role:0}]},
+      workspace:{version:"2205.14135v2",explanation:"Member explanation",ratings:{mass:{known:true,time:1}},threads:[{id:"old-thread",channels:{},role:0}]},
       notes:[{id:"old",text:"member note",area:"overview",mode:"master",label:"Overview"}]}));
   },[paper,notebook]);
-  await page.click("[data-branch]");
+  await page.click('[aria-label="Explain attention"]');
+  assert.equal(await page.locator("[data-known]").count(),0);
+  await page.click(".fa-close");
+  await page.click("[data-companion]");
   await page.click("[data-close-study]");
-  await page.click("#step-problem .paper-reveal");
   await page.click("#step-problem .paper-next");
+  await page.selectOption(".pw-nav select","equation");
   await page.waitForSelector("#step-equation[open]");
   await page.click("[data-bookmark]");
   await page.click("[data-notebook]");
@@ -155,6 +158,12 @@ async function check(browser, width) {
   assert.equal(JSON.parse(await read(notebook)).notes[0].text,"member note");
   const threads = JSON.parse(await read(notebook)).workspace.threads;
   assert.equal(threads.length,2);
+  const workspace=JSON.parse(await read(notebook)).workspace;
+  assert.equal(workspace.explanation,"Member explanation");
+  assert(workspace.ratings.mass.known);
+  await page.click("[data-notebook]");
+  assert.match(await page.innerText(".ps-dialog"),/Member explanation/);
+  await page.click("[data-close-study]");
   assert(threads.some(t=>t.id==="old-thread"));
   assert.equal(await read(guest+"paper-study:flash-attention"),null);
   assert.equal(await page.getAttribute("[data-bookmark]","aria-pressed"),"true");

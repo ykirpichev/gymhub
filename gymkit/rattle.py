@@ -8,6 +8,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -23,6 +24,10 @@ _HEADER = re.compile(
     r"(?(total)(?:requires\s*\{[^{}]+\}\s*)?ensures\s*\{[^{}]+\}\s*)\{"
 )
 MAX_SLICE = 256
+# A solution can carry the crate's AnTT files after its Rattle source, each
+# below a line such as `//@ proofs/Invariants.antt`.
+_SECTION = re.compile(r"^//@[ \t]*(.*?)[ \t]*\r?$", re.M)
+ANTT_FILES = ("specs/Lib.antt", "proofs/Invariants.antt", "proofs/Lib.antt")
 
 # The client half-closes after a single request. The solution owns the
 # accepted socket, so returning from it normally ends the response.
@@ -48,6 +53,16 @@ def available() -> bool:
                 and "avx2" in Path("/proc/cpuinfo").read_text().split())
     except OSError:
         return False
+
+
+def _split(source: str) -> tuple[str, dict[str, str]]:
+    """The Rattle source and the AnTT files that follow it, by path."""
+    code, *rest = _SECTION.split(source)
+    files = dict(zip(rest[::2], rest[1::2]))
+    if len(files) != len(rest) // 2 or not files.keys() <= set(ANTT_FILES):
+        raise CompileError("solution.rt: write each of these lines at most once, followed by that file: "
+                           + ", ".join(f"//@ {name}" for name in ANTT_FILES))
+    return code, files
 
 
 def _header(source: str) -> re.Match:
@@ -84,16 +99,26 @@ def _interface(header: re.Match) -> tuple[list[str], str]:
 
 
 def _program(source: str, starter: str, inputs: list[list]) -> str:
+    source, files = _split(source)
+    starter, given = _split(starter)
+    # The contract is stated with the definitions in specs, so only proofs may change.
+    if files.keys() != given.keys():
+        raise CompileError("solution.rt: keep the starter’s //@ lines.")
+    spec = "specs/Lib.antt"
+    lines = [[line.rstrip() for line in part.get(spec, "").strip().splitlines()] for part in (files, given)]
+    if lines[0] != lines[1]:
+        raise CompileError(f"solution.rt: restore the starter’s {spec}. Edit the function and the proofs.")
     header, fixed = _header(source), _header(starter)
     if re.findall(r"\w+|\S", header[0]) != re.findall(r"\w+|\S", fixed[0]):
         raise CompileError("solution.rt: restore the starter’s signature and contract.")
     # Local helpers in practice labs stay inside solve. No extra top-level
     # item can redefine a name in a contract or replace the test driver.
     body = re.sub(r"//[^\n]*", "", source[header.end():])
+    if fixed["total"]:  # a helper type or function here can have a contract of its own
+        body = re.sub(r"#\[(total|derive\([\w, ]+\))\]", "", body)
     depth = 1
     for token in re.findall(r"\w+|\S", body):
-        if (not depth or token in ('"', "'", "#", "mod", "extern", "use", "unsafe", "macro_rules")
-                or (token == "fn" and fixed["total"])):
+        if not depth or token in ('"', "'", "#", "mod", "extern", "use", "unsafe", "macro_rules"):
             raise CompileError("solution.rt: submit only the body of the supplied function, using // comments.")
         depth += (token == "{") - (token == "}")
     if depth or "/*" in body:
@@ -134,7 +159,7 @@ def _program(source: str, starter: str, inputs: list[list]) -> str:
             lines.append(f'    println!("{{:?}}", value{i});')
         else:
             lines.append(f'    println!("{{}}", value{i});')
-    return "\n".join([*lines, "}", ""])
+    return "\n".join([*lines, "}", "", *(f"//@ {name}{text}" for name, text in files.items())])
 
 
 def _result(row: str, mode: str):
@@ -165,26 +190,52 @@ def _invoke(command: list[str], work: Path, timeout: int) -> str:
         raise CompileError(f"Rattle worker failed: {exc}") from exc
     if done.returncode:
         phase = command[1] if len(command) > 1 else "execution"
-        detail = (done.stdout + done.stderr).replace("lab/src/main.rt", "solution.rt")
+        detail = re.sub(r"\blab/(?=proofs/|specs/)", "", (done.stdout + done.stderr).replace("lab/src/main.rt", "solution.rt"))
         raise CompileError(f"Rattle {phase} failed ({done.returncode})\n{detail[-12000:]}")
     return done.stdout
 
 
-def _verify(program: str, work: Path) -> Path:
+def _locate(detail: str, source: str) -> str:
+    """Add the line in the submitted source after each place in one of its AnTT files."""
+    first = {}
+    for part in _SECTION.finditer(source):
+        text = source[part.end():]
+        blank = text[:len(text) - len(text.lstrip("\r\n"))].count("\n")
+        first[part[1]] = source.count("\n", 0, part.end()) + blank
+    return re.sub(r"\b((?:specs|proofs)/\w+\.antt):(\d+):(\d+)", lambda m: (
+        f"{m[0]} (solution.rt:{first[m[1]] + int(m[2])}:{m[3]})" if m[1] in first else m[0]), detail)
+
+
+def _verify(program: str, work: Path, source: str | None = None) -> Path:
     # Replay the two exact compiler steps of a proved baseline rattle_binary.
     # Only immutable inputs come from the image, never the lab theorem or verdict.
     for entry in (ROOT / "inputs").iterdir():
         (work / entry.name).symlink_to(entry)
+    source = source or program
+    program, files = _split(program)
     (work / "lab/src").mkdir(parents=True)
-    (work / "lab/proofs").symlink_to(ROOT / "proofs")
     (work / "lab/src/main.rt").write_text(program)
+    options = []
+    if files:
+        shutil.copytree(ROOT / "proofs", work / "lab/proofs")
+        (work / "lab/specs").mkdir()
+        for name, text in files.items():
+            (work / "lab" / name).write_text(text.lstrip("\r\n"))
+            folder, _, file = name.partition("/")
+            if name != "proofs/Lib.antt":  # the image's own actions already name it
+                options += ["--spec" if folder == "specs" else "--antt", f"{file}=lab/{name}"]
+    else:
+        (work / "lab/proofs").symlink_to(ROOT / "proofs")
     actions = json.loads((ROOT / "actions.json").read_text())
     for step in ("theorem", "verdict"):
         args = actions[step]
         if args[0] != step or "--unproved" in args or "--checked-logic" not in args:
             raise CompileError("Invalid Rattle proof actions in worker image")
         print(f"Rattle · checking {step}", flush=True)
-        _invoke([str(ROOT / "rattle"), *args], work, 110)
+        try:
+            _invoke([str(ROOT / "rattle"), step, *(options if step == "theorem" else []), *args[1:]], work, 110)
+        except CompileError as exc:
+            raise CompileError(_locate(str(exc), source)) from None
         if not (work / f"dock.{step}").is_file():
             raise CompileError(f"Rattle did not produce the {step}")
     return work / "dock.verdict"
@@ -194,7 +245,8 @@ def grade(problem, solution: Path, inputs: list[list]) -> list[dict]:
     if not available():
         raise CompileError("Needs the native Rattle grader on x86-64 Linux with AVX2.")
     starter = (problem.directory / "starter" / "solution.rt").read_text()
-    program = _program(solution.read_text(), starter, inputs)
+    source = solution.read_text()
+    program = _program(source, starter, inputs)
     # Invalid custom inputs must never turn into unsatisfied caller obligations.
     for i, row in enumerate(inputs):
         try:
@@ -202,7 +254,7 @@ def grade(problem, solution: Path, inputs: list[list]) -> list[dict]:
         except ValueError as exc:
             raise CompileError(f"case {i + 1}: invalid input: {exc}") from exc
     with tempfile.TemporaryDirectory(prefix="rattle-") as folder:
-        binary = _verify(program, Path(folder))
+        binary = _verify(program, Path(folder), source)
         print("Rattle · proof checked, running the verified executable", flush=True)
         rows = _invoke([str(binary)], Path(folder), 30).splitlines()
     if len(rows) != len(inputs):

@@ -26,7 +26,7 @@ def test_course(course, tmp_path):
         "tools": ["rattle"], "gpu": False, "arch": "amd64", "os": "linux", "avx2": True,
     }
     tracks = course.manifest["tracks"]
-    assert len(tracks) == 22
+    assert len(tracks) == 25
     assert tracks[0]["exercises"][:2] == ["first_program", "syntax_units"]
     assert tracks[1]["exercises"][0] == "route_patterns"
     assert load_gym(course.root).lang("rattle").kind == "rattle"
@@ -40,9 +40,9 @@ def test_course(course, tmp_path):
             assert set(course.starters(slug)) == set(course.references(slug)) == {"rattle"}
             assert rebuilt.starters(slug) == course.starters(slug)
             assert rebuilt.references(slug)["rattle"].read_text() == course.references(slug)["rattle"].read_text()
-    assert len(labs) == 58 and labs[-2:] == ["search_rows", "parallel_search"]
+    assert len(labs) == 67 and labs[-2:] == ["search_rows", "parallel_search"]
     contracts = [slug for slug in labs if rattle._header(course.starters(slug)["rattle"])["total"]]
-    assert len(contracts) == 18 and contracts[-2:] == ["admit_batch", "dock_shift"]
+    assert len(contracts) == 27 and contracts[-2:] == ["admit_batch", "dock_shift"]
     for track in tracks:
         assert course.meta(track["exercises"][0])["kind"] == "lesson"
         activities = track["exercises"]
@@ -204,6 +204,64 @@ def test_fixed_contract(course):
         rattle._program(src, src, [[-1, 5]])
 
 
+def test_proof_files(course, tmp_path, monkeypatch):
+    starter = course.starters("peak_proof")["rattle"]
+    solution = course.references("peak_proof")["rattle"].read_text()
+    code, files = rattle._split(rattle._program(solution, starter, [[[3, 9]]]))
+    assert "fn main()" in code and "//@" not in code
+    assert list(files) == ["specs/Lib.antt", "proofs/Invariants.antt"] and "peak" in files["specs/Lib.antt"]
+    invariants = "//@ proofs/Invariants.antt"
+    for changed, message in [
+        (solution.replace("peak [] = 0", "peak [] = 1"), "restore the starter’s specs/Lib.antt"),
+        (solution.replace("abbrev pub peak", "-- abbrev pub peak"), "restore the starter’s specs/Lib.antt"),
+        (solution.split(invariants)[0], "keep the starter’s //@ lines"),
+        (solution + "//@ proofs/Lib.antt\n", "keep the starter’s //@ lines"),
+        (solution + invariants + "\n", "at most once"),
+        (solution.replace(invariants, "//@ ../inputs/x.antt"), "at most once"),
+        (solution.replace("//@ specs", "#[unconfined] fn extra() {}\n//@ specs"), "only the body"),
+    ]:
+        assert changed != solution
+        with pytest.raises(CompileError, match=re.escape(message)):
+            rattle._program(changed, starter, [[[3]]])
+
+    # A proof error names the line in the editor as well as the one in the proof file.
+    line = next(i for i, text in enumerate(solution.splitlines(), 1) if "loop-x =" in text)
+    inner = files["proofs/Invariants.antt"].strip().splitlines()
+    inner = next(i for i, text in enumerate(inner, 1) if "loop-x =" in text)
+    assert rattle._locate(f" --> proofs/Invariants.antt:{inner}:3", solution).endswith(f"(solution.rt:{line}:3)")
+    assert rattle._locate("solution.rt:2:1 proofs/Lib.antt:1:1", solution) == "solution.rt:2:1 proofs/Lib.antt:1:1"
+
+    monkeypatch.setattr(rattle, "ROOT", tmp_path / "root")
+    for folder in ("inputs", "proofs"):
+        (tmp_path / "root" / folder).mkdir(parents=True)
+    (tmp_path / "root/proofs/Lib.antt").write_text("default\n")
+    (tmp_path / "root/actions.json").write_text(json.dumps({s: [s, "--checked-logic", "logic"] for s in ("theorem", "verdict")}))
+    work = tmp_path / "work"
+    work.mkdir()
+    calls = []
+
+    def invoke(command, folder, timeout):
+        calls.append(command[1:])
+        (work / f"dock.{command[1]}").touch()
+        return ""
+
+    monkeypatch.setattr(rattle, "_invoke", invoke)
+    rattle._verify(solution, work)
+    assert calls == [["theorem", "--spec", "Lib.antt=lab/specs/Lib.antt", "--antt", "Invariants.antt=lab/proofs/Invariants.antt",
+                      "--checked-logic", "logic"], ["verdict", "--checked-logic", "logic"]]
+    assert (work / "lab/proofs/Lib.antt").read_text() == "default\n"
+    assert (work / "lab/specs/Lib.antt").read_text().startswith("from Prim")
+
+
+def test_helper_types_in_contract_labs(course):
+    source = course.references("bin_invariant")["rattle"].read_text()
+    starter = course.starters("bin_invariant")["rattle"]
+    assert "ghost fits" in rattle._program(source, starter, [[9, 4, 200]])
+    for attribute in ("#[unconfined]", "#[partial]", "#[derive(Drop)] #![total]"):
+        with pytest.raises(CompileError, match="only the body"):
+            rattle._program(source.replace("#[derive(Drop)]", attribute), starter, [[9, 4, 200]])
+
+
 def test_worker_required(course, monkeypatch):
     monkeypatch.setattr(rattle, "available", lambda: False)
     with pytest.raises(CompileError, match="AVX2"):
@@ -269,7 +327,7 @@ def test_standalone_lesson_programs(course, tmp_path):
 
     sources = lesson_sources()
     lessons = [s for s in course.slugs() if course.meta(s)["kind"] == "lesson"]
-    assert len(lessons) == 58 and list(sources) == lessons
+    assert len(lessons) == 67 and list(sources) == lessons
     for slug in lessons:
         text = course.statement(slug)
         [program] = re.findall(r"```rattle\n(.*?)```", text, re.S)

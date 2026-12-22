@@ -15,9 +15,8 @@ const pilot = {
     inverse_bwt:["Burrows"], log_pattern_match:["Pattern matching","NFA"],
   },
   "ml-fundamentals": {
-    specificity_calc:["Read a confusion matrix","Sensitivity"], precision_recall_calc:["Read a confusion matrix","Precision"],
-    imbalance_metrics:["Class balance","Precision"], roc_multiclass:["Scores and thresholds","ROC"],
-    kfold_practice:["What is being estimated","Cross-validation"], confusion_fill:["Read a confusion matrix","Precision"],
+    precision_recall_calc:["Read a confusion matrix"], imbalance_metrics:["Read a confusion matrix"],
+    kfold_practice:["K-fold and its error bar"], cost_threshold:["Choose a threshold"], shapley_exact:["Shapley values"],
   },
   "pytorch-numpy": {
     broadcast_shape_answer:["Broadcast shapes"], broadcast_bug:["Keep it 2D"], einsum_match:["Read einsum labels"],
@@ -61,7 +60,7 @@ async function check(browser, width, ide = false) {
   await page.evaluate(() => state.editor.setValue("# my draft"));
   await page.keyboard.press("Alt+Shift+r");
   await heading.filter({hasText:"Breadth-first"}).waitFor();
-  assert(!requests.some(url => url.includes("refresher-metrics.js")));
+  assert(!requests.some(url => url.includes("refresher-ml-fundamentals.js")));
   await shot("bfs");
   await drawer.locator("summary").click();
   assert.match(await drawer.locator("details code").textContent(), /queue/);
@@ -69,12 +68,14 @@ async function check(browser, width, ide = false) {
   if (ide) {
     // Cover the preview with the reference while keeping the active code editor usable.
     await page.keyboard.press("Escape");
+    await page.locator("#ide-side-problems").click();
     await page.locator('.ide-node.file[data-slug="grid_shortest_path"][data-lang="cpp"]').click();
     await page.locator('[data-language="cpp"][data-quick-refresher]').waitFor();
     await button.click();
     await drawer.locator(".syntax code").filter({hasText:"q.front"}).waitFor();
     await shot("cpp");
     await page.keyboard.press("Escape");
+    await page.locator('.ide-tree-track[data-track="Deep dive: string indexes"]').click();
     await page.locator('.ide-node.exercise[data-slug="prompt_suffix_trie"]').click();
     await page.locator('[data-quick-refresher="algo/prompt_suffix_trie"]').waitFor();
     await page.locator('.ide-node.file[data-slug="grid_shortest_path"][data-kind="problem"]').click();

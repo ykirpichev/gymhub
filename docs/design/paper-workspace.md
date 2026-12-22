@@ -1,24 +1,40 @@
 # Exploring a paper
 
-Open `#/papers/flash-attention/skim` or `#/papers/loopserve/skim`. For papers with a prediction, pick an answer or go straight to the evidence. Select a diagram node to read its explanation, jump to the related section, inspect the source page or start a discussion.
+All 45 bundled papers use one sequence of five questions. Old Skim, Quick, Understand and Master links lead into the same reading path. Each **Next** button records progress. The two checks are optional. **Finish reading** reveals practice or related papers.
 
-The guide and original PDF open together after the prediction. The PDF scrolls continuously. Select a diagram node or open a section to follow its source. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper and puts the source away during recall.
+The opening describes a concrete problem. The next question works through one example with adjustable inputs. Try `#/papers/superart/understand/method` to rotate a hinge or `#/papers/streamjit/understand/method` to explore duplicate alerts. Follow the calculations one at a time and try the optional question with a changed input. The guide remembers your settings. **Reset** restores the starting example.
+
+The remaining questions connect the example to the method, show the authors’ measurements and explain the limits of the comparison. The chart always shows the published results. **Read the full explanation** opens the longer section when available.
+
+Select a dotted term or highlight text and choose **Explain** for local help. **Discuss** opens a conversation. The notebook holds saved discussions, assistant roles and comparison controls. Conversations retain the inputs used when they started. Only sending a question contacts the tutor.
+
+## FlashAttention
+
+The final question in `#/papers/flash-attention` separates attention timing in Figure 2 from the whole-model result in Table 2. Finishing the guide reveals the CPU exercise and other practice links.
+
+Use the arrows under the three-token diagram to compare the two implementations. The next section follows the first row with values 2, 6 and 10. Changing the weight of 10 updates the table, both ways of computing the output, the symbol definitions and the backward pass. Expand the derivation to follow Algorithm 1. The optional challenge uses a separate row.
+
+## Source viewer
+
+On desktop the guide opens alongside the original PDF. The PDF scrolls continuously. Open a section to follow its source. The viewer fits the cited region or text column until you choose a manual zoom. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper.
+
+The bar above the PDF walks through the passages of the open step, in citation order. **Next** highlights the following passage and marks its citation in the guide. Below 600 pixels the PDF stays closed until the reader taps a citation or **PDF**.
 
 Each pane scrolls separately. Drag the divider or use the arrow keys to resize it. Home restores the default split. Below 800 pixels the PDF sits above the guide and the divider moves vertically. At 1,000 pixels and up, **Discuss** opens a third pane. On smaller screens the discussion opens over the reader.
 
-The PDF loads directly from arXiv using the pinned PDF.js build. `paper-scroll.js` renders visible pages and adjacent pages, trimming blank print margins while retaining original coordinates. Saved positions use a page and a fractional offset so resizing and zooming keep the same passage in view. The guide remains usable if the PDF cannot load.
+The PDF loads directly from arXiv using the pinned PDF.js build. `paper-scroll.js` renders visible pages and adjacent pages, keeping original page margins on reviewed papers to stabilize jumps. Saved positions use a page and a fractional offset so resizing and zooming keep the same passage in view. The guide remains usable if the PDF cannot load.
 
-**Pin figure** and **Pin beside guide** open a reference in the companion. Pinned discussions appear first in the saved discussion menu. **Branch** creates a child discussion. **Explore this reply** branches from the selected part of an answer or its first 2,000 characters. Only the excerpt shown in the context preview carries over from the parent. Use **Parent** to go back.
+Pinned discussions appear first in the saved discussion menu. **Branch** creates a child discussion. **Explore this reply** branches from the selected part of an answer or its first 2,000 characters. Only the excerpt shown in the context preview carries over from the parent. Use **Parent** to go back.
 
 ## Adding a guide
 
-The workspace is enabled for paths that receive a guide in `paperReader.prepare`. The default reading map uses the paper's own non-recall sections, reading aids and page references. Section IDs should be stable. Use `method` for the main technique. The existing reader also recognizes a step with a merge lab and otherwise links to the second reading step.
+New imports without reviewed teaching notes keep the existing reading modes, source map and checks. To add a reviewed guide, edit the files under `gymhub/board/static/`.
 
-For a custom graphical abstract, edit the following files under `gymhub/board/static/`.
-
-1. In `paper-reader.js` or `paper-guides.json`, pin the reviewed arXiv version and provide the summary, limitations, result and source anchors.
-2. In `paper-workspace.js`, add a `diagrams` entry keyed by that exact version. Each node lists a short label, step ID, PDF page, drawing key and plain-language explanation. Use a concrete worked example and keep its invented inputs separate from reported measurements. Set `diagramRegions` on the guide when two nodes use different passages on the same page. Add trusted static SVG markup to `drawings` for a new icon. Never use markup from an imported paper. If the version or steps no longer match, the reader uses the generic map.
-3. For an interactive calculation, add an illustration to `paper-experiments.js`. Keep invented inputs separate from the authors' measurements. The companion captures the current controls when opening a discussion.
+1. In `paper-guides.json`, pin the reviewed arXiv version. Include the comparison, limitations, takeaway, exact result excerpt and anchors for the linked PDF passages.
+2. Add a worked example to `paper-experiments.js`. Define the controls, numerical outputs and equivalent Python. Each calculation row needs one short explanation in `steps`.
+3. In `paper-stories.js`, match the path ID and PDF version. Write the opening question, situation, problem, insight and a question about what the method changes. Choose the relevant terms and provide any missing plain-language definitions in `paper-lessons.js`.
+4. Choose a picture from `paper-illustrations.js` and write one formula per calculation row. Formulas display substituted inputs and never run as code. Check the starting example and the extremes against the question and diagram.
+5. Keep the section IDs stable for progress and notes. The reviewed guide presents `problem`, `method`, `new`, `results` and `recall` in that order. BiSeek and LoopServe have custom diagrams. FlashAttention defines its own steps in `flash-reader.js`.
 
 ## Storage and AI
 
@@ -28,4 +44,4 @@ The six roles use the reader's existing model choice and access checks. Switchin
 
 ## Verification
 
-Run `python -m pytest -q tests/test_ui.py -k 'paper or guest_sign_in'` with the project's gyms, Playwright and Chromium installed. Set `GYMHUB_UI_CHECKS=required` to fail on missing browsers. For a PDF rendering pass, point `GYMHUB_READER_FIXTURES` at a directory containing the pinned PDF.js build and `pdfs/fa.pdf` and `pdfs/loop.pdf` for the two reviewed versions. Tutor responses are simulated.
+Run `python -m pytest -q tests/test_ui.py -k 'paper or guest_sign_in'` with the project's gyms, Playwright and Chromium installed. Set `GYMHUB_UI_CHECKS=required` to fail on missing browsers. For a PDF rendering pass, point `GYMHUB_READER_FIXTURES` at a directory containing the pinned PDF.js build and `pdfs/fa.pdf` and `pdfs/loop.pdf` for the two reviewed versions. For the other 43 PDFs, set `GYMHUB_CATALOG_FIXTURES` to a directory with the same PDF.js build and `pdfs/<version>.pdf` for each catalog entry. The catalog test exercises every input combination for the shared illustrations even without PDF fixtures. Tutor responses are simulated.

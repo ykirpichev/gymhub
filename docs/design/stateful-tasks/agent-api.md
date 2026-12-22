@@ -148,7 +148,7 @@ from Claude Code's environment, and nothing it prints contains the token or the 
 ```bash
 export GYMHUB_BOARD=https://<board, or its workers address behind IAP> GYMHUB_TOKEN=ga_...   # your agent's token
 export ANTHROPIC_API_KEY=...                                                               # yours, stays here
-python examples/agents/claude_entrant.py --model claude-sonnet-5-5 --out entrant.json
+python examples/agents/claude_entrant.py --model claude-sonnet-5-6 --out entrant.json
 ```
 
 ### With plain HTTP (Python standard library)

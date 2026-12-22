@@ -522,7 +522,7 @@ function computePreview(visitor) {
     <p>Connect your CPU or NVIDIA GPU with one Docker command. Measure memory bandwidth in a CUDA kernel or compare a Triton kernel with <code>torch.compile</code>.</p>
     <div class="compute-links">
       <a href="#/compute">${visitor ? "Sign in to connect a worker" : "Open Compute"} ${studioIcon("arrow")}</a>
-      <a href="${visitor ? "/guest" : ""}#/tasks/drill/gpu-layout">Trace a CUDA warp in your browser ${studioIcon("arrow")}</a>
+      <a href="${visitor ? "/guest" : ""}#/papers/flash-attention/quick">Read FlashAttention, then write the kernel ${studioIcon("arrow")}</a>
     </div>
   </section>`;
 }
@@ -850,9 +850,9 @@ function homeWeek(days) {
   describe();
 }
 
-function homeStart(focus) {
+function homeStart(focus, top = true) {
   return `<header class="studio-head">
-      ${focus ? '<span class="studio-title">Home</span><a class="my-plans" href="#/plans">My plans</a>' : '<h1>Home</h1>'}
+      ${focus ? '<span class="studio-title">Home</span><a class="my-plans" href="#/plans">My plans</a>' : top ? '<h1>Home</h1>' : '<h2>Learn something specific</h2>'}
       <a class="button plan-create goal-plan" href="#/plans/new">${studioIcon("plus")}Create plan</a>
     </header>
     <section class="panel daily" data-today></section>
@@ -898,11 +898,12 @@ async function renderHome() {
   const goals = Array.from({length: 7}, (_, i) => `<option value="${i + 1}">${i + 1} day${i ? "s" : ""} / week</option>`).join("");
   view.innerHTML = `<div class="studio goal-home">
     ${homeStart(focus)}
+    ${flashJourney.home(data.reviews?.flash_week)}
     ${guestTransfer.summary()}
     ${homeCourses(summary.recent)}
     ${firstVisit && hasAgents ? learningPreview(false) : ""}
     ${firstVisit && state.me.can_run ? computePreview(false) : ""}
-    ${!focus ? paperPaths.feature(false) : ""}
+    ${!focus ? paperPaths.feature(false, data.reviews?.flash_week) : ""}
     ${!focus ? ml100.entry(gyms) : ""}
     ${reviewSection(data.reviews)}
     ${focus ? studyPlans.tools() : ""}

@@ -81,7 +81,7 @@
   .paper-list nav button { min-height: 40px; }
 }
 
-.paper-path { max-width: 860px; }
+.paper-path { max-width: var(--read-width); }
 
 /* Reading modes and page-linked evidence. */
 .pr-bars { margin: 16px 0 0; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -273,3 +273,8 @@ details.pr-summary { padding: 12px 20px; margin-bottom: 12px; }
 .research-metrics dl div { flex: 1 1 110px; max-width: 260px; }
 .research-metrics dt { font-size: 13px; color: #cee7e2; }
 .research-metrics dd { margin: 2px 0 0; font-size: clamp(24px, 3vw, 34px); color: #99f5ce; font-weight: 650; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+
+.flash-week, .flash-course-link { border-left: 3px solid var(--good); line-height: 1.5; }
+.flash-week { margin: 16px 0; padding: 14px 18px; }
+.flash-week p { margin: 3px 0 0; }
+.flash-course-link { padding: 6px 12px; background: var(--wash); }

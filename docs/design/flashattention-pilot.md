@@ -32,4 +32,6 @@ If you opt into the learning study, we’ll ask you to come back in a week for o
 
 For the optional [comparison](https://gymhub.dev/#/papers/flash-attention/pilot), enroll **before** the shared walkthrough to avoid priming the diagnostic. Keep any added practice consistent across groups. Use the [measurement protocol](study-recall-pilot.md) and collect enrollment, first-visit and follow-up exports privately. Do not post them on GitHub.
 
+At follow-up, open the bookmarked pilot first. Its recall question is due seven days after the device question, even if the learner never submitted code. Home also offers a separate [streaming merge check](../board.md#from-the-flashattention-paper-to-python) seven days after the first CPU pass. Record its first graded result and any retries separately. A later coding pass cannot fill in a missing pilot observation.
+
 Review time to first activity, time to first independent pass, help, transfer accuracy, seven-day recall and missing outcomes separately. For each corrected report, ask the reporter to check the new version before counting it as verified. Record the package revision and hardware for exercise reruns. Report how many people tried each step and how many had a working GPU. Small voluntary samples can identify friction. They cannot establish a general speedup.

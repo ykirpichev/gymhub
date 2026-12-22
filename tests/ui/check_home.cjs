@@ -56,14 +56,14 @@ async function check(browser, width) {
   assert.equal(await page.locator(".main-nav a[href='#/arena']").count(), 0);
   assert.equal(await page.locator(".main-nav a[href='#/papers']").innerText(), "Papers");
   const paper = page.locator(".paper-feature");
-  assert.equal(await paper.locator("h2").innerText(), "FlashAttention · 20-minute reading path");
+  assert.equal(await paper.locator("h2").innerText(), "FlashAttention · 15-minute reading path");
   assert.equal(await paper.locator("a.button").getAttribute("href"), "#/papers/flash-attention/quick");
   await find("FlashAttention paper");
   assert.equal(await choices.first().getAttribute("href"), "#/papers/flash-attention/quick");
   const quick = page.locator('.goal-list a[href="#/papers/flash-attention/quick"]');
   await page.locator("#session-length").selectOption("20");
   assert.equal(await quick.count(), 1, "The quick reader fits a 20-minute session");
-  assert.match(await quick.locator("small").innerText(), /20 min$/);
+  assert.match(await quick.locator("small").innerText(), /15 min$/);
   await page.locator("#session-length").selectOption("10");
   assert.equal(await quick.count(), 0);
   await find("Solve hard problems with AI agents");
@@ -300,6 +300,19 @@ async function check(browser, width) {
   assert.equal(await page.locator("#tail").innerText(), "116 ms");
   await page.locator("#reset-policy").click();
   assert.equal(await page.locator("#budget").inputValue(), "30");
+  // Every page starts at the logo and is as wide as Home (--page-width).
+  if (width > 1000) {
+    const place = () => page.evaluate(() => {
+      const boxes = [...document.querySelectorAll("#view > *")].map(element => element.getBoundingClientRect()).filter(box => box.width);
+      return [document.querySelector(".brand").getBoundingClientRect().left, Math.min(...boxes.map(box => box.left)), Math.max(...boxes.map(box => box.right))].map(Math.round);
+    });
+    const left = Math.max(24, (width - 1480) / 2);
+    for (const [hash, ready] of [["", ".goal-home"], ["gyms", ".catalog"], ["papers", ".papers"], ["plans", ".plan-library"], ["plans/new", "#plan-build"], ["profile", ".member-page"]]) {
+      await page.goto(origin + "/#/" + hash);
+      await page.locator("#view " + ready).first().waitFor();
+      assert.deepEqual(await place(), [left, left, width - left], `#/${hash} does not line up with Home`);
+    }
+  }
   assert.deepEqual(errors, []);
   await page.close();
 }

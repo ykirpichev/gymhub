@@ -690,6 +690,42 @@ def test_lesson_requires_new_rattle_host_and_wakes_it(gpu_board, monkeypatch):
     assert job["id"] == reply["id"] and job["rattle_lesson"] and job["action"] == "run"
 
 
+@pytest.mark.parametrize("lesson,stream", [(True, True), (False, False)])
+def test_queued_rattle_retries_missed_wake(gpu_board, monkeypatch, lesson, stream):
+    owner, ann = _people(gpu_board)
+    monkeypatch.setenv("GYMHUB_RATTLE_MODAL_IMAGE", "prebuilt")
+    monkeypatch.setenv("GYMHUB_RATTLE_PREBUILT_ID", "im-prepared")
+    host = _host(gpu_board, owner)
+    store = gpu_board.store
+    store.set("gyms", "rattle", {"source": "bundle", "visibility": "public", "title": "Rattle",
+                                 "bundle": {"sha": "a" * 64, "key": "k"}})
+    store.set("problems", "rattle__p", {"gym": "rattle", "slug": "p", "kind": "lesson" if lesson else "code",
+                                        "langs": ["rattle"]})
+    body = {"gym": "rattle", "slug": "p", "lang": "rattle", "code": "fn main() {}",
+            "action": "rattle_lesson" if lesson else "run"}
+    jid = ann.post("/api/jobs", json=body, headers=H).json()["id"]
+    path = f"/api/jobs/{jid}"
+    assert ann.get(path).json()["status"] == "queued" and len(gpu_board.pings) == 1
+    store.set("jobs", jid, {"created_at": time.time() - 60}, merge=True)
+    monkeypatch.setattr(gpu_board, "_next_rattle_wake", 0)
+    if stream:
+        monkeypatch.setattr(gpu_board, "JOB_KEEPALIVE_SECONDS", 0.02)
+        monkeypatch.setattr(gpu_board, "STREAM_SECONDS", 1)  # a busy runner can take 0.2 s for the first event
+        assert ": keep-alive" in ann.get(path + "/events").text
+    else:
+        assert ann.get(path).json()["status"] == "queued"
+    assert len(gpu_board.pings) == 2 and gpu_board.pings[0] == gpu_board.pings[1]
+    assert ann.get(path).json()["status"] == "queued" and len(gpu_board.pings) == 2
+    # The retry must still enforce allowance and must stop once leased.
+    monkeypatch.setattr(gpu_board, "_next_rattle_wake", 0)
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0")
+    assert ann.get(path).json()["status"] == "queued" and len(gpu_board.pings) == 2
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0.10")
+    assert _lease(host)["id"] == jid
+    monkeypatch.setattr(gpu_board, "_next_rattle_wake", 0)
+    assert ann.get(path).json()["status"] == "running" and len(gpu_board.pings) == 2
+
+
 def test_rattle_host_only_validates_board_seed(gpu_board, monkeypatch):
     from gymhub import courses, gymversions
 

@@ -11,6 +11,7 @@ import calendar
 import time
 from datetime import datetime
 
+from gymhub import flashweek
 from gymhub.store import new_id
 
 INTERVALS_DAYS = [1, 7, 30]
@@ -30,12 +31,17 @@ def _solved_at(entry: dict) -> float | None:
     return min(stamps) if stamps else None
 
 
+def flash_week(entry, record, now):
+    return flashweek.status(record, _solved_at(entry) or record.get("independent_at"), now)
+
+
 def queue(store, uid: str, gyms: list[dict], now: float | None = None, limit: int = 6) -> dict:
     """gyms: [{"id", "title", "progress", "problem_list"}] as the Home API builds them.
     Returns {"due": [...oldest first], "upcoming": n, "next_due_at": ts}."""
     now = now or time.time()
     states = {f"{doc.get('gym')}__{doc.get('slug')}": doc for _id, doc in store.where("reviews", "uid", uid)}
     due, upcoming, next_due = [], 0, None
+    week = None
     for gym in gyms:
         problems = {p.get("slug"): p for p in gym.get("problem_list") or []}
         entries = (gym.get("progress") or {}).get("exercises", {})
@@ -47,6 +53,8 @@ def queue(store, uid: str, gyms: list[dict], now: float | None = None, limit: in
             solved = _solved_at(entry) or state.get("independent_at")
             if solved is None:
                 continue
+            if flashweek.matches(gym["id"], slug):
+                week = flashweek.status(state, solved, now)
             stage = int(state.get("stage", 0))
             if stage >= len(INTERVALS_DAYS):
                 continue
@@ -59,7 +67,8 @@ def queue(store, uid: str, gyms: list[dict], now: float | None = None, limit: in
                 upcoming += 1
                 next_due = due_at if next_due is None else min(next_due, due_at)
     due.sort(key=lambda item: item["due_at"])
-    return {"due": due[:limit], "due_count": len(due), "upcoming": upcoming, "next_due_at": next_due}
+    return {"due": due[:limit], "due_count": len(due), "upcoming": upcoming, "next_due_at": next_due,
+            **({"flash_week": week} if week else {})}
 
 
 def advance(store, uid: str, gym: str, slug: str, now: float | None = None) -> dict:
@@ -97,25 +106,39 @@ def related(problem: dict, problems: list[dict]) -> dict:
                abs((p.get("order") or 0) - (problem.get("order") or 0)), p["slug"]))
 
 
-def begin(store, uid: str, gym: str, problem: dict, origin: str, mastery: bool, resume: str = "") -> str:
+def begin(store, uid: str, gym: str, problem: dict, origin: str, mastery: bool, resume: str = "", *, flash_week: bool = False) -> str:
     slug = problem["slug"]
     binding = {"origin": origin, "mastery": mastery, "tests_hash": problem.get("tests_hash")}
+    slot = "week_check" if flash_week else "check"
+    if flash_week:
+        binding["flash_week"] = True
     new = new_id()
 
     def start(doc):
-        if resume and (doc or {}).get("check") == {"id": resume, **binding}:
+        if resume and (doc or {}).get(slot) == {"id": resume, **binding}:
             return doc
-        return {**(doc or {}), "uid": uid, "gym": gym, "slug": slug, "check": {"id": new, **binding}}
+        return {**(doc or {}), "uid": uid, "gym": gym, "slug": slug, slot: {"id": new, **binding}}
 
-    return store.transact("reviews", f"{uid}__{gym}__{slug}", start)["check"]["id"]
+    return store.transact("reviews", f"{uid}__{gym}__{slug}", start)[slot]["id"]
+
+
+def active_check(store, uid, gym, slug, check_id):
+    """Match the server-issued attempt, even when two kinds of review are open."""
+    record = store.get("reviews", f"{uid}__{gym}__{slug}") or {}
+    for slot in ("check", "week_check"):
+        check = record.get(slot)
+        if check and check["id"] == check_id:
+            return check
+    return None
 
 
 def assisted(store, uid: str, gym: str, slug: str) -> None:
     """A learner may return to guidance at any time. Keep all earlier achievements."""
     key = f"{uid}__{gym}__{slug}"
-    current = (store.get("reviews", key) or {}).get("check")
-    if current:
-        store.claim("reviews", key, {"check": current}, {"check": None})
+    record = store.get("reviews", key) or {}
+    for slot in ("check", "week_check"):
+        if record.get(slot):
+            store.claim("reviews", key, {slot: record[slot]}, {slot: None})
 
 
 def finish_check(store, job: dict, at: float) -> dict:

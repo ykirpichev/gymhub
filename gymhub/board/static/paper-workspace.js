@@ -4,15 +4,6 @@
 // a source page. Unknown papers use their own step titles and evidence.
 const paperWorkspace = (() => {
   const diagrams = {
-    "2205.14135v2": {
-      title:"How can you average values before seeing all the scores?",
-      nodes:[
-        ["First tile","problem",2,"tiles","One query attends to three values, 2, 6 and 10. Only two fit in our first tile. Their scores are both 0, so each has weight 1. Keep the maximum score 0, total weight 2 and average (2 + 6) / 2 = 4. Discard both scores."],
-        ["Merge tiles","equation",5,"merge","The last value, 10, has score ln 4, giving it four times the weight of either earlier value. Rescale the old weights by exp(0 − ln 4) = ¼. Together they now weigh ½. The new value weighs 1. The merged output is (½ × 4 + 1 × 10) / (½ + 1) = 8. Averaging the tile outputs equally would give 7."],
-        ["Recompute","backward",5,"reuse","During training, rebuild the first weight from its score and the saved row statistics. Its probability is exp(0 − ln 4) / 1.5 = 1/6. The full row would be [1/6, 1/6, 4/6]. Its weighted sum is also 8. The GPU never had to save that row."],
-        ["Check results","problem",6,"runtime","Figure 2 measures a full attention operation on one A100. Recomputing probabilities raised arithmetic from 66.6 to 75.2 GFLOPs, but memory traffic fell from 40.3 to 4.4 GB. Forward and backward took 7.3 ms instead of 41.7 ms."]
-      ]
-    },
     "2612.20507v1": {
       title:"What happens when one token finishes its loop early?",
       nodes:[
@@ -24,10 +15,6 @@ const paperWorkspace = (() => {
     }
   };
   const drawings = {
-    tiles:'<path d="M3 10h38v20H3zM22 10v20M46 20h15m-5-5 5 5-5 5"/><path class="pw-fill" d="M67 10h24v20H67z"/><text x="12" y="24">2</text><text x="32" y="24">6</text><text x="79" y="24">4</text>',
-    merge:'<path d="M4 2h31v15H4zM4 23h31v15H4zM35 10h9l8 10-8 10h-9M52 20h10"/><path class="pw-fill" d="M62 10h28v20H62z"/><text x="19" y="13">4</text><text x="19" y="34">10</text><text x="76" y="24">8</text>',
-    reuse:'<path d="M5 30h86M5 22h24v8H5zM36 22h24v8H36z"/><path class="pw-fill" d="M67 3h24v27H67z"/><text x="17" y="18">⅙</text><text x="48" y="18">⅙</text><text x="79" y="20">⅔</text>',
-    runtime:'<path d="M8 7h78v9H8z"/><path class="pw-fill" d="M8 23h14v9H8z"/>',
     result:'<path d="M5 32h84M46 4v28"/><path class="pw-fill" d="M46 7h37v8H46z"/><path d="M28 20h18v8H28z"/>'
   };
   function icon(name) {
@@ -55,6 +42,8 @@ const paperWorkspace = (() => {
   const method = paper => paper.steps.find(s=>s.id==="method" || s.lab) || paper.steps.filter(s=>!s.recall)[1];
   function html(paper) {
     const {nodes,title} = diagram(paper);
+    // Without a worked example, the map only repeats the steps listed below it.
+    if (paper.mode!=="skim" && !nodes[0][3]) return "";
     return `<section class="pw-map panel">
       <div class="paper-tag">${nodes[0][3] ? "Worked example · GymHub" : "Reading map"}</div>
       <h3>${esc(title)}</h3>
@@ -65,12 +54,12 @@ const paperWorkspace = (() => {
     </section>`;
   }
 
-  function nav(paper) {
-    return `<nav class="pw-nav" aria-label="Explore paper"><button data-back aria-label="Back in guide">←</button><button data-forward aria-label="Forward in guide">→</button>
-      <select aria-label="Jump to section"><option value="">Jump to…</option><option value="@map">Overview</option>
-      <option value="@summary">Results &amp; limitations</option>
+  function nav(paper,progress) {
+    return `<nav class="pw-nav" aria-label="Explore paper"><button data-back aria-label="Back in guide" hidden>←</button><button data-forward aria-label="Forward in guide" hidden>→</button>
+      <select aria-label="Jump to section"><option value="">Jump to…</option>${paper.singlePath ? "" : `${html(paper) ? '<option value="@map">Overview</option>' : ""}
+      <option value="@summary">Results &amp; limitations</option>`}
       ${paper.steps.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select>
-      <button data-open-paper title="Toggle original paper">PDF</button><button data-companion title="Reading companion">Discuss</button></nav>`;
+      <button data-open-paper title="Toggle original paper">PDF</button><button data-companion title="Reading companion">Discuss</button>${progress}</nav>`;
   }
 
   function bind(root,paper,viewer,space,save,signal,ask,restore) {
@@ -83,7 +72,8 @@ const paperWorkspace = (() => {
     const current = ()=>steps.find(el=>el.open)?.dataset.id;
     const isRecall = ()=>paper.steps.some(s=>s.id===current() && s.recall);
     const saved = space.reading;
-    const reading = space.reading = restore && saved?.mode===mode ? saved : {mode,back:[],forward:[]};
+    const reading = space.reading = restore && saved?.mode===mode && (!paper.singlePath || saved.singlePath)
+      ? saved : {mode,back:[],forward:[],singlePath:paper.singlePath};
     // Reset the itinerary without erasing pinned references, conversations or notebook items.
     root.addEventListener("paperreset",()=>{
       delete space.reading;
@@ -95,14 +85,19 @@ const paperWorkspace = (() => {
     function cursor() {
       reading.step = current();
       reading.scroll = guide.scrollTop;
-      reading.summary = find(".pr-summary").open;
+      reading.summary = find(".pr-summary")?.open;
+      const i = paper.steps.findIndex(s=>s.id===reading.step);
+      nav.querySelector("option").textContent = i<0 ? "Jump to…" : `${i+1} of ${paper.steps.length} · ${paper.steps[i].title}`;
     }
     function snapshot() {
       return {step:reading.step,scroll:reading.scroll,summary:reading.summary,node:space.node};
     }
     function buttons() {
-      find("[data-back]").disabled = !reading.back.length;
-      find("[data-forward]").disabled = !reading.forward.length;
+      const back = find("[data-back]"), forward = find("[data-forward]");
+      back.disabled = !reading.back.length;
+      forward.disabled = !reading.forward.length;
+      // Both appear with the first jump, so neither moves under the pointer afterwards.
+      back.hidden = forward.hidden = back.disabled && forward.disabled;
     }
     function remember() {
       reading.back = [...reading.back.slice(-29),snapshot()];
@@ -120,6 +115,7 @@ const paperWorkspace = (() => {
       if (!nodes[i]) i = 0;
       space.node = i;
       const [,id,page,,detail] = nodes[i];
+      if (!find(".pw-map")) return;
       root.querySelectorAll("[data-node]").forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));
       find(".pw-detail").textContent = detail;
       const source = find("[data-evidence]");
@@ -147,6 +143,13 @@ const paperWorkspace = (() => {
       save();
     }
     function jump(id) {
+      // While a skim prediction is pending, its result and overview are still covered.
+      const pending = find("article.pr-summary .paper-predict:not(.answered)");
+      if (pending && (id==="@map" || id==="@summary")) {
+        pending.scrollIntoView({block:"nearest"});
+        pending.querySelector("button")?.focus();
+        return;
+      }
       const target = id==="@map" ? find(".pw-map") : id==="@summary" ? find("details.pr-summary, article.pr-summary .pr-chart") : steps.find(s=>s.dataset.id===id);
       if (!target) {
         location.hash = "#/papers/"+paper.id+"/understand/"+encodeURIComponent(id);
@@ -178,6 +181,7 @@ const paperWorkspace = (() => {
       save();
     });
     for (const chart of root.querySelectorAll(".pr-guide .pr-chart")) {
+      if (paper.singlePath) continue;
       const group = document.createElement("div");
       group.className = "pw-links pw-guide-link";
       group.innerHTML = '<button>Pin figure</button>';
@@ -186,7 +190,7 @@ const paperWorkspace = (() => {
     }
     for (const section of steps) {
       const step = paper.steps.find(s=>s.id===section.dataset.id);
-      if (!step.recall) {
+      if (!step.recall && !paper.singlePath) {
         section.querySelector("[data-discuss-step]").onclick = ()=>ask();
         section.querySelector("[data-keep-step]").onclick = ()=>ask({area:step.id,mode,label:step.title,
           section:true,quote:step.aid.slice(0,4000)},null,false,true);
@@ -216,7 +220,7 @@ const paperWorkspace = (() => {
         defer();
       }
     },{signal});
-    find(".pr-summary").addEventListener("toggle",()=>{reading.summary=find(".pr-summary").open;defer();},{signal});
+    find(".pr-summary")?.addEventListener("toggle",()=>{reading.summary=find(".pr-summary").open;defer();},{signal});
     function flush() {
       if (!root.isConnected) return;
       cursor();

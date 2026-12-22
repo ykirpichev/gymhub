@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from gymhub import accounts, catalog, guard, gpufallback, gymaccess, gymmd, gymversions, health, jobqueue, llm, medals, metrics, packages, quotas, reviews, routing, tutor
+from gymhub import accounts, catalog, flashweek, guard, gpufallback, gymaccess, gymmd, gymversions, health, jobqueue, llm, medals, metrics, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, planner, poolmachines, runtargets, seo, workers
 from gymhub.board import boxoffice, bench_runner, diagnostics
@@ -1344,8 +1344,12 @@ def gym_detail(gym: str, user: User = Depends(auth.publisher), view: str = ""): 
     problems.sort(key=lambda problem: problem.get("order", 0))
     if view == "progress":
         # The GPU design map and paper links need only the ordered list and current learner's marks.
-        return {"gym": {"id": gym, "title": doc.get("title")}, "problems": problems,
-                "progress": progress_for(user, gym, doc)}
+        progress = progress_for(user, gym, doc)
+        result = {"gym": {"id": gym, "title": doc.get("title")}, "problems": problems, "progress": progress}
+        if gym == flashweek.GYM and any(p["slug"] == flashweek.SLUG for p in problems):
+            record = store.get("reviews", f"{user.uid}__{gym}__{flashweek.SLUG}") or {}
+            result["flash_week"] = reviews.flash_week(progress["exercises"].get(flashweek.SLUG, {}), record, now())
+        return result
     current = {problem["slug"]: problem.get("tests_hash") for problem in problems}
     return {"gym": {**_public_gym(doc, user), "id": gym}, "problems": problems, "progress": progress_for(user, gym, doc),
             "mastery": {r["slug"]: reviews.summary(r) for _, r in store.where_all("reviews", {"uid": user.uid, "gym": gym})
@@ -1398,7 +1402,7 @@ def _tests_changed(user: User, gym: str, current: dict[str, str | None]) -> dict
 
 
 @app.post("/api/gyms/{gym}/problems/{slug}/independent-check")
-def start_check(gym: str, slug: str, resume: str = "", user: User = Depends(current_user)):
+def start_check(gym: str, slug: str, resume: str = "", flash_week: bool = False, user: User = Depends(current_user)):
     """A fresh scratch workspace. The server chooses and binds the delayed challenge."""
     gym_doc = require_gym(user, gym)
     if not auth.can_run(user):
@@ -1407,11 +1411,25 @@ def start_check(gym: str, slug: str, resume: str = "", user: User = Depends(curr
     if not origin or (origin.get("kind") or "code") != "code" or not origin.get("langs") or origin.get("warmup"):
         raise HTTPException(404, "No coding check for this exercise")
     record = store.get("reviews", f"{user.uid}__{gym}__{slug}") or {}
-    mastery = reviews.ready(record, now())
+    if flash_week:
+        if not flashweek.matches(gym, slug) or "python" not in origin["langs"]:
+            raise HTTPException(404, "No seven-day check for this exercise")
+        entry = progress_for(user, gym, gym_doc)["exercises"].get(slug, {})
+        week = reviews.flash_week(entry, record, now())
+        if not week:
+            raise HTTPException(409, "Pass the CPU merge exercise to schedule your seven-day check.")
+        if week["passed_at"]:
+            raise HTTPException(409, "You’ve already passed the seven-day check.")
+        if not week["ready"]:
+            raise HTTPException(409, "The check opens seven days after your first CPU pass.")
+    mastery = not flash_week and reviews.ready(record, now())
     target = reviews.related(origin, [p for _, p in catalog.problems(store, gym)]) if mastery else origin
-    attempt = reviews.begin(store, user.uid, gym, target, slug, mastery, resume)
+    attempt = reviews.begin(store, user.uid, gym, target, slug, mastery, resume, flash_week=flash_week)
     # Whitelist the starter materials. Never hydrate a review with a saved solution or history.
     public = {key: target[key] for key in (*LIST_FIELDS, "statement", "starters", "examples", "case_template") if key in target}
+    if flash_week:
+        public = {"slug": slug, "title": flashweek.TITLE, "kind": "code", "langs": ["python"],
+                  "statement": flashweek.STATEMENT, "starters": {"python": flashweek.STARTER}}
     if not gym_doc.get("tutor", True) or target.get("study_chat_disabled"):
         public["study_chat_disabled"] = True
     shown = _public_gym(gym_doc, user)
@@ -1441,6 +1459,7 @@ def problem_detail(gym: str, slug: str, user: User = Depends(auth.publisher)):  
         _job_summary(doc_id, job)
         for doc_id, job in _problem_jobs(user, problem_id(gym, slug))
         if job.get("action") in {"test", "bench", "answer"} and _visible(user, job) and not jobqueue.comparison(job)
+        and not (job.get("check") or {}).get("flash_week")
     ]
     jobs.sort(key=lambda job: job.get("created_at") or 0, reverse=True)
     if not gym_doc.get("tutor", True):
@@ -1469,8 +1488,10 @@ def problem_detail(gym: str, slug: str, user: User = Depends(auth.publisher)):  
         if solve and doc.get("tests_hash") and solve.get("tests_hash") != doc["tests_hash"]:
             tests_changed[lang] = {"version": solve.get("version"), "at": solve.get("at")}
     thresholds = medals.thresholds_for(gym_doc, doc) if kind == "code" else None
+    record = (store.get("reviews", f"{user.uid}__{gym}__{slug}") or {}) if kind == "code" else {}
     return {
-        "mastery": reviews.summary(store.get("reviews", f"{user.uid}__{gym}__{slug}")) if kind == "code" else {},
+        "mastery": reviews.summary(record),
+        **({"flash_week": reviews.flash_week(progress, record, now())} if flashweek.matches(gym, slug) else {}),
         "problem": doc, "gym": {**_public_gym(gym_doc, user), "id": gym}, "progress": progress, "jobs": jobs[:20],
         "owner": not uses_workspace(user, gym_doc), "bests": bests, "tests_changed": tests_changed,
         "medals": {"thresholds": thresholds, "mine": medals.for_gym(store, user.uid, gym).get(slug)} if thresholds else None,
@@ -1609,10 +1630,16 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     isolated = not owner or review or comparison or scratch or lesson
     check = None
     if "check_id" in request.options:
-        check = (store.get("reviews", f"{user.uid}__{request.gym}__{request.slug}") or {}).get("check")
-        if (not review or not check or check["id"] != request.options["check_id"]
-                or check["tests_hash"] != problem.get("tests_hash")):
+        check = reviews.active_check(store, user.uid, request.gym, request.slug, request.options["check_id"])
+        week = check and check.get("flash_week")
+        allowed = review or (week and request.action == "run")
+        if not allowed or not check or check["tests_hash"] != problem.get("tests_hash"):
             raise HTTPException(409, "This check has ended or changed. Start a fresh check from practice.")
+        if week:
+            if not flashweek.matches(request.gym, request.slug) or request.lang != "python":
+                raise HTTPException(409, "This check requires the FlashAttention Python exercise.")
+            isolated = True
+            request.code += flashweek.DRIVER
     if request.action == "hint":
         reviews.assisted(store, user.uid, request.gym, request.slug)
     requires = routing.requirements(request.gym, gym_doc, request.lang)
@@ -1724,12 +1751,15 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         if gpufallback.chosen(routed):  # "Run on: Cloud T4": start the on-demand host now
             gpufallback.wake_if_needed(store, {**routed, "id": job_id})
     else:
-        warning = _no_machine_warning(user, request.gym, requires, bool(bundle), job=routed)
+        runners = list(store.recent("runners", "heartbeat_at", 50))
+        warning = _no_machine_warning(user, request.gym, requires, bool(bundle), job=routed, runners=runners)
         if warning and request.action in gpufallback.ACTIONS:
             # None of their machines can grade it: the cloud grader may (gymhub/gpufallback.py), started now.
             routed_job = {**routed, "id": job_id}
             warning = gpufallback.note(store, routed_job) or warning
             gpufallback.wake_if_needed(store, routed_job)
+        # Only a note: a busy machine of their own is no reason to start the paid cloud grader.
+        warning = warning or _busy_warning(user, request.gym, requires, bool(bundle), routed, runners)
     if warning:
         reply["warning"] = warning
     return reply
@@ -1794,10 +1824,26 @@ def _gradable(user: User, gym_id: str, doc: dict, runners: list) -> bool:
     return doc.get("machine_ready", True) is not False or routing.on_pool(grader.get("capabilities"), full)
 
 
-def _no_machine_warning(user: User, gym: str, requires: dict, bundle: bool = False, job: dict | None = None) -> str | None:
+def _busy_warning(user: User, gym: str, requires: dict, bundle: bool, job: dict, runners: list) -> str | None:
+    """When every machine that could take the job is in the middle of another one: which one, and with what."""
+    full, first = {"gym": gym, "uid": user.uid, "bundle": bundle, **job}, None
+    while True:
+        grader, *_ = _find_grader(user, gym, requires, bundle, job, runners)
+        if grader is None:
+            return first
+        runner_id = next(key for key, doc in runners if doc is grader)
+        note = runtargets.busy_with(store, runner_id, grader, full)
+        if note is None:
+            return None
+        first = first or note
+        runners = [item for item in runners if item[0] != runner_id]
+
+
+def _no_machine_warning(user: User, gym: str, requires: dict, bundle: bool = False, job: dict | None = None,
+                        runners: list | None = None) -> str | None:
     """Say so when no online machine this user may use can run the job (it waits in the queue). A
     pool bridge counts with the pool's capabilities for the jobs it grades there (gymhub/routing.py)."""
-    grader, reasons, online, private = _find_grader(user, gym, requires, bundle, job)
+    grader, reasons, online, private = _find_grader(user, gym, requires, bundle, job, runners)
     if grader is not None:
         return None
     if reasons:
@@ -1840,9 +1886,33 @@ def _own_job(job_id: str, user: User) -> dict:
     return doc
 
 
+# A wake can race the host's final lease poll or fail in transit. Retry
+# while a learner watches a queued Rattle job, at most once per interval
+# across streams and pollers on this board instance.
+_RATTLE_WAKE_INTERVAL = 15
+_rattle_wake_lock = threading.Lock()
+_next_rattle_wake = 0.0
+
+
+def _retry_rattle_wake(doc: dict) -> None:
+    global _next_rattle_wake
+    if (doc.get("status") != "queued" or doc.get("gym") != "rattle"
+            or not gpufallback.wants_rattle(doc) or not gpufallback.enabled()
+            or now() - doc["created_at"] < _RATTLE_WAKE_INTERVAL):
+        return
+    with _rattle_wake_lock:
+        at = time.monotonic()
+        if at < _next_rattle_wake:
+            return
+        _next_rattle_wake = at + _RATTLE_WAKE_INTERVAL
+    # Recheck worker eligibility, routing and allowances. Never enqueue a second job.
+    gpufallback.wake_if_needed(store, doc)
+
+
 @app.get("/api/jobs/{job_id}")
 def job_detail(job_id: str, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
     doc = _own_job(job_id, user)
+    _retry_rattle_wake(doc)
     doc.pop("code", None)
     return {**doc, "id": job_id}
 
@@ -1850,6 +1920,7 @@ def job_detail(job_id: str, user: User = Depends(auth.publisher)):  # also perso
 JOB_FIELDS = ("gym", "slug", "lang", "action", "status", "ok", "created_at", "started_at", "finished_at", "runner", "hardware", "tries",
               "host", "via", "target", "mastery")
 STREAM_SECONDS = 3600
+JOB_KEEPALIVE_SECONDS = 15
 
 
 @app.get("/api/jobs/{job_id}/events")
@@ -1859,12 +1930,13 @@ async def job_events(job_id: str, request: Request, user: User = Depends(current
     Each event is JSON: the job's fields plus either "append" (new output) or "output" (all of it,
     when the output was replaced, e.g. after a retry). A comment line keeps idle connections open.
     """
-    _own_job(job_id, user)
+    initial = _own_job(job_id, user)
     loop = asyncio.get_running_loop()
     updates: asyncio.Queue = asyncio.Queue()
     stop = store.watch_doc("jobs", job_id, lambda doc: loop.call_soon_threadsafe(updates.put_nowait, doc))
 
     async def stream():
+        doc = initial
         sent = ""
         started = time.time()
         try:
@@ -1872,8 +1944,10 @@ async def job_events(job_id: str, request: Request, user: User = Depends(current
                 if await request.is_disconnected():
                     return
                 try:
-                    doc = await asyncio.wait_for(updates.get(), timeout=15)
+                    doc = await asyncio.wait_for(updates.get(), timeout=JOB_KEEPALIVE_SECONDS)
                 except asyncio.TimeoutError:
+                    if doc.get("status") == "queued" and doc.get("gym") == "rattle":
+                        await run_in_threadpool(_retry_rattle_wake, doc)
                     yield ": keep-alive\n\n"
                     continue
                 if doc is None:

@@ -217,6 +217,7 @@ function actionLabel(action) {
 function statusBadge(job) {
   if (job.status === "queued") return `<span class="badge wait">queued</span>`;
   if (job.status === "running") return `<span class="badge run">running</span>`;
+  if (job.status === "finishing") return '<span class="badge run">finishing</span>';
   if (job.status === "cancelled") return `<span class="badge">cancelled</span>`;
   if (job.status === "error") return `<span class="badge bad">error</span>`;
   return job.ok ? `<span class="badge good">pass</span>` : `<span class="badge bad">fail</span>`;
@@ -1088,13 +1089,28 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   const scope = state.selectionScope;
   const origin = slug;
   const url = `/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}`;
-  const scratchKey = "gymhub:check:" + JSON.stringify([state.me?.user.uid, gymId, origin]);
+  const week = review && location.hash === flashJourney.check;
+  const scratchKey = "gymhub:check:" + JSON.stringify([state.me?.user.uid, gymId, origin]) + (week ? ":week" : "");
   let saved;
   if (review) {
     try { saved = JSON.parse(sessionStorage.getItem(scratchKey)); } catch {}
   }
-  const data = state.guest ? publicLibrary.detail() : review ? await api(url + "/independent-check?resume=" + encodeURIComponent(saved?.id || ""),
-    {method:"POST", body:"{}"}) : await api(url);
+  let data;
+  try {
+    data = state.guest ? publicLibrary.detail() : review ? await api(url + "/independent-check?resume=" +
+      encodeURIComponent(saved?.id || "") + (week ? "&flash_week=true" : ""), {method:"POST", body:"{}"}) : await api(url);
+  } catch (error) {
+    if (flashJourney.matches(gymId, slug) && [403,404].includes(error.status)) {
+      if (state.selectionScope === scope) view.innerHTML = `<section class="studio panel"><h2>FlashAttention</h2>
+        <p>CPU grading is unavailable for this account. You can still explore the two-block merge in the paper.</p>
+        <a href="#/papers/flash-attention/quick/equation">Open the interactive example →</a></section>`;
+      return;
+    }
+    if (!week || error.status !== 409) throw error;
+    if (state.selectionScope === scope) view.innerHTML = `<section class="studio panel"><h2>FlashAttention · Seven-day check</h2>
+      <p>${esc(error.message)}</p><a href="${flashJourney.link(false)}">Open the CPU exercise →</a></section>`;
+    return;
+  }
   if (state.selectionScope !== scope) return;
   const { problem, gym } = data;
   if (review) slug = problem.slug;
@@ -1120,7 +1136,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
   if (review) {
     if (saved?.id === data.check_id && Array.isArray(saved.drafts)) scratch = new Map(saved.drafts);
-    state.disposers.push(() => { if (location.hash !== exerciseCoach.path(gymId, origin)) clearScratch(); });
+    state.disposers.push(() => { if (location.hash !== (week ? flashJourney.check : exerciseCoach.path(gymId, origin))) clearScratch(); });
   }
   let hintsShown = Math.max(0, data.progress?.hints_seen || 0);
 
@@ -1188,7 +1204,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     $("output-grip").classList.toggle("hidden", !show);
   }
   if (review) {
-    const title = data.mastery_check ? "Mastery check" : "Independent check";
+    const title = week ? "Seven-day check" : data.mastery_check ? "Mastery check" : "Independent check";
     setCrumbs([["Home", "#/"], [title, null]]);
     $("btn-test").title = "Check in a scratch copy without changing your saved solution";
     $("editor").insertAdjacentHTML("beforebegin", `<div class="review-note"><span id="check-instructions"><b>${title} · ${esc(data.origin_title)}</b>
@@ -1223,6 +1239,10 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     $("output").textContent =
       "You can read, edit and save your code. Running it is not enabled for members on this board yet; ask an admin.";
   }
+
+  const merge = !review && !state.guest && flashJourney.matches(gymId, slug);
+  if (merge) flashJourney.exercise($("tab-statement"), data.flash_week);
+  if (week) $("btn-cases").hidden = true;
 
   // Tabs
   if (!review && gym.levels) studyPlans.problemChat($("tab-statement"), problem, gymId);
@@ -1389,6 +1409,8 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       })
     : monaco.editor.create($("editor"), {
     value: "",
+    // Proofs in Rattle labs use these letters. Don't flag them as lookalikes of plain ones.
+    unicodeHighlight: {allowedCharacters: {"ℕ": true, "ℤ": true, "𝓁": true, "×": true, "∷": true}},
     language: "python",
     theme: dark ? "vs-dark" : "vs",
     automaticLayout: true,
@@ -1436,7 +1458,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     $("output").textContent += "\nTry in browser runs the exercise's examples on your code right here.";
   }
 
-  const cases = state.guest ? null : mountCases($("cases-host"), monaco, gymId, slug, problem.case_template, (count) => {
+  const cases = state.guest || week ? null : mountCases($("cases-host"), monaco, gymId, slug, problem.case_template, (count) => {
     $("cases-count").textContent = count ? `(${count})` : "";
   });
   state.disposers.push(() => cases?.dispose());
@@ -1624,12 +1646,20 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       checkPassed = true;
       clearScratch();
       $("btn-test").disabled = true;
+      if (week) $("btn-run").disabled = true;
       $("check-instructions").textContent = "Your saved solution is unchanged.";
       updateLangStatus();
-      const level = exerciseCoach.level(job.mastery);
+      const level = week && job.mastery?.week_passed_at
+        ? (job.mastery.week_first_ok ? "Seven-day check passed on the first submission" : "Seven-day check passed after a retry")
+        : exerciseCoach.level(job.mastery);
       if (!level) {
         banner.innerHTML = `<span>Tests passed, but this check expired.</span><button>Start a new check</button>`;
         banner.querySelector("button").onclick = () => route();
+        return;
+      }
+      if (week) {
+        banner.innerHTML = `<span><b>${level}.</b> Your CPU solution is unchanged.</span><a href="#/">Home →</a>`;
+        unlockReviewChat(banner);
         return;
       }
       const due = job.mastery.due_at;
@@ -1637,7 +1667,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       unlockReviewChat(banner);
     } else {
       if (!unchanged()) return;
-      banner.innerHTML = "<span><b>Problem solved.</b></span>";
+      banner.innerHTML = `<span><b>Problem solved.</b> ${merge ? flashJourney.status(data.flash_week) : ""}</span>`;
       const offer = exerciseCoach.reviewOffer(gym, problem, attempt, () => {
         showTab("tutor");
         return $("tab-tutor");
@@ -1668,6 +1698,10 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     if (state.selectionScope !== scope) return;
     if (!review) current = fresh.problem.current || {};
     data.progress = fresh.progress;
+    if (merge) {
+      data.flash_week = fresh.flash_week;
+      flashJourney.exercise($("tab-statement"), data.flash_week);
+    }
     data.jobs = fresh.jobs;
     data.mastery = fresh.mastery;
     refreshCoach?.();
@@ -1686,8 +1720,9 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     const elapsed = job.started_at ? ` · ${(((job.finished_at || Date.now() / 1000) - job.started_at)).toFixed(1)} s` : "";
     const mode = job.action === "run" ? " · not recorded" : "";
     $("job-status").innerHTML = `${statusBadge(job)} ${esc(actionLabel(job.action))} · ${esc(job.lang)}${elapsed}${mode}`;
-    const live = job.status === "queued" || job.status === "running";
-    $("btn-cancel").classList.toggle("hidden", !live);
+    const cancellable = job.status === "queued" || job.status === "running";
+    const live = cancellable || job.status === "finishing";
+    $("btn-cancel").classList.toggle("hidden", !cancellable);
     ["btn-run", "btn-test", "btn-bench", "btn-save"].forEach(
       (id) => ($(id).disabled = live || (id === "btn-test" && checkPassed) || (id !== "btn-save" && !state.me?.can_run) || (id === "btn-bench" && !problem.benchable))
     );
@@ -1732,13 +1767,15 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       $("banner").innerHTML = publicLibrary.gate(action === "test" ? "submit for full testing" : "use compute");
       return;
     }
-    if (activeJob || (review && ((action === "test" && checkPassed) || !["run","test"].includes(action)))) return;
+    if (activeJob || (review && !["run","test"].includes(action))) return;
+    if (checkPassed && (week || action === "test")) return;
     if (action !== "save") setOutputVisible(true);
     const body = { gym: gymId, slug, lang, action };
     if (["run", "test", "bench", "save"].includes(action)) body.code = editor.getValue();
     if (action === "bench" && $("bench-profile")?.checked) body.options = { ...(body.options || {}), profile: true };
     const bet = action === "bench" ? Number($("bet")?.value) : NaN;
     if (bet > 0) body.options = { ...(body.options || {}), bet };
+    if (week && action === "run") body.options = {check_id:data.check_id};
     if (review && action === "test") body.options = { ...(body.options || {}), review: true, check_id: data.check_id };
     const target = ["run", "test", "bench"].includes(action) && runOnTarget($("run-on"));
     if (target) body.target = target;
@@ -2264,6 +2301,7 @@ async function route() {
     else if (parts[0] === "admin") await renderAdmin();
     else if (parts[0] === "account" || parts[0] === "settings") await renderAccount();
     else if (parts[0] === "profile" && !parts[1]) await renderProfile();
+    else if (location.hash === flashJourney.check) await renderProblem("flash-attention", "shard_merge", true);
     else if (parts[0] === "review" && parts.length === 3) await renderProblem(parts[1], parts[2], true);
     else if (parts[0] === "new-gym") await renderEditor(null);
     else if (parts[0] === "edit-gym" && parts.length === 2) await renderEditor(parts[1]);

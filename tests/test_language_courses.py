@@ -1,9 +1,11 @@
 """Each language has a standalone course, editor, grader and reader."""
 
+import ast
 import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -25,10 +27,10 @@ def test_activities(course):
     assert not course.manifest["requires"]["gpu"]
     assert [lang["id"] for lang in course.langs] == [course.id]
     tracks = {
-        "python": 12,
-        "rust": 36,
-        "cpp": 21,
-        "rattle": 22,
+        "python": 16,
+        "rust": 38,
+        "cpp": 23,
+        "rattle": 25,
     }
     assert len(course.manifest["tracks"]) == tracks[course.id]
     labs = {}
@@ -41,10 +43,10 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "python": 38,
-        "rust": 68,
-        "cpp": 59,
-        "rattle": 58,
+        "python": 57,
+        "rust": 76,
+        "cpp": 77,
+        "rattle": 67,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
@@ -59,21 +61,42 @@ def test_activities(course):
                        "parse_version", "error_chain", "rotate_array", "all_macro", "decode_records", "retry_delays",
                        "endpoint_list", "frame_buffer", "ordered_messages", "id_source", "countdown_poll", "stream_search", "search_cli",
                        "derive_traits", "task_order", "tally_ext", "grid_iter", "sorted_vec", "memo_steps", "borrowed_config", "variance",
-                       "gen_arena", "box_list", "list_reverse", "bst_remove", "raw_pointers", "pair_mut", "array_vec", "raw_deque",
-                       "repr_c_layout", "job_outcomes", "bounded_queue", "spin_lock", "task_queue", "join_pair",
-                       "named_enum", "server_config", "merge_sorted", "csv_line", "thread_pool", "lru_cache"],
+                       "gen_arena", "box_list", "list_reverse", "bst_remove", "lru_bytes", "route_match", "first_fit",
+                       "raw_pointers", "pair_mut", "inline_vec", "raw_deque", "repr_c_layout", "job_outcomes",
+                       "job_queue", "parallel_map", "single_flight", "spin_lock", "thread_pool", "run_tasks", "join_limit",
+                       "named_enum", "server_config", "merge_sorted", "request_head", "station_stats",
+                       "replay_log", "kv_store", "compact_segments", "kv_cli"],
               "rattle": ["first_program", "syntax_units", "dock_contract", "space_left", "native_proof",
-                         "dock_borrow", "dequeue", "admit_batch", "dock_shift", "journal_export",
+                         "dock_borrow", "dequeue", "loop_invariant", "peak_proof", "clamp_proof", "admit_batch", "dock_shift", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
-              "cpp": ["cpp_program", "page_count", "cpp_basics", "cpp_strings", "cpp_pointers", "cpp_classes",
-                      "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
+              "cpp": ["cpp_program", "page_count", "cpp_basics", "catch_bugs", "cpp_strings", "cpp_pointers", "cpp_classes",
+                      "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "kv_store", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
-    if course.id in ("rust", "cpp", "rattle"):
-        # Same shape as the Rust course: no quizzes, and a short lesson right before every lab.
-        kinds = [course.meta(slug).get("kind", "code") for slug in slugs]
-        assert set(kinds) == {"lesson", "code"}
-        assert all(kinds[i - 1] == "lesson" for i, kind in enumerate(kinds) if kind == "code")
+    # Same shape as the Rust course: no quizzes, and a short lesson right before every lab.
+    kinds = [course.meta(slug).get("kind", "code") for slug in slugs]
+    assert set(kinds) == {"lesson", "code"}
+    assert all(kinds[i - 1] == "lesson" for i, kind in enumerate(kinds) if kind == "code")
+
+
+def python_310_errors(source):
+    """Syntax Python 3.10 rejects: the Jetson worker still runs it."""
+    try:
+        tree = ast.parse(source, feature_version=(3, 10))
+    except SyntaxError as error:
+        return [f"line {error.lineno}: {error.msg}"]
+    # Newer parsers accept these f-strings whatever feature_version says.
+    return [f"line {node.lineno}: backslash inside an f-string expression"
+            for node in ast.walk(tree) if isinstance(node, ast.FormattedValue)
+            and "\\" in (ast.get_source_segment(source, node.value) or "")]
+
+
+def test_graders_parse_on_python_310(course):
+    assert python_310_errors('f"{header.strip(b\' \\t\')}"') or sys.version_info < (3, 12)
+    assert python_310_errors('f"{header}\\n"') == []
+    errors = {str(path.relative_to(course.root)): found for path in course.root.rglob("*.py")
+              if (found := python_310_errors(path.read_text()))}
+    assert errors == {}
 
 
 def test_language_graders(course):
@@ -111,6 +134,15 @@ def test_rust_lesson_examples(course, tmp_path):
             path.write_bytes("tea\ncafé\r\ntea tea".encode())
             assert subprocess.check_output([binary, "tea", path], text=True) == "1:tea\n3:tea tea\n"
             assert subprocess.check_output([binary, "fé"], input=sample, text=True) == "1:café au\n"
+        if slug == "kv_cli":
+            path = tmp_path / "shop.log"
+            def kv(*args):
+                return subprocess.check_output([binary, path, *args], text=True)
+            kv("put", "tea", "green")
+            kv("put", "milk", "oat")
+            path.write_bytes(path.read_bytes()[:-3])
+            assert (kv("get", "tea"), kv("get", "milk"), path.stat().st_size) == ("green\n", "not found\n", 18)
+            assert (kv("delete", "tea"), kv("get", "tea")) == ("true\n", "not found\n")
         if "#[test]" in source:
             subprocess.run([*compiler, "--test"], input=source, text=True, check=True)
             subprocess.run([binary], cwd=tmp_path, check=True)
@@ -152,6 +184,10 @@ def test_rust_lesson_examples(course, tmp_path):
      "    let mut slot: &'static str = fixed;\n    store(&mut slot, &local);", "E0597"),
     ("nonnull_owner", "    assert_eq!(pointer, std::mem::size_of::<usize>());",
      "    assert_eq!(pointer, std::mem::size_of::<usize>());\n    std::thread::spawn(move || drop(queue));", "E0277"),
+    ("segment_tree", "at = match self.nodes[at].children.get(part) {",
+     "self.nodes[at].children.entry(part.to_owned()).or_insert_with(|| { self.nodes.push(Node::default()); 0 });\n            at = match self.nodes[at].children.get(part) {", "E0500"),
+    ("merge_neighbors", "while let Some((&s, &e)) = done.range(start..=end).next() {\n        done.remove(&s);\n        end = end.max(e);",
+     "while let Some((s, e)) = done.range(start..=end).next() {\n        done.remove(s);\n        end = end.max(*e);", "E0502"),
 ])
 def test_rust_compiler_diagnostics(course, tmp_path, slug, old, new, code):
     # Make the edit described in the lesson. Check the code, since wording varies by release.
@@ -184,13 +220,17 @@ def test_rust_library_project(course, tmp_path):
     assert subprocess.check_output(["cargo", "run", "--offline", "--quiet"], cwd=tmp_path, text=True) == "notes\n"
 
 
+# Programs for newer toolchains (see test_cpp_versions) and one with a bug to find in a debugger.
+EXPERIMENTS = ("cpp_debugger", "cpp_format", "cpp23_expected", "cpp23_tour", "cpp26_pack")
+
+
 @pytest.mark.skipif(not shutil.which("g++"), reason="needs g++")
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
 def test_cpp_lesson_programs(course, tmp_path):
     # Every complete lesson program compiles warning-free under the sanitizers and prints what the lesson says.
     checked = []
     for slug in course.slugs():
-        if course.meta(slug)["kind"] != "lesson" or slug in ("cpp23_expected", "cpp26_pack"):
+        if course.meta(slug)["kind"] != "lesson" or slug in EXPERIMENTS:
             continue
         statement = course.statement(slug)
         for source in re.findall(r"```cpp\n(.*?)```", statement, re.S):
@@ -203,7 +243,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             [printed] = re.findall(r"prints `([^`]*)`", statement)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 61, checked
+    assert len(checked) == 79, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
@@ -232,17 +272,20 @@ def test_compiled_labs_fit_the_grader(course):
 @pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
 @pytest.mark.parametrize("slug,standard", [("ring_buffer", 17), ("bounded_stack", 17), ("price_levels", 17), ("fix_fields", 17), ("order_book", 17),
-                                           ("cpp26_pack", 20), ("cpp23_expected", 23), ("cpp26_pack", 26)])
+                                           ("cpp26_pack", 20), ("cpp_format", 20), ("cpp23_expected", 23), ("cpp23_tour", 23), ("cpp26_pack", 26)])
 def test_cpp_versions(course, tmp_path, slug, standard):
     # The board runs C++20. Check the older solutions in their original modes
     # and the complete local experiments on toolchains implementing each feature.
     compiler = ["c++", f"-std=c++{standard}", "-pedantic-errors", "-x", "c++", "-"]
-    if standard > 20:
-        feature = {23: "__cpp_lib_expected", 26: "__cpp_pack_indexing"}[standard]
+    needs = {("cpp_format", 20): ["__cpp_lib_format"], ("cpp23_expected", 23): ["__cpp_lib_expected"],
+             ("cpp23_tour", 23): ["__cpp_lib_print", "__cpp_lib_ranges_to_container", "__cpp_lib_ranges_enumerate"],
+             ("cpp26_pack", 26): ["__cpp_pack_indexing"]}.get((slug, standard), [])
+    if needs:
         probe = subprocess.run([*compiler, "-dM", "-E"], input="#include <version>\n",
                                capture_output=True, text=True)
-        if probe.returncode or feature not in probe.stdout:
-            pytest.skip(f"compiler does not advertise {feature} in C++{standard} mode")
+        missing = [feature for feature in needs if feature not in probe.stdout]
+        if probe.returncode or missing:
+            pytest.skip(f"compiler does not advertise {missing} in C++{standard} mode")
     if standard < 20:
         source = course.references(slug)["cpp"].read_text()
         subprocess.run([*compiler, "-fsyntax-only"], input=source, text=True, check=True)
@@ -253,6 +296,9 @@ def test_cpp_versions(course, tmp_path, slug, standard):
     result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
     if slug == "cpp26_pack":
         assert result.stdout.strip() == ("pack indexing" if standard == 26 else "tuple fallback")
+    if slug in ("cpp_format", "cpp23_tour"):
+        [printed] = re.findall(r"prints `([^`]*)`", course.statement(slug))
+        assert result.stdout.rstrip() == printed
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node for the reader")
@@ -362,24 +408,69 @@ def test_owned_slab_rejects_copyable_or_throwing_moves(course, tmp_path):
 
 @pytest.mark.parametrize("course", ["python"], indirect=True, scope="module")
 def test_python_lesson_programs(course, tmp_path):
-    # Every lesson program with an assert runs as a script, and "The program prints `X`" matches its output.
+    # Every lesson is one complete program that runs cleanly and prints what the lesson says.
+    import doctest
     import sys
+    from concurrent.futures import ThreadPoolExecutor
 
-    ran = 0
-    for slug in course.slugs():
-        if course.meta(slug)["kind"] != "lesson":
-            continue
+    def check(slug):
         text = course.statement(slug)
-        for block, after in re.findall(r"```python\n(.*?)```\n*([^\n]*)", text, re.S):
-            if "assert" not in block:
-                continue
-            script = tmp_path / f"{slug}_{ran}.py"
-            script.write_text(block)
-            run = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=60,
-                                 cwd=tmp_path)
-            assert run.returncode == 0, f"{slug}: {run.stderr[-500:]}"
-            claim = re.match(r"The program prints `([^`]*)`", after)
-            if claim and run.stdout.count("\n") == 1:
-                assert run.stdout.strip() == claim.group(1), slug
-            ran += 1
-    assert ran >= 12
+        [source] = re.findall(r"```python\n(.*?)```", text, re.S)
+        script = tmp_path / slug / f"{slug}.py"
+        script.parent.mkdir()
+        script.write_text(source)
+        run = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=60,
+                             cwd=script.parent)
+        assert run.returncode == 0 and not run.stderr, f"{slug}: {run.stderr[-500:]}"
+        printed = re.search(r"The program prints `([^`]*)`", text)
+        assert printed, slug
+        assert run.stdout.strip() == printed[1], slug
+
+    lessons = [slug for slug in course.slugs() if course.meta(slug)["kind"] == "lesson"]
+    assert len(lessons) == 86
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(check, lessons))
+    # The short prompt sessions in a lesson show what Python really prints.
+    # One at a time: doctest replaces sys.stdout.
+    for slug in lessons:
+        session = "\n\n".join(re.findall(r"```pycon\n(.*?)```", course.statement(slug), re.S))
+        problems = []
+        example = doctest.DocTestParser().get_doctest(session, {"__name__": "__main__"}, slug, None, 0)
+        doctest.DocTestRunner(optionflags=doctest.ELLIPSIS).run(example, out=problems.append)
+        assert not problems, "".join(problems)
+
+
+# One plausible wrong or slow solution per lab whose tests are easy to weaken by accident:
+# (lab, [(text in the reference solution, replacement)]).
+PYTHON_MUTANTS = [
+    ("ttl_cache", [("(args, frozenset(kwargs.items()))", "args + tuple(sorted(kwargs.items()))")]),
+    ("transaction", [("self.undo.pop()", "self.undo.pop(mark)")]),
+    ("load_config", [("type(value) is not tp", "not isinstance(value, tp)")]),
+    ("load_config", [("ConfigError(sorted(errors))", "ConfigError(errors)")]),
+    ("safe_write", [("        os.unlink(tmp)\n", "")]),
+    ("tail_lines", [("newlines <= n", "newlines < n")]),
+    ("stream_records", [("len(buf) - 1", "len(buf)")]),
+    ("wal_replay", [("size == 0 or ", "")]),
+    ("count_visits", [("max(last, excluded.last)", "excluded.last")]),
+    ("last_good_deploy", [("LEFT JOIN", "JOIN")]),
+    ("single_flight", [("asyncio.shield(task)", "task")]),
+    ("micro_batcher", [("            self.timer.cancel()\n", "")]),
+    ("compact_series", [('array("q", [0])', "[0]")]),
+    ("build_keys", [("sorted(keys[d] for d in deps[name])", "sorted(deps[name])")]),
+    ("run_build", [("heapq.heappop(ready)", "ready.pop()")]),
+]
+
+
+@pytest.mark.parametrize("course", ["python"], indirect=True, scope="module")
+@pytest.mark.parametrize("slug,edits", PYTHON_MUTANTS, ids=[f"{s}-{i}" for i, (s, _) in enumerate(PYTHON_MUTANTS)])
+def test_python_labs_reject_wrong_solutions(course, tmp_path, slug, edits):
+    import sys
+    source = course.references(slug)["python"].read_text()
+    for old, new in edits:
+        assert old in source
+        source = source.replace(old, new)
+    solution = tmp_path / "solution.py"
+    solution.write_text(source)
+    run = subprocess.run([sys.executable, "-m", "gymkit", str(course.root), "test", slug, "--lang", "python",
+                          "--file", str(solution)], capture_output=True, text=True, timeout=120)
+    assert run.returncode != 0 and "FAIL" in run.stdout + run.stderr, run.stdout[-500:]

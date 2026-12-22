@@ -3,6 +3,7 @@
 import json
 import re
 import shutil
+import subprocess
 
 import pytest
 
@@ -52,6 +53,28 @@ def test_data_race_fails(grade, slug, edits):
     assert "data race: two threads used the same memory" in out and "solution.cpp:" in out, out
 
 
+def test_rethrown_exception_is_not_a_race(course, tmp_path):
+    # A future rethrows in one thread and the worker frees the exception: correct, but libstdc++.so hides why.
+    solution = course.references("thread_pool")["cpp"]
+    main = tmp_path / "main.cpp"
+    main.write_text(f'''#include <stdexcept>
+#include <string>
+#include "{solution}"
+int main() {{
+    for (int i = 0; i < 2000; ++i) {{
+        ThreadPool pool(2);
+        auto bad = pool.submit([]() -> int {{ throw std::runtime_error("boom"); }});
+        try {{ bad.get(); }} catch (const std::runtime_error& e) {{ if (std::string(e.what()) != "boom") return 1; }}
+    }}
+}}''')
+    exe = cpp._build(main, solution, cpp.THREAD_FLAGS)
+    for _ in range(cpp.THREAD_STARTS):
+        run = subprocess.run([exe], env={"TSAN_OPTIONS": "halt_on_error=1:exitcode=66"}, capture_output=True, text=True)
+        if cpp.THREAD_NO_START not in run.stderr:
+            break
+    assert run.returncode == 0, run.stderr[:3000]
+
+
 def test_without_thread_sanitizer_the_lab_still_runs(grade, monkeypatch):
     # A machine whose address layout ThreadSanitizer refuses, on every start.
     monkeypatch.setattr(cpp, "THREAD_STARTS", 2)
@@ -68,6 +91,20 @@ def test_without_thread_sanitizer_the_lab_still_runs(grade, monkeypatch):
     monkeypatch.setattr(cpp, "_run_once", refuse)
     ok, out = grade("throttle")
     assert ok and len(starts) == 2 and "data races were not checked" in out
+
+
+def test_racy_starter_fails_without_thread_sanitizer(course, tmp_path, monkeypatch, capsys):
+    # A worker whose image or kernel has no ThreadSanitizer must still reject it, or the course can't be published.
+    monkeypatch.setattr(cpp, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(cpp, "THREAD_MARK", re.compile("never matches this"))
+    monkeypatch.setenv("GYMKIT_PROGRESS_FILE", str(tmp_path / "progress.json"))
+    monkeypatch.setenv("GYMKIT_GRADE_STARTER", "1")
+    gym = load_gym(course.root)
+    problem, starter = gym.load("fix_hit_counter"), tmp_path / "solution.cpp"
+    starter.write_text(course.starters("fix_hit_counter")["cpp"])
+    assert not runner.run_functional(gym, problem, "cpp", record=False, path=starter), capsys.readouterr().out
+    solution = course.references("fix_hit_counter")["cpp"]
+    assert runner.run_functional(gym, problem, "cpp", record=False, path=solution), capsys.readouterr().out
 
 
 def test_thread_sanitizer_start_is_retried(monkeypatch):

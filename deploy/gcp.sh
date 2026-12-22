@@ -28,6 +28,9 @@
 #   deploy/gcp.sh ai-key openai|anthropic|modal store a tutor model key (gymhub/llm.py; read from stdin;
 #                                               modal = a Modal proxy token "id.secret" for Qwen4/DeepSeek);
 #                                               pick the model on Admin > AI spend after a deploy
+#   deploy/gcp.sh sync-courses <commit> <path>... upload these gymhub/curricula courses, read at <commit>, to
+#                                               staging now (a Cloud Run job with staging's image), no deploy:
+#                                               deploy.yml's fast path for pushes that change only course text
 #   deploy/gcp.sh status                        print the URL and what is configured
 #   deploy/gcp.sh domain <name>                 serve the production board at your own domain (Cloud Run
 #                                               domain mapping) and print the DNS records to add
@@ -314,7 +317,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       printf '\nCOPY --from=planner-harness /usr/local/bin/opencode /app/.tools/opencode\nRUN test -x /app/.tools/opencode\n' >> "$stage/Dockerfile"
     fi
     cp "$HERE/requirements-board.txt" "$stage/"
-    cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/llm.py" "$REPO/gymhub/paperpaths.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/medals.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$REPO/gymhub/catalog.py" "$REPO/gymhub/guard.py" "$REPO/gymhub/metrics.py" "$REPO/gymhub/gpufallback.py" "$REPO/gymhub/flashgpu.py" "$REPO/gymhub/agent_bench.py" "$REPO/gymhub/boxoffice.py" "$stage/gymhub/"
+    cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/llm.py" "$REPO/gymhub/paperpaths.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/flashweek.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/medals.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$REPO/gymhub/catalog.py" "$REPO/gymhub/guard.py" "$REPO/gymhub/metrics.py" "$REPO/gymhub/gpufallback.py" "$REPO/gymhub/flashgpu.py" "$REPO/gymhub/agent_bench.py" "$REPO/gymhub/boxoffice.py" "$stage/gymhub/"
     (cd "$REPO" && "$PYTHON" -m gymhub.gymsfetch)  # the courses come from gyms/ at the commit gyms.lock pins
     (cd "$REPO" && "$PYTHON" -m gymhub.bundle "$stage/worker-bundle.tar.gz")
     (cd "$REPO" && "$PYTHON" -m gymhub.courses pack "$stage/courses")  # uploaded by the board when it starts
@@ -518,9 +521,50 @@ print(revision.get("status", {}).get("imageDigest") or "-", env.get("GYMHUB_COMM
     echo "Staging runs $commit, not $want. Wait for staging to deploy $want, or build: deploy/gcp.sh deploy" >&2
     exit 1
   fi
+  # CI (deploy.yml): staging deploys each push to main before main's full suite has run; production waits for it.
+  if [[ -n "${PROMOTE_REQUIRES_MAIN_TESTS:-}" ]]; then
+    "$(dirname "$0")/main-tests-passed.sh" "$commit"
+  fi
   echo "Promoting staging's $revision (commit $commit) to production, no rebuild"
   echo "  image $image"
   DEPLOY_IMAGE="$image" DEPLOY_COMMIT="$commit" DEPLOY_HAS_PLANNER="$has_planner" cmd_deploy production
+}
+
+cmd_sync_courses() {
+  need_project
+  local commit="${1:-}" staging="$SERVICE-staging" job found image sa env
+  shift || true
+  if [[ ! "$commit" =~ ^[0-9a-f]{40}$ || $# -eq 0 ]]; then
+    echo "usage: deploy/gcp.sh sync-courses <full commit sha> gymhub/curricula/<id>.gym.md..." >&2
+    exit 1
+  fi
+  # Staging's own image, account and store settings: the job writes where staging's board reads.
+  found="$(gcloud run services describe "$staging" --project "$PROJECT_ID" --region "$REGION" --format=json \
+    | "$PYTHON" -c 'import json, sys
+service = json.load(sys.stdin)
+spec = service["spec"]["template"]["spec"]
+container = spec["containers"][0]
+keep = ("GYMHUB_STORE", "GYMHUB_STORE_PREFIX", "GYMHUB_BLOBS", "GYMHUB_ADMIN_EMAILS", "GYMHUB_ALLOWED_EMAILS",
+        "GOOGLE_CLOUD_PROJECT")
+env = "@".join(e["name"] + "=" + e.get("value", "") for e in container.get("env", []) if e.get("name") in keep)
+image = service.get("status", {}).get("latestReadyRevisionName") and container["image"]
+print(image or "-", spec.get("serviceAccountName") or "-", env or "-")')"
+  read -r image sa env <<< "$found"
+  if [[ "$image" == - || "$sa" == - || "$env" != *GYMHUB_STORE=* ]]; then
+    echo "$staging has no ready revision with GYMHUB_STORE: deploy staging first." >&2
+    exit 1
+  fi
+  job="$staging-courses"
+  local args="-m,gymhub.courses,sync,--ref,$commit,--repo,${GITHUB_REPOSITORY:-ykirpichev/gymhub}" path
+  for path in "$@"; do
+    [[ "$path" =~ ^gymhub/curricula/[a-z0-9][a-z0-9_-]*\.gym\.md$ ]] || { echo "not a course: $path" >&2; exit 1; }
+    args="$args,$path"
+  done
+  echo "Uploading $* (commit ${commit:0:12}) to $staging with its image $image"
+  gcloud run jobs deploy "$job" --project "$PROJECT_ID" --region "$REGION" --quiet \
+    --image "$image" --service-account "$sa" --set-env-vars "^@^$env" \
+    --command python --args "$args" --max-retries 0 --task-timeout 600 --memory 1Gi \
+    --execute-now --wait
 }
 
 deploy_workers() {
@@ -978,6 +1022,7 @@ case "${1:-}" in
   anthropic-key) cmd_anthropic_key ;;
   ai-key) shift; cmd_ai_key "$@" ;;
   status) cmd_status ;;
+  sync-courses) shift; cmd_sync_courses "$@" ;;
   domain) shift; cmd_domain "$@" ;;
-  *) sed -n '2,35p' "$0"; exit 1 ;;
+  *) sed -n '2,38p' "$0"; exit 1 ;;
 esac

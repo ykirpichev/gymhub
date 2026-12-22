@@ -50,7 +50,7 @@
 .np-library b { margin: 8px 0; font-size: 17px; letter-spacing: -.02em; }
 .np-today a:hover, .np-library a:hover, .np-skills a:hover { border-color: var(--good); }
 .np-skills progress { width: 100%; accent-color: var(--accent); height: 9px; }
-.np-lab.np-detail { max-width: 920px; }
+.np-lab.np-detail { max-width: var(--read-width); margin-inline: auto; }
 .np-steps { display: flex; gap: 5px; }
 .np-lab article.panel { padding: clamp(16px,3vw,34px); font-size: 15px; }
 .np-lab .np-tag { color: var(--good); }

@@ -311,7 +311,12 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
         fields["code"] = None  # run mode keeps nothing
     if comparison(doc) and fields["status"] == "done" and fields.get("ok"):
         fields["measurement"] = _measurement(fields["output"], doc["options"]["runs"])
-    if doc.get("check") and doc.get("action") == "test" and fields["status"] == "done" and fields.get("ok"):
+    week = (doc.get("check") or {}).get("flash_week")
+    if week and doc.get("action") == "test" and fields["status"] == "done" and isinstance(fields.get("ok"), bool):
+        from gymhub import flashweek
+
+        fields["mastery"] = flashweek.grade(store, {**doc, "id": job_id}, fields["ok"], fields["finished_at"])
+    elif doc.get("check") and doc.get("action") == "test" and fields["status"] == "done" and fields.get("ok"):
         from gymhub import reviews
 
         fields["mastery"] = reviews.finish_check(store, {**doc, "id": job_id}, fields["finished_at"])
@@ -321,7 +326,7 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
         from gymhub.quotas import add_machine_time
 
         add_machine_time(store, doc.get("uid", ""), fields["finished_at"] - doc["started_at"])
-    if comparison(doc):
+    if comparison(doc) or week:
         return True  # Bill machine time above, but never save progress, scores or medals.
     if doc.get("action") == "bench" and fields.get("ok"):
         record_best(store, {**doc, "id": job_id, "hardware": fields.get("hardware", doc.get("hardware"))}, fields["output"])

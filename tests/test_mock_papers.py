@@ -64,7 +64,7 @@ def test_papers(board, people, gym, tmp_path):
 
     quiz_url = url + "-quiz"
     eligible = [p["slug"] for p in data["problems"] if p["kind"] in ("answer", "choice") and p["slug"] not in seen]
-    assert len(eligible) == (117 if gym.endswith("1") else 97)
+    assert len(eligible) == (48 if gym.endswith("1") else 97)
     for slug in eligible:
         assert pkg.statement(slug).startswith("# ")
         assert not pkg.meta(slug).get("multiple")

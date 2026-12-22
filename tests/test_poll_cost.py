@@ -527,6 +527,45 @@ def test_idle_worker_sees_remote_changes_within_five_minutes(board, monkeypatch,
         assert machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]}).status_code == response.status_code
 
 
+@pytest.mark.workers_only
+def test_staging_busy_host_skips_unchanged_backlog_but_sees_new_work(board, monkeypatch):
+    from gymhub import catalog
+    from gymhub.board import workers
+    from tests.test_gpu_fallback import WAKE, _machine
+
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    owner = client(board)
+    sign_in(owner, "owner")
+    machine = _machine(board, owner, "modal", {"wake_url": WAKE, "task_host": True, "rattle_fallback": True})
+    remote = catalog.Watched(board.store.inner)
+    for i in range(16):
+        remote.set("jobs", f"cpu{i}", {**JOB, "action": "validate", "uid": "g_1", "status": "queued"})
+    counter = _counting(board, monkeypatch)
+    assert _lease(machine) is None
+    before = counter.reads
+    for _ in range(20):
+        assert _lease(machine) is None
+    assert counter.reads - before <= 22
+
+    # Another instance can enqueue several jobs. Leasing one must not hide the next.
+    remote.set("jobs", "first", {**JOB, "action": "verify_env", "uid": "g_1", "status": "queued", "created_at": 1})
+    remote.set("jobs", "second", {**JOB, "action": "verify_env", "uid": "g_1", "status": "queued", "created_at": 2})
+    assert _lease(machine)["id"] == "first"
+    assert _lease(machine)["id"] == "second"
+    assert _lease(machine) is None
+    # A requeue on another instance must wake the host immediately.
+    remote.set("jobs", "env", {**JOB, "action": "verify_env", "uid": "g_1", "status": "running"})
+    assert remote.claim("jobs", "env", {"status": "running"}, {"status": "queued"})
+    assert _lease(machine)["id"] == "env"
+    assert _lease(machine) is None
+    # Time-sensitive routing changes must also be seen without a new enqueue.
+    before = counter.reads
+    stamp = time.monotonic() + workers.STAGING_RESCAN_SECONDS + 1
+    monkeypatch.setattr(time, "monotonic", lambda: stamp)
+    assert _lease(machine) is None
+    assert counter.reads - before >= 16
+
+
 def test_work_and_guest_markers_are_scoped_and_heartbeats_do_not_wake(tmp_path):
     from gymhub.store import PrefixedStore
     raw = SqliteStore(tmp_path / "markers.db")

@@ -13,8 +13,8 @@ permissions:
 
 # A newer push to a pull request cancels the run it replaces: runners are shared by every repository of the
 # account, and a stale run's jobs make the new run's wait in the queue.
-# Main: one run at a time and only the newest waiting push (a newer commit covers the older ones), with few
-# parallel jobs, so merges don't take the account's ~20 runners from pull requests.
+# Main: one run at a time and only the newest waiting push (a newer commit covers the older ones). Production
+# waits for this run (deploy/main-tests-passed.sh), so it runs at full width: 8 pytest shards, all at once.
 concurrency:
   group: tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -33,7 +33,6 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event_name == 'pull_request' && 10 || 4 }}
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.plan).pytest.shards }}
     steps:
@@ -82,7 +81,11 @@ jobs:
           marker="not slow"
           # A change confined to browser checks selects their exact pytest wrappers.
           if [[ "$SELECTED" == *::* ]]; then marker=""; fi
-          python -m pytest -q -n auto -m "$marker" --durations=20 "${files[@]}"
+          set -o pipefail
+          python -m pytest -q -n auto -m "$marker" --durations=0 --durations-min=1 "${files[@]}" | tee "$RUNNER_TEMP/pytest.log"
+          # A new test that takes 5 s or more slows every PR until it is recorded (tests/durations.py --merge) and
+          # so marked `slow`: say so on the PR.
+          [[ "$marker" == "not slow" ]] && awk '$2 == "call" && $1+0 >= 5 { printf "::warning title=Slow test not marked slow::%s took %s; record it with tests/durations.py --merge\n", $3, $1 }' "$RUNNER_TEMP/pytest.log" || true
 
   pytest:
     # One check for branch protection: passes when every shard passed.
@@ -122,12 +125,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            deploy/requirements-*.txt
       - name: Install
         run: |
-          python -m pip install --upgrade pip
-          pip install -r deploy/requirements-board.txt
-          pip install -e ".[hub]" pytest pytest-xdist httpx "psycopg[binary]"
+          uv pip install --system -r deploy/requirements-board.txt -e ".[hub]" pytest pytest-xdist httpx "psycopg[binary]"
       - name: Compute pool tests on Postgres
         env:
           POOL_TEST_POSTGRES: postgresql://postgres:pool@localhost:5432/postgres
@@ -165,11 +171,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            deploy/requirements-*.txt
       - name: Install
         run: |
-          pip install -q -r deploy/requirements-board.txt
-          pip install -q -e ".[hub]" pytest httpx
+          uv pip install --system -r deploy/requirements-board.txt -e ".[hub]" pytest httpx
       - name: Require the Docker engine
         run: docker info > "$RUNNER_TEMP/docker-info.log" 2>&1
       - name: Docker lifecycle acceptance
@@ -243,12 +253,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            deploy/requirements-*.txt
       - name: Install
         run: |
-          pip install -q numpy==2.2.6
-          pip install -q -r deploy/requirements-board.txt
-          pip install -q -e ".[hub]" pytest httpx
+          uv pip install --system numpy==2.2.6
+          uv pip install --system -r deploy/requirements-board.txt -e ".[hub]" pytest httpx
       - name: Require the Docker engine
         run: docker info > "$RUNNER_TEMP/docker-info.log" 2>&1
       - name: Build the minimal candidate image (bridge, codec, Python and pinned NumPy only)
@@ -317,7 +331,6 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event_name == 'pull_request' && 3 || 1 }}
       matrix:
         shard: [1, 2, 3]
     env:
@@ -334,11 +347,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            deploy/requirements-*.txt
       - name: Install
         run: |
-          pip install -q -r deploy/requirements-board.txt
-          pip install -q -e ".[hub]" pytest httpx
+          uv pip install --system -r deploy/requirements-board.txt -e ".[hub]" pytest httpx
       - name: Require the Docker engine
         run: docker info > "$RUNNER_TEMP/docker-info.log" 2>&1
       - name: Build the candidate image and the separate verifier image

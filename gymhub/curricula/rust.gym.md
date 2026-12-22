@@ -7,13 +7,13 @@ gpu: false
 order: 2.3
 ---
 
-Learn Rust ownership, borrowing, lifetimes and traits, then go on to what experts write: sound unsafe code, locks, executors and macros. The course has 88 runnable programs and 68 coding exercises, from your first `cargo run` to a thread pool and an LRU cache. Every lab is graded with Rust 2021 and the standard library alone.
+Learn Rust from ownership and borrowing to sound unsafe code, locks, an async executor and a crash-safe storage engine. The course has 99 runnable programs and 76 coding exercises, from your first `cargo run` to a key-value store that recovers from a crash. Every lab is graded with Rust 2021 and the standard library alone.
 
 **Part 1, chapters 1–10: the language.** Start with expressions, functions and primitive types. Learn how ownership affects strings, slices and collections. Take values apart with patterns, define types, implement traits and test a command-line word counter.
 
 **Part 2, chapters 11–22: the standard library at work.** Choose between borrowing and allocating. Write an iterator, a macro and a future. Read binary records, handle errors, coordinate threads and build a line search tool that reads files or standard input.
 
-**Part 3, chapters 23–36: expert Rust.** Design traits and operators that feel native. Use interior mutability, lifetimes on structs and marker types. Build linked structures, then go below the borrow checker with raw pointers, uninitialized memory and FFI. Write a blocking queue, a spin lock, an executor and a counting allocator. Finish with a thread pool and an LRU cache.
+**Part 3, chapters 23–38: expert Rust and real systems.** Design traits and operators that feel native. Use interior mutability, lifetimes on structs and marker types. Build linked structures with `Box` and with indices: an LRU cache, an HTTP router and a memory allocator. Go below the borrow checker with raw pointers, uninitialized memory and FFI. Write a job queue, a spin lock, a thread pool and an async executor, then parsers that borrow and rarely allocate. The final project is a key-value store that recovers from a crash. The graders reject slow algorithms, lost wakeups, leaks, double drops and extra allocations.
 
 Each lab follows a short lesson with a complete program. Run it, break it the way the lesson suggests and read the compiler's diagnostic before you start the exercise.
 
@@ -3798,37 +3798,37 @@ fn main() {
 
 `Send` means ownership can move between threads. `Sync` means a shared reference can cross threads. `Rc` has neither property. `RefCell<i32>` is `Send` but lacks `Sync`. `Arc<RefCell<i32>>` still cannot be shared safely. `Arc<Mutex<i32>>` can.
 
-## Sum two borrowed halves
+## Score two halves in parallel
 id: parallel_totals
-summary: Split a borrowed slice between two scoped threads and compute both sums without copying the input.
-difficulty: hard
+summary: Split a borrowed slice between a scoped worker and the calling thread and total a shared scoring function.
+difficulty: medium
 minutes: 22
-concepts: thread::scope, split_at, i64, join
+concepts: thread::scope, split_at, Sync, closures, join
 
-Split the input at `xs.len() / 2`. Sum the left half in a scoped worker and the right half on the calling thread. Return `(left_sum, right_sum)` as `i64` values. Borrow the input without copying its elements into new vectors. The grader checks the two sums. Inspect your implementation separately for the use of a worker.
+Split the input at `xs.len() / 2`. Call `score` once for each element, with the left half on a scoped worker and the right half on the calling thread. Return `(left_total, right_total)`. `T` has no `Clone` bound, so both threads must borrow the slice.
 
-`[1, 2, 3, 4, 5]` gives `(3, 12)`. Both halves of an empty slice sum to 0. Include odd lengths and values near the limits of `i32`. For small inputs a serial sum is usually faster.
+If `score` returns the number itself, `[1, 2, 3, 4, 5]` gives `(3, 12)`. An empty half totals 0.
+
+The two halves must run at the same time. In the grader the first call on each side waits for the other side to start. A version that finishes one half before it starts the other fails.
 
 ### Hints
-- split_at returns two shared slices. Convert each integer to i64 before adding.
-- Inside thread::scope, save the handle returned by scope.spawn. Compute the other sum before joining.
+- split_at returns two shared slices. Both closures can borrow score because its type is Sync.
+- Save the handle returned by scope.spawn. Compute the other total before joining.
 
 ### Starter
 ```rust
-fn solve(xs: &[i32]) -> (i64, i64) {
+fn solve<T: Sync>(xs: &[T], score: impl Fn(&T) -> i64 + Sync) -> (i64, i64) {
     (0, 0)
 }
 ```
 
 ### Solution
 ```rust
-fn solve(xs: &[i32]) -> (i64, i64) {
-    fn total(part: &[i32]) -> i64 {
-        part.iter().map(|&x| i64::from(x)).sum()
-    }
+fn solve<T: Sync>(xs: &[T], score: impl Fn(&T) -> i64 + Sync) -> (i64, i64) {
+    let total = |part: &[T]| part.iter().map(&score).sum::<i64>();
     let (left, right) = xs.split_at(xs.len() / 2);
     std::thread::scope(|s| {
-        let task = s.spawn(move || total(left));
+        let task = s.spawn(|| total(left));
         let b = total(right);
         (task.join().unwrap(), b)
     })
@@ -3841,41 +3841,92 @@ from gymkit.spec import Problem
 
 
 def reference(xs):
-    mid = len(xs)//2
-    return [sum(xs[:mid]), sum(xs[mid:])]
+    mid = len(xs) // 2
+    return [str(sum(xs[:mid])), str(sum(xs[mid:])), "overlapped" if mid else "one side is empty"]
 
 
 def cases():
-    return [{'xs': x} for x in [[], [7], [-1,2], [1,2,3,4,5], [-2**31,-2**31,2**31-1,2**31-1], list(range(-23, 100)), [1]*2001]]
+    return [{'xs': x} for x in [[], [7], [-1, 2], [1, 2, 3, 4, 5], [-2**31, -2**31, 2**31 - 1, 2**31 - 1],
+                                [2**31 - 1] * 6, list(range(-23, 100)), [1] * 2001]]
 
 
 def build():
-    return Problem(slug="parallel_totals", title="Sum two borrowed halves", difficulty="hard",
-                   summary="thread::scope, split_at, i64, join", params=['xs'], reference=reference, functional_cases=cases)
+    return Problem(slug="parallel_totals", title="Score two halves in parallel", difficulty="medium",
+                   summary="thread::scope, split_at, Sync, closures, join", params=['xs'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
 include!("solution.rs");
 
+/// Run `work` on its own thread and fail the case if it takes longer than `seconds`.
+/// After one case ran out of time the others get 2 seconds, so the learner sees every result.
+fn guarded<T: Send + 'static>(seconds: u64, late: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+    static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let seconds = if LATE.load(std::sync::atomic::Ordering::SeqCst) { 2 } else { seconds };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(seconds)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(cause)) => match (cause.downcast_ref::<String>(), cause.downcast_ref::<&str>()) {
+            (Some(text), _) => panic!("{text}"),
+            (_, Some(text)) => panic!("{text}"),
+            _ => panic!("the solution panicked"),
+        },
+        Err(_) => {
+            LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+            panic!("{late}")
+        }
+    }
+}
+
 fn main() {
     std::process::exit(gym_io::serve(|args| {
         let xs: Vec<i32> = gym_io::arg(args, 0);
-        gym_io::timed(move || solve(&xs))
+        gym_io::timed(move || guarded(10, "solve did not return", move || {
+            use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+            use std::time::{Duration, Instant};
+            struct Reading(usize, i32);
+            let mid = xs.len() / 2;
+            let items: Vec<Reading> = xs.into_iter().enumerate().map(|(i, x)| Reading(i, x)).collect();
+            let started = [AtomicBool::new(false), AtomicBool::new(false)];
+            let (alone, calls) = (AtomicBool::new(false), AtomicUsize::new(0));
+            let (left, right) = solve(&items, |item: &Reading| {
+                calls.fetch_add(1, SeqCst);
+                let side = usize::from(item.0 >= mid);
+                if mid > 0 && !started[side].swap(true, SeqCst) {
+                    let start = Instant::now();
+                    while !started[1 - side].load(SeqCst) && start.elapsed() < Duration::from_secs(2) {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    if !started[1 - side].load(SeqCst) { alone.store(true, SeqCst); }
+                }
+                i64::from(item.1)
+            });
+            let verdict = if calls.load(SeqCst) != items.len() { "score was not called once per element" }
+                else if mid == 0 { "one side is empty" }
+                else if alone.load(SeqCst) { "one half waited for the other" }
+                else { "overlapped" };
+            vec![left.to_string(), right.to_string(), verdict.to_string()]
+        }))
     }));
 }
 ```
 
 ### Editorial
-Both slices are read-only. The two sums can run independently, and joining returns the worker's value. The order of the pair depends on the slice boundaries, regardless of which computation finishes first. Each element is widened before addition.
+Both slices are shared borrows, so the threads can read them without a lock. `T: Sync` allows `&T` to cross to the worker, and the bound on `score` does the same for the closure. The scope guarantees that the worker ends before those borrows do.
+
+Joining before computing `total(right)` would give the same numbers and take twice as long. The order of the returned pair depends on the slice boundary and never on which thread finishes first.
+
+For a few additions, starting a thread costs more than the work. This shape pays off when `score` is expensive or the slice is large.
 
 ```rust
-fn solve(xs: &[i32]) -> (i64, i64) {
-    fn total(part: &[i32]) -> i64 {
-        part.iter().map(|&x| i64::from(x)).sum()
-    }
+fn solve<T: Sync>(xs: &[T], score: impl Fn(&T) -> i64 + Sync) -> (i64, i64) {
+    let total = |part: &[T]| part.iter().map(&score).sum::<i64>();
     let (left, right) = xs.split_at(xs.len() / 2);
     std::thread::scope(|s| {
-        let task = s.spawn(move || total(left));
+        let task = s.spawn(|| total(left));
         let b = total(right);
         (task.join().unwrap(), b)
     })
@@ -6123,7 +6174,7 @@ The inputs move into the iterators. The output owns the original strings without
 ## Rotate a fixed array without cloning
 id: rotate_array
 summary: Rotate a fixed-size array of any length without copying or cloning its elements.
-difficulty: hard
+difficulty: medium
 minutes: 20
 concepts: const generics, moves, arrays, rotation
 
@@ -6168,7 +6219,7 @@ def cases():
 
 
 def build():
-    return Problem(slug="rotate_array", title="Rotate a fixed array without cloning", difficulty="hard",
+    return Problem(slug="rotate_array", title="Rotate a fixed array without cloning", difficulty="medium",
                    summary="const generics, moves, arrays, rotation", params=['xs', 'amount'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
@@ -6330,7 +6381,7 @@ A second useful test puts a side effect in a branch that must stay unevaluated. 
 ## Write a short-circuiting all! macro
 id: all_macro
 summary: Write a declarative macro that stops evaluating boolean expressions at the first false value.
-difficulty: hard
+difficulty: medium
 minutes: 20
 concepts: macro_rules, repetition, boolean logic
 
@@ -6376,7 +6427,7 @@ def cases():
 
 
 def build():
-    return Problem(slug="all_macro", title="Write a short-circuiting all! macro", difficulty="hard",
+    return Problem(slug="all_macro", title="Write a short-circuiting all! macro", difficulty="medium",
                    summary="macro_rules, repetition, boolean logic", params=['xs'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
@@ -7301,7 +7352,7 @@ Here the receiver stays alive for every send. In a program where the consumer ca
 ## Reassemble a batch from a channel
 id: ordered_messages
 summary: Reassemble indexed messages from a channel and detect duplicate or missing entries.
-difficulty: hard
+difficulty: medium
 minutes: 23
 concepts: Receiver, Option, Result, ownership
 
@@ -7364,7 +7415,7 @@ def cases():
 
 
 def build():
-    return Problem(slug="ordered_messages", title="Reassemble a batch from a channel", difficulty="hard",
+    return Problem(slug="ordered_messages", title="Reassemble a batch from a channel", difficulty="medium",
                    summary="Receiver, Option, Result, ownership", params=['n', 'messages'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
@@ -7619,7 +7670,7 @@ fn main() {
 
 `reserve` uses the same step with a larger addend. A thread that needs 1,000 ids touches the shared counter once and then works from its private range. Batching like this is the standard way to make a shared counter cheap. The price is gaps in the sequence when a thread does not use its whole block.
 
-`raise` cannot be written as "load, compare, store". Between the load and the store another thread may have stored a larger value, and the store would overwrite it with a smaller one. `fetch_max` does the comparison and the write together. Chapter 31 shows how to build such an operation yourself from `compare_exchange` when the standard library has no ready-made one.
+`raise` cannot be written as "load, compare, store". Between the load and the store another thread may have stored a larger value, and the store would overwrite it with a smaller one. `fetch_max` does the comparison and the write together. Chapter 33 shows how to build such an operation yourself from `compare_exchange` when the standard library has no ready-made one.
 
 `Ordering::Relaxed` is enough for all four functions. Each one works on a single atomic and nothing else in memory depends on the order in which the updates become visible. The grader reads the final counter only after joining the threads, and `join` already guarantees it sees their writes.
 
@@ -7760,7 +7811,7 @@ A real socket waiting for bytes would register the current waker with an event s
 ## Implement a future that yields n times
 id: countdown_poll
 summary: Implement a future and check each wakeup as it counts down to completion.
-difficulty: hard
+difficulty: medium
 minutes: 22
 concepts: Future, Pin, Waker, Poll
 
@@ -7825,7 +7876,7 @@ def cases():
 
 
 def build():
-    return Problem(slug="countdown_poll", title="Implement a future that yields n times", difficulty="hard",
+    return Problem(slug="countdown_poll", title="Implement a future that yields n times", difficulty="medium",
                    summary="Future, Pin, Waker, Poll", params=['n'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
@@ -9660,7 +9711,7 @@ fn main() {
 
 **Initialize once.** `words()` counts on the first call and returns the stored number afterwards. The log proves the closure ran one time. `OnceLock` is the thread-safe form and can live in a `static`, which is the standard way to build a global that needs runtime work. `settings()` returns the same address on every call. Since Rust 1.80, `std::sync::LazyLock` wraps the same idea with the closure given at the declaration.
 
-All of these are built on `UnsafeCell<T>`, the one type the compiler allows to be mutated behind a shared reference. Chapter 31 uses it directly.
+All of these are built on `UnsafeCell<T>`, the one type the compiler allows to be mutated behind a shared reference. Chapter 33 uses it directly.
 
 Interior mutability hides a write from the type system, so use it for bookkeeping that callers should not see. If a caller would be surprised that a `&self` method changed what later calls return, take `&mut self` instead.
 
@@ -10263,7 +10314,7 @@ Interior mutability counts as writing. `Slot<'a>` contains a `Cell<&'a str>`, so
 
 **Function arguments run the other way.** `count` accepts a string of any lifetime. It can stand in where a function that needs only `'static` strings is expected, because it asks for less. This is **contravariance**, and function arguments are the only place where it occurs.
 
-A struct inherits its variance from its fields, with the strictest field winning. When a type has no field that mentions a parameter, `PhantomData` supplies the missing information, as the next chapter shows. For a container built on raw pointers the choice is yours to make. `*mut T` makes it invariant, which is safe but rejects reasonable programs. `NonNull<T>` in chapter 29 is covariant for that reason.
+A struct inherits its variance from its fields, with the strictest field winning. When a type has no field that mentions a parameter, `PhantomData` supplies the missing information, as the next chapter shows. For a container built on raw pointers the choice is yours to make. `*mut T` makes it invariant, which is safe but rejects reasonable programs. `NonNull<T>` in chapter 30 is covariant for that reason.
 
 [Subtyping and variance in the Rustonomicon](https://doc.rust-lang.org/nomicon/subtyping.html)
 
@@ -11490,8 +11541,1196 @@ impl Tree {
 }
 ```
 
-# 29 · Unsafe Rust, memory layout and FFI
-Work with raw pointers and uninitialized memory behind a safe interface, predict the layout of a struct and call C functions.
+# 29 · Data structures built on indices
+Store linked nodes in a vector and refer to them by position. Build a cache, a router and a memory allocator.
+
+## Link nodes with indices
+id: arena_links
+minutes: 12
+summary: Keep nodes in one Vec and link them by index, so a doubly linked list needs no Rc or unsafe code.
+concepts: arena, Vec, indices, linked list, free list
+
+A doubly linked list has two links to each node, so neither neighbor can own it. `Rc<RefCell<Node>>` with `Weak` back links works but adds reference counts and runtime borrow checks. A simpler design gives one `Vec` ownership of every node and stores positions as links.
+
+```rust
+const NONE: usize = usize::MAX;
+
+struct Node { name: String, prev: usize, next: usize }
+
+struct Queue { nodes: Vec<Node>, first: usize, last: usize }
+
+impl Queue {
+    fn new() -> Self {
+        Self { nodes: Vec::new(), first: NONE, last: NONE }
+    }
+
+    fn unlink(&mut self, i: usize) {
+        let (prev, next) = (self.nodes[i].prev, self.nodes[i].next);
+        if prev == NONE { self.first = next } else { self.nodes[prev].next = next }
+        if next == NONE { self.last = prev } else { self.nodes[next].prev = prev }
+    }
+
+    fn link_last(&mut self, i: usize) {
+        self.nodes[i].prev = self.last;
+        self.nodes[i].next = NONE;
+        if self.last == NONE { self.first = i } else { self.nodes[self.last].next = i }
+        self.last = i;
+    }
+
+    fn add(&mut self, name: &str) -> usize {
+        self.nodes.push(Node { name: name.into(), prev: NONE, next: NONE });
+        self.link_last(self.nodes.len() - 1);
+        self.nodes.len() - 1
+    }
+
+    fn names(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        let mut i = self.first;
+        while i != NONE {
+            out.push(self.nodes[i].name.as_str());
+            i = self.nodes[i].next;
+        }
+        out
+    }
+}
+
+fn main() {
+    let mut q = Queue::new();
+    let a = q.add("a");
+    let b = q.add("b");
+    q.add("c");
+    q.unlink(b);
+    q.link_last(b);
+    assert_eq!(q.names(), ["a", "c", "b"]);
+    q.unlink(a);
+    assert_eq!(q.names(), ["c", "b"]);
+    assert_eq!(q.nodes[a].name, "a");
+}
+```
+
+Moving `b` to the end changes a few integers. The strings stay where they are and no other node moves. Copying `prev` and `next` into locals first ends the shared borrow before the writes begin.
+
+The compiler no longer checks these links. After `unlink(a)` the index `a` still names a slot in the vector. If you reuse that slot for another node, every old copy of the index silently refers to the new one. Structures that hand indices to callers often store a generation number beside each one to detect this.
+
+To reuse removed slots, keep their indices in a second `Vec<usize>` and pop from it before pushing a new node.
+
+## Build an LRU cache with a byte budget
+id: lru_bytes
+summary: Build a least-recently-used cache limited by total bytes, with constant-time lookups and evictions.
+difficulty: hard
+minutes: 40
+concepts: arena, HashMap, LRU, eviction, borrowing
+
+Implement `Cache`. An entry costs `key.len() + value.len()` bytes, and the total cost of the entries never exceeds `budget`.
+
+- `get` returns the value and makes the entry the most recently used.
+- `put` inserts or replaces an entry and makes it the most recently used. It then evicts the least recently used entries until the cache fits, and returns the evicted keys in eviction order.
+- If the new entry alone costs more than the budget, `put` stores nothing, removes any older value for that key and returns an empty list.
+- `used` returns the current cost in bytes.
+
+With a budget of 6, `put("a", "11")` and `put("b", "22")` fill the cache. After `get("a")`, `put("c", "3")` evicts `["b"]` and leaves 5 bytes used.
+
+The grader replays short sequences, then a cache holding 200,000 entries. Scanning the entries on each `get` is too slow.
+
+### Hints
+- Map each key to a slot index. Keep the recency order in prev and next fields, as in the lesson.
+- A replacement changes the cost by the difference between two values. Remove the old entry first and the arithmetic becomes simple.
+- Reuse freed slots. Otherwise a small cache that runs for a long time grows without limit.
+
+### Starter
+```rust
+struct Cache {
+    budget: usize,
+}
+
+impl Cache {
+    fn new(budget: usize) -> Self {
+        Self { budget }
+    }
+
+    fn get(&mut self, key: &str) -> Option<&str> {
+        None
+    }
+
+    fn put(&mut self, key: String, value: String) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn used(&self) -> usize {
+        0
+    }
+}
+```
+
+### Solution
+```rust
+use std::collections::HashMap;
+
+const NONE: usize = usize::MAX;
+
+struct Node { key: String, value: String, prev: usize, next: usize }
+
+struct Cache {
+    budget: usize,
+    used: usize,
+    slots: HashMap<String, usize>,
+    nodes: Vec<Node>,
+    free: Vec<usize>,
+    oldest: usize,
+    newest: usize,
+}
+
+impl Cache {
+    fn new(budget: usize) -> Self {
+        Self {
+            budget, used: 0, slots: HashMap::new(), nodes: Vec::new(),
+            free: Vec::new(), oldest: NONE, newest: NONE,
+        }
+    }
+
+    fn unlink(&mut self, i: usize) {
+        let (prev, next) = (self.nodes[i].prev, self.nodes[i].next);
+        if prev == NONE { self.oldest = next } else { self.nodes[prev].next = next }
+        if next == NONE { self.newest = prev } else { self.nodes[next].prev = prev }
+    }
+
+    fn link_newest(&mut self, i: usize) {
+        self.nodes[i].prev = self.newest;
+        self.nodes[i].next = NONE;
+        if self.newest == NONE { self.oldest = i } else { self.nodes[self.newest].next = i }
+        self.newest = i;
+    }
+
+    fn remove(&mut self, i: usize) -> String {
+        self.unlink(i);
+        let key = std::mem::take(&mut self.nodes[i].key);
+        let value = std::mem::take(&mut self.nodes[i].value);
+        self.used -= key.len() + value.len();
+        self.slots.remove(&key);
+        self.free.push(i);
+        key
+    }
+
+    fn get(&mut self, key: &str) -> Option<&str> {
+        let i = *self.slots.get(key)?;
+        self.unlink(i);
+        self.link_newest(i);
+        Some(&self.nodes[i].value)
+    }
+
+    fn put(&mut self, key: String, value: String) -> Vec<String> {
+        if let Some(&i) = self.slots.get(&key) {
+            self.remove(i);
+        }
+        let cost = key.len() + value.len();
+        if cost > self.budget {
+            return Vec::new();
+        }
+        let mut evicted = Vec::new();
+        while self.used + cost > self.budget {
+            evicted.push(self.remove(self.oldest));
+        }
+        self.used += cost;
+        let node = Node { key: key.clone(), value, prev: NONE, next: NONE };
+        let i = match self.free.pop() {
+            Some(i) => { self.nodes[i] = node; i }
+            None => { self.nodes.push(node); self.nodes.len() - 1 }
+        };
+        self.slots.insert(key, i);
+        self.link_newest(i);
+        evicted
+    }
+
+    fn used(&self) -> usize {
+        self.used
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from collections import OrderedDict
+
+from gymkit.spec import Problem
+
+
+class Model:
+    def __init__(self, budget):
+        self.budget, self.used, self.items = budget, 0, OrderedDict()
+
+    def drop(self, key):
+        self.used -= len(key.encode()) + len(self.items.pop(key).encode())
+
+    def get(self, key):
+        if key not in self.items:
+            return None
+        self.items.move_to_end(key)
+        return self.items[key]
+
+    def put(self, key, value):
+        if key in self.items:
+            self.drop(key)
+        cost = len(key.encode()) + len(value.encode())
+        if cost > self.budget:
+            return []
+        out = []
+        while self.used + cost > self.budget:
+            old = next(iter(self.items))
+            self.drop(old)
+            out.append(old)
+        self.items[key] = value
+        self.used += cost
+        return out
+
+
+def reference(budget, ops, entries):
+    cache = Model(budget)
+    if entries:
+        n, total = entries, 0
+        for i in range(n):
+            cache.put(f"{i:07}", "v")
+        for i in range(n):
+            total += cache.get(f"{i * 7919 % n:07}") is not None
+        for i in range(n // 2):
+            for key in cache.put(f"{n + i:07}", "v"):
+                total = (total * 31 + int(key)) % 1_000_000_007
+        return [str(total), str(cache.used)]
+    out = []
+    for op in ops:
+        if op[0] == "get":
+            value = cache.get(op[1])
+            out.append("none" if value is None else "value " + value)
+        else:
+            out.append("evicted " + ",".join(cache.put(op[1], op[2])) + f" used {cache.used}")
+    return out
+
+
+def cases():
+    def put(k, v): return ["put", k, v]
+    def get(k): return ["get", k, ""]
+    rows = [
+        (6, [put("a", "11"), put("b", "22"), get("a"), put("c", "3"), get("b"), get("a"), get("c")]),
+        (4, [get("x"), put("x", ""), put("y", ""), put("z", "123"), get("x"), get("y"), get("z")]),
+        (6, [put("a", "1"), put("b", "2"), put("a", "1234"), get("b"), put("a", "9"), put("c", "7"), put("d", "8")]),
+        (5, [put("a", "1"), put("b", "2"), put("a", "12345"), get("a"), get("b"), put("c", "12345"), get("b")]),
+        (0, [put("", ""), get(""), put("a", ""), get("a")]),
+        (7, [put("é", "1"), put("東", "2"), get("é"), put("z", "3"), get("東")]),
+        (3, [put(str(i % 5), "x") for i in range(12)] + [get(str(i)) for i in range(5)]),
+        (9, [op for i in range(40) for op in (put("abcdef"[i * i % 6], "x" * (i % 4)), get("abcdef"[i * 5 % 6]))]),
+    ]
+    return ([{"budget": b, "ops": ops, "entries": 0} for b, ops in rows]
+            + [{"budget": 200_000 * 8, "ops": [], "entries": 200_000, "_name": "200,000 live entries"}])
+
+
+def build():
+    return Problem(slug="lru_bytes", title="Build an LRU cache with a byte budget", difficulty="hard",
+                   summary="arena, HashMap, LRU, eviction, borrowing", params=['budget', 'ops', 'entries'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+/// Run `work` on its own thread and fail the case if it takes longer than `seconds`.
+/// After one case ran out of time the others get 2 seconds, so the learner sees every result.
+fn guarded<T: Send + 'static>(seconds: u64, late: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+    static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let seconds = if LATE.load(std::sync::atomic::Ordering::SeqCst) { 2 } else { seconds };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(seconds)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(cause)) => match (cause.downcast_ref::<String>(), cause.downcast_ref::<&str>()) {
+            (Some(text), _) => panic!("{text}"),
+            (_, Some(text)) => panic!("{text}"),
+            _ => panic!("the solution panicked"),
+        },
+        Err(_) => {
+            LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+            panic!("{late}")
+        }
+    }
+}
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let budget: usize = gym_io::arg(args, 0);
+        let ops: Vec<(String, String, String)> = gym_io::arg(args, 1);
+        let n: usize = gym_io::arg(args, 2);
+        gym_io::timed(move || guarded(10, "too slow: get and put must not scan the entries", move || {
+            let mut cache = Cache::new(budget);
+            if n > 0 {
+                let mut total = 0usize;
+                for i in 0..n { cache.put(format!("{i:07}"), "v".into()); }
+                for i in 0..n { total += cache.get(&format!("{:07}", i * 7919 % n)).is_some() as usize; }
+                for i in 0..n / 2 {
+                    for key in cache.put(format!("{:07}", n + i), "v".into()) {
+                        total = (total * 31 + key.parse::<usize>().unwrap()) % 1_000_000_007;
+                    }
+                }
+                return vec![total.to_string(), cache.used().to_string()];
+            }
+            ops.into_iter().map(|(op, key, value)| {
+                if op == "get" {
+                    cache.get(&key).map_or("none".into(), |v| format!("value {v}"))
+                } else {
+                    let evicted = cache.put(key, value).join(",");
+                    format!("evicted {evicted} used {}", cache.used())
+                }
+            }).collect()
+        }))
+    }));
+}
+```
+
+### Editorial
+The map finds a slot, and the links give its place in the recency order. Each operation touches a constant number of slots, plus one step per evicted entry. Every entry is evicted at most once, so a sequence of n calls takes O(n) time.
+
+`remove` handles replacement and eviction, which leaves one place where `used` decreases. Evicting before the insertion means the new entry can never evict itself.
+
+`get` takes `&mut self` because it changes the order. The returned `&str` keeps that mutable borrow alive, so a caller cannot hold a value from the cache while inserting another one. `Option<Arc<str>>` would lift that restriction for the price of a reference count.
+
+```rust
+use std::collections::HashMap;
+
+const NONE: usize = usize::MAX;
+
+struct Node { key: String, value: String, prev: usize, next: usize }
+
+struct Cache {
+    budget: usize,
+    used: usize,
+    slots: HashMap<String, usize>,
+    nodes: Vec<Node>,
+    free: Vec<usize>,
+    oldest: usize,
+    newest: usize,
+}
+
+impl Cache {
+    fn new(budget: usize) -> Self {
+        Self {
+            budget, used: 0, slots: HashMap::new(), nodes: Vec::new(),
+            free: Vec::new(), oldest: NONE, newest: NONE,
+        }
+    }
+
+    fn unlink(&mut self, i: usize) {
+        let (prev, next) = (self.nodes[i].prev, self.nodes[i].next);
+        if prev == NONE { self.oldest = next } else { self.nodes[prev].next = next }
+        if next == NONE { self.newest = prev } else { self.nodes[next].prev = prev }
+    }
+
+    fn link_newest(&mut self, i: usize) {
+        self.nodes[i].prev = self.newest;
+        self.nodes[i].next = NONE;
+        if self.newest == NONE { self.oldest = i } else { self.nodes[self.newest].next = i }
+        self.newest = i;
+    }
+
+    fn remove(&mut self, i: usize) -> String {
+        self.unlink(i);
+        let key = std::mem::take(&mut self.nodes[i].key);
+        let value = std::mem::take(&mut self.nodes[i].value);
+        self.used -= key.len() + value.len();
+        self.slots.remove(&key);
+        self.free.push(i);
+        key
+    }
+
+    fn get(&mut self, key: &str) -> Option<&str> {
+        let i = *self.slots.get(key)?;
+        self.unlink(i);
+        self.link_newest(i);
+        Some(&self.nodes[i].value)
+    }
+
+    fn put(&mut self, key: String, value: String) -> Vec<String> {
+        if let Some(&i) = self.slots.get(&key) {
+            self.remove(i);
+        }
+        let cost = key.len() + value.len();
+        if cost > self.budget {
+            return Vec::new();
+        }
+        let mut evicted = Vec::new();
+        while self.used + cost > self.budget {
+            evicted.push(self.remove(self.oldest));
+        }
+        self.used += cost;
+        let node = Node { key: key.clone(), value, prev: NONE, next: NONE };
+        let i = match self.free.pop() {
+            Some(i) => { self.nodes[i] = node; i }
+            None => { self.nodes.push(node); self.nodes.len() - 1 }
+        };
+        self.slots.insert(key, i);
+        self.link_newest(i);
+        evicted
+    }
+
+    fn used(&self) -> usize {
+        self.used
+    }
+}
+```
+
+## Walk a tree of path segments
+id: segment_tree
+minutes: 10
+summary: Store a tree in a Vec and follow one edge per path segment instead of comparing whole strings.
+concepts: tries, HashMap entry, arena, recursion
+
+```rust
+use std::collections::HashMap;
+
+#[derive(Default)]
+struct Node { children: HashMap<String, usize>, files: usize }
+
+struct Tree { nodes: Vec<Node> }
+
+impl Tree {
+    fn add(&mut self, path: &str) {
+        let mut at = 0;
+        self.nodes[at].files += 1;
+        for part in path.split('/') {
+            at = match self.nodes[at].children.get(part) {
+                Some(&next) => next,
+                None => {
+                    self.nodes.push(Node::default());
+                    let next = self.nodes.len() - 1;
+                    self.nodes[at].children.insert(part.to_owned(), next);
+                    next
+                }
+            };
+            self.nodes[at].files += 1;
+        }
+    }
+
+    fn count(&self, folder: &str) -> usize {
+        folder.split('/')
+            .try_fold(0, |at, part| self.nodes[at].children.get(part).copied())
+            .map_or(0, |at| self.nodes[at].files)
+    }
+}
+
+fn main() {
+    let mut tree = Tree { nodes: vec![Node::default()] };
+    for path in ["src/main.rs", "src/net/tcp.rs", "src/net/udp.rs", "srv/x"] {
+        tree.add(path);
+    }
+    assert_eq!(tree.count("src"), 3);
+    assert_eq!(tree.count("src/net"), 2);
+    assert_eq!(tree.count("sr"), 0);
+    assert_eq!(tree.nodes.len(), 8);
+}
+```
+
+Paths that share a prefix share its nodes. `count("src/net")` does two map lookups however many files the tree holds. The query `"sr"` finds nothing because an edge matches a whole segment.
+
+`add` looks up `part` and copies the index out before it changes `self.nodes`. The tempting `entry(part.to_owned()).or_insert_with(|| self.nodes.push(...))` borrows `self.nodes` twice and fails with E0500. It would also allocate a string for segments that already exist.
+
+`try_fold` over options stops at the first missing edge. A search with several candidate edges at one node needs recursion instead: try the preferred edge, and if its subtree has no match, return and try the next one.
+
+## Match HTTP routes with parameters
+id: route_match
+summary: Build a router that prefers literal segments, captures parameters and backtracks out of dead ends.
+difficulty: hard
+minutes: 40
+concepts: tries, backtracking, HashMap, Option, recursion
+
+Implement `Router`. A pattern starts with `/` and has three kinds of segment.
+
+| Segment | Matches |
+|---|---|
+| `users` | Exactly that text |
+| `:id` | One nonempty segment, captured as `id` |
+| `*rest` | Everything that remains, slashes included, if it is nonempty. Always the last segment. |
+
+`find` returns the id of the best route and its captures from left to right. Compare candidates segment by segment from the left. A literal beats a parameter, and a parameter beats a catch-all. A choice that leads to a dead end must be undone.
+
+`add` returns `Err("conflict")` and changes nothing if an existing route matches exactly the same paths, such as `/users/:id` and `/users/:name`. Two routes may name the same position differently, as in `/users/:id` and `/users/:name/posts`. Each reports its own names.
+
+With routes `/users/me/edit` and `/users/:id/posts`, the path `/users/me/posts` matches the second route with `id = me`. A trailing slash is significant because it adds an empty segment, which only an empty literal matches. Paths have at most 16 segments.
+
+The grader also performs 50,000 lookups in a table of 50,000 routes.
+
+### Hints
+- Give each node a map of literal children, one optional parameter child and one optional catch-all route.
+- Parameter names belong to the route. Store them with its id at the end of the pattern and keep only the matched values during the search.
+- Write a recursive function that returns Option. After a failed parameter branch, pop the value it pushed.
+
+### Starter
+```rust
+struct Router {}
+
+impl Router {
+    fn new() -> Self {
+        Self {}
+    }
+
+    fn add(&mut self, pattern: &str, id: u32) -> Result<(), &'static str> {
+        Ok(())
+    }
+
+    fn find(&self, path: &str) -> Option<(u32, Vec<(String, String)>)> {
+        None
+    }
+}
+```
+
+### Solution
+```rust
+use std::collections::HashMap;
+
+struct Route { id: u32, names: Vec<String> }
+
+#[derive(Default)]
+struct Node {
+    literal: HashMap<String, usize>,
+    param: Option<usize>,
+    rest: Option<Route>,
+    end: Option<Route>,
+}
+
+struct Router { nodes: Vec<Node> }
+
+impl Router {
+    fn new() -> Self {
+        Self { nodes: vec![Node::default()] }
+    }
+
+    fn push(&mut self) -> usize {
+        self.nodes.push(Node::default());
+        self.nodes.len() - 1
+    }
+
+    fn add(&mut self, pattern: &str, id: u32) -> Result<(), &'static str> {
+        let mut at = 0;
+        let mut names = Vec::new();
+        for part in pattern[1..].split('/') {
+            if let Some(name) = part.strip_prefix('*') {
+                names.push(name.to_owned());
+                return Self::set(&mut self.nodes[at].rest, Route { id, names });
+            }
+            at = if let Some(name) = part.strip_prefix(':') {
+                names.push(name.to_owned());
+                match self.nodes[at].param {
+                    Some(next) => next,
+                    None => {
+                        let next = self.push();
+                        self.nodes[at].param = Some(next);
+                        next
+                    }
+                }
+            } else {
+                match self.nodes[at].literal.get(part) {
+                    Some(&next) => next,
+                    None => {
+                        let next = self.push();
+                        self.nodes[at].literal.insert(part.to_owned(), next);
+                        next
+                    }
+                }
+            };
+        }
+        Self::set(&mut self.nodes[at].end, Route { id, names })
+    }
+
+    fn set(slot: &mut Option<Route>, route: Route) -> Result<(), &'static str> {
+        if slot.is_some() {
+            return Err("conflict");
+        }
+        *slot = Some(route);
+        Ok(())
+    }
+
+    fn walk<'r, 'p>(
+        &'r self, at: usize, path: Option<&'p str>, values: &mut Vec<&'p str>,
+    ) -> Option<&'r Route> {
+        let node = &self.nodes[at];
+        let path = match path {
+            Some(path) => path,
+            None => return node.end.as_ref(),
+        };
+        let (part, tail) = match path.split_once('/') {
+            Some((part, tail)) => (part, Some(tail)),
+            None => (path, None),
+        };
+        if let Some(&next) = node.literal.get(part) {
+            if let Some(route) = self.walk(next, tail, values) {
+                return Some(route);
+            }
+        }
+        if let (Some(next), false) = (node.param, part.is_empty()) {
+            values.push(part);
+            if let Some(route) = self.walk(next, tail, values) {
+                return Some(route);
+            }
+            values.pop();
+        }
+        if let (Some(route), false) = (&node.rest, path.is_empty()) {
+            values.push(path);
+            return Some(route);
+        }
+        None
+    }
+
+    fn find(&self, path: &str) -> Option<(u32, Vec<(String, String)>)> {
+        let mut values = Vec::new();
+        let route = self.walk(0, Some(path.strip_prefix('/')?), &mut values)?;
+        let captures = route.names.iter().cloned()
+            .zip(values.into_iter().map(String::from)).collect();
+        Some((route.id, captures))
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def match(pattern, path):
+    """Return (kind of each segment, captures) or None. 0 literal, 1 parameter, 2 catch-all."""
+    want, have = pattern[1:].split("/"), path[1:].split("/")
+    kinds, captures = [], []
+    for i, part in enumerate(want):
+        if part.startswith("*"):
+            rest = "/".join(have[i:])
+            return (kinds + [2], captures + [f"{part[1:]}={rest}"]) if i < len(have) and rest else None
+        if i >= len(have):
+            return None
+        if part.startswith(":"):
+            if not have[i]:
+                return None
+            kinds.append(1)
+            captures.append(f"{part[1:]}={have[i]}")
+        elif part == have[i]:
+            kinds.append(0)
+        else:
+            return None
+    return (kinds, captures) if len(want) == len(have) else None
+
+
+def shape(pattern):
+    return "/".join(p[0] if p[:1] in (":", "*") else "=" + p for p in pattern[1:].split("/"))
+
+
+def reference(routes, paths, size):
+    if size:
+        return [str(size * (size - 1) // 2), str(size)]
+    out, table, seen = [], [], set()
+    for i, pattern in enumerate(routes):
+        if shape(pattern) in seen:
+            out.append(f"conflict {i}")
+        else:
+            seen.add(shape(pattern))
+            table.append((pattern, i))
+    for path in paths:
+        found = [(m[0], i, m[1]) for p, i in table if (m := match(p, path))]
+        if found:
+            _, i, captures = min(found)
+            out.append(" ".join([str(i), *captures]))
+        else:
+            out.append("none")
+    return out
+
+
+def cases():
+    rows = [
+        (["/users/me/edit", "/users/:id/posts"], ["/users/me/posts", "/users/me/edit", "/users/7/posts", "/users/7/edit", "/users"]),
+        (["/"], ["/", "/a", "//"]),
+        (["/a", "/a/", "/a/:x"], ["/a", "/a/", "/a/b", "/a/b/"]),
+        (["/files/*path", "/files/:name", "/files/readme"], ["/files/readme", "/files/x", "/files/x/y/z", "/files/", "/files", "/files/a/"]),
+        (["/users/:id", "/users/:name", "/users/:name/posts", "/f/*a", "/f/*b", "/f/:c"], ["/users/9", "/users/9/posts", "/f/1", "/f/1/2"]),
+        (["/:a/:b/c", "/:a/x/*r", "/k/:b/d", "/*all"], ["/k/x/c", "/k/x/d", "/k/y/d", "/k/y/c", "/k/x/", "/k/x/q", "/k", "/z/x/c/d"]),
+        (["/a/:b/c/:d/e", "/a/b/:c/d/f", "/:v/b/c/*w"], ["/a/b/c/d/e", "/a/b/c/d/f", "/a/b/c/d/g", "/a/x/c/d/e", "/a/x/c/d/f"]),
+        (["/café/:nom", "/*x"], ["/café/thé", "/cafe/the"]),
+        (["/:id"], ["/:id", "/*", "/"]),
+    ]
+    return ([{"routes": r, "paths": p, "size": 0} for r, p in rows]
+            + [{"routes": [], "paths": [], "size": 50_000, "_name": "50,000 routes"}])
+
+
+def build():
+    return Problem(slug="route_match", title="Match HTTP routes with parameters", difficulty="hard",
+                   summary="tries, backtracking, HashMap, Option, recursion", params=['routes', 'paths', 'size'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+/// Run `work` on its own thread and fail the case if it takes longer than `seconds`.
+/// After one case ran out of time the others get 2 seconds, so the learner sees every result.
+fn guarded<T: Send + 'static>(seconds: u64, late: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+    static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let seconds = if LATE.load(std::sync::atomic::Ordering::SeqCst) { 2 } else { seconds };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(seconds)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(cause)) => match (cause.downcast_ref::<String>(), cause.downcast_ref::<&str>()) {
+            (Some(text), _) => panic!("{text}"),
+            (_, Some(text)) => panic!("{text}"),
+            _ => panic!("the solution panicked"),
+        },
+        Err(_) => {
+            LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+            panic!("{late}")
+        }
+    }
+}
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let routes: Vec<String> = gym_io::arg(args, 0);
+        let paths: Vec<String> = gym_io::arg(args, 1);
+        let size: u32 = gym_io::arg(args, 2);
+        gym_io::timed(move || guarded(10, "too slow: find must not try every route", move || {
+            let mut router = Router::new();
+            if size > 0 {
+                for i in 0..size { router.add(&format!("/team{}/item{i}/:tab", i % 100), i).unwrap(); }
+                let (mut ids, mut captures) = (0u64, 0);
+                for i in 0..size {
+                    let (id, found) = router.find(&format!("/team{}/item{i}/log", i % 100)).unwrap();
+                    ids += u64::from(id);
+                    captures += found.iter().filter(|(k, v)| k == "tab" && v == "log").count();
+                }
+                return vec![ids.to_string(), captures.to_string()];
+            }
+            let mut out = Vec::new();
+            for (i, pattern) in routes.iter().enumerate() {
+                if let Err(e) = router.add(pattern, i as u32) { out.push(format!("{e} {i}")); }
+            }
+            for path in &paths {
+                out.push(router.find(path).map_or("none".to_string(), |(id, captures)| {
+                    let mut line = id.to_string();
+                    for (k, v) in captures { line += &format!(" {k}={v}"); }
+                    line
+                }));
+            }
+            out
+        }))
+    }));
+}
+```
+
+### Editorial
+The tree merges shared prefixes, so a lookup follows edges for its own segments and ignores unrelated routes. The order of the three `if` blocks is the priority rule. Returning `None` from a branch hands control to the next block, which is the backtracking step.
+
+Literal and parameter children can both exist at every level. An adversarial table could make a search visit 2^16 nodes for a 16-segment path. Many production routers reject overlapping patterns when they are registered to rule this out.
+
+The two lifetimes on `walk` keep the borrowed route separate from the borrowed path. The search allocates only the vector of slices. Strings are created once, after a route is found.
+
+```rust
+use std::collections::HashMap;
+
+struct Route { id: u32, names: Vec<String> }
+
+#[derive(Default)]
+struct Node {
+    literal: HashMap<String, usize>,
+    param: Option<usize>,
+    rest: Option<Route>,
+    end: Option<Route>,
+}
+
+struct Router { nodes: Vec<Node> }
+
+impl Router {
+    fn new() -> Self {
+        Self { nodes: vec![Node::default()] }
+    }
+
+    fn push(&mut self) -> usize {
+        self.nodes.push(Node::default());
+        self.nodes.len() - 1
+    }
+
+    fn add(&mut self, pattern: &str, id: u32) -> Result<(), &'static str> {
+        let mut at = 0;
+        let mut names = Vec::new();
+        for part in pattern[1..].split('/') {
+            if let Some(name) = part.strip_prefix('*') {
+                names.push(name.to_owned());
+                return Self::set(&mut self.nodes[at].rest, Route { id, names });
+            }
+            at = if let Some(name) = part.strip_prefix(':') {
+                names.push(name.to_owned());
+                match self.nodes[at].param {
+                    Some(next) => next,
+                    None => {
+                        let next = self.push();
+                        self.nodes[at].param = Some(next);
+                        next
+                    }
+                }
+            } else {
+                match self.nodes[at].literal.get(part) {
+                    Some(&next) => next,
+                    None => {
+                        let next = self.push();
+                        self.nodes[at].literal.insert(part.to_owned(), next);
+                        next
+                    }
+                }
+            };
+        }
+        Self::set(&mut self.nodes[at].end, Route { id, names })
+    }
+
+    fn set(slot: &mut Option<Route>, route: Route) -> Result<(), &'static str> {
+        if slot.is_some() {
+            return Err("conflict");
+        }
+        *slot = Some(route);
+        Ok(())
+    }
+
+    fn walk<'r, 'p>(
+        &'r self, at: usize, path: Option<&'p str>, values: &mut Vec<&'p str>,
+    ) -> Option<&'r Route> {
+        let node = &self.nodes[at];
+        let path = match path {
+            Some(path) => path,
+            None => return node.end.as_ref(),
+        };
+        let (part, tail) = match path.split_once('/') {
+            Some((part, tail)) => (part, Some(tail)),
+            None => (path, None),
+        };
+        if let Some(&next) = node.literal.get(part) {
+            if let Some(route) = self.walk(next, tail, values) {
+                return Some(route);
+            }
+        }
+        if let (Some(next), false) = (node.param, part.is_empty()) {
+            values.push(part);
+            if let Some(route) = self.walk(next, tail, values) {
+                return Some(route);
+            }
+            values.pop();
+        }
+        if let (Some(route), false) = (&node.rest, path.is_empty()) {
+            values.push(path);
+            return Some(route);
+        }
+        None
+    }
+
+    fn find(&self, path: &str) -> Option<(u32, Vec<(String, String)>)> {
+        let mut values = Vec::new();
+        let route = self.walk(0, Some(path.strip_prefix('/')?), &mut values)?;
+        let captures = route.names.iter().cloned()
+            .zip(values.into_iter().map(String::from)).collect();
+        Some((route.id, captures))
+    }
+}
+```
+
+## Join neighbors in a BTreeMap
+id: merge_neighbors
+minutes: 10
+summary: Look up the entries on both sides of a key and merge ranges that touch.
+concepts: BTreeMap, range, next_back, intervals
+
+A downloader records which bytes of a file have arrived. Pieces arrive out of order. The map stores disjoint ranges as `start → end`.
+
+```rust
+use std::collections::BTreeMap;
+
+fn add(done: &mut BTreeMap<u64, u64>, mut start: u64, mut end: u64) {
+    if let Some((&s, &e)) = done.range(..=start).next_back() {
+        if e >= start {
+            start = s;
+            end = end.max(e);
+        }
+    }
+    while let Some((&s, &e)) = done.range(start..=end).next() {
+        done.remove(&s);
+        end = end.max(e);
+    }
+    done.insert(start, end);
+}
+
+fn main() {
+    let mut done = BTreeMap::new();
+    add(&mut done, 0, 10);
+    add(&mut done, 20, 30);
+    add(&mut done, 40, 50);
+    assert_eq!(done.len(), 3);
+
+    add(&mut done, 10, 20);
+    assert_eq!(done, BTreeMap::from([(0, 30), (40, 50)]));
+
+    add(&mut done, 25, 45);
+    assert_eq!(done, BTreeMap::from([(0, 50)]));
+}
+```
+
+`range(..=start).next_back()` finds the closest range that begins at or before the new one. If the two touch, the new range takes over its start. The loop then absorbs every range that begins inside the new one, including the predecessor.
+
+| Added | Before | After |
+|---|---|---|
+| 10..20 | 0..10, 20..30, 40..50 | 0..30, 40..50 |
+| 25..45 | 0..30, 40..50 | 0..50 |
+
+The pattern `(&s, &e)` copies both numbers out of the map. The borrow from `range` ends there, so `remove` can take `&mut done`. Keep `(s, e)` as references and `remove(s)` fails with E0502.
+
+Each lookup costs O(log n). Every range is removed at most once after it was inserted, so a long sequence of calls stays cheap even though a single call can remove many ranges.
+
+## Write a first-fit memory allocator
+id: first_fit
+summary: Allocate aligned blocks from one arena, detect invalid frees and merge free neighbors.
+difficulty: hard
+minutes: 35
+concepts: BTreeMap, alignment, fragmentation, allocator
+
+GPU runtimes often reserve one large region and hand out parts of it. Implement the bookkeeping for a region of `size` bytes.
+
+- `alloc(len, align)` returns the lowest offset that is a multiple of `align` and has `len` free bytes, or `None`. `len` is at least 1 and `align` is a power of two. Bytes skipped for alignment stay free.
+- `free(offset)` releases the block that starts at `offset` and returns its length. It returns `Err("invalid")` if no live block starts there, which covers double frees.
+- `free_blocks()` returns the maximal free ranges as `(offset, len)` in ascending order. Adjacent free ranges must be merged.
+
+In a region of 32 bytes, `alloc(3, 1)` gives 0 and `alloc(8, 8)` gives 8. The free blocks are then `(3, 5)` and `(16, 16)`. `alloc(5, 1)` fills the gap at 3. Sizes go up to `u64::MAX`, so an alignment calculation can overflow.
+
+### Hints
+- Keep two maps, one from offset to length for live blocks and one for free blocks.
+- Round up with checked_add(align - 1), then clear the low bits with & !(align - 1).
+- After picking a free range, remove it and put back the nonempty parts on either side.
+
+### Starter
+```rust
+struct Region {}
+
+impl Region {
+    fn new(size: u64) -> Self {
+        Self {}
+    }
+
+    fn alloc(&mut self, len: u64, align: u64) -> Option<u64> {
+        None
+    }
+
+    fn free(&mut self, offset: u64) -> Result<u64, &'static str> {
+        Err("invalid")
+    }
+
+    fn free_blocks(&self) -> Vec<(u64, u64)> {
+        Vec::new()
+    }
+}
+```
+
+### Solution
+```rust
+use std::collections::BTreeMap;
+
+struct Region {
+    free: BTreeMap<u64, u64>,
+    live: BTreeMap<u64, u64>,
+}
+
+impl Region {
+    fn new(size: u64) -> Self {
+        let mut free = BTreeMap::new();
+        if size > 0 {
+            free.insert(0, size);
+        }
+        Self { free, live: BTreeMap::new() }
+    }
+
+    fn alloc(&mut self, len: u64, align: u64) -> Option<u64> {
+        let (start, size, offset) = self.free.iter().find_map(|(&start, &size)| {
+            let offset = start.checked_add(align - 1)? & !(align - 1);
+            let skipped = offset - start;
+            (skipped <= size && size - skipped >= len).then(|| (start, size, offset))
+        })?;
+        self.free.remove(&start);
+        if offset > start {
+            self.free.insert(start, offset - start);
+        }
+        let tail = size - (offset - start) - len;
+        if tail > 0 {
+            self.free.insert(offset + len, tail);
+        }
+        self.live.insert(offset, len);
+        Some(offset)
+    }
+
+    fn free(&mut self, offset: u64) -> Result<u64, &'static str> {
+        let len = self.live.remove(&offset).ok_or("invalid")?;
+        let (mut start, mut size) = (offset, len);
+        if let Some((&prev, &prev_len)) = self.free.range(..offset).next_back() {
+            if prev + prev_len == offset {
+                start = prev;
+                size += prev_len;
+            }
+        }
+        if let Some(next_len) = self.free.remove(&(offset + len)) {
+            size += next_len;
+        }
+        self.free.insert(start, size);
+        Ok(len)
+    }
+
+    fn free_blocks(&self) -> Vec<(u64, u64)> {
+        self.free.iter().map(|(&offset, &len)| (offset, len)).collect()
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(size, ops):
+    size, live, out = int(size), {}, []
+
+    def gaps():
+        found, at = [], 0
+        for start in sorted(live):
+            if start > at:
+                found.append((at, start - at))
+            at = start + live[start]
+        return found + ([(at, size - at)] if at < size else [])
+
+    for op, a, b in ops:
+        a, b = int(a), int(b)
+        if op == "alloc":
+            answer = "none"
+            for start, length in gaps():
+                offset = (start + b - 1) // b * b
+                if offset + a <= start + length:
+                    live[offset] = a
+                    answer = str(offset)
+                    break
+        else:
+            answer = str(live.pop(a)) if a in live else "invalid"
+        out.append(answer + " | " + " ".join(f"{s}+{n}" for s, n in gaps()))
+    return out
+
+
+def cases():
+    top = 2**64 - 1
+
+    def alloc(n, align=1): return ["alloc", str(n), str(align)]
+    def free(at): return ["free", str(at), "0"]
+    mixed, state = [], 7
+    for i in range(160):
+        state = state * 48271 % 2147483647
+        mixed.append(alloc(state % 40 + 1, 1 << state % 5) if state % 3 else free(state // 7 % 32 * 8))
+    rows = [
+        (32, [alloc(3), alloc(8, 8), alloc(5), alloc(1), alloc(16, 16), free(3), free(0), free(8)]),
+        (0, [alloc(1), free(0)]),
+        (10, [alloc(10), alloc(1), free(0), free(0), alloc(11), alloc(10)]),
+        (30, [alloc(10), alloc(10), alloc(10), free(0), free(20), free(10), free(15)]),
+        (30, [alloc(10), alloc(10), alloc(10), free(10), free(0), alloc(15), alloc(20)]),
+        (64, [alloc(1), alloc(1, 64), alloc(1, 32), alloc(31, 2), alloc(30, 2), free(1), free(32)]),
+        (top, [alloc(top - 4), alloc(1, 2**63), alloc(2, 4), alloc(1), free(0), alloc(top), free(0)]),
+        (top, [alloc(2**63 + 1), alloc(5, 2**63), alloc(2**62, 2**62), free(0), alloc(2**63, 2**63)]),
+        (256, mixed),
+    ]
+    return [{"size": str(s), "ops": ops} for s, ops in rows]
+
+
+def build():
+    return Problem(slug="first_fit", title="Write a first-fit memory allocator", difficulty="hard",
+                   summary="BTreeMap, alignment, fragmentation, allocator", params=['size', 'ops'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let size: String = gym_io::arg(args, 0);
+        let ops: Vec<(String, String, String)> = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            let mut region = Region::new(size.parse().unwrap());
+            ops.iter().map(|(op, a, b)| {
+                let (a, b): (u64, u64) = (a.parse().unwrap(), b.parse().unwrap());
+                let answer = if op == "alloc" {
+                    region.alloc(a, b).map_or("none".to_string(), |at| at.to_string())
+                } else {
+                    region.free(a).map_or_else(String::from, |n| n.to_string())
+                };
+                let gaps: Vec<_> = region.free_blocks().iter().map(|(s, n)| format!("{s}+{n}")).collect();
+                format!("{answer} | {}", gaps.join(" "))
+            }).collect::<Vec<_>>()
+        })
+    }));
+}
+```
+
+### Editorial
+The free map always holds maximal ranges, so a freed block has at most one free neighbor on each side. `range(..offset).next_back()` finds the left one. The right one, if it exists, starts exactly at `offset + len`.
+
+`free` takes O(log n). First fit scans the free ranges and takes O(n) in the worst case. Production allocators group free blocks into size classes to avoid that scan, and give up the guarantee of the lowest address.
+
+Inside `find_map`, the `?` after `checked_add` skips a range whose aligned start would overflow. Comparing `size - skipped >= len` after checking `skipped <= size` avoids a sum that could overflow too.
+
+```rust
+use std::collections::BTreeMap;
+
+struct Region {
+    free: BTreeMap<u64, u64>,
+    live: BTreeMap<u64, u64>,
+}
+
+impl Region {
+    fn new(size: u64) -> Self {
+        let mut free = BTreeMap::new();
+        if size > 0 {
+            free.insert(0, size);
+        }
+        Self { free, live: BTreeMap::new() }
+    }
+
+    fn alloc(&mut self, len: u64, align: u64) -> Option<u64> {
+        let (start, size, offset) = self.free.iter().find_map(|(&start, &size)| {
+            let offset = start.checked_add(align - 1)? & !(align - 1);
+            let skipped = offset - start;
+            (skipped <= size && size - skipped >= len).then(|| (start, size, offset))
+        })?;
+        self.free.remove(&start);
+        if offset > start {
+            self.free.insert(start, offset - start);
+        }
+        let tail = size - (offset - start) - len;
+        if tail > 0 {
+            self.free.insert(offset + len, tail);
+        }
+        self.live.insert(offset, len);
+        Some(offset)
+    }
+
+    fn free(&mut self, offset: u64) -> Result<u64, &'static str> {
+        let len = self.live.remove(&offset).ok_or("invalid")?;
+        let (mut start, mut size) = (offset, len);
+        if let Some((&prev, &prev_len)) = self.free.range(..offset).next_back() {
+            if prev + prev_len == offset {
+                start = prev;
+                size += prev_len;
+            }
+        }
+        if let Some(next_len) = self.free.remove(&(offset + len)) {
+            size += next_len;
+        }
+        self.free.insert(start, size);
+        Ok(len)
+    }
+
+    fn free_blocks(&self) -> Vec<(u64, u64)> {
+        self.free.iter().map(|(&offset, &len)| (offset, len)).collect()
+    }
+}
+```
+
+# 30 · Unsafe Rust, memory layout and FFI
+Work with raw pointers and uninitialized memory behind a safe interface, state the reason each unsafe block is sound, predict the layout of a struct and call a C function.
 
 ## Raw pointers and the unsafe contract
 id: raw_pointers
@@ -11681,133 +12920,109 @@ fn pair_mut<T>(values: &mut [T], i: usize, j: usize) -> Option<(&mut T, &mut T)>
 }
 ```
 
-## Uninitialized memory with MaybeUninit
-id: uninit_memory
-minutes: 12
-summary: Store values in memory that starts uninitialized, track which slots are live and drop exactly those.
-concepts: MaybeUninit, assume_init_read, drop_in_place, Drop, invariants
+## Store a value that may be uninitialized
+id: maybe_uninit
+minutes: 13
+summary: Use MaybeUninit with a flag that records whether a value exists, and drop the value exactly once.
+concepts: unsafe, MaybeUninit, SAFETY, Drop, invariants
 
-`Vec` reserves memory before it has values to put there. Rust requires every `T` to be valid at all times, so a slot that may be empty cannot have type `T`. `MaybeUninit<T>` is a `T`-sized, `T`-aligned box that the compiler makes no assumptions about. You decide when it holds a value.
+`Option<T>` stores a value and a tag. Collections cannot afford a tag per element, so `Vec<T>` keeps one length and leaves the unused capacity uninitialized. This single slot shows the same technique at the smallest size.
 
 ```rust
 use std::mem::MaybeUninit;
-use std::ptr;
-use std::rc::Rc;
 
-struct Pair<T> {
-    slots: [MaybeUninit<T>; 2],
-    len: usize,
+struct Slot<T> {
+    full: bool, // true exactly when `value` is initialized
+    value: MaybeUninit<T>,
 }
 
-impl<T> Pair<T> {
+impl<T> Slot<T> {
     fn new() -> Self {
-        Pair { slots: [MaybeUninit::uninit(), MaybeUninit::uninit()], len: 0 }
+        Self { full: false, value: MaybeUninit::uninit() }
     }
 
-    fn push(&mut self, value: T) -> Result<(), T> {
-        if self.len == 2 {
-            return Err(value);
-        }
-        self.slots[self.len].write(value);
-        self.len += 1;
-        Ok(())
+    fn put(&mut self, value: T) -> Option<T> {
+        let old = self.take();
+        self.value.write(value);
+        self.full = true;
+        old
     }
 
-    fn pop(&mut self) -> Option<T> {
-        if self.len == 0 {
+    fn take(&mut self) -> Option<T> {
+        if !self.full {
             return None;
         }
-        self.len -= 1;
-        // SAFETY: slots below the old len are initialized. len was lowered first,
-        // so this slot is never read again.
-        Some(unsafe { self.slots[self.len].assume_init_read() })
+        self.full = false;
+        // SAFETY: `full` was true, so the value is initialized. Clearing the
+        // flag first means nothing will read or drop these bytes again.
+        Some(unsafe { self.value.assume_init_read() })
     }
 
-    fn as_slice(&self) -> &[T] {
-        // SAFETY: the first len slots are initialized, and MaybeUninit<T> has the layout of T.
-        unsafe { std::slice::from_raw_parts(self.slots.as_ptr().cast::<T>(), self.len) }
+    fn get(&self) -> Option<&T> {
+        // SAFETY: the value is initialized whenever `full` is true.
+        self.full.then(|| unsafe { self.value.assume_init_ref() })
     }
 }
 
-impl<T> Drop for Pair<T> {
+impl<T> Drop for Slot<T> {
     fn drop(&mut self) {
-        let live = ptr::slice_from_raw_parts_mut(self.slots.as_mut_ptr().cast::<T>(), self.len);
-        // SAFETY: exactly the first len slots hold values, and nothing uses them after this.
-        unsafe { ptr::drop_in_place(live) }
+        self.take();
     }
 }
 
 fn main() {
-    let token = Rc::new(());
-    let mut pair = Pair::new();
-    assert!(pair.push(Rc::clone(&token)).is_ok());
-    assert!(pair.push(Rc::clone(&token)).is_ok());
-    assert!(pair.push(Rc::clone(&token)).is_err());
-    assert_eq!(Rc::strong_count(&token), 3);
-    assert_eq!(pair.as_slice().len(), 2);
-
-    drop(pair.pop());
-    assert_eq!(Rc::strong_count(&token), 2);
-    drop(pair);
-    assert_eq!(Rc::strong_count(&token), 1);
+    let mut slot = Slot::new();
+    assert_eq!(slot.get(), None);
+    assert_eq!(slot.put(String::from("a")), None);
+    assert_eq!(slot.put(String::from("b")), Some("a".into()));
+    assert_eq!(slot.get().map(String::as_str), Some("b"));
+    assert_eq!(slot.take(), Some("b".into()));
+    assert_eq!(slot.take(), None);
 }
 ```
 
-**One invariant carries the type.** Slots `0..len` hold initialized values and slots `len..2` do not. Every method starts by relying on that sentence and ends with it true again. Each `SAFETY` comment refers back to it.
+`assume_init_read` copies the bytes out and leaves them in place. After the call two copies of the same `String` exist, both pointing at one heap buffer. Only one may be used. Clearing `full` retires the copy in the slot.
 
-| Operation | What it does to the slot | Safe? |
-|---|---|---|
-| `MaybeUninit::uninit()` | Reserves space, writes nothing | Yes |
-| `slot.write(value)` | Moves the value in. Does not drop what was there. | Yes |
-| `slot.assume_init_read()` | Copies the bits out as a `T`. The slot must be treated as empty afterwards. | No |
-| `ptr::drop_in_place(ptr)` | Runs the destructor of the value without moving it | No |
+`MaybeUninit<T>` never drops its contents. Without the `Drop` implementation a slot that still holds a string would leak it. Leaking is safe in Rust's sense. Dropping the same string twice is undefined behavior.
 
-**`MaybeUninit` never drops.** The compiler does not know whether a slot holds a value, so it runs no destructor for it. That makes the `Drop` impl mandatory. Without it, values still in the pair when it goes out of scope would leak. The program uses `Rc` handles as probes: the strong count shows how many are alive. The rejected third push returns its handle inside `Err`, and the temporary is dropped at the end of that statement.
+The comment on `full` states the invariant, and each `SAFETY` comment refers to it. The fields are private, so only the code in this module can break it. That is the usual shape of sound unsafe code: a small module with one invariant and a safe interface.
 
-**Order of updates.** `pop` lowers `len` before it reads. If the read were followed by code that could panic, the pair would already describe itself correctly, and its destructor would not drop the popped value a second time. Writing the bookkeeping first is the habit that keeps unsafe containers correct when something unwinds.
+An `unsafe` block turns off no checks for ordinary references. It permits a few extra operations and makes you responsible for their rules. [Miri](https://github.com/rust-lang/miri) runs a program in an interpreter that detects many violations. With a nightly toolchain, use `cargo +nightly miri run`.
 
-**Reading uninitialized memory is undefined behavior**, even for integers. The whole point of the type is that an accident now requires an explicit unsafe call that names the assumption: `assume_init`.
-
-## Build a fixed-capacity vector
-id: array_vec
-summary: Implement a vector that lives in an inline array of MaybeUninit slots and drops only the values it holds.
+## Build a vector without heap allocation
+id: inline_vec
+summary: Implement a fixed-capacity vector on MaybeUninit that drops every element exactly once.
 difficulty: hard
-minutes: 30
-concepts: MaybeUninit, const generics, Drop, swap_remove, drop_in_place
+minutes: 45
+concepts: unsafe, MaybeUninit, ptr::copy, Drop, slices
 
-`ArrayVec<T, N>` stores up to `N` values inside itself, with no heap allocation. Embedded code and hot paths use this shape for small buffers. Implement:
+Real-time and embedded code often needs a list that never allocates. Implement `InlineVec<T, N>`, which stores up to `N` elements inside the struct.
 
-- `new()`, an empty vector.
-- `push(value) -> Result<(), T>`, which hands the value back when the vector is full.
-- `pop() -> Option<T>`.
-- `swap_remove(index) -> Option<T>`, which removes the element at `index` and moves the last element into its place. It returns `None` for an index that is out of range.
-- `truncate(len)`, which drops the elements from `len` onward and does nothing if `len` is not smaller than the current length.
-- `as_slice()` and `len()`.
-- `Drop`, which drops the remaining elements.
+- `push` returns `Err(value)` when the vector is full.
+- `pop` removes the last element.
+- `remove(i)` returns the element at `i` and shifts the later ones left by one. Return `None` if `i` is out of range.
+- `as_slice` returns the elements in order as one contiguous slice.
+- Dropping the vector drops the remaining elements once each. A removed element belongs to the caller.
 
-The grader fills the vector with values that count how many of them are alive. With capacity 4, pushing 1, 2 and 3 and calling `swap_remove(0)` returns 1 and leaves `[3, 2]` with two values alive. After the vector is dropped, none may be alive. A value dropped twice or never is reported.
+`T` has no `Copy`, `Clone` or `Default` bound. Write a `SAFETY` comment for each unsafe block. The grader counts drops per element and checks that the storage is inside the struct. The struct definition stays as given.
 
 ### Hints
-- std::array::from_fn(|_| MaybeUninit::uninit()) builds the slot array for any N in safe code.
-- In swap_remove, read the removed value out, then move the last slot's bits into the hole with assume_init_read and write. Lower len so the last slot counts as empty.
-- truncate and Drop can share one helper that calls drop_in_place on a raw slice of the live tail.
+- The invariant is that items[..len] is initialized and items[len..] is not.
+- An array of MaybeUninit<T> has the same layout as [T; N], so a pointer to it can be cast to *const T.
+- In remove, read the element first and then move the tail with std::ptr::copy, which allows overlapping ranges.
 
 ### Starter
 ```rust
 use std::mem::MaybeUninit;
 
-struct ArrayVec<T, const N: usize> {
-    slots: [MaybeUninit<T>; N],
+struct InlineVec<T, const N: usize> {
     len: usize,
+    items: [MaybeUninit<T>; N],
 }
 
-impl<T, const N: usize> ArrayVec<T, N> {
+impl<T, const N: usize> InlineVec<T, N> {
     fn new() -> Self {
-        ArrayVec { slots: std::array::from_fn(|_| MaybeUninit::uninit()), len: 0 }
-    }
-
-    fn len(&self) -> usize {
-        self.len
+        Self { len: 0, items: std::array::from_fn(|_| MaybeUninit::uninit()) }
     }
 
     fn push(&mut self, value: T) -> Result<(), T> {
@@ -11818,11 +13033,8 @@ impl<T, const N: usize> ArrayVec<T, N> {
         None
     }
 
-    fn swap_remove(&mut self, index: usize) -> Option<T> {
+    fn remove(&mut self, i: usize) -> Option<T> {
         None
-    }
-
-    fn truncate(&mut self, len: usize) {
     }
 
     fn as_slice(&self) -> &[T] {
@@ -11835,76 +13047,56 @@ impl<T, const N: usize> ArrayVec<T, N> {
 ```rust
 use std::mem::MaybeUninit;
 
-// Invariant: slots[..len] are initialized, slots[len..] are not.
-struct ArrayVec<T, const N: usize> {
-    slots: [MaybeUninit<T>; N],
+// Invariant: items[..len] is initialized and items[len..] is not.
+struct InlineVec<T, const N: usize> {
     len: usize,
+    items: [MaybeUninit<T>; N],
 }
 
-impl<T, const N: usize> ArrayVec<T, N> {
+impl<T, const N: usize> InlineVec<T, N> {
     fn new() -> Self {
-        ArrayVec { slots: std::array::from_fn(|_| MaybeUninit::uninit()), len: 0 }
-    }
-
-    fn len(&self) -> usize {
-        self.len
+        Self { len: 0, items: std::array::from_fn(|_| MaybeUninit::uninit()) }
     }
 
     fn push(&mut self, value: T) -> Result<(), T> {
         if self.len == N {
             return Err(value);
         }
-        self.slots[self.len].write(value);
+        self.items[self.len].write(value);
         self.len += 1;
         Ok(())
     }
 
     fn pop(&mut self) -> Option<T> {
-        if self.len == 0 {
-            return None;
-        }
-        self.len -= 1;
-        // SAFETY: the slot was initialized, and lowering len marks it empty.
-        Some(unsafe { self.slots[self.len].assume_init_read() })
+        self.remove(self.len.checked_sub(1)?)
     }
 
-    fn swap_remove(&mut self, index: usize) -> Option<T> {
-        if index >= self.len {
+    fn remove(&mut self, i: usize) -> Option<T> {
+        if i >= self.len {
             return None;
         }
         self.len -= 1;
-        // SAFETY: index and the old last slot are both initialized. After the two reads
-        // the last slot counts as empty, and the hole at index is refilled unless it was the last.
+        // SAFETY: i was below the old length, so items[i] is initialized. The
+        // copy covers items[i + 1..=len], which is initialized and in bounds.
+        // Afterwards items[len] is a stale copy that the shorter length excludes.
         unsafe {
-            let removed = self.slots[index].assume_init_read();
-            if index != self.len {
-                let last = self.slots[self.len].assume_init_read();
-                self.slots[index].write(last);
-            }
-            Some(removed)
+            let value = self.items[i].assume_init_read();
+            let at = self.items.as_mut_ptr().add(i);
+            std::ptr::copy(at.add(1), at, self.len - i);
+            Some(value)
         }
-    }
-
-    fn truncate(&mut self, len: usize) {
-        if len >= self.len {
-            return;
-        }
-        let first = self.slots[len..].as_mut_ptr().cast::<T>();
-        let tail = std::ptr::slice_from_raw_parts_mut(first, self.len - len);
-        self.len = len;
-        // SAFETY: the tail was initialized, and len already excludes it.
-        unsafe { std::ptr::drop_in_place(tail) }
     }
 
     fn as_slice(&self) -> &[T] {
-        // SAFETY: the first len slots are initialized, and MaybeUninit<T> has the layout of T.
-        unsafe { std::slice::from_raw_parts(self.slots.as_ptr().cast::<T>(), self.len) }
+        // SAFETY: the first len items are initialized, contiguous and have the
+        // layout of T. The borrow of self prevents changes while the slice lives.
+        unsafe { std::slice::from_raw_parts(self.items.as_ptr().cast::<T>(), self.len) }
     }
 }
 
-impl<T, const N: usize> Drop for ArrayVec<T, N> {
+impl<T, const N: usize> Drop for InlineVec<T, N> {
     fn drop(&mut self) {
-        self.truncate(0);
+        while self.pop().is_some() {}
     }
 }
 ```
@@ -11914,200 +13106,175 @@ impl<T, const N: usize> Drop for ArrayVec<T, N> {
 from gymkit.spec import Problem
 
 
-def reference(capacity, ops):
-    items, out = [], []
-    for op, value in ops:
-        if op == 0:
-            ok = len(items) < capacity
-            if ok:
-                items.append(value)
-            result = int(ok)
-        elif op == 1:
-            result = items.pop() if items else -1
-        elif op == 2:
-            if 0 <= value < len(items):
-                result = items[value]
-                last = items.pop()
-                if value < len(items):
-                    items[value] = last
+def reference(size, ops):
+    items, out, made = [], [], 0
+    for op, i in ops:
+        if op == "push":
+            if len(items) == size:
+                out.append(f"full {made}")
             else:
-                result = -1
+                items.append(made)
+                out.append("ok")
+            made += 1
+        elif op == "pop":
+            out.append(str(items.pop()) if items else "none")
         else:
-            del items[max(value, 0):]
-            result = len(items)
-        out.append([result, len(items)])
-    return [out, items, 0]
+            out.append(str(items.pop(i)) if i < len(items) else "none")
+        out[-1] += " " + str(items).replace(" ", "")
+    return out + ["stored inline", "each dropped once"]
 
 
 def cases():
-    churn = [((i * 5) % 4 if i % 3 else 0, (i * 7) % 19) for i in range(4000)]
-    return [{"capacity": c, "ops": o} for c, o in [
-        (4, [(0, 1), (0, 2), (0, 3), (2, 0)]), (4, []), (1, [(0, 9), (0, 8), (1, 0), (1, 0), (0, 7)]),
-        (4, [(0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (3, 2), (3, 9), (0, 6), (3, 0), (1, 0)]),
-        (4, [(2, 0), (0, 5), (2, 1), (2, 0), (2, 0)]), (16, [(0, i) for i in range(20)] + [(2, 15), (2, 0), (2, 7), (3, 3)]),
-        (4, [(0, 1), (0, 2), (2, 1), (2, 0), (0, 3), (0, 4), (0, 5), (2, 1)]), (16, churn)]]
+    push, pop = ["push", 0], ["pop", 0]
+    def remove(i): return ["remove", i]
+    mixed, state = [], 11
+    for _ in range(200):
+        state = state * 48271 % 2147483647
+        mixed.append([push, push, push, pop, remove(state // 9 % 9)][state % 5])
+    rows = [
+        (4, []),
+        (4, [push, push, push]),
+        (4, [push, push, pop, pop, pop]),
+        (4, [push] * 5 + [pop, push]),
+        (4, [push] * 4 + [remove(0), remove(2), remove(2), remove(1), remove(0), remove(0)]),
+        (4, [push, push, push, remove(1), push, push, remove(3)]),
+        (0, [push, pop, remove(0)]),
+        (1, [push, remove(1), remove(0), push, push]),
+        (8, mixed),
+    ]
+    return [{"size": s, "ops": ops} for s, ops in rows]
 
 
 def build():
-    return Problem(slug="array_vec", title="Build a fixed-capacity vector", difficulty="hard",
-                   summary="MaybeUninit, const generics, Drop, swap_remove, drop_in_place", params=["capacity", "ops"],
-                   reference=reference, functional_cases=cases)
+    return Problem(slug="inline_vec", title="Build a vector without heap allocation", difficulty="hard",
+                   summary="unsafe, MaybeUninit, ptr::copy, Drop, slices", params=['size', 'ops'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
 include!("solution.rs");
 
-mod support {
-    use std::cell::Cell;
-    use std::rc::Rc;
+thread_local! { static DROPS: std::cell::RefCell<Vec<usize>> = Default::default(); }
 
-    pub struct Tracked {
-        pub value: i64,
-        alive: Rc<Cell<i64>>,
-        dropped: bool,
-    }
+struct Token(usize);
 
-    impl Tracked {
-        pub fn new(value: i64, alive: &Rc<Cell<i64>>) -> Tracked {
-            alive.set(alive.get() + 1);
-            Tracked { value, alive: Rc::clone(alive), dropped: false }
-        }
-    }
-
-    impl Drop for Tracked {
-        fn drop(&mut self) {
-            assert!(!self.dropped, "a value was dropped twice");
-            self.dropped = true;
-            self.alive.set(self.alive.get() - 1);
-        }
-    }
-
-    pub fn counter() -> Rc<Cell<i64>> {
-        Rc::new(Cell::new(0))
+impl Token {
+    fn new() -> Self {
+        DROPS.with(|d| { d.borrow_mut().push(0); Token(d.borrow().len() - 1) })
     }
 }
 
-fn run<const N: usize>(ops: &[(i32, i64)]) -> (Vec<(i64, i64)>, Vec<i64>, i64) {
-    let alive = support::counter();
-    let mut items: ArrayVec<support::Tracked, N> = ArrayVec::new();
-    let mut out = Vec::new();
-    for &(op, value) in ops {
-        let result = match op {
-            0 => items.push(support::Tracked::new(value, &alive)).is_ok() as i64,
-            1 => items.pop().map_or(-1, |t| t.value),
-            2 => items.swap_remove(value as usize).map_or(-1, |t| t.value),
-            _ => {
-                items.truncate(value as usize);
-                items.len() as i64
-            }
-        };
-        assert_eq!(alive.get(), items.len() as i64, "live values do not match len");
-        out.push((result, items.len() as i64));
+impl Drop for Token {
+    fn drop(&mut self) {
+        DROPS.with(|d| match d.borrow_mut().get_mut(self.0) {
+            Some(count) => *count += 1,
+            None => panic!("dropped an uninitialized element"),
+        });
     }
-    let left: Vec<i64> = items.as_slice().iter().map(|t| t.value).collect();
-    drop(items);
-    (out, left, alive.get())
+}
+
+fn check<const N: usize>(ops: &[(String, usize)]) -> Vec<String> {
+    DROPS.with(|d| d.borrow_mut().clear());
+    let mut out = Vec::new();
+    {
+        let mut items = InlineVec::<Token, N>::new();
+        for (op, i) in ops {
+            let answer = match op.as_str() {
+                "push" => items.push(Token::new()).map_or_else(|t| format!("full {}", t.0), |_| "ok".into()),
+                "pop" => items.pop().map_or("none".into(), |t| t.0.to_string()),
+                _ => items.remove(*i).map_or("none".into(), |t| t.0.to_string()),
+            };
+            let ids: Vec<_> = items.as_slice().iter().map(|t| t.0.to_string()).collect();
+            out.push(format!("{answer} [{}]", ids.join(",")));
+        }
+    }
+    let inline = std::mem::size_of::<InlineVec<[u64; 4], 8>>() >= 256;
+    out.push(if inline { "stored inline" } else { "stored elsewhere" }.into());
+    out.push(DROPS.with(|d| {
+        let drops = d.borrow();
+        match drops.iter().position(|&n| n != 1) {
+            Some(id) => format!("element {id} dropped {} times", drops[id]),
+            None => "each dropped once".into(),
+        }
+    }));
+    out
 }
 
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        let capacity: usize = gym_io::arg(args, 0);
-        let ops: Vec<(i32, i64)> = gym_io::arg(args, 1);
-        gym_io::timed(move || match capacity {
-            1 => run::<1>(&ops),
-            4 => run::<4>(&ops),
-            _ => run::<16>(&ops),
+        let size: usize = gym_io::arg(args, 0);
+        let ops: Vec<(String, usize)> = gym_io::arg(args, 1);
+        gym_io::timed(move || match size {
+            0 => check::<0>(&ops),
+            1 => check::<1>(&ops),
+            4 => check::<4>(&ops),
+            _ => check::<8>(&ops),
         })
     }));
 }
 ```
 
 ### Editorial
-The comment above the struct states the invariant, and every method can be checked against it in isolation.
+All the code relies on one invariant. `remove` shortens the vector before it touches memory. If something panicked halfway, the worst result would be a leaked element, never one that is dropped twice.
 
-`push` uses the safe `write`, which moves the value in without dropping the slot's previous contents. That is correct here because slots at or past `len` hold nothing.
+After the copy, the last old position still holds the bytes of an element that moved left. Those bytes count as uninitialized because they lie beyond `len`, so nothing drops them.
 
-`pop` and `swap_remove` lower `len` first and then read. `assume_init_read` makes a bitwise copy and leaves the bits in place. The copy is now the only owner, and the slot must be treated as empty. In `swap_remove` the last element is read the same way and written into the hole. When `index` is the last position there is nothing to move, and skipping the move avoids reading the slot twice.
+`ptr::copy` behaves like C's `memmove`. `copy_nonoverlapping` would be undefined behavior here, since source and destination overlap whenever the tail has more than one element.
 
-`truncate` builds a raw `*mut [T]` over the tail and calls `drop_in_place`, which runs each destructor where the value sits. `len` is updated before the destructors run. If one of them panics, the vector no longer claims those slots, so they cannot be dropped again during unwinding. Some values may leak in that case, which is safe. A double drop would not be.
-
-`Drop` reuses `truncate(0)`. Without this impl the vector would leak everything it holds, because `MaybeUninit` has no destructor.
-
-The harness counts live values after every operation and marks each value when it is dropped. That catches a leak, a double drop and an element left behind in a slot the vector no longer tracks. Run a type like this under Miri as well, since reading a slot that was never written may not fail on its own.
+`pop` and `drop` reuse `remove`, which leaves two unsafe blocks to review. The grader detects missing and repeated drops. It cannot prove the absence of undefined behavior, so run your version under Miri as well.
 
 ```rust
 use std::mem::MaybeUninit;
 
-// Invariant: slots[..len] are initialized, slots[len..] are not.
-struct ArrayVec<T, const N: usize> {
-    slots: [MaybeUninit<T>; N],
+// Invariant: items[..len] is initialized and items[len..] is not.
+struct InlineVec<T, const N: usize> {
     len: usize,
+    items: [MaybeUninit<T>; N],
 }
 
-impl<T, const N: usize> ArrayVec<T, N> {
+impl<T, const N: usize> InlineVec<T, N> {
     fn new() -> Self {
-        ArrayVec { slots: std::array::from_fn(|_| MaybeUninit::uninit()), len: 0 }
-    }
-
-    fn len(&self) -> usize {
-        self.len
+        Self { len: 0, items: std::array::from_fn(|_| MaybeUninit::uninit()) }
     }
 
     fn push(&mut self, value: T) -> Result<(), T> {
         if self.len == N {
             return Err(value);
         }
-        self.slots[self.len].write(value);
+        self.items[self.len].write(value);
         self.len += 1;
         Ok(())
     }
 
     fn pop(&mut self) -> Option<T> {
-        if self.len == 0 {
-            return None;
-        }
-        self.len -= 1;
-        // SAFETY: the slot was initialized, and lowering len marks it empty.
-        Some(unsafe { self.slots[self.len].assume_init_read() })
+        self.remove(self.len.checked_sub(1)?)
     }
 
-    fn swap_remove(&mut self, index: usize) -> Option<T> {
-        if index >= self.len {
+    fn remove(&mut self, i: usize) -> Option<T> {
+        if i >= self.len {
             return None;
         }
         self.len -= 1;
-        // SAFETY: index and the old last slot are both initialized. After the two reads
-        // the last slot counts as empty, and the hole at index is refilled unless it was the last.
+        // SAFETY: i was below the old length, so items[i] is initialized. The
+        // copy covers items[i + 1..=len], which is initialized and in bounds.
+        // Afterwards items[len] is a stale copy that the shorter length excludes.
         unsafe {
-            let removed = self.slots[index].assume_init_read();
-            if index != self.len {
-                let last = self.slots[self.len].assume_init_read();
-                self.slots[index].write(last);
-            }
-            Some(removed)
+            let value = self.items[i].assume_init_read();
+            let at = self.items.as_mut_ptr().add(i);
+            std::ptr::copy(at.add(1), at, self.len - i);
+            Some(value)
         }
-    }
-
-    fn truncate(&mut self, len: usize) {
-        if len >= self.len {
-            return;
-        }
-        let first = self.slots[len..].as_mut_ptr().cast::<T>();
-        let tail = std::ptr::slice_from_raw_parts_mut(first, self.len - len);
-        self.len = len;
-        // SAFETY: the tail was initialized, and len already excludes it.
-        unsafe { std::ptr::drop_in_place(tail) }
     }
 
     fn as_slice(&self) -> &[T] {
-        // SAFETY: the first len slots are initialized, and MaybeUninit<T> has the layout of T.
-        unsafe { std::slice::from_raw_parts(self.slots.as_ptr().cast::<T>(), self.len) }
+        // SAFETY: the first len items are initialized, contiguous and have the
+        // layout of T. The borrow of self prevents changes while the slice lives.
+        unsafe { std::slice::from_raw_parts(self.items.as_ptr().cast::<T>(), self.len) }
     }
 }
 
-impl<T, const N: usize> Drop for ArrayVec<T, N> {
+impl<T, const N: usize> Drop for InlineVec<T, N> {
     fn drop(&mut self) {
-        self.truncate(0);
+        while self.pop().is_some() {}
     }
 }
 ```
@@ -12498,7 +13665,7 @@ A push builds the node with its outward link already set, hooks it to the old en
 
 `Drop` reuses `pop_front`, which keeps all the pointer logic in one place. Popping also drops each value, so the grader's counters reach the number of pushes. Without the implementation nothing is reported at compile time. The nodes stay allocated, and the grader counts them as leaks.
 
-This is how `std::collections::LinkedList` is built. In practice `VecDeque` is faster for almost every workload, because its elements sit next to each other in memory. A linked list earns its place when you need to splice lists or remove a node through a handle in constant time, as the LRU cache at the end of the course does with indices.
+This is how `std::collections::LinkedList` is built. In practice `VecDeque` is faster for almost every workload, because its elements sit next to each other in memory. A linked list earns its place when you need to splice lists or remove a node through a handle in constant time, as the LRU cache in chapter 29 does with indices.
 
 ```rust
 use std::marker::PhantomData;
@@ -12801,79 +13968,51 @@ fn solve(fields: &[(usize, usize)]) -> (Vec<usize>, usize, usize) {
 }
 ```
 
-## Call C and be called from C
-id: ffi_calls
-minutes: 10
-summary: Declare C functions, convert strings at the boundary and pass a Rust function to C as a callback.
-concepts: extern "C", FFI, CString, CStr, callbacks, no_mangle
-
-Rust can call any library that exposes a C interface, and C can call Rust. The compiler cannot check a foreign function's signature or behavior, so every call is unsafe and every declaration is a promise you make by hand.
+## Call a C function
+id: call_c
+minutes: 9
+summary: Declare a C function, pass it a valid pointer and wrap the call in a safe Rust function.
+concepts: FFI, extern "C", CString, CStr, raw pointers
 
 ```rust
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{CStr, CString};
+use std::os::raw::{c_char, c_int};
 
 extern "C" {
-    fn strlen(text: *const c_char) -> usize;
-    fn abs(value: c_int) -> c_int;
-    fn qsort(
-        base: *mut c_void,
-        count: usize,
-        width: usize,
-        compare: extern "C" fn(*const c_void, *const c_void) -> c_int,
-    );
+    fn atoi(text: *const c_char) -> c_int;
+    fn getenv(name: *const c_char) -> *const c_char;
 }
 
-extern "C" fn descending(a: *const c_void, b: *const c_void) -> c_int {
-    // SAFETY: qsort passes pointers to two elements of the i32 array given below.
-    let (a, b) = unsafe { (*a.cast::<i32>(), *b.cast::<i32>()) };
-    b.cmp(&a) as c_int
-}
-
-fn c_length(text: &str) -> Option<usize> {
-    let owned = CString::new(text).ok()?;
-    // SAFETY: owned is NUL-terminated and lives until after the call.
-    Some(unsafe { strlen(owned.as_ptr()) })
-}
-
-#[no_mangle]
-pub extern "C" fn gym_add(a: c_int, b: c_int) -> c_int {
-    a.wrapping_add(b)
+fn parse_prefix(text: &str) -> Option<i32> {
+    let text = CString::new(text).ok()?;
+    // SAFETY: the pointer refers to a string that ends in a zero byte and
+    // stays alive until the end of this function.
+    Some(unsafe { atoi(text.as_ptr()) })
 }
 
 fn main() {
-    assert_eq!(c_length("café"), Some(5));
-    assert_eq!(c_length("a\0b"), None);
-    assert_eq!(unsafe { abs(-7) }, 7);
+    assert_eq!(parse_prefix("42 apples"), Some(42));
+    assert_eq!(parse_prefix("4\u{0}2"), None);
 
-    let mut values = [3, 9, 1, 7];
-    // SAFETY: the pointer, count and width describe the array, and descending reads i32 values.
-    unsafe {
-        qsort(values.as_mut_ptr().cast(), values.len(), std::mem::size_of::<i32>(), descending);
-    }
-    assert_eq!(values, [9, 7, 3, 1]);
-
-    let bytes = b"from C\0rest";
-    let text = CStr::from_bytes_until_nul(bytes).unwrap();
-    assert_eq!(text.to_str(), Ok("from C"));
-
-    let call: extern "C" fn(c_int, c_int) -> c_int = gym_add;
-    assert_eq!(call(2, 3), 5);
+    // SAFETY: the name is a valid C string. A nonnull result points to a C
+    // string, and this program never changes its environment.
+    let path = unsafe {
+        let found = getenv(b"PATH\0".as_ptr().cast());
+        if found.is_null() { None } else { Some(CStr::from_ptr(found).to_owned()) }
+    };
+    assert_eq!(path.is_some(), std::env::var_os("PATH").is_some());
 }
 ```
 
-**Declaring foreign functions.** The `extern "C"` block lists functions from the C standard library, which every Rust program on a hosted platform links already. `"C"` selects the platform's C calling convention. The types come from `std::ffi`: `c_int` is whatever `int` is on the target, and `c_char` is `i8` or `u8` depending on the platform. If a declaration disagrees with the real function, the call is undefined behavior and nothing warns you. Projects generate these blocks from header files with bindgen. In the 2024 edition the block itself is written `unsafe extern "C"`.
+The compiler believes the declaration. If you write the wrong argument type, the program still builds and the call misbehaves. Tools such as `bindgen` generate declarations from C headers to avoid that.
 
-**Strings.** A Rust `&str` has a length and may contain zero bytes. A C string is a pointer to bytes that end at the first zero. `CString::new` copies the text, appends the terminator and fails if the text contains an interior zero. `as_ptr` lends the pointer, so the `CString` must stay alive during the call. Binding it to `owned` guarantees that. Calling `CString::new(text).unwrap().as_ptr()` in one expression drops the string at the end of the statement and leaves a dangling pointer. `CStr` is the borrowed form, for text that C gives you.
+A Rust `&str` stores a length, and C expects a zero byte at the end. `CString::new` copies the text and appends the zero. It returns an error if the text already contains one, because C would see a shorter string.
 
-**Callbacks.** `extern "C" fn descending` is a Rust function compiled with the C calling convention. `qsort` calls it with untyped pointers, and the function casts them back. A panic must not travel through C frames. Since Rust 1.81 a panic that reaches the edge of an `extern "C"` function aborts the process.
+`CString::new(text).unwrap().as_ptr()` on its own line is a classic bug. The temporary `CString` is dropped at the end of the statement and leaves a dangling pointer. Bind the string to a variable that outlives the call.
 
-**Exporting.** `#[no_mangle]` keeps the symbol name `gym_add` so a C program can link against it with the declaration `int gym_add(int, int);`. Build a library for C callers with `crate-type = ["cdylib"]` or `["staticlib"]` in `Cargo.toml`.
+`CStr::from_ptr` borrows memory owned by C, and `to_owned` copies it. Always find out who frees a returned pointer. Here the environment owns it, so Rust must not free it.
 
-**Data across the boundary.** Only types with a defined C layout may cross: integers, floats, raw pointers, `#[repr(C)]` structs and `Option` of a reference or function pointer. A `String`, a `Vec` or a default-layout struct must be converted or passed as an opaque pointer made with `Box::into_raw`.
-
-The pattern for a safe binding is always the one in `c_length`: a safe Rust function validates its arguments, makes one unsafe call with a `SAFETY` comment and converts the result to Rust types.
-
-# 30 · Panics, unwinding and failure isolation
+# 31 · Panics, unwinding and failure isolation
 Follow what runs when a thread panics, contain a failure at a boundary and decide when a panic is the right response.
 
 ## What happens during a panic
@@ -12956,7 +14095,7 @@ fn main() {
 
 **Poisoning.** The worker panics while it holds the mutex guard. Unwinding drops the guard, which releases the lock and marks it poisoned. Later calls to `lock` return `Err` so that other threads do not silently read data whose update was interrupted. `unwrap()` on that result propagates the failure, which is the usual choice. `into_inner` on the error gives you the guard when you know how to repair the data or the data cannot be half-updated, as with the single `push` here.
 
-**Exception safety.** Code that must uphold an invariant across a call that may panic should finish its own bookkeeping first. The fixed-capacity vector in chapter 29 lowered `len` before running destructors for that reason. A panic inside a destructor that is itself running because of a panic aborts the process.
+**Exception safety.** Code that must uphold an invariant across a call that may panic should finish its own bookkeeping first. The fixed-capacity vector in chapter 30 shortens itself before it touches its memory for that reason. A panic inside a destructor that is itself running because of a panic aborts the process.
 
 ## Run jobs and report each panic
 id: job_outcomes
@@ -13101,8 +14240,8 @@ fn run_all(jobs: Vec<Job>) -> Vec<Result<i32, String>> {
 }
 ```
 
-# 31 · Locks, condition variables and compare-and-swap
-Decide what may cross a thread boundary, wait for a condition without spinning and build a lock from one atomic flag.
+# 32 · Shared state between threads
+Decide what may cross a thread boundary, wait for a condition without spinning, hand out work as threads become free and keep slow work outside a lock.
 
 ## Send, Sync and lock ordering
 id: send_sync
@@ -13197,133 +14336,105 @@ A struct is `Send` or `Sync` when all of its fields are. `thread::spawn` require
 
 Hold a guard for as little code as possible, never across a blocking call such as I/O or `recv`, and never while calling code you did not write.
 
-## Wait for a condition with Condvar
+## Sleep until a condition holds
 id: condvar_wait
-minutes: 10
-summary: Block a thread until shared state changes, recheck the condition in a loop and signal shutdown.
-concepts: Condvar, Mutex, wait, notify_one, notify_all, spurious wakeups
+minutes: 12
+summary: Pair a Mutex with a Condvar and check the condition again after every wakeup.
+concepts: Condvar, Mutex, wait_while, notify_all, spurious wakeup
 
-A thread that needs something another thread will produce must wait. Checking in a loop wastes a core. A condition variable lets the thread sleep and be woken when the state it cares about may have changed.
+A server starts four workers and must not accept traffic until all of them have loaded their data. Checking a counter in a loop would burn a core. A `Condvar` lets the server sleep until a worker changes the counter.
 
 ```rust
-use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Condvar, Mutex};
 use std::thread;
 
-#[derive(Default)]
-struct State {
-    items: VecDeque<u32>,
-    closed: bool,
-}
+struct Pending { left: Mutex<usize>, changed: Condvar }
 
-#[derive(Default)]
-struct Mailbox {
-    state: Mutex<State>,
-    ready: Condvar,
+impl Pending {
+    fn new(n: usize) -> Self {
+        Self { left: Mutex::new(n), changed: Condvar::new() }
+    }
+
+    fn done(&self) {
+        let mut left = self.left.lock().unwrap();
+        *left -= 1;
+        if *left == 0 {
+            self.changed.notify_all();
+        }
+    }
+
+    fn wait(&self) {
+        let left = self.left.lock().unwrap();
+        let left = self.changed.wait_while(left, |n| *n > 0).unwrap();
+        assert_eq!(*left, 0);
+    }
 }
 
 fn main() {
-    let mailbox = Arc::new(Mailbox::default());
-
-    let consumer = {
-        let mailbox = Arc::clone(&mailbox);
-        thread::spawn(move || {
-            let mut total = 0;
-            loop {
-                let mut state = mailbox.state.lock().unwrap();
-                while state.items.is_empty() && !state.closed {
-                    state = mailbox.ready.wait(state).unwrap();
-                }
-                match state.items.pop_front() {
-                    Some(value) => total += value,
-                    None => return total,
-                }
-            }
-        })
-    };
-
-    for n in 1..=100 {
-        mailbox.state.lock().unwrap().items.push_back(n);
-        mailbox.ready.notify_one();
-    }
-    mailbox.state.lock().unwrap().closed = true;
-    mailbox.ready.notify_all();
-
-    assert_eq!(consumer.join().unwrap(), 5050);
+    let pending = Pending::new(4);
+    let loaded = Mutex::new(Vec::new());
+    thread::scope(|s| {
+        for id in 0..4 {
+            let (pending, loaded) = (&pending, &loaded);
+            s.spawn(move || {
+                loaded.lock().unwrap().push(id);
+                pending.done();
+            });
+        }
+        pending.wait();
+        assert_eq!(loaded.lock().unwrap().len(), 4);
+    });
 }
 ```
 
-**A condition variable always works with a mutex.** The mutex protects the state. The `Condvar` holds no data: it is a place for threads to sleep.
+`wait_while` takes the guard, releases the mutex and sleeps as one step. When it wakes it locks the mutex again and evaluates the closure. It returns only when the closure is false. A plain `wait` can return with no notification at all, so it needs a loop around it.
 
-**`wait` does three things.** It releases the mutex, puts the thread to sleep and, once woken, locks the mutex again before returning the guard. The release and the sleep happen as one atomic step. If they were separate, a producer could push and notify in the gap, and the consumer would sleep through the only signal.
+Follow the case where all workers finish before the server calls `wait`. The notification reaches nobody and is not stored. The server still returns at once because it checks the count before sleeping. The count is the state. The notification only says that it may have changed.
 
-**Always wait in a loop.** `wait` may return although nobody called notify, which is called a spurious wakeup. Another consumer may also have taken the item first. So the condition is checked again after every wakeup: `while state.items.is_empty() && !state.closed`. The method `wait_while(guard, |state| ...)` packages the same loop.
+Change the count while holding the mutex. If `left` were an atomic changed without the lock, a worker could update it and notify between the server's check and its sleep. The server would then sleep forever.
 
-**Shutdown is part of the condition.** The consumer sleeps while there is nothing to do and no reason to stop. When the producer sets `closed` it calls `notify_all`, because every waiting thread must learn about it. The consumer drains what is left and returns only when `pop_front` finds the queue empty.
+`notify_one` wakes a single waiter. Use it when any one waiter can make progress. If waiters wait for different conditions on the same condvar, the one woken may be unable to proceed while the right one keeps sleeping.
 
-**Change the state under the lock, then notify.** The producer's lock guard is a temporary that dies at the end of the statement, so `notify_one` runs after the unlock and the woken consumer can take the mutex at once. Notifying while still holding the lock is also correct, only slightly slower.
-
-`notify_one` wakes one waiter and suits the case where one item can satisfy one thread. Use `notify_all` when the change may matter to several waiters or to waiters with different conditions.
-
-## Build a bounded blocking queue
-id: bounded_queue
-summary: Implement a fixed-capacity queue where producers wait for space, consumers wait for items and close releases everyone.
+## Build a bounded job queue
+id: job_queue
+summary: Build a blocking queue with backpressure and a shutdown that delivers accepted jobs.
 difficulty: hard
-minutes: 30
-concepts: Mutex, Condvar, backpressure, shutdown, wait loop
+minutes: 35
+concepts: Mutex, Condvar, backpressure, shutdown, VecDeque
 
-A bounded queue slows fast producers down to the pace of the consumers. That is called backpressure, and it keeps memory use flat under load. Implement `BoundedQueue<T>` for use through a shared reference from many threads:
+Implement `Queue<T>`, shared by reference between producers and consumers. `T` has no `Clone` bound.
 
-- `new(capacity)`, with a capacity of at least 1.
-- `push(&self, value) -> Result<(), T>` waits while the queue is full. It returns `Err(value)` if the queue is closed, including when it is closed during the wait.
-- `pop(&self) -> Option<T>` waits while the queue is empty and open. After `close`, it keeps returning the remaining items and then `None`.
-- `close(&self)` marks the queue closed and wakes every waiting thread.
-- `len(&self)`.
+- `push` waits while the queue holds `capacity` items. It returns `Err(item)` if the queue is closed, including when it closes during the wait, so the caller gets the item back.
+- `pop` waits while the queue is empty and open. It returns `None` only when the queue is closed and empty. Items accepted before `close` are still delivered in order.
+- `close` wakes every waiting thread. Calling it twice is harmless.
 
-The grader starts several producers and consumers on a queue of small capacity. Every pushed value must be popped exactly once, the length must never exceed the capacity, and after `close` a push must fail and a pop on the drained queue must return `None`.
+The capacity is at least 1. The grader checks single-threaded sequences, threads that are already blocked when `close` arrives, and 8 producers with 8 consumers. A case fails if a thread stays blocked.
 
 ### Hints
-- Keep a VecDeque and a closed flag in one Mutex. Use two Condvars: one that producers wait on for space and one that consumers wait on for items.
-- After a successful push, notify one consumer. After a successful pop, notify one producer. close notifies all waiters on both.
-- Recheck the full condition and the closed flag every time wait returns.
+- Put the VecDeque and the closed flag behind one Mutex. Both conditions depend on them.
+- Use one Condvar for producers and another for consumers. A successful pop notifies producers and a successful push notifies consumers.
+- After waiting in pop, call pop_front. An empty queue at that point must be closed.
 
 ### Starter
 ```rust
-use std::collections::VecDeque;
-use std::sync::{Condvar, Mutex};
-
-struct State<T> {
-    items: VecDeque<T>,
-    closed: bool,
+struct Queue<T> {
+    items: std::sync::Mutex<Vec<T>>,
 }
 
-struct BoundedQueue<T> {
-    capacity: usize,
-    state: Mutex<State<T>>,
-    not_full: Condvar,
-    not_empty: Condvar,
-}
-
-impl<T> BoundedQueue<T> {
+impl<T> Queue<T> {
     fn new(capacity: usize) -> Self {
-        todo!()
+        Self { items: Default::default() }
     }
 
-    fn push(&self, value: T) -> Result<(), T> {
-        todo!()
+    fn push(&self, item: T) -> Result<(), T> {
+        Err(item)
     }
 
     fn pop(&self) -> Option<T> {
-        todo!()
+        None
     }
 
-    fn close(&self) {
-        todo!()
-    }
-
-    fn len(&self) -> usize {
-        todo!()
-    }
+    fn close(&self) {}
 }
 ```
 
@@ -13332,53 +14443,48 @@ impl<T> BoundedQueue<T> {
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
 
-struct State<T> {
-    items: VecDeque<T>,
-    closed: bool,
-}
+struct State<T> { items: VecDeque<T>, closed: bool }
 
-struct BoundedQueue<T> {
+struct Queue<T> {
     capacity: usize,
     state: Mutex<State<T>>,
     not_full: Condvar,
     not_empty: Condvar,
 }
 
-impl<T> BoundedQueue<T> {
+impl<T> Queue<T> {
     fn new(capacity: usize) -> Self {
-        BoundedQueue {
+        Self {
             capacity,
-            state: Mutex::new(State { items: VecDeque::with_capacity(capacity), closed: false }),
+            state: Mutex::new(State { items: VecDeque::new(), closed: false }),
             not_full: Condvar::new(),
             not_empty: Condvar::new(),
         }
     }
 
-    fn push(&self, value: T) -> Result<(), T> {
-        let mut state = self.state.lock().unwrap();
-        while state.items.len() == self.capacity && !state.closed {
-            state = self.not_full.wait(state).unwrap();
-        }
+    fn push(&self, item: T) -> Result<(), T> {
+        let state = self.state.lock().unwrap();
+        let mut state = self.not_full
+            .wait_while(state, |s| !s.closed && s.items.len() == self.capacity).unwrap();
         if state.closed {
-            return Err(value);
+            return Err(item);
         }
-        state.items.push_back(value);
+        state.items.push_back(item);
         drop(state);
         self.not_empty.notify_one();
         Ok(())
     }
 
     fn pop(&self) -> Option<T> {
-        let mut state = self.state.lock().unwrap();
-        while state.items.is_empty() && !state.closed {
-            state = self.not_empty.wait(state).unwrap();
-        }
-        let value = state.items.pop_front();
+        let state = self.state.lock().unwrap();
+        let mut state = self.not_empty
+            .wait_while(state, |s| !s.closed && s.items.is_empty()).unwrap();
+        let item = state.items.pop_front();
         drop(state);
-        if value.is_some() {
+        if item.is_some() {
             self.not_full.notify_one();
         }
-        value
+        item
     }
 
     fn close(&self) {
@@ -13386,9 +14492,696 @@ impl<T> BoundedQueue<T> {
         self.not_full.notify_all();
         self.not_empty.notify_all();
     }
+}
+```
 
-    fn len(&self) -> usize {
-        self.state.lock().unwrap().items.len()
+### Files
+```python file=problem.py
+from collections import deque
+
+from gymkit.spec import Problem
+
+
+def reference(mode, capacity, ops, threads):
+    if mode == "script":
+        q, closed, out = deque(), False, []
+        for op, x in ops:
+            if op == "push":
+                out.append(f"returned {x}" if closed else "ok")
+                if not closed:
+                    q.append(x)
+            elif op == "pop":
+                out.append(str(q.popleft()) if q else "none")
+            else:
+                closed = True
+        return out
+    if mode == "blocked push":
+        return ["accepted " + str(capacity), "returned 1", "drained " + str(capacity)]
+    if mode == "blocked pop":
+        return ["none"] * threads[0]
+    producers, each, _ = threads
+    return [str(producers * each), "each once", "in order"]
+
+
+def cases():
+    rows = [
+        ("script", 2, [["push", 1], ["push", 2], ["pop", 0], ["push", 3], ["pop", 0], ["pop", 0]], []),
+        ("script", 3, [["push", 5], ["push", 6], ["close", 0], ["push", 7], ["pop", 0], ["pop", 0], ["pop", 0], ["close", 0], ["pop", 0]], []),
+        ("script", 1, [["close", 0], ["pop", 0], ["push", 9]], []),
+        ("blocked push", 1, [], []),
+        ("blocked push", 5, [], []),
+        ("blocked pop", 1, [], [6]),
+        ("threads", 1, [], [1, 2000, 1]),
+        ("threads", 1, [], [8, 2000, 8]),
+        ("threads", 64, [], [8, 10000, 2]),
+        ("threads", 3, [], [2, 10000, 8]),
+    ]
+    return [dict(zip(["mode", "capacity", "ops", "threads"], r)) for r in rows]
+
+
+def build():
+    return Problem(slug="job_queue", title="Build a bounded job queue", difficulty="hard",
+                   summary="Mutex, Condvar, backpressure, shutdown, VecDeque", params=['mode', 'capacity', 'ops', 'threads'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+/// Run `work` on its own thread and fail the case if it takes longer than `seconds`.
+/// After one case ran out of time the others get 2 seconds, so the learner sees every result.
+fn guarded<T: Send + 'static>(seconds: u64, late: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+    static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let seconds = if LATE.load(std::sync::atomic::Ordering::SeqCst) { 2 } else { seconds };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(seconds)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(cause)) => match (cause.downcast_ref::<String>(), cause.downcast_ref::<&str>()) {
+            (Some(text), _) => panic!("{text}"),
+            (_, Some(text)) => panic!("{text}"),
+            _ => panic!("the solution panicked"),
+        },
+        Err(_) => {
+            LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+            panic!("{late}")
+        }
+    }
+}
+struct Job(usize);
+
+fn check(mode: String, capacity: usize, ops: Vec<(String, usize)>, threads: Vec<usize>) -> Vec<String> {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(60));
+    let queue = std::sync::Arc::new(Queue::new(capacity));
+    match mode.as_str() {
+        "script" => {
+            let mut out = Vec::new();
+            for (op, x) in ops {
+                match op.as_str() {
+                    "push" => out.push(queue.push(Job(x)).map_or_else(|j| format!("returned {}", j.0), |_| "ok".into())),
+                    "pop" => out.push(queue.pop().map_or("none".into(), |j| j.0.to_string())),
+                    _ => queue.close(),
+                }
+            }
+            out
+        }
+        "blocked push" => {
+            let accepted = std::sync::Arc::new(AtomicUsize::new(0));
+            let (q, count) = (queue.clone(), accepted.clone());
+            let producer = std::thread::spawn(move || {
+                let mut refused = 0;
+                for i in 0..capacity + 1 {
+                    match q.push(Job(i)) {
+                        Ok(()) => { count.fetch_add(1, SeqCst); }
+                        Err(_) => refused += 1,
+                    }
+                }
+                refused
+            });
+            let start = std::time::Instant::now();
+            while accepted.load(SeqCst) < capacity && start.elapsed().as_secs() < 3 { std::thread::yield_now(); }
+            pause();
+            let before = accepted.load(SeqCst);
+            queue.close();
+            let refused = producer.join().unwrap();
+            let mut drained = 0;
+            while queue.pop().is_some() { drained += 1; }
+            vec![format!("accepted {before}"), format!("returned {refused}"), format!("drained {drained}")]
+        }
+        "blocked pop" => {
+            let waiting: Vec<_> = (0..threads[0]).map(|_| {
+                let q = queue.clone();
+                std::thread::spawn(move || q.pop().map_or("none".to_string(), |j| j.0.to_string()))
+            }).collect();
+            pause();
+            queue.close();
+            waiting.into_iter().map(|t| t.join().unwrap()).collect()
+        }
+        _ => {
+            let (producers, each, consumers) = (threads[0], threads[1], threads[2]);
+            let readers: Vec<_> = (0..consumers).map(|_| {
+                let q = queue.clone();
+                std::thread::spawn(move || {
+                    let mut got = Vec::new();
+                    while let Some(job) = q.pop() { got.push(job.0); }
+                    got
+                })
+            }).collect();
+            let writers: Vec<_> = (0..producers).map(|p| {
+                let q = queue.clone();
+                std::thread::spawn(move || for i in 0..each { assert!(q.push(Job(p * each + i)).is_ok(), "push failed on an open queue"); })
+            }).collect();
+            for w in writers { w.join().unwrap(); }
+            queue.close();
+            let mut seen = vec![0; producers * each];
+            let (mut total, mut ordered) = (0, true);
+            for r in readers {
+                let mut last = vec![None; producers];
+                for x in r.join().unwrap() {
+                    total += 1;
+                    seen[x] += 1;
+                    ordered &= last[x / each] < Some(x);
+                    last[x / each] = Some(x);
+                }
+            }
+            vec![total.to_string(),
+                 if seen.iter().all(|&n| n == 1) { "each once" } else { "lost or repeated" }.into(),
+                 if ordered { "in order" } else { "out of order" }.into()]
+        }
+    }
+}
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let mode: String = gym_io::arg(args, 0);
+        let capacity: usize = gym_io::arg(args, 1);
+        let ops: Vec<(String, usize)> = gym_io::arg(args, 2);
+        let threads: Vec<usize> = gym_io::arg(args, 3);
+        gym_io::timed(move || guarded(10, "a thread stayed blocked", move || check(mode, capacity, ops, threads)))
+    }));
+}
+```
+
+### Editorial
+Both predicates include `closed`, so a sleeping thread can always leave after `close`. The order of the checks after waking then decides the behavior. `push` tests `closed` first and hands the item back. `pop` tries the queue first, so accepted jobs are delivered before `None`.
+
+`close` uses `notify_all` because every sleeper has to leave. With `notify_one`, one consumer would exit and the rest would sleep forever. Each push adds a single item, so waking one consumer is enough there.
+
+A producer that is waiting still owns its item. Returning it in `Err` lets the caller retry elsewhere or write it to disk, which matters when `T` cannot be cloned. The standard `sync_channel` makes the same choice with `SendError`.
+
+```rust
+use std::collections::VecDeque;
+use std::sync::{Condvar, Mutex};
+
+struct State<T> { items: VecDeque<T>, closed: bool }
+
+struct Queue<T> {
+    capacity: usize,
+    state: Mutex<State<T>>,
+    not_full: Condvar,
+    not_empty: Condvar,
+}
+
+impl<T> Queue<T> {
+    fn new(capacity: usize) -> Self {
+        Self {
+            capacity,
+            state: Mutex::new(State { items: VecDeque::new(), closed: false }),
+            not_full: Condvar::new(),
+            not_empty: Condvar::new(),
+        }
+    }
+
+    fn push(&self, item: T) -> Result<(), T> {
+        let state = self.state.lock().unwrap();
+        let mut state = self.not_full
+            .wait_while(state, |s| !s.closed && s.items.len() == self.capacity).unwrap();
+        if state.closed {
+            return Err(item);
+        }
+        state.items.push_back(item);
+        drop(state);
+        self.not_empty.notify_one();
+        Ok(())
+    }
+
+    fn pop(&self) -> Option<T> {
+        let state = self.state.lock().unwrap();
+        let mut state = self.not_empty
+            .wait_while(state, |s| !s.closed && s.items.is_empty()).unwrap();
+        let item = state.items.pop_front();
+        drop(state);
+        if item.is_some() {
+            self.not_full.notify_one();
+        }
+        item
+    }
+
+    fn close(&self) {
+        self.state.lock().unwrap().closed = true;
+        self.not_full.notify_all();
+        self.not_empty.notify_all();
+    }
+}
+```
+
+## Hand out work one index at a time
+id: work_sharing
+minutes: 11
+summary: Let workers claim the next index from an atomic counter so slow items do not hold up a fixed share.
+concepts: AtomicUsize, fetch_add, thread::scope, load balancing
+
+Splitting a batch into equal chunks works when all items cost the same. If one chunk holds the slow items, its worker finishes last while the others sit idle. Workers can claim items one at a time instead.
+
+```rust
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+
+fn steps(mut n: u64) -> u32 {
+    let mut count = 0;
+    while n != 1 {
+        n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 };
+        count += 1;
+    }
+    count
+}
+
+fn longest(inputs: &[u64], workers: usize) -> Option<(u32, u64)> {
+    let next = AtomicUsize::new(0);
+    thread::scope(|s| {
+        let handles: Vec<_> = (0..workers).map(|_| {
+            s.spawn(|| {
+                let mut best = None;
+                while let Some(&n) = inputs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    best = best.max(Some((steps(n), n)));
+                }
+                best
+            })
+        }).collect();
+        handles.into_iter().filter_map(|h| h.join().unwrap()).max()
+    })
+}
+
+fn main() {
+    assert_eq!(longest(&[1, 7, 27, 8, 97], 3), Some((118, 97)));
+    assert_eq!(longest(&[], 3), None);
+}
+```
+
+`fetch_add` returns the old value and advances the counter in one step, so two workers never receive the same index. Each worker keeps its own `best` in a local variable. Threads touch shared memory once per item instead of locking a common result.
+
+`Relaxed` is enough. The counter only divides the indices. The inputs existed before the threads started, and joining a thread makes its result visible to the caller.
+
+The `collect` matters. Iterator adapters are lazy, so mapping straight from `spawn` to `join` would start one worker, wait for it and only then start the next.
+
+For very cheap items the atomic operation can cost more than the work. Claim a block of 64 indices with `fetch_add(64, …)` in that case.
+
+## Map in parallel and stop at the first error
+id: parallel_map
+summary: Run a fallible function over a slice on several threads, keep the input order and stop early on failure.
+difficulty: hard
+minutes: 35
+concepts: thread::scope, AtomicUsize, Result, generics, Sync, Send
+
+Implement `parallel_map`. Call `f` once per item on up to `workers` threads and return the results in input order. `workers` is at least 1.
+
+If any call fails, return the error that a sequential loop would have returned, which is the one with the smallest index. Once a call has failed, workers must not start more items beyond the ones they already hold.
+
+Item costs vary. The grader makes the first item wait until every other item has finished, which deadlocks a version that splits the slice into fixed chunks. It also counts how many calls overlap and how many start after a failure.
+
+For `["4", "x", "7", "y"]` and a parser, return the error for `"x"` even if `"y"` fails earlier on the clock.
+
+### Hints
+- Hand out indices in ascending order. When index i fails, every smaller index has already been claimed and will finish.
+- Let each worker return its own Vec of (index, result) pairs and combine them after joining.
+- An AtomicBool can tell workers to stop. Check it before claiming an index.
+
+### Starter
+```rust
+fn parallel_map<T, R, E, F>(items: &[T], workers: usize, f: F) -> Result<Vec<R>, E>
+where
+    T: Sync,
+    R: Send,
+    E: Send,
+    F: Fn(&T) -> Result<R, E> + Sync,
+{
+    items.iter().map(f).collect()
+}
+```
+
+### Solution
+```rust
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+fn parallel_map<T, R, E, F>(items: &[T], workers: usize, f: F) -> Result<Vec<R>, E>
+where
+    T: Sync,
+    R: Send,
+    E: Send,
+    F: Fn(&T) -> Result<R, E> + Sync,
+{
+    let next = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
+    let work = || {
+        let mut done = Vec::new();
+        while !failed.load(Ordering::Relaxed) {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let item = match items.get(i) {
+                Some(item) => item,
+                None => break,
+            };
+            let result = f(item);
+            if result.is_err() {
+                failed.store(true, Ordering::Relaxed);
+            }
+            done.push((i, result));
+        }
+        done
+    };
+    let mut all: Vec<_> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..workers.min(items.len())).map(|_| s.spawn(&work)).collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    all.sort_unstable_by_key(|(i, _)| *i);
+    all.into_iter().map(|(_, result)| result).collect()
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(mode, items, workers):
+    if mode == "uneven":
+        return ["ok", "overlapped", "finished"]
+    if mode == "stop":
+        return ["error 5", "stopped early"]
+    if mode == "bound":
+        return ["ok", f"peak {workers}"]
+    for x in items:
+        if not x.lstrip("-").isdigit():
+            return ["error " + x]
+    return ["ok"] + [str(int(x) * 2) for x in items]
+
+
+def cases():
+    rows = [
+        ("values", ["4", "x", "7", "y"], 3),
+        ("values", [], 4),
+        ("values", ["5"], 8),
+        ("values", [str(i * 37 % 101 - 50) for i in range(500)], 4),
+        ("values", [str(i) if i not in (90, 91, 300) else f"bad{i}" for i in range(400)], 8),
+        ("values", ["1", "2", "z"], 1),
+        ("uneven", [], 2),
+        ("uneven", [], 4),
+        ("bound", [], 3),
+        ("stop", [], 4),
+    ]
+    return [dict(zip(["mode", "items", "workers"], r)) for r in rows]
+
+
+def build():
+    return Problem(slug="parallel_map", title="Map in parallel and stop at the first error", difficulty="hard",
+                   summary="thread::scope, AtomicUsize, Result, generics, Sync, Send", params=['mode', 'items', 'workers'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+/// Run `work` on its own thread and fail the case if it takes longer than `seconds`.
+/// After one case ran out of time the others get 2 seconds, so the learner sees every result.
+fn guarded<T: Send + 'static>(seconds: u64, late: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+    static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let seconds = if LATE.load(std::sync::atomic::Ordering::SeqCst) { 2 } else { seconds };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(seconds)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(cause)) => match (cause.downcast_ref::<String>(), cause.downcast_ref::<&str>()) {
+            (Some(text), _) => panic!("{text}"),
+            (_, Some(text)) => panic!("{text}"),
+            _ => panic!("the solution panicked"),
+        },
+        Err(_) => {
+            LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+            panic!("{late}")
+        }
+    }
+}
+fn check(mode: String, items: Vec<String>, workers: usize) -> Vec<String> {
+    use std::sync::atomic::{AtomicUsize as Count, Ordering::SeqCst};
+    use std::time::{Duration, Instant};
+    struct Opaque(usize);
+    let nap = |ms| std::thread::sleep(Duration::from_millis(ms));
+    match mode.as_str() {
+        "uneven" => {
+            let ids: Vec<Opaque> = (0..40).map(Opaque).collect();
+            let done = Count::new(0);
+            let result = parallel_map(&ids, workers, |x| {
+                if x.0 == 0 {
+                    let start = Instant::now();
+                    while done.load(SeqCst) < 39 {
+                        if start.elapsed() > Duration::from_secs(3) {
+                            return Err("item 0 held up the items behind it".to_string());
+                        }
+                        nap(1);
+                    }
+                }
+                done.fetch_add(1, SeqCst);
+                Ok(x.0)
+            });
+            match result {
+                Ok(v) => vec![if v == (0..40).collect::<Vec<_>>() { "ok" } else { "wrong order" }.into(),
+                              "overlapped".into(),
+                              if done.load(SeqCst) == 40 { "finished" } else { "repeated calls" }.into()],
+                Err(e) => vec![e],
+            }
+        }
+        "bound" => {
+            let ids: Vec<usize> = (0..30).collect();
+            let (now, peak) = (Count::new(0), Count::new(0));
+            let result = parallel_map(&ids, workers, |&x| {
+                peak.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+                let start = Instant::now();
+                while peak.load(SeqCst) < workers && start.elapsed() < Duration::from_secs(2) { nap(1); }
+                nap(2);
+                now.fetch_sub(1, SeqCst);
+                Ok::<_, String>(x)
+            });
+            vec![if result == Ok(ids) { "ok" } else { "wrong result" }.into(), format!("peak {}", peak.load(SeqCst))]
+        }
+        "stop" => {
+            let ids: Vec<usize> = (0..2000).collect();
+            let calls = Count::new(0);
+            let result = parallel_map(&ids, workers, |&x| {
+                calls.fetch_add(1, SeqCst);
+                if x == 5 { return Err(x); }
+                nap(2);
+                Ok(x)
+            });
+            let calls = calls.load(SeqCst);
+            vec![result.map_or_else(|e| format!("error {e}"), |_| "no error".into()),
+                 if calls < 1000 { "stopped early".into() } else { format!("{calls} calls for 2000 items") }]
+        }
+        _ => {
+            let result = parallel_map(&items, workers, |x| x.parse::<i64>().map(|n| n * 2).map_err(|_| x.clone()));
+            match result {
+                Ok(v) => std::iter::once("ok".to_string()).chain(v.iter().map(|n| n.to_string())).collect(),
+                Err(e) => vec![format!("error {e}")],
+            }
+        }
+    }
+}
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let mode: String = gym_io::arg(args, 0);
+        let items: Vec<String> = gym_io::arg(args, 1);
+        let workers: usize = gym_io::arg(args, 2);
+        gym_io::timed(move || guarded(10, "the call did not return", move || check(mode, items, workers)))
+    }));
+}
+```
+
+### Editorial
+The atomic counter gives items out in ascending order. When item i fails, items 0 through i − 1 already belong to some worker, and workers always finish what they claimed. The smallest failing index is therefore present in the combined results on every run.
+
+After sorting, `collect` into `Result<Vec<_>, _>` stops at the first error. The indices may have gaps after a failure, but every gap lies beyond that error.
+
+`failed` can use `Relaxed` ordering. A worker that sees the flag late starts one extra item, which changes nothing in the result. The results themselves travel through `join`.
+
+Passing `&work` to `spawn` lets every thread share one closure. That compiles because everything it captures is `Sync`.
+
+```rust
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+fn parallel_map<T, R, E, F>(items: &[T], workers: usize, f: F) -> Result<Vec<R>, E>
+where
+    T: Sync,
+    R: Send,
+    E: Send,
+    F: Fn(&T) -> Result<R, E> + Sync,
+{
+    let next = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
+    let work = || {
+        let mut done = Vec::new();
+        while !failed.load(Ordering::Relaxed) {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let item = match items.get(i) {
+                Some(item) => item,
+                None => break,
+            };
+            let result = f(item);
+            if result.is_err() {
+                failed.store(true, Ordering::Relaxed);
+            }
+            done.push((i, result));
+        }
+        done
+    };
+    let mut all: Vec<_> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..workers.min(items.len())).map(|_| s.spawn(&work)).collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    all.sort_unstable_by_key(|(i, _)| *i);
+    all.into_iter().map(|(_, result)| result).collect()
+}
+```
+
+## Do slow work without holding the lock
+id: work_outside_lock
+minutes: 12
+summary: Record that work has started, release the lock while it runs, then store the result and wake the waiters.
+concepts: Mutex, Condvar, state machine, enum, contention
+
+Several requests need the same access token. The first one should fetch it and the rest should wait for that result. Holding the mutex during the fetch would also block callers that only want to look at the state.
+
+```rust
+use std::sync::{Condvar, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+
+enum State { Empty, Fetching, Ready(String) }
+
+struct Token { state: Mutex<State>, changed: Condvar }
+
+impl Token {
+    fn get(&self, fetch: impl FnOnce() -> String) -> String {
+        let mut state = self.state.lock().unwrap();
+        loop {
+            match &*state {
+                State::Ready(text) => return text.clone(),
+                State::Fetching => state = self.changed.wait(state).unwrap(),
+                State::Empty => break,
+            }
+        }
+        *state = State::Fetching;
+        drop(state);
+
+        let text = fetch();
+
+        *self.state.lock().unwrap() = State::Ready(text.clone());
+        self.changed.notify_all();
+        text
+    }
+}
+
+fn main() {
+    let token = Token { state: Mutex::new(State::Empty), changed: Condvar::new() };
+    let calls = AtomicUsize::new(0);
+    thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                let text = token.get(|| {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    "t-91".to_string()
+                });
+                assert_eq!(text, "t-91");
+            });
+        }
+    });
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+}
+```
+
+`Fetching` is a promise made under the lock. A caller that sees it knows someone else is doing the work, even though the mutex is free. Without that state, two callers could both see `Empty` and both fetch.
+
+The loop handles three cases in one place. A waiter wakes up, matches again and usually finds `Ready`. `break` leaves the loop with the guard still held, so no other caller can get between the check and the assignment.
+
+What happens if `fetch` panics? The thread unwinds past the line that stores `Ready`. The state stays `Fetching` and every waiter sleeps forever. The mutex is not poisoned because the panic happened while it was unlocked. A guard whose `Drop` resets the state, like the one in chapter 11, closes this gap.
+
+## Load each key once
+id: single_flight
+summary: Share one load between concurrent callers of a key without blocking other keys or hanging after a panic.
+difficulty: hard
+minutes: 45
+concepts: Mutex, Condvar, Drop, HashMap, panic safety
+
+When a popular cache entry is missing, a thousand requests can send the same query to the database at once. Implement `Loads<V>` to prevent that.
+
+`get(key, load)` returns a clone of the stored value if there is one. If another thread is loading that key, wait for its result. Otherwise call `load`, store the value and return it.
+
+- Concurrent calls for one key run a single `load`.
+- Loads of different keys run at the same time. Do not hold a lock while calling `load`.
+- If `load` panics, the panic reaches its caller. A thread waiting for that key must then try its own `load`. Nobody may hang.
+
+Values are never removed. The grader runs loads that wait for one another across keys, and a load that panics while other callers wait.
+
+### Hints
+- Store an enum per key with one variant for a running load and one for a finished value.
+- After every wakeup, look the key up again. It may be ready, still loading or gone.
+- Create a guard before calling load. If its Drop runs while the entry is still marked as loading, remove the entry and wake the waiters.
+
+### Starter
+```rust
+struct Loads<V> {
+    values: std::sync::Mutex<std::collections::HashMap<String, V>>,
+}
+
+impl<V: Clone> Loads<V> {
+    fn new() -> Self {
+        Self { values: Default::default() }
+    }
+
+    fn get(&self, key: &str, load: impl FnOnce() -> V) -> V {
+        load()
+    }
+}
+```
+
+### Solution
+```rust
+use std::collections::HashMap;
+use std::sync::{Condvar, Mutex};
+
+enum Slot<V> { Loading, Ready(V) }
+
+struct Loads<V> {
+    slots: Mutex<HashMap<String, Slot<V>>>,
+    changed: Condvar,
+}
+
+struct Running<'a, V> { loads: &'a Loads<V>, key: &'a str }
+
+impl<V> Drop for Running<'_, V> {
+    fn drop(&mut self) {
+        let mut slots = self.loads.slots.lock().unwrap();
+        if let Some(Slot::Loading) = slots.get(self.key) {
+            slots.remove(self.key);
+        }
+        drop(slots);
+        self.loads.changed.notify_all();
+    }
+}
+
+impl<V: Clone> Loads<V> {
+    fn new() -> Self {
+        Self { slots: Mutex::new(HashMap::new()), changed: Condvar::new() }
+    }
+
+    fn get(&self, key: &str, load: impl FnOnce() -> V) -> V {
+        let mut slots = self.slots.lock().unwrap();
+        loop {
+            match slots.get(key) {
+                Some(Slot::Ready(value)) => return value.clone(),
+                Some(Slot::Loading) => slots = self.changed.wait(slots).unwrap(),
+                None => break,
+            }
+        }
+        slots.insert(key.to_owned(), Slot::Loading);
+        drop(slots);
+
+        let _running = Running { loads: self, key };
+        let value = load();
+        let stored = value.clone();
+        self.slots.lock().unwrap().insert(key.to_owned(), Slot::Ready(stored));
+        value
     }
 }
 ```
@@ -13398,160 +15191,192 @@ impl<T> BoundedQueue<T> {
 from gymkit.spec import Problem
 
 
-def reference(capacity, producers, per_producer, consumers):
-    return [list(range(producers * per_producer)), True, [True, True, min(capacity, 3)]]
+def reference(mode, threads, keys):
+    if mode == "sequence":
+        seen, out = {}, []
+        for i, key in enumerate(keys):
+            out.append(f"{seen.setdefault(key, f'{key}{i}')}")
+        return out + [f"loads {len(seen)}"]
+    if mode == "same key":
+        return ["one value", "loads 1"]
+    if mode == "different keys":
+        return ["loads overlapped"]
+    return ["panic reached 1 caller", f"{threads - 1} callers got a value", "loads 2"]
 
 
 def cases():
-    return [{"capacity": c, "producers": p, "per_producer": n, "consumers": k} for c, p, n, k in [
-        (2, 2, 50, 2), (1, 1, 1, 1), (1, 4, 200, 1), (3, 1, 500, 4), (8, 4, 500, 4), (1, 3, 0, 2), (64, 8, 250, 8),
-        (2, 6, 300, 3)]]
+    rows = [
+        ("sequence", 1, ["a", "b", "a", "", "b", ""]),
+        ("same key", 8, []),
+        ("different keys", 2, []),
+        ("different keys", 6, []),
+        ("panic", 2, []),
+        ("panic", 8, []),
+    ]
+    return [dict(zip(["mode", "threads", "keys"], r)) for r in rows]
 
 
 def build():
-    return Problem(slug="bounded_queue", title="Build a bounded blocking queue", difficulty="hard",
-                   summary="Mutex, Condvar, backpressure, shutdown, wait loop",
-                   params=["capacity", "producers", "per_producer", "consumers"], reference=reference,
-                   functional_cases=cases)
+    return Problem(slug="single_flight", title="Load each key once", difficulty="hard",
+                   summary="Mutex, Condvar, Drop, HashMap, panic safety", params=['mode', 'threads', 'keys'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
 include!("solution.rs");
 
+/// Run `work` on its own thread and fail the case if it takes longer than `seconds`.
+/// After one case ran out of time the others get 2 seconds, so the learner sees every result.
+fn guarded<T: Send + 'static>(seconds: u64, late: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+    static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let seconds = if LATE.load(std::sync::atomic::Ordering::SeqCst) { 2 } else { seconds };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(seconds)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(cause)) => match (cause.downcast_ref::<String>(), cause.downcast_ref::<&str>()) {
+            (Some(text), _) => panic!("{text}"),
+            (_, Some(text)) => panic!("{text}"),
+            _ => panic!("the solution panicked"),
+        },
+        Err(_) => {
+            LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+            panic!("{late}")
+        }
+    }
+}
+fn check(mode: String, threads: usize, keys: Vec<String>) -> Vec<String> {
+    use std::sync::{Arc, atomic::{AtomicUsize as Count, Ordering::SeqCst}};
+    use std::time::{Duration, Instant};
+    let loads = Arc::new(Loads::<String>::new());
+    let calls = Arc::new(Count::new(0));
+    let nap = |ms| std::thread::sleep(Duration::from_millis(ms));
+    match mode.as_str() {
+        "sequence" => {
+            let mut out: Vec<String> = keys.iter().enumerate().map(|(i, key)| loads.get(key, || {
+                calls.fetch_add(1, SeqCst);
+                format!("{key}{i}")
+            })).collect();
+            out.push(format!("loads {}", calls.load(SeqCst)));
+            out
+        }
+        "different keys" => {
+            let workers: Vec<_> = (0..threads).map(|i| {
+                let (loads, calls) = (loads.clone(), calls.clone());
+                std::thread::spawn(move || {
+                    let mut met = false;
+                    loads.get(&i.to_string(), || {
+                        calls.fetch_add(1, SeqCst);
+                        let start = Instant::now();
+                        while calls.load(SeqCst) < threads && start.elapsed() < Duration::from_secs(2) { nap(1); }
+                        met = calls.load(SeqCst) == threads;
+                        String::new()
+                    });
+                    met
+                })
+            }).collect();
+            let met: Vec<bool> = workers.into_iter().map(|w| w.join().unwrap()).collect();
+            vec![if met.iter().all(|&m| m) { "loads overlapped" } else { "one load waited for another key" }.into()]
+        }
+        _ => {
+            let fail = mode == "panic";
+            let workers: Vec<_> = (0..threads).map(|i| {
+                let (loads, calls) = (loads.clone(), calls.clone());
+                std::thread::spawn(move || {
+                    loads.get("k", || {
+                        let first = calls.fetch_add(1, SeqCst) == 0;
+                        nap(80);
+                        if fail && first { panic!("load failed"); }
+                        i.to_string()
+                    })
+                })
+            }).collect();
+            let results: Vec<_> = workers.into_iter().map(|w| w.join()).collect();
+            let values: Vec<&String> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
+            let same = values.windows(2).all(|p| p[0] == p[1]);
+            let count = format!("loads {}", calls.load(SeqCst));
+            if fail {
+                vec![format!("panic reached {} caller", threads - values.len()),
+                     if same { format!("{} callers got a value", values.len()) } else { "different values".into() }, count]
+            } else {
+                vec![if same { "one value" } else { "different values" }.into(), count]
+            }
+        }
+    }
+}
+
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::Arc;
-        use std::thread;
-        let capacity: usize = gym_io::arg(args, 0);
-        let producers: u64 = gym_io::arg(args, 1);
-        let per_producer: u64 = gym_io::arg(args, 2);
-        let consumers: usize = gym_io::arg(args, 3);
-        gym_io::timed(move || {
-            let queue = Arc::new(BoundedQueue::<u64>::new(capacity));
-            let within = Arc::new(AtomicBool::new(true));
-            let makers: Vec<_> = (0..producers).map(|id| {
-                let (queue, within) = (Arc::clone(&queue), Arc::clone(&within));
-                thread::spawn(move || {
-                    for k in 0..per_producer {
-                        queue.push(id * per_producer + k).expect("push failed on an open queue");
-                        if queue.len() > capacity {
-                            within.store(false, Ordering::Relaxed);
-                        }
-                    }
-                })
-            }).collect();
-            let takers: Vec<_> = (0..consumers).map(|_| {
-                let queue = Arc::clone(&queue);
-                thread::spawn(move || {
-                    let mut seen = Vec::new();
-                    while let Some(value) = queue.pop() {
-                        seen.push(value);
-                    }
-                    seen
-                })
-            }).collect();
-            for maker in makers {
-                maker.join().expect("a producer panicked");
-            }
-            queue.close();
-            let mut all: Vec<u64> = takers.into_iter().flat_map(|t| t.join().expect("a consumer panicked")).collect();
-            all.sort_unstable();
-            let closed_push = queue.push(7) == Err(7);
-            let closed_pop = queue.pop().is_none();
-
-            // Items that are still queued when the queue closes must remain available.
-            let late = BoundedQueue::<u64>::new(capacity);
-            let kept = capacity.min(3);
-            for k in 0..kept as u64 {
-                late.push(k).expect("push failed on an open queue");
-            }
-            late.close();
-            let mut drained = 0;
-            while late.pop().is_some() {
-                drained += 1;
-            }
-            (all, within.load(Ordering::Relaxed), (closed_push, closed_pop, drained))
-        })
+        let mode: String = gym_io::arg(args, 0);
+        let threads: usize = gym_io::arg(args, 1);
+        let keys: Vec<String> = gym_io::arg(args, 2);
+        gym_io::timed(move || guarded(10, "a caller is still waiting", move || check(mode, threads, keys)))
     }));
 }
 ```
 
 ### Editorial
-All state lives in one mutex, and each kind of waiter has its own condition variable. A producer waits on `not_full` while the queue is full and open. A consumer waits on `not_empty` while it is empty and open. Both loops include the closed flag, so `close` can end a wait, and both recheck after every wakeup.
+Each key is absent, loading or ready. Every change of state happens under the mutex, and `load` runs with the mutex released. Loads for different keys therefore overlap, while a second caller for the same key finds `Loading` and sleeps.
 
-After the loop in `push`, either there is room or the queue is closed. The closed case returns the value to the caller, who still owns it and can decide what to do. Returning `Result<(), T>` and not `bool` is what makes that possible. `pop` needs no such branch: `pop_front` on an empty closed queue already produces the `None` the method should return, and items that remain after `close` are still delivered.
+The guard runs on success and on panic. After a success the slot holds `Ready`, so the guard only sends the notification. After a panic the slot still says `Loading`. The guard removes it, and the first waiter to wake finds the key absent and becomes the new loader.
 
-Each successful operation wakes one thread of the opposite kind, since one freed slot serves one producer and one new item serves one consumer. With a single shared `Condvar` a `notify_one` could wake a thread of the wrong kind, which would go back to sleep while the right one never hears of the change. Two variables avoid that. `close` uses `notify_all` on both, because every sleeper must re-evaluate.
+One condvar serves all keys, so finishing any load wakes every waiter in the map. With many keys in flight, a separate `Arc<(Mutex<…>, Condvar)>` per key avoids those wakeups.
 
-The guard is dropped before the notification so the woken thread does not immediately block on the mutex. That is an optimization and not required for correctness.
-
-`std::sync::mpsc::sync_channel` provides this behavior with separate sender and receiver handles. The handwritten queue shows what such a channel does inside, and the same structure builds semaphores, latches and thread pools.
+If a load calls `get` for its own key, it waits for itself. Detecting that needs a record of which thread owns each load.
 
 ```rust
-use std::collections::VecDeque;
+use std::collections::HashMap;
 use std::sync::{Condvar, Mutex};
 
-struct State<T> {
-    items: VecDeque<T>,
-    closed: bool,
+enum Slot<V> { Loading, Ready(V) }
+
+struct Loads<V> {
+    slots: Mutex<HashMap<String, Slot<V>>>,
+    changed: Condvar,
 }
 
-struct BoundedQueue<T> {
-    capacity: usize,
-    state: Mutex<State<T>>,
-    not_full: Condvar,
-    not_empty: Condvar,
+struct Running<'a, V> { loads: &'a Loads<V>, key: &'a str }
+
+impl<V> Drop for Running<'_, V> {
+    fn drop(&mut self) {
+        let mut slots = self.loads.slots.lock().unwrap();
+        if let Some(Slot::Loading) = slots.get(self.key) {
+            slots.remove(self.key);
+        }
+        drop(slots);
+        self.loads.changed.notify_all();
+    }
 }
 
-impl<T> BoundedQueue<T> {
-    fn new(capacity: usize) -> Self {
-        BoundedQueue {
-            capacity,
-            state: Mutex::new(State { items: VecDeque::with_capacity(capacity), closed: false }),
-            not_full: Condvar::new(),
-            not_empty: Condvar::new(),
-        }
+impl<V: Clone> Loads<V> {
+    fn new() -> Self {
+        Self { slots: Mutex::new(HashMap::new()), changed: Condvar::new() }
     }
 
-    fn push(&self, value: T) -> Result<(), T> {
-        let mut state = self.state.lock().unwrap();
-        while state.items.len() == self.capacity && !state.closed {
-            state = self.not_full.wait(state).unwrap();
+    fn get(&self, key: &str, load: impl FnOnce() -> V) -> V {
+        let mut slots = self.slots.lock().unwrap();
+        loop {
+            match slots.get(key) {
+                Some(Slot::Ready(value)) => return value.clone(),
+                Some(Slot::Loading) => slots = self.changed.wait(slots).unwrap(),
+                None => break,
+            }
         }
-        if state.closed {
-            return Err(value);
-        }
-        state.items.push_back(value);
-        drop(state);
-        self.not_empty.notify_one();
-        Ok(())
-    }
+        slots.insert(key.to_owned(), Slot::Loading);
+        drop(slots);
 
-    fn pop(&self) -> Option<T> {
-        let mut state = self.state.lock().unwrap();
-        while state.items.is_empty() && !state.closed {
-            state = self.not_empty.wait(state).unwrap();
-        }
-        let value = state.items.pop_front();
-        drop(state);
-        if value.is_some() {
-            self.not_full.notify_one();
-        }
+        let _running = Running { loads: self, key };
+        let value = load();
+        let stored = value.clone();
+        self.slots.lock().unwrap().insert(key.to_owned(), Slot::Ready(stored));
         value
-    }
-
-    fn close(&self) {
-        self.state.lock().unwrap().closed = true;
-        self.not_full.notify_all();
-        self.not_empty.notify_all();
-    }
-
-    fn len(&self) -> usize {
-        self.state.lock().unwrap().items.len()
     }
 }
 ```
+
+# 33 · Compare-and-swap, a spin lock and a thread pool
+Update an atomic with a retry loop, build a lock from one flag and package worker threads behind a type that shuts down cleanly.
 
 ## Compare-and-swap loops and a spin flag
 id: atomic_cas
@@ -13930,8 +15755,313 @@ impl<T> Drop for Guard<'_, T> {
 }
 ```
 
-# 32 · Executors, Pin and future combinators
-Drive futures to completion with your own executor, learn what Pin guarantees and combine two futures by hand.
+## Share one job queue among worker threads
+id: worker_pool_design
+minutes: 11
+summary: Send boxed closures through a channel to several workers and shut down by closing the channel and joining.
+concepts: Box<dyn FnOnce>, mpsc, Arc<Mutex<Receiver>>, join, graceful shutdown
+
+Starting a thread per task is wasteful when tasks are small and numerous. A pool starts a fixed number of workers once and feeds them jobs through a queue. Every piece has appeared earlier in the course. This lesson wires the pieces together inside `main`, and the lab packages them as a type.
+
+```rust
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+fn main() {
+    let (sender, receiver) = mpsc::channel::<Job>();
+    let receiver = Arc::new(Mutex::new(receiver));
+    let (results, collected) = mpsc::channel();
+
+    let workers: Vec<_> = (0..3)
+        .map(|id| {
+            let receiver = Arc::clone(&receiver);
+            thread::spawn(move || {
+                let mut done = 0;
+                loop {
+                    let job = receiver.lock().unwrap().recv();
+                    match job {
+                        Ok(job) => {
+                            job();
+                            done += 1;
+                        }
+                        Err(_) => return (id, done),
+                    }
+                }
+            })
+        })
+        .collect();
+
+    for n in 1..=20u64 {
+        let results = results.clone();
+        sender.send(Box::new(move || results.send(n * n).unwrap())).unwrap();
+    }
+    drop(sender);
+    drop(results);
+
+    let per_worker: Vec<(usize, u32)> = workers.into_iter().map(|w| w.join().unwrap()).collect();
+    assert_eq!(per_worker.iter().map(|&(_, done)| done).sum::<u32>(), 20);
+    assert_eq!(collected.iter().sum::<u64>(), 2870);
+}
+```
+
+**A job is a boxed closure.** Different closures have different types and sizes, so the queue stores `Box<dyn FnOnce() + Send + 'static>`. `FnOnce` because each job runs once and may consume what it captured. `Send` because it travels to another thread. `'static` because the pool may outlive the scope that submitted it.
+
+**One receiver, many workers.** An `mpsc` channel has a single consumer. The workers share it through `Arc<Mutex<Receiver<Job>>>`. A worker locks, takes one job and unlocks.
+
+**Where the guard dies decides whether the pool is parallel.** In `let job = receiver.lock().unwrap().recv();` the guard is a temporary that is dropped at the end of the statement, before `job()` runs. Other workers can fetch their own jobs while this one works. Write the loop as `while let Ok(job) = receiver.lock().unwrap().recv() { job(); }` and the temporary lives until the end of the loop body. The lock is then held during the job, and the pool runs one job at a time while looking correct in every test that checks only results.
+
+**Shutdown is dropping the sender.** When the last sender is dropped and the queue is empty, `recv` returns `Err`, each worker leaves its loop and `join` returns. Jobs that were already queued still run, because `recv` reports disconnection only after the queue is drained. This is the same rule that ended the receiver loops in chapter 20. Here the workers return how many jobs they ran, and the counts add up to 20 whatever the scheduling was.
+
+**Results come back through another channel.** Each job owns a clone of the `results` sender. Dropping the original after submission means the `collected` iterator ends when the last job has finished.
+
+A panic inside a job would kill its worker and leave the pool one thread short. Production pools wrap the call in `catch_unwind` from chapter 31. Rayon and Tokio go further and give each worker its own queue plus work stealing, which removes the contended mutex.
+
+## Build a thread pool that shuts down cleanly
+id: thread_pool
+summary: Package workers, a job channel and a Drop impl that finishes queued work and joins every thread.
+difficulty: hard
+minutes: 30
+concepts: thread pool, Drop, Option::take, JoinHandle, Box<dyn FnOnce>, mpsc
+
+Implement `ThreadPool`:
+
+- `new(size)` starts `size` worker threads. `size` is at least 1.
+- `execute(&self, job)` queues a closure. Any closure that is `FnOnce() + Send + 'static` is accepted.
+- Dropping the pool lets the workers finish every job that was queued, then joins all of them. When `drop` returns, no job is running or pending.
+
+Jobs must run in parallel: with `size` workers, `size` jobs can be in progress at the same moment. The grader submits `size` jobs that each wait until all of them have started, which succeeds only if they overlap. It then queues many small jobs, drops the pool and checks that every job ran, that no job ran on the submitting thread and that at most `size` threads were used.
+
+### Hints
+- Hold the sender as Option<Sender<Job>> and the workers as Vec<JoinHandle<()>>. In Drop, take the sender to close the channel, then join each handle.
+- A worker's loop is the one from the lesson. Fetch the job in its own statement so the mutex guard is released before the job runs.
+- Drop for a struct runs before its fields are dropped, so the sender is still alive unless you take it yourself.
+
+### Starter
+```rust
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+struct ThreadPool {
+    sender: Option<mpsc::Sender<Job>>,
+    workers: Vec<JoinHandle<()>>,
+}
+
+impl ThreadPool {
+    fn new(size: usize) -> ThreadPool {
+        ThreadPool { sender: None, workers: Vec::new() }
+    }
+
+    fn execute<F>(&self, job: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+    }
+}
+```
+
+### Solution
+```rust
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+struct ThreadPool {
+    sender: Option<mpsc::Sender<Job>>,
+    workers: Vec<JoinHandle<()>>,
+}
+
+impl ThreadPool {
+    fn new(size: usize) -> ThreadPool {
+        let (sender, receiver) = mpsc::channel::<Job>();
+        let receiver = Arc::new(Mutex::new(receiver));
+        let workers = (0..size)
+            .map(|_| {
+                let receiver = Arc::clone(&receiver);
+                thread::spawn(move || loop {
+                    let job = receiver.lock().unwrap().recv();
+                    match job {
+                        Ok(job) => job(),
+                        Err(_) => break,
+                    }
+                })
+            })
+            .collect();
+        ThreadPool { sender: Some(sender), workers }
+    }
+
+    fn execute<F>(&self, job: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let sender = self.sender.as_ref().expect("the pool is shutting down");
+        sender.send(Box::new(job)).expect("no worker is running");
+    }
+}
+
+impl Drop for ThreadPool {
+    fn drop(&mut self) {
+        drop(self.sender.take());
+        for worker in self.workers.drain(..) {
+            let _ = worker.join();
+        }
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(size, jobs):
+    return [sum(j * j for j in jobs), len(jobs) + size, [True, True, True]]
+
+
+def cases():
+    return [{"size": s, "jobs": j} for s, j in [
+        (4, [1, 2, 3]), (1, []), (1, [5]), (2, list(range(100))), (8, list(range(1, 2001))), (3, [7] * 500),
+        (16, [9, 9]), (5, list(range(0, 3000, 3)))]]
+
+
+def build():
+    return Problem(slug="thread_pool", title="Build a thread pool that shuts down cleanly", difficulty="hard",
+                   summary="thread pool, Drop, Option::take, JoinHandle, Box<dyn FnOnce>, mpsc", params=["size", "jobs"],
+                   reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let size: usize = gym_io::arg(args, 0);
+        let jobs: Vec<u64> = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            use std::collections::HashSet;
+            use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+            use std::sync::{Arc, Condvar, Mutex};
+            use std::time::{Duration, Instant};
+
+            let total = Arc::new(AtomicU64::new(0));
+            let ran = Arc::new(AtomicUsize::new(0));
+            let threads = Arc::new(Mutex::new(HashSet::new()));
+            let caller = std::thread::current().id();
+            let pool = ThreadPool::new(size);
+
+            // Each of these waits until all `size` of them have started, which needs `size` workers at once.
+            let started = Arc::new((Mutex::new(0usize), Condvar::new()));
+            let overlapped = Arc::new(AtomicUsize::new(0));
+            let deadline = Instant::now() + Duration::from_secs(3);
+            for _ in 0..size {
+                let (started, overlapped) = (Arc::clone(&started), Arc::clone(&overlapped));
+                let (ran, threads) = (Arc::clone(&ran), Arc::clone(&threads));
+                pool.execute(move || {
+                    let (count, changed) = &*started;
+                    let mut count = count.lock().unwrap();
+                    *count += 1;
+                    changed.notify_all();
+                    let (_count, wait) = changed.wait_timeout_while(count, deadline.saturating_duration_since(Instant::now()), |n| *n < size).unwrap();
+                    if !wait.timed_out() {
+                        overlapped.fetch_add(1, Ordering::SeqCst);
+                    }
+                    threads.lock().unwrap().insert(std::thread::current().id());
+                    ran.fetch_add(1, Ordering::SeqCst);
+                });
+            }
+            for &job in &jobs {
+                let (total, ran, threads) = (Arc::clone(&total), Arc::clone(&ran), Arc::clone(&threads));
+                // A job may own non-Copy data and consume it: FnOnce.
+                let label = job.to_string();
+                pool.execute(move || {
+                    let value: u64 = label.parse().unwrap();
+                    drop(label);
+                    total.fetch_add(value * value, Ordering::SeqCst);
+                    threads.lock().unwrap().insert(std::thread::current().id());
+                    ran.fetch_add(1, Ordering::SeqCst);
+                });
+            }
+            drop(pool);
+
+            // Everything must be finished the moment drop returns.
+            let finished = ran.load(Ordering::SeqCst);
+            let threads = threads.lock().unwrap();
+            let off_caller = !threads.contains(&caller);
+            let parallel = overlapped.load(Ordering::SeqCst) == size;
+            (total.load(Ordering::SeqCst), finished, (off_caller, threads.len() <= size, parallel))
+        })
+    }));
+}
+```
+
+### Editorial
+`new` is the lesson's setup moved into a constructor: one channel, the receiver behind `Arc<Mutex<_>>`, and `size` threads running the same loop. The job is fetched in its own `let` statement, so the lock is released before `job()` runs and the workers overlap. The grader's first batch of jobs proves it. With the lock held across the job, the first job would wait for the others to start until its timeout expires.
+
+`execute` boxes the closure and sends it. The generic parameter means callers pass any closure directly, and the pool erases its type at the channel.
+
+`Drop` is the part that makes the type safe to use. The order matters. First the sender is taken out of its `Option` and dropped, which closes the channel. Each worker drains what is left, sees the disconnect and returns. Then every handle is joined. If the joins came first, the workers would wait for jobs forever and `drop` would hang, because a struct's fields are dropped only after its `Drop::drop` returns. `Option::take` is the standard way to give up a field early from `&mut self`.
+
+`drain(..)` moves the handles out of the vector so that `join`, which consumes a handle, can be called. Join errors are ignored: a worker that panicked has already stopped, and panicking again inside `drop` could abort the process.
+
+Because `drop` joins, a caller can rely on a simple rule: once the pool is gone, all the work is done. The harness reads its counters right after `drop(pool)` with no further waiting.
+
+What this pool lacks is what real ones add: a result handle per job, isolation of a panicking job with `catch_unwind`, a bounded queue for backpressure like the job queue in chapter 32, and per-worker queues with stealing.
+
+```rust
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+struct ThreadPool {
+    sender: Option<mpsc::Sender<Job>>,
+    workers: Vec<JoinHandle<()>>,
+}
+
+impl ThreadPool {
+    fn new(size: usize) -> ThreadPool {
+        let (sender, receiver) = mpsc::channel::<Job>();
+        let receiver = Arc::new(Mutex::new(receiver));
+        let workers = (0..size)
+            .map(|_| {
+                let receiver = Arc::clone(&receiver);
+                thread::spawn(move || loop {
+                    let job = receiver.lock().unwrap().recv();
+                    match job {
+                        Ok(job) => job(),
+                        Err(_) => break,
+                    }
+                })
+            })
+            .collect();
+        ThreadPool { sender: Some(sender), workers }
+    }
+
+    fn execute<F>(&self, job: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let sender = self.sender.as_ref().expect("the pool is shutting down");
+        sender.send(Box::new(job)).expect("no worker is running");
+    }
+}
+
+impl Drop for ThreadPool {
+    fn drop(&mut self) {
+        drop(self.sender.take());
+        for worker in self.workers.drain(..) {
+            let _ = worker.join();
+        }
+    }
+}
+```
+
+# 34 · Build an async executor
+Park a thread until a waker fires, schedule futures by their wakeups, learn what Pin guarantees and limit how many futures run at once.
 
 ## Write block_on with a thread-parking waker
 id: block_on_executor
@@ -14030,88 +16160,184 @@ fn main() {
 
 **An `async fn` is a state machine.** `add_slowly` has two await points. Its future is first parked on the 20 ms sleep, then on the 10 ms sleep, and `partial` is stored inside the future between polls. Three polls complete it: one that starts the first sleep, one after the first wake that starts the second, and one after the second wake.
 
-**`pin!`.** The macro moves the future into a local slot and gives back a `Pin<&mut F>`, which is what `poll` requires. The next lesson explains why.
+**`pin!`.** The macro moves the future into a local slot and gives back a `Pin<&mut F>`, which is what `poll` requires. The lesson on `Pin` later in this chapter explains why.
 
-## Run many tasks on one thread
-id: task_queue
-summary: Write a single-threaded executor that polls each task only when its own waker has fired.
+## Turn a wakeup into a queue entry
+id: ready_queue
+minutes: 13
+summary: Give each task a waker that puts its id in a queue, so the executor polls only tasks that asked for it.
+concepts: Wake, Waker, executor, mpsc, scheduling
+
+Chapter 21 polled one future by hand. An executor owns many tasks and must know which of them can make progress. Give every task its own waker, and let the waker send the task's id to a channel.
+
+```rust
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
+
+struct Notify { id: usize, ready: Mutex<Sender<usize>> }
+
+impl Wake for Notify {
+    fn wake(self: Arc<Self>) {
+        let _ = self.ready.lock().unwrap().send(self.id);
+    }
+}
+
+struct Yield(bool);
+
+impl Future for Yield {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        if self.0 { return Poll::Ready(()); }
+        self.0 = true;
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+
+async fn job(name: &str, turns: usize, log: &Mutex<Vec<String>>) {
+    for turn in 0..turns {
+        log.lock().unwrap().push(format!("{name}{turn}"));
+        Yield(false).await;
+    }
+}
+
+fn main() {
+    let log = Mutex::new(Vec::new());
+    let mut tasks = [Box::pin(job("a", 2, &log)), Box::pin(job("b", 1, &log))];
+
+    let (tx, rx) = channel();
+    let wakers: Vec<Waker> = (0..2).map(|id| {
+        Waker::from(Arc::new(Notify { id, ready: Mutex::new(tx.clone()) }))
+    }).collect();
+    tx.send(0).unwrap();
+    tx.send(1).unwrap();
+
+    let mut polls = 0;
+    while let Ok(id) = rx.try_recv() {
+        polls += 1;
+        let mut cx = Context::from_waker(&wakers[id]);
+        let _ = tasks[id].as_mut().poll(&mut cx);
+    }
+    assert_eq!(polls, 5);
+    assert_eq!(*log.lock().unwrap(), ["a0", "b0", "a1"]);
+}
+```
+
+| Poll | Task | Result | Queue afterward |
+|---|---|---|---|
+| 1 | a | logs `a0`, wakes itself | b, a |
+| 2 | b | logs `b0`, wakes itself | a, b |
+| 3 | a | logs `a1`, wakes itself | b, a |
+| 4 | b | ready | a |
+| 5 | a | ready | empty |
+
+The initial two sends matter. A future does nothing until its first poll, so every task must enter the queue once without a wakeup.
+
+This loop stops when the queue is empty. That is correct here only because each task wakes itself during `poll`. A task waiting for a timer or a socket is woken later by another thread. An executor for such tasks has to sleep on the queue until all tasks are complete.
+
+A waker may be called several times and may outlive its task. This loop would then poll a finished future, which is a bug. `async` blocks panic if polled after completion.
+
+## Write a single-threaded executor
+id: run_tasks
+summary: Run many futures to completion, polling only woken tasks and sleeping when none is ready.
 difficulty: hard
-minutes: 30
-concepts: executor, Wake, ready queue, mpsc, Pin<Box<dyn Future>>
+minutes: 45
+concepts: executor, Waker, Condvar, Pin, Future
 
-Implement `run_all`, which drives a list of futures to completion on the calling thread and returns their outputs in the order of the list.
+Implement `run`. Poll the futures on the calling thread and return their outputs in input order.
 
-- Poll every task once at the start, in order.
-- After that, poll a task only in response to a wake of that task's own waker, in the order the wakes arrive.
-- Never poll a task again after it returned `Ready`.
-- When no task has been woken, block. Do not spin.
+- Poll every task once at the start, in input order. After that, poll a task only if it was woken.
+- Several wakeups before the next poll of a task cause one poll. A wakeup that arrives during a poll must cause another one.
+- When no task is ready, block the thread without using CPU time. Other threads can call the wakers.
+- Ignore wakeups for finished tasks.
 
-The grader's tasks count their polls and panic when polled without a preceding wake. Some wake themselves during `poll`. Others are woken a few milliseconds later from another thread. For tasks that need 0, 2 and 1 wakes it expects the poll counts 1, 3 and 2.
+`Task<T>` is `Pin<Box<dyn Future<Output = T>>>`. The futures need not be `Send`, but every waker must be. The grader counts the polls of each task and checks that `run` wakes promptly when another thread calls a waker.
 
 ### Hints
-- Give each task a waker that knows the task's index and sends it into an mpsc channel. The receiver is the ready queue, and recv blocks when it is empty.
-- Seed the queue with every index so the first round of polls needs no special case.
-- A Sender is Send but, before Rust 1.72, not Sync. Wrapping it in a Mutex inside the waker works on every version.
+- Share a queue of ready ids and a flag per task between the executor and the wakers. Protect them with one Mutex and signal a Condvar.
+- The flag means "already in the queue". Clear it when you take the id out, before you poll.
+- Store tasks as Option<Task<T>> and take the task out when it finishes.
 
 ### Starter
 ```rust
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, Wake, Waker};
 
-type Task = Pin<Box<dyn Future<Output = i32>>>;
+type Task<T> = Pin<Box<dyn Future<Output = T>>>;
 
-fn run_all(tasks: Vec<Task>) -> Vec<i32> {
-    Vec::new()
+fn run<T>(tasks: Vec<Task<T>>) -> Vec<T> {
+    todo!()
 }
 ```
 
 ### Solution
 ```rust
+use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 
-type Task = Pin<Box<dyn Future<Output = i32>>>;
+type Task<T> = Pin<Box<dyn Future<Output = T>>>;
 
-struct Ready {
-    index: usize,
-    queue: Mutex<mpsc::Sender<usize>>,
+struct Ready { state: Mutex<(VecDeque<usize>, Vec<bool>)>, changed: Condvar }
+
+impl Ready {
+    fn push(&self, id: usize) {
+        let mut state = self.state.lock().unwrap();
+        if !state.1[id] {
+            state.1[id] = true;
+            state.0.push_back(id);
+            self.changed.notify_one();
+        }
+    }
+
+    fn pop(&self) -> usize {
+        let state = self.state.lock().unwrap();
+        let mut state = self.changed.wait_while(state, |s| s.0.is_empty()).unwrap();
+        let id = state.0.pop_front().unwrap();
+        state.1[id] = false;
+        id
+    }
 }
 
-impl Wake for Ready {
+struct Notify { id: usize, ready: Arc<Ready> }
+
+impl Wake for Notify {
     fn wake(self: Arc<Self>) {
-        let _ = self.queue.lock().unwrap().send(self.index);
+        self.ready.push(self.id);
     }
 }
 
-fn run_all(mut tasks: Vec<Task>) -> Vec<i32> {
-    let (sender, ready) = mpsc::channel();
-    let wakers: Vec<Waker> = (0..tasks.len())
-        .map(|index| Waker::from(Arc::new(Ready { index, queue: Mutex::new(sender.clone()) })))
+fn run<T>(tasks: Vec<Task<T>>) -> Vec<T> {
+    let n = tasks.len();
+    let ready = Arc::new(Ready {
+        state: Mutex::new((VecDeque::new(), vec![false; n])),
+        changed: Condvar::new(),
+    });
+    let wakers: Vec<Waker> = (0..n)
+        .map(|id| Waker::from(Arc::new(Notify { id, ready: Arc::clone(&ready) })))
         .collect();
-    for index in 0..tasks.len() {
-        sender.send(index).unwrap();
-    }
+    let mut tasks: Vec<Option<Task<T>>> = tasks.into_iter().map(Some).collect();
+    let mut outputs: Vec<Option<T>> = (0..n).map(|_| None).collect();
+    (0..n).for_each(|id| ready.push(id));
 
-    let mut results: Vec<Option<i32>> = vec![None; tasks.len()];
-    let mut remaining = tasks.len();
-    while remaining > 0 {
-        let index = ready.recv().unwrap();
-        if results[index].is_some() {
-            continue;
-        }
-        let mut cx = Context::from_waker(&wakers[index]);
-        if let Poll::Ready(value) = tasks[index].as_mut().poll(&mut cx) {
-            results[index] = Some(value);
-            remaining -= 1;
+    let mut left = n;
+    while left > 0 {
+        let id = ready.pop();
+        if let Some(task) = &mut tasks[id] {
+            if let Poll::Ready(value) = task.as_mut().poll(&mut Context::from_waker(&wakers[id])) {
+                outputs[id] = Some(value);
+                tasks[id] = None;
+                left -= 1;
+            }
         }
     }
-    results.into_iter().map(Option::unwrap).collect()
+    outputs.into_iter().map(Option::unwrap).collect()
 }
 ```
 
@@ -14119,158 +16345,182 @@ fn run_all(mut tasks: Vec<Task>) -> Vec<i32> {
 ```python file=problem.py
 from gymkit.spec import Problem
 
+# Each task is a list of steps: "self" wakes itself, "twice" wakes itself twice,
+# "thread" is woken by another thread after 40 ms.
+
 
 def reference(tasks):
-    return [[value * 10 + index for index, (_, _, value) in enumerate(tasks)],
-            [wakes + 1 for _, wakes, _ in tasks]]
+    return [f"task {i} polls {len(steps) + 1}" for i, steps in enumerate(tasks)]
 
 
 def cases():
-    return [{"tasks": t} for t in [
-        [(0, 0, 1), (0, 2, 2), (0, 1, 3)], [], [(0, 0, 5)], [(1, 1, 4)], [(1, 3, 1), (0, 3, 2)],
-        [(0, 5, 1), (1, 2, 2), (0, 0, 3), (1, 1, 4), (0, 1, 5)],
-        [(i % 2, (i * 7) % 4, i) for i in range(40)], [(0, 200, 9)] * 3]]
+    rows = [
+        [],
+        [[]],
+        [["self"], [], ["self", "self", "self"]],
+        [["twice"], ["twice", "twice"], ["self"]],
+        [["thread"]],
+        [["thread", "self"], ["twice"], ["thread", "thread"]],
+        [["late"], ["thread"]],
+        [["twice", "thread"], ["self", "twice", "thread"]],
+        [["thread"]] * 20,
+        [["self"] * (i % 7) for i in range(300)],
+    ]
+    return [{"tasks": r} for r in rows]
 
 
 def build():
-    return Problem(slug="task_queue", title="Run many tasks on one thread", difficulty="hard",
-                   summary="executor, Wake, ready queue, mpsc, Pin<Box<dyn Future>>", params=["tasks"],
-                   reference=reference, functional_cases=cases)
+    return Problem(slug="run_tasks", title="Write a single-threaded executor", difficulty="hard",
+                   summary="executor, Waker, Condvar, Pin, Future", params=['tasks'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
 include!("solution.rs");
 
-mod support {
-    use std::future::Future;
-    use std::pin::Pin;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::sync::Arc;
-    use std::task::{Context, Poll};
-
-    pub struct Shared {
-        pub polls: AtomicUsize,
-        woken: AtomicBool,
-    }
-
-    pub fn shared() -> Arc<Shared> {
-        Arc::new(Shared { polls: AtomicUsize::new(0), woken: AtomicBool::new(false) })
-    }
-
-    // Needs `wakes` wakes before it is ready. remote = wake from another thread after 2 ms.
-    pub struct Step {
-        pub remote: bool,
-        pub wakes: usize,
-        pub value: i32,
-        pub done: bool,
-        pub shared: Arc<Shared>,
-    }
-
-    impl Future for Step {
-        type Output = i32;
-
-        fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<i32> {
-            assert!(!self.done, "a task was polled after it finished");
-            let polls = self.shared.polls.fetch_add(1, Ordering::SeqCst);
-            if polls > 0 {
-                assert!(self.shared.woken.swap(false, Ordering::SeqCst), "a task was polled without being woken");
-            }
-            if self.wakes == 0 {
-                self.done = true;
-                return Poll::Ready(self.value);
-            }
-            self.wakes -= 1;
-            let (shared, waker) = (Arc::clone(&self.shared), cx.waker().clone());
-            if self.remote {
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(2));
-                    shared.woken.store(true, Ordering::SeqCst);
-                    waker.wake();
-                });
-            } else {
-                shared.woken.store(true, Ordering::SeqCst);
-                waker.wake();
-            }
-            Poll::Pending
+/// Run `work` on its own thread and fail the case if it takes longer than `seconds`.
+/// After one case ran out of time the others get 2 seconds, so the learner sees every result.
+fn guarded<T: Send + 'static>(seconds: u64, late: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+    static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let seconds = if LATE.load(std::sync::atomic::Ordering::SeqCst) { 2 } else { seconds };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(seconds)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(cause)) => match (cause.downcast_ref::<String>(), cause.downcast_ref::<&str>()) {
+            (Some(text), _) => panic!("{text}"),
+            (_, Some(text)) => panic!("{text}"),
+            _ => panic!("the solution panicked"),
+        },
+        Err(_) => {
+            LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+            panic!("{late}")
         }
+    }
+}
+struct Script { id: usize, steps: Vec<String>, at: usize, woken: std::sync::Arc<std::sync::atomic::AtomicBool>, not_send: std::rc::Rc<()> }
+
+impl std::future::Future for Script {
+    type Output = String;
+
+    fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        if self.at > self.steps.len() { panic!("task {} was polled after it finished", self.id); }
+        if self.at > 0 && !self.woken.swap(false, SeqCst) { panic!("task {} was polled without a wakeup", self.id); }
+        let step = self.steps.get(self.at).cloned();
+        self.at += 1;
+        let waker = cx.waker().clone();
+        let woken = self.woken.clone();
+        let wake = move |ms: u64, times: usize| {
+            if ms > 0 { std::thread::sleep(std::time::Duration::from_millis(ms)); }
+            woken.store(true, SeqCst);
+            for _ in 0..times { waker.wake_by_ref(); }
+        };
+        match step.as_deref() {
+            None => return std::task::Poll::Ready(format!("task {} polls {}", self.id, self.at)),
+            Some("self") => wake(0, 1),
+            Some("twice") => wake(0, 2),
+            Some("thread") => { std::thread::spawn(move || wake(40, 1)); }
+            // One wakeup now and another after this task has finished.
+            _ => {
+                let later = cx.waker().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                    later.wake();
+                });
+                wake(0, 1);
+            }
+        }
+        std::task::Poll::Pending
     }
 }
 
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        let specs: Vec<(i32, usize, i32)> = gym_io::arg(args, 0);
-        gym_io::timed(move || {
-            type Boxed = std::pin::Pin<Box<dyn std::future::Future<Output = i32>>>;
-            let shared: Vec<_> = specs.iter().map(|_| support::shared()).collect();
-            let tasks: Vec<Boxed> = specs.iter().zip(&shared).enumerate().map(|(index, (&(remote, wakes, value), shared))| {
-                let step = support::Step { remote: remote == 1, wakes, value, done: false, shared: shared.clone() };
-                let task: Boxed = Box::pin(async move { step.await * 10 + index as i32 });
-                task
+        let tasks: Vec<Vec<String>> = gym_io::arg(args, 0);
+        gym_io::timed(move || guarded(10, "run did not finish: a wakeup was lost", move || {
+            let tasks: Vec<Task<String>> = tasks.into_iter().enumerate().map(|(id, steps)| {
+                Box::pin(Script { id, steps, at: 0, woken: Default::default(), not_send: std::rc::Rc::new(()) }) as Task<String>
             }).collect();
-            let results = run_all(tasks);
-            let polls: Vec<usize> = shared.iter().map(|s| s.polls.load(std::sync::atomic::Ordering::SeqCst)).collect();
-            (results, polls)
-        })
+            run(tasks)
+        }))
     }));
 }
 ```
 
 ### Editorial
-The executor is a queue of task indices and a loop. A task's waker pushes that task's index. The loop pops an index, polls the task and stores the output if it is ready. The executor never decides which task should run. Wakers do.
+The queue holds the ids that need a poll, and the flags keep each id in it at most once. `pop` clears the flag before the poll starts. If the task wakes itself during that poll, the flag is false, so the id goes back into the queue. Clearing it after the poll would discard that wakeup and hang.
 
-Using a channel as the ready queue solves three problems at once. A waker can be called from any thread, and a `Sender` can be used from any thread. `recv` blocks when nothing is ready, so an idle executor uses no CPU. And arrival order is preserved, which makes scheduling fair.
+`pop` sleeps on the condvar while the queue is empty. A waker called from another thread takes the same mutex, so it cannot slip in between the check and the sleep.
 
-Seeding the queue with every index makes the initial poll look like any other wake. The check `results[index].is_some()` drops a wake that arrives for a task that already finished, which upholds the rule against polling after `Ready`.
+A late wakeup for a finished task still enters the queue. `tasks[id]` is `None` by then, so the loop moves on. The wakers hold an `Arc` to the queue and can safely outlive the call to `run`.
 
-Each waker is created once and reused for every poll of its task. A future may clone it and keep the clone for as long as it likes, even after the poll returns, which is what the remote tasks do. The `Arc` inside the `Waker` keeps the `Ready` value alive for them.
-
-The loop ends by counting completions. It cannot wait for the channel to close, because `run_all` itself holds a sender inside every waker.
-
-Real executors add what this one leaves out: tasks spawned while running, a flag per task so that several wakes before one poll cause a single poll, and several worker threads that steal from each other's queues. The core is still this loop.
+Tokio's current-thread runtime follows the same outline. It adds timers and I/O events as further sources of wakeups, plus a way to spawn tasks from inside a task.
 
 ```rust
+use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 
-type Task = Pin<Box<dyn Future<Output = i32>>>;
+type Task<T> = Pin<Box<dyn Future<Output = T>>>;
 
-struct Ready {
-    index: usize,
-    queue: Mutex<mpsc::Sender<usize>>,
+struct Ready { state: Mutex<(VecDeque<usize>, Vec<bool>)>, changed: Condvar }
+
+impl Ready {
+    fn push(&self, id: usize) {
+        let mut state = self.state.lock().unwrap();
+        if !state.1[id] {
+            state.1[id] = true;
+            state.0.push_back(id);
+            self.changed.notify_one();
+        }
+    }
+
+    fn pop(&self) -> usize {
+        let state = self.state.lock().unwrap();
+        let mut state = self.changed.wait_while(state, |s| s.0.is_empty()).unwrap();
+        let id = state.0.pop_front().unwrap();
+        state.1[id] = false;
+        id
+    }
 }
 
-impl Wake for Ready {
+struct Notify { id: usize, ready: Arc<Ready> }
+
+impl Wake for Notify {
     fn wake(self: Arc<Self>) {
-        let _ = self.queue.lock().unwrap().send(self.index);
+        self.ready.push(self.id);
     }
 }
 
-fn run_all(mut tasks: Vec<Task>) -> Vec<i32> {
-    let (sender, ready) = mpsc::channel();
-    let wakers: Vec<Waker> = (0..tasks.len())
-        .map(|index| Waker::from(Arc::new(Ready { index, queue: Mutex::new(sender.clone()) })))
+fn run<T>(tasks: Vec<Task<T>>) -> Vec<T> {
+    let n = tasks.len();
+    let ready = Arc::new(Ready {
+        state: Mutex::new((VecDeque::new(), vec![false; n])),
+        changed: Condvar::new(),
+    });
+    let wakers: Vec<Waker> = (0..n)
+        .map(|id| Waker::from(Arc::new(Notify { id, ready: Arc::clone(&ready) })))
         .collect();
-    for index in 0..tasks.len() {
-        sender.send(index).unwrap();
-    }
+    let mut tasks: Vec<Option<Task<T>>> = tasks.into_iter().map(Some).collect();
+    let mut outputs: Vec<Option<T>> = (0..n).map(|_| None).collect();
+    (0..n).for_each(|id| ready.push(id));
 
-    let mut results: Vec<Option<i32>> = vec![None; tasks.len()];
-    let mut remaining = tasks.len();
-    while remaining > 0 {
-        let index = ready.recv().unwrap();
-        if results[index].is_some() {
-            continue;
-        }
-        let mut cx = Context::from_waker(&wakers[index]);
-        if let Poll::Ready(value) = tasks[index].as_mut().poll(&mut cx) {
-            results[index] = Some(value);
-            remaining -= 1;
+    let mut left = n;
+    while left > 0 {
+        let id = ready.pop();
+        if let Some(task) = &mut tasks[id] {
+            if let Poll::Ready(value) = task.as_mut().poll(&mut Context::from_waker(&wakers[id])) {
+                outputs[id] = Some(value);
+                tasks[id] = None;
+                left -= 1;
+            }
         }
     }
-    results.into_iter().map(Option::unwrap).collect()
+    outputs.into_iter().map(Option::unwrap).collect()
 }
 ```
 
@@ -14375,25 +16625,98 @@ Libraries avoid the two allocations with *pin projection*: unsafe code, usually 
 
 Both children are polled with the parent's context. Whichever child becomes ready later wakes the same task, and the task polls `Race` again.
 
-## Join two futures by hand
-id: join_pair
-summary: Implement a future that polls two children concurrently, keeps the first result and completes when both are ready.
+## Poll two futures from one
+id: join_two
+minutes: 11
+summary: Write a future that owns other futures, polls each until it completes and stores early results.
+concepts: join, Future, Pin, Option, combinators
+
+```rust
+use std::future::{ready, Future};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
+
+type Part = Pin<Box<dyn Future<Output = u32>>>;
+
+struct Join { parts: [Part; 2], done: [Option<u32>; 2] }
+
+impl Future for Join {
+    type Output = (u32, u32);
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<(u32, u32)> {
+        let this = &mut *self;
+        for (part, slot) in this.parts.iter_mut().zip(&mut this.done) {
+            if slot.is_none() {
+                if let Poll::Ready(value) = part.as_mut().poll(cx) {
+                    *slot = Some(value);
+                }
+            }
+        }
+        match this.done {
+            [Some(a), Some(b)] => Poll::Ready((a, b)),
+            _ => Poll::Pending,
+        }
+    }
+}
+
+struct Later(u32);
+
+impl Future for Later {
+    type Output = u32;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<u32> {
+        if self.0 == 0 { return Poll::Ready(7); }
+        self.0 -= 1;
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+
+struct Noop;
+impl Wake for Noop { fn wake(self: Arc<Self>) {} }
+
+fn main() {
+    let waker = Waker::from(Arc::new(Noop));
+    let mut cx = Context::from_waker(&waker);
+    let mut both = Box::pin(Join {
+        parts: [Box::pin(Later(1)), Box::pin(ready(5))],
+        done: [None, None],
+    });
+    assert_eq!(both.as_mut().poll(&mut cx), Poll::Pending);
+    assert_eq!(both.done, [None, Some(5)]);
+    assert_eq!(both.as_mut().poll(&mut cx), Poll::Ready((7, 5)));
+}
+```
+
+The first poll finishes the second part and saves its value. The next poll skips that part, because polling a completed future is not allowed. Both parts receive the same context, so a wakeup from either one makes the executor poll the whole `Join`.
+
+`a.await; b.await` would start `b` only after `a` had finished. `Join` starts both during its first poll, so their waiting times overlap. No threads are involved.
+
+`&mut *self` turns the pinned reference into an ordinary `&mut Join`. This works because every field is `Unpin`. Borrowing `this.parts` and `this.done` separately is then allowed, while two borrows through `self` would each go through `DerefMut` and conflict.
+
+`Pending` must come with a promise that someone will call the waker. Here an unfinished part made that promise when it returned `Pending`. A combinator that returns `Pending` without having polled an unfinished part breaks it.
+
+## Limit how many futures run at once
+id: join_limit
+summary: Run a list of futures with a concurrency limit and return the outputs in input order.
 difficulty: hard
-minutes: 25
-concepts: Future, Pin<Box<F>>, Option::take, combinators, poll contract
+minutes: 40
+concepts: Future, concurrency limit, Pin, wakeups, VecDeque
 
-Implement `Join<A, B>`, created by `join(a, b)`. It is a future whose output is the pair of both outputs.
+A crawler has 10,000 URLs to fetch but may open only 50 connections. Implement `join_limit(futures, limit)`, which returns a future that yields all outputs in input order. `limit` is at least 1.
 
-- Each poll of the `Join` polls every child that has not finished yet, `a` first.
-- A child is never polled again after it returned `Ready`. Its output is kept until the other child finishes.
-- The `Join` returns `Ready((a_output, b_output))` on the poll in which the second child finishes.
+- Start futures in input order. A future starts with its first poll.
+- At most `limit` futures are started and unfinished at any time.
+- When one finishes, start the next during the same poll of `JoinLimit`.
+- Never poll a finished future. Finish without a wakeup if the list is empty.
 
-The grader's children count their polls and panic if polled after completion. For a child that is ready on its fourth poll joined with one that is ready on its second, it expects four polls of the `Join`, four polls of the first child and two of the second.
+The grader's executor polls `JoinLimit` only after a wakeup and reports a lost one. Some futures complete on their first poll, including long runs of them.
 
 ### Hints
-- Store each child as Pin<Box<_>> next to an Option for its output. With boxed children the Join is Unpin and its fields are reachable through self.
-- Poll a child only while its Option is None.
-- When both Options are Some, take both values out and return them.
+- Keep three things: the futures not started yet, the active ones with their indices, and a Vec<Option<T>> for outputs.
+- First poll the active futures and drop those that finish. Then start new ones while there is room.
+- A new future must be polled right away. If you only store it and return Pending, nothing will ever wake it.
 
 ### Starter
 ```rust
@@ -14401,26 +16724,21 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-struct Join<A: Future, B: Future> {
-    a: Pin<Box<A>>,
-    b: Pin<Box<B>>,
-    a_out: Option<A::Output>,
-    b_out: Option<B::Output>,
+type Task<T> = Pin<Box<dyn Future<Output = T>>>;
+
+struct JoinLimit<T> {
+    outputs: Vec<Option<T>>,
 }
 
-fn join<A: Future, B: Future>(a: A, b: B) -> Join<A, B> {
-    Join { a: Box::pin(a), b: Box::pin(b), a_out: None, b_out: None }
+fn join_limit<T>(futures: Vec<Task<T>>, limit: usize) -> JoinLimit<T> {
+    todo!()
 }
 
-impl<A: Future, B: Future> Future for Join<A, B>
-where
-    A::Output: Unpin,
-    B::Output: Unpin,
-{
-    type Output = (A::Output, B::Output);
+impl<T: Unpin> Future for JoinLimit<T> {
+    type Output = Vec<T>;
 
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        Poll::Pending
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Vec<T>> {
+        todo!()
     }
 }
 ```
@@ -14431,41 +16749,48 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-struct Join<A: Future, B: Future> {
-    a: Pin<Box<A>>,
-    b: Pin<Box<B>>,
-    a_out: Option<A::Output>,
-    b_out: Option<B::Output>,
+type Task<T> = Pin<Box<dyn Future<Output = T>>>;
+
+struct JoinLimit<T> {
+    waiting: std::iter::Enumerate<std::vec::IntoIter<Task<T>>>,
+    active: Vec<(usize, Task<T>)>,
+    outputs: Vec<Option<T>>,
+    limit: usize,
 }
 
-fn join<A: Future, B: Future>(a: A, b: B) -> Join<A, B> {
-    Join { a: Box::pin(a), b: Box::pin(b), a_out: None, b_out: None }
+fn join_limit<T>(futures: Vec<Task<T>>, limit: usize) -> JoinLimit<T> {
+    JoinLimit {
+        outputs: futures.iter().map(|_| None).collect(),
+        waiting: futures.into_iter().enumerate(),
+        active: Vec::new(),
+        limit,
+    }
 }
 
-impl<A: Future, B: Future> Future for Join<A, B>
-where
-    A::Output: Unpin,
-    B::Output: Unpin,
-{
-    type Output = (A::Output, B::Output);
+impl<T: Unpin> Future for JoinLimit<T> {
+    type Output = Vec<T>;
 
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Vec<T>> {
         let this = &mut *self;
-        if this.a_out.is_none() {
-            if let Poll::Ready(value) = this.a.as_mut().poll(cx) {
-                this.a_out = Some(value);
+        let outputs = &mut this.outputs;
+        this.active.retain_mut(|(i, task)| match task.as_mut().poll(cx) {
+            Poll::Ready(value) => { outputs[*i] = Some(value); false }
+            Poll::Pending => true,
+        });
+        while this.active.len() < this.limit {
+            let (i, mut task) = match this.waiting.next() {
+                Some(next) => next,
+                None => break,
+            };
+            match task.as_mut().poll(cx) {
+                Poll::Ready(value) => this.outputs[i] = Some(value),
+                Poll::Pending => this.active.push((i, task)),
             }
         }
-        if this.b_out.is_none() {
-            if let Poll::Ready(value) = this.b.as_mut().poll(cx) {
-                this.b_out = Some(value);
-            }
+        if this.active.is_empty() {
+            return Poll::Ready(this.outputs.iter_mut().map(|v| v.take().unwrap()).collect());
         }
-        if this.a_out.is_some() && this.b_out.is_some() {
-            Poll::Ready((this.a_out.take().unwrap(), this.b_out.take().unwrap()))
-        } else {
-            Poll::Pending
-        }
+        Poll::Pending
     }
 }
 ```
@@ -14475,153 +16800,180 @@ where
 from gymkit.spec import Problem
 
 
-def reference(a, b):
-    return [["a%d" % a, b * 3], [max(a, b) + 1, a + 1, b + 1]]
+def reference(turns, limit):
+    """Item i returns Pending turns[i] times before it completes."""
+    pending = [t for t in turns if t]
+    return [" ".join(str(i * 10) for i in range(len(turns))), "started in order",
+            "full" if len(pending) == len(turns) else "within limit"]
 
 
 def cases():
-    return [{"a": a, "b": b} for a, b in [(3, 1), (0, 0), (0, 4), (5, 0), (2, 2), (1, 7), (40, 39)]]
+    rows = [
+        ([], 3), ([0], 1), ([2], 5), ([1, 1, 1], 1), ([3, 1, 2, 1, 4], 2), ([1, 2, 3], 9),
+        ([0, 0, 0, 0], 2), ([2, 0, 0, 0, 1], 2), ([0, 3, 0, 0, 1, 0], 1),
+        ([1 + i * i % 7 for i in range(60)], 8), ([i % 3 for i in range(200)], 5), ([0] * 20_000, 1),
+    ]
+    return [{"turns": t, "limit": n} for t, n in rows]
 
 
 def build():
-    return Problem(slug="join_pair", title="Join two futures by hand", difficulty="hard",
-                   summary="Future, Pin<Box<F>>, Option::take, combinators, poll contract", params=["a", "b"],
-                   reference=reference, functional_cases=cases)
+    return Problem(slug="join_limit", title="Limit how many futures run at once", difficulty="hard",
+                   summary="Future, concurrency limit, Pin, wakeups, VecDeque", params=['turns', 'limit'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
 include!("solution.rs");
 
-mod support {
-    use std::cell::Cell;
-    use std::future::Future;
-    use std::pin::Pin;
-    use std::rc::Rc;
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Wake, Waker};
-
-    // Ready on poll number `pending + 1`. Not Unpin, like the future of an async block.
-    pub struct Child<T> {
-        pending: u32,
-        output: Option<T>,
-        polls: Rc<Cell<u32>>,
-        _pinned: std::marker::PhantomPinned,
-    }
-
-    pub fn child<T>(pending: u32, output: T) -> (Child<T>, Rc<Cell<u32>>) {
-        let polls = Rc::new(Cell::new(0));
-        (Child { pending, output: Some(output), polls: Rc::clone(&polls), _pinned: std::marker::PhantomPinned }, polls)
-    }
-
-    impl<T> Future for Child<T> {
-        type Output = T;
-
-        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
-            // SAFETY: nothing is moved out of the pinned value except through Option::take.
-            let this = unsafe { self.get_unchecked_mut() };
-            this.polls.set(this.polls.get() + 1);
-            if this.pending > 0 {
-                this.pending -= 1;
-                cx.waker().wake_by_ref();
-                return Poll::Pending;
-            }
-            Poll::Ready(this.output.take().expect("a child was polled after it finished"))
+/// Run `work` on its own thread and fail the case if it takes longer than `seconds`.
+/// After one case ran out of time the others get 2 seconds, so the learner sees every result.
+fn guarded<T: Send + 'static>(seconds: u64, late: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+    static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let seconds = if LATE.load(std::sync::atomic::Ordering::SeqCst) { 2 } else { seconds };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(seconds)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(cause)) => match (cause.downcast_ref::<String>(), cause.downcast_ref::<&str>()) {
+            (Some(text), _) => panic!("{text}"),
+            (_, Some(text)) => panic!("{text}"),
+            _ => panic!("the solution panicked"),
+        },
+        Err(_) => {
+            LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+            panic!("{late}")
         }
     }
+}
+#[derive(Default)]
+struct Seen { active: usize, peak: usize, starts: Vec<usize> }
 
-    struct Noop;
-    impl Wake for Noop {
-        fn wake(self: Arc<Self>) {}
-    }
+struct Item { id: usize, left: usize, state: u8, seen: std::rc::Rc<std::cell::RefCell<Seen>> }
 
-    // Polls until ready and returns the output with the number of polls.
-    pub fn drive<F: Future>(future: F, limit: u32) -> (F::Output, u32) {
-        let mut future = Box::pin(future);
-        let waker = Waker::from(Arc::new(Noop));
-        let mut cx = Context::from_waker(&waker);
-        let mut polls = 0;
-        loop {
-            polls += 1;
-            assert!(polls <= limit, "the join did not finish");
-            if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
-                return (output, polls);
-            }
+impl std::future::Future for Item {
+    type Output = usize;
+
+    fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<usize> {
+        let log = self.seen.clone();
+        let mut log = log.borrow_mut();
+        if self.state == 2 { panic!("future {} was polled after it finished", self.id); }
+        if self.state == 0 {
+            self.state = 1;
+            log.starts.push(self.id);
+            log.active += 1;
+            log.peak = log.peak.max(log.active);
         }
+        if self.left == 0 {
+            self.state = 2;
+            log.active -= 1;
+            return std::task::Poll::Ready(self.id * 10);
+        }
+        self.left -= 1;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
     }
+}
+
+struct Flag(std::sync::atomic::AtomicBool);
+impl std::task::Wake for Flag {
+    fn wake(self: std::sync::Arc<Self>) { self.0.store(true, std::sync::atomic::Ordering::SeqCst); }
 }
 
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        let a: u32 = gym_io::arg(args, 0);
-        let b: u32 = gym_io::arg(args, 1);
-        gym_io::timed(move || {
-            let (first, a_polls) = support::child(a, format!("a{a}"));
-            let (second, b_polls) = support::child(b, b * 3);
-            let (output, polls) = support::drive(join(first, second), a.max(b) + 2);
-            (output, (polls, a_polls.get(), b_polls.get()))
-        })
+        let turns: Vec<usize> = gym_io::arg(args, 0);
+        let limit: usize = gym_io::arg(args, 1);
+        gym_io::timed(move || guarded(10, "the future did not finish", move || {
+            let seen = std::rc::Rc::new(std::cell::RefCell::new(Seen::default()));
+            let n = turns.len();
+            let all_wait = turns.iter().all(|&t| t > 0);
+            let items: Vec<Task<usize>> = turns.into_iter().enumerate().map(|(id, left)| {
+                Box::pin(Item { id, left, state: 0, seen: seen.clone() }) as Task<usize>
+            }).collect();
+            let mut all = Box::pin(join_limit(items, limit));
+            if !seen.borrow().starts.is_empty() { panic!("a future was polled before JoinLimit was"); }
+            let flag = std::sync::Arc::new(Flag(true.into()));
+            let waker = std::task::Waker::from(flag.clone());
+            let mut cx = std::task::Context::from_waker(&waker);
+            let values = loop {
+                if !flag.0.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    panic!("lost wakeup: JoinLimit returned Pending but no active future will wake it");
+                }
+                if let std::task::Poll::Ready(values) = std::future::Future::poll(all.as_mut(), &mut cx) { break values; }
+            };
+            let seen = seen.borrow();
+            let values: Vec<String> = values.iter().map(|v| v.to_string()).collect();
+            let ordered = seen.starts.iter().copied().eq(0..n);
+            let load = if seen.peak > limit { format!("{} active, limit {limit}", seen.peak) }
+                else if !all_wait { "within limit".into() }
+                else if seen.peak == limit.min(n) { "full".into() }
+                else { format!("only {} active", seen.peak) };
+            vec![values.join(" "), if ordered { "started in order" } else { "started out of order" }.into(), load]
+        }))
     }));
 }
 ```
 
 ### Editorial
-`Join` is a small state machine with four states, encoded by which of the two `Option`s are filled. Each poll advances whatever can advance and then checks whether both results are present.
+`JoinLimit` can return `Pending` only when `active` is nonempty. Every active future has been polled with the current context and has promised a wakeup, so the combined future inherits that promise.
 
-The `is_none` guards implement the rule that a finished future must not be polled again. The contract of `Future` allows a future to panic or misbehave when polled after completion, and the grader's children do panic.
+The start loop polls each new future immediately. If it finishes at once, the loop starts the next one. A run of 20,000 futures that are ready immediately completes in a single poll without recursion.
 
-Both children receive the same `cx`. When either one becomes ready later, it wakes the task that owns the `Join`, and the next poll of the `Join` polls only the child that is still pending. Nothing here runs in parallel. The two children make progress in turns within one task, which is what concurrency means in async Rust.
-
-`let this = &mut *self` is allowed because `Join` is `Unpin`: its fields are boxes and options of `Unpin` outputs, so nothing in it depends on its own address. That is what the `where` clause on the impl guarantees. With unboxed children the same access would need pin projection.
-
-`take().unwrap()` moves the stored outputs into the result tuple and leaves the `Join` empty. Polling it again would poll the finished children, so a `Join` must not be polled after completion either, like every future.
-
-The standard library has `std::future::join!` on nightly, and the futures crate has `join!` and `join_all`. `tokio::join!` expands to this same logic over pinned locals without the boxes.
+Each poll visits every active future, although usually only one of them was woken. With a limit of 50 that is cheap. `FuturesUnordered` from the futures crate gives each child its own waker, as `run_tasks` does, and scales to thousands of active futures.
 
 ```rust
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-struct Join<A: Future, B: Future> {
-    a: Pin<Box<A>>,
-    b: Pin<Box<B>>,
-    a_out: Option<A::Output>,
-    b_out: Option<B::Output>,
+type Task<T> = Pin<Box<dyn Future<Output = T>>>;
+
+struct JoinLimit<T> {
+    waiting: std::iter::Enumerate<std::vec::IntoIter<Task<T>>>,
+    active: Vec<(usize, Task<T>)>,
+    outputs: Vec<Option<T>>,
+    limit: usize,
 }
 
-fn join<A: Future, B: Future>(a: A, b: B) -> Join<A, B> {
-    Join { a: Box::pin(a), b: Box::pin(b), a_out: None, b_out: None }
+fn join_limit<T>(futures: Vec<Task<T>>, limit: usize) -> JoinLimit<T> {
+    JoinLimit {
+        outputs: futures.iter().map(|_| None).collect(),
+        waiting: futures.into_iter().enumerate(),
+        active: Vec::new(),
+        limit,
+    }
 }
 
-impl<A: Future, B: Future> Future for Join<A, B>
-where
-    A::Output: Unpin,
-    B::Output: Unpin,
-{
-    type Output = (A::Output, B::Output);
+impl<T: Unpin> Future for JoinLimit<T> {
+    type Output = Vec<T>;
 
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Vec<T>> {
         let this = &mut *self;
-        if this.a_out.is_none() {
-            if let Poll::Ready(value) = this.a.as_mut().poll(cx) {
-                this.a_out = Some(value);
+        let outputs = &mut this.outputs;
+        this.active.retain_mut(|(i, task)| match task.as_mut().poll(cx) {
+            Poll::Ready(value) => { outputs[*i] = Some(value); false }
+            Poll::Pending => true,
+        });
+        while this.active.len() < this.limit {
+            let (i, mut task) = match this.waiting.next() {
+                Some(next) => next,
+                None => break,
+            };
+            match task.as_mut().poll(cx) {
+                Poll::Ready(value) => this.outputs[i] = Some(value),
+                Poll::Pending => this.active.push((i, task)),
             }
         }
-        if this.b_out.is_none() {
-            if let Poll::Ready(value) = this.b.as_mut().poll(cx) {
-                this.b_out = Some(value);
-            }
+        if this.active.is_empty() {
+            return Poll::Ready(this.outputs.iter_mut().map(|v| v.take().unwrap()).collect());
         }
-        if this.a_out.is_some() && this.b_out.is_some() {
-            Poll::Ready((this.a_out.take().unwrap(), this.b_out.take().unwrap()))
-        } else {
-            Poll::Pending
-        }
+        Poll::Pending
     }
 }
 ```
 
-# 33 · Macros that generate code
+# 35 · Macros that generate code
 Write recursive and nested macro_rules patterns, rely on hygiene and generate types together with their trait implementations.
 
 ## Recursion, nested repetition and hygiene
@@ -14943,7 +17295,7 @@ macro_rules! named_enum {
 }
 ```
 
-# 34 · Idiomatic APIs and lazy iterators
+# 36 · Idiomatic APIs and lazy iterators
 Design a constructor that is hard to misuse, report failures with a typed error and compose iterator adapters that do no extra work.
 
 ## Builders and errors callers can match on
@@ -15674,7 +18026,7 @@ The decision is computed into a boolean before any `next` call. `a.peek()` and `
 
 The laziness bound is tight. To yield `k` items the merge pulls those `k` plus the one peeked item waiting at the front of each input, so at most `k + 2`. The grader's endless inputs would make any solution that collects first run out of memory.
 
-`T: Ord` is the only bound. The same function merges numbers, strings or the tagged pairs the grader uses, whose ordering ignores the tag. To merge more than two inputs, keep the front item of each in a `BinaryHeap`, as chapter 13 did with the k smallest values.
+`T: Ord` is the only bound. The same function merges numbers, strings or the tagged pairs the grader uses, whose ordering ignores the tag. To merge more than two inputs, keep the front item of each in a `BinaryHeap`. The key-value store in chapter 38 merges its segments that way.
 
 ```rust
 fn merge<T: Ord>(
@@ -15698,205 +18050,550 @@ fn merge<T: Ord>(
 }
 ```
 
-# 35 · Performance and professional tooling
-Count allocations with your own global allocator, remove the ones you do not need and use the tools every Rust team runs.
+# 37 · Parsers that borrow and rarely allocate
+Return slices of the input buffer, wait for incomplete input, measure how often a loop allocates and use the tools every Rust team runs.
 
-## Count heap allocations
-id: alloc_profile
+## Parse a message that may be incomplete
+id: partial_input
 minutes: 11
-summary: Install a counting global allocator and measure how capacity, reuse and iterators change the number of allocations.
-concepts: GlobalAlloc, global_allocator, with_capacity, reuse, size_hint, allocation
+summary: Distinguish incomplete input from invalid input and return slices that borrow from the buffer.
+concepts: zero-copy, lifetimes, byte slices, incremental parsing
 
-In most Rust programs that are slower than they should be, the cause is allocation: many small `String`s and `Vec`s created and freed in a loop. You can measure this with thirty lines of standard library code.
+A network buffer can end in the middle of a message. The parser then needs a third answer besides success and failure. This one reads commands such as `SET color blue` that end with a newline.
+
+```rust
+#[derive(Debug, PartialEq)]
+struct Command<'a> { name: &'a str, args: Vec<&'a str>, len: usize }
+
+fn parse(buf: &[u8]) -> Result<Option<Command<'_>>, &'static str> {
+    let end = match buf.iter().position(|&b| b == b'\n') {
+        Some(end) => end,
+        None if buf.len() > 64 => return Err("line too long"),
+        None => return Ok(None),
+    };
+    let line = std::str::from_utf8(&buf[..end]).map_err(|_| "not UTF-8")?;
+    let mut words = line.split(' ');
+    let name = words.next().filter(|w| !w.is_empty()).ok_or("no command")?;
+    Ok(Some(Command { name, args: words.collect(), len: end + 1 }))
+}
+
+fn main() {
+    let mut buf = b"SET color bl".to_vec();
+    assert_eq!(parse(&buf), Ok(None));
+
+    buf.extend_from_slice(b"ue\nGET co");
+    let command = parse(&buf).unwrap().unwrap();
+    assert_eq!((command.name, command.args), ("SET", vec!["color", "blue"]));
+
+    let used = command.len;
+    buf.drain(..used);
+    assert_eq!(buf, b"GET co");
+    assert_eq!(parse(&buf), Ok(None));
+    assert_eq!(parse(&[b'x'; 65]), Err("line too long"));
+}
+```
+
+`Ok(None)` tells the caller to read more bytes and try again. `len` says how many bytes the message used, so the caller can remove them and keep the start of the next message.
+
+The strings in `Command` point into `buf`. The compiler therefore rejects `buf.drain(..)` while `command.name` is still needed. Copying `len` into `used` ends the borrow first. Copy the fields too if the command must outlive the buffer.
+
+Without the length check, a client that never sends a newline could make the buffer grow until memory runs out. Every parser of untrusted input needs such a limit for its incomplete state.
+
+`position` starts again from the first byte on every attempt. For small limits that is fine. A parser for large messages remembers how far it has already searched.
+
+## Parse an HTTP request head without copying
+id: request_head
+summary: Parse an HTTP/1.1 request head into borrowed slices and reject ambiguous message lengths.
+difficulty: hard
+minutes: 45
+concepts: zero-copy, byte parsing, HTTP, lifetimes, input limits
+
+Implement `parse_head`. A head is a request line and zero or more header lines, each ending in `\r\n`, followed by an empty line. Bytes after the head belong to the body.
+
+Look for the first `\r\n\r\n`. If the head including those four bytes exceeds 8192 bytes, or there is no terminator in the first 8192 bytes of a longer buffer, return `Err("too large")`. If the terminator is missing from a buffer of up to 8192 bytes, return `Ok(None)`. Report the other errors only for a complete head, in this order.
+
+1. The request line is a method, one space, a target, one space and a version. The method has one or more characters `A` to `Z`. The target starts with `/` and contains only bytes `0x21` to `0x7e`. Otherwise return `Err("request line")`. Return `Err("version")` if the rest is not exactly `HTTP/1.1`.
+2. Each header line is a name, a colon and a value. The name has one or more ASCII letters, digits, `-` or `_`. Remove spaces and tabs around the value. The value must not contain the bytes `\r`, `\n` or `\0`. Otherwise return `Err("header")`.
+3. Return `Err("ambiguous length")` for more than one `Content-Length` header, or for `Content-Length` together with `Transfer-Encoding`. Compare these names without regard to case.
+
+Two servers that disagree about the length of a body can be tricked into seeing different requests. Rule 3 prevents that attack, called request smuggling.
+
+`len` is the size of the head in bytes. All slices must point into `buf`. The grader checks their addresses.
+
+### Hints
+- windows(4) finds the terminator. The header block ends at its first \r\n.
+- Split the request line with splitn(3, ' '). The version is whatever remains, so a third space makes it invalid.
+- After splitting on \r\n, a lone \r or \n can still be inside a line.
+
+### Starter
+```rust
+#[derive(Debug)]
+struct Head<'a> {
+    method: &'a str,
+    target: &'a str,
+    headers: Vec<(&'a str, &'a [u8])>,
+    len: usize,
+}
+
+fn parse_head(buf: &[u8]) -> Result<Option<Head<'_>>, &'static str> {
+    Ok(None)
+}
+```
+
+### Solution
+```rust
+#[derive(Debug)]
+struct Head<'a> {
+    method: &'a str,
+    target: &'a str,
+    headers: Vec<(&'a str, &'a [u8])>,
+    len: usize,
+}
+
+const LIMIT: usize = 8192;
+
+fn split_at_byte(s: &[u8], b: u8) -> Option<(&[u8], &[u8])> {
+    let i = s.iter().position(|&x| x == b)?;
+    Some((&s[..i], &s[i + 1..]))
+}
+
+fn text(s: &[u8], allowed: impl Fn(u8) -> bool) -> Option<&str> {
+    if s.is_empty() || !s.iter().all(|&b| allowed(b)) {
+        return None;
+    }
+    std::str::from_utf8(s).ok()
+}
+
+fn trim(mut s: &[u8]) -> &[u8] {
+    while let [b' ' | b'\t', rest @ ..] = s { s = rest; }
+    while let [rest @ .., b' ' | b'\t'] = s { s = rest; }
+    s
+}
+
+fn request_line(line: &[u8]) -> Option<(&str, &str, &[u8])> {
+    let (method, rest) = split_at_byte(line, b' ')?;
+    let (target, version) = split_at_byte(rest, b' ')?;
+    let method = text(method, |b| b.is_ascii_uppercase())?;
+    let target = text(target, |b| b.is_ascii_graphic())?;
+    target.starts_with('/').then(|| (method, target, version))
+}
+
+fn header(line: &[u8]) -> Option<(&str, &[u8])> {
+    let (name, value) = split_at_byte(line, b':')?;
+    let name = text(name, |b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')?;
+    if value.iter().any(|b| matches!(b, b'\r' | b'\n' | 0)) {
+        return None;
+    }
+    Some((name, trim(value)))
+}
+
+fn parse_head(buf: &[u8]) -> Result<Option<Head<'_>>, &'static str> {
+    let window = &buf[..buf.len().min(LIMIT)];
+    let end = match window.windows(4).position(|w| w == b"\r\n\r\n") {
+        Some(end) => end,
+        None if buf.len() > LIMIT => return Err("too large"),
+        None => return Ok(None),
+    };
+
+    let mut rest = &buf[..end + 2];
+    let mut next_line = || {
+        let i = rest.windows(2).position(|w| w == b"\r\n")?;
+        let line = &rest[..i];
+        rest = &rest[i + 2..];
+        Some(line)
+    };
+    let (method, target, version) = next_line().and_then(request_line).ok_or("request line")?;
+    if version != b"HTTP/1.1" {
+        return Err("version");
+    }
+    let mut headers = Vec::new();
+    while let Some(line) = next_line() {
+        headers.push(header(line).ok_or("header")?);
+    }
+
+    let count = |name: &str| headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case(name)).count();
+    let lengths = count("content-length");
+    if lengths > 1 || (lengths == 1 && count("transfer-encoding") > 0) {
+        return Err("ambiguous length");
+    }
+    Ok(Some(Head { method, target, headers, len: end + 4 }))
+}
+```
+
+### Files
+```python file=problem.py
+import re
+
+from gymkit.spec import Problem
+
+
+def reference(text, pad):
+    data = text.replace("{pad}", "x" * pad).encode()
+    end = data[:8192].find(b"\r\n\r\n")
+    if end < 0:
+        return ["error too large"] if len(data) > 8192 else ["incomplete"]
+    first, *lines = data[:end].split(b"\r\n")
+    match = re.fullmatch(rb"([A-Z]+) (/[\x21-\x7e]*) (.*)", first, re.S)
+    if not match:
+        return ["error request line"]
+    if match[3] != b"HTTP/1.1":
+        return ["error version"]
+    out, names = [f"{match[1].decode()} {match[2].decode()}"], []
+    for line in lines:
+        header = re.fullmatch(rb"([A-Za-z0-9_-]+):([^\r\n\0]*)", line)
+        if not header:
+            return ["error header"]
+        names.append(header[1].decode().lower())
+        value = header[2].strip(b" \t").decode()
+        out.append(f"{header[1].decode()}={value}")
+    if names.count("content-length") > 1 or {"content-length", "transfer-encoding"} <= set(names):
+        return ["error ambiguous length"]
+    return out + [f"length {end + 4}", "borrowed"]
+
+
+def cases():
+    get = "GET / HTTP/1.1\r\n"
+    texts = [
+        "GET /a?b=1 HTTP/1.1\r\nHost: example.org\r\nAccept: */*\r\n\r\n",
+        get + "\r\n", get, "", "GET / HTTP/1.1\r\nHost: a\r\n\r",
+        "POST /x HTTP/1.1\r\ncontent-length: 4\r\n\r\nbody\r\n\r\n",
+        get + "A:\r\nB: \t \r\nC:\t x y \t\r\n\r\n", get + "Time: 10:30:00\r\nX_1: é\r\n\r\n",
+        "get / HTTP/1.1\r\n\r\n", "GET  / HTTP/1.1\r\n\r\n", "GET x HTTP/1.1\r\n\r\n", "GET /é HTTP/1.1\r\n\r\n",
+        "GET /\r\n\r\n", "GET /a b HTTP/1.1\r\n\r\n", "GET / HTTP/1.0\r\n\r\n", "GET / HTTP/1.1 \r\n\r\n", "GET / HTTP/1.1\nHost: a\r\n\r\n",
+        " / HTTP/1.1\r\n\r\n", "\r\n\r\n", "GET /\t HTTP/1.1\r\n\r\n", "GET / HTTP/1.0\r\nbad\r\n\r\n",
+        get + "Host : a\r\n\r\n", get + ": a\r\n\r\n", get + "Host\r\n\r\n", get + " folded: a\r\n\r\n",
+        get + "A: b\nC: d\r\n\r\n", get + "A: b\rC\r\n\r\n", get + "A: \u0000\r\n\r\n", get + "Näme: a\r\n\r\n", get + "A: b\r\r\n\r\n",
+        get + "Content-Length: 3\r\ncontent-LENGTH: 3\r\n\r\n", get + "Transfer-Encoding: chunked\r\nContent-Length: 3\r\n\r\n",
+        get + "Transfer-Encoding: a\r\nTransfer-Encoding: b\r\n\r\n", get + "Content-Length: 1\r\nContent-Length: 1\r\nbad\r\n\r\n",
+    ]
+    room = 8192 - len(get + "A: \r\n\r\n")
+    padded = [("A: {pad}\r\n\r\n", room), ("A: {pad}\r\n\r\n", room + 1), ("A: {pad}", 8000), ("A: {pad}", 9000), ("\r\n{pad}", 9000)]
+    return ([{"text": t, "pad": 0} for t in texts]
+            + [{"text": get + t, "pad": n, "_name": f"about {n} bytes of padding"} for t, n in padded])
+
+
+def build():
+    return Problem(slug="request_head", title="Parse an HTTP request head without copying", difficulty="hard",
+                   summary="zero-copy, byte parsing, HTTP, lifetimes, input limits", params=['text', 'pad'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let text: String = gym_io::arg(args, 0);
+        let pad: usize = gym_io::arg(args, 1);
+        gym_io::timed(move || {
+            let data = text.replace("{pad}", &"x".repeat(pad)).into_bytes();
+            let head = match parse_head(&data) {
+                Ok(Some(head)) => head,
+                Ok(None) => return vec!["incomplete".to_string()],
+                Err(e) => return vec![format!("error {e}")],
+            };
+            let mut out = vec![format!("{} {}", head.method, head.target)];
+            let range = data.as_ptr_range();
+            let inside = |s: &[u8]| s.is_empty() || (range.contains(&s.as_ptr()) && s.as_ptr_range().end <= range.end);
+            let mut borrowed = inside(head.method.as_bytes()) && inside(head.target.as_bytes());
+            for (name, value) in &head.headers {
+                borrowed &= inside(name.as_bytes()) && inside(value);
+                out.push(format!("{name}={}", String::from_utf8_lossy(value)));
+            }
+            out.push(format!("length {}", head.len));
+            out.push(if borrowed { "borrowed" } else { "copied" }.into());
+            out
+        })
+    }));
+}
+```
+
+### Editorial
+Finding the terminator first separates the question of whether the input is complete from the question of whether it is valid. After that the parser works on a fixed slice.
+
+Each helper returns `Option`, and the caller attaches the message. This keeps the order of errors visible in one place. Slice patterns such as `[b' ' | b'\t', rest @ ..]` trim bytes without converting them to text.
+
+`text` accepts only ASCII bytes, so its UTF-8 check cannot fail. The standard library offers `from_utf8_unchecked` for this situation. The check on a few bytes is cheap, and keeping it avoids an unsafe block.
+
+Header values stay `&[u8]` because HTTP allows bytes that are not valid UTF-8. Rejecting a bare `\r` or `\n` matters for the same reason as rule 3: a proxy that treats it as a line break would see different headers.
+
+```rust
+#[derive(Debug)]
+struct Head<'a> {
+    method: &'a str,
+    target: &'a str,
+    headers: Vec<(&'a str, &'a [u8])>,
+    len: usize,
+}
+
+const LIMIT: usize = 8192;
+
+fn split_at_byte(s: &[u8], b: u8) -> Option<(&[u8], &[u8])> {
+    let i = s.iter().position(|&x| x == b)?;
+    Some((&s[..i], &s[i + 1..]))
+}
+
+fn text(s: &[u8], allowed: impl Fn(u8) -> bool) -> Option<&str> {
+    if s.is_empty() || !s.iter().all(|&b| allowed(b)) {
+        return None;
+    }
+    std::str::from_utf8(s).ok()
+}
+
+fn trim(mut s: &[u8]) -> &[u8] {
+    while let [b' ' | b'\t', rest @ ..] = s { s = rest; }
+    while let [rest @ .., b' ' | b'\t'] = s { s = rest; }
+    s
+}
+
+fn request_line(line: &[u8]) -> Option<(&str, &str, &[u8])> {
+    let (method, rest) = split_at_byte(line, b' ')?;
+    let (target, version) = split_at_byte(rest, b' ')?;
+    let method = text(method, |b| b.is_ascii_uppercase())?;
+    let target = text(target, |b| b.is_ascii_graphic())?;
+    target.starts_with('/').then(|| (method, target, version))
+}
+
+fn header(line: &[u8]) -> Option<(&str, &[u8])> {
+    let (name, value) = split_at_byte(line, b':')?;
+    let name = text(name, |b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')?;
+    if value.iter().any(|b| matches!(b, b'\r' | b'\n' | 0)) {
+        return None;
+    }
+    Some((name, trim(value)))
+}
+
+fn parse_head(buf: &[u8]) -> Result<Option<Head<'_>>, &'static str> {
+    let window = &buf[..buf.len().min(LIMIT)];
+    let end = match window.windows(4).position(|w| w == b"\r\n\r\n") {
+        Some(end) => end,
+        None if buf.len() > LIMIT => return Err("too large"),
+        None => return Ok(None),
+    };
+
+    let mut rest = &buf[..end + 2];
+    let mut next_line = || {
+        let i = rest.windows(2).position(|w| w == b"\r\n")?;
+        let line = &rest[..i];
+        rest = &rest[i + 2..];
+        Some(line)
+    };
+    let (method, target, version) = next_line().and_then(request_line).ok_or("request line")?;
+    if version != b"HTTP/1.1" {
+        return Err("version");
+    }
+    let mut headers = Vec::new();
+    while let Some(line) = next_line() {
+        headers.push(header(line).ok_or("header")?);
+    }
+
+    let count = |name: &str| headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case(name)).count();
+    let lengths = count("content-length");
+    if lengths > 1 || (lengths == 1 && count("transfer-encoding") > 0) {
+        return Err("ambiguous length");
+    }
+    Ok(Some(Head { method, target, headers, len: end + 4 }))
+}
+```
+
+## Count the allocations in a loop
+id: count_allocs
+minutes: 11
+summary: Install a counting allocator and compare two ways of updating a map with borrowed keys.
+concepts: GlobalAlloc, allocation, HashMap, entry, performance
 
 ```rust
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct Counting;
+static COUNT: AtomicUsize = AtomicUsize::new(0);
 
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
-
-// SAFETY: every call is forwarded unchanged to the system allocator.
+// SAFETY: both methods pass their arguments unchanged to the system allocator.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        COUNT.fetch_add(1, Ordering::Relaxed);
         System.alloc(layout)
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         System.dealloc(ptr, layout)
     }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
-        System.realloc(ptr, layout, new_size)
-    }
 }
 
 #[global_allocator]
-static GLOBAL: Counting = Counting;
+static ALLOCATOR: Counting = Counting;
 
-fn allocations<R>(work: impl FnOnce() -> R) -> (R, usize) {
-    let before = ALLOCATIONS.load(Ordering::Relaxed);
-    let result = work();
-    (result, ALLOCATIONS.load(Ordering::Relaxed) - before)
+fn allocations(work: impl FnOnce()) -> usize {
+    let before = COUNT.load(Ordering::Relaxed);
+    work();
+    COUNT.load(Ordering::Relaxed) - before
 }
 
 fn main() {
-    let (grown, growing) = allocations(|| {
-        let mut values = Vec::new();
-        for i in 0..1000u32 {
-            values.push(i);
-        }
-        values
-    });
-    let (sized, reserved) = allocations(|| {
-        let mut values = Vec::with_capacity(1000);
-        values.extend(0..1000u32);
-        values
-    });
-    let (collected, hinted) = allocations(|| (0..1000u32).collect::<Vec<_>>());
-    assert!(grown == sized && sized == collected);
-    assert!(growing >= 5);
-    assert_eq!((reserved, hinted), (1, 1));
+    let text = "tea milk tea ".repeat(1000);
+    let words: Vec<&str> = text.split_whitespace().collect();
 
-    let words = ["alpha", "beta", "gamma"];
-    let (_, fresh) = allocations(|| {
-        let mut total = 0;
-        for word in words {
-            let upper = word.to_uppercase();
-            total += upper.len();
-        }
-        total
+    let with_entry = allocations(|| {
+        let mut counts: HashMap<String, u32> = HashMap::new();
+        for w in &words { *counts.entry(w.to_string()).or_default() += 1; }
+        assert_eq!(counts["tea"], 2000);
     });
-    let (_, reused) = allocations(|| {
-        let mut line = String::with_capacity(16);
-        let mut total = 0;
-        for word in words {
-            line.clear();
-            line.push_str(word);
-            line.make_ascii_uppercase();
-            total += line.len();
+    let with_lookup = allocations(|| {
+        let mut counts: HashMap<String, u32> = HashMap::new();
+        for &w in &words {
+            match counts.get_mut(w) {
+                Some(n) => *n += 1,
+                None => { counts.insert(w.to_owned(), 1); }
+            }
         }
-        total
+        assert_eq!(counts["tea"], 2000);
     });
-    assert_eq!((fresh, reused), (3, 1));
-
-    let (_, none) = allocations(|| words.iter().map(|w| w.len()).sum::<usize>());
-    let (_, empty) = allocations(|| (Vec::<u64>::new(), String::new(), Box::new(())));
-    assert_eq!((none, empty), (0, 0));
+    assert!(with_entry >= 3000);
+    assert!(with_lookup < 10);
 }
 ```
 
-**The allocator hook.** Every `Box`, `Vec`, `String` and collection asks the global allocator for memory. `#[global_allocator]` replaces it with any type that implements `GlobalAlloc`. This one counts and forwards to `System`. The trait is `unsafe` to implement because the rest of the program trusts the returned pointers.
+`entry` takes ownership of its key, so the first version builds a `String` for each of the 3,000 words and throws most of them away. The second version looks up a borrowed `&str` and allocates only when a word is new. Rust allows this because `String` implements `Borrow<str>`.
 
-**Growth.** A vector that starts empty and receives a thousand pushes reallocates each time it is full and doubles its capacity, around nine times here. The exact number is an implementation detail, so the program asserts only that it is at least five. `with_capacity(1000)` asks once. `collect` on a range also asks once, because a range reports its exact length through `size_hint`. A `filter` in the chain makes the lower bound zero and brings the growth back.
+If the input outlives the map, `HashMap<&str, u32>` avoids string allocations entirely. Then `entry(w)` is fine, since copying a `&str` is cheap.
 
-**Reuse.** `to_uppercase` returns a new `String` per call: three allocations for three words. The second loop keeps one buffer. `clear` sets the length to zero and keeps the capacity, so the following `push_str` writes into memory the program already owns. The same pattern applies to `read_line` in chapter 10 and to any loop that builds a temporary collection.
+Counting allocations gives the same answer on every run, unlike a timing. It suits a regression test. Confirm that a change matters with a benchmark in release mode, because the optimizer changes the relative cost of everything else.
 
-**Things that never allocate.** Iterator chains over borrowed data, empty collections and zero-sized boxes cost nothing. `Vec::new()` and `String::new()` only allocate on the first push.
+`#[global_allocator]` applies to the whole program, including the standard library. A program can have only one. Keep it out of a library and put it in a test or a binary.
 
-| Habit | Effect |
-|---|---|
-| Take `&str` and `&[T]` in parameters | Callers need no clone |
-| `with_capacity` or `reserve` when the size is known | One allocation in place of several |
-| Reuse a buffer across loop iterations with `clear` | No allocation after the first pass |
-| `extend` and `collect` from iterators with exact sizes | One allocation |
-| `entry` on a map | One lookup where `contains_key` plus `insert` does two |
-| Return `Cow<str>` when the input is usually unchanged | No allocation on the common path, as in chapter 11 |
-| `sort_unstable` when equal elements are interchangeable | No scratch buffer |
-
-Measure before you optimize. The number of allocations is a good first proxy because it is deterministic, which is why the next lab can grade it. Wall-clock time needs a benchmark harness, which the lesson after it covers.
-
-## Write a CSV line with one allocation
-id: csv_line
-summary: Join and quote fields into a String that is allocated exactly once by computing its length first.
+## Summarize a measurement file with few allocations
+id: station_stats
+summary: Aggregate millions of text rows with fixed-point parsing and no allocation per row.
 difficulty: hard
-minutes: 25
-concepts: with_capacity, allocation counting, two-pass algorithms, push_str, quoting
+minutes: 40
+concepts: byte parsing, HashMap, fixed-point, allocation, performance
 
-Implement `csv_line(fields)`, which joins the fields with commas. A field that contains a comma, a double quote, a line feed or a carriage return is wrapped in double quotes, and each double quote inside it is doubled. Other fields are written unchanged. An empty field is written as nothing.
+A weather archive has one reading per line, such as `Oslo;-3.5`. Implement `summarize`, which returns one `Stats` per station sorted by name in byte order. Temperatures are stored as whole tenths of a degree, so `-3.5` becomes `-35`.
 
-The fields `plain`, `a,b` and `say "hi"` give the line `plain,"a,b","say ""hi"""`.
+Every line ends with `\n`. A valid line has a nonempty UTF-8 name without `;`, one `;`, an optional `-`, one to four digits, a `.` and exactly one digit. For the first invalid line, return `Err` with its line number, starting at 1. A last line without `\n` is invalid. An empty input gives an empty list.
 
-The grader installs a counting allocator. Your function may allocate or reallocate at most once per call, and not at all when the result is empty. Building intermediate strings, calling `format!`, `replace` or `join`, and letting the result grow all count against that.
+The grader counts allocations. For 200,000 rows from 400 stations it allows 3,000, so you cannot create a `String` per row.
 
 ### Hints
-- Make two passes. The first computes the exact output length in bytes: the field lengths, one per comma, and two plus the number of quotes for each field that needs quoting.
-- Allocate with String::with_capacity(total), then fill with push and push_str.
-- To double quotes without a temporary string, split the field at '"' and push a pair of quotes between the pieces.
+- Key the map with &[u8] or &str slices of the input and convert them to String at the end.
+- "-0.5" has the integer part 0. Apply the sign after combining all the digits.
+- slice::split on b'\n' yields one extra empty piece after the final newline. split_inclusive keeps the terminator, which lets you detect a truncated last line.
 
 ### Starter
 ```rust
-fn csv_line(fields: &[&str]) -> String {
-    String::new()
+#[derive(Debug, PartialEq)]
+struct Stats { name: String, min: i32, max: i32, sum: i64, count: u64 }
+
+fn summarize(data: &[u8]) -> Result<Vec<Stats>, usize> {
+    Ok(Vec::new())
 }
 ```
 
 ### Solution
 ```rust
-fn needs_quotes(field: &str) -> bool {
-    field.bytes().any(|b| matches!(b, b',' | b'"' | b'\n' | b'\r'))
+use std::collections::HashMap;
+
+#[derive(Debug, PartialEq)]
+struct Stats { name: String, min: i32, max: i32, sum: i64, count: u64 }
+
+fn tenths(text: &[u8]) -> Option<i32> {
+    let (negative, digits) = match text {
+        [b'-', rest @ ..] => (true, rest),
+        _ => (false, text),
+    };
+    let (whole, last) = match digits {
+        [whole @ .., b'.', last] => (whole, last),
+        _ => return None,
+    };
+    if whole.is_empty() || whole.len() > 4 {
+        return None;
+    }
+    let mut n = 0;
+    for b in whole.iter().chain([last]) {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        n = n * 10 + i32::from(b - b'0');
+    }
+    Some(if negative { -n } else { n })
 }
 
-fn csv_line(fields: &[&str]) -> String {
-    let mut total = fields.len().saturating_sub(1);
-    for field in fields {
-        total += field.len();
-        if needs_quotes(field) {
-            total += 2 + field.bytes().filter(|&b| b == b'"').count();
-        }
+fn row(line: &[u8]) -> Option<(&[u8], i32)> {
+    let line = line.strip_suffix(b"\n")?;
+    let split = line.iter().position(|&b| b == b';')?;
+    if split == 0 {
+        return None;
     }
+    Some((&line[..split], tenths(&line[split + 1..])?))
+}
 
-    let mut line = String::with_capacity(total);
-    for (index, field) in fields.iter().enumerate() {
-        if index > 0 {
-            line.push(',');
-        }
-        if needs_quotes(field) {
-            line.push('"');
-            for (piece, part) in field.split('"').enumerate() {
-                if piece > 0 {
-                    line.push_str("\"\"");
-                }
-                line.push_str(part);
-            }
-            line.push('"');
+fn summarize(data: &[u8]) -> Result<Vec<Stats>, usize> {
+    let mut stations: HashMap<&[u8], Stats> = HashMap::new();
+    for (i, line) in data.split_inclusive(|&b| b == b'\n').enumerate() {
+        let (name, t) = row(line).ok_or(i + 1)?;
+        if let Some(s) = stations.get_mut(name) {
+            s.min = s.min.min(t);
+            s.max = s.max.max(t);
+            s.sum += i64::from(t);
+            s.count += 1;
         } else {
-            line.push_str(field);
+            let text = std::str::from_utf8(name).map_err(|_| i + 1)?;
+            let first = Stats { name: text.to_owned(), min: t, max: t, sum: i64::from(t), count: 1 };
+            stations.insert(name, first);
         }
     }
-    debug_assert_eq!(line.len(), total);
-    line
+    let mut out: Vec<Stats> = stations.into_values().collect();
+    out.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
 }
 ```
 
 ### Files
 ```python file=problem.py
+import re
+
 from gymkit.spec import Problem
 
+ROW = re.compile(rb"([^;\n]+);(-?)([0-9]{1,4})\.([0-9])\n")
 
-def reference(fields):
-    out = []
-    for field in fields:
-        if any(c in field for c in ',"\n\r'):
-            field = '"' + field.replace('"', '""') + '"'
-        out.append(field)
-    return [",".join(out), True]
+
+def generated(rows):
+    return b"".join(b"station-%d;%s%d.%d\n" % (i * 7919 % 400, b"-" if i % 3 == 0 else b"", i * 31 % 1000, i % 10)
+                    for i in range(rows))
+
+
+def reference(data, rows):
+    raw = generated(rows) if rows else data.replace("\\xff", "\udcff").encode("utf-8", "surrogateescape")
+    stats = {}
+    for i, line in enumerate(re.findall(rb"[^\n]*\n|[^\n]+", raw), 1):
+        match = ROW.fullmatch(line)
+        try:
+            name = match[1].decode()
+        except (TypeError, UnicodeDecodeError):
+            return [f"error line {i}"]
+        t = int(match[3] + match[4]) * (-1 if match[2] else 1)
+        lo, hi, total, n = stats.get(name, (t, t, 0, 0))
+        stats[name] = min(lo, t), max(hi, t), total + t, n + 1
+    out = [f"{name} {' '.join(map(str, stats[name]))}" for name in sorted(stats, key=str.encode)]
+    return out + ["few allocations"]
 
 
 def cases():
-    wide = ["field %d, with a \"quote\"" % i if i % 3 == 0 else "plain%d" % i for i in range(400)]
-    return [{"fields": f} for f in [
-        ["plain", "a,b", 'say "hi"'], [], [""], ["", ""], ["one"], ['"'], ['""', ","], ["line\nbreak", "cr\rhere", "tab\tok"],
-        ["café", "naïve, résumé", "日本語"], ["a" * 5000, "b" * 5000], [",".join(["x"] * 300)], ['"' * 200, "end"], wide]]
+    texts = [
+        "", "Oslo;-3.5\n", "Oslo;-3.5\nRome;21.0\nOslo;4.5\n", "a;-0.5\na;0.0\na;0.5\n", "a;-0.0\n",
+        "b;9999.9\nb;-9999.9\n", "b;1.0\nB;1.0\nà;1.0\na b;1.0\na;1.0\n", "São Paulo;007.5\n",
+        "a;1.0", "a;1.0\nb;2", "\n", "a;1.0\n\n", ";1.0\n", "a;1\n", "a;1.\n", "a;.5\n", "a;1.25\n", "a;12345.0\n",
+        "a;--1.0\n", "a;+1.0\n", "a;-\n", "a;-.5\n", "a;1.0\r\n", "a;b;1.0\n", "a 1.0\n", "a;1.x\n", "a;x.1\n", "a; 1.0\n",
+        "a;1.0\nb;2.0\nc;?\nd;?\n", "a;1.0\n\\xff;1.0\n", "a;1.0\n\\xff;x\n",
+    ]
+    return ([{"data": t, "rows": 0} for t in texts]
+            + [{"data": "", "rows": 200_000, "_name": "200,000 rows from 400 stations"}])
 
 
 def build():
-    return Problem(slug="csv_line", title="Write a CSV line with one allocation", difficulty="hard",
-                   summary="with_capacity, allocation counting, two-pass algorithms, push_str, quoting", params=["fields"],
-                   reference=reference, functional_cases=cases)
+    return Problem(slug="station_stats", title="Summarize a measurement file with few allocations", difficulty="hard",
+                   summary="byte parsing, HashMap, fixed-point, allocation, performance", params=['data', 'rows'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
@@ -15904,104 +18601,114 @@ include!("solution.rs");
 
 mod counting {
     use std::alloc::{GlobalAlloc, Layout, System};
-    use std::cell::Cell;
-
-    thread_local! {
-        static COUNT: Cell<usize> = const { Cell::new(0) };
-    }
-
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    pub static COUNT: AtomicUsize = AtomicUsize::new(0);
     pub struct Counting;
-
-    fn bump() {
-        let _ = COUNT.try_with(|count| count.set(count.get() + 1));
-    }
-
-    pub fn count() -> usize {
-        COUNT.with(|count| count.get())
-    }
-
-    // SAFETY: every call is forwarded unchanged to the system allocator.
     unsafe impl GlobalAlloc for Counting {
-        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-            bump();
-            System.alloc(layout)
-        }
-        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-            System.dealloc(ptr, layout)
-        }
-        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-            bump();
-            System.realloc(ptr, layout, new_size)
-        }
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 { COUNT.fetch_add(1, Relaxed); System.alloc(layout) }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) { System.dealloc(ptr, layout) }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 { COUNT.fetch_add(1, Relaxed); System.realloc(ptr, layout, size) }
     }
+    #[global_allocator]
+    static ALLOCATOR: Counting = Counting;
 }
-
-#[global_allocator]
-static GLOBAL: counting::Counting = counting::Counting;
 
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        let fields: Vec<String> = gym_io::arg(args, 0);
+        let text: String = gym_io::arg(args, 0);
+        let rows: usize = gym_io::arg(args, 1);
+        let mut data = Vec::new();
+        for (i, part) in text.split("\\xff").enumerate() {
+            if i > 0 { data.push(255); }
+            data.extend_from_slice(part.as_bytes());
+        }
+        for i in 0..rows {
+            let sign = if i % 3 == 0 { "-" } else { "" };
+            data.extend_from_slice(format!("station-{};{sign}{}.{}\n", i * 7919 % 400, i * 31 % 1000, i % 10).as_bytes());
+        }
         gym_io::timed(move || {
-            let borrowed: Vec<&str> = fields.iter().map(String::as_str).collect();
-            let before = counting::count();
-            let line = csv_line(&borrowed);
-            let used = counting::count() - before;
-            let allowed = if line.is_empty() { 0 } else { 1 };
-            assert!(used <= allowed, "csv_line made {used} allocations, and {allowed} is the limit here");
-            (line, true)
+            let count = || counting::COUNT.load(std::sync::atomic::Ordering::Relaxed);
+            let before = count();
+            let result = summarize(&data);
+            let used = count() - before;
+            match result {
+                Err(line) => vec![format!("error line {line}")],
+                Ok(stats) => {
+                    let mut out: Vec<String> = stats.iter()
+                        .map(|s| format!("{} {} {} {} {}", s.name, s.min, s.max, s.sum, s.count)).collect();
+                    out.push(if used <= 3000 { "few allocations".into() } else { format!("{used} allocations, limit 3000") });
+                    out
+                }
+            }
         })
     }));
 }
 ```
 
 ### Editorial
-A string can be allocated once only if its final size is known before the first byte is written. The first loop computes that size exactly: every field's bytes, one comma between neighbours, and for a quoted field two wrapping quotes plus one extra byte per inner quote. `saturating_sub(1)` gives zero commas for an empty list.
+The keys borrow from `data`, so a row for a known station costs one hash lookup and four integer updates. Each new station allocates one string, and the map grows a few times.
 
-The second loop writes into the reserved buffer. `push` and `push_str` never reallocate while the length stays within the capacity. `debug_assert_eq!` checks at the end that the first pass predicted the length correctly. In a release build it compiles to nothing, and in tests it turns a wrong size formula into a clear failure.
+UTF-8 is checked once per station instead of once per row. Every later row with the same bytes has a valid name as well. If a line has a bad name and a bad number, both checks report the same line number, so their order does not matter.
 
-Doubling quotes is where a temporary usually sneaks in. `field.replace('"', "\"\"")` is the obvious way and allocates a new string per field. `split('"')` yields the pieces between quotes as borrowed slices. Writing a pair of quotes between consecutive pieces reproduces the field with every quote doubled, and nothing is allocated.
+Fixed-point integers make the sum exact and independent of the order of rows. Adding `f64` tenths would accumulate rounding errors and parse more slowly.
 
-The scan works on bytes. All four special characters are ASCII, and in UTF-8 an ASCII byte never appears inside a multi-byte character, so byte tests are correct for any text and faster than decoding characters.
-
-When the result is empty, the capacity is zero and `String::with_capacity(0)` does not allocate. The same holds for a single empty field.
-
-The fields are scanned twice. For short fields that costs less than one reallocation would. For very long fields, an estimate plus a rare regrow can be the better trade. That is a decision to make with a benchmark, and counting allocations is how you find the candidates.
+For very large files the hash function dominates. The next steps are a faster hash for short keys and splitting the file at newlines between threads, then merging the maps. Both leave `row` unchanged.
 
 ```rust
-fn needs_quotes(field: &str) -> bool {
-    field.bytes().any(|b| matches!(b, b',' | b'"' | b'\n' | b'\r'))
+use std::collections::HashMap;
+
+#[derive(Debug, PartialEq)]
+struct Stats { name: String, min: i32, max: i32, sum: i64, count: u64 }
+
+fn tenths(text: &[u8]) -> Option<i32> {
+    let (negative, digits) = match text {
+        [b'-', rest @ ..] => (true, rest),
+        _ => (false, text),
+    };
+    let (whole, last) = match digits {
+        [whole @ .., b'.', last] => (whole, last),
+        _ => return None,
+    };
+    if whole.is_empty() || whole.len() > 4 {
+        return None;
+    }
+    let mut n = 0;
+    for b in whole.iter().chain([last]) {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        n = n * 10 + i32::from(b - b'0');
+    }
+    Some(if negative { -n } else { n })
 }
 
-fn csv_line(fields: &[&str]) -> String {
-    let mut total = fields.len().saturating_sub(1);
-    for field in fields {
-        total += field.len();
-        if needs_quotes(field) {
-            total += 2 + field.bytes().filter(|&b| b == b'"').count();
-        }
+fn row(line: &[u8]) -> Option<(&[u8], i32)> {
+    let line = line.strip_suffix(b"\n")?;
+    let split = line.iter().position(|&b| b == b';')?;
+    if split == 0 {
+        return None;
     }
+    Some((&line[..split], tenths(&line[split + 1..])?))
+}
 
-    let mut line = String::with_capacity(total);
-    for (index, field) in fields.iter().enumerate() {
-        if index > 0 {
-            line.push(',');
-        }
-        if needs_quotes(field) {
-            line.push('"');
-            for (piece, part) in field.split('"').enumerate() {
-                if piece > 0 {
-                    line.push_str("\"\"");
-                }
-                line.push_str(part);
-            }
-            line.push('"');
+fn summarize(data: &[u8]) -> Result<Vec<Stats>, usize> {
+    let mut stations: HashMap<&[u8], Stats> = HashMap::new();
+    for (i, line) in data.split_inclusive(|&b| b == b'\n').enumerate() {
+        let (name, t) = row(line).ok_or(i + 1)?;
+        if let Some(s) = stations.get_mut(name) {
+            s.min = s.min.min(t);
+            s.max = s.max.max(t);
+            s.sum += i64::from(t);
+            s.count += 1;
         } else {
-            line.push_str(field);
+            let text = std::str::from_utf8(name).map_err(|_| i + 1)?;
+            let first = Stats { name: text.to_owned(), min: t, max: t, sum: i64::from(t), count: 1 };
+            stations.insert(name, first);
         }
     }
-    debug_assert_eq!(line.len(), total);
-    line
+    let mut out: Vec<Stats> = stations.into_values().collect();
+    out.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
 }
 ```
 
@@ -16091,190 +18798,220 @@ mod tests {
 
 **Profiles and features.** `Cargo.toml` configures builds. `[profile.release]` can set `lto = true` and `codegen-units = 1` for more optimization and `debug = true` for symbols a profiler needs. A `[features]` table declares optional parts of a crate, and `#[cfg(feature = "serde")]` compiles code only when a user turns that feature on. A workspace groups several crates under one `Cargo.lock` and one target directory.
 
-**Profiling.** Find the hot function before you change code. On Linux use `perf` with cargo-flamegraph. On macOS use Instruments or samply. The allocation counter from the previous lesson and a flame graph answer most performance questions.
+**Profiling.** Find the hot function before you change code. On Linux use `perf` with cargo-flamegraph. On macOS use Instruments or samply. The allocation counter from earlier in this chapter and a flame graph answer most performance questions.
 
 Clippy is the fastest teacher of idiomatic Rust. It suggests `is_some_and` where you wrote `map_or(false, ...)`, flags a needless `clone` and points out an index loop that should be an iterator. Read each suggestion for a week and they become habits.
 
-# 36 · Capstones: a thread pool and an LRU cache
-Combine channels, trait objects and Drop into a worker pool, then join a hash map and an index-linked list into a constant-time cache.
+# 38 · Project · A key-value store that survives a crash
+Append checksummed records to a log, recover after an interrupted write and merge old segments.
 
-## Share one job queue among worker threads
-id: worker_pool_design
-minutes: 11
-summary: Send boxed closures through a channel to several workers and shut down by closing the channel and joining.
-concepts: Box<dyn FnOnce>, mpsc, Arc<Mutex<Receiver>>, join, graceful shutdown
+## Detect a half-written record
+id: log_records
+minutes: 13
+summary: Frame each record with lengths and a CRC-32 so a reader can tell where valid data ends.
+concepts: append-only log, CRC-32, durability, framing
 
-Starting a thread per task is wasteful when tasks are small and numerous. A pool starts a fixed number of workers once and feeds them jobs through a queue. Every piece has appeared earlier in the course. This lesson wires the pieces together inside `main`, and the lab packages them as a type.
+Overwriting a file in place is risky. If power fails halfway through, the old value is gone and the new one is incomplete. A log only appends. An interrupted write can damage the last record, and everything before it stays intact.
 
 ```rust
-use std::sync::{mpsc, Arc, Mutex};
-use std::thread;
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
+}
 
-type Job = Box<dyn FnOnce() + Send + 'static>;
+const TOMBSTONE: u32 = u32::MAX;
+
+fn encode(key: &str, value: Option<&[u8]>) -> Vec<u8> {
+    let key_len = u16::try_from(key.len()).expect("key is too long");
+    let value_len = value.map_or(TOMBSTONE, |v| v.len() as u32);
+    let mut out = vec![0; 4];
+    out.extend_from_slice(&key_len.to_le_bytes());
+    out.extend_from_slice(&value_len.to_le_bytes());
+    out.extend_from_slice(key.as_bytes());
+    out.extend_from_slice(value.unwrap_or_default());
+    let crc = crc32(&out[4..]);
+    out[..4].copy_from_slice(&crc.to_le_bytes());
+    out
+}
+
+fn intact(record: &[u8]) -> bool {
+    record.len() >= 10 && record[..4] == crc32(&record[4..]).to_le_bytes()
+}
 
 fn main() {
-    let (sender, receiver) = mpsc::channel::<Job>();
-    let receiver = Arc::new(Mutex::new(receiver));
-    let (results, collected) = mpsc::channel();
+    assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+    let mut record = encode("tea", Some(b"green"));
+    assert_eq!(record.len(), 10 + 3 + 5);
+    assert_eq!(record[4..10], [3, 0, 5, 0, 0, 0]);
+    assert!(intact(&record));
 
-    let workers: Vec<_> = (0..3)
-        .map(|id| {
-            let receiver = Arc::clone(&receiver);
-            thread::spawn(move || {
-                let mut done = 0;
-                loop {
-                    let job = receiver.lock().unwrap().recv();
-                    match job {
-                        Ok(job) => {
-                            job();
-                            done += 1;
-                        }
-                        Err(_) => return (id, done),
-                    }
-                }
-            })
-        })
-        .collect();
-
-    for n in 1..=20u64 {
-        let results = results.clone();
-        sender.send(Box::new(move || results.send(n * n).unwrap())).unwrap();
-    }
-    drop(sender);
-    drop(results);
-
-    let per_worker: Vec<(usize, u32)> = workers.into_iter().map(|w| w.join().unwrap()).collect();
-    assert_eq!(per_worker.iter().map(|&(_, done)| done).sum::<u32>(), 20);
-    assert_eq!(collected.iter().sum::<u64>(), 2870);
+    record[15] ^= 1;
+    assert!(!intact(&record));
+    assert!(!intact(&encode("tea", None)[..12]));
 }
 ```
 
-**A job is a boxed closure.** Different closures have different types and sizes, so the queue stores `Box<dyn FnOnce() + Send + 'static>`. `FnOnce` because each job runs once and may consume what it captured. `Send` because it travels to another thread. `'static` because the pool may outlive the scope that submitted it.
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | CRC-32 of everything after this field, little-endian |
+| 4 | 2 | Key length |
+| 6 | 4 | Value length, or `0xFFFFFFFF` for a deletion |
+| 10 | key length | Key, UTF-8 |
+| then | value length | Value bytes. A deletion has none. |
 
-**One receiver, many workers.** An `mpsc` channel has a single consumer. The workers share it through `Arc<Mutex<Receiver<Job>>>`. A worker locks, takes one job and unlocks.
+A log cannot remove an earlier record, so deleting a key appends a marker called a tombstone. The special length keeps a deletion distinct from an empty value.
 
-**Where the guard dies decides whether the pool is parallel.** In `let job = receiver.lock().unwrap().recv();` the guard is a temporary that is dropped at the end of the statement, before `job()` runs. Other workers can fetch their own jobs while this one works. Write the loop as `while let Ok(job) = receiver.lock().unwrap().recv() { job(); }` and the temporary lives until the end of the loop body. The lock is then held during the job, and the pool runs one job at a time while looking correct in every test that checks only results.
+The checksum catches a flipped bit and also the case where a file system extended the file but never wrote the data. It covers the lengths, because a damaged length would send the reader to the wrong place.
 
-**Shutdown is dropping the sender.** When the last sender is dropped and the queue is empty, `recv` returns `Err`, each worker leaves its loop and `join` returns. Jobs that were already queued still run, because `recv` reports disconnection only after the queue is drained. This is the same rule that ended the receiver loops in chapter 20. Here the workers return how many jobs they ran, and the counts add up to 20 whatever the scheduling was.
+A CRC detects accidents. Anyone who edits the file on purpose can recompute it.
 
-**Results come back through another channel.** Each job owns a clone of the `results` sender. Dropping the original after submission means the `collected` iterator ends when the last job has finished.
-
-A panic inside a job would kill its worker and leave the pool one thread short. Production pools wrap the call in `catch_unwind` from chapter 30. Rayon and Tokio go further and give each worker its own queue plus work stealing, which removes the contended mutex.
-
-## Build a thread pool that shuts down cleanly
-id: thread_pool
-summary: Package workers, a job channel and a Drop impl that finishes queued work and joins every thread.
+## Recover the valid part of a log
+id: replay_log
+summary: Replay a log into a map and find the offset where its last intact record ends.
 difficulty: hard
-minutes: 30
-concepts: thread pool, Drop, Option::take, JoinHandle, Box<dyn FnOnce>, mpsc
+minutes: 35
+concepts: recovery, CRC-32, byte parsing, BTreeMap
 
-Implement `ThreadPool`:
+Implement `replay` for the record format in the preceding lesson. Apply the records in order. A value replaces the older one for its key, and a tombstone removes the key.
 
-- `new(size)` starts `size` worker threads. `size` is at least 1.
-- `execute(&self, job)` queues a closure. Any closure that is `FnOnce() + Send + 'static` is accepted.
-- Dropping the pool lets the workers finish every job that was queued, then joins all of them. When `drop` returns, no job is running or pending.
+Stop at the first record that is incomplete or has a wrong checksum. Return the map and the number of bytes before that record. The store will continue writing from there. An empty log gives an empty map and 0.
 
-Jobs must run in parallel: with `size` workers, `size` jobs can be in progress at the same moment. The grader submits `size` jobs that each wait until all of them have started, which succeeds only if they overlap. It then queues many small jobs, drops the pool and checks that every job ran, that no job ran on the submitting thread and that at most `size` threads were used.
+After a crash the bytes can contain anything. A damaged length may claim 4 GB, so check it against the remaining input before you slice or allocate. A record with a correct checksum has a valid UTF-8 key.
 
 ### Hints
-- Hold the sender as Option<Sender<Job>> and the workers as Vec<JoinHandle<()>>. In Drop, take the sender to close the channel, then join each handle.
-- A worker's loop is the one from the lesson. Fetch the job in its own statement so the mutex guard is released before the job runs.
-- Drop for a struct runs before its fields are dropped, so the sender is still alive unless you take it yourself.
+- Write a function that takes the remaining bytes and returns Option<(record, size)>. None means stop.
+- slice::get with a range returns None when the record extends past the end.
+- Compute the total size in usize before slicing. A tombstone has a value length of zero for this purpose.
 
 ### Starter
 ```rust
-use std::sync::{mpsc, Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use std::collections::BTreeMap;
 
-type Job = Box<dyn FnOnce() + Send + 'static>;
+const TOMBSTONE: u32 = u32::MAX;
 
-struct ThreadPool {
-    sender: Option<mpsc::Sender<Job>>,
-    workers: Vec<JoinHandle<()>>,
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
 }
 
-impl ThreadPool {
-    fn new(size: usize) -> ThreadPool {
-        ThreadPool { sender: None, workers: Vec::new() }
-    }
-
-    fn execute<F>(&self, job: F)
-    where
-        F: FnOnce() + Send + 'static,
-    {
-    }
+fn replay(log: &[u8]) -> (BTreeMap<String, Vec<u8>>, usize) {
+    todo!()
 }
 ```
 
 ### Solution
 ```rust
-use std::sync::{mpsc, Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use std::collections::BTreeMap;
 
-type Job = Box<dyn FnOnce() + Send + 'static>;
+const TOMBSTONE: u32 = u32::MAX;
 
-struct ThreadPool {
-    sender: Option<mpsc::Sender<Job>>,
-    workers: Vec<JoinHandle<()>>,
-}
-
-impl ThreadPool {
-    fn new(size: usize) -> ThreadPool {
-        let (sender, receiver) = mpsc::channel::<Job>();
-        let receiver = Arc::new(Mutex::new(receiver));
-        let workers = (0..size)
-            .map(|_| {
-                let receiver = Arc::clone(&receiver);
-                thread::spawn(move || loop {
-                    let job = receiver.lock().unwrap().recv();
-                    match job {
-                        Ok(job) => job(),
-                        Err(_) => break,
-                    }
-                })
-            })
-            .collect();
-        ThreadPool { sender: Some(sender), workers }
-    }
-
-    fn execute<F>(&self, job: F)
-    where
-        F: FnOnce() + Send + 'static,
-    {
-        let sender = self.sender.as_ref().expect("the pool is shutting down");
-        sender.send(Box::new(job)).expect("no worker is running");
-    }
-}
-
-impl Drop for ThreadPool {
-    fn drop(&mut self) {
-        drop(self.sender.take());
-        for worker in self.workers.drain(..) {
-            let _ = worker.join();
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
         }
     }
+    !crc
+}
+
+struct Record<'a> { key: &'a str, value: Option<&'a [u8]>, size: usize }
+
+fn decode(log: &[u8]) -> Option<Record<'_>> {
+    let crc = u32::from_le_bytes(log.get(..4)?.try_into().ok()?);
+    let key_len = u16::from_le_bytes(log.get(4..6)?.try_into().ok()?) as usize;
+    let value_len = u32::from_le_bytes(log.get(6..10)?.try_into().ok()?);
+    let stored = if value_len == TOMBSTONE { 0 } else { value_len as usize };
+    let size = 10 + key_len + stored;
+    let body = log.get(4..size)?;
+    if crc32(body) != crc {
+        return None;
+    }
+    let (key, value) = log[10..size].split_at(key_len);
+    Some(Record {
+        key: std::str::from_utf8(key).ok()?,
+        value: (value_len != TOMBSTONE).then(|| value),
+        size,
+    })
+}
+
+fn replay(log: &[u8]) -> (BTreeMap<String, Vec<u8>>, usize) {
+    let mut map = BTreeMap::new();
+    let mut at = 0;
+    while let Some(record) = decode(&log[at..]) {
+        match record.value {
+            Some(value) => { map.insert(record.key.to_owned(), value.to_vec()); }
+            None => { map.remove(record.key); }
+        }
+        at += record.size;
+    }
+    (map, at)
 }
 ```
 
 ### Files
 ```python file=problem.py
+import zlib
+
 from gymkit.spec import Problem
 
 
-def reference(size, jobs):
-    return [sum(j * j for j in jobs), len(jobs) + size, [True, True, True]]
+def encode(key, value):
+    key, data = key.encode(), b"" if value is None else value.encode()
+    size = 0xFFFFFFFF if value is None else len(data)
+    body = len(key).to_bytes(2, "little") + size.to_bytes(4, "little") + key + data
+    return zlib.crc32(body).to_bytes(4, "little") + body
+
+
+def reference(log):
+    raw, at, live = bytes(log), 0, {}
+    while len(raw) - at >= 10:
+        key_len = int.from_bytes(raw[at + 4:at + 6], "little")
+        size = int.from_bytes(raw[at + 6:at + 10], "little")
+        end = at + 10 + key_len + (0 if size == 0xFFFFFFFF else size)
+        if end > len(raw) or zlib.crc32(raw[at + 4:end]) != int.from_bytes(raw[at:at + 4], "little"):
+            break
+        key = raw[at + 10:at + 10 + key_len].decode()
+        if size == 0xFFFFFFFF:
+            live.pop(key, None)
+        else:
+            live[key] = raw[at + 10 + key_len:end].decode()
+        at = end
+    return [f"{k}={live[k]}" for k in sorted(live, key=str.encode)] + [f"valid {at}"]
 
 
 def cases():
-    return [{"size": s, "jobs": j} for s, j in [
-        (4, [1, 2, 3]), (1, []), (1, [5]), (2, list(range(100))), (8, list(range(1, 2001))), (3, [7] * 500),
-        (16, [9, 9]), (5, list(range(0, 3000, 3)))]]
+    a, b, gone = encode("tea", "green"), encode("café", "東京"), encode("tea", None)
+    def flip(raw, i): return raw[:i] + bytes([raw[i] ^ 1]) + raw[i + 1:]
+    logs = {
+        "empty": b"", "two records": a + b, "replace": a + encode("tea", "black"), "delete": a + b + gone,
+        "delete a missing key": gone + b, "delete and add": a + gone + encode("tea", ""),
+        "empty key and value": encode("", "") + encode("k", ""),
+        "header cut short": a + b[:7], "value cut short": a + b[:-1], "only a checksum": a[:4],
+        "damaged value": a + flip(b, len(b) - 1) + encode("x", "1"), "damaged key length": a + flip(b, 5) + b,
+        "damaged checksum": flip(a, 0) + b, "huge value length": a + bytes(4) + b"\x01\x00\xfe\xff\xff\xff" + b"k" * 30,
+        "tombstone turned into a value": a + flip(gone, 6) + b, "zeros at the end": a + bytes(64),
+        "every prefix matters": (a + b + gone)[:len(a) + 9], "long value": encode("k", "v" * 70_000) + a,
+    }
+    return [{"log": list(raw), "_name": name} for name, raw in logs.items()]
 
 
 def build():
-    return Problem(slug="thread_pool", title="Build a thread pool that shuts down cleanly", difficulty="hard",
-                   summary="thread pool, Drop, Option::take, JoinHandle, Box<dyn FnOnce>, mpsc", params=["size", "jobs"],
-                   reference=reference, functional_cases=cases)
+    return Problem(slug="replay_log", title="Recover the valid part of a log", difficulty="hard",
+                   summary="recovery, CRC-32, byte parsing, BTreeMap", params=['log'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
@@ -16282,281 +19019,222 @@ include!("solution.rs");
 
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        let size: usize = gym_io::arg(args, 0);
-        let jobs: Vec<u64> = gym_io::arg(args, 1);
+        let log: Vec<u8> = gym_io::arg(args, 0);
         gym_io::timed(move || {
-            use std::collections::HashSet;
-            use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-            use std::sync::{Arc, Condvar, Mutex};
-            use std::time::{Duration, Instant};
-
-            let total = Arc::new(AtomicU64::new(0));
-            let ran = Arc::new(AtomicUsize::new(0));
-            let threads = Arc::new(Mutex::new(HashSet::new()));
-            let caller = std::thread::current().id();
-            let pool = ThreadPool::new(size);
-
-            // Each of these waits until all `size` of them have started, which needs `size` workers at once.
-            let started = Arc::new((Mutex::new(0usize), Condvar::new()));
-            let overlapped = Arc::new(AtomicUsize::new(0));
-            let deadline = Instant::now() + Duration::from_secs(3);
-            for _ in 0..size {
-                let (started, overlapped) = (Arc::clone(&started), Arc::clone(&overlapped));
-                let (ran, threads) = (Arc::clone(&ran), Arc::clone(&threads));
-                pool.execute(move || {
-                    let (count, changed) = &*started;
-                    let mut count = count.lock().unwrap();
-                    *count += 1;
-                    changed.notify_all();
-                    let (_count, wait) = changed.wait_timeout_while(count, deadline.saturating_duration_since(Instant::now()), |n| *n < size).unwrap();
-                    if !wait.timed_out() {
-                        overlapped.fetch_add(1, Ordering::SeqCst);
-                    }
-                    threads.lock().unwrap().insert(std::thread::current().id());
-                    ran.fetch_add(1, Ordering::SeqCst);
-                });
-            }
-            for &job in &jobs {
-                let (total, ran, threads) = (Arc::clone(&total), Arc::clone(&ran), Arc::clone(&threads));
-                // A job may own non-Copy data and consume it: FnOnce.
-                let label = job.to_string();
-                pool.execute(move || {
-                    let value: u64 = label.parse().unwrap();
-                    drop(label);
-                    total.fetch_add(value * value, Ordering::SeqCst);
-                    threads.lock().unwrap().insert(std::thread::current().id());
-                    ran.fetch_add(1, Ordering::SeqCst);
-                });
-            }
-            drop(pool);
-
-            // Everything must be finished the moment drop returns.
-            let finished = ran.load(Ordering::SeqCst);
-            let threads = threads.lock().unwrap();
-            let off_caller = !threads.contains(&caller);
-            let parallel = overlapped.load(Ordering::SeqCst) == size;
-            (total.load(Ordering::SeqCst), finished, (off_caller, threads.len() <= size, parallel))
+            let (map, valid) = replay(&log);
+            let mut out: Vec<String> = map.iter()
+                .map(|(k, v)| format!("{k}={}", String::from_utf8_lossy(v))).collect();
+            out.push(format!("valid {valid}"));
+            out
         })
     }));
 }
 ```
 
 ### Editorial
-`new` is the lesson's setup moved into a constructor: one channel, the receiver behind `Arc<Mutex<_>>`, and `size` threads running the same loop. The job is fetched in its own `let` statement, so the lock is released before `job()` runs and the workers overlap. The grader's first batch of jobs proves it. With the lock held across the job, the first job would wait for the others to start until its timeout expires.
+`decode` checks each length before using it. `log.get(4..size)?` returns `None` for a record that extends past the end, and no memory is allocated until the checksum matches.
 
-`execute` boxes the closure and sends it. The generic parameter means callers pass any closure directly, and the pool erases its type at the channel.
+Zeros at the end of a file are common after a crash. Ten zero bytes describe a record with an empty key and an empty value, and its checksum field is 0. The CRC-32 of six zero bytes is not 0, so the record is rejected. A plain sum of bytes would accept it.
 
-`Drop` is the part that makes the type safe to use. The order matters. First the sender is taken out of its `Option` and dropped, which closes the channel. Each worker drains what is left, sees the disconnect and returns. Then every handle is joined. If the joins came first, the workers would wait for jobs forever and `drop` would hang, because a struct's fields are dropped only after its `Drop::drop` returns. `Option::take` is the standard way to give up a field early from `&mut self`.
-
-`drain(..)` moves the handles out of the vector so that `join`, which consumes a handle, can be called. Join errors are ignored: a worker that panicked has already stopped, and panicking again inside `drop` could abort the process.
-
-Because `drop` joins, a caller can rely on a simple rule: once the pool is gone, all the work is done. The harness reads its counters right after `drop(pool)` with no further waiting.
-
-What this pool lacks is what real ones add: a result handle per job, isolation of a panicking job with `catch_unwind`, a bounded queue for backpressure like the one in chapter 31, and per-worker queues with stealing.
+Stopping at the first bad record is right for a torn write at the end. If intact records follow the damage, the disk itself lost data. Production databases tell these cases apart and refuse to start on the second one instead of silently dropping the later records.
 
 ```rust
-use std::sync::{mpsc, Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use std::collections::BTreeMap;
 
-type Job = Box<dyn FnOnce() + Send + 'static>;
+const TOMBSTONE: u32 = u32::MAX;
 
-struct ThreadPool {
-    sender: Option<mpsc::Sender<Job>>,
-    workers: Vec<JoinHandle<()>>,
-}
-
-impl ThreadPool {
-    fn new(size: usize) -> ThreadPool {
-        let (sender, receiver) = mpsc::channel::<Job>();
-        let receiver = Arc::new(Mutex::new(receiver));
-        let workers = (0..size)
-            .map(|_| {
-                let receiver = Arc::clone(&receiver);
-                thread::spawn(move || loop {
-                    let job = receiver.lock().unwrap().recv();
-                    match job {
-                        Ok(job) => job(),
-                        Err(_) => break,
-                    }
-                })
-            })
-            .collect();
-        ThreadPool { sender: Some(sender), workers }
-    }
-
-    fn execute<F>(&self, job: F)
-    where
-        F: FnOnce() + Send + 'static,
-    {
-        let sender = self.sender.as_ref().expect("the pool is shutting down");
-        sender.send(Box::new(job)).expect("no worker is running");
-    }
-}
-
-impl Drop for ThreadPool {
-    fn drop(&mut self) {
-        drop(self.sender.take());
-        for worker in self.workers.drain(..) {
-            let _ = worker.join();
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
         }
     }
+    !crc
+}
+
+struct Record<'a> { key: &'a str, value: Option<&'a [u8]>, size: usize }
+
+fn decode(log: &[u8]) -> Option<Record<'_>> {
+    let crc = u32::from_le_bytes(log.get(..4)?.try_into().ok()?);
+    let key_len = u16::from_le_bytes(log.get(4..6)?.try_into().ok()?) as usize;
+    let value_len = u32::from_le_bytes(log.get(6..10)?.try_into().ok()?);
+    let stored = if value_len == TOMBSTONE { 0 } else { value_len as usize };
+    let size = 10 + key_len + stored;
+    let body = log.get(4..size)?;
+    if crc32(body) != crc {
+        return None;
+    }
+    let (key, value) = log[10..size].split_at(key_len);
+    Some(Record {
+        key: std::str::from_utf8(key).ok()?,
+        value: (value_len != TOMBSTONE).then(|| value),
+        size,
+    })
+}
+
+fn replay(log: &[u8]) -> (BTreeMap<String, Vec<u8>>, usize) {
+    let mut map = BTreeMap::new();
+    let mut at = 0;
+    while let Some(record) = decode(&log[at..]) {
+        match record.value {
+            Some(value) => { map.insert(record.key.to_owned(), value.to_vec()); }
+            None => { map.remove(record.key); }
+        }
+        at += record.size;
+    }
+    (map, at)
 }
 ```
 
-## A doubly linked list in a vector
-id: index_links
+## Keep offsets in memory and values on disk
+id: log_index
 minutes: 11
-summary: Link nodes by index inside one Vec to get constant-time unlink and move-to-front without Rc or unsafe.
-concepts: index links, doubly linked list, sentinel, arena, O(1) reordering
+summary: Index the position of each value in a stream and read it back with seek and read_exact.
+concepts: Seek, Read, HashMap, index, traits
 
-A doubly linked list lets you remove a node from the middle in constant time when you already know where it is. In Rust, two nodes that point at each other cannot both be owned boxes. The options are `Rc<RefCell<_>>` with weak back links as in chapter 9, raw pointers with `unsafe` as in the deque of chapter 29, or the one professionals reach for first: keep every node in a `Vec` and link them by index.
+A map from keys to values needs memory for all the data. A map from keys to positions needs memory for the keys only.
 
 ```rust
-const NIL: usize = usize::MAX;
+use std::collections::HashMap;
+use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
 
-struct Node {
-    key: u32,
-    prev: usize,
-    next: usize,
-}
+struct Notes<F> { file: F, end: u64, index: HashMap<String, (u64, usize)> }
 
-struct Order {
-    nodes: Vec<Node>,
-    head: usize,
-    tail: usize,
-}
-
-impl Order {
-    fn new() -> Order {
-        Order { nodes: Vec::new(), head: NIL, tail: NIL }
+impl<F: Read + Write + Seek> Notes<F> {
+    fn put(&mut self, key: &str, text: &[u8]) -> io::Result<()> {
+        self.file.seek(SeekFrom::Start(self.end))?;
+        self.file.write_all(text)?;
+        self.index.insert(key.to_owned(), (self.end, text.len()));
+        self.end += text.len() as u64;
+        Ok(())
     }
 
-    fn push_front(&mut self, key: u32) -> usize {
-        let at = self.nodes.len();
-        self.nodes.push(Node { key, prev: NIL, next: NIL });
-        self.link_front(at);
-        at
-    }
-
-    fn link_front(&mut self, at: usize) {
-        self.nodes[at].prev = NIL;
-        self.nodes[at].next = self.head;
-        if self.head != NIL {
-            self.nodes[self.head].prev = at;
-        } else {
-            self.tail = at;
-        }
-        self.head = at;
-    }
-
-    fn unlink(&mut self, at: usize) {
-        let (prev, next) = (self.nodes[at].prev, self.nodes[at].next);
-        if prev != NIL {
-            self.nodes[prev].next = next;
-        } else {
-            self.head = next;
-        }
-        if next != NIL {
-            self.nodes[next].prev = prev;
-        } else {
-            self.tail = prev;
-        }
-    }
-
-    fn touch(&mut self, at: usize) {
-        self.unlink(at);
-        self.link_front(at);
-    }
-
-    fn keys(&self) -> Vec<u32> {
-        let mut out = Vec::new();
-        let mut at = self.head;
-        while at != NIL {
-            out.push(self.nodes[at].key);
-            at = self.nodes[at].next;
-        }
-        out
-    }
-
-    fn oldest(&self) -> Option<u32> {
-        (self.tail != NIL).then(|| self.nodes[self.tail].key)
+    fn get(&mut self, key: &str) -> io::Result<Option<Vec<u8>>> {
+        let (at, len) = match self.index.get(key) {
+            Some(&found) => found,
+            None => return Ok(None),
+        };
+        let mut text = vec![0; len];
+        self.file.seek(SeekFrom::Start(at))?;
+        self.file.read_exact(&mut text)?;
+        Ok(Some(text))
     }
 }
 
-fn main() {
-    let mut order = Order::new();
-    let one = order.push_front(1);
-    let two = order.push_front(2);
-    let three = order.push_front(3);
-    assert_eq!(order.keys(), [3, 2, 1]);
-    assert_eq!(order.oldest(), Some(1));
-
-    order.touch(one);
-    assert_eq!(order.keys(), [1, 3, 2]);
-    assert_eq!(order.oldest(), Some(2));
-
-    order.touch(one);
-    order.touch(two);
-    assert_eq!(order.keys(), [2, 1, 3]);
-
-    order.unlink(three);
-    assert_eq!(order.keys(), [2, 1]);
-    assert_eq!(order.oldest(), Some(1));
+fn main() -> io::Result<()> {
+    let mut notes = Notes { file: Cursor::new(Vec::new()), end: 0, index: HashMap::new() };
+    notes.put("a", b"first")?;
+    notes.put("b", b"second")?;
+    notes.put("a", b"third")?;
+    assert_eq!(notes.get("a")?.unwrap(), b"third");
+    assert_eq!(notes.get("b")?.unwrap(), b"second");
+    assert_eq!(notes.get("c")?, None);
+    assert_eq!(notes.file.get_ref(), b"firstsecondthird");
+    Ok(())
 }
 ```
 
-**Indices are the pointers.** `prev` and `next` are positions in `nodes`, and `NIL` plays the role of null. The vector owns every node, so there is one owner, no reference counting and no lifetime to track. The borrow checker sees plain integer fields and is satisfied.
+`F` can be a `File` or a `Cursor<Vec<u8>>`. Tests use the cursor and run without touching the disk. Because `get` moves the file position, it needs `&mut self`.
 
-**Every operation is a constant number of index writes.** `unlink` reads the two neighbours of a node and makes them point at each other. If there is no previous node, the removed node was the head, and the head moves. The tail is handled the same way. `link_front` is the mirror image. `touch` is one after the other and moves any node to the front without looking at the rest of the list.
+The order of the lines in `put` matters. `write_all` can fail after writing part of the text. The `?` then leaves before `index` and `end` change, so the old value stays readable, and the next `put` starts at the same `end` and overwrites the partial bytes.
 
-**Memory behaviour is good.** All nodes sit in one allocation, close together, and an index is half the size of a pointer when you store it as `u32`. Linked lists built from separate boxes scatter nodes across the heap.
+That leaves one problem. If the next write is shorter than the failed one, some of the partial bytes remain after it. A reader that replays the file later would find them. A real log cuts the file back to `end` with `File::set_len` before it continues.
 
-**What you give up.** An index can outlive the node it named. After `order.unlink(three)` the slot still exists and `three` still indexes it. Nothing stops a later `touch(three)` from relinking a node the program considers removed. Indices trade the compiler's dangling-reference check for a logic rule you must keep yourself. The generational arena in chapter 27 adds a runtime check for exactly this. In the lab that follows, a hash map is the only holder of indices, and it is updated in the same method that changes the list, which keeps the rule easy to see.
+The bytes of `first` stay in the file with nothing pointing at them. Reclaiming that space is the job of compaction, later in this chapter.
 
-This layout is how graphs, trees with parent links, intrusive queues and entity systems are usually written in Rust. When you find yourself reaching for `Rc<RefCell<Node>>`, try indices first.
-
-## Build an LRU cache with constant-time operations
-id: lru_cache
-summary: Combine a hash map with an index-linked list so that get and put run in constant time and evict the least recently used key.
+## Build a store that recovers from failed writes
+id: kv_store
+summary: Combine the log and the index into a store that stays correct after failed writes and torn records.
 difficulty: hard
-minutes: 35
-concepts: LRU cache, HashMap, index links, eviction, slot reuse
+minutes: 60
+concepts: durability, Seek, Read, Write, error handling, recovery
 
-An LRU cache holds a limited number of entries and evicts the one that was used least recently. Implement `LruCache` for `u32` keys and values:
+Implement `Store<D>` on any `Disk`, a trait that adds `set_len` to `Read + Write + Seek`. Use the record format from this chapter. The starter contains `encode` and `decode`.
 
-- `new(capacity)`, with a capacity of at least 1.
-- `get(&mut self, key) -> Option<u32>` returns the value and marks the key as most recently used.
-- `put(&mut self, key, value) -> Option<u32>` inserts or updates the value and marks the key as most recently used. If the insertion of a new key exceeds the capacity, it evicts the least recently used key and returns that key. In every other case it returns `None`.
+- `open` replays the disk from the start, cuts off everything after the last intact record and builds the index.
+- `put` appends a record.
+- `get` reads the value from the disk. Keep only keys and positions in memory.
+- `delete` appends a tombstone and returns `true` if the key exists. Otherwise it returns `false` and writes nothing.
 
-Both operations must run in constant time on average. The largest test performs 200,000 operations on a cache of 50,000 entries, which a linear scan per operation cannot finish in time.
+If a write fails, return the error. The store must keep working as if the call had never happened: `get` still returns the old value, and later records remain readable after the disk is opened again. The grader makes writes fail after a given number of bytes and truncates the disk between two openings.
 
-With capacity 2: `put(1, 10)`, `put(2, 20)`, `get(1)` returns 10, `put(3, 30)` evicts key 2, `get(2)` returns `None`.
+A read during `get` should touch only the requested record. You may read the whole disk into memory during `open`.
 
 ### Hints
-- Keep a HashMap from key to node index and a Vec of nodes with prev and next indices, as in the lesson. The front of the list is the most recent key.
-- get and an updating put both unlink the node and link it at the front.
-- When the cache is full, reuse the tail node's slot for the new entry: remove the old key from the map, overwrite key and value, move the node to the front and insert the new key into the map.
+- Track the end of the last good record yourself. Seek to it before each write, because get moves the position.
+- When a write fails, call set_len to remove the partial record, then return the original error. Change the index only after success.
+- The value starts 10 + key.len() bytes after the start of its record.
 
 ### Starter
 ```rust
 use std::collections::HashMap;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 
-struct LruCache {
-    capacity: usize,
-    map: HashMap<u32, usize>,
+trait Disk: Read + Write + Seek {
+    fn set_len(&mut self, len: u64) -> io::Result<()>;
 }
 
-impl LruCache {
-    fn new(capacity: usize) -> LruCache {
-        LruCache { capacity, map: HashMap::new() }
+const TOMBSTONE: u32 = u32::MAX;
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
+}
+
+fn encode(key: &str, value: Option<&[u8]>) -> io::Result<Vec<u8>> {
+    let too_long = |_| io::Error::new(io::ErrorKind::InvalidInput, "record is too long");
+    let key_len = u16::try_from(key.len()).map_err(too_long)?;
+    let value_len = value.map_or(Ok(TOMBSTONE), |v| u32::try_from(v.len())).map_err(too_long)?;
+    let mut out = vec![0; 4];
+    out.extend_from_slice(&key_len.to_le_bytes());
+    out.extend_from_slice(&value_len.to_le_bytes());
+    out.extend_from_slice(key.as_bytes());
+    out.extend_from_slice(value.unwrap_or_default());
+    let crc = crc32(&out[4..]);
+    out[..4].copy_from_slice(&crc.to_le_bytes());
+    Ok(out)
+}
+
+/// The key, the value length (None for a tombstone) and the record size.
+fn decode(log: &[u8]) -> Option<(&str, Option<usize>, usize)> {
+    let crc = u32::from_le_bytes(log.get(..4)?.try_into().ok()?);
+    let key_len = u16::from_le_bytes(log.get(4..6)?.try_into().ok()?) as usize;
+    let value_len = u32::from_le_bytes(log.get(6..10)?.try_into().ok()?);
+    let value_len = (value_len != TOMBSTONE).then(|| value_len as usize);
+    let size = 10 + key_len + value_len.unwrap_or(0);
+    if crc32(log.get(4..size)?) != crc {
+        return None;
+    }
+    Some((std::str::from_utf8(&log[10..10 + key_len]).ok()?, value_len, size))
+}
+
+struct Store<D> {
+    disk: D,
+}
+
+impl<D: Disk> Store<D> {
+    fn open(disk: D) -> io::Result<Self> {
+        Ok(Self { disk })
     }
 
-    fn get(&mut self, key: u32) -> Option<u32> {
-        None
+    fn put(&mut self, key: &str, value: &[u8]) -> io::Result<()> {
+        todo!()
     }
 
-    fn put(&mut self, key: u32, value: u32) -> Option<u32> {
-        None
+    fn get(&mut self, key: &str) -> io::Result<Option<Vec<u8>>> {
+        todo!()
+    }
+
+    fn delete(&mut self, key: &str) -> io::Result<bool> {
+        todo!()
     }
 }
 ```
@@ -16564,262 +19242,899 @@ impl LruCache {
 ### Solution
 ```rust
 use std::collections::HashMap;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 
-const NIL: usize = usize::MAX;
-
-struct Node {
-    key: u32,
-    value: u32,
-    prev: usize,
-    next: usize,
+trait Disk: Read + Write + Seek {
+    fn set_len(&mut self, len: u64) -> io::Result<()>;
 }
 
-struct LruCache {
-    capacity: usize,
-    map: HashMap<u32, usize>,
-    nodes: Vec<Node>,
-    head: usize,
-    tail: usize,
+const TOMBSTONE: u32 = u32::MAX;
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
 }
 
-impl LruCache {
-    fn new(capacity: usize) -> LruCache {
-        LruCache {
-            capacity,
-            map: HashMap::with_capacity(capacity),
-            nodes: Vec::with_capacity(capacity),
-            head: NIL,
-            tail: NIL,
+fn encode(key: &str, value: Option<&[u8]>) -> io::Result<Vec<u8>> {
+    let too_long = |_| io::Error::new(io::ErrorKind::InvalidInput, "record is too long");
+    let key_len = u16::try_from(key.len()).map_err(too_long)?;
+    let value_len = value.map_or(Ok(TOMBSTONE), |v| u32::try_from(v.len())).map_err(too_long)?;
+    let mut out = vec![0; 4];
+    out.extend_from_slice(&key_len.to_le_bytes());
+    out.extend_from_slice(&value_len.to_le_bytes());
+    out.extend_from_slice(key.as_bytes());
+    out.extend_from_slice(value.unwrap_or_default());
+    let crc = crc32(&out[4..]);
+    out[..4].copy_from_slice(&crc.to_le_bytes());
+    Ok(out)
+}
+
+/// The key, the value length (None for a tombstone) and the record size.
+fn decode(log: &[u8]) -> Option<(&str, Option<usize>, usize)> {
+    let crc = u32::from_le_bytes(log.get(..4)?.try_into().ok()?);
+    let key_len = u16::from_le_bytes(log.get(4..6)?.try_into().ok()?) as usize;
+    let value_len = u32::from_le_bytes(log.get(6..10)?.try_into().ok()?);
+    let value_len = (value_len != TOMBSTONE).then(|| value_len as usize);
+    let size = 10 + key_len + value_len.unwrap_or(0);
+    if crc32(log.get(4..size)?) != crc {
+        return None;
+    }
+    Some((std::str::from_utf8(&log[10..10 + key_len]).ok()?, value_len, size))
+}
+
+struct Store<D> {
+    disk: D,
+    end: u64,
+    index: HashMap<String, (u64, usize)>,
+}
+
+impl<D: Disk> Store<D> {
+    fn open(mut disk: D) -> io::Result<Self> {
+        let mut log = Vec::new();
+        disk.seek(SeekFrom::Start(0))?;
+        disk.read_to_end(&mut log)?;
+        let mut index = HashMap::new();
+        let mut at = 0;
+        while let Some((key, value_len, size)) = decode(&log[at..]) {
+            match value_len {
+                Some(len) => { index.insert(key.to_owned(), ((at + 10 + key.len()) as u64, len)); }
+                None => { index.remove(key); }
+            }
+            at += size;
         }
+        if at < log.len() {
+            disk.set_len(at as u64)?;
+        }
+        Ok(Self { disk, end: at as u64, index })
     }
 
-    fn unlink(&mut self, at: usize) {
-        let (prev, next) = (self.nodes[at].prev, self.nodes[at].next);
-        if prev != NIL {
-            self.nodes[prev].next = next;
-        } else {
-            self.head = next;
+    fn append(&mut self, record: &[u8]) -> io::Result<()> {
+        self.disk.seek(SeekFrom::Start(self.end))?;
+        if let Err(e) = self.disk.write_all(record).and_then(|_| self.disk.flush()) {
+            self.disk.set_len(self.end)?;
+            return Err(e);
         }
-        if next != NIL {
-            self.nodes[next].prev = prev;
-        } else {
-            self.tail = prev;
-        }
+        self.end += record.len() as u64;
+        Ok(())
     }
 
-    fn link_front(&mut self, at: usize) {
-        self.nodes[at].prev = NIL;
-        self.nodes[at].next = self.head;
-        if self.head != NIL {
-            self.nodes[self.head].prev = at;
-        } else {
-            self.tail = at;
-        }
-        self.head = at;
+    fn put(&mut self, key: &str, value: &[u8]) -> io::Result<()> {
+        let at = self.end + 10 + key.len() as u64;
+        self.append(&encode(key, Some(value))?)?;
+        self.index.insert(key.to_owned(), (at, value.len()));
+        Ok(())
     }
 
-    fn get(&mut self, key: u32) -> Option<u32> {
-        let at = *self.map.get(&key)?;
-        self.unlink(at);
-        self.link_front(at);
-        Some(self.nodes[at].value)
+    fn get(&mut self, key: &str) -> io::Result<Option<Vec<u8>>> {
+        let (at, len) = match self.index.get(key) {
+            Some(&found) => found,
+            None => return Ok(None),
+        };
+        let mut value = vec![0; len];
+        self.disk.seek(SeekFrom::Start(at))?;
+        self.disk.read_exact(&mut value)?;
+        Ok(Some(value))
     }
 
-    fn put(&mut self, key: u32, value: u32) -> Option<u32> {
-        if let Some(&at) = self.map.get(&key) {
-            self.nodes[at].value = value;
-            self.unlink(at);
-            self.link_front(at);
-            return None;
+    fn delete(&mut self, key: &str) -> io::Result<bool> {
+        if !self.index.contains_key(key) {
+            return Ok(false);
         }
-        if self.nodes.len() < self.capacity {
-            let at = self.nodes.len();
-            self.nodes.push(Node { key, value, prev: NIL, next: NIL });
-            self.link_front(at);
-            self.map.insert(key, at);
-            return None;
-        }
-        let at = self.tail;
-        let evicted = self.nodes[at].key;
-        self.map.remove(&evicted);
-        self.unlink(at);
-        self.nodes[at].key = key;
-        self.nodes[at].value = value;
-        self.link_front(at);
-        self.map.insert(key, at);
-        Some(evicted)
+        self.append(&encode(key, None)?)?;
+        self.index.remove(key);
+        Ok(true)
     }
 }
 ```
 
 ### Files
 ```python file=problem.py
-from collections import OrderedDict
-
 from gymkit.spec import Problem
 
 
-def reference(capacity, ops):
-    cache, out = OrderedDict(), []
+def size(key, value):
+    return 10 + len(key.encode()) + len((value or "").encode())
+
+
+def reference(ops):
+    log, budget, out = [], None, []
+
+    def live():
+        state = {}
+        for key, value in log:
+            state[key] = value
+        return {k: v for k, v in state.items() if v is not None}
+
+    def append(key, value):
+        nonlocal budget
+        if budget is not None and budget < size(key, value):
+            budget = None
+            return False
+        if budget is not None:
+            budget -= size(key, value)
+        log.append((key, value))
+        return True
+
     for op, key, value in ops:
-        if op == 0:
-            if key in cache:
-                cache.move_to_end(key)
-                out.append(cache[key])
-            else:
-                out.append(-1)
+        if op == "put":
+            answer = "ok" if append(key, value * 1) else "error"
+        elif op == "get":
+            answer = live().get(key)
+            answer = "none" if answer is None else f"value {answer}"
+        elif op == "delete":
+            answer = "false" if key not in live() else "true" if append(key, None) else "error"
+        elif op == "fail":
+            budget, answer = int(key), "ok"
         else:
-            evicted = -1
-            if key in cache:
-                cache.move_to_end(key)
-            elif len(cache) == capacity:
-                evicted, _ = cache.popitem(last=False)
-            cache[key] = value
-            out.append(evicted)
+            if op == "crash":
+                keep, at = sum(size(*r) for r in log) - int(key), 0
+                for i, record in enumerate(log):
+                    at += size(*record)
+                    if at > keep:
+                        del log[i:]
+                        break
+            answer = "opened"
+        out.append(f"{answer} {sum(size(*r) for r in log)}")
     return out
 
 
-def generated(count, keys, seed):
-    ops, state = [], seed
-    for _ in range(count):
-        state = (state * 1103515245 + 12345) % 2**31
-        ops.append(((state >> 16) % 3 != 0, (state >> 3) % keys, state % 1000))
-    return [(int(op), key, value) for op, key, value in ops]
-
-
 def cases():
-    return [{"capacity": c, "ops": o} for c, o in [
-        (2, [(1, 1, 10), (1, 2, 20), (0, 1, 0), (1, 3, 30), (0, 2, 0), (0, 3, 0)]),
-        (1, []), (1, [(0, 5, 0), (1, 5, 1), (1, 5, 2), (0, 5, 0), (1, 6, 3), (0, 5, 0), (0, 6, 0)]),
-        (2, [(1, 1, 1), (1, 2, 2), (1, 1, 9), (1, 3, 3), (0, 1, 0), (0, 2, 0), (1, 4, 4), (0, 3, 0)]),
-        (3, [(1, 1, 1), (1, 2, 2), (1, 3, 3), (0, 1, 0), (0, 2, 0), (1, 4, 4), (1, 5, 5), (0, 3, 0), (0, 1, 0), (0, 2, 0)]),
-        (3, [(1, 0, 0), (1, 4294967295, 4294967295), (0, 0, 0), (0, 4294967295, 0)]),
-        (4, generated(3000, 9, 7)), (64, generated(20000, 200, 11)), (50000, generated(200000, 80000, 3))]]
+    def put(k, v): return ["put", k, v]
+    def get(k): return ["get", k, ""]
+    def delete(k): return ["delete", k, ""]
+    def fail(n): return ["fail", str(n), ""]
+    def crash(n): return ["crash", str(n), ""]
+    again = ["reopen", "", ""]
+    long, mixed, state = "x" * 9000, [], 5
+    for i in range(250):
+        state = state * 48271 % 2147483647
+        key = "abcdef"[state // 11 % 6]
+        mixed.append([put(key, str(i) * (state // 101 % 5)), put(key, f"v{i}"), get(key), delete(key), get(key), again,
+                      fail(state // 13 % 40), crash(state // 17 % 30)][state % 8])
+    rows = [
+        [get("a"), delete("a"), again, get("a")],
+        [put("a", "1"), put("b", "22"), get("a"), put("a", "333"), get("a"), get("b"), again, get("a"), get("b")],
+        [put("a", "1"), delete("a"), get("a"), delete("a"), again, get("a"), put("a", ""), again, get("a")],
+        [put("k", "old"), fail(5), put("k", "new"), get("k"), again, get("k"), put("k", "next"), get("k")],
+        [put("k", "old"), fail(28), put("k", "a much longer value that fails"), put("z", ""), again, get("k"), get("z"), put("y", "1"), again, get("y")],
+        [put("k", "old"), fail(3), delete("k"), get("k"), delete("k"), get("k"), again, get("k")],
+        [put("a", "1"), put("b", "2"), crash(1), get("a"), get("b"), put("c", "3"), again, get("a"), get("c")],
+        [put("a", "1"), put("b", "2222222222222222"), crash(1), put("c", ""), again, put("d", "4"), again, get("c"), get("d")],
+        [put("a", "1"), delete("a"), crash(2), get("a")],
+        [put("東京", "塔"), put("", "empty key"), get("東京"), get(""), again, get("東京"), get("")],
+        [put("a", "1"), put("big", long), put("c", "2"), get("a"), get("big"), get("c"), get("a"), put("a", "3"), get("a")],
+        mixed,
+    ]
+    return [{"ops": ops} for ops in rows]
 
 
 def build():
-    return Problem(slug="lru_cache", title="Build an LRU cache with constant-time operations", difficulty="hard",
-                   summary="LRU cache, HashMap, index links, eviction, slot reuse", params=["capacity", "ops"],
-                   reference=reference, functional_cases=cases)
+    return Problem(slug="kv_store", title="Build a store that recovers from failed writes", difficulty="hard",
+                   summary="durability, Seek, Read, Write, error handling, recovery", params=['ops'], reference=reference, functional_cases=cases)
 ```
 ```rust file=rust/harness.rs
 mod gym_io;
 include!("solution.rs");
 
+#[derive(Default)]
+struct Shared { data: Vec<u8>, read: usize, budget: Option<usize> }
+
+#[derive(Clone, Default)]
+struct Memory { shared: std::rc::Rc<std::cell::RefCell<Shared>>, pos: usize }
+
+impl std::io::Read for Memory {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let mut s = self.shared.borrow_mut();
+        let from = self.pos.min(s.data.len());
+        let n = buf.len().min(s.data.len() - from).min(4096);
+        buf[..n].copy_from_slice(&s.data[from..from + n]);
+        self.pos = from + n;
+        s.read += n;
+        Ok(n)
+    }
+}
+
+impl std::io::Write for Memory {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let mut s = self.shared.borrow_mut();
+        let mut n = buf.len();
+        if let Some(left) = s.budget {
+            if left == 0 && n > 0 {
+                s.budget = None;
+                return Err(std::io::Error::new(std::io::ErrorKind::Other, "disk is full"));
+            }
+            n = n.min(left);
+            s.budget = Some(left - n);
+        }
+        let end = self.pos + n;
+        if s.data.len() < end { s.data.resize(end, 0); }
+        s.data[self.pos..end].copy_from_slice(&buf[..n]);
+        self.pos = end;
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
+impl std::io::Seek for Memory {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        let len = self.shared.borrow().data.len() as i64;
+        let at = match to {
+            std::io::SeekFrom::Start(n) => n as i64,
+            std::io::SeekFrom::End(n) => len + n,
+            std::io::SeekFrom::Current(n) => self.pos as i64 + n,
+        };
+        self.pos = usize::try_from(at).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        Ok(at as u64)
+    }
+}
+
+impl Disk for Memory {
+    fn set_len(&mut self, len: u64) -> std::io::Result<()> {
+        self.shared.borrow_mut().data.resize(len as usize, 0);
+        Ok(())
+    }
+}
+
 fn main() {
     std::process::exit(gym_io::serve(|args| {
-        let capacity: usize = gym_io::arg(args, 0);
-        let ops: Vec<(i32, u32, u32)> = gym_io::arg(args, 1);
+        let ops: Vec<(String, String, String)> = gym_io::arg(args, 0);
         gym_io::timed(move || {
-            let mut cache = LruCache::new(capacity);
-            ops.iter().map(|&(op, key, value)| {
-                let result = if op == 0 { cache.get(key) } else { cache.put(key, value) };
-                result.map_or(-1, i64::from)
-            }).collect::<Vec<i64>>()
+            let disk = Memory::default();
+            let mut store = Store::open(disk.clone()).unwrap();
+            ops.into_iter().map(|(op, key, value)| {
+                let answer = match op.as_str() {
+                    "put" => store.put(&key, value.as_bytes()).map_or("error", |_| "ok").to_string(),
+                    "delete" => store.delete(&key).map_or("error".into(), |b| b.to_string()),
+                    "fail" => { disk.shared.borrow_mut().budget = Some(key.parse().unwrap()); "ok".into() }
+                    "get" => {
+                        disk.shared.borrow_mut().read = 0;
+                        let found = store.get(&key);
+                        let read = disk.shared.borrow().read;
+                        match found {
+                            Ok(Some(v)) if read < v.len() => "value was kept in memory".into(),
+                            Ok(Some(v)) if read > v.len() + key.len() + 4096 => format!("get read {read} bytes"),
+                            Ok(Some(v)) => format!("value {}", String::from_utf8_lossy(&v)),
+                            Ok(None) => "none".into(),
+                            Err(e) => format!("get failed: {e}"),
+                        }
+                    }
+                    _ => {
+                        if op == "crash" {
+                            let mut s = disk.shared.borrow_mut();
+                            let keep = s.data.len().saturating_sub(key.parse().unwrap());
+                            s.data.truncate(keep);
+                        }
+                        store = Store::open(Memory { shared: disk.shared.clone(), pos: 0 }).unwrap();
+                        "opened".into()
+                    }
+                };
+                format!("{answer} {}", disk.shared.borrow().data.len())
+            }).collect::<Vec<_>>()
         })
     }));
 }
 ```
 
 ### Editorial
-Two structures answer two different questions. The hash map answers "where is this key?" in constant time. The linked list answers "which key was used least recently?" in constant time, because the order of the list is the order of use and the answer is always the tail. Neither can do the other's job efficiently. Each map value is an index into the node vector, which ties the two together.
+Every change follows the same order: write the record, then move `end`, then update the index. A failure at any point before the index changes leaves the old state visible.
 
-`get` looks up the index, moves that node to the front and returns its value. The `?` returns `None` for a missing key before anything is touched.
+`append` repairs the disk after a failure. Without `set_len`, a shorter record written over the partial one would leave a few old bytes behind it. The next `open` would stop there and discard every later record. The store would appear to work until the first restart.
 
-`put` has three cases. An existing key is updated and moved to the front. A new key in a cache with room gets a fresh node at the end of the vector. A new key in a full cache reuses the tail node: the old key leaves the map, the node's contents are overwritten, the node moves to the front and the new key enters the map with the same index. The vector never grows beyond the capacity and no node is ever freed, so there is no free list to manage.
+`open` truncates for the same reason. If the torn bytes stayed, they would sit between the old records and the new ones.
 
-In every case the map and the list are updated within one method, and no index leaves the struct. That is how the "indices can dangle" risk from the lesson is contained: the invariant "the map holds exactly the indices of linked nodes" is local to this `impl` block.
+If `set_len` fails as well, this version returns that error while garbage remains after `end`. A stricter store marks itself as failed and refuses further writes until it is opened again.
 
-`*self.map.get(&key)?` copies the index out of the map, which ends the borrow of `self.map` before the calls that need `&mut self`. Holding the reference from `get` across `self.unlink(at)` would not compile.
-
-The values here are `Copy`. For a generic `LruCache<K, V>` the node would own `K` and `V`, the map would need its own copy of the key or a hash of it, and `get` would return `Option<&V>`. The lru crate does this with raw pointers to avoid storing each key twice. The structure is the same.
+A successful `write_all` on a file means that the operating system has the data. It can still be lost if the machine loses power. `File::sync_data` waits for the device. The program at the end of this chapter calls it after every write.
 
 ```rust
 use std::collections::HashMap;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 
-const NIL: usize = usize::MAX;
-
-struct Node {
-    key: u32,
-    value: u32,
-    prev: usize,
-    next: usize,
+trait Disk: Read + Write + Seek {
+    fn set_len(&mut self, len: u64) -> io::Result<()>;
 }
 
-struct LruCache {
-    capacity: usize,
-    map: HashMap<u32, usize>,
-    nodes: Vec<Node>,
-    head: usize,
-    tail: usize,
+const TOMBSTONE: u32 = u32::MAX;
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
 }
 
-impl LruCache {
-    fn new(capacity: usize) -> LruCache {
-        LruCache {
-            capacity,
-            map: HashMap::with_capacity(capacity),
-            nodes: Vec::with_capacity(capacity),
-            head: NIL,
-            tail: NIL,
+fn encode(key: &str, value: Option<&[u8]>) -> io::Result<Vec<u8>> {
+    let too_long = |_| io::Error::new(io::ErrorKind::InvalidInput, "record is too long");
+    let key_len = u16::try_from(key.len()).map_err(too_long)?;
+    let value_len = value.map_or(Ok(TOMBSTONE), |v| u32::try_from(v.len())).map_err(too_long)?;
+    let mut out = vec![0; 4];
+    out.extend_from_slice(&key_len.to_le_bytes());
+    out.extend_from_slice(&value_len.to_le_bytes());
+    out.extend_from_slice(key.as_bytes());
+    out.extend_from_slice(value.unwrap_or_default());
+    let crc = crc32(&out[4..]);
+    out[..4].copy_from_slice(&crc.to_le_bytes());
+    Ok(out)
+}
+
+/// The key, the value length (None for a tombstone) and the record size.
+fn decode(log: &[u8]) -> Option<(&str, Option<usize>, usize)> {
+    let crc = u32::from_le_bytes(log.get(..4)?.try_into().ok()?);
+    let key_len = u16::from_le_bytes(log.get(4..6)?.try_into().ok()?) as usize;
+    let value_len = u32::from_le_bytes(log.get(6..10)?.try_into().ok()?);
+    let value_len = (value_len != TOMBSTONE).then(|| value_len as usize);
+    let size = 10 + key_len + value_len.unwrap_or(0);
+    if crc32(log.get(4..size)?) != crc {
+        return None;
+    }
+    Some((std::str::from_utf8(&log[10..10 + key_len]).ok()?, value_len, size))
+}
+
+struct Store<D> {
+    disk: D,
+    end: u64,
+    index: HashMap<String, (u64, usize)>,
+}
+
+impl<D: Disk> Store<D> {
+    fn open(mut disk: D) -> io::Result<Self> {
+        let mut log = Vec::new();
+        disk.seek(SeekFrom::Start(0))?;
+        disk.read_to_end(&mut log)?;
+        let mut index = HashMap::new();
+        let mut at = 0;
+        while let Some((key, value_len, size)) = decode(&log[at..]) {
+            match value_len {
+                Some(len) => { index.insert(key.to_owned(), ((at + 10 + key.len()) as u64, len)); }
+                None => { index.remove(key); }
+            }
+            at += size;
         }
+        if at < log.len() {
+            disk.set_len(at as u64)?;
+        }
+        Ok(Self { disk, end: at as u64, index })
     }
 
-    fn unlink(&mut self, at: usize) {
-        let (prev, next) = (self.nodes[at].prev, self.nodes[at].next);
-        if prev != NIL {
-            self.nodes[prev].next = next;
-        } else {
-            self.head = next;
+    fn append(&mut self, record: &[u8]) -> io::Result<()> {
+        self.disk.seek(SeekFrom::Start(self.end))?;
+        if let Err(e) = self.disk.write_all(record).and_then(|_| self.disk.flush()) {
+            self.disk.set_len(self.end)?;
+            return Err(e);
         }
-        if next != NIL {
-            self.nodes[next].prev = prev;
-        } else {
-            self.tail = prev;
-        }
+        self.end += record.len() as u64;
+        Ok(())
     }
 
-    fn link_front(&mut self, at: usize) {
-        self.nodes[at].prev = NIL;
-        self.nodes[at].next = self.head;
-        if self.head != NIL {
-            self.nodes[self.head].prev = at;
-        } else {
-            self.tail = at;
-        }
-        self.head = at;
+    fn put(&mut self, key: &str, value: &[u8]) -> io::Result<()> {
+        let at = self.end + 10 + key.len() as u64;
+        self.append(&encode(key, Some(value))?)?;
+        self.index.insert(key.to_owned(), (at, value.len()));
+        Ok(())
     }
 
-    fn get(&mut self, key: u32) -> Option<u32> {
-        let at = *self.map.get(&key)?;
-        self.unlink(at);
-        self.link_front(at);
-        Some(self.nodes[at].value)
+    fn get(&mut self, key: &str) -> io::Result<Option<Vec<u8>>> {
+        let (at, len) = match self.index.get(key) {
+            Some(&found) => found,
+            None => return Ok(None),
+        };
+        let mut value = vec![0; len];
+        self.disk.seek(SeekFrom::Start(at))?;
+        self.disk.read_exact(&mut value)?;
+        Ok(Some(value))
     }
 
-    fn put(&mut self, key: u32, value: u32) -> Option<u32> {
-        if let Some(&at) = self.map.get(&key) {
-            self.nodes[at].value = value;
-            self.unlink(at);
-            self.link_front(at);
-            return None;
+    fn delete(&mut self, key: &str) -> io::Result<bool> {
+        if !self.index.contains_key(key) {
+            return Ok(false);
         }
-        if self.nodes.len() < self.capacity {
-            let at = self.nodes.len();
-            self.nodes.push(Node { key, value, prev: NIL, next: NIL });
-            self.link_front(at);
-            self.map.insert(key, at);
-            return None;
-        }
-        let at = self.tail;
-        let evicted = self.nodes[at].key;
-        self.map.remove(&evicted);
-        self.unlink(at);
-        self.nodes[at].key = key;
-        self.nodes[at].value = value;
-        self.link_front(at);
-        self.map.insert(key, at);
-        Some(evicted)
+        self.append(&encode(key, None)?)?;
+        self.index.remove(key);
+        Ok(true)
     }
 }
 ```
+
+## Merge sorted streams with a heap
+id: merge_streams
+minutes: 11
+summary: Keep the next item of every stream in a heap and refill from the stream that supplied the smallest one.
+concepts: BinaryHeap, Reverse, iterators, k-way merge
+
+Compaction reads several sorted files and writes one. Loading everything and sorting it again would need memory for all of the data. A merge holds one item per input.
+
+```rust
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+fn merge<I: Iterator<Item = u32>>(mut streams: Vec<I>) -> impl Iterator<Item = (u32, usize)> {
+    let mut heap: BinaryHeap<_> = streams.iter_mut().enumerate()
+        .filter_map(|(i, s)| s.next().map(|x| Reverse((x, i))))
+        .collect();
+    std::iter::from_fn(move || {
+        let Reverse((x, i)) = heap.pop()?;
+        if let Some(next) = streams[i].next() {
+            heap.push(Reverse((next, i)));
+        }
+        Some((x, i))
+    })
+}
+
+fn main() {
+    let streams = vec![vec![1, 4, 9], vec![], vec![2, 4]];
+    let merged: Vec<_> = merge(streams.into_iter().map(Vec::into_iter).collect()).collect();
+    assert_eq!(merged, [(1, 0), (2, 2), (4, 0), (4, 2), (9, 0)]);
+
+    let endless = merge(vec![(0..).step_by(3), (1..).step_by(3)]);
+    assert_eq!(endless.take(4).map(|(x, _)| x).collect::<Vec<_>>(), [0, 1, 3, 4]);
+}
+```
+
+| Popped | Refilled from | Heap afterward |
+|---|---|---|
+| (1, 0) | stream 0 gives 4 | (2, 2), (4, 0) |
+| (2, 2) | stream 2 gives 4 | (4, 0), (4, 2) |
+| (4, 0) | stream 0 gives 9 | (4, 2), (9, 0) |
+
+The heap holds at most one item per stream, so n items from k streams take O(n log k) time. Comparing the first item of every stream instead would take O(nk).
+
+The stream index breaks ties. Equal values come out in the order of their streams, which lets the caller decide which copy wins.
+
+`from_fn` turns the closure into an iterator. `move` gives it ownership of the heap and the streams. The second assertion works on endless inputs because nothing is read before it is needed.
+
+## Compact segments without loading them
+id: compact_segments
+summary: Merge sorted segments lazily, keep the newest version of each key and drop tombstones only when it is safe.
+difficulty: hard
+minutes: 45
+concepts: k-way merge, BinaryHeap, Iterator, LSM trees, tombstones
+
+Storage engines such as RocksDB write immutable sorted files called segments and merge them in the background. Implement `compact(segments, full)`, which returns an iterator over the merged entries.
+
+Segments are ordered from oldest to newest. Each yields `(key, value)` pairs with strictly ascending keys, and a value of `None` is a tombstone. The output has strictly ascending keys and contains the newest entry for each key.
+
+If `full` is true, the segments include the oldest data and tombstones can be dropped. If it is false, older segments exist outside this merge. Keep the tombstones, because dropping one would bring a deleted value back.
+
+Work lazily. Hold at most one entry per segment, plus the one being returned. The grader counts how many entries you read before the first output. It also merges 20,000 segments, so comparing all of them for each output is too slow.
+
+### Hints
+- Order the heap by key and then by newest segment first. Reverse on the right parts of a tuple gives you that.
+- After popping the winner, pop and discard every entry with the same key. Refill from each segment you pop.
+- A dropped tombstone must not end the iteration. Continue with the next key.
+
+### Starter
+```rust
+type Entry = (String, Option<String>);
+
+struct Compact<I> {
+    segments: Vec<I>,
+}
+
+fn compact<I: Iterator<Item = Entry>>(segments: Vec<I>, full: bool) -> Compact<I> {
+    Compact { segments }
+}
+
+impl<I: Iterator<Item = Entry>> Iterator for Compact<I> {
+    type Item = Entry;
+
+    fn next(&mut self) -> Option<Entry> {
+        None
+    }
+}
+```
+
+### Solution
+```rust
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+type Entry = (String, Option<String>);
+
+struct Compact<I> {
+    segments: Vec<I>,
+    // The greatest element has the smallest key, then the newest segment.
+    heap: BinaryHeap<(Reverse<String>, usize, Option<String>)>,
+    full: bool,
+}
+
+fn compact<I: Iterator<Item = Entry>>(segments: Vec<I>, full: bool) -> Compact<I> {
+    let mut merge = Compact { heap: BinaryHeap::with_capacity(segments.len()), segments, full };
+    for i in 0..merge.segments.len() {
+        merge.refill(i);
+    }
+    merge
+}
+
+impl<I: Iterator<Item = Entry>> Compact<I> {
+    fn refill(&mut self, i: usize) {
+        if let Some((key, value)) = self.segments[i].next() {
+            self.heap.push((Reverse(key), i, value));
+        }
+    }
+}
+
+impl<I: Iterator<Item = Entry>> Iterator for Compact<I> {
+    type Item = Entry;
+
+    fn next(&mut self) -> Option<Entry> {
+        loop {
+            let (Reverse(key), i, value) = self.heap.pop()?;
+            self.refill(i);
+            while self.heap.peek().map_or(false, |(k, _, _)| k.0 == key) {
+                let (_, older, _) = self.heap.pop()?;
+                self.refill(older);
+            }
+            if value.is_some() || !self.full {
+                return Some((key, value));
+            }
+        }
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(segments, full, many):
+    if many:
+        return [str(many * 10), "sorted", "lazy"]
+    newest = {}
+    for segment in segments:
+        newest.update({k: v for k, v in segment})
+    out = [f"{k}={newest[k]}" if newest[k] is not None else f"{k} deleted"
+           for k in sorted(newest, key=str.encode) if newest[k] is not None or not full]
+    return out + ["lazy"]
+
+
+def cases():
+    a = [["a", "1"], ["b", "1"], ["d", "1"]]
+    b = [["b", None], ["c", "2"], ["d", "2"]]
+    c = [["a", None], ["d", None], ["e", "3"]]
+    wide = [[[f"k{j:03}", None if (i + j) % 7 == 0 else f"{i}.{j}"] for j in range(i, 120, i % 5 + 1)] for i in range(9)]
+    rows = [([], True), ([[], []], False), ([a], True), ([b], True), ([b], False), ([a, b], True), ([a, b], False), ([b, a], True),
+            ([a, b, c], True), ([a, b, c], False), ([[["x", None]], [["x", None]]], True), ([[["x", None]], [["x", "1"]]], True),
+            ([[["x", ""], ["é", "1"], ["東", "2"]], [], [["", "0"], ["z", "3"]]], True), (wide, True), (wide, False)]
+    return ([{"segments": s, "full": f, "many": 0} for s, f in rows]
+            + [{"segments": [], "full": True, "many": 20_000, "_name": "20,000 segments"}])
+
+
+def build():
+    return Problem(slug="compact_segments", title="Compact segments without loading them", difficulty="hard",
+                   summary="k-way merge, BinaryHeap, Iterator, LSM trees, tombstones", params=['segments', 'full', 'many'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+/// Run `work` on its own thread and fail the case if it takes longer than `seconds`.
+/// After one case ran out of time the others get 2 seconds, so the learner sees every result.
+fn guarded<T: Send + 'static>(seconds: u64, late: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+    static LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let seconds = if LATE.load(std::sync::atomic::Ordering::SeqCst) { 2 } else { seconds };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)));
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(seconds)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(cause)) => match (cause.downcast_ref::<String>(), cause.downcast_ref::<&str>()) {
+            (Some(text), _) => panic!("{text}"),
+            (_, Some(text)) => panic!("{text}"),
+            _ => panic!("the solution panicked"),
+        },
+        Err(_) => {
+            LATE.store(true, std::sync::atomic::Ordering::SeqCst);
+            panic!("{late}")
+        }
+    }
+}
+struct Counted { items: Box<dyn Iterator<Item = (String, Option<String>)>>, pulled: std::rc::Rc<std::cell::Cell<usize>> }
+
+impl Iterator for Counted {
+    type Item = (String, Option<String>);
+    fn next(&mut self) -> Option<Self::Item> {
+        let item = self.items.next();
+        if item.is_some() { self.pulled.set(self.pulled.get() + 1); }
+        item
+    }
+}
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let segments: Vec<Vec<(String, Option<String>)>> = gym_io::arg(args, 0);
+        let full: bool = gym_io::arg(args, 1);
+        let many: usize = gym_io::arg(args, 2);
+        gym_io::timed(move || guarded(10, "too slow: do not compare every segment for each output", move || {
+            let pulled = std::rc::Rc::new(std::cell::Cell::new(0));
+            if many > 0 {
+                let streams: Vec<_> = (0..many).map(|i| Counted {
+                    items: Box::new((0..10).map(move |j| (format!("{:08}", j * many + i), Some(String::new())))),
+                    pulled: pulled.clone(),
+                }).collect();
+                let (mut count, mut sorted, mut last) = (0, true, String::new());
+                let mut early = 0;
+                for (key, _) in compact(streams, full) {
+                    if count == 0 { early = pulled.get(); }
+                    sorted &= last < key;
+                    last = key;
+                    count += 1;
+                }
+                let lazy = early <= many + 1;
+                return vec![count.to_string(), if sorted { "sorted" } else { "not sorted" }.into(),
+                            if lazy { "lazy".into() } else { format!("read {early} entries before the first output") }];
+            }
+            // Before each output, a lazy merge has read the finished entries and one more per segment.
+            let sizes: Vec<Vec<String>> = segments.iter().map(|s| s.iter().map(|(k, _)| k.clone()).collect()).collect();
+            let streams: Vec<_> = segments.into_iter().map(|s| Counted { items: Box::new(s.into_iter()), pulled: pulled.clone() }).collect();
+            let (mut out, mut lazy) = (Vec::new(), true);
+            for (key, value) in compact(streams, full) {
+                let passed: usize = sizes.iter().map(|keys| (keys.partition_point(|k| *k <= key) + 1).min(keys.len())).sum();
+                lazy &= pulled.get() <= passed;
+                out.push(value.map_or(format!("{key} deleted"), |v| format!("{key}={v}")));
+            }
+            out.push(if lazy { "lazy" } else { "read ahead of the output" }.into());
+            out
+        }))
+    }));
+}
+```
+
+### Editorial
+The heap contains the next unread entry of each segment. For equal keys the newest segment comes out first because a larger index compares greater. The inner loop then removes the outdated versions of that key.
+
+The tuple also compares `value` in principle. It never gets that far, since a segment has at most one entry in the heap and the pair of key and index is therefore unique.
+
+Dropping a tombstone uses `loop` instead of recursion. A long run of deleted keys would otherwise deepen the call stack.
+
+Consider what goes wrong if tombstones are dropped in a partial merge. The segment outside the merge still holds the old value, and with the tombstone gone a lookup finds it again. Deleted data comes back to life. Storage engines keep tombstones until they reach the oldest level for this reason.
+
+```rust
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+type Entry = (String, Option<String>);
+
+struct Compact<I> {
+    segments: Vec<I>,
+    // The greatest element has the smallest key, then the newest segment.
+    heap: BinaryHeap<(Reverse<String>, usize, Option<String>)>,
+    full: bool,
+}
+
+fn compact<I: Iterator<Item = Entry>>(segments: Vec<I>, full: bool) -> Compact<I> {
+    let mut merge = Compact { heap: BinaryHeap::with_capacity(segments.len()), segments, full };
+    for i in 0..merge.segments.len() {
+        merge.refill(i);
+    }
+    merge
+}
+
+impl<I: Iterator<Item = Entry>> Compact<I> {
+    fn refill(&mut self, i: usize) {
+        if let Some((key, value)) = self.segments[i].next() {
+            self.heap.push((Reverse(key), i, value));
+        }
+    }
+}
+
+impl<I: Iterator<Item = Entry>> Iterator for Compact<I> {
+    type Item = Entry;
+
+    fn next(&mut self) -> Option<Entry> {
+        loop {
+            let (Reverse(key), i, value) = self.heap.pop()?;
+            self.refill(i);
+            while self.heap.peek().map_or(false, |(k, _, _)| k.0 == key) {
+                let (_, older, _) = self.heap.pop()?;
+                self.refill(older);
+            }
+            if value.is_some() || !self.full {
+                return Some((key, value));
+            }
+        }
+    }
+}
+```
+
+## Run the store on a real file
+id: kv_cli
+minutes: 15
+summary: Connect the store to a file with a small command-line program and test recovery by damaging that file.
+concepts: File, OpenOptions, sync_data, CLI, recovery
+
+Put this program in `src/main.rs`. Everything above `impl Disk for File` is the solution of the store exercise. Substitute your own.
+
+```rust
+use std::collections::HashMap;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+
+trait Disk: Read + Write + Seek {
+    fn set_len(&mut self, len: u64) -> io::Result<()>;
+}
+
+const TOMBSTONE: u32 = u32::MAX;
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
+}
+
+fn encode(key: &str, value: Option<&[u8]>) -> io::Result<Vec<u8>> {
+    let too_long = |_| io::Error::new(io::ErrorKind::InvalidInput, "record is too long");
+    let key_len = u16::try_from(key.len()).map_err(too_long)?;
+    let value_len = value.map_or(Ok(TOMBSTONE), |v| u32::try_from(v.len())).map_err(too_long)?;
+    let mut out = vec![0; 4];
+    out.extend_from_slice(&key_len.to_le_bytes());
+    out.extend_from_slice(&value_len.to_le_bytes());
+    out.extend_from_slice(key.as_bytes());
+    out.extend_from_slice(value.unwrap_or_default());
+    let crc = crc32(&out[4..]);
+    out[..4].copy_from_slice(&crc.to_le_bytes());
+    Ok(out)
+}
+
+/// The key, the value length (None for a tombstone) and the record size.
+fn decode(log: &[u8]) -> Option<(&str, Option<usize>, usize)> {
+    let crc = u32::from_le_bytes(log.get(..4)?.try_into().ok()?);
+    let key_len = u16::from_le_bytes(log.get(4..6)?.try_into().ok()?) as usize;
+    let value_len = u32::from_le_bytes(log.get(6..10)?.try_into().ok()?);
+    let value_len = (value_len != TOMBSTONE).then(|| value_len as usize);
+    let size = 10 + key_len + value_len.unwrap_or(0);
+    if crc32(log.get(4..size)?) != crc {
+        return None;
+    }
+    Some((std::str::from_utf8(&log[10..10 + key_len]).ok()?, value_len, size))
+}
+
+struct Store<D> {
+    disk: D,
+    end: u64,
+    index: HashMap<String, (u64, usize)>,
+}
+
+impl<D: Disk> Store<D> {
+    fn open(mut disk: D) -> io::Result<Self> {
+        let mut log = Vec::new();
+        disk.seek(SeekFrom::Start(0))?;
+        disk.read_to_end(&mut log)?;
+        let mut index = HashMap::new();
+        let mut at = 0;
+        while let Some((key, value_len, size)) = decode(&log[at..]) {
+            match value_len {
+                Some(len) => { index.insert(key.to_owned(), ((at + 10 + key.len()) as u64, len)); }
+                None => { index.remove(key); }
+            }
+            at += size;
+        }
+        if at < log.len() {
+            disk.set_len(at as u64)?;
+        }
+        Ok(Self { disk, end: at as u64, index })
+    }
+
+    fn append(&mut self, record: &[u8]) -> io::Result<()> {
+        self.disk.seek(SeekFrom::Start(self.end))?;
+        if let Err(e) = self.disk.write_all(record).and_then(|_| self.disk.flush()) {
+            self.disk.set_len(self.end)?;
+            return Err(e);
+        }
+        self.end += record.len() as u64;
+        Ok(())
+    }
+
+    fn put(&mut self, key: &str, value: &[u8]) -> io::Result<()> {
+        let at = self.end + 10 + key.len() as u64;
+        self.append(&encode(key, Some(value))?)?;
+        self.index.insert(key.to_owned(), (at, value.len()));
+        Ok(())
+    }
+
+    fn get(&mut self, key: &str) -> io::Result<Option<Vec<u8>>> {
+        let (at, len) = match self.index.get(key) {
+            Some(&found) => found,
+            None => return Ok(None),
+        };
+        let mut value = vec![0; len];
+        self.disk.seek(SeekFrom::Start(at))?;
+        self.disk.read_exact(&mut value)?;
+        Ok(Some(value))
+    }
+
+    fn delete(&mut self, key: &str) -> io::Result<bool> {
+        if !self.index.contains_key(key) {
+            return Ok(false);
+        }
+        self.append(&encode(key, None)?)?;
+        self.index.remove(key);
+        Ok(true)
+    }
+}
+
+use std::fs::{File, OpenOptions};
+
+impl Disk for File {
+    fn set_len(&mut self, len: u64) -> io::Result<()> {
+        File::set_len(self, len)
+    }
+}
+
+fn main() -> io::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (path, command) = match args.split_first() {
+        Some((path, command)) => (path, command),
+        None => {
+            println!("usage: kv FILE put KEY VALUE | get KEY | delete KEY");
+            return Ok(());
+        }
+    };
+    let file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
+    let mut store = Store::open(file)?;
+    match command {
+        ["put", key, value] => store.put(key, value.as_bytes())?,
+        ["get", key] => match store.get(key)? {
+            Some(value) => println!("{}", String::from_utf8_lossy(&value)),
+            None => println!("not found"),
+        },
+        ["delete", key] => println!("{}", store.delete(key)?),
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "unknown command")),
+    }
+    store.disk.sync_data()
+}
+```
+
+Store two values, cut three bytes off the end of the file to imitate a crash, and read them back.
+
+```sh
+cargo run --quiet -- shop.log put tea green
+cargo run --quiet -- shop.log put milk oat
+truncate -s -3 shop.log
+cargo run --quiet -- shop.log get tea
+cargo run --quiet -- shop.log get milk
+```
+
+The last two commands print `green` and `not found`. The second record lost its value, so `open` removed what was left of it. On macOS, `truncate` is missing by default. Use `head -c 32 shop.log > cut.log` and open `cut.log`.
+
+Inside the `impl`, `File::set_len(self, len)` calls the inherent method, which takes `&self`. Writing `self.set_len(len)` would recurse forever. `self` is already a `&mut File`, which matches the receiver of the trait method exactly, so Rust picks that one first.
+
+`sync_data` asks the device to store the bytes and is by far the slowest step. Databases let several waiting writers share one call, which is known as group commit.
+
+To extend the program, add a `compact` command. Write the live entries to a new file, call `sync_all` on it and then `std::fs::rename` it over the old one. A rename within one file system replaces the old file in one step, so a crash leaves either the complete old log or the complete new one.

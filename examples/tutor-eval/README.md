@@ -5,7 +5,7 @@ failing submissions to explain, code to review, hints, an interview turn, a lear
 context-help selections, on the algo, ml-coding, CUDA, Triton and LLM gyms), with the board's own prompts
 (`gymhub/tutor.py`, `gymhub/board/planner.py` `chat_prompt`). It measures:
 
-- **Quality**, 0-100: two judges from different model families (Claude Opus 5.5 and GPT-6.3 Astra by default)
+- **Quality**, 0-100: two judges from different model families (Claude Opus 5.6 and GPT-6.3 Astra by default)
   score each answer blind against the case's rubric and for correctness, specificity, pedagogy and concision.
 - **Spoiler guard**: hint/interview answers that contained code, which the board would replace.
 - **Speed**: seconds to the whole answer (p50, p90), seconds to the first visible token, tokens per second.

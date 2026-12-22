@@ -1,7 +1,7 @@
 """The reference agent: the loop between a model and one seat of a GymHub team attempt (or a single task).
 
     conn = Connection(url, token)                      # the link and token from the attempt's page
-    Agent(conn, ClaudeModel("claude-opus-5-5")).run()
+    Agent(conn, ClaudeModel("claude-opus-5-6")).run()
 
 It is deliberately small. The places to make it better are marked HOOK: what the model is told
 (`task`), what happens around each tool call (`on_call`), when to wait instead of asking the model

@@ -169,6 +169,7 @@ async function check(page, base) {
   await page.keyboard.type("j");
   assert.equal(await page.evaluate(() => state.editor.getPosition().lineNumber), 2);
   await page.keyboard.type("i");
+  await page.locator("#ide-side-problems").click();
   await page.locator('.exercise[data-slug="gpu_busy_time"]').click();
   await page.locator('.ide-tab.active[data-tab^="gpu_busy_time/"]').waitFor();
   await vim();
@@ -205,33 +206,59 @@ async function check(page, base) {
   await page.keyboard.type("k");
   assert.equal(await code(), "kalpha\njbXeta");
 
-  const coachGrip = page.getByRole("separator", {name:"Resize Coach"});
-  const coachToggle = page.locator("#ide-coach-toggle");
-  const coachWidth = async () => (await box("#ide-coach")).width;
-  assert(await coachGrip.isHidden());
-  await coachToggle.click();
-  const initialCoach = await coachWidth();
-  await drag('[data-resize="coach"]', -100, 0);
-  const wider = await coachWidth();
-  assert(Math.abs(wider - initialCoach - 100) < 2);
-  await coachGrip.press("ArrowRight");
-  assert.equal(await coachWidth(), wider - 16);
-  await page.locator("#ide-coach-close").click();
-  assert(await coachGrip.isHidden());
+  // The side panel holds the coach and the problem list, and remembers which one was open.
+  const side = page.locator("#ide-sidebar"), grip = page.getByRole("separator", {name:"Resize Side panel"});
+  const sideWidth = async () => (await box("#ide-sidebar")).width;
+  const problems = page.locator("#ide-problems"), coach = page.locator("#ide-coach");
+  assert(await problems.isVisible() && await coach.isHidden());
+  const chapter = page.locator(".ide-tree-track").nth(1);
+  assert.equal(await chapter.getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator('.exercise[data-slug="pair_budget"]').count(), 0);
+  await chapter.press("Enter");
+  await page.locator('.exercise[data-slug="pair_budget"]').waitFor();
+  await chapter.press("Enter");
+  await page.locator('.exercise[data-slug="pair_budget"]').waitFor({state:"detached"});
+  await page.locator("#ide-side-problems").press("ArrowLeft");
+  assert(await coach.isVisible() && await problems.isHidden());
+  await page.locator(".exercise-coach h3").filter({hasText:"Merge intervals"}).waitFor();
+  await page.getByRole("button", {name:"Next problem"}).click();
+  await page.locator(".exercise-coach h3").filter({hasText:"GPU busy time"}).waitFor();
+  await page.getByRole("button", {name:"Previous problem"}).click();
+  await page.locator(".exercise-coach h3").filter({hasText:"Merge intervals"}).waitFor();
+  await page.locator("#ide-course summary").click();
+  assert.equal(await page.locator('#ide-course [aria-current="page"]').getAttribute("href"), "#/gym/algo");
+  await page.locator("#ide-preview").click();
+  assert(await page.locator("#ide-course nav").isHidden());
+  await page.locator(".ide-status .content-comment-launch").first().waitFor();
+
+  const initialSide = await sideWidth();
+  await drag('[data-resize="sidebar"]', 80, 0);
+  const wider = await sideWidth();
+  assert(Math.abs(wider - initialSide - 80) < 2);
+  await grip.press("ArrowLeft");
+  assert.equal(await sideWidth(), wider - 16);
+  await page.locator("#ide-toggle-sidebar").click();
+  assert(await side.isHidden() && await grip.isHidden());
   await page.reload();
   await page.locator("#ide-editor .monaco-editor").waitFor();
-  await coachToggle.click();
-  await page.waitForFunction(width => document.querySelector("#ide-coach").offsetWidth === width, wider - 16);
-  await coachGrip.press("End");
-  assert((await box("#ide-editor")).width >= 400);
+  await page.locator(".exercise-coach").waitFor();
+  await page.waitForFunction(width => document.querySelector("#ide-sidebar").offsetWidth === width, Math.round(wider - 16));
+  await grip.dblclick();
+  assert.equal(await sideWidth(), initialSide);
+
+  // Narrow windows start with the code; the panel opens over it and closes once a file is picked.
   await page.setViewportSize({width:800, height:760});
-  await coachGrip.press("Enter");
-  assert.equal(await coachWidth(), 300);
-  await drag('[data-resize="coach"]', -60, 0);
-  assert.equal(await coachWidth(), 360);
-  await page.setViewportSize({width:1512, height:940});
-  await coachGrip.dblclick();
-  assert.equal(await coachWidth(), initialCoach);
+  await page.reload();
+  await page.locator("#ide-editor .monaco-editor").waitFor();
+  assert(await side.isHidden());
+  await page.locator("#ide-toggle-sidebar").click();
+  await page.locator("#ide-side-problems").click();
+  await page.locator('.ide-node.file[data-slug="merge_intervals"][data-lang="cpp"]').click();
+  await page.locator('.ide-tab.active[data-tab="merge_intervals/cpp"]').waitFor();
+  await side.waitFor({state:"hidden"});
+  // Leaving the editor puts Comment and Report back in the page corner.
+  await page.evaluate(() => { location.hash = "#/gyms"; });
+  await page.locator("body > .feedback-launch").waitFor();
   assert.deepEqual(errors, []);
 }
 

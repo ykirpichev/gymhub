@@ -33,7 +33,7 @@ async function check(browser, base) {
   });
   const catalog = await page.request.get(base + "/api/gyms/rattle");
   const lessons = (await catalog.json()).problems.filter(item => item.kind === "lesson");
-  assert.equal(lessons.length, 58);
+  assert.equal(lessons.length, 67);
   for (const {slug} of lessons) {
     await page.goto(base + "/#/gym/rattle/" + slug);
     await page.locator(`[data-quick-refresher="rattle/${slug}"]`).waitFor();
@@ -72,6 +72,8 @@ async function check(browser, base) {
       assert.ok((await colors.locator(".py-string").allTextContents()).includes('"{}"'));
       await editor.scrollIntoViewIfNeeded();
       const suggestions = page.getByRole("listbox", {name:"Code suggestions"});
+      // plain-suggestions.js loads after the editor appears; keys typed before that get no list.
+      await example.locator('textarea[aria-autocomplete="list"]').waitFor();
       async function accept(before, prefix, expected, manual = false) {
         await editor.fill(before);
         if (manual) await editor.press("Control+Space");
@@ -87,6 +89,7 @@ async function check(browser, base) {
       await accept("#[", "unc", "unconfined");
       await accept("fn load(items: u8) { ite", "ite", "items", true);
       await accept("", "ensu", "ensures");
+      await accept("λ now. now.i ", "\\equ", "≡");
       for (const start of ["// ", 'println!("', "/* nested /* proof */ "]) {
         await editor.fill(start);
         await editor.pressSequentially("pri");
@@ -158,6 +161,30 @@ async function check(browser, base) {
     }
   }
   assert.equal(submissions.length, 4);
+
+  // A worker claims "finishing" before it publishes the proof verdict.
+  // Leave the final poll pending so we can inspect that intermediate state.
+  await page.setViewportSize({width:1280, height:860});
+  await page.goto(base + "/#/gym/rattle/syntax_units");
+  const interim = {action:"run", lang:"rattle", status:"finishing", ok:null};
+  let release;
+  const verdict = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/jobs/example-5/events", route => route.fulfill({
+    contentType:"text/event-stream", body:"data: " + JSON.stringify(interim) + "\n\n",
+  }));
+  await page.route("**/api/jobs/example-5", async route => {
+    await verdict;
+    return route.fulfill({json:{...interim, status:"done", ok:true, output:"7/7 passed"}});
+  });
+  const run = page.locator("#btn-run");
+  await page.locator("#editor .monaco-editor").waitFor();
+  await run.click();
+  await page.locator("#job-status .badge", {hasText:"finishing"}).waitFor();
+  assert.ok(await run.isDisabled() && await page.locator("#btn-test").isDisabled());
+  assert.ok(await page.locator("#btn-cancel").isHidden());
+  release();
+  await page.locator("#job-status .badge", {hasText:"pass"}).waitFor();
+  assert.ok(await run.isEnabled());
   assert.deepEqual(errors, []);
 }
 

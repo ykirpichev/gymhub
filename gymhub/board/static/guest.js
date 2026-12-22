@@ -63,37 +63,73 @@ const guestPractice = (() => {
       ? {id:last.split("/")[0], title:resume.course, steps:[{slug:last.split("/")[1], title:resume.title}]}
       : courses.find(c => encodeURIComponent(c.id) === last.split("/")[0]));
     const step = course && course.steps.find(s => keyFor(course,s) === last && !done(course,s));
-    const drills = practiceItems();
-    const completed = drills.filter(item => item.best != null || item.solved).length + Number(read("retry") === "1");
-    const total = drills.length + 1;
-    view.innerHTML = `<div class="studio goal-home guest-library">
-      ${homeStart(focus)}
+    // Someone with a plan, a goal or a course in progress picks up there. A new visitor gets something to try.
+    const returning = Boolean(focus || step || read("today"));
+    const tools = `<nav class="studio-links guest-tools" aria-label="Practice tools">
+        <a href="#/plans/numpy">${studioIcon("layers")}NumPy lab</a>
+        <a href="#/plans/map">${studioIcon("target")}Skill drills</a>
+        <a href="#/plans/scratch">${studioIcon("terminal")}Python scratchpad</a>
+        ${focus ? "" : mistakeBook.link(studioIcon("book"))}
+      </nav>`;
+    const start = `${homeStart(focus, returning)}
       ${step ? `<a class="home-resume" href="#/gym/${keyFor(course,step)}">
         ${courseMark(course)}<span><small>Resume · ${esc(course.title)}</small><b>${esc(step.title)}</b></span>${studioIcon("arrow")}</a>` : ""}
-      <div class="studio-head guest-practice">
-        <h2>Practice</h2>
-        <nav class="studio-links" aria-label="Practice tools">
-          <a href="#/plans/numpy">${studioIcon("layers")}NumPy lab</a>
-          ${focus ? "" : mistakeBook.link(studioIcon("target"))}
-        </nav>
-      </div>
-      <div class="guest-choices">
-        <a class="studio-feature pair-feature" href="#/tasks">
-          <span class="studio-kicker">${studioIcon("code")} Practice</span>
-          <h2>Labs and skill rounds</h2>
-          <p>Trace a CUDA warp, debug a PyTorch gradient or fix a memory layout.</p>
-          <span class="button">${completed ? completed + " of " + total + " completed" : "Browse activities"} →</span></a>
-        <a class="panel" href="#/plans/map"><span class="studio-mark purple">${studioIcon("layers")}</span>
-          <h2>Adaptive drills</h2><p>Predict shapes, strides and gradients. Revisit missed predictions in your mistake notebook.</p><b>Pick a skill →</b></a>
-        <a class="panel" href="#/plans/scratch"><span class="studio-mark blue">${studioIcon("terminal")}</span>
-          <h2>Python scratchpad</h2><p>Run Python, step through a function and visualize arrays directly in this tab.</p><b>Open scratchpad →</b></a>
-      </div>
-      ${focus ? studyPlans.tools() : paperPaths.feature(false)}
+      ${tools}`;
+    view.innerHTML = `<div class="studio goal-home guest-library">
+      ${returning ? start : ""}
+      ${bugHunt.section(!returning)}
+      <div class="studio-head guest-heading"><h2>Read a paper, then build its key idea</h2>
+        <a class="studio-link" href="#/papers">All paper guides ${studioIcon("arrow")}</a></div>
+      ${paperPaths.feature(false)}
+      ${labCards()}
+      ${returning ? "" : start}
       ${footer()}
     </div>`;
+    bugHunt.mount(view.querySelector(".bug-hunt")).catch(error => console.warn("Bug hunt unavailable", error));
+    checkLabs(view.querySelector(".guest-labs"));
     dailyPractice.mount(view.querySelector("[data-today]"), focus);
     bindGoal();
     view.querySelector("#guest-clear").onclick = wipe;
+  }
+
+  // Hard labs worth showing off. The library decides which exist on this board and which open without an account.
+  const labs = [
+    ["ml-coding", "gpt_train_step", "Every gradient of a small GPT", 90, "ML coding · Python", "nodes", "blue",
+      "Compute the loss and every parameter’s gradient by hand, with no autograd."],
+    ["flash-kernels", "fa1", "FA1 · Normalize every tile", 20, "FlashAttention · CUDA or Triton", "chip", "purple",
+      "Write the first FlashAttention kernel, then time it on an NVIDIA GPU."],
+    ["distributed-gpu", "dist_ring_attention", "Stream causal attention around a ring", 60, "Distributed GPU · PyTorch", "network", "purple",
+      "Attend over a sequence split across workers, one block of keys at a time."],
+    ["rust", "run_tasks", "Write a single-threaded executor", 45, "Rust", "code", "orange",
+      "Poll futures only when they wake, and sleep when none is ready."],
+    ["cpp", "order_book", "Match orders with price-time priority", 60, "C++", "pulse", "orange",
+      "Build the matching engine of an exchange, with limit, market and cancel orders."],
+    ["python", "micro_batcher", "Batch requests to a model server", 40, "Python · asyncio", "layers", "green",
+      "Group single prompts into GPU batches without keeping anyone waiting."],
+  ];
+  function labCards() {
+    return `<section class="guest-labs" aria-labelledby="labs-title">
+      <div class="studio-head guest-heading"><h2 id="labs-title">Build something hard</h2>
+        <a class="studio-link" href="/gyms">All courses ${studioIcon("arrow")}</a></div>
+      <div class="lab-grid">${labs.map(([gym, slug, title, minutes, topic, icon, tone, detail]) => `
+        <a class="panel" data-lab="${gym}/${slug}" href="/gyms/${gym}/${slug}">
+          <span class="lab-top"><span class="studio-mark ${tone}">${studioIcon(icon)}</span><small>${topic}</small></span>
+          <h3>${title}</h3><p>${detail}</p>
+          <small class="lab-meta">${studioIcon("clock")}${minutes} min<span data-access></span></small></a>`).join("")}</div>
+    </section>`;
+  }
+  async function checkLabs(root) {
+    try {
+      const response = await fetch("/api/guest/courses/search", {credentials: "omit"});
+      if (!response.ok) return;
+      const steps = new Map((await response.json()).courses.flatMap(c => c.steps.map(s => [c.id + "/" + s.slug, s])));
+      for (const card of root.querySelectorAll("[data-lab]")) {
+        const found = steps.get(card.dataset.lab);
+        if (!found) card.remove();
+        else card.querySelector("[data-access]").textContent = found.locked ? "Free account" : "Open to guests";
+      }
+      root.hidden = !root.querySelector("[data-lab]");
+    } catch {} // The links still work without the labels.
   }
 
   function simulations() {
@@ -151,7 +187,7 @@ const guestPractice = (() => {
       if (!data.report) return finish("Python could not run these examples.",true);
       const {passed,total,text} = data.report;
       finish(passed + "/" + total + " examples passed in your browser.\n" + String(text).split("\n").slice(1).join("\n"));
-      mark(Boolean(total && passed === total));
+      mark(Boolean(total && passed === total), data.report);
     }
     async function run() {
       if (busy) return finish("Stopped.",true);
