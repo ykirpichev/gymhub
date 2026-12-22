@@ -162,7 +162,7 @@ def test_leaks_are_checked_only_where_the_harness_asks(course):
             and cpp.checks_leaks(course.root / "problems" / slug)}
     threads = {slug for slug in course.slugs() if course.meta(slug)["kind"] == "code"
                and cpp.THREAD_MARK.search(cpp.harness_path(course.root / "problems" / slug).read_text())}
-    assert len(asks) == 84 and len(threads) == 8 and not asks & threads
+    assert len(asks) == 85 and len(threads) == 8 and not asks & threads
 
 
 def test_bench_compares_with_the_course_solution(course, tmp_path, monkeypatch, capsys):

@@ -29976,110 +29976,240 @@ A product that occurs twice sets the same bit twice, so it counts once without f
 For millions of customers, 125 steps for each pair are too many again. Then programs use methods that only estimate the similarity, such as MinHash, and compare only the promising pairs exactly.
 
 # 21 · C++14 to C++23 in practice
-What each standard after C++11 added, and how it changes everyday code.
+Know which standard you are using, write shorter code with its features, compare objects with one operator, and modernize old code step by step.
 
-## What C++14 added
+## Which C++ is this?
 id: cpp14
-minutes: 6
-summary: Generic lambdas, init captures, make_unique, deduced return types, relaxed constexpr, digit separators and std::exchange.
-concepts: C++14, generic lambdas, init capture, make_unique, auto return type
+minutes: 8
+summary: See what each standard since C++11 brought, choose one for your project, and test whether a feature exists.
+concepts: language standards, compiler options, feature-test macros, compatibility
+
+**Goal:** know what you may use in a project, and find out if in doubt. You need the build options from chapter 3.
+
+You copy ten lines from a website, and your compiler rejects them. The code is right, but it needs a newer standard than your project uses. This course uses C++20. At work you will meet projects from 2012 and libraries that must work everywhere.
+
+### A new standard every three years
+
+| Standard | The most important things | In this course |
+|---|---|---|
+| C++11 | `auto`, lambdas, moves, smart pointers, threads | Chapters 8, 11, 12, 18 |
+| C++14 | `std::make_unique`, `auto` parameters in lambdas, `1'000` | Chapters 8 and 11 |
+| C++17 | `std::optional`, `std::variant`, `std::string_view`, files, `if constexpr` | Chapters 13 to 15 |
+| C++20 | Concepts, ranges, coroutines, `std::format`, `<=>` | Chapters 4, 14, 19 and this one |
+| C++23 | `std::print`, `std::expected`, many additions to ranges | Chapter 16 and this one |
+| C++26 | Reflection, contracts | Chapter 22 |
+
+New standards keep nearly all old code working. So you can switch to a newer one without rewriting the program. Some old things have been removed, for example `std::auto_ptr` in C++17.
+
+### Three parts must fit
+
+| Part | How to find out |
+|---|---|
+| The option | `-std=c++20`. In CMake: `target_compile_features(app PRIVATE cxx_std_20)` |
+| The compiler | `g++ --version`. It must know the language feature |
+| The standard library | Often older than the compiler, for example with Clang on Linux. It must contain the function |
+
+For most projects, the option should be the newest standard that all compilers of the project support. The page [Compiler support](https://en.cppreference.com/w/cpp/compiler_support) lists every feature with the versions.
+
+### Ask in the code
+
+For each feature there is a macro. The header `<version>` contains those of the library. Ask for the **feature**, not for the version of the compiler:
 
 ```cpp
-#include <cassert>
+#include <version>
+
+#ifdef __cpp_lib_print
+    std::println("{} files", n);
+#else
+    std::cout << n << " files\n";
+#endif
+```
+
+`__cplusplus` contains the standard as a number: 201703 for C++17, 202002 for C++20. Visual Studio shows the right value only with the option `/Zc:__cplusplus`.
+
+You need such branches mainly in libraries for many compilers. In your own program, it is simpler to require one standard, and to say so at the beginning:
+
+```cpp
+static_assert(__cplusplus >= 202002L, "this project needs C++20");
+```
+
+### The complete program
+
+```cpp
 #include <iostream>
-#include <memory>
 #include <string>
-#include <utility>
-#include <vector>
+#include <version>
 
-auto area(int w, int h) { return w * h; }           // return type deduced: int
+#ifdef __cpp_lib_format
+#include <format>
+#endif
 
-constexpr int digit_sum(int n) {                    // loops and locals in constexpr
-    int s = 0;
-    while (n > 0) { s += n % 10; n /= 10; }
-    return s;
+static_assert(__cplusplus >= 202002L, "this program needs C++20");
+
+std::string price(int cents) {                                // same result everywhere
+#ifdef __cpp_lib_format
+    return std::format("{}.{:02}", cents / 100, cents % 100);
+#else
+    const std::string rest = std::to_string(cents % 100);
+    return std::to_string(cents / 100) + "." + (rest.size() < 2 ? "0" : "") + rest;
+#endif
 }
-static_assert(digit_sum(1'234) == 10);              // ' separates digits
 
 int main() {
-    auto twice = [](auto x) { return x + x; };      // generic lambda: a template operator()
-    assert(twice(21) == 42 && twice(std::string("ab")) == "abab");
-
-    auto buffer = std::make_unique<std::vector<int>>(1'000, 7);   // no naked new
-    auto job = [data = std::move(buffer)] { return data->size(); };   // init capture: move in
-    assert(!buffer && job() == 1'000);
-
-    int state = 3;
-    int old = std::exchange(state, 0b1010);         // set a new value, return the old one
-    assert(old == 3 && state == 10);
-    std::cout << area(4, 5) << ' ' << twice(1.5) << '\n';
+#ifdef __cpp_lib_format
+    std::cerr << "std::format: " << __cpp_lib_format << '\n';
+#else
+    std::cerr << "no std::format\n";
+#endif
+#ifdef __cpp_lib_print
+    std::cerr << "std::print: " << __cpp_lib_print << '\n';
+#else
+    std::cerr << "no std::print\n";
+#endif
+    std::cout << price(1905) << '\n';
 }
 ```
 
-The program prints `20 3`.
+This program prints `19.05`. The lines on `std::cerr` depend on your compiler.
 
-C++11 was the big modernization (move semantics, lambdas, `auto`, smart pointers, threads). C++14 finished it with small changes you use every day.
+### Practice
 
-**Generic lambdas** take `auto` parameters, so one lambda works for every type that supports its body. **Init captures** create a new member in the closure, `[data = std::move(buffer)]`, which is how a lambda takes ownership of a move-only object. **`std::make_unique`** completes `make_shared`: with it, ordinary code never writes `new`.
+1. Compile with `-std=c++17`. What do you see? (The text of the `static_assert`.) Which other line would fail without it, if you wrote `std::format` without the `#ifdef`?
+2. Compile with `-std=c++23`. Does your library have `std::print`? (GCC has it from version 14.)
+3. Find out with [Compiler support](https://en.cppreference.com/w/cpp/compiler_support) which GCC version you need for `std::expected`. (Version 12.)
 
-Functions can deduce their **return type** from `return` statements (`auto area(...)`); keep it for short functions and templates where spelling the type out adds nothing. **`constexpr` functions** may contain loops, locals and several statements, so compile-time code looks like normal code. **Digit separators** (`1'000'000`) and **binary literals** (`0b1010`) make constants readable, and `std::exchange` replaces the temporary-variable dance in move constructors and state machines.
+**Further reading:** [Feature testing](https://en.cppreference.com/w/cpp/feature_test), [Compiler support](https://en.cppreference.com/w/cpp/compiler_support)
 
-## What C++17 added
+## Say it in fewer lines
 id: cpp17
-minutes: 8
-summary: Structured bindings, if with an initializer, if constexpr, fold expressions, class template argument deduction and inline variables.
-concepts: C++17, structured bindings, if constexpr, fold expressions, CTAD
+minutes: 10
+summary: Small features of C++14 and C++17 that remove helper variables, repeated types and copies of code.
+concepts: if with initializer, structured bindings, init capture, std::exchange, CTAD, attributes
+
+**Goal:** recognize and use the small features that you find in every modern program. You need lambdas from chapter 8 and templates from chapter 14.
+
+No single one of them is large. Together they often make a function half as long, and they remove places where mistakes happen.
+
+### Names only where you need them
+
+```cpp
+if (auto it = ports.find("ssh"); it != ports.end()) {
+    use(it->second);
+}                                                     // it doesn't exist here any more
+```
+
+The part before the semicolon creates a variable that lives only in this `if` and its `else`. It works in `switch` too. The next `it` in the same function can't be confused with this one.
+
+A **structured binding** gives names to the parts of a pair, a tuple, an array or a simple struct:
+
+| Write | You get |
+|---|---|
+| `auto [name, port] = entry;` | Copies |
+| `const auto& [name, port] = entry;` | References, without copying |
+| `auto& [name, port] = entry;` | References that you can change |
+
+### Types that the compiler finds
+
+| Write | Instead of |
+|---|---|
+| `std::pair p{2, 3.5};` | `std::pair<int, double> p{2, 3.5};` |
+| `std::scoped_lock lock(mutex);` | `std::scoped_lock<std::mutex> lock(mutex);` |
+| `[](const auto& x) { … }` | A template function with a name |
+| `auto make() { return …; }` | A long return type. Use it only for short functions, because the caller can't see the type |
+
+One surprise: `std::vector v{1, 2}` contains the **two numbers** 1 and 2, as with `std::vector<int>`. And `std::vector v{other}` is a copy of `other`, not a vector with a vector in it.
+
+### Values that move
+
+| Write | Meaning |
+|---|---|
+| `[data = std::move(buffer)] { … }` | The lambda gets a variable of its own, and here it takes the buffer over |
+| `old = std::exchange(x, 5)` | Sets `x` to 5 and returns the value from before |
+
+### Decisions while compiling
+
+You know both from chapter 14, and the next lab uses them together:
+
+| Write | Meaning |
+|---|---|
+| `if constexpr (std::is_integral_v<T>)` | The other branch isn't compiled for this type |
+| `((out += text(args)), ...);` | Once for each argument, from left to right |
+
+If the arguments should be separated by commas, the first one needs a special case. A `bool` variable that changes after the first element is enough.
+
+### Hints for the compiler and for readers
+
+An **attribute** stands in double square brackets:
+
+| Write | Meaning |
+|---|---|
+| `[[nodiscard]] bool save();` | Warning if somebody ignores the result |
+| `[[maybe_unused]] int n = …;` | No warning if `n` isn't used, for example only in an `assert` |
+| `[[fallthrough]];` | In a `switch`: `break` is missing on purpose |
+| `[[deprecated("use load2")]]` | Warning at each use, with this text |
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
-template <class... Ts>
-auto sum_all(const Ts&... xs) { return (xs + ... + 0); }      // fold over a parameter pack
-
-template <class T>
-std::string describe(const T& x) {
-    if constexpr (std::is_integral_v<T>) return "int " + std::to_string(x);   // other branch isn't compiled
-    else return "text " + std::string(x);
-}
-
-template <class... Ts>
-std::string describe_all(const Ts&... xs) {
+template <class... Parts>
+std::string path(const Parts&... parts) {
     std::string out;
-    ((out += describe(xs) + ";"), ...);              // comma fold: once per argument, in order
+    bool first = true;
+    ((out += (first ? "" : "/"), out += parts, first = false), ...);      // once for each part
     return out;
 }
 
-struct Limits { static inline int max_users = 50; }; // inline variable: defined in the header
+class Counter {
+public:
+    void add() { ++n_; }
+    [[nodiscard]] int take() { return std::exchange(n_, 0); }             // returns n_ and sets it to 0
+
+private:
+    int n_ = 0;
+};
 
 int main() {
     std::map<std::string, int> ports{{"http", 80}, {"https", 443}};
-    for (const auto& [name, port] : ports) assert(port > 0 && !name.empty());   // structured bindings
+    if (auto it = ports.find("ssh"); it == ports.end()) ports.emplace("ssh", 22);
+    if (auto [it, added] = ports.try_emplace("http", 8080); !added) assert(it->second == 80);
+    int sum = 0;
+    for (const auto& [name, port] : ports) sum += port;
+    assert(sum == 545);
 
-    if (auto it = ports.find("ssh"); it == ports.end()) {   // if with an initializer: it's scoped here
-        ports.emplace("ssh", 22);
-    }
-    std::pair p{2, 3.5};                             // CTAD: std::pair<int, double>
-    std::vector v{1, 2, 3};                          // std::vector<int>
+    auto lines = std::make_unique<std::vector<std::string>>(3, "text");
+    auto job = [lines = std::move(lines)] { return lines->size(); };      // the job owns the lines
+    assert(job() == 3);
 
-    assert(sum_all(1, 2, 3) == 6 && sum_all() == 0);
-    assert(describe_all(7, "ok") == "int 7;text ok;");
-    std::cout << ports.size() << ' ' << sum_all(p.first, v.back()) + Limits::max_users << '\n';
+    Counter clicks;
+    clicks.add();
+    clicks.add();
+    [[maybe_unused]] const int taken = clicks.take();
+    assert(taken == 2 && clicks.take() == 0);
+
+    const std::vector numbers{1, 2};
+    const std::vector copy{numbers};
+    assert(copy == numbers);                                              // a copy, not a vector of vectors
+    std::cout << path("home", std::string("ada"), "notes.txt") << ' ' << sum << '\n';
 }
 ```
 
-The program prints `3 55`.
+This program prints `home/ada/notes.txt 545`.
 
-**Structured bindings** unpack pairs, tuples, arrays and plain structs into names: `auto [name, port] = *it;`. **`if (init; condition)`** and `switch (init; value)` scope a helper variable to the statement that uses it.
+### Practice
 
-**`if constexpr`** chooses a branch at compile time; the discarded branch isn't instantiated, so `std::to_string(x)` is never compiled for a string. It replaces most tag dispatch and `enable_if` tricks. **Fold expressions** apply an operator across a parameter pack: `(xs + ... + 0)` is a sum that also works for zero arguments, and the comma fold `(f(xs), ...)` calls `f` on each argument left to right.
+1. Write `clicks.take();` on a line of its own. What does the compiler say? (A warning: the return value is ignored.) Undo it.
+2. Write `for (auto [name, port] : ports) port = 0;`. Do the ports in the map change? (No: `port` belongs to a copy. With `auto&` they change.)
+3. Write a function `maximum(first, rest...)` with a fold expression that returns the largest of any number of `int` values.
 
-**Class template argument deduction** lets `std::pair p{2, 3.5}` and `std::lock_guard lock(m)` drop the template arguments. **Inline variables** can be defined in a header without breaking the one-definition rule. The library side of C++17 is in chapter 13: `std::optional`, `std::variant`, `std::string_view`, `std::filesystem`, plus `std::any`, `std::apply` and `[[nodiscard]]`.
+**Further reading:** [Structured bindings](https://en.cppreference.com/w/cpp/language/structured_binding), [`std::exchange`](https://en.cppreference.com/w/cpp/utility/exchange), [Attributes](https://en.cppreference.com/w/cpp/language/attributes)
 
 ## Format a CSV row from any arguments
 id: csv_row
@@ -30251,68 +30381,138 @@ int main() {
 ### Editorial
 A variadic function template is instantiated once per combination of argument types, and `if constexpr` picks the formatting for each type at compile time, so a `std::string` never reaches `std::to_string` and an `int` never reaches `std::string_view`. Order matters: `bool` is an integral type, so test it first, and `signed char` prints as a number here because `std::to_string` takes integers, unlike `std::cout << c`, which prints a character. The comma fold `(expr, ...)` evaluates left to right, so fields come out in argument order. RFC 4180's quoting rule is what spreadsheets expect: quote a field that contains the separator, a quote or a line break, and double the quotes inside. The `widths` case checks the extremes, including `LLONG_MIN` and the largest `uint64_t`.
 
-## What C++20 added
+## Compare objects with one operator
 id: cpp20
-minutes: 8
-summary: The three-way comparison operator, designated initializers, consteval, std::span, starts_with and contains, std::bit_cast, plus where the big four (concepts, ranges, coroutines, modules) are covered.
-concepts: C++20, operator<=>, designated initializers, consteval, std::span
+minutes: 10
+summary: Get all six comparisons from operator<=>, and choose the right kind of order for your type.
+concepts: operator<=>, defaulted comparisons, strong_ordering, weak_ordering, partial_ordering
+
+**Goal:** make your own types sortable and comparable, without contradictions. You need classes from chapter 6 and `std::sort` from chapter 8.
+
+A version number has three parts. You want to sort versions, and to ask `a < b` and `a == b`. Before C++20 you wrote six functions: `<`, `<=`, `>`, `>=`, `==`, `!=`. In one of them there was a mistake, and `a < b` and `b > a` gave different answers.
+
+### Let the compiler do it
 
 ```cpp
-#include <bit>
+struct Version {
+    int major = 0, minor = 0, patch = 0;
+    auto operator<=>(const Version&) const = default;
+};
+```
+
+This one line gives you all six operators. They compare the members **in the order in which they are written**: first `major`, and only if it is equal, `minor`. So the order of the members is now part of the meaning.
+
+### What `<=>` returns
+
+`a <=> b` answers all questions at once. You compare the result with 0:
+
+| Result | `(a <=> b) < 0` | `== 0` | `> 0` |
+|---|---|---|---|
+| `a` comes before `b` | `true` | | |
+| Equal | | `true` | |
+| `a` comes after `b` | | | `true` |
+
+You rarely write that yourself. For `a < b`, the compiler calls `<=>` and does the comparison with 0.
+
+### Three kinds of order
+
+| Type | Meaning | Example |
+|---|---|---|
+| `std::strong_ordering` | Equal values can't be told apart | `int`, `std::string` |
+| `std::weak_ordering` | "Equal" values can still be different | Names, if `Ada` and `ADA` count as the same |
+| `std::partial_ordering` | Some pairs have no order | `double`, because of NaN |
+
+For `= default` with `auto`, the weakest member decides. A struct with an `int` and a `double` gets `std::partial_ordering`.
+
+### Write it yourself
+
+Do this if not all members count, or if they count in a special way. Compare one after the other, and stop at the first difference:
+
+```cpp
+std::weak_ordering operator<=>(const Player& other) const {
+    if (auto c = other.points <=> points; c != 0) return c;      // more points come first
+    return lower(name) <=> lower(other.name);                    // the case doesn't matter
+}
+bool operator==(const Player& other) const { return (*this <=> other) == 0; }
+```
+
+If you write `<=>` yourself, you must also write `==`. The compiler doesn't derive it, because `==` can often be answered faster: two texts of different length are never equal.
+
+For two sequences, `std::lexicographical_compare_three_way` compares element by element. It takes a function that compares two elements with `<=>`.
+
+### Rules
+
+| Rule | Otherwise |
+|---|---|
+| `==` and `<=>` must agree | `std::unique` and `std::sort` see different things as equal |
+| If `a < b` and `b < c`, then `a < c` | `std::sort` has undefined behavior |
+| Don't sort `double` values that can be NaN | The same |
+
+### The complete program
+
+```cpp
+#include <algorithm>
 #include <cassert>
+#include <cctype>
 #include <compare>
-#include <cstdint>
 #include <iostream>
-#include <map>
-#include <span>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 struct Version {
     int major = 0, minor = 0, patch = 0;
-    auto operator<=>(const Version&) const = default;   // member by member, in order
-    bool operator==(const Version&) const = default;
+    auto operator<=>(const Version&) const = default;         // all six operators
 };
 
-struct Options { int retries = 3; int timeout_ms = 1000; bool verbose = false; };
-
-consteval int kib(int n) { return n * 1024; }        // must run at compile time
-
-int total(std::span<const int> xs) {                 // any contiguous ints, no copy
-    int s = 0;
-    for (int x : xs) s += x;
-    return s;
+std::string lower(std::string text) {
+    for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return text;
 }
 
+struct Player {
+    std::string name;
+    int points = 0;
+
+    std::weak_ordering operator<=>(const Player& other) const {
+        if (auto c = other.points <=> points; c != 0) return c;           // more points come first
+        return lower(name) <=> lower(other.name);
+    }
+    bool operator==(const Player& other) const { return (*this <=> other) == 0; }
+};
+
+struct Measurement {
+    int sensor;
+    double value;
+    auto operator<=>(const Measurement&) const = default;
+};
+
 int main() {
-    Version a{1, 4, 2}, b{1, 10, 0};
-    assert(a < b && a != b && (a <=> b) == std::strong_ordering::less);
+    const Version old{1, 9, 4}, current{1, 10, 0};
+    assert(old < current && old != current && current >= old);
+    assert((old <=> current) < 0);
 
-    Options o{.retries = 5, .verbose = true};        // named fields, in declaration order
-    assert(o.timeout_ms == 1000);
+    std::vector<Player> players{{"Cy", 3}, {"ben", 7}, {"Ada", 7}};
+    std::sort(players.begin(), players.end());
+    assert(players[0].name == "Ada" && players[1].name == "ben");
+    assert((Player{"ADA", 7}) == players[0]);                             // equal, but not the same
 
-    constexpr int buffer = kib(64);
-    std::vector<int> v{1, 2, 3};
-    int raw[] = {4, 5};
-    assert(total(v) + total(raw) == 15);
+    using Order = decltype(Measurement{} <=> Measurement{});
+    static_assert(std::is_same_v<Order, std::partial_ordering>);          // because of the double
 
-    std::string path = "/api/v2/users";
-    std::map<std::string, int> limits{{"users", 10}};
-    assert(path.starts_with("/api") && limits.contains("users"));
-
-    float f = 1.0f;
-    auto bits = std::bit_cast<std::uint32_t>(f);     // reinterpret bytes without UB
-    std::cout << buffer << ' ' << std::hex << bits << '\n';
+    std::cout << players[0].name << ' ' << players[1].name << ' ' << players[2].name << '\n';
 }
 ```
 
-The program prints `65536 3f800000`.
+This program prints `Ada ben Cy`.
 
-**`operator<=>`** (the spaceship) returns how two values compare: `std::strong_ordering` (`less`, `equal`, `greater`), `std::weak_ordering` when equivalent values can differ (case-insensitive text), or `std::partial_ordering` when some values are unordered (floating-point NaN). Defaulting it compares members in declaration order, and the compiler rewrites `<`, `<=`, `>`, `>=` in terms of it. Default `==` too: equality is often cheaper than ordering, so it isn't derived from `<=>`.
+### Practice
 
-**Designated initializers** name the fields of an aggregate, in declaration order; the rest keep their defaults. **`consteval`** functions must be evaluated at compile time, where `constexpr` only may be. **`std::span<const T>`** takes any contiguous range without copying (chapter 14). **`starts_with`**, **`ends_with`** and **`contains`** remove common `find` boilerplate, and **`std::bit_cast`** reinterprets the bytes of a value without undefined behavior.
+1. Add `std::string label;` as the **first** member of `Version`, and write `Version old{"b", 1, 9, 4}, current{"a", 1, 10, 0}`. Which assert fails? (The first: now the label is compared before the numbers.) Undo it.
+2. Remove `operator==` from `Player`. What does the compiler say? (There is no `==` for two players.) Undo it.
+3. Return `std::strong_ordering` in `Player`. It compiles, too. Why is it still wrong? (`Ada` and `ADA` are equal for this order, but they aren't the same name. A reader or a library could rely on it.)
 
-The four big C++20 features have their own lessons: concepts and ranges in chapter 14, coroutines and `std::jthread` with stop tokens in chapter 19. Modules (`import std;` in C++23) replace headers, but build-system support is still uneven, so this course keeps `#include`. `std::format` is C++20 as well; GCC ships it from version 13.
+**Further reading:** [Default comparisons](https://en.cppreference.com/w/cpp/language/default_comparisons), [`std::weak_ordering`](https://en.cppreference.com/w/cpp/utility/compare/weak_ordering)
 
 ## Order endpoints with operator<=>
 id: sort_records
@@ -30500,11 +30700,183 @@ int main() {
 ### Editorial
 A defaulted `operator<=>` compares members in declaration order and returns the weakest category among them: `Hostname` gives `std::weak_ordering`, `int` and `std::string` give `std::strong_ordering`, so `Endpoint` is weak. That category is the honest answer: `A.io` and `a.io` are equivalent but not identical, so code must not assume that equal-comparing values are interchangeable (the deduplicated list may keep either spelling, which is why the grader prints names lowercased). `operator==` is never generated from a user-written `<=>`, because equality can usually stop early (different lengths); default or write both. `std::sort` and `std::unique` then work through the rewritten `<` and `==`. One trap: `std::tolower` on a negative `char` is undefined behavior, so cast to `unsigned char` first.
 
+## Small tools from C++20
+id: cpp20_tools
+minutes: 8
+summary: Name the fields of a struct at the call, pass any array as a span, look at bytes safely, and report where an error happened.
+concepts: designated initializers, std::span, std::bit_cast, std::source_location, using enum
+
+**Goal:** make calls easier to read and helper functions easier to use. You need structs from chapter 6.
+
+What does `connect("db", 3, 1000, true, false)` do? Nobody can read that without opening the declaration. And if somebody swaps the 3 and the 1000, it still compiles.
+
+### Name the fields
+
+Put the options into a struct with default values. At the call, write the names:
+
+```cpp
+struct Options {
+    int retries = 3;
+    int timeout_ms = 1000;
+    bool encrypted = true;
+};
+
+connect("db", {.retries = 5, .encrypted = false});
+```
+
+The fields must be in the order of the struct. Everything that you leave out keeps its default. A new option doesn't change any existing call.
+
+### More tools
+
+| Tool | What it does | Before |
+|---|---|---|
+| `std::span<const int>` as a parameter | Accepts vectors, arrays and parts of them, without copying (chapter 14) | A pointer and a length |
+| `text.starts_with("/api")`, `ends_with` | Compares the beginning or the end | `text.find("/api") == 0` |
+| `map.contains(key)` | Is the key there? | `map.count(key) > 0` |
+| `std::erase_if(vector, condition)` | Removes all matching elements. Works for maps too | `erase` with `remove_if` |
+| `std::ssize(vector)` | The size as a signed number | A cast |
+| `std::numbers::pi` | The constant, from `<numbers>` | `3.14159…` |
+| `using enum Color;` | In this block, `Red` is enough instead of `Color::Red` | Long `switch` statements |
+| `std::bit_cast<std::uint32_t>(f)` | The bytes of `f` as another type of the same size | `reinterpret_cast`, which is undefined here |
+
+### Where was it called?
+
+A helper function reports an error. You want to see the line of the **caller**, not that of the helper. With `std::source_location::current()` as the default value, the compiler fills in the place of the call:
+
+```cpp
+void check(bool ok, std::source_location where = std::source_location::current());
+```
+
+| Write | Value |
+|---|---|
+| `where.file_name()` | The file |
+| `where.line()` | The line |
+| `where.function_name()` | The function with its parameters. The exact text depends on the compiler |
+
+Before that, you needed a macro with `__FILE__` and `__LINE__`.
+
+### And modules?
+
+**Modules** replace header files: with `import std;` you get the whole library, and compiling becomes faster. The language part has existed since C++20. But compilers and build tools are only now becoming ready for it. So most projects, and this course, still use `#include`.
+
+### The complete program
+
+```cpp
+#include <bit>
+#include <cassert>
+#include <cstdint>
+#include <iostream>
+#include <map>
+#include <source_location>
+#include <span>
+#include <string>
+#include <vector>
+
+struct Options {
+    int retries = 3;
+    int timeout_ms = 1000;
+    bool encrypted = true;
+};
+
+int longest_wait(const Options& options) { return options.retries * options.timeout_ms; }
+
+int total(std::span<const int> numbers) {
+    int sum = 0;
+    for (int n : numbers) sum += n;
+    return sum;
+}
+
+std::uint_least32_t line_of_caller(std::source_location where = std::source_location::current()) {
+    return where.line();
+}
+
+enum class Color { Red, Green };
+
+std::string name(Color color) {
+    switch (color) {
+        using enum Color;
+        case Red: return "red";
+        case Green: return "green";
+    }
+    return "unknown";
+}
+
+int main() {
+    assert(longest_wait({}) == 3000);
+    assert(longest_wait({.retries = 5}) == 5000);             // the rest keeps its default
+
+    const std::vector<int> numbers{1, 2, 3};
+    const int array[] = {4, 5};
+    assert(total(numbers) == 6 && total(array) == 9);
+    assert(total(std::span(numbers).first(2)) == 3);          // a part, without copying
+
+    std::map<std::string, int> stock{{"pen", 0}, {"book", 4}};
+    std::erase_if(stock, [](const auto& entry) { return entry.second == 0; });
+    assert(stock.contains("book") && !stock.contains("pen"));
+
+    assert(line_of_caller() == __LINE__);                     // this line, not the one in the function
+    const auto bits = std::bit_cast<std::uint32_t>(1.0f);     // how a float is stored
+    std::cout << name(Color::Green) << ' ' << std::hex << bits << '\n';
+}
+```
+
+This program prints `green 3f800000`.
+
+### Practice
+
+1. Write `{.timeout_ms = 10, .retries = 5}`. What does the compiler say? (GCC: the designator order doesn't match the declaration order.) Undo it.
+2. Write `std::bit_cast<std::uint64_t>(1.0f)`. Why is that an error? (A `float` has 4 bytes and the target has 8.)
+3. Write `check(bool ok, …)` from this lesson so that it prints the file and the line if `ok` is `false`. Call it from two places.
+
+**Further reading:** [Designated initializers](https://en.cppreference.com/w/cpp/language/aggregate_initialization), [`std::source_location`](https://en.cppreference.com/w/cpp/utility/source_location), [`std::bit_cast`](https://en.cppreference.com/w/cpp/numeric/bit_cast)
+
 ## What C++23 added
 id: cpp23_tour
-minutes: 9
-summary: print, ranges::to, zip, enumerate, chunk, deducing this, and monadic optional, in one program for a recent compiler.
-concepts: C++23, std::print, ranges::to, views::zip, views::enumerate, deducing this, if consteval
+minutes: 10
+summary: Print without streams, end a range pipeline in a container, walk several ranges together, and write one function for const and non-const objects.
+concepts: C++23, std::print, ranges::to, views::zip, views::enumerate, deducing this, monadic operations
+
+**Goal:** know the parts of C++23 that change everyday code. You need ranges from chapter 14 and `std::expected` from chapter 16.
+
+C++20 brought large new parts, and some of them had gaps. `std::format` could format, but you still needed `std::cout` to print. A range pipeline could filter, but it couldn't fill a vector at the end. C++23 closes these gaps.
+
+### The most useful additions
+
+| Write | Meaning | Before |
+|---|---|---|
+| `std::println("{} of {}", i, n);` | Formats, prints and ends the line | `std::cout << std::format(…) << '\n'` |
+| `view \| std::ranges::to<std::vector>()` | Puts the elements of a view into a container | A loop with `push_back` |
+| `std::views::zip(a, b)` | Goes through several ranges together, up to the end of the shortest | An index |
+| `std::views::enumerate(a)` | Gives the index and the element | A counter |
+| `std::views::chunk(a, 3)` | Groups of three neighbors. You wrote this yourself in chapter 14 | Your own iterator |
+| `text.contains("error")` | For strings, too | `find(…) != npos` |
+| `std::unreachable()` | "This never happens". Undefined if it does | A compiler-specific function |
+
+### Steps that can fail
+
+`std::optional` got the functions that you know from `std::expected`:
+
+| Write | If there is a value | If not |
+|---|---|---|
+| `o.transform(f)` | An optional with `f(value)` | Stays empty |
+| `o.and_then(f)` | `f(value)`, which itself returns an optional | Stays empty |
+| `o.or_else(f)` | Stays the same | Calls `f` |
+| `o.value_or(x)` | The value | `x` |
+
+### One function for const and non-const
+
+Many classes contain the same function twice: `std::string& name()` and `const std::string& name() const`. In C++23, the object can be a normal first parameter with the word `this`. As a template, it accepts both: `auto&& get(this Self&& self)`. Then `Self` contains the information whether the object is const. The program below has such a function.
+
+### Also good to know
+
+| Type | Use |
+|---|---|
+| `std::flat_map` | A map in sorted vectors: fast to search and to go through, slow to insert |
+| `std::mdspan` | Several dimensions over one block of memory: `table[row, column]` |
+| `std::move_only_function` | Like `std::function`, but also for lambdas that can't be copied (chapter 19) |
+| `std::generator` | A ready-made generator for `co_yield` (chapter 19) |
+
+### The complete program
 
 **Local experiment** · Save as `tour.cpp` and run `g++ -std=c++23 tour.cpp -o tour && ./tour` with GCC 14 or newer. Libraries add these features one by one; the program needs all of them.
 
@@ -30549,17 +30921,330 @@ int main() {
 }
 ```
 
-The program prints `db 2 8080 edge`.
+This program prints `db 2 8080 edge`.
 
-- **`std::print` and `std::println`** write formatted text directly.
-- **Ranges are finished off.** `ranges::to<Container>` collects a view, `zip` walks several ranges, `enumerate` adds an index, `chunk(n)` and `slide(n)` group neighbours. The batch iterator you write in the iterators chapter is `views::chunk`.
-- **Deducing `this`.** An explicit object parameter, `this Self&& self`, makes one member function serve const, non-const and rvalue objects. It also lets a lambda call itself: `[](this auto self, int n) -> int { return n < 2 ? n : self(n - 1) + self(n - 2); }`.
-- **`std::optional` and `std::expected`** have `transform`, `and_then` and `or_else`, so a chain of steps that can fail needs no nested `if`s.
-- **`std::flat_map`** keeps keys and values in sorted vectors: slower to insert, much faster to search and iterate. **`std::mdspan`** is a multi-dimensional view of a flat array, the standard form of the tile pointer and stride you used in the pointers chapter. Both need newer libraries than the program above.
-- **`std::move_only_function`** stores callables that can't be copied, which `std::function` rejects.
-- **`import std;`** replaces all standard includes with one module and compiles faster. Compilers and CMake still treat it as experimental.
+### Practice
 
-To write code for several standards, test the feature and not the version: `#ifdef __cpp_lib_print` after `#include <version>`.
+1. Make `load` one element shorter than `hosts`. How often does the `zip` loop run? (Twice: the shortest range decides.)
+2. Replace `transform` with `and_then` and a function that returns an empty optional for ports above 65535.
+3. No new compiler? Open [Compiler Explorer](https://godbolt.org), choose the newest GCC and the option `-std=c++23`, and run the program there.
+
+**Further reading:** [C++23](https://en.cppreference.com/w/cpp/23), [`std::print`](https://en.cppreference.com/w/cpp/io/print), [Ranges library](https://en.cppreference.com/w/cpp/ranges)
+
+## Review: modernize old code
+id: cpp_modern_review
+minutes: 8
+summary: Translate old C++ into modern C++ with a table, in small steps, without changing what the program does.
+concepts: review, refactoring, legacy code, clang-tidy
+
+**Goal:** improve a file from 2008 without breaking it.
+
+### Old and new
+
+| You see | Write | Why |
+|---|---|---|
+| `new` and `delete` | `std::make_unique`, `std::vector` | No leak, even with an exception |
+| `NULL`, `0` for a pointer | `nullptr` | `f(0)` could call the version for `int` |
+| `typedef std::map<int, int> Table;` | `using Table = std::map<int, int>;` | Easier to read. Also works for templates |
+| `for (std::map<…>::iterator it = …)` | `for (const auto& [key, value] : table)` | Shorter, and no wrong end |
+| `return false`, and the result in a `T&` | `std::optional<T>` | Nobody can use a result that isn't there |
+| `const char* s, int len` | `std::string_view` | The length can't be wrong |
+| `T* data, int n` | `std::span<T>` | The same |
+| `enum Color { RED };` | `enum class Color { Red };` | Isn't silently converted to `int` |
+| `union` with a number for the type | `std::variant` | You can't read the wrong member |
+| `sprintf(buffer, …)` | `std::format` | The buffer can't overflow |
+| Six comparison operators | `operator<=>` | They can't contradict each other |
+| `virtual void f();` in the derived class | `void f() override;` | A typing mistake is an error |
+| `#define LIMIT 10` | `constexpr int kLimit = 10;` | Has a type and a scope |
+
+### How to do it
+
+| Step | Why |
+|---|---|
+| 1. Write tests for what the code does **now** | Without them, you won't notice if something changes |
+| 2. Switch on the newer standard, and change nothing else | Problems then have only one possible cause |
+| 3. Make one kind of change at a time, and commit it | You can undo it alone |
+| 4. Let a tool do the simple changes | It is faster and makes no typing mistakes. For example `clang-tidy -checks='-*,modernize-*' -fix file.cpp` |
+| 5. Change only code that you work on anyway | Old code that works has a value |
+
+If you find a mistake in the old code, correct it in a commit of its own. Otherwise nobody can see later which change was only new clothes and which one changed the behavior.
+
+### Often forgotten
+
+| Area | Case |
+|---|---|
+| Comparing | `<=>` written, `==` forgotten |
+| Comparing | Members in the wrong order with `= default` |
+| `bool` | It is an integral type: test it first |
+| `std::vector v{other}` | A copy, not a vector with one vector in it |
+| Features | The compiler knows it, but the library is older |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. `if (auto it = m.find(k); it != m.end())` is safer than two lines.
+2. A type can have an order in which "equal" values are different.
+3. `#ifdef __cpp_lib_print` is better than a question about the compiler version.
+
+The next lab combines these ideas and doesn't say which ones it needs.
+
+**Further reading:** [clang-tidy checks](https://clang.llvm.org/extra/clang-tidy/checks/list.html), [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines)
+
+## Put releases in the right order
+id: release_order
+difficulty: hard
+minutes: 40
+summary: Read version numbers such as 2.0.0-rc.1, ignore everything that isn't one, and sort them from old to new.
+concepts: mixed practice
+
+A package manager looks for updates. It gets a list of version tags and must know which one is newer. As texts, `1.10.0` comes before `1.9.0`, which is wrong. And `2.0.0-rc.1` is a test version **before** `2.0.0`, not after it. Write:
+
+```cpp
+std::vector<std::string> release_order(const std::vector<std::string>& tags);
+```
+
+Return the valid tags unchanged, sorted from old to new. Leave out invalid ones. The rules come from [Semantic Versioning](https://semver.org).
+
+**A valid tag** has the form `1.4.2`, `1.4.2-beta.3`, `1.4.2+build.7` or `1.4.2-beta.3+build.7`:
+
+- Three numbers, separated by dots. No signs, no spaces, and no zeros at the front: `01.2.3` is invalid, `0.2.3` is valid. Each number fits into a `std::uint64_t`.
+- After a `-`: the **pre-release**. After a `+`: the **build**. Both are lists of parts, separated by dots. A part has at least one character, and only letters (`a` to `z`, `A` to `Z`), digits and `-`.
+- In the pre-release, a part made only of digits is a number. It has no zeros at the front and fits into a `std::uint64_t`. In the build, `007` is allowed.
+- The first `+` starts the build. The first `-` before it starts the pre-release.
+
+**The order:**
+
+1. Compare the three numbers, as numbers.
+2. If they are equal, a version with a pre-release comes **before** the one without.
+3. If both have one, compare the parts from left to right. The first difference decides:
+   - Two numbers: as numbers.
+   - Two texts: like `std::string`, so `RC` comes before `beta`.
+   - A number comes before a text.
+   - If all parts are equal up to the end of the shorter list, the shorter list comes first.
+4. The build doesn't count. Tags that are equal in this order stay in the order of the input.
+
+For example, `{"2.0.0", "1.10.0", "v3", "2.0.0-rc.1", "1.9.0"}` becomes `{"1.9.0", "1.10.0", "2.0.0-rc.1", "2.0.0"}`.
+
+There are up to 20 000 tags.
+
+### Hints
+- Separate the two tasks: a function that reads a tag and may fail, and a type that can be compared.
+- A part is either a number or a text. Which type stores that? What does its `<=>` do with two different kinds?
+- Which sort function keeps equal elements in their order?
+
+### Starter
+```cpp
+#include <string>
+#include <vector>
+
+std::vector<std::string> release_order(const std::vector<std::string>& tags) {
+    return tags;
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <compare>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+// The number is the first alternative, so it comes before a text.
+using Part = std::variant<std::uint64_t, std::string>;
+
+struct Version {
+    std::array<std::uint64_t, 3> numbers{};
+    std::vector<Part> pre_release;
+
+    std::strong_ordering operator<=>(const Version& other) const {
+        if (auto c = numbers <=> other.numbers; c != 0) return c;
+        // A version without a pre-release is the newer one: false < true.
+        if (auto c = pre_release.empty() <=> other.pre_release.empty(); c != 0) return c;
+        return pre_release <=> other.pre_release;
+    }
+    bool operator==(const Version&) const = default;
+};
+
+bool only_digits(std::string_view text) {
+    return !text.empty() && std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+bool valid_part(std::string_view text) {
+    return !text.empty() && std::all_of(text.begin(), text.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-';
+    });
+}
+
+std::optional<std::uint64_t> read_number(std::string_view text) {
+    if (!only_digits(text) || (text.size() > 1 && text[0] == '0')) return std::nullopt;
+    std::uint64_t n = 0;
+    const char* const end = text.data() + text.size();
+    if (std::from_chars(text.data(), end, n).ec != std::errc{}) return std::nullopt;
+    return n;
+}
+
+// "a..b" has three parts, and "" has one: the empty parts are refused later.
+std::vector<std::string_view> split(std::string_view text) {
+    std::vector<std::string_view> parts;
+    while (true) {
+        const std::size_t dot = text.find('.');
+        parts.push_back(text.substr(0, dot));
+        if (dot == std::string_view::npos) return parts;
+        text.remove_prefix(dot + 1);
+    }
+}
+
+std::optional<Version> read_version(std::string_view tag) {
+    if (const std::size_t plus = tag.find('+'); plus != std::string_view::npos) {
+        for (std::string_view part : split(tag.substr(plus + 1))) {
+            if (!valid_part(part)) return std::nullopt;
+        }
+        tag = tag.substr(0, plus);
+    }
+
+    Version version;
+    if (const std::size_t minus = tag.find('-'); minus != std::string_view::npos) {
+        for (std::string_view part : split(tag.substr(minus + 1))) {
+            if (only_digits(part)) {
+                const auto n = read_number(part);
+                if (!n) return std::nullopt;
+                version.pre_release.emplace_back(*n);
+            } else if (valid_part(part)) {
+                version.pre_release.emplace_back(std::string(part));
+            } else {
+                return std::nullopt;
+            }
+        }
+        tag = tag.substr(0, minus);
+    }
+
+    const auto numbers = split(tag);
+    if (numbers.size() != version.numbers.size()) return std::nullopt;
+    for (std::size_t i = 0; i < numbers.size(); ++i) {
+        const auto n = read_number(numbers[i]);
+        if (!n) return std::nullopt;
+        version.numbers[i] = *n;
+    }
+    return version;
+}
+
+std::vector<std::string> release_order(const std::vector<std::string>& tags) {
+    std::vector<std::pair<Version, std::string>> found;
+    for (const std::string& tag : tags) {
+        if (auto version = read_version(tag)) found.emplace_back(std::move(*version), tag);
+    }
+    // Compare only the versions, so that equal ones keep their order.
+    std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+
+    std::vector<std::string> sorted;
+    sorted.reserve(found.size());
+    for (auto& [version, tag] : found) sorted.push_back(std::move(tag));
+    return sorted;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+import re
+
+from gymkit.spec import Problem
+
+NUMBER = r"(?:0|[1-9][0-9]*)"
+PART = rf"(?:{NUMBER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+TAG = re.compile(rf"({NUMBER})\.({NUMBER})\.({NUMBER})(?:-({PART}(?:\.{PART})*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
+
+
+def key(match):
+    numbers = tuple(int(match[i]) for i in (1, 2, 3))
+    if match[4] is None:
+        return (numbers, 1, ())
+    return (numbers, 0, tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in match[4].split(".")))
+
+
+def reference(tags):
+    found = [(key(m), tag) for tag in tags if (m := TAG.fullmatch(tag))]
+    return [tag for _, tag in sorted(found, key=lambda f: f[0])]
+
+
+def many(seed, n):
+    rng = random.Random(seed)
+    words = ["alpha", "beta", "rc", "RC", "x-1", "-", "0", "1", "2", "9", "10", "11", "0a"]
+    tags = []
+    for _ in range(n):
+        tag = ".".join(str(rng.choice([0, 1, 2, 9, 10, 11, 100])) for _ in range(3))
+        if rng.random() < 0.6:
+            tag += "-" + ".".join(rng.choice(words) for _ in range(rng.randint(1, 4)))
+        if rng.random() < 0.3:
+            tag += f"+{rng.randrange(1000):04}"
+        if rng.random() < 0.1:
+            at = rng.randrange(len(tag) + 1)
+            tag = tag[:at] + rng.choice([".", "0", " ", "_", "-", "+", "v"]) + tag[at:]
+        tags.append(tag)
+    return {"tags": tags}
+
+
+def cases():
+    def case(name, *tags):
+        return {"tags": list(tags), "_name": name}
+
+    return [
+        case("the example", "2.0.0", "1.10.0", "v3", "2.0.0-rc.1", "1.9.0"),
+        case("no tags"),
+        case("the list from semver.org", "1.0.0", "1.0.0-rc.1", "1.0.0-beta.11", "1.0.0-beta.2", "1.0.0-beta",
+             "1.0.0-alpha.beta", "1.0.0-alpha.1", "1.0.0-alpha"),
+        case("the build doesn't count", "1.0.0+b", "1.0.0", "1.0.0+a", "1.0.0-x+2", "1.0.0-x+1"),
+        case("numbers before texts", "1.0.0-a", "1.0.0-99", "1.0.0-0a", "1.0.0-A", "1.0.0--", "1.0.0-100"),
+        case("wrong numbers", "1.2", "1.2.3.4", "01.2.3", "1.02.3", "1.2.03", "+1.2.3", "1.-2.3", "1..3", "1.2.", ".2.3", "1.2.x", "0.0.0"),
+        case("wrong characters", " 1.2.3", "1.2.3 ", "1. 2.3", "v1.2.3", "1.2.3-a_b", "1.2.3-é", "1.2.3+a_b", "", "1,2,3"),
+        case("empty parts", "1.2.3-", "1.2.3+", "1.2.3-+a", "1.2.3-a..b", "1.2.3+a..b", "1.2.3-a.", "1.2.3-.a", "1.2.3+a."),
+        case("zeros at the front", "1.2.3-01", "1.2.3-0", "1.2.3-0a", "1.2.3-a.00", "1.2.3+007", "1.2.3-00a"),
+        case("minus and plus", "1.2.3+a-b", "1.2.3-a-b", "1.2.3-a+b-c", "1.2.3+a+b", "1.2.3-a+b+c"),
+        case("large numbers", "18446744073709551615.0.0", "9999999999.0.0", "4294967296.0.0", "1.0.0-18446744073709551615", "1.0.0-4294967296"),
+        {**many(1, 300), "_name": "300 tags"},
+        {**many(2, 20_000), "_name": "20 000 tags"},
+    ]
+
+
+def build():
+    return Problem(slug="release_order", title="Put releases in the right order", difficulty="hard",
+                   summary="mixed practice", params=["tags"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: many(3, 200_000))
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto tags = gym::as<std::vector<std::string>>(args[0]);
+        return gym::timed([&] { return release_order(tags); });
+    });
+}
+```
+
+### Editorial
+The solution has two halves that know nothing of each other. `read_version` turns a text into a `Version` or into nothing. `Version` knows only how to compare itself. You can test each half alone.
+
+Nearly the whole order comes from the library. `std::array` and `std::vector` compare element by element, and a shorter vector that is a prefix comes first. That is exactly rule 3. `std::variant` compares first the index of the alternative and then the value. So the order in `std::variant<std::uint64_t, std::string>` gives the rule "a number comes before a text".
+
+Only one rule has to be written by hand: a version without a pre-release is the newer one. With `= default`, the empty vector would come first. The comparison of two `bool` values solves this, because `false` comes before `true`.
+
+`operator==` can be defaulted here. It compares the same members, so it agrees with `<=>`.
+
+The sort compares only the versions, not the pairs. Otherwise `1.0.0+a` and `1.0.0+b` would be sorted by their text. `std::stable_sort` then keeps their order. Reading each tag once before sorting also saves time: a comparison function that reads the texts would do it about 15 times for each tag.
+
+`std::from_chars` accepts `007`, and also `12x`, where it stops at the `x`. So the characters are checked first. `std::stoull` would also accept spaces and signs.
 
 # 22 · C++26 by experiment
 Packs, reflection and contracts, tried on a new compiler.

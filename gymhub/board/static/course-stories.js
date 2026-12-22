@@ -145,7 +145,7 @@ const courseStories = {
       cpp20_workers: "Use threads, condition variables and atomics to build a blocking queue, count in parallel and pass ticks through a lock-free ring. Read a race report and fix the race. Load every page only once, however many threads ask for it.",
       cpp_futures: "Use futures, packaged tasks, stop tokens, semaphores and coroutines to build a thread pool, cap concurrent calls and write a lazy generator. Fetch many addresses at once, and stop early when one fails.",
       cpp_bits: "Use bit operations and constexpr to allocate slots from a bitmap and build a CRC-32 table at compile time. Give a request its own memory arena, and compare millions of pairs of customers in seconds.",
-      cpp14: "Use generic lambdas, fold expressions, if constexpr and operator<=> to format CSV rows from any arguments and order endpoints case-insensitively. Tour C++23.",
+      cpp14: "Use generic lambdas, fold expressions, if constexpr and operator<=> to format CSV rows from any arguments and order endpoints case-insensitively. Tour C++23, and sort release versions from old to new.",
       cpp26_pack: "Use pack indexing and contracts on a new compiler, and check support feature by feature.",
       book_design: "Use map, list and an id index to match orders by price and time with O(log n) cancels.",
     },
