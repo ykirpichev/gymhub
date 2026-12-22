@@ -31,7 +31,7 @@ on:
 
 permissions:
   contents: read
-  actions: read # a tag deploy checks that the tests passed for its commit
+  actions: read # production checks that the tests on main passed for its commit
   id-token: write # GitHub's OIDC token, exchanged for short-lived Google credentials
 
 concurrency:
@@ -55,30 +55,19 @@ jobs:
     env:
       TARGET: ${{ startsWith(github.ref, 'refs/tags/v') && 'production' || github.event_name == 'workflow_run' && 'production' || github.event.inputs.target || 'staging' }}
     steps:
-      - name: Tests passed for the tagged commit
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
-        # Only a commit whose tests ran green on a push to main goes to production. A tag pushed right
-        # after its commit waits for those tests (up to 40 minutes).
-        run: |
-          for _ in $(seq 80); do
-            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$SHA&event=push&branch=main" \
-              --jq '[.workflow_runs[] | "\(.status) \(.conclusion)"] | first // "none"')"
-            case "$state" in
-              "completed success") echo "Tests passed on main for $SHA."; exit 0 ;;
-              none) echo "::error::$SHA was never pushed to main (no tests run for it); not deploying a tag of it."; exit 1 ;;
-              completed*) echo "::error::Tests for $SHA on main ended: $state. Not deploying."; exit 1 ;;
-            esac
-            echo "Tests for $SHA: $state; waiting."
-            sleep 30
-          done
-          echo "::error::Tests for $SHA did not finish in time."; exit 1
       - uses: actions/checkout@v4
         with:
           # The commit whose tests passed, not whatever main points at now.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Tests passed on main for the commit production gets
+        # Staging deploys every push to main at once, so production checks the full suite on main first: a tag
+        # or a rebuild for its own commit, a promote for the commit staging serves (deploy/gcp.sh promote calls
+        # this script once it knows that commit). Waits up to 40 minutes for tests still running.
+        if: env.TARGET == 'production' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.rebuild == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: deploy/main-tests-passed.sh "$SHA"
       - name: Promote or build
         id: mode
         env:
@@ -125,6 +114,9 @@ jobs:
           BUILD: ${{ steps.mode.outputs.build }}
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           TAG: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_run') && 'yes' || '' }}
+          # deploy/gcp.sh promote checks the tests on main for the commit staging serves.
+          PROMOTE_REQUIRES_MAIN_TESTS: "1"
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$TARGET" = staging ]; then deploy/gcp.sh deploy staging
           elif [ "$BUILD" = true ]; then deploy/gcp.sh deploy
