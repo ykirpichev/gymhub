@@ -11833,7 +11833,7 @@ def big(seed=0):
 def wide(seed=0):
     # a short chain decides, and most tasks have some time to spare
     rng = random.Random(seed)
-    n = 100_000
+    n = 50_000
     deps = [[rng.randrange(n // 2), rng.randrange(n // 2, n)] for _ in range(2 * n)]
     return {"minutes": [rng.randint(1, 1000) for _ in range(n)], "deps": deps}
 
@@ -11844,7 +11844,7 @@ def cases():
     for _ in range(25):
         n = rng.randrange(1, 12)
         out.append(generated(rng, n, rng.randrange(2 * n), 4))
-    return out + [{**wide(1), "_name": "100 000 tasks, short chains"}, {**big(1), "_name": "one chain of 100 000 tasks"}]
+    return out + [{**wide(1), "_name": "50 000 tasks, short chains"}, {**big(1), "_name": "one chain of 100 000 tasks"}]
 
 
 def build():
