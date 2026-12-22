@@ -2702,76 +2702,199 @@ The loop condition `from < samples.size()` contains no subtraction, so it can't 
 # 4 · Strings and text
 Search, slice, split, convert and format text with std::string and streams.
 
-## std::string, characters and streams
+## Build and change strings
 id: cpp_strings
-minutes: 10
-summary: Build, search, slice and convert strings; split text with streams and format output with iomanip.
-concepts: std::string, find, substr, cctype, stoi, stringstream, getline, iomanip
+minutes: 8
+summary: Join, compare and edit strings, change case safely, and know what size() counts.
+concepts: std::string, append, erase, replace, comparison, cctype, UTF-8
+
+**Goal:** build text from parts and edit it in place. You need strings and characters from chapter 1.
+
+A user signs up as `Ana@Example.com` and later logs in as `ana@example.com`. The two strings differ, so your program creates a second account. Most programs clean, compare and join text like this all day. `std::string` has the tools, and a few of them have traps.
+
+### Build and compare
+
+A `std::string` owns its characters. Copying the string copies the text, and the string grows when you add to it.
+
+| Write | Result for `s = "disk"` | Watch for |
+|---|---|---|
+| `s + "/sda"` | A new string, `"disk/sda"` | At least one side must be a `std::string`: `"a" + "b"` doesn't compile |
+| `s += "s"` | `s` becomes `"disks"` | |
+| `s == "disk"` | `true` | Upper and lower case differ |
+| `s < "tape"` | `true` | The order follows character codes, so `"Z" < "a"` and `"10" < "9"` |
+| `s.front()`, `s.back()` | `'d'`, `'k'` | Undefined behavior for an empty string |
+| `s.starts_with("di")`, `s.ends_with("sk")` | `true`, `true` | Needs C++20 |
+
+### Edit in place
+
+Positions count from 0, as in a vector.
+
+| Write | Effect on `s = "disk"` |
+|---|---|
+| `s.insert(0, "my ")` | `"my disk"`: inserts before position 0 |
+| `s.erase(1, 2)` | `"dk"`: removes 2 characters from position 1 |
+| `s.erase(1)` | `"d"`: removes everything from position 1 |
+| `s.replace(0, 1, "r")` | `"risk"`: replaces 1 character from position 0 |
+| `s.append(3, '.')` | `"disk..."`: adds 3 copies of a character |
+| `s.pop_back()` | `"dis"`: removes the last character. The string must not be empty. |
+| `s.clear()` | `""` |
+
+A position beyond the end throws an error that stops the program. Chapter 16 shows how to handle such errors.
+
+Prefer adding at the end. `s.insert(0, x)` has to move every character, so building a long text from the front takes time that grows with the square of its length.
+
+### Characters or bytes?
+
+`size()` and `s[i]` work with bytes. In UTF-8, the usual encoding, English letters and digits take one byte each, and `é` takes two. `"café"` therefore has size 5. Cutting, comparing and joining whole UTF-8 strings is safe. Taking the string apart byte by byte, or changing case, is only right for ASCII.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <cctype>
+#include <iostream>
+#include <string>
+
+// Lower-cases ASCII letters. s is a copy, so the caller's string stays the same.
+std::string to_lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// "/data" and "log.txt" become "/data/log.txt", with exactly one slash between them.
+std::string join_path(std::string dir, const std::string& file) {
+    if (dir.empty() || dir.back() != '/') dir += '/';
+    return dir + file;
+}
+
+int main() {
+    assert(to_lower("Ana@Example.com") == to_lower("ana@example.com"));
+
+    assert(join_path("/data", "log.txt") == "/data/log.txt");
+    assert(join_path("/data/", "log.txt") == "/data/log.txt");
+
+    std::string s = "disk";
+    s.replace(0, 1, "r");
+    s.insert(0, "low ");
+    s.append(2, '!');
+    s.pop_back();
+    assert(s == "low risk!");
+    assert(s.starts_with("low"));
+
+    assert(std::string("10") < std::string("9"));   // compares text, not numbers
+    std::cout << join_path("/var/log", to_lower("SYS.LOG")) << '\n';
+}
+```
+
+This program prints `/var/log/sys.log`. Both functions take a string that they change, so they take it by value and work on their own copy.
+
+### Practice
+
+1. In `join_path`, remove `dir.empty() ||` and call `join_path("", "log.txt")`. Reading `back()` of an empty string is undefined behavior: the program may seem to work. Undo it.
+2. Remove `&` from `char& c`. The first check fails, because the loop changes copies. Undo it.
+3. Write `std::string repeat(const std::string& s, int times)`. Check it with 0, 1 and 3 repetitions.
+
+**Further reading:** [`std::string`](https://en.cppreference.com/w/cpp/string/basic_string)
+
+## Numbers as text
+id: cpp_number_text
+minutes: 8
+summary: Turn numbers into aligned text with string streams, and text into numbers.
+concepts: to_string, ostringstream, iomanip, setw, setfill, stoi, stod
+
+**Goal:** control how a number looks as text: width, padding and decimals. You need string building from the previous lesson.
+
+A report lists 12.3456 ms as `12.345600` and 9 minutes past 8 as `8:9`. The numbers are right, but nobody wants to read them. You need two decimals in one place and a leading zero in the other.
+
+### From a number to text
+
+| You need | Write | Result |
+|---|---|---|
+| A plain whole number | `std::to_string(42)` | `"42"` |
+| A decimal number, no control | `std::to_string(2.5)` | `"2.500000"`: normally six decimals |
+| Width, padding or decimals | A string stream, below | |
+
+A **stream** is something you write values to with `<<`. `std::cout` is a stream that ends on the screen. `std::ostringstream` from `<sstream>` collects the same output in a string:
+
+```cpp
+std::ostringstream out;
+out << "p99 " << 12;
+std::string text = out.str();   // "p99 12"
+```
+
+### Formatting instructions
+
+You write these into the stream before the value. They come from `<iomanip>` and `<ios>`.
+
+| Write | Effect | Lasts for |
+|---|---|---|
+| `std::setw(8)` | At least 8 characters wide. A longer value isn't cut. | **The next value only** |
+| `std::setfill('0')` | Fills the width with `0` instead of a space | Until changed |
+| `std::left`, `std::right` | Aligns within the width. Right is the default. | Until changed |
+| `std::fixed` | Decimals instead of scientific notation | Until changed |
+| `std::setprecision(2)` | With `std::fixed`: 2 decimals, rounded | Until changed |
+
+Most mistakes come from the last column. Repeat `setw` for each value. Because the others stay switched on, format into a string stream of your own rather than change `std::cout` for the rest of the program.
+
+### From text to a number
+
+| Write | Result | Watch for |
+|---|---|---|
+| `std::stoi("42")` | The `int` 42 | Text without a number at the start stops the program with an error |
+| `std::stoll("42")` | A `long long` | |
+| `std::stod("2.5")` | The `double` 2.5 | |
+
+All three skip leading spaces and ignore whatever follows the number, so `std::stoi("17 apples")` is 17. They fit text that your own program wrote. Check input from users by hand, as in chapter 2.
+
+### The complete program
+
+```cpp
+#include <cassert>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
-#include <vector>
+
+// 8 and 9 become "8:09".
+std::string clock_text(int hours, int minutes) {
+    std::ostringstream out;
+    out << hours << ':' << std::setfill('0') << std::setw(2) << minutes;
+    return out.str();
+}
+
+// A name in 8 columns, then a time with two decimals in 9 columns.
+std::string report_line(const std::string& name, double ms) {
+    std::ostringstream out;
+    out << std::left << std::setw(8) << name
+        << std::right << std::setw(9) << std::fixed << std::setprecision(2) << ms;
+    return out.str();
+}
 
 int main() {
-    std::string s = "GET /api/users?id=42 HTTP/1.1";
-    assert(s.size() == 29 && s[0] == 'G' && s.back() == '1');
+    assert(clock_text(8, 9) == "8:09");
+    assert(clock_text(23, 45) == "23:45");
 
-    std::size_t sp = s.find(' ');                    // index of the first ' '
-    std::size_t sp2 = s.find(' ', sp + 1);           // search from a position
-    std::string path = s.substr(sp + 1, sp2 - sp - 1);   // substr(start, length)
-    assert(path == "/api/users?id=42");
-    assert(s.find("POST") == std::string::npos);     // npos means "not found"
-    assert(path.rfind('/') == 4);                    // search from the end
-    assert(path.starts_with("/api") && s.ends_with("1.1"));   // C++20
+    assert(report_line("p50", 3.0) == "p50          3.00");
+    assert(report_line("p99", 12.3456) == "p99         12.35");
+    assert(report_line("p99", 12.3456).size() == 17);
 
-    std::string msg = "id=";
-    msg += std::to_string(42);                       // number -> text
-    msg.append(2, '!');
-    msg.insert(0, ">> ");
-    msg.erase(msg.size() - 1);                       // erase(pos) removes to the end
-    msg.replace(0, 2, "<<");
-    assert(msg == "<< id=42!");
-    assert(std::stoi("  17 apples") == 17);          // text -> number; throws if none
+    assert(std::to_string(2.5) == "2.500000");
+    assert(std::stoi("17 apples") == 17);
     assert(std::stod("2.5") == 2.5);
 
-    std::string word = "Hello";
-    for (char& c : word) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    assert(word == "HELLO");
-    assert(std::string("abc") < std::string("abd"));     // comparison is lexicographic
-
-    std::istringstream in("alpha  beta\tgamma\nnext line");
-    std::string w;
-    std::vector<std::string> words;
-    while (in >> w) words.push_back(w);              // >> skips whitespace, reads one word
-    assert(words.size() == 5 && words[2] == "gamma");
-
-    std::istringstream csv("a,b,,d");
-    std::vector<std::string> fields;
-    for (std::string f; std::getline(csv, f, ',');) fields.push_back(f);   // split on a delimiter
-    assert(fields.size() == 4 && fields[2].empty());
-
-    std::ostringstream out;
-    out << std::setw(6) << std::left << "p99" << std::right << std::setw(8)
-        << std::fixed << std::setprecision(2) << 12.3456 << " ms";
-    assert(out.str() == "p99      12.35 ms");
-    std::cout << out.str() << '\n';
+    std::cout << clock_text(8, 9) << '\n';
 }
 ```
 
-The program prints `p99      12.35 ms`.
+This program prints `8:09`.
 
-A `std::string` owns a growable array of `char` (bytes). `size()` counts bytes, so `"café"` has size 5 in UTF-8; the standard library has no Unicode-aware string operations. Indexing with `[]` is unchecked; `at(i)` throws on a bad index.
+### Practice
 
-`find` returns an index or `std::string::npos`; always compare against `npos` before using the result. `substr(pos, len)` copies; when you only need to look at part of a string without copying, use `std::string_view` (chapter 13).
+1. In `clock_text`, move `std::setw(2)` in front of `hours`. The result is `" 8:9"`: the hour is filled with a space, because `setfill` comes later, and the minutes have no width. Undo it.
+2. Remove `std::fixed`. `setprecision(2)` now means two digits in total, so 12.3456 becomes `12`. Undo it.
+3. Write `std::string money(int cents)`, which turns 1999 into `"19.99"` and 5 into `"0.05"`. Use `/` and `%`, not a `double`.
 
-The `<cctype>` functions (`isdigit`, `isspace`, `toupper`) take an `int` that must be a valid `unsigned char`, so cast a `char` first: passing a negative `char` is undefined behavior.
-
-Use `std::istringstream` to split by whitespace and `std::getline(stream, field, ',')` to split on one character. `std::stoi` skips leading spaces, stops at the first non-digit and throws when there is no number; for strict parsing use a loop or `std::from_chars`. `std::ostringstream` with `<iomanip>` formats numbers: `setw` affects only the next value, `setfill`, `setprecision` and `fixed` stick. C++20 also has `std::format("{:>8.2f}", x)` (GCC 13+).
+**Further reading:** [`<iomanip>`](https://en.cppreference.com/w/cpp/header/iomanip), [`std::to_string`](https://en.cppreference.com/w/cpp/string/basic_string/to_string)
 
 ## Format a duration
 id: format_duration
@@ -2866,11 +2989,61 @@ int main() {
 ### Editorial
 Integer division and `%` split the value; `setfill` sticks while `setw` resets after each value, so it is repeated. Taking the absolute value with `std::abs` or `-ms` is undefined for the most negative `long long`; doing it in unsigned arithmetic is defined and exact.
 
-## Find, substr and splitting
+## Find, cut and split
 id: cpp_find
-minutes: 7
-summary: Search a string with find and rfind, cut it with substr, and split it on a delimiter.
-concepts: std::string::find, npos, substr, splitting
+minutes: 9
+summary: Search a string with find and rfind, cut it with substr, trim it, and split it on a separator.
+concepts: std::string::find, npos, substr, trim, splitting
+
+**Goal:** take a string apart at the characters that matter. You need positions and `size_t` from earlier chapters.
+
+Your program gets `admin@db:5432` from a settings file and needs the user, the host and the port. Going through it character by character works, but you can say it more directly: find the `@`, find the `:`, take what is between them.
+
+### Find a position, then cut
+
+<figure class="diagram">
+<svg role="img" aria-label="The string admin@db:5432 with indexes 0 to 12; the at sign is at 5 and the colon at 8, so the host is the two characters between them" viewBox="0 0 480 96" width="480" style="max-width:100%" text-anchor="middle">
+<rect x="32" y="28" width="32" height="32" class="d-a"/><text x="48" y="49" class="d-text">a</text><text x="48" y="20" class="d-muted">0</text>
+<rect x="64" y="28" width="32" height="32" class="d-a"/><text x="80" y="49" class="d-text">d</text><text x="80" y="20" class="d-muted">1</text>
+<rect x="96" y="28" width="32" height="32" class="d-a"/><text x="112" y="49" class="d-text">m</text><text x="112" y="20" class="d-muted">2</text>
+<rect x="128" y="28" width="32" height="32" class="d-a"/><text x="144" y="49" class="d-text">i</text><text x="144" y="20" class="d-muted">3</text>
+<rect x="160" y="28" width="32" height="32" class="d-a"/><text x="176" y="49" class="d-text">n</text><text x="176" y="20" class="d-muted">4</text>
+<rect x="192" y="28" width="32" height="32" class="d-c"/><text x="208" y="49" class="d-text">@</text><text x="208" y="20" class="d-muted">5</text>
+<rect x="224" y="28" width="32" height="32" class="d-b"/><text x="240" y="49" class="d-text">d</text><text x="240" y="20" class="d-muted">6</text>
+<rect x="256" y="28" width="32" height="32" class="d-b"/><text x="272" y="49" class="d-text">b</text><text x="272" y="20" class="d-muted">7</text>
+<rect x="288" y="28" width="32" height="32" class="d-c"/><text x="304" y="49" class="d-text">:</text><text x="304" y="20" class="d-muted">8</text>
+<rect x="320" y="28" width="32" height="32" class="d-a"/><text x="336" y="49" class="d-text">5</text><text x="336" y="20" class="d-muted">9</text>
+<rect x="352" y="28" width="32" height="32" class="d-a"/><text x="368" y="49" class="d-text">4</text><text x="368" y="20" class="d-muted">10</text>
+<rect x="384" y="28" width="32" height="32" class="d-a"/><text x="400" y="49" class="d-text">3</text><text x="400" y="20" class="d-muted">11</text>
+<rect x="416" y="28" width="32" height="32" class="d-a"/><text x="432" y="49" class="d-text">2</text><text x="432" y="20" class="d-muted">12</text>
+<text x="112" y="82" class="d-text">user</text><text x="208" y="82" class="d-text d-bold">at</text><text x="256" y="82" class="d-text">host</text><text x="304" y="82" class="d-text d-bold">colon</text><text x="400" y="82" class="d-text">port</text>
+</svg>
+<figcaption>The host starts at <code>at + 1</code> and has <code>colon - at - 1</code> characters: 8 - 5 - 1 = 2.</figcaption>
+</figure>
+
+| Write | Result for `s = "admin@db:5432"` | Watch for |
+|---|---|---|
+| `s.find('@')` | 5, the first match | You can also search for a string: `s.find("db")` |
+| `s.find('d', 2)` | 6, searching from index 2 | |
+| `s.rfind(':')` | 8, the last match | |
+| `s.find('#')` | `std::string::npos`: not found | It isn't -1 or `false`. Compare with `npos`. |
+| `s.find_first_not_of("adm")` | 3, the first character that isn't `a`, `d` or `m` | `find_last_not_of` searches from the end |
+| `s.substr(6, 2)` | `"db"`: position, then **length** | The second argument isn't an end position |
+| `s.substr(9)` | `"5432"`: to the end | A position after the end stops the program |
+
+For the piece from index `a` up to, but not including, `b`, the length is `b - a`.
+
+### Always check for `npos`
+
+`std::string::npos` is the largest `std::size_t`. Adding 1 to it wraps around to 0. So `s.substr(s.find('#') + 1)` returns the whole string when there is no `#`, without any error. Save the position, compare it with `npos`, and only then use it.
+
+### Split on a separator
+
+Remember where the current piece starts. Find the next separator from there, take the piece, and continue after the separator. When there is no separator left, the last piece runs to the end.
+
+Decide what an empty piece means before you write the loop. In the path `/users//42` you probably want to skip it. In the line `a,,b` it is a field without a value, and dropping it moves every later field.
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -2878,44 +3051,59 @@ concepts: std::string::find, npos, substr, splitting
 #include <string>
 #include <vector>
 
-std::vector<std::string> segments(const std::string& path) {
-    std::vector<std::string> out;
+// Keeps empty pieces: "a,,b" has three.
+std::vector<std::string> split(const std::string& s, char sep) {
+    std::vector<std::string> pieces;
     std::size_t start = 0;
-    while (start <= path.size()) {
-        std::size_t slash = path.find('/', start);  // search from start on
-        if (slash == std::string::npos) slash = path.size();
-        if (slash > start) out.push_back(path.substr(start, slash - start));   // skip empty pieces
-        start = slash + 1;
+    while (true) {
+        std::size_t end = s.find(sep, start);
+        if (end == std::string::npos) {
+            pieces.push_back(s.substr(start));       // the last piece
+            return pieces;
+        }
+        pieces.push_back(s.substr(start, end - start));
+        start = end + 1;
     }
-    return out;
+}
+
+// Removes spaces and tabs at both ends.
+std::string trim(const std::string& s) {
+    std::size_t first = s.find_first_not_of(" \t");
+    if (first == std::string::npos) return "";       // nothing but spaces
+    std::size_t last = s.find_last_not_of(" \t");
+    return s.substr(first, last - first + 1);
 }
 
 int main() {
-    std::string addr = "admin@db.internal:5432";
-    std::size_t at = addr.find('@');
-    std::size_t colon = addr.rfind(':');            // the last ':'
-    assert(at == 5 && colon == 17);
+    std::string s = "admin@db:5432";
+    std::size_t at = s.find('@');
+    std::size_t colon = s.rfind(':');
+    assert(at != std::string::npos && colon != std::string::npos);
+    assert(s.substr(0, at) == "admin");
+    assert(s.substr(at + 1, colon - at - 1) == "db");
+    assert(s.substr(colon + 1) == "5432");
 
-    std::string user = addr.substr(0, at);          // (position, length)
-    std::string host = addr.substr(at + 1, colon - at - 1);
-    std::string port = addr.substr(colon + 1);      // to the end
-    assert(user == "admin" && host == "db.internal" && port == "5432");
-    assert(addr.find('#') == std::string::npos);    // not found
-    assert(addr.starts_with("admin") && addr.ends_with("5432"));
+    std::vector<std::string> fields = split("a,,b,", ',');
+    assert(fields.size() == 4);
+    assert(fields[1].empty() && fields[3].empty());
+    assert(split("", ',').size() == 1);
 
-    auto parts = segments("/users/42//posts");
-    assert(parts.size() == 3 && parts[1] == "42");
-    std::cout << host << ' ' << parts.back() << '\n';
+    assert(trim("  two words\t") == "two words");
+    assert(trim("   ") == "");
+
+    std::cout << fields.size() << ' ' << trim(split("x; y ;z", ';')[1]) << '\n';
 }
 ```
 
-The program prints `db.internal posts`.
+This program prints `4 y`. In `split`, `start` can be equal to `s.size()` after a final separator. `find` then returns `npos`, and `substr(s.size())` is an empty string, so the last empty piece needs no special case.
 
-`find` returns the index of the first match at or after an optional start position, or `std::string::npos` (the largest `std::size_t`) when there is none. `rfind` searches backwards from the end. Compare with `npos` before using the result: `npos + 1` wraps to 0.
+### Practice
 
-`substr(pos, len)` copies at most `len` characters. Without `len` it copies to the end. `pos == size()` gives an empty string, and `pos > size()` throws `std::out_of_range`. For a piece between two indexes `a` (included) and `b` (excluded), the length is `b - a`.
+1. In `split`, change `end - start` to `end`. The check on `fields[1]` fails, because the second argument of `substr` is a length. Undo it.
+2. Search for `'#'` instead of `'@'`. The first `assert` stops the program. Without it, `at + 1` would be 0 and the host would be wrong. Undo it.
+3. Write `std::string file_ending(const std::string& name)`: `"txt"` for `"notes.old.txt"` and `""` for `"README"`.
 
-To split, keep a `start`, find the next delimiter from there, take the piece and continue after the delimiter. Decide what an empty piece means: `segments` drops the one between `//`, while a CSV parser must keep it. Chapter 13 does the same with `std::string_view`, which cuts without copying.
+**Further reading:** [`find`](https://en.cppreference.com/w/cpp/string/basic_string/find), [`substr`](https://en.cppreference.com/w/cpp/string/basic_string/substr)
 
 ## Read a URL query parameter
 id: query_param
@@ -3033,62 +3221,114 @@ int main() {
 ### Editorial
 Every `find` can return `npos`, and every `substr` length is computed from two positions, so most bugs are off-by-one or unchecked `npos`. Two details keep the loop short: `substr(0, npos)` means "to the end", so a piece without `=` is its own name; and looping while `pos <= query.size()` visits the empty piece after a trailing `&`, which matters for the key `""`. Matching `name == key` on the split name, not `find(key)` on the whole query, is what keeps `xy=1` from matching `x`. A `#` before the `?` starts the fragment, so `"/a#?x=1"` has no query: that is why the solution checks `q > end` (with no `#`, `end` is `npos`, larger than any index).
 
-## Read words and build lines
+## Read words and lines
 id: cpp_words
-minutes: 6
-summary: Split on any whitespace with a string stream, and build strings by appending.
-concepts: std::istringstream, operator>>, string building, std::move
+minutes: 8
+summary: Read words, lines and numbers from a string stream, and build lines from words.
+concepts: std::istringstream, operator>>, getline, string building
+
+**Goal:** read text as words or lines instead of characters. You need string streams from *Numbers as text*.
+
+People type two spaces, a tab, or a space at the end of a line. If you split on `' '`, you get empty words and tabs inside words. An input stream treats any run of spaces, tabs and line ends as one gap.
+
+### Read from a string
+
+`std::istringstream` from `<sstream>` reads from a string the way `std::cin` reads from the keyboard. `>>` takes the next value out of the stream.
+
+| Write | Reads | At the end |
+|---|---|---|
+| `while (in >> word)` | One word at a time, skipping spaces, tabs and line ends | The condition is false when no word is left |
+| `while (in >> number)` | One number at a time | Also false when the next word isn't a number |
+| `while (std::getline(in, line))` | One line at a time, without the `\n` | An empty line gives `""`, and the loop goes on |
+| `while (std::getline(in, field, ','))` | Up to the next comma | `"a,b,"` gives two fields: the empty last one is lost |
+
+The read is the condition of the loop. It both reads a value and tells you whether that worked, so the body runs only for values that exist. A loop with `while (!in.eof())` often runs once too often, because the stream notices the end only when a read fails.
+
+### Words or pieces?
+
+| The text | Use |
+|---|---|
+| Words with any spaces between them | `in >> word` |
+| Lines | `std::getline(in, line)` |
+| Fields with a separator, where empty fields matter | `split` from the previous lesson |
+
+### Join words
+
+Put the separator before every word except the first. An empty result tells you that you are at the first word:
+
+```cpp
+for (const std::string& w : words) {
+    if (!joined.empty()) joined += ' ';
+    joined += w;
+}
+```
+
+A loop that collects words into groups needs one more step at the end: the last group is still in your variable when the loop stops, so add it then. In the program below, `pairs` shows this.
+
+### The complete program
 
 ```cpp
 #include <cassert>
 #include <iostream>
 #include <sstream>
 #include <string>
-#include <utility>
 #include <vector>
 
-int main() {
-    std::string text = "  ship\tthe\n\nfix   today ";
+std::vector<std::string> words_of(const std::string& text) {
     std::istringstream in(text);
     std::vector<std::string> words;
     std::string word;
-    while (in >> word) words.push_back(word);       // >> skips spaces, tabs and newlines
-    assert(words.size() == 4 && words[0] == "ship");
+    while (in >> word) words.push_back(word);
+    return words;
+}
 
-    std::string joined;
-    for (const auto& w : words) {
-        if (!joined.empty()) joined += ' ';
-        joined += w;
-    }
-    assert(joined == "ship the fix today");
-
-    // pairs of words per line
+// Two words on each line. An odd last word gets a line of its own.
+std::vector<std::string> pairs(const std::vector<std::string>& words) {
     std::vector<std::string> lines;
-    std::string current;
+    std::string line;
     int count = 0;
-    for (const auto& w : words) {
+    for (const std::string& w : words) {
         if (count == 2) {
-            lines.push_back(std::move(current));
-            current.clear();                        // a moved-from string: clear before reuse
+            lines.push_back(line);
+            line = "";
             count = 0;
         }
-        if (count > 0) current += ' ';
-        current += w;
+        if (count > 0) line += ' ';
+        line += w;
         ++count;
     }
-    if (count > 0) lines.push_back(std::move(current));
-    assert(lines.size() == 2 && lines[1] == "fix today");
-    std::cout << lines[0] << '|' << lines[1] << '\n';
+    if (count > 0) lines.push_back(line);         // the last line
+    return lines;
+}
+
+int main() {
+    std::vector<std::string> words = words_of("  ship\tthe\n\nfix   today ");
+    assert(words.size() == 4);
+    assert(words[1] == "the");
+    assert(words_of("  \n ").empty());
+
+    std::istringstream text("first\n\nthird\n");
+    std::vector<std::string> lines;
+    std::string line;
+    while (std::getline(text, line)) lines.push_back(line);
+    assert(lines.size() == 3);
+    assert(lines[1].empty());
+
+    assert(pairs(words).size() == 2);
+    assert(pairs({}).empty());
+    std::cout << pairs(words)[0] << '|' << pairs(words)[1] << '\n';
 }
 ```
 
-The program prints `ship the|fix today`.
+This program prints `ship the|fix today`.
 
-`std::istringstream` reads from a string the way `std::cin` reads from the terminal. `in >> word` skips any run of whitespace, reads up to the next whitespace and returns the stream, which converts to `false` at the end. Leading, trailing and repeated spaces disappear, and an empty or all-blank text gives no words.
+### Practice
 
-`+=` appends in amortized constant time per character, like `push_back` on a vector. Building a line from the front (`s = w + s`) or calling `s.insert(0, ...)` copies the whole string each time, which is quadratic over a large text.
+1. Remove the line `if (count > 0) lines.push_back(line);`. The last line is missing, and the check on `pairs(words)` fails. Undo it.
+2. Read `"10 20 x 30"` with `while (in >> number)`. The loop stops at `x` after two numbers, and `30` is never read.
+3. Write `int longest_word(const std::string& text)`, which returns the length of the longest word, or 0 if there is none.
 
-`lines.push_back(std::move(current))` hands over the buffer instead of copying it. The moved-from `current` is valid but its contents are unspecified, so `clear()` it before appending again.
+**Further reading:** [`std::getline`](https://en.cppreference.com/w/cpp/string/basic_string/getline), [`std::istringstream`](https://en.cppreference.com/w/cpp/io/basic_istringstream)
 
 ## Wrap text to a width
 id: wrap_text
@@ -3128,16 +3368,16 @@ std::vector<std::string> solve(const std::string& text, int width) {
     std::string line;
     for (std::string w; in >> w;) {
         if (line.empty()) {
-            line = std::move(w);
+            line = w;
         } else if (line.size() + 1 + w.size() <= static_cast<std::size_t>(width)) {
             line += ' ';
             line += w;
         } else {
-            lines.push_back(std::move(line));
-            line = std::move(w);
+            lines.push_back(line);
+            line = w;
         }
     }
-    if (!line.empty()) lines.push_back(std::move(line));
+    if (!line.empty()) lines.push_back(line);
     return lines;
 }
 ```
@@ -3215,15 +3455,62 @@ int main() {
 ```
 
 ### Editorial
-Greedy packing is optimal for "fewest lines" and is what terminals and `fmt` do. `in >> w` handles every kind of whitespace and runs of it, so there is no empty-word case to special-case. Moving the finished line into the vector (`std::move(line)`) avoids copying it; the moved-from string is then reassigned, which is always allowed. Comparing `line.size() + 1 + w.size()` with `width` mixes `size_t` and `int`: cast `width` once, or the compiler warns about a signed/unsigned comparison.
+Greedy packing is optimal for "fewest lines" and is what terminals and `fmt` do. `in >> w` handles every kind of whitespace and runs of it, so there is no empty-word case to special-case. `lines.push_back(line)` copies each finished line once. Chapter 11 shows how `std::move(line)` hands it over without a copy. Comparing `line.size() + 1 + w.size()` with `width` mixes `size_t` and `int`: cast `width` once, or the compiler warns about a signed/unsigned comparison.
 
 ## Format text with std::format
 id: cpp_format
-minutes: 7
+minutes: 8
 summary: Type-safe formatting with placeholders: width, precision, alignment, and checks at compile time.
 concepts: std::format, std::print, format specification, alignment, precision
 
-**Local experiment** · `<format>` is C++20 but arrived late in the libraries: you need GCC 13, Clang 17 or Visual Studio 2019 16.10. The board's oldest graders use GCC 11, so labs can't use it. Build with `g++ -std=c++20 table.cpp -o table`.
+**Goal:** write a whole line of output as one readable pattern. You need the widths and decimals from *Numbers as text*.
+
+With a string stream, a table row becomes a chain of `setw`, `left` and `setprecision`, and you can no longer see what the row looks like. `std::format` puts the layout in one string and the values after it, like Python's `format`.
+
+**Local experiment** · `<format>` is part of C++20 but arrived late in the libraries. You need GCC 13, Clang 17 or Visual Studio 2019 16.10. The board's oldest graders use GCC 11, so the labs can't use it. Save the program below as `table.cpp` and build it with `g++ -std=c++20 table.cpp -o table`.
+
+### A placeholder
+
+Each `{}` takes the next value. Instructions go after a colon:
+
+```text
+{:*>10.2f}
+  │││ │ └── type: f means decimals
+  │││ └──── precision: 2 decimals
+  ││└────── width: 10 characters
+  │└─────── alignment: < left, > right, ^ centre
+  └──────── fill character: *
+```
+
+Every part is optional.
+
+| Write | Result | Meaning |
+|---|---|---|
+| `std::format("{} of {}", 3, 8)` | `3 of 8` | Values in order |
+| `std::format("{0}-{1}-{0}", 1, 2)` | `1-2-1` | Values by number |
+| `std::format("{:.<8}", "api")` | `api.....` | Left, 8 wide, filled with dots. Text is left-aligned by default and numbers right. |
+| `std::format("{:*>8.2f}", 3.14159)` | `****3.14` | Right, 8 wide, 2 decimals |
+| `std::format("{:04}", 42)` | `0042` | Filled with zeros |
+| `std::format("{:#x} {:b}", 255, 5)` | `0xff 101` | Hexadecimal with its prefix, binary |
+| `std::format("{:.{}f}", 2.5, 3)` | `2.500` | The precision is a value too |
+| `std::format("{{}}")` | `{}` | Doubled braces stand for themselves |
+
+### Checked while compiling
+
+`std::format("{:d}", "text")` doesn't compile, because `d` is for whole numbers. Neither does a pattern with more placeholders than values. The older C function `printf` accepts both and then reads the wrong memory, unless a warning stops you.
+
+For this check, the pattern must be a constant. To use a pattern that is only known when the program runs, call `std::vformat`.
+
+### Which one to use
+
+| Tool | Good for | Limits |
+|---|---|---|
+| `std::to_string(n)` | A single whole number | No width or decimals |
+| `std::ostringstream` with `<iomanip>` | Every compiler, including the graders | Long, and most settings stay switched on |
+| `std::format` | New code | Needs a recent library |
+| `std::println("{:>6} ms", t)` | Output to the screen | C++23 |
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -3231,33 +3518,239 @@ concepts: std::format, std::print, format specification, alignment, precision
 #include <iostream>
 #include <string>
 
+std::string row(const std::string& name, int requests, double ms) {
+    return std::format("{:<8}|{:>6}|{:>7.2f}", name, requests, ms);
+}
+
 int main() {
-    std::string row = std::format("{:<8}|{:>6}|{:>7.2f}", "api", 1200, 3.14159);
-    assert(row == "api     |  1200|   3.14");       // left, right, two decimals
+    assert(row("api", 1200, 3.14159) == "api     |  1200|   3.14");
+    assert(std::format("{:*^9}", "mid") == "***mid***");
+    assert(std::format("{0}-{1}-{0}", 1, 2) == "1-2-1");
+    assert(std::format("{:04} {:#x} {:b}", 42, 255, 5) == "0042 0xff 101");
+    assert(std::format("{:.{}f}", 2.5, 3) == "2.500");
+    assert(std::format("{{}}") == "{}");
 
-    assert(std::format("{0}-{1}-{0}", 1, 2) == "1-2-1");      // by position
-    assert(std::format("{:04d} {:#x} {:b}", 42, 255, 5) == "0042 0xff 101");
-    assert(std::format("{:*^9}", "mid") == "***mid***");      // fill, centre, width
-    assert(std::format("{:.{}f}", 2.5, 3) == "2.500");        // precision from an argument
-    assert(std::format("{{}}") == "{}");                      // doubled braces are literal
-
-    std::cout << row << '\n';
+    std::cout << std::format("{:.<8}{:.>6}", "api", 1200) << '\n';
 }
 ```
 
-The program prints `api     |  1200|   3.14`.
+This program prints `api.......1200`. Without a fill character, the gaps are spaces, as in the first `assert`.
 
-A placeholder is `{index:spec}`, and both parts are optional. The spec reads, in order: fill and alignment (`<` left, `>` right, `^` centre), sign, `#` for the alternate form, `0` padding, width, `.precision`, type. Numbers align right by default and text aligns left. It is the same mini-language as Python's `format`.
+### Practice
 
-The format string is checked **while compiling**. `std::format("{:d}", "text")` and a missing argument are compile errors, where `printf` would read garbage. That is why the string must be a constant; for one built at run time use `std::vformat`.
+1. In `row`, change `{:>6}` to `{:6}`. Nothing changes, because numbers are right-aligned by default. Then change `{:<8}` to `{:>8}`: the name moves to the right, and the first check fails. Undo both.
+2. Add a fourth `{}` to the pattern in `row` without a value for it. The program doesn't compile.
+3. Pass the name `"notifications"`. The row grows and the columns no longer line up, because a width never cuts a value. `{:<8.8}` limits text to 8 characters.
 
-Next to the alternatives you already know:
+**Further reading:** [Format specification](https://en.cppreference.com/w/cpp/utility/format/spec)
 
-- `std::cout << std::setw(8) << ...` spreads the format over the statement, and `std::fixed` or `std::hex` stay switched on for everything printed later.
-- `std::to_string(3.14159)` always gives six decimals.
-- `std::ostringstream` with manipulators does the same job on every compiler. The labs use it.
+## Chapter 4 review
+id: cpp_strings_review
+minutes: 5
+summary: Searching, splitting, reading and formatting text on one page, and a routine for text tasks.
+concepts: review, choosing a tool, splitting, formatting
 
-C++23 adds `std::print` and `std::println`, which write directly: `std::println("{:>6} ms", t);`. You can teach `format` your own type by specializing `std::formatter<T>`.
+**Goal:** turn a description of some text into a plan. The next lab combines this chapter with functions and validation.
+
+### Choose the tool
+
+| You need to | Use | Check |
+|---|---|---|
+| Find a character or word | `s.find(x)` | Did you compare with `npos` before using the position? |
+| Take a piece from `a` up to `b` | `s.substr(a, b - a)` | Is the second argument a length? |
+| Remove spaces at the ends | `find_first_not_of`, `find_last_not_of` | What if there are only spaces? |
+| Read words | `while (in >> word)` | |
+| Read lines | `while (std::getline(in, line))` | Can a line be empty? |
+| Split into fields | `find` in a loop | Do you keep empty fields, also at the end? |
+| Join with a separator | Add it before every piece but the first | |
+| Fixed width or decimals | `std::ostringstream` with `setw`, `fixed`, `setprecision` | Is `setw` repeated for each value? |
+
+### A routine for text tasks
+
+1. **Write down one ordinary line and its result.** Then add the odd ones: empty, only spaces, no separator, two separators, separator at the end.
+2. **Cut from large to small:** text into lines, lines into fields, fields into values.
+3. **Give each cut its own function.** `trim` and `split` are easy to check alone.
+4. **Ask whether one pass is enough.** If the first line of the output depends on the last line of the input, read everything first and write afterwards.
+
+## Tidy a settings file
+id: tidy_settings
+difficulty: medium
+minutes: 20
+summary: Clean up the lines of a settings file so that every equals sign is in the same column.
+concepts: mixed practice
+
+A team edits a settings file by hand, and everyone uses different spacing. Write `std::vector<std::string> solve(const std::string& text)`, which returns the lines of the file in a tidy form:
+
+- Remove spaces and tabs at both ends of every line.
+- A **setting** is a line that contains `=` and doesn't start with `#` once trimmed. The key is the part before its first `=` and the value is the part after it, both trimmed.
+- Write each setting as the key, a space, `=`, a space and the value. Add spaces after shorter keys, so that every `=` in the file is in the same column.
+- If the value is empty, the line ends with the `=`.
+- All other lines, including empty ones, stay as they are after trimming.
+
+For example, this text
+
+```text
+# cache
+size=64
+   timeout =  30
+
+path=/a=b
+```
+
+gives these lines:
+
+```text
+# cache
+size    = 64
+timeout = 30
+
+path    = /a=b
+```
+
+Lines are separated by `\n`. A `\n` at the end of the text doesn't start another line, and an empty text has no lines. A key is never empty, and all characters are ASCII.
+
+### Hints
+- When you reach `size=64`, do you already know in which column its `=` belongs?
+- Two small functions do most of the work: one trims a string, one decides whether a trimmed line is a setting.
+- Go through the lines twice. The first pass finds the longest key, and the second writes the settings.
+
+### Starter
+```cpp
+#include <string>
+#include <vector>
+
+std::vector<std::string> solve(const std::string& text) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <sstream>
+#include <string>
+#include <vector>
+
+std::string trim(const std::string& s) {
+    std::size_t first = s.find_first_not_of(" \t");
+    if (first == std::string::npos) return "";
+    std::size_t last = s.find_last_not_of(" \t");
+    return s.substr(first, last - first + 1);
+}
+
+// line is already trimmed.
+bool is_setting(const std::string& line) {
+    return line.find('=') != std::string::npos && line[0] != '#';
+}
+
+std::vector<std::string> solve(const std::string& text) {
+    std::vector<std::string> lines;
+    std::size_t width = 0;                       // length of the longest key
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        line = trim(line);
+        if (is_setting(line)) width = std::max(width, trim(line.substr(0, line.find('='))).size());
+        lines.push_back(line);
+    }
+    for (std::string& out : lines) {
+        if (!is_setting(out)) continue;
+        std::size_t eq = out.find('=');
+        std::string key = trim(out.substr(0, eq));
+        std::string value = trim(out.substr(eq + 1));
+        key.append(width - key.size(), ' ');
+        out = key + " =";
+        if (!value.empty()) out += " " + value;
+    }
+    return lines;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(text):
+    lines = [line.strip(" \t") for line in text.split("\n")]
+    if text == "" or text.endswith("\n"):
+        lines.pop()
+    pairs = [[part.strip(" \t") for part in line.split("=", 1)] if "=" in line and line[0] != "#" else None for line in lines]
+    width = max([len(pair[0]) for pair in pairs if pair], default=0)
+    return [(pair[0].ljust(width) + " = " + pair[1]).rstrip(" ") if pair else line for pair, line in zip(pairs, lines)]
+
+
+CASES = [
+    "# cache\nsize=64\n   timeout =  30\n\npath=/a=b\n",
+    "",
+    "\n",
+    "a=1",
+    "a=1\n",
+    "a=1\n\n",
+    "  \t \nname\t=\tAda Lovelace \t\n",
+    "short=1\na much longer key = 2",
+    "a much longer key = 2\nshort=1",
+    "empty=\nother = x",
+    "empty   =   ",
+    "  # long comment = not a setting\nk=v",
+    "#a=1",
+    "just some words\nk = v",
+    "[a much longer section name]\nk = v",
+    "a==b\nbb = = c",
+    "a = 1 # note = kept",
+    "\n\n\nx=1",
+]
+
+
+def cases():
+    rng = random.Random(4)
+    out = [{"text": text} for text in CASES]
+    gap = lambda: rng.choice(["", "", " ", "  ", "\t", " \t "])
+    word = lambda: "".join(rng.choice("abcxyz_.") for _ in range(rng.randrange(1, 12)))
+    for _ in range(25):
+        lines = []
+        for _ in range(rng.randrange(1, 9)):
+            kind = rng.random()
+            if kind < 0.65:
+                body = word() + gap() + "=" + gap() + rng.choice(["", word(), word() + " " + word(), word() + "=" + word()])
+            else:
+                body = rng.choice(["", "# " + word(), "#" + word() + "=" + word(), word()])
+            lines.append(gap() + body + gap())
+        out.append({"text": "\n".join(lines) + rng.choice(["", "\n"])})
+    return out
+
+
+def build():
+    return Problem(slug='tidy_settings', title='Tidy a settings file', difficulty='medium',
+                   summary='mixed practice', params=['text'], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto text = gym::as<std::string>(args[0]);
+        return gym::timed([&] { return solve(text); });
+    });
+}
+```
+
+### Editorial
+The column of the first `=` depends on the longest key, which may be on the last line. One pass can't know it, so the solution reads all lines first and writes the settings in a second pass.
+
+`trim` is used three times: for the line, the key and the value. `is_setting` is used in both passes. If each pass had its own version of the rule, one could count a comment's key and the other not, and the columns would be too wide.
+
+Three details decide the odd cases:
+
+- `find('=')` returns the first `=`, so the value of `path=/a=b` keeps the second one.
+- `is_setting` looks for `=` first. An empty line has none, so `line[0]` is never read there.
+- The space after `=` belongs to the value. Adding it only for a non-empty value avoids an invisible space at the end of the line.
+
+`std::getline` already follows the rule about the final `\n`: it returns no extra line after it. `append(n, ' ')` adds the missing spaces. `std::left` with `std::setw(width)` in a string stream does the same.
 
 # 5 · Arrays, pointers and memory
 Addresses, pointer arithmetic, the stack and the heap: what the containers hide.

@@ -176,6 +176,7 @@
 "tests/test_cpp_course_mutants.py::test_rejects[tail_log]": 47.4,
 "tests/test_cpp_course_mutants.py::test_rejects[thread_pool]": 141.0,
 "tests/test_cpp_course_mutants.py::test_rejects[throttle]": 40.9,
+"tests/test_cpp_course_mutants.py::test_rejects[tidy_settings]": 35.0,
 "tests/test_cpp_course_mutants.py::test_rejects[to_json]": 47.3,
 "tests/test_cpp_course_mutants.py::test_rejects[token_bucket]": 30.9,
 "tests/test_cpp_course_mutants.py::test_rejects[top_k_latency]": 18.3,

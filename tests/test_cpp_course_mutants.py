@@ -100,10 +100,22 @@ MUTANTS = {
         "cuts the value at its last equals sign": ("part.substr(eq + 1)", "part.substr(part.rfind('=') + 1)"),
     },
     "wrap_text": {
-        "forgets the last line": ("if (!line.empty()) lines.push_back(std::move(line));", ""),
+        "forgets the last line": ("if (!line.empty()) lines.push_back(line);", ""),
         "forgets the space when measuring": ("line.size() + 1 + w.size()", "line.size() + w.size()"),
         "a full line is too long": ("<= static_cast<std::size_t>(width)", "< static_cast<std::size_t>(width)"),
         "a long word leaves an empty line before it": ("if (line.empty()) {", "if (line.empty() && w.size() <= static_cast<std::size_t>(width)) {"),
+    },
+    "tidy_settings": {
+        "splits at the last equals sign": ("std::size_t eq = out.find('=');", "std::size_t eq = out.rfind('=');"),
+        "treats a comment as a setting": (" && line[0] != '#'", ""),
+        "leaves a space after an empty value": ("if (!value.empty()) out", "out"),
+        "aligns only with the lines above": ("        lines.push_back(line);", "        if (is_setting(line)) {\n            std::string key = trim(line.substr(0, line.find('=')));\n"
+                                             "            line = key + std::string(width - key.size(), ' ') + line.substr(line.find('='));\n        }\n        lines.push_back(line);",
+                                             "std::string key = trim(out.substr(0, eq));", "std::string key = out.substr(0, eq);",
+                                             "key.append(width - key.size(), ' ');", ""),
+        "drops empty lines": ("        lines.push_back(line);", "        if (!line.empty()) lines.push_back(line);"),
+        "keeps tabs": ('first_not_of(" \\t")', 'first_not_of(" ")', 'last_not_of(" \\t")', 'last_not_of(" ")'),
+        "measures the key with its spaces": ("trim(line.substr(0, line.find('='))).size()", "line.find('=')"),
     },
     "rotate_left": {
         "k larger than n": ("k %= n;", ""),
