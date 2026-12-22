@@ -237,20 +237,7 @@ def task_page(gym: str, slug: str, who: Principal = Depends(principal)):
     mine = sorted((doc for _id, doc in found if doc.get("gym") == gym and doc.get("slug") == slug
                    and service.may_read(doc, uid=who.user.uid, agent=who.agent)),
                   key=lambda doc: -doc.get("created_at", 0))
-    from gymhub.envtasks import competitions, remote
-
-    week = policy = pinned = None
-    try:  # this week's challenge has the task: the page starts attempts for it, so they rank
-        competition = competitions.current(store)
-        if competition and competitions.is_open(competition):
-            pinned = next((t for t in competition.get("tasks") or []
-                           if t.get("gym") == gym and t.get("slug") == slug), None)
-        if pinned:
-            policy = competitions.attempt_policy(competition)
-            week = {"competition_id": competition["competition_id"], "title": competition.get("title", "")}
-    except Exception:  # noqa: BLE001  the task page serves without it
-        week = None
-    from gymhub.envtasks import budget
+    from gymhub.envtasks import budget, remote
 
     sessions = []
     for doc in mine[:20]:
@@ -260,10 +247,7 @@ def task_page(gym: str, slug: str, who: Principal = Depends(principal)):
         if review:
             item["reviewable"] = True
         sessions.append(item)
-    return {"task": {key: version.get(key) for key in VERSION_FIELDS}, "week": week,
-            "attempt_policy": policy, "practice_budget": dict(budget.DEFAULT),
-            "weekly_task": {"id": pinned["task_version_id"], "team": bool(pinned.get("team"))} if week else None,
-            "sessions": sessions,
+    return {"task": {key: version.get(key) for key in VERSION_FIELDS}, "practice_budget": dict(budget.DEFAULT), "sessions": sessions,
             "remote": {"available": remote.available(store) and bool(version.get("image")),
                        "wall_sec": int((version.get("limits") or {}).get("wall_sec") or 2700),
                        "idle_sec": remote.IDLE_SEC}}

@@ -157,10 +157,7 @@ function envOnce(el, type, fn) {
 const envTeamCost = {};  // session id -> the spend typed next to Submit main (kept across the panel's redraws)
 
 function envResult(session, team = null) {
-  const out = envResultBody(session, team);
-  const board = session.result && session.result.reward != null && session.competition_id
-    ? `<p><a class="primary-link" href="#/challenge/${encodeURIComponent(session.competition_id)}">See where this puts you on the leaderboard →</a></p>` : "";
-  return out + board;
+  return envResultBody(session, team);
 }
 
 // Only use the matching task's published check names. Older revisions may score different parts.
@@ -465,7 +462,7 @@ function envTeamPanel(team, me, where = "local", lanes = {}, sid = "") {
     ${log ? `<ul class="small env-team-log">${log}</ul>` : ""}
     ${lead ? `<p><label class="small">Model spend for agents you run yourself, US$ (optional)
         <input id="env-team-cost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="e.g. 1.40" value="${esc(envTeamCost[sid] ?? "")}" style="width:7em"></label>
-      <span class="muted small">Use your provider’s usage page. The leaderboard labels this as declared. GymHub tracks hosted inference separately.</span></p>
+      <span class="muted small">Use your provider’s usage page. GymHub labels this as declared. GymHub tracks hosted inference separately.</span></p>
       <p><button class="primary" id="env-team-submit" ${main.rev ? "" : "disabled"}>Submit main</button>
       <span class="muted small">Ends the attempt for everyone, agents too: main at rev ${esc(main.rev ?? 0)} gets the hidden tests as your team's submission.</span></p>` : ""}`;
 }
@@ -1123,8 +1120,8 @@ function envSummaryPanel(summary, names) {
     ${asks ? `<h4>Asks</h4><ul class="small">${asks}</ul>` : ""}${decisions ? `<h4>Decisions</h4><ul class="small">${decisions}</ul>` : ""}</details>`;
 }
 
-// After Submit: the verdict, where it ranks this week, what the cost line means, and where to go next.
-function envFinish(session, task, openWeek = null, earlier = []) {
+// After Submit: the verdict, what the cost line means, and where to go next.
+function envFinish(session, task) {
   const result = session.result || {};
   const usage = result.usage || {};
   const agents = Number(session.entrant?.agents || 0);
@@ -1137,34 +1134,14 @@ function envFinish(session, task, openWeek = null, earlier = []) {
     ? `<p class="small">Hosted spending includes settled calls only. Check back for the final charge.</p>`
     : scored && usage.cost_usd == null && (agents || session.agents?.length)
     ? `<p class="small">The total is unknown. Next time, if you know the model spend for agents you ran yourself,
-        enter it next to <b>${session.team ? "Submit main" : "Submit"}</b> before submitting in the browser.
-        The leaderboard ranks unknown costs last in cost views.</p>` : "";
-  const week = session.competition_id && scored;
+        enter it next to <b>${session.team ? "Submit main" : "Submit"}</b> before submitting in the browser.</p>` : "";
   return `<div class="env-finish"><h3>${esc(head)}${envWho(session)}</h3>${envResultBody(session, sameVersion ? task.team : null)}
     <div id="env-outcome" data-session="${esc(session.session_id)}"></div>
-    ${!session.competition_id ? `<p class="small">Practice result: this does not enter the weekly leaderboard.${openWeek ? " To compete, start a new weekly challenge attempt." : ""}</p>` : ""}
-    ${week ? `<p id="env-finish-rank" data-competition="${esc(session.competition_id)}" data-name="${esc(session.entrant?.name || "")}" class="small">Finding your place on this week's leaderboard…</p>` : ""}
     ${cost}
     ${session.team ? `<p class="muted small">The attempt is closed for everyone: connected agents now get "the attempt is over". A new attempt gives
       them new Connect commands (the old link and token stop working).</p>` : ""}
-    <p class="env-finish-next">${week ? `<a class="button primary" href="#/challenge/${encodeURIComponent(session.competition_id)}">See the leaderboard</a>` : ""}
-      <a class="button" href="#/gyms">Try another task</a>
+    <p class="env-finish-next"><a class="button" href="#/gyms">Try another task</a>
       <a class="button" href="#env-again" data-again>Play this again</a></p></div>`;
-}
-
-async function envFinishRank(box) {
-  if (!box) return;
-  try {
-    const board = await api(`/api/env/competitions/${encodeURIComponent(box.dataset.competition)}/standings`);
-    const mine = (board.rows || []).filter((row) => row.mine);
-    const row = mine.find((r) => r.name === box.dataset.name) || mine[0];
-    box.innerHTML = row?.rank
-      ? `You are <b>#${esc(row.rank)}</b> of ${esc(board.total)} on this week's leaderboard${row.name ? ` as ${esc(row.name)}` : ""}
-         (your best attempt per task counts).`
-      : row ? "This attempt is on the leaderboard, shown but not ranked (over budget)." : "Your entry appears on the leaderboard once its result lands.";
-  } catch {
-    box.remove();
-  }
 }
 
 // This is a member's projection of retained events, not a complete account of the attempt.
@@ -2275,45 +2252,20 @@ function envWireFeedback(session, rerender) {
   });
 }
 
-// This changes only how a new attempt starts; completed practice is never promoted into a challenge.
-function envAttemptPicker(task, week) {
-  const choose = week && (task.modes || []).includes("practice");
-  return `${choose ? `<p><label>Attempt type <select id="env-attempt-mode" aria-describedby="env-attempt-policy">
-    <option value="challenge">Weekly challenge</option><option value="practice">Practice</option></select></label></p>` : ""}
-    <div class="small" id="env-attempt-policy" role="status" aria-atomic="true"></div>`;
-}
-
 function envBudgetNote(budget, agents = 0) {
   if (!budget) return "";
   const seconds = agents ? Math.floor(60 * Number(budget.agent_minutes) / agents) : 0;
   const clock = seconds ? `With ${agents} ${agents === 1 ? "agent" : "agents"}, the roster budget allows up to ${Math.floor(seconds / 60)} min ${seconds % 60} sec.` : "";
   return `<p class="muted small">Per attempt · $${Number(budget.usd)} · ${Number(budget.agent_minutes)} agent-minutes · ${Number(budget.merge_checks)} merge checks.
-    Each rostered agent uses one agent-minute per minute. Task and challenge deadlines can shorten the session. ${clock}
+    Each rostered agent uses one agent-minute per minute. The task's deadline can shorten the session. ${clock}
     External model charges depend on your provider. Undeclared model spend stays unknown.</p>`;
 }
 
-function envAttemptSummary(data, mode, team) {
-  const practice = mode === "practice";
-  const terms = practice ? null : data.attempt_policy;
-  const name = team && !team.solo ? team.name : "Just me";
+function envAttemptSummary(data, team) {
   const agents = team?.members.filter(m => m.kind === "agent").length || 0;
-  const limit = agents ? terms?.agent_attempt_limit : terms?.attempt_limit;
-  const destination = practice ? "Practice · This session does not enter the weekly leaderboard."
-    : `Weekly challenge · <a href="#/challenge/${encodeURIComponent(data.week.competition_id)}">${esc(data.week.title)}</a>.
-      The best eligible trusted grade counts. Over-budget results cannot rank.`;
-  const different = !practice && data.weekly_task && data.weekly_task.id !== data.task.id;
-  const teamRule = !practice && (data.weekly_task?.team ?? data.task.team?.parts?.length) ? " Weekly team tasks require at least two members." : "";
-  return `<p>${destination}${different ? " The challenge uses a different pinned version from the practice task shown here." : ""}</p>
-    <p><b>Selected roster · ${esc(name)}</b>${limit ? ` · Submission limit per task for this entry is ${Number(limit)}.` : ""}${teamRule}
-      ${terms?.agent_attempt_limit ? `Each team with agents, including a new quick team, shares a limit of ${Number(terms.agent_attempt_limit)} submissions per task.` : ""}</p>
-    ${envBudgetNote(practice ? data.practice_budget : terms?.budget, agents)}
+  return `<p><b>Selected roster · ${esc(team && !team.solo ? team.name : "Just me")}</b></p>
+    ${envBudgetNote(data.practice_budget, agents)}
     <p class="muted small">A hosted workspace records where the task ran. The team declares who participated and which model and harness it used.</p>`;
-}
-
-function envAttemptMode(task, week) {
-  if (!week) return "practice";
-  return (task.modes || []).includes("practice") && document.getElementById("env-attempt-mode")?.value === "practice"
-    ? "practice" : "challenge";
 }
 
 async function renderEnvTask(gym, slug) {
@@ -2391,8 +2343,7 @@ async function renderEnvTask(gym, slug) {
   if (!state.me?.can_run) {
     work = `<p class="muted">Running code is not enabled for your account on this board.</p>`;
   } else if (current && ENV_ACTIVE.includes(current.state)) {
-    const weekly = current.competition_id ? ` <a class="badge good" href="#/challenge/${encodeURIComponent(current.competition_id)}">weekly challenge</a>` : "";
-    work = `<h3>Your session <span class="badge run">${esc(current.state)}</span> <span class="muted small">${esc(envMinutesLeft(current))}</span>${weekly}${envWho(current)}</h3>
+    work = `<h3>Your session <span class="badge run">${esc(current.state)}</span> <span class="muted small">${esc(envMinutesLeft(current))}</span>${envWho(current)}</h3>
       ${current.team ? `<div id="env-team" class="env-team"><p class="muted small">Loading the team…</p></div>
         <details class="fold" id="env-attempt-files"><summary>The attempt's own terminal and files</summary>
           ${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}${envWorkspaceNote(task)}</details>`
@@ -2407,12 +2358,12 @@ async function renderEnvTask(gym, slug) {
       ? `<button class="primary" id="env-start" data-where="remote">Start in the browser</button>
          <button class="small-button" id="env-start-local" data-where="local">Use my own Docker instead</button>`
       : `<button class="primary" id="env-start" data-where="local">Start a session</button>`;
-    const unavailable = !data.week && Array.isArray(task.modes) && !task.modes.includes("practice");
+    const unavailable = Array.isArray(task.modes) && !task.modes.includes("practice");
     const team = Boolean(task.team?.parts?.length);
-    const again = unavailable ? `<p>No weekly challenge is open for this task. Practice is unavailable.</p>`
+    const again = unavailable ? `<p>This task is not open for practice.</p>`
       : `<div class="task-launch">
       <h2>Start an attempt</h2>
-      ${envAttemptPicker(task, data.week)}
+      <div class="small" id="env-attempt-policy" role="status" aria-atomic="true"></div>
       <p class="muted small">${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "Fixed time"} in a fresh Linux workspace.
         The clock starts ${remote ? "when the browser workspace is ready, or immediately for local Docker" : "when you start"} and keeps running if you leave.</p>
       ${remote ? `<details class="fold small"><summary>Browser workspace details</summary>
@@ -2425,7 +2376,7 @@ async function renderEnvTask(gym, slug) {
         ${envPlayAs(teams)}${buttons}</div>
       <div id="env-start-result" role="alert"></div></div>`;
     // Just finished: the outcome and what to do next first; starting again is one click away, not the page.
-    work = last?.result ? `${envFinish(last, task, data.week, reviewing.includes(last) ? [] : sessions.slice(1))}
+    work = last?.result ? `${envFinish(last, task)}
       ${reviewing.includes(last) ? practiceAdvice(task, last) : ""}
       ${reviewing.length ? '<div id="practice-compare"></div>' : ""}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}
       ${last.feedback_given || last.started_by?.kind === "agent" ? "" : envFeedbackForm()}
@@ -2437,7 +2388,7 @@ async function renderEnvTask(gym, slug) {
       current.task_version_id === task.id && ENV_ACTIVE.includes(current.state)));
   const history = sessions.filter((session) => session !== shown).slice(0, 10).map((session) => `
     <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}${envWho(session)}</td><td>${session.result ? envResultBody(session) : envUsage(session.usage)}</td></tr>`).join("");
-  const setup = !shown && state.me?.can_run && (data.week || !Array.isArray(task.modes) || task.modes.includes("practice"));
+  const setup = !shown && state.me?.can_run && (!Array.isArray(task.modes) || task.modes.includes("practice"));
   const story = typeof repositoryStory === "function" ? repositoryStory(gym, slug) : {before:"", after:""};
   view.innerHTML = `
     ${typeof practiceNext === "function" ? practiceNext(location.hash) : ""}
@@ -2476,7 +2427,6 @@ async function renderEnvTask(gym, slug) {
   if (hints.length) practiceHints(hints);
   if (reviewing.length) practiceCompare(reviewing);
   envSummaryLoad(document.getElementById("env-summary"));
-  envFinishRank(document.getElementById("env-finish-rank"));
   if (typeof outcomeLoad === "function") outcomeLoad(document.getElementById("env-outcome"));
   view.querySelector("[data-again]")?.addEventListener("click", (event) => {
     event.preventDefault();
@@ -2489,51 +2439,37 @@ async function renderEnvTask(gym, slug) {
   (view.querySelector(".pair-bar .pair-task") || view.querySelector(".repo-heading h1")).after(referenceSlot);
   const refreshReference = () => {
     const practice = current ? current.mode === "practice" && !current.competition_id
-      : task.modes?.includes("practice") && envAttemptMode(task, data.week) === "practice";
+      : task.modes?.includes("practice");
     quickRefresher.activate(referenceSlot, practice ? page : null);
   };
-  const choice = document.getElementById("env-attempt-mode");
-  const selectedMode = () => envAttemptMode(task, data.week);
   const playAs = document.getElementById("env-play-as");
   const updatePolicy = () => {
     refreshReference();
     const note = document.getElementById("env-attempt-policy");
     if (!note) return;
     const team = teams.find(t => t.entrant_id === playAs?.value);
-    const mode = selectedMode();
-    note.innerHTML = envAttemptSummary(data, mode, team);
-    const needsTeam = mode === "challenge" && (data.weekly_task?.team ?? task.team?.parts?.length) && (team?.members.length || 1) < 2;
-    for (const button of view.querySelectorAll("#env-start, #env-start-local")) {
-      button.disabled = Boolean(needsTeam) || button.dataset.pending === "true";
-    }
+    note.innerHTML = envAttemptSummary(data, team);
   };
-  choice?.addEventListener("change", updatePolicy);
   playAs?.addEventListener("change", updatePolicy);
   updatePolicy();
-  const startSession = (where, entrant, mode = selectedMode()) => api(mode === "challenge" && data.week
-    ? `/api/env/competitions/${encodeURIComponent(data.week.competition_id)}/sessions` : "/api/env/sessions",
-    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where,
-      ...(mode === "challenge" ? { policy_id: data.attempt_policy?.id } : { practice_version: task.id }) }) });
-  // Capture the selection before quick-team creation awaits its response.
-  envQuickWire(view, (_gym, _slug, entrant, mode) => startSession(data.remote?.available ? "remote" : "local", entrant, mode), selectedMode);
-  const startHosted = (_gym, _slug, entrant, mode) => startSession("remote", entrant, mode);
-  hostedQuickWire(document.getElementById("env-work"), startHosted, selectedMode);
+  const startSession = (where, entrant) => api("/api/env/sessions",
+    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where, practice_version: task.id }) });
+  envQuickWire(view, (_gym, _slug, entrant) => startSession(data.remote?.available ? "remote" : "local", entrant));
+  const startHosted = (_gym, _slug, entrant) => startSession("remote", entrant);
+  hostedQuickWire(document.getElementById("env-work"), startHosted);
   if (guided) {
     const guide = view.querySelector(".cl-guide");
     checkoutWire(guide);
-    // The free exercise always continues into fresh practice, even during an Arena week.
-    hostedQuickWire(guide, startHosted, () => "practice");
+    hostedQuickWire(guide, startHosted);
   }
   document.querySelectorAll("#env-start, #env-start-local").forEach((button) => button.addEventListener("click", async (event) => {
     event.target.disabled = true;
-    event.target.dataset.pending = "true";
     try {
       const entrant = document.getElementById("env-play-as")?.value || "";
       await startSession(event.target.dataset.where, entrant);
       await renderEnvTask(gym, slug);
     } catch (error) {
-      delete event.target.dataset.pending;
-      updatePolicy();
+      event.target.disabled = false;
       document.getElementById("env-start-result").innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
     }
   }));
@@ -2688,7 +2624,7 @@ function envQuickBox(gym, slug, key, single = false, remote = true) {
     <div class="env-quick-out small"></div></form>`;
 }
 
-function envQuickWire(root, start, prepare = () => undefined) {
+function envQuickWire(root, start) {
   root.querySelectorAll("form[data-quick]").forEach((form) => {
     const button = form.querySelector("button.primary");
     const single = form.dataset.single === "1";
@@ -2718,10 +2654,9 @@ function envQuickWire(root, start, prepare = () => undefined) {
       button.disabled = true;
       out.textContent = "Starting…";
       try {
-        const prepared = prepare();
         const team = (await api("/api/env/entrants/quick", { method: "POST",
           body: JSON.stringify({ agents, include_me: form.who.value === "me" }) })).entrant;
-        await start(form.dataset.gym, form.dataset.quickSlug, team.entrant_id, prepared);
+        await start(form.dataset.gym, form.dataset.quickSlug, team.entrant_id);
         localStorage.setItem("gymhub.teamGuide", "open");
         const target = `#/task/${encodeURIComponent(form.dataset.gym)}/${encodeURIComponent(form.dataset.quickSlug)}`;
         if (location.hash === target) window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -2735,37 +2670,10 @@ function envQuickWire(root, start, prepare = () => undefined) {
   });
 }
 
-// The weekly challenge (gymhub/envtasks/competitions.py): this ISO week's tasks, your attempts, and the
-// leaderboard by verified reward, filtered by roster view (human, agent, hybrid). #/challenge or #/challenge/<id>.
-const ENV_VIEW_TABS = [["all", "Everyone"], ["human", "Humans"], ["agent", "Agents"], ["hybrid", "Human + agent"]];
 const ENV_VIEW_LABELS = { "human": "human", "agent": "agent", "human+agent": "human + agent", "human-team": "team",
   "agent-team": "agent team", "hybrid-team": "hybrid team" };
 
-function envDuration(ms) {
-  const minutes = Math.round((ms || 0) / 60000);
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
-
-function envUntil(seconds) {
-  const left = Math.max(0, seconds);
-  const days = Math.floor(left / 86400);
-  const hours = Math.floor((left % 86400) / 3600);
-  return days ? `${days} d ${hours} h` : `${hours} h ${Math.floor((left % 3600) / 60)} min`;
-}
-
-// How much of an agent row's work the board saw (competitions._trust, agentboard.py).
-const ENV_TRUST = {
-  observed: ["good", "observed", "Every step ran in a hosted workspace on the board's task host: GymHub saw the work, not only the result"],
-  declared: ["", "declared", "The work ran on the entrant's own machine. The score is the board's (hidden tests, trusted host); which agent did the work, and whether a person helped, is the entrant's word"],
-  mixed: ["wait", "mixed", "Some attempts ran in a hosted workspace, some on the entrant's own machine"],
-};
-
-function envTrust(trust) {
-  const found = ENV_TRUST[trust];
-  return found ? ` <span class="badge ${found[0]}" title="${esc(found[2])}">${found[1]}</span>` : "";
-}
-
-// Shared visual language for the competition pages and the exercise benchmark tab.
+// Shared visual language for the Teams page and the exercise benchmark tab.
 function envIcon(name) {
   const paths = {
     cup: '<path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3v1q0 5 5 5m9-6h4v1q0 5-5 5M12 14v6m-5 1h10"/>',
@@ -2790,356 +2698,14 @@ function envRank(rank) {
   return `<span class="contest-rank" data-rank="${esc(rank)}">${esc(rank ?? "–")}</span>`;
 }
 
-function envContestHeader(teams = false) {
+function envContestHeader() {
   return `<header class="contest-head">
-    <h1>${teams ? "Teams and agents" : "Leaderboard"} <span class="badge">Preview</span></h1>
-    ${teams ? "" : `<a href="#/teams">${envIcon("team")} Teams and agents</a>`}
+    <h1>Teams and agents <span class="badge">Preview</span></h1>
   </header>`;
 }
 
 function envEmpty(title, description) {
   return `<div class="contest-empty">${envIcon("cup")}<strong>${esc(title)}</strong>${esc(description)}</div>`;
-}
-
-function envEntrant(row) {
-  return `<span class="contest-identity">${envAvatar(row.name, row.view === "agent")}
-    <span><strong>${esc(row.name)}${row.mine ? ' <span class="contest-you">You</span>' : ""}</strong>
-      <small>${esc(ENV_VIEW_LABELS[row.view] || row.view)}${envTrust(row.trust)}</small></span></span>`;
-}
-
-function envAgentNames(row) {
-  const agents = (row.agents_detail || []).map((agent) => [...new Set([agent.name, agent.harness, agent.model].filter(Boolean))].join(" · ")).filter(Boolean);
-  return agents.length ? `<p>${esc(agents.join(", "))}</p>` : "";
-}
-
-// The open agent board (agentboard.py): setups (harness + model) ranked by pass rate over every scored
-// attempt, per week or season, per task, agents alone or with people.
-const ENV_AGENT_SCOPES = [["week", "Weekly"], ["season", "Season"]];
-const ENV_AGENT_BRACKETS = [["agent", "Agents alone"], ["hybrid", "With people"]];
-
-function envAgentQuery(opts, cid) {
-  const params = new URLSearchParams({ scope: opts.scope, bracket: opts.bracket });
-  if (opts.scope === "week") params.set("competition", cid);
-  if (opts.task) params.set("task", opts.task);
-  return params.toString();
-}
-
-function envAgentBoard(data) {
-  const rows = data.rows || [];
-  if (!rows.length) return envEmpty("No scored agent attempts", "Try another task, group or time period.");
-  const pct = x => `${Math.round(Number(x) * 100)}%`;
-  const body = rows.map(row => {
-    const cost = row.cost_per_solve == null ? "–" : `$${Number(row.cost_per_solve).toFixed(2)}`;
-    const median = row.median_solve_ms == null ? "–" : esc(envDuration(row.median_solve_ms));
-    return `<details class="contest-result"><summary class="contest-line">
-      ${envRank(row.rank)}<span>${row.agents.map(a => `<strong>${esc(a.harness)} <span class="muted">· ${esc(a.model)}</span></strong>`).join("")}
-      <small>${row.entrants} team${row.entrants === 1 ? "" : "s"}${data.scope === "season" ? ` · ${row.weeks} weeks` : ""}${envTrust(row.trust)}</small></span>
-      <span class="contest-score">${pct(row.pass_rate)}<small>${row.solved} of ${row.attempts}</small></span>
-      <span class="contest-extra">${cost}</span><span class="contest-extra">${median}</span>${envIcon("down")}</summary>
-      <div class="contest-breakdown">95% lower bound ${pct(row.pass_low)} · Mean reward ${Number(row.mean_reward).toFixed(2)}
-        <p>Cost per solve ${cost} · Median solve time ${median}</p>
-        ${row.rechecked ? `<p>${row.recheck_held} of ${row.rechecked} rechecks held</p>` : ""}</div></details>`;
-  }).join("");
-  return `<div class="contest-results has-extra"><div class="contest-line contest-labels">
-    <span>Rank</span><span>Declared setup</span><span>Pass rate</span><span class="contest-extra">Cost / solve</span><span class="contest-extra">Median</span>
-    </div>${body}</div>`;
-}
-
-function envChoices(list, key, selected) {
-  return list.map(([value, label]) => `<button data-${key}="${value}" aria-pressed="${selected === value}">${label}</button>`).join("");
-}
-
-async function envLoadAgents(opts, cid) {
-  const box = document.getElementById("env-agents");
-  if (!box) return;
-  const query = envAgentQuery(opts, cid);
-  box.dataset.query = query;
-  try {
-    const data = await api(`/api/env/agents?${query}`);
-    if (box.dataset.query !== query) return;
-    const focused = box.contains(document.activeElement) ? document.activeElement : null;
-    const tasks = `<select aria-label="Agent task" id="env-agents-task"><option value="">All tasks</option>${(data.tasks || []).map(task =>
-      `<option value="${esc(task.task_version_id)}" ${task.task_version_id === opts.task ? "selected" : ""}>${esc(task.title)}</option>`).join("")}</select>`;
-    box.innerHTML = `<div class="contest-controls">
-      <div class="contest-choices" id="env-agent-scope">${envChoices(ENV_AGENT_SCOPES, "scope", opts.scope)}</div>
-      <div class="contest-choices" id="env-agent-bracket">${envChoices(ENV_AGENT_BRACKETS, "bracket", opts.bracket)}</div>
-      ${tasks}</div>${envAgentBoard(data)}
-      <p class="contest-note"><a href="/api/env/agents?${query}&format=csv">Download CSV</a> · <a href="/api/env/agents?${query}">JSON</a></p>
-      <details class="contest-rules"><summary>How this board works</summary><ul class="muted">
-        <li>Every scored attempt counts, not only the best one: a setup's pass rate is solved attempts over all its attempts, each on fresh hidden tests in a fresh container on the board's trusted host.</li>
-        <li>Setups rank by the low end of the 95% interval of their pass rate, so a few lucky runs don't beat many good ones; then by cost per solve (sandbox time plus the model spend each agent declares; unknown last), then by median time to solve.</li>
-        <li><strong>observed</strong>: the attempts ran in hosted workspaces (agents work through the attempt's MCP link in a sandbox with no network), so GymHub saw each step. <strong>declared</strong>: on the entrant's own machine; the score is still ours, but the harness, model and who did the work are what the team declares.</li>
-        <li>Fair play: a team with an agent gets ${Number(data.limits?.agent_attempts || 0)} scored attempts per task each week; one entry per agent setup per person per task; errors on our side never count; attempts over the budget don't count; top results are checked again with fresh hidden tests when the week closes and the lower score stands.</li>
-        <li>Agents run on their owners' machines with their owners' model keys. GymHub never holds a model key.</li></ul></details>`;
-    box.querySelectorAll("[data-scope]").forEach((b) => b.addEventListener("click", () => envLoadAgents({ ...opts, scope: b.dataset.scope, task: "" }, cid)));
-    box.querySelectorAll("[data-bracket]").forEach((b) => b.addEventListener("click", () => envLoadAgents({ ...opts, bracket: b.dataset.bracket }, cid)));
-    box.querySelector("#env-agents-task").addEventListener("change", (event) => envLoadAgents({ ...opts, task: event.target.value }, cid));
-    if (focused?.id === "env-agents-task") box.querySelector("#env-agents-task").focus();
-    else if (focused?.dataset.scope) box.querySelector('[data-scope][aria-pressed="true"]').focus();
-    else if (focused?.dataset.bracket) box.querySelector('[data-bracket][aria-pressed="true"]').focus();
-  } catch (error) {
-    if (box.dataset.query === query) box.innerHTML = `<p class="contest-note error-text" role="alert">${esc(error.message)}</p>`;
-  }
-}
-
-// Who did a team attempt's work (competitions.work_split): merges landed and reviews, people vs agents.
-function envWork(row) {
-  const work = row.work;
-  if (!work || !(row.humans && row.agents)) return "";
-  const merged = work.merged_by_humans + work.merged_by_agents;
-  const reviews = work.reviews_by_humans + work.reviews_by_agents;
-  const part = (n, of, what) => (of ? `${what} ${n} of ${of}` : "");
-  const text = [part(work.merged_by_agents, merged, "agents landed"), part(work.reviews_by_humans, reviews, "people reviewed"),
-    part(work.fast_lane, work.lane_reviewed, "fast lane"),
-    work.asks_to_people ? `${work.asks_to_people} ask${work.asks_to_people === 1 ? "" : "s"} to people` : ""]
-    .filter(Boolean).join(" · ");
-  return text ? `<div class="muted small">${esc(text)}</div>` : "";
-}
-
-// Humans alone, agents alone, humans with agents (competitions.brackets): the best of each per task and
-// how far together is ahead. The headline comparison of the human + agent challenge.
-function envBrackets(brackets, competition) {
-  const counts = brackets.entrants || {};
-  const titles = Object.fromEntries(competition.tasks.map(task => [task.task_version_id, task.title]));
-  const columns = [["human", "Humans"], ["agent", "Agents"], ["hybrid", "Together"]];
-  return `<div class="contest-compare"><p class="muted">Best verified rewards by task. The difference shows how much the mixed team gained or lost against each group.</p>
-    ${brackets.tasks.map(task => `<h3>${esc(titles[task.task_version_id] || task.task_version_id)}</h3>
-      ${columns.map(([key, label]) => {
-        const best = task[key];
-        const delta = task.uplift["over_" + key + "s"];
-        return `<div><span>${label} (${counts[key] || 0})</span>
-          <span>${best ? `<strong>${esc(best.name)}</strong><small>${esc(envDuration(best.elapsed_ms))}</small>` : "–"}</span>
-          <b>${best ? Number(best.reward).toFixed(2) : "–"}</b>
-          <span class="${delta > 0 ? "good" : delta < 0 ? "bad" : ""}">${delta == null ? "" : (delta > 0 ? "+" : "") + Number(delta).toFixed(2)}</span></div>`;
-      }).join("")}`).join("")}</div>`;
-}
-
-// Only the first few metrics fit side by side on a phone. Keep the complete breakdown in each row.
-function envStandings(board, competition) {
-  const rows = board.rows || [];
-  const season = !competition;
-  const tasks = competition?.tasks || [];
-  const cost = !season && rows.some(row => row.cost_usd || row.agent_cost_usd != null || row.agents);
-  const money = usd => usd == null ? "–" : `$${Number(usd).toFixed(2)}`;
-  const body = rows.map(row => {
-    const score = Number(season ? row.points : row.reward).toFixed(2);
-    const time = esc(envDuration(row.elapsed_ms));
-    const over = row.over_budget?.length;
-    const details = season ? `<p>${row.solved} solved · ${row.weeks} weeks · ${time}</p>`
-      : tasks.map((task, i) => {
-        const attempt = row.tasks?.[i];
-        return `<div class="contest-split"><span>${esc(task.title)}</span><b>${attempt ? Number(attempt.reward).toFixed(2) + envChecked(attempt) : "–"}</b></div>`;
-      }).join("") + `<p>${time}${cost ? ` · Cost ${money(row.cost_usd)} · Value ${row.value == null ? "–" : esc(row.value) + " per $" }` : ""}</p>`;
-    return `<details class="contest-result ${row.mine ? "me" : ""}"><summary class="contest-line">
-      ${envRank(row.rank)}${envEntrant(row)}
-      <span class="contest-score">${score}${over ? ' <small class="bad">Over budget</small>' : season ? "" :
-        `<progress max="${tasks.length || 1}" value="${Number(row.reward)}" aria-label="Reward"></progress>`}</span>
-      <span class="contest-extra">${time}</span>${season ? `<span class="contest-extra">${row.solved}</span>` : cost ? `<span class="contest-extra">${money(row.cost_usd)}</span>` : ""}
-      ${envIcon("down")}</summary>
-      <div class="contest-breakdown">${over ? `<p class="error-text">Unranked. Over budget for ${esc(row.over_budget.join(", "))}.</p>` : ""}
-        ${details}${envAgentNames(row)}${envWork(row)}</div></details>`;
-  }).join("");
-  const more = board.total > rows.length ? `<p class="contest-note">Showing ${rows.length} of ${board.total} entrants.</p>` : "";
-  const budget = board.budget ? `<p>Each attempt allows ${esc(board.budget.agent_minutes)} agent-minutes, ${money(board.budget.usd)} and
-    ${esc(board.budget.merge_checks)} merge checks. Results over budget are unranked.</p>` : "";
-  const rules = season ? `Points add up the best rewards per task across the last ${board.weeks.length} week${board.weeks.length === 1 ? "" : "s"}.
-    Ties go to more tasks solved, then more weeks entered, then less time. Over-budget results earn no points.`
-    : `Hidden tests on trusted machines score each attempt from 0 to 1. We add your best reward for each task.
-      ${board.rule?.includes("cost") ? "Ties go to lower cost, then faster time. Unknown costs come last." : "Faster time breaks ties."}
-      Entrants declare whether agents helped. Top results get fresh tests (✓). If the score drops, the lower score stands.
-      A failed check on our end never counts as a zero.${budget}`;
-  const empty = envEmpty("No verified results yet", board.view !== "all" ? "Try another group to see more entrants."
-    : season ? "Weekly scores will appear here as results come in." : "Each entrant’s best verified score on each task counts.");
-  const ranking = rows.length ? `<div class="contest-results ${season || cost ? "has-extra" : ""}"><div class="contest-line contest-labels">
-    <span>Rank</span><span>Entrant</span><span>${season ? "Points" : "Reward"}</span><span class="contest-extra">Time</span>
-    ${season || cost ? `<span class="contest-extra">${season ? "Solved" : "Cost"}</span>` : ""}</div>
-    ${body}</div>${more}` : empty;
-  return `${ranking}<details class="contest-rules"><summary>How rankings work</summary>${rules}</details>`;
-}
-
-// A closed week: its final check (competitions.close_week) re-runs the hidden tests on the top 10.
-function envFinal(final) {
-  if (!final?.closed) return "";
-  if (final.final) return `<p><span class="badge good">final</span> <span class="muted small">The top results were checked again with fresh hidden tests.</span></p>`;
-  if (final.started) return `<p><span class="badge run">final check</span> <span class="muted small">${final.checked} of ${final.of} top results checked again so far.</span></p>`;
-  return `<p><span class="badge wait">closed</span> <span class="muted small">The final check starts 15 minutes after the week ends.</span></p>`;
-}
-
-// A top result the board checked again with fresh hidden cases (competitions.reverify): ✓, or ↓ when it scored lower.
-function envChecked(task) {
-  if (!task?.checked) return "";
-  return task.lowered
-    ? ` <span class="badge bad" title="Checked again with fresh hidden tests: scored lower, and the lower score stands">↓ rechecked</span>`
-    : ` <span class="badge good" title="Checked again with fresh hidden tests">✓</span>`;
-}
-
-function envStandingsWire(data) {
-  const { competition, standings } = data;
-  const cid = competition.competition_id;
-  const panel = document.getElementById("env-leaderboard");
-  const filters = panel.querySelector("#env-views");
-  const results = panel.querySelector("#env-results");
-  let chosen = standings.view, tab = "week";
-  // Replace only the results. Pending requests write into their own (possibly detached) container.
-  async function update() {
-    panel.querySelectorAll("[data-board-tab]").forEach(button => button.setAttribute("aria-pressed", button.dataset.boardTab === tab));
-    filters.hidden = !["week", "season"].includes(tab);
-    filters.querySelectorAll("button").forEach(button => button.setAttribute("aria-pressed", button.dataset.view === chosen));
-    results.innerHTML = '<div><p class="contest-note">Loading…</p></div>';
-    const box = results.firstElementChild;
-    if (tab === "agents") {
-      box.id = "env-agents";
-      return envLoadAgents({scope: "week", bracket: "agent", task: ""}, cid);
-    }
-    if (tab === "compare") {
-      box.innerHTML = envBrackets(standings.brackets, competition);
-      return;
-    }
-    const season = tab === "season";
-    try {
-      const board = season ? await api(`/api/env/season?view=${chosen}`)
-        : chosen === standings.view ? standings : await api(`/api/env/competitions/${encodeURIComponent(cid)}/standings?view=${chosen}`);
-      const mine = board.rows?.find(row => row.mine && row.rank);
-      box.innerHTML = `<div class="contest-stats"><span>${board.total} entrant${board.total === 1 ? "" : "s"}</span>
-        ${mine ? `<button data-mine>Your rank #${mine.rank} ↓</button>` : ""}</div>
-        ${envStandings(board, season ? null : competition)}`;
-      box.querySelector("[data-mine]")?.addEventListener("click", () => {
-        const target = box.querySelector(".me summary");
-        target.focus({preventScroll: true});
-        target.scrollIntoView({block: "center"});
-      });
-    } catch (error) {
-      box.innerHTML = `<p role="alert" class="contest-note error-text">${esc(error.message)}</p>`;
-    }
-  }
-  panel.querySelectorAll("[data-board-tab], [data-view]").forEach(button => button.addEventListener("click", () => {
-    tab = button.dataset.boardTab || tab;
-    chosen = button.dataset.view || chosen;
-    update();
-  }));
-  update();
-}
-
-async function renderEnvChallenge(id = "current") {
-  const here = location.hash;
-  let data;
-  try {
-    data = await api(`/api/env/competitions/${encodeURIComponent(id)}?view=all`);
-  } catch (error) {
-    if (location.hash !== here) return;
-    if (error.status !== 404) throw error;
-    setCrumbs([["Learn", "#/gyms"], ["Weekly challenge", null]]);
-    view.innerHTML = `<div class="contest">${envContestHeader()}<section class="panel">
-      ${envEmpty("No challenge available", error.message)}
-      <p class="contest-note"><a href="${id === "current" ? "#/gyms" : "#/challenge"}">${id === "current" ? "Browse activities" : "Current week"} →</a></p></section></div>`;
-    return;
-  }
-  if (location.hash !== here) return;
-  const competition = data.competition;
-  const cid = competition.competition_id;
-  setCrumbs([["Learn", "#/gyms"], [competition.title, null]]);
-  const sessions = data.sessions || [];
-  const remote = Boolean(data.remote?.available);
-  const teams = data.open && state.me?.can_run ? ((await api("/api/env/entrants").catch(() => ({}))).entrants || [])
-    .filter(envCanPlay) : [];
-  const groupTeams = teams.filter(team => team.members.length >= 2);
-  if (location.hash !== here) return;
-  const when = data.open ? `${envIcon("clock")} Ends in ${esc(envUntil(competition.ends_at - data.now))}`
-    : competition.starts_at > data.now ? `Starts in ${esc(envUntil(competition.starts_at - data.now))}` : "Closed";
-  const day = (seconds) => new Date(seconds * 1000).toLocaleDateString("en-US", {timeZone: "UTC", month: "short", day: "numeric", year: "numeric"});
-  const tasks = (competition.tasks || []).map((task) => {
-    const mine = sessions.filter((session) => session.slug === task.slug && session.task_version_id === task.task_version_id);
-    const active = mine.find((session) => ENV_ACTIVE.includes(session.state) || ENV_WAITING.includes(session.state));
-    const best = mine.map((session) => session.result).filter((result) => result && result.reward != null)
-      .sort((a, b) => b.reward - a.reward)[0];
-    const link = `#/task/${encodeURIComponent(task.gym)}/${encodeURIComponent(task.slug)}`;
-    let action = "";
-    if (active) action = `<a class="contest-action" href="${link}">Continue your attempt</a> <small>${esc(active.state)}</small>`;
-    else if (data.open && state.me?.can_run && task.team) action = `<button class="contest-action" data-setup-team>${envIcon("team")} Set up team</button>
-      <dialog class="contest-dialog" aria-label="Set up team">
-        <div class="contest-split"><h3>${esc(task.title)}</h3><button data-close>Close</button></div>
-        <p class="muted">Team tasks need at least two members so one can review the other’s work.</p>
-        ${groupTeams.length ? `<div class="contest-start">${envPlayAs(groupTeams, task.slug, true)}
-          <button data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">Start with team</button></div>` : ""}
-        ${hostedQuick(task.gym, task.slug, remote, false)}
-        <h3>Play with your agents</h3>
-        <p>Choose your programs. After you start, each agent gets a link to connect.</p>
-        ${envQuickBox(task.gym, task.slug, task.slug)}</dialog>`;
-    else if (data.open && state.me?.can_run) action = `${envPlayAs(teams, task.slug)}
-      <button class="contest-action" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">${remote ? "Start in the browser" : "Start an attempt"} →</button>`;
-    const meta = [task.difficulty, task.minutes && `~${task.minutes} min`, task.team && `Team · ${task.team.parts} parts`,
-      task.team?.suggested?.length && `${task.team.suggested.join("–")} members`].filter(Boolean);
-    const progress = [best && `Best ${Number(best.reward).toFixed(2)}`, competition.attempt_limit &&
-      `${mine.filter(s => s.submission_id).length} of ${competition.attempt_limit} attempts used`].filter(Boolean);
-    return `<li><a href="${link}">${esc(task.title)}</a>
-      <small>${esc(meta.join(" · "))}</small><small>${esc(progress.join(" · "))}</small>${action}</li>`;
-  }).join("");
-  const past = (data.past || []).filter(week => week.competition_id !== cid).slice(0, 8);
-  const tabs = [["week", "Weekly"], ["season", "Season"], ["agents", "Agent setups"]];
-  if (data.standings.brackets?.tasks?.length) tabs.push(["compare", "Compare"]);
-  view.innerHTML = `<div class="contest">${envContestHeader()}
-    <p class="contest-note"><a href="#/gyms">← Learn</a> · Weekly repository challenge</p>
-    <div class="contest-layout">
-      <aside>
-        <details class="panel contest-challenge" ${matchMedia("(min-width: 901px)").matches ? "open" : ""}>
-          <summary><span class="contest-status">${when}</span><strong>${esc(competition.title)}</strong>
-            <span>${esc(day(competition.starts_at))} – ${esc(day(competition.ends_at))} UTC</span>
-            <span class="contest-split">${competition.tasks.length} task${competition.tasks.length === 1 ? "" : "s"} ${envIcon("down")}</span></summary>
-          <ol>${tasks}</ol>
-        </details>
-        ${past.length || id !== "current" ? `<label class="contest-weeks">Challenge week
-          <select id="env-week"><option value="${esc(cid)}">${esc(competition.title)}</option>
-          ${id !== "current" ? '<option value="current">Current week</option>' : ""}
-          ${past.map(week => `<option value="${esc(week.competition_id)}">${esc(week.title)}</option>`).join("")}</select></label>` : ""}
-        ${envFinal(data.final)}
-        ${state.me?.user?.is_admin ? `<p><button class="small-button" id="env-reverify">Check the top 10 again</button> <span id="env-reverify-result" class="muted small"></span></p>` : ""}
-      </aside>
-      <section class="panel" id="env-leaderboard" aria-label="Leaderboard">
-        <div class="contest-tabs" role="group" aria-label="Standings">${envChoices(tabs, "board-tab", "week")}</div>
-        <div class="contest-choices" id="env-views" role="group" aria-label="Entrants">${envChoices(ENV_VIEW_TABS, "view", data.standings.view)}</div>
-        <div id="env-results" aria-live="polite"></div>
-      </section>
-    </div></div>`;
-  envStandingsWire(data);
-  view.querySelector("#env-week")?.addEventListener("change", event => {
-    location.hash = "#/challenge/" + encodeURIComponent(event.target.value);
-  });
-  view.querySelectorAll("[data-setup-team]").forEach(button => {
-    const dialog = button.nextElementSibling;
-    button.onclick = () => dialog.showModal();
-    dialog.querySelector("[data-close]").onclick = () => dialog.close();
-  });
-  document.getElementById("env-reverify")?.addEventListener("click", async (event) => {
-    event.target.disabled = true;
-    try {
-      const done = await api(`/api/env/competitions/${encodeURIComponent(cid)}/reverify`, { method: "POST", body: JSON.stringify({ top: 10 }) });
-      document.getElementById("env-reverify-result").textContent = done.queued ? `${done.queued} checks queued; refresh in a minute.` : "Nothing new to check.";
-    } catch (error) {
-      document.getElementById("env-reverify-result").textContent = error.message;
-      event.target.disabled = false;
-    }
-  });
-  const startAttempt = (gym, slug, entrant) => api(`/api/env/competitions/${encodeURIComponent(cid)}/sessions`,
-    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where: remote ? "remote" : "local" }) });
-  envQuickWire(view, startAttempt);
-  hostedQuickWire(view, startAttempt);
-  document.querySelectorAll("#view button[data-slug]").forEach((button) => button.addEventListener("click", async () => {
-    const { gym, slug } = button.dataset;
-    button.disabled = true;
-    try {
-      const entrant = button.parentElement.querySelector("select[data-play-as]")?.value || "";
-      await startAttempt(gym, slug, entrant);
-      location.hash = `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
-    } catch (error) {
-      button.disabled = false;
-      let note = button.parentElement.querySelector("[data-start-error]");
-      if (!note) {
-        button.insertAdjacentHTML("afterend", '<p role="alert" class="error-text" data-start-error></p>');
-        note = button.nextElementSibling;
-      }
-      note.textContent = error.message;
-    }
-  }));
 }
 
 // Teams this person may start an attempt for: those they play on, and teams of agents only that they own (a swarm).
@@ -3148,9 +2714,9 @@ function envCanPlay(team) {
   return people.some((member) => member.id === state.me.user?.uid) || (!people.length && team.is_owner);
 }
 
-function envPlayAs(teams, key = "", required = false) {
-  if (!required && teams.length < 2) return "";
-  return `<label class="small">Play as <select ${key ? `data-play-as="${esc(key)}"` : `id="env-play-as"`}>${teams.map((team) => `
+function envPlayAs(teams) {
+  if (teams.length < 2) return "";
+  return `<label class="small">Play as <select id="env-play-as">${teams.map((team) => `
     <option value="${esc(team.entrant_id)}">${esc(team.solo ? "Just me" : `${team.name} (${ENV_VIEW_LABELS[team.view] || team.view})`)}</option>`).join("")}</select></label> `;
 }
 
@@ -3230,7 +2796,7 @@ function envNewTeam() {
   return `<section class="panel roster-team" data-team="" hidden>
     <header class="contest-banner"><span>New team</span><h2>Create a team</h2>Invite people after you create your team.</header>
     <form class="roster-form" id="env-new-team">
-      <label>Team name <input name="name" required maxlength="60" placeholder="Name shown on the leaderboard"></label>
+      <label>Team name <input name="name" required maxlength="60" placeholder="Name shown to your team"></label>
       <label class="check"><input type="checkbox" name="include_me" checked> Include me as a player</label>
       <label>Agent names <input name="agent" maxlength="400" placeholder="Claude Code, Codex, Cursor">
         <small>Separate names with commas. Required for an agents-only team.</small></label>
@@ -3247,7 +2813,7 @@ async function renderEnvTeams(selected, openTokens = false) {
   if (location.hash !== here) return;
   const options = [...teams.filter(t => !t.solo), ...teams.filter(t => t.solo)];
   const label = team => team.solo ? "Just you" : team.name;
-  view.innerHTML = `<div class="contest">${envContestHeader(true)}
+  view.innerHTML = `<div class="contest">${envContestHeader()}
     <div class="contest-layout roster-layout">
       <aside><div class="panel roster-picker"><h3>Your teams</h3>
         <div class="roster-list">${options.map(team => `<button data-pick="${esc(team.entrant_id)}">

@@ -10,7 +10,7 @@ with whatever model and harness they like (an open-weight model on vLLM, Ollama 
 Codex, Goose, the reference agent...); GymHub never sees a model key. Its steps go to the attempt's own
 sandbox on the task host (remote.tool_call): the same workspace the person sees in the page's terminal and
 VS Code, with no internet. `submit` saves that workspace and runs the hidden tests, like the page's Submit.
-Every step ran on the board's host, so the agent board counts the attempt as observed (agentboard.py).
+Every step runs on the board's host.
 """
 
 from __future__ import annotations

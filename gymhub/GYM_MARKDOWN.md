@@ -358,6 +358,13 @@ in the same fence, each below a line `//@ specs/Lib.antt`, `//@ proofs/Invariant
 inputs outside the precondition with `ValueError`. For a mutable argument, return
 `[receipt, final_byte]` from the Python reference.
 
+To let the learner write the contract, use `ensures { ⊤ }` and no `requires` in the starter. The solution then has the
+contract that you expect, and any other one passes too if the body keeps it and a caller can prove the reference's
+answer of every case from it alone. Only the cases show that a contract says too little, so include each boundary.
+Such a lab returns `u8`. A solution's body can hold helper functions, types, `mod name { }`, `use`, lifetimes and
+character literals. Strings, quoted braces, `--`, `{-`, block comments, macros of its own, `extern` and `mod name;` are
+refused, since the grader has to find the same braces as the compiler.
+
 A fenced block in `### Starter` or `### Solution` goes to that language's file (the fence names the language; the gym's
 `langs:` must include it). `file=<path>` in a fence's info string puts it at that path instead: under `starter/` or
 `solution/` in those sections, under the exercise's directory in `### Files`. `problem.py` defines the grader; see
