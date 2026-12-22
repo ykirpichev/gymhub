@@ -147,6 +147,14 @@ def test_arena_runs_only_when_arena_changes(repo, monkeypatch):
     assert not ci.for_base("base")["pytest"]["full"]
 
 
+@pytest.mark.parametrize("path", ["gyms.lock", "tests/fixtures/benchmarks/native-current.json"])
+def test_native_task_ids_checked_on_pin_or_fixture_change(repo, monkeypatch, path):
+    monkeypatch.setattr(subprocess, "check_output", lambda command: path.encode())
+    plan = ci.for_base("base")
+    assert "tests/test_benchmark_native.py" in plan["pytest"]["files"].split()
+    assert plan["pytest"]["full"] and not plan["native"] and not plan["bounded"]
+
+
 def test_firestore_workflow_starts_for_every_arena_path():
     yaml = pytest.importorskip("yaml")
     from pathlib import Path
