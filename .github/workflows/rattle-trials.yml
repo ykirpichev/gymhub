@@ -2,7 +2,7 @@ name: rattle trials
 on:
   push:
     branches: ["claude/**"]
-    paths: ["deploy/rattle/trials/**"]
+    paths: ["deploy/rattle/trials/**", ".github/workflows/rattle-trials.yml"]
 permissions:
   contents: read
 concurrency:
