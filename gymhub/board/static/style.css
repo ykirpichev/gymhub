@@ -430,6 +430,8 @@ a.primary-link { background: var(--good); color: white; border-color: var(--good
 /* A long identifier in inline code (torch.nn.functional.scaled_dot_product_attention) wraps instead of widening the page on phones. */
 .q-choice > span, .q-order-text, .q-match-row > span, .q-match-options li { min-width: 0; }
 .question-page :not(pre) > code { overflow-wrap: anywhere; }
+/* A table on a phone scrolls sideways instead of cutting words and names like IndexError in two. */
+.question-page .markdown :is(th, td), .question-page .markdown td > code { overflow-wrap: normal; }
 .q-actions { margin-top: 12px; }
 .q-result { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .q-feedback p { margin: 8px 0 0; }
