@@ -1,9 +1,9 @@
 "use strict";
-// VS Code-style workspace for one gym: explorer, preview + code editor groups, output panel, status bar.
+// VS Code-style workspace for one gym: side panel (coach or problem list), preview + code editor groups,
+// output panel, status bar.
 // Uses helpers from app.js (api, esc, md, ago, statusBadge, langState, actionLabel, loadMonaco,
 // readDraft, writeDraft, state). Loaded before app.js; only called after it has run.
 
-const IDE_GYM_ICONS = { gpu: "GPU", llm: "LLM", algo: "ALG" };
 const FILE_ICONS = { cuda: "CU", cpp: "C++", rust: "RS", rattle: "RT", pytorch: "PY", python: "PY", triton: "TR", md: "M↓", hints: "?", editorial: "✎" };
 
 async function renderIde(gymId, slug) {
@@ -17,6 +17,8 @@ async function renderIde(gymId, slug) {
     progress: { exercises: {} },
     cache: new Map(), // slug -> {problem, progress, jobs}
     expanded: new Set([slug]),
+    openTracks: new Set(), // chapters unfolded in the problem list
+    side: "coach", // coach | problems
     codeTabs: [], // {id, slug, lang, name}
     active: null, // id of active code tab
     preview: "problem", // problem | hints
@@ -25,15 +27,18 @@ async function renderIde(gymId, slug) {
     viewStates: new Map(),
     activeJob: null,
     panelTab: "output",
-    sidebar: true,
+    sidebar: innerWidth > 900, // narrow windows show it over the code, on request
     panel: true,
     disposed: false,
   };
+  try { if (localStorage.getItem("gymhub:ide-side") === "problems") ide.side = "problems"; } catch {}
   state.ide = ide;
   state.cleanup = () => {
     ide.disposed = true;
     document.body.classList.remove("ide-mode");
-    document.body.style.removeProperty("--coach-split");
+    const feedback = document.querySelector(".ide-status .feedback-launch");
+    if (feedback) document.body.append(feedback);
+    document.removeEventListener("pointerdown", closeCourses);
     window.removeEventListener("keydown", onKey, true);
     state.editor?.setModel(null);
     for (const model of ide.models.values()) model.dispose();
@@ -55,31 +60,41 @@ async function renderIde(gymId, slug) {
   view.innerHTML = `
     <div class="ide">
       <div class="ide-title">
-        <a href="#/" class="ide-home" title="Control board">◆ GymHub</a>
+        <a href="#/" class="ide-home" title="Home">◆ GymHub</a>
+        <button id="ide-toggle-sidebar" class="ide-switch" aria-controls="ide-sidebar" title="Show or hide the coach and problem list (Ctrl+B)">☰</button>
         <div class="ide-title-center" id="ide-title"></div>
         <span id="ide-refresher"></span>
-        <button id="ide-coach-toggle" class="ide-switch" aria-controls="ide-coach" aria-expanded="false">Coach</button>
         <button id="ide-simple" class="ide-switch" title="Back to the simple editor (remembered in this browser)">Simple view</button>
         <span id="ide-runner" class="ide-title-right"></span>
       </div>
       <div class="ide-body">
-        <nav class="ide-activity">
-          ${gyms
-            .map(
-              (gym) => `<a href="#/gym/${esc(gym.id)}" class="ide-act ${gym.id === ide.gym.id ? "active" : ""}" data-gym="${esc(gym.id)}" title="${esc(gym.title)}">${esc(IDE_GYM_ICONS[gym.id] || gym.id.slice(0, 3).toUpperCase())}</a>`
-            )
-            .join("")}
-          <div class="spacer"></div>
-          <button class="ide-act" id="ide-toggle-sidebar" title="Toggle sidebar (Ctrl+B)">☰</button>
-          <a class="ide-act" href="#/" title="Control board">⌂</a>
-        </nav>
-        <aside class="ide-sidebar" id="ide-sidebar">
-          <div class="ide-side-head">EXPLORER</div>
-          <div class="ide-side-section">${esc((ide.gym.title || gymId).toUpperCase())}</div>
-          <div id="ide-mastery"></div>
-          <div class="ide-tree" id="ide-tree"></div>
+        <aside class="ide-sidebar ${ide.sidebar ? "" : "hidden"}" id="ide-sidebar" aria-label="Coach and problems">
+          <div class="ide-side-head">
+            <details class="ide-course" id="ide-course">
+              <summary title="Switch course">${esc(ide.gym.title || gymId)}</summary>
+              <nav aria-label="Courses">
+                <a href="#/gyms">All courses</a>
+                ${gyms.map((gym) => `<a href="#/gym/${esc(gym.id)}" ${gym.id === ide.gym.id ? 'aria-current="page"' : ""}>${esc(gym.title)}</a>`).join("")}
+              </nav>
+            </details>
+            <button data-step="-1" aria-label="Previous problem">‹</button>
+            <span id="ide-position"></span>
+            <button data-step="1" aria-label="Next problem">›</button>
+          </div>
+          <div class="ide-side-tabs" role="tablist" aria-label="Side panel">
+            <button role="tab" id="ide-side-coach" data-side="coach" aria-controls="ide-coach">Coach</button>
+            <button role="tab" id="ide-side-problems" data-side="problems" aria-controls="ide-problems">Problems</button>
+          </div>
+          <section class="ide-coach" id="ide-coach" role="tabpanel" aria-labelledby="ide-side-coach">
+            <div class="ide-coach-body" id="ide-coach-body"></div>
+          </section>
+          <section class="ide-problems" id="ide-problems" role="tabpanel" aria-labelledby="ide-side-problems">
+            <button class="ide-find" id="ide-find" title="Ctrl+P">Find a problem or file…</button>
+            <div id="ide-mastery"></div>
+            <div class="ide-tree" id="ide-tree"></div>
+          </section>
         </aside>
-        <div class="ide-resizer v" data-resize="sidebar"></div>
+        <div class="ide-resizer v ${ide.sidebar ? "" : "hidden"}" data-resize="sidebar"></div>
         <section class="ide-main">
           <div class="ide-groups" id="ide-groups">
             <div class="ide-group preview" id="ide-preview-group">
@@ -126,11 +141,6 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
             <div class="ide-cases cases hidden" id="ide-cases"></div>
           </div>
         </section>
-        <div class="ide-resizer v hidden" data-resize="coach"></div>
-        <aside id="ide-coach" class="ide-coach hidden" aria-label="Exercise coach">
-          <header><strong>Coach</strong><button aria-label="Close coach" id="ide-coach-close">×</button></header>
-          <div class="ide-coach-body" id="ide-coach-body"></div>
-        </aside>
       </div>
       <footer class="ide-status">
         <span id="st-gym"></span>
@@ -149,6 +159,13 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     </div>`;
 
   const $ = (id) => document.getElementById(id);
+  // Comment and Report float over other pages; here they would cover the side panel.
+  const feedback = document.querySelector(".feedback-launch");
+  if (feedback) $("st-pos").before(feedback);
+  function closeCourses(event) {
+    if (!event.target.closest("#ide-course")) $("ide-course")?.removeAttribute("open");
+  }
+  document.addEventListener("pointerdown", closeCourses);
   const referenceSlot = $("ide-refresher");
   let tryButton = null; // "Try in browser" (browser-run.js), set up with the other buttons below
 
@@ -183,7 +200,11 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     }
     let html = "";
     for (const [track, problems] of tracks) {
-      html += `<div class="ide-tree-track">${esc(track)}</div>`;
+      const unfolded = tracks.size === 1 || ide.openTracks.has(track);
+      const done = problems.filter((problem) => exerciseState(ide.progress, overview.tests_changed, problem).solved).length;
+      html += `<button class="ide-tree-track" data-track="${esc(track)}" aria-expanded="${unfolded}">
+        <span class="twisty">${unfolded ? "▾" : "▸"}</span><span class="name">${esc(track)}</span><span>${done}/${problems.length}</span></button>`;
+      if (!unfolded) continue;
       for (const problem of problems) {
         if (externalStep(problem)) {
           const mark = exerciseState(ide.progress, overview.tests_changed, problem);
@@ -224,10 +245,38 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
         }
       }
     }
+    const focused = $("ide-tree").contains(document.activeElement) ? document.activeElement.dataset.track : null;
     $("ide-tree").innerHTML = html;
+    if (focused) $("ide-tree").querySelector(`[data-track="${CSS.escape(focused)}"]`)?.focus();
+    renderPosition();
+  }
+
+  // Previous and next follow the course order, with the level and activity filters picked on the course page.
+  const courseItems = () => courseSelection(ide.gym.id, ide.slug, ide.gym, ide.problems);
+  function renderPosition() {
+    const items = courseItems();
+    const index = items.findIndex((problem) => problem.slug === ide.slug);
+    $("ide-position").textContent = `${index + 1} / ${items.length}`;
+    document.querySelector('[data-step="-1"]').disabled = index <= 0;
+    document.querySelector('[data-step="1"]').disabled = index >= items.length - 1;
+  }
+  for (const button of document.querySelectorAll(".ide-side-head [data-step]")) {
+    button.addEventListener("click", () => {
+      const items = courseItems();
+      const target = items[items.findIndex((problem) => problem.slug === ide.slug) + Number(button.dataset.step)];
+      if (!target) return;
+      if (externalStep(target)) location.hash = courseHref(ide.gym.id, target.slug);
+      else openExercise(target.slug);
+    });
   }
 
   $("ide-tree").addEventListener("click", async (event) => {
+    const track = event.target.closest("[data-track]")?.dataset.track;
+    if (track !== undefined) {
+      if (!ide.openTracks.delete(track)) ide.openTracks.add(track);
+      renderTree();
+      return;
+    }
     const node = event.target.closest(".ide-node[data-slug]");
     if (!node) return;
     const target = node.dataset.slug;
@@ -240,8 +289,10 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
       renderTree();
       return;
     }
-    if (node.dataset.kind === "code") await openCode(target, node.dataset.lang);
-    else {
+    if (node.dataset.kind === "code") {
+      await openCode(target, node.dataset.lang);
+      if (innerWidth <= 900) setSidebar(false);
+    } else {
       await selectExercise(target);
       showPreview(node.dataset.kind);
     }
@@ -319,7 +370,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   }
 
   function showPreview(kind) {
-    if (innerWidth <= 1050) toggleCoach(false);
+    if (innerWidth <= 900) setSidebar(false);
     ide.preview = kind;
     setPreviewVisible(true);
     renderPreview();
@@ -376,11 +427,18 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   });
   state.editor = editor;
   let refreshCoach;
-  function toggleCoach(open) {
-    $("ide-coach").classList.toggle("hidden", !open);
-    grip("coach").classList.toggle("hidden", !open);
-    $("ide-coach-toggle").setAttribute("aria-expanded", String(open));
-    if (!open) return;
+  function showSide(name) {
+    ide.side = name;
+    for (const tab of document.querySelectorAll(".ide-side-tabs [data-side]")) {
+      const active = tab.dataset.side === name;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      $(tab.getAttribute("aria-controls")).classList.toggle("hidden", !active);
+    }
+    if (name === "problems") {
+      $("ide-tree").querySelector(".ide-node.current")?.scrollIntoView({block:"nearest"});
+      return;
+    }
     if (refreshCoach) return refreshCoach();
     refreshCoach = exerciseCoach.mount($("ide-coach-body"), ide.gym, () => {
       const tab = activeTab();
@@ -395,8 +453,24 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
       if (!ide.hintsShown.get(tab.slug)) $("ide-hint-next")?.click();
     });
   }
-  $("ide-coach-toggle").onclick = () => toggleCoach($("ide-coach").classList.contains("hidden"));
-  $("ide-coach-close").onclick = () => { toggleCoach(false); editor.focus(); };
+  function openCoach() {
+    setSidebar(true);
+    showSide("coach");
+  }
+  const sideTabs = document.querySelector(".ide-side-tabs");
+  function pickSide(name) {
+    showSide(name);
+    try { localStorage.setItem("gymhub:ide-side", name); } catch {}
+  }
+  sideTabs.addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-side]");
+    if (tab) pickSide(tab.dataset.side);
+  });
+  sideTabs.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    pickSide(ide.side === "coach" ? "problems" : "coach");
+    sideTabs.querySelector('[aria-selected="true"]').focus();
+  });
   document.fonts?.ready.then(() => monaco.editor.remeasureFonts());
 
   function dirty(tab) {
@@ -552,6 +626,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
       scope.coding = (scope.reading.kind || "code") === "code";
       mountExerciseCases();
       ide.expanded.add(target);
+      ide.openTracks.add(ide.problems.find((problem) => problem.slug === target)?.track);
       history.replaceState(null, "", courseHref(ide.gym.id, target));
       renderPreview();
       renderRuns();
@@ -626,7 +701,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
         const actions = [];
         const problem = ide.cache.get(tab.slug).problem;
         const offer = exerciseCoach.reviewOffer(ide.gym, problem, attempt, () => {
-          toggleCoach(true);
+          openCoach();
           return $("ide-coach-body");
         });
         if (offer) actions.push(offer);
@@ -757,18 +832,13 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     document.querySelector('[data-resize="panel"]').classList.toggle("hidden", !ide.panel);
   }
 
-  function toggleSidebar() {
-    if (innerWidth <= 1380 && !$("ide-coach").classList.contains("hidden")) {
-      toggleCoach(false);
-      if (ide.sidebar) return;
-    }
-    setSidebar(!ide.sidebar);
-  }
+  const toggleSidebar = () => setSidebar(!ide.sidebar);
 
   function setSidebar(show) {
     ide.sidebar = show;
     $("ide-sidebar").classList.toggle("hidden", !ide.sidebar);
     document.querySelector('[data-resize="sidebar"]').classList.toggle("hidden", !ide.sidebar);
+    $("ide-toggle-sidebar").setAttribute("aria-expanded", String(show));
   }
 
   document.querySelector(".ide-panel-tabs").addEventListener("click", (event) => {
@@ -779,22 +849,9 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   $("ide-toggle-sidebar").addEventListener("click", toggleSidebar);
 
   const grip = kind => document.querySelector(`[data-resize="${kind}"]`);
-  bindPaneGrip(grip("sidebar"), $("ide-sidebar"), "Explorer", 160, 660);
+  bindPaneGrip(grip("sidebar"), $("ide-sidebar"), "Side panel", 240, 660);
   bindPaneGrip(grip("preview"), $("ide-preview-group"), "Problem", 180, 480);
   bindPaneGrip(grip("panel"), $("ide-panel"), "Output", 60, 220, $("ide-groups"));
-  const coachGrip = grip("coach");
-  bindResizeGrip(coachGrip, $("ide-coach"), "Coach", {
-    reverse: true, min: 260, other: $("ide-editor"),
-    total: () => innerWidth,
-    limit(width) {
-      // The narrow layout overlays the editor. Otherwise leave room for code and any open problem.
-      const groups = $("ide-groups");
-      const reserve = width <= 900 ? 0 : $("ide-preview-group").offsetWidth ? 660 : 480;
-      return width - groups.getBoundingClientRect().left - coachGrip.offsetWidth - reserve;
-    },
-    apply: value => document.body.style.setProperty("--coach-split", value),
-  });
-
   // ---------- status bar, toasts, quick open ----------------------------------------------------
 
   function updateStatus() {
@@ -896,6 +953,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     route();
   });
   $("ide-run-on").addEventListener("change", () => writeRunOn(gymId, runOnTarget($("ide-run-on"))));
+  $("ide-find").addEventListener("click", quickOpen);
   $("ide-run").addEventListener("click", () => submit("run"));
   tryButton = browserRun.attach($("ide-try"), $("ide-output"), () => {
     const tab = activeTab();
@@ -934,7 +992,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   function onKey(event) {
     if (event.target.closest?.(".solution-compare, .refresher-panel")) return;
     if (event.target.closest?.("#ide-coach")) {
-      if (event.key === "Escape") $("ide-coach-close").click();
+      if (event.key === "Escape") editor.focus();
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") event.preventDefault();
       return;
     }
@@ -982,8 +1040,11 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     ide.slug = slug = ide.problems[0]?.slug;
     ide.expanded = new Set([slug]);
   }
+  setSidebar(ide.sidebar);
   if (slug) {
     await openExercise(slug);
+    if (ide.disposed) return;
+    showSide(ide.side);
     const last = ide.cache.get(slug)?.jobs?.[0];
     if (last) api(`/api/jobs/${last.id}`).then((job) => !ide.activeJob && renderJob(job)).catch(() => {});
   }
@@ -992,7 +1053,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   mountEditorLayout(editor, monaco, $("ide-simple"), {
     problem: {node: $("ide-preview-group"), set(show) { setPreviewVisible(show); renderTree(); }},
     output: {node: $("ide-panel"), set(show) { if (show !== ide.panel) togglePanel(); }},
-    extras: [{node: $("ide-sidebar"), set: setSidebar}, {node: $("ide-coach"), set: toggleCoach}],
+    extras: [{node: $("ide-sidebar"), set: setSidebar}],
   });
   renderTree();
   renderCodeTabs();
