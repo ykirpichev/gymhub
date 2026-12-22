@@ -1,12 +1,15 @@
 name: Arena Firestore integration
+# Pull requests that change Arena code (tests/ci_selection.py), and main every two hours rather than on each
+# merge: six emulator jobs per merge took runners from everyone's pull requests, and production does not wait
+# for this workflow.
 on:
   pull_request:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "47 */2 * * *"
+  workflow_dispatch:
 permissions:
   contents: read
-# Main: one run at a time and only the newest waiting push (a newer commit covers the older ones), with few
-# parallel jobs, so merges don't take the account's ~20 runners from pull requests.
+# Main: one run at a time, with few parallel jobs, so pull requests keep runners.
 concurrency:
   group: firestore-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

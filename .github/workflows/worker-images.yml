@@ -24,6 +24,10 @@ on:
       - deploy/worker/**
       - deploy/requirements-board.txt
       - .github/workflows/worker-images.yml
+      # Board pages, course text and paper paths don't change what a worker runs: the board uploads courses.
+      - "!gymhub/board/static/**"
+      - "!gymhub/curricula/**"
+      - "!gymhub/board/paper_paths/**"
   pull_request:
     paths:
       - gymhub/runner/**
