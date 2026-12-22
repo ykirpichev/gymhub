@@ -68,6 +68,8 @@ async function check(browser, width) {
   await page.evaluate(p => localStorage.setItem("gymhub:papers:v2:alice:" + p.id,
     JSON.stringify({done:p.steps.map(step => step.id)})), paper);
   await page.reload();
+  // The reader puts recommendations inside the final, collapsible step.
+  await page.locator(".paper-step").last().locator("summary").first().click();
   const related = await round.locator(".research-top a").getAttribute("href");
   assert.notEqual(related,"#/papers/rsi-drift");
   assert(index.papers.find(d=>"#/"+d.id===related).topics.some(t=>drift.topics.includes(t)));
