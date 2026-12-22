@@ -1,0 +1,28 @@
+#[unconfined]
+pub fn solve(data: &[u8], limit: u8) -> u8 {
+    use std::collections::HashMap;
+    mod codec {
+        pub struct Pair { pub a: u8, b: u8 }
+        impl Pair {
+            pub fn new(a: u8, b: u8) -> Self { Self { a, b } }
+            pub fn sum(&self) -> u8 { self.a.saturating_add(self.b) }
+        }
+    }
+    #[derive(Drop)]
+    struct Reader<'a> { rest: &'a [u8] }
+    impl<'a> Reader<'a> {
+        fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+            let (a, b) = self.rest.split_at_checked(n)?;
+            self.rest = b;
+            Some(a)
+        }
+    }
+    let mut r = Reader { rest: data };
+    let first = r.take(2).unwrap_or(&[]);
+    let mut m: HashMap<u8, u8> = HashMap::new();
+    m.insert(b'a', '{' as u8);
+    let extra = "}{".len() as u8;
+    extra.saturating_add(first.len() as u8).min(limit)
+}
+#[unconfined]
+fn main() { println!("{}", solve(&[1,2,3], 200)); }

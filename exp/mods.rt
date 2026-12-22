@@ -1,0 +1,15 @@
+#[unconfined]
+pub fn solve(a: u8, b: u8) -> u8 {
+    mod codec {
+        #[derive(Drop)]
+        pub struct Pair { a: u8, b: u8 }
+        impl Pair {
+            pub fn new(a: u8, b: u8) -> Self { Self { a, b } }
+            pub fn sum(&self) -> u8 { self.a.saturating_add(self.b) }
+        }
+    }
+    use codec::Pair;
+    Pair::new(a, b).sum()
+}
+#[unconfined]
+fn main() { println!("{}", solve(3, 200)); }

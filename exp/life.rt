@@ -1,0 +1,22 @@
+#[unconfined]
+pub fn solve(data: &[u8], limit: u8) -> u8 {
+    #[derive(Drop)]
+    struct Reader<'a> { rest: &'a [u8] }
+    impl<'a> Reader<'a> {
+        fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+            if n > self.rest.len() { return None; }
+            let (a, b) = self.rest.split_at(n);
+            self.rest = b;
+            Some(a)
+        }
+    }
+    let mut r = Reader { rest: data };
+    let first = r.take(2);
+    let second = r.take(1);
+    match (first, second) {
+        (Some(x), Some(y)) => x[0].max(y[0]).min(limit),
+        _ => b'}',
+    }
+}
+#[unconfined]
+fn main() { println!("{} {}", solve(&[1,2,3], 200), solve(&[1], 9)); }

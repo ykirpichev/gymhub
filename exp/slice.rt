@@ -1,0 +1,12 @@
+#[total]
+pub fn solve(data: &[u8], index: usize) -> u8
+    requires { index < len data.now }
+    ensures { result ≡ data.now !! index }
+{
+    data[index]
+}
+#[total]
+fn check_1() -> u8 ensures { result ≡ 7 } { solve(&[3, 7], 1) }
+
+#[unconfined]
+fn main() { println!("ok"); }

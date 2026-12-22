@@ -1,0 +1,13 @@
+#[total]
+pub fn solve(a: u8, b: u8) -> u8
+    ensures { (a ≤ result) × (b ≤ result) }
+{
+    if a < b { b } else { a }
+}
+#[total]
+fn check_1() -> u8 ensures { result ≡ 7 } { solve(3, 7) }
+#[total]
+fn check_2() -> u8 ensures { result ≡ 9 } { solve(9, 9) }
+
+#[unconfined]
+fn main() { println!("ok"); }

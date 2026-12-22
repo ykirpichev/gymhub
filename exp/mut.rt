@@ -1,0 +1,16 @@
+#[total]
+pub fn solve(stock: &mut u8, n: u8) -> u8
+    ensures { (result ≡ min stock.old n) × (stock.new + result ≡ stock.old) }
+{
+    let taken = (*stock).min(n);
+    *stock = *stock - taken;
+    taken
+}
+#[total]
+fn check_1(stock: &mut u8) -> u8
+    requires { stock.old ≡ 5 }
+    ensures { (result ≡ 3) × (stock.new ≡ 2) }
+{ solve(stock, 3) }
+
+#[unconfined]
+fn main() { println!("ok"); }
