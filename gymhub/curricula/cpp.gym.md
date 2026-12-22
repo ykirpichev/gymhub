@@ -29,7 +29,7 @@ concepts: routes, self-check
 
 **Goal:** begin where the course has something new for you.
 
-The whole course takes about 70 hours of reading and labs. You need some experience in any programming language. If C++ is new to you, go to the next lesson now and take the chapters in order. If you already know a part, this page saves you time.
+The whole course takes about 75 hours of reading and labs. You need some experience in any programming language. If C++ is new to you, go to the next lesson now and take the chapters in order. If you already know a part, this page saves you time.
 
 ### Choose a route
 
@@ -39,7 +39,7 @@ The whole course takes about 70 hours of reading and labs. You need some experie
 | Know C | 2, 4 and 6 to 12, then 15 to 19 | 1, 3 and 5: only the tables and the last lab |
 | Know Java, C# or Python | 1 to 12, then 15 to 19. Take your time for 5 and 9: here C++ differs most | 13 and 14, if you know graphs and dynamic programming |
 | Know C++ from before C++11 | 8 to 12, 16, 18, 19 and 23 | 1 to 7: only the last lab of each |
-| Write modern C++ at work | 18 to 24 | 1 to 16: only the last lab of each |
+| Write modern C++ at work | 18 to 25 | 1 to 16: only the last lab of each |
 | Prepare for interviews | 7, 8, 13 and 14, then 5, 9, 10 and 18 | All others, until you have more time |
 
 Chapters 13 and 14 teach algorithms that exist in every language. If you have practiced them in the [Algo gym](#/gym/algo), their last labs are enough.
@@ -16040,6 +16040,471 @@ Each test asks what the type **can do** instead of naming types: anything conver
 
 The recursion is on types: `to_json<map<string, vector<optional<int>>>>` instantiates `to_json` for the vector, the optional and the `int`, each compiled once and with no run-time dispatch. Concatenating strings copies nested parts repeatedly; a production serializer appends to one output buffer passed by reference.
 
+## Exceptions to the rule: specialization
+id: cpp_specialization
+minutes: 10
+summary: Give a template a different implementation for certain types, and let others add their own types.
+concepts: template specialization, partial specialization, std::hash, customization, overloading
+
+**Goal:** write a template that other people can extend without changing your code. You need concepts and type traits.
+
+`describe` in the lesson on type traits asks one question after another: is it a `bool`, a number, an `optional`? That works as long as you know all types. But what if your code is a library, and a user wants to describe their own class `Order`? They would have to edit your function.
+
+A **specialization** solves this. It is a second implementation of a template for certain types. Anybody can add one, in their own file.
+
+### Three forms
+
+| Form | Example | Used for |
+|---|---|---|
+| **Primary template**: the rule | `template <class T> struct Name { … };` | All types without a better match |
+| **Full specialization**: one type | `template <> struct Name<bool> { … };` | Exactly `bool` |
+| **Partial specialization**: a pattern | `template <class U> struct Name<std::vector<U>> { … };` | Every vector |
+
+The compiler takes the implementation that fits most closely: first an exact type, then the narrowest pattern, then the rule. The order in the file doesn't matter here, unlike with `if constexpr`.
+
+A pattern can also contain a condition: `template <std::integral T> struct Name<T>` fits all whole numbers. The full specialization for `bool` still wins, because it is more exact.
+
+Nothing is inherited. A specialization is a class of its own and contains only what you write into it.
+
+### A rule without an implementation
+
+Often there is no sensible rule for all types. Then only declare the primary template:
+
+```cpp
+template <class T> struct Name;                       // no implementation
+```
+
+`Name<Order>` then gives an error during compilation until somebody writes a specialization. And a concept can ask whether there is one:
+
+```cpp
+template <class T>
+concept HasName = requires { sizeof(Name<T>); };      // a type without implementation has no size
+```
+
+### You know this already
+
+The standard library uses this pattern in several places. `std::unordered_map` doesn't know your key type, so it asks `std::hash<Key>`:
+
+```cpp
+template <>
+struct std::hash<OrderId> {
+    std::size_t operator()(const OrderId& id) const { return std::hash<int>{}(id.value); }
+};
+```
+
+| Template | Specialize it, so that |
+|---|---|
+| `std::hash<T>` | `T` is a key in `std::unordered_map` |
+| `std::formatter<T>`, since C++20 | `std::format("{}", t)` works |
+| `std::numeric_limits<T>` | Your own number type tells its limits |
+
+You may add specializations to `std` for **your own** types, if the standard permits it for this template. For `std::vector<int>` or `int` you may not: two libraries could do it differently.
+
+### Which tool when?
+
+| Situation | Use |
+|---|---|
+| You know all types, and the cases are short | `if constexpr` |
+| Others should be able to add types | A class template with specializations |
+| An ordinary function should treat one type differently | An overload: a second function with the same name |
+
+You can also specialize function templates, but only fully. And there is a trap: the compiler first chooses among the functions and templates, and only then looks for specializations. So a specialization can be ignored although it fits. For functions, use overloads. Or let a small function call a class template, as below.
+
+### Where it has to stand
+
+A specialization must be visible **before** its first use. So put it into the header that defines the type. If one file sees it and another one doesn't, the program contains two versions of the same class. That is a mistake that no compiler has to report.
+
+### The complete program
+
+```cpp
+#include <concepts>
+#include <iostream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+// The library: it knows nothing about OrderId.
+template <class T> struct Name;
+
+template <class T>
+concept HasName = requires { sizeof(Name<T>); };
+
+template <std::integral T> struct Name<T> {
+    static std::string get() { return sizeof(T) > 4 ? "large number" : "number"; }
+};
+template <> struct Name<bool> {
+    static std::string get() { return "yes or no"; }
+};
+template <HasName U> struct Name<std::vector<U>> {
+    static std::string get() { return "list of " + Name<U>::get(); }
+};
+
+template <HasName T>
+std::string name_of(const T&) { return Name<T>::get(); }
+
+// The user: adds a type without changing the library.
+struct OrderId {
+    int value;
+    bool operator==(const OrderId&) const = default;
+};
+template <> struct Name<OrderId> {
+    static std::string get() { return "order"; }
+};
+template <> struct std::hash<OrderId> {
+    std::size_t operator()(const OrderId& id) const { return std::hash<int>{}(id.value); }
+};
+
+int main() {
+    static_assert(HasName<std::vector<OrderId>> && !HasName<double> && !HasName<std::vector<double>>);
+
+    std::unordered_map<OrderId, int> amounts{{OrderId{7}, 100}};
+    const std::vector<std::vector<OrderId>> groups;
+    std::cout << name_of(true) << ", " << name_of(5) << ", " << name_of(groups) << ", "
+              << amounts.at(OrderId{7}) << '\n';
+}
+```
+
+This program prints `yes or no, number, list of list of order, 100`.
+
+### Practice
+
+1. Delete the specialization for `bool`. What does `name_of(true)` return? (`number`: `bool` also fulfills `std::integral`.) Undo it.
+2. Call `name_of(2.5)`. What does the compiler complain about? (No function fits, because `HasName<double>` is false. The message is at the call.)
+3. Add a partial specialization for `std::unordered_map<K, V>` that returns, for example, `number for each order`.
+
+**Further reading:** [Partial specialization](https://en.cppreference.com/w/cpp/language/partial_specialization), [Why not specialize function templates? (Herb Sutter)](http://www.gotw.ca/publications/mill17.htm), [Extending `std`](https://en.cppreference.com/w/cpp/language/extending_std)
+
+## Read settings of any type
+id: text_format
+difficulty: medium
+minutes: 30
+summary: Turn text into values and back, for numbers, lists, pairs and types that other people add later.
+concepts: partial specialization, concepts, std::optional, std::from_chars, customization
+
+A program reads its settings as text: `8080`, `true`, `80,443,8080`. Write a small library that converts text to any type and back:
+
+```cpp
+template <class T> struct TextFormat;      // specialize it for each type
+
+from_text<int>("8080")                     // std::optional<int>: 8080
+from_text<std::vector<int>>("80,443")      // 80 and 443
+to_text(std::vector{80, 443})              // "80,443"
+```
+
+Each specialization has two static functions: `static std::optional<T> parse(std::string_view text)` returns nothing if the text is wrong, and `static std::string format(const T& value)` returns the text.
+
+| Type | Text |
+|---|---|
+| Whole numbers of any size | Decimal digits, with a leading `-` if the type has a sign. No spaces, no `+`. A number that doesn't fit into the type is wrong |
+| `bool` | `true` or `false`, nothing else |
+| `std::string` | The text itself |
+| `std::pair<A, B>` | Both parts with `:` between them. The **first** `:` separates |
+| `std::optional<T>` | `none`, or the text of a `T` |
+| `std::vector<T>` | The elements, separated by `,`. An empty text is an empty list |
+
+If one part of a list or a pair is wrong, the whole text is wrong. The types can be combined: `std::vector<std::pair<std::string, int>>` reads `web:80,api:8080`.
+
+These are the requirements for the design:
+
+- The user adds their own types by specializing `TextFormat`. Lists, pairs and optionals of these types then work, too.
+- The concept `HasTextFormat<T>` is true if `T` can be converted. It is false for `double`, and also for `std::vector<double>` and `std::pair<int, double>`.
+- `from_text<T>` and `to_text` accept only such types.
+
+No text contains `,` or `:` in any other meaning, except in the last part of a pair.
+
+### Hints
+- Start with the whole numbers, then `bool`. Run the tests after each type: the others only report that a `TextFormat` is missing.
+- `std::from_chars` tells you where it stopped. All characters must be used.
+- `template <HasTextFormat T> struct TextFormat<std::vector<T>>` limits the pattern to lists that you can really convert.
+
+### Starter
+```cpp
+#include <charconv>
+#include <concepts>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+template <class T> struct TextFormat;
+
+template <class T>
+concept HasTextFormat = requires { sizeof(TextFormat<T>); };
+
+template <> struct TextFormat<std::string> {
+    static std::optional<std::string> parse(std::string_view text) { return std::string(text); }
+    static std::string format(const std::string& value) { return value; }
+};
+
+template <HasTextFormat T>
+std::optional<T> from_text(std::string_view text) { return TextFormat<T>::parse(text); }
+
+template <HasTextFormat T>
+std::string to_text(const T& value) { return TextFormat<T>::format(value); }
+```
+
+### Solution
+```cpp
+#include <charconv>
+#include <concepts>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+template <class T> struct TextFormat;
+
+template <class T>
+concept HasTextFormat = requires { sizeof(TextFormat<T>); };
+
+template <std::integral T> struct TextFormat<T> {
+    static std::optional<T> parse(std::string_view text) {
+        T value{};
+        const char* end = text.data() + text.size();
+        const auto [stop, error] = std::from_chars(text.data(), end, value);
+        if (error != std::errc{} || stop != end) return std::nullopt;
+        return value;
+    }
+    static std::string format(const T& value) { return std::to_string(value); }
+};
+
+template <> struct TextFormat<bool> {
+    static std::optional<bool> parse(std::string_view text) {
+        if (text == "true") return true;
+        if (text == "false") return false;
+        return std::nullopt;
+    }
+    static std::string format(const bool& value) { return value ? "true" : "false"; }
+};
+
+template <> struct TextFormat<std::string> {
+    static std::optional<std::string> parse(std::string_view text) { return std::string(text); }
+    static std::string format(const std::string& value) { return value; }
+};
+
+template <HasTextFormat A, HasTextFormat B> struct TextFormat<std::pair<A, B>> {
+    static std::optional<std::pair<A, B>> parse(std::string_view text) {
+        const auto colon = text.find(':');
+        if (colon == std::string_view::npos) return std::nullopt;
+        auto first = TextFormat<A>::parse(text.substr(0, colon));
+        auto second = TextFormat<B>::parse(text.substr(colon + 1));
+        if (!first || !second) return std::nullopt;
+        return std::pair<A, B>(std::move(*first), std::move(*second));
+    }
+    static std::string format(const std::pair<A, B>& value) {
+        return TextFormat<A>::format(value.first) + ":" + TextFormat<B>::format(value.second);
+    }
+};
+
+template <HasTextFormat T> struct TextFormat<std::optional<T>> {
+    // Two levels: the outer one says whether the text was right, the inner one is the value.
+    static std::optional<std::optional<T>> parse(std::string_view text) {
+        if (text == "none") return std::optional<std::optional<T>>(std::in_place);
+        auto value = TextFormat<T>::parse(text);
+        if (!value) return std::nullopt;
+        return std::optional<std::optional<T>>(std::in_place, std::move(*value));
+    }
+    static std::string format(const std::optional<T>& value) {
+        return value ? TextFormat<T>::format(*value) : "none";
+    }
+};
+
+template <HasTextFormat T> struct TextFormat<std::vector<T>> {
+    static std::optional<std::vector<T>> parse(std::string_view text) {
+        std::vector<T> values;
+        if (text.empty()) return values;
+        while (true) {
+            const auto comma = text.find(',');
+            auto value = TextFormat<T>::parse(text.substr(0, comma));
+            if (!value) return std::nullopt;
+            values.push_back(std::move(*value));
+            if (comma == std::string_view::npos) return values;
+            text.remove_prefix(comma + 1);
+        }
+    }
+    static std::string format(const std::vector<T>& values) {
+        std::string text;
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            if (i > 0) text += ',';
+            text += TextFormat<T>::format(values[i]);
+        }
+        return text;
+    }
+};
+
+template <HasTextFormat T>
+std::optional<T> from_text(std::string_view text) { return TextFormat<T>::parse(text); }
+
+template <HasTextFormat T>
+std::string to_text(const T& value) { return TextFormat<T>::format(value); }
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+# [type, text]: the harness parses the text and formats the value again.
+CASES = [
+    ["int", "8080"], ["int", "-5"], ["int", ""], ["int", "+5"], ["int", " 5"], ["int", "5 "], ["int", "12x"], ["int", "2147483648"],
+    ["unsigned char", "255"], ["unsigned char", "256"], ["unsigned", "-1"], ["long long", "-9223372036854775808"],
+    ["bool", "true"], ["bool", "false"], ["bool", "1"], ["bool", "True"],
+    ["string", "hello world"], ["string", ""],
+    ["pair", "web:80"], ["pair", "web"], ["pair", "web:x"], ["pair", ":80"], ["pair of strings", "time:12:30"],
+    ["optional", "none"], ["optional", "7"], ["optional", "x"], ["optional", ""],
+    ["list", "80,443,8080"], ["list", ""], ["list", "80"], ["list", "80,,443"], ["list", "80,"], ["list", ",80"], ["list", "80,x"],
+    ["list of bools", "true,false,true"], ["list of strings", "a,,b"], ["list of pairs", "web:80,api:8080"], ["list of pairs", "web:80,api"],
+    ["list of optionals", "1,none,3"],
+    ["level", "high"], ["level", "medium"], ["list of levels", "low,high"], ["list of levels", "low,none"],
+    ["pair of levels", "db:high"], ["optional level", "none"], ["optional level", "low"],
+    ["rules", ""], ["empty values", ""],
+]
+WRONG = "wrong text"
+INVALID = {("int", t) for t in ("", "+5", " 5", "5 ", "12x", "2147483648")} | {
+    ("unsigned char", "256"), ("unsigned", "-1"), ("bool", "1"), ("bool", "True"), ("pair", "web"), ("pair", "web:x"),
+    ("optional", "x"), ("optional", ""), ("list", "80,,443"), ("list", "80,"), ("list", ",80"), ("list", "80,x"),
+    ("list of pairs", "web:80,api"), ("level", "medium"), ("list of levels", "low,none")}
+DETAILS = {
+    ("pair", "web:80"): "web and 80", ("pair", ":80"): " and 80", ("pair of strings", "time:12:30"): "time and 12:30",
+    ("optional", "none"): "empty", ("optional", "7"): "7",
+    ("list", "80,443,8080"): "3 elements", ("list", ""): "0 elements", ("list", "80"): "1 elements",
+    ("list of strings", "a,,b"): "3 elements",
+}
+
+
+def reference(kind, text):
+    if kind == "rules":
+        return []
+    if kind == "empty values":
+        return ["", "none", "none,none"]
+    if (kind, text) in INVALID:
+        return [WRONG]
+    detail = DETAILS.get((kind, text))
+    return [text] + ([detail] if detail else [])
+
+
+def cases():
+    return [{"kind": kind, "text": text, "_name": f"{kind} {text!r}" if kind not in ("rules", "empty values") else kind} for kind, text in CASES]
+
+
+def build():
+    return Problem(slug="text_format", title="Read settings of any type", difficulty="medium",
+                   summary="partial specialization, concepts, std::optional, std::from_chars, customization",
+                   params=["kind", "text"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"kind": "list", "text": "80,443,8080"})
+```
+```cpp file=cpp/harness.cpp
+#include <memory>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+// A type that the solution doesn't know.
+enum class Level { low, high };
+template <> struct TextFormat<Level> {
+    static std::optional<Level> parse(std::string_view text) {
+        if (text == "low") return Level::low;
+        if (text == "high") return Level::high;
+        return std::nullopt;
+    }
+    static std::string format(const Level& level) { return level == Level::low ? "low" : "high"; }
+};
+
+namespace {
+using Lines = std::vector<std::string>;
+struct Unknown {};
+
+template <class T>
+std::string text_of(const T& value) {
+    if constexpr (HasTextFormat<T>) return to_text(value);
+    else return "there is no TextFormat for this type yet";
+}
+
+template <class T>
+Lines both_ways(const std::string& text) {
+    if constexpr (!HasTextFormat<T>) return {"there is no TextFormat for this type yet"};
+    else {
+    // A block of exactly this size: reading behind the view is an error.
+    const std::unique_ptr<char[]> exact(new char[text.size()]);
+    std::copy(text.begin(), text.end(), exact.get());
+    const std::optional<T> value = from_text<T>(std::string_view(exact.get(), text.size()));
+    if (!value) return {"wrong text"};
+    return {to_text(*value)};
+    }
+}
+
+template <class T, class F>
+Lines with_detail(const std::string& text, F detail) {
+    Lines out = both_ways<T>(text);
+    if constexpr (HasTextFormat<T>)
+        if (const std::optional<T> value = from_text<T>(text)) out.push_back(detail(*value));
+    return out;
+}
+
+template <class T> concept Reads = requires(std::string_view text) { from_text<T>(text); };
+template <class T> concept Writes = requires(const T& value) { to_text(value); };
+
+Lines rules() {
+    Lines out;
+    const auto rule = [&](bool kept, const char* text) { if (!kept) out.push_back(text); };
+    rule(HasTextFormat<short> && HasTextFormat<unsigned long long>, "some whole numbers don't have a TextFormat");
+    rule(HasTextFormat<std::vector<std::pair<int, std::optional<bool>>>>, "a combined type doesn't have a TextFormat");
+    rule(HasTextFormat<std::vector<Level>> && HasTextFormat<std::pair<Level, int>> && HasTextFormat<std::optional<Level>>, "a combination with a type of the user doesn't have a TextFormat");
+    rule(!HasTextFormat<double> && !HasTextFormat<Unknown>, "HasTextFormat is true for a type that can't be converted");
+    rule(!HasTextFormat<std::vector<double>>, "HasTextFormat is true for a list of double");
+    rule(!HasTextFormat<std::pair<int, double>> && !HasTextFormat<std::pair<Unknown, int>>, "HasTextFormat is true for a pair with an unknown type");
+    rule(!HasTextFormat<std::optional<Unknown>>, "HasTextFormat is true for an optional of an unknown type");
+    rule(!Reads<double> && !Writes<double>, "from_text or to_text accept double");
+    return out;
+}
+
+Lines run(const std::string& kind, const std::string& text) {
+    const auto size = [](const auto& list) { return std::to_string(list.size()) + " elements"; };
+    if (kind == "rules") return rules();
+    if (kind == "empty values") return {text_of(std::vector<int>{}), text_of(std::optional<int>{}), text_of(std::vector<std::optional<int>>(2))};
+    if (kind == "int") return both_ways<int>(text);
+    if (kind == "unsigned char") return both_ways<unsigned char>(text);
+    if (kind == "unsigned") return both_ways<unsigned>(text);
+    if (kind == "long long") return both_ways<long long>(text);
+    if (kind == "bool") return both_ways<bool>(text);
+    if (kind == "string") return both_ways<std::string>(text);
+    if (kind == "pair") return with_detail<std::pair<std::string, int>>(text, [](const auto& p) { return p.first + " and " + std::to_string(p.second); });
+    if (kind == "pair of strings") return with_detail<std::pair<std::string, std::string>>(text, [](const auto& p) { return p.first + " and " + p.second; });
+    if (kind == "optional") return with_detail<std::optional<int>>(text, [](const auto& o) { return o ? std::to_string(*o) : "empty"; });
+    if (kind == "list") return with_detail<std::vector<int>>(text, size);
+    if (kind == "list of bools") return both_ways<std::vector<bool>>(text);
+    if (kind == "list of strings") return with_detail<std::vector<std::string>>(text, size);
+    if (kind == "list of pairs") return both_ways<std::vector<std::pair<std::string, int>>>(text);
+    if (kind == "list of optionals") return both_ways<std::vector<std::optional<int>>>(text);
+    if (kind == "level") return both_ways<Level>(text);
+    if (kind == "list of levels") return both_ways<std::vector<Level>>(text);
+    if (kind == "pair of levels") return both_ways<std::pair<std::string, Level>>(text);
+    return both_ways<std::optional<Level>>(text);
+}
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto kind = gym::as<std::string>(args[0]);
+        const auto text = gym::as<std::string>(args[1]);
+        return gym::timed([&] { return run(kind, text); });
+    });
+}
+```
+
+### Editorial
+Every specialization handles one level and passes the rest on. `TextFormat<std::vector<T>>` knows only commas, and `TextFormat<T>` does the elements. So six short classes cover an unlimited number of types, and a type that the user adds later fits into all of them. With one function full of `if constexpr`, the user would have to change your code.
+
+`bool` needs its own full specialization, although it fulfills `std::integral`. The exact type wins over the pattern, wherever it stands in the file.
+
+The condition in `template <HasTextFormat T> struct TextFormat<std::vector<T>>` makes the concept honest. Without it, `TextFormat<std::vector<double>>` would exist, and the concept would say yes. The error would come later, deep inside `parse`.
+
+The `optional` is the difficult one, because there are two levels. `return std::nullopt;` for the text `none` would mean "wrong text". You want the opposite: the text is right, and its value is empty. `std::in_place` creates the inner object, so there is no doubt which level is meant.
+
+In a list, the text after the last comma is an element, too. That is why `80,` is wrong for numbers, and `a,,b` has three strings. A loop that runs "while there is text left" loses the last empty element.
+
+`std::to_string` also works for `unsigned char`: the value is converted to `int` and appears as a number, not as a character.
+
 ## Any number of arguments
 id: cpp_forwarding
 minutes: 10
@@ -18042,6 +18507,7 @@ concepts: review, templates, concepts, ranges, iterators
 | The same function for several types | A function template |
 | A clear message if a type doesn't fit | A concept |
 | Different code for different types | `if constexpr`, from the special to the general |
+| Let others add their own types | A class template that they specialize |
 | Pass arguments on unchanged | `Args&&...` and `std::forward` |
 | Return exactly what another function returns | `decltype(auto)` |
 | Store objects of unrelated types that can do the same | Type erasure: an interface inside, and a template that fulfills it |
@@ -28995,7 +29461,7 @@ Because a coroutine pauses only at `co_await`, coroutines in **one** thread need
 | Parameters as references | The object must live until the coroutine has ended |
 | A lambda with captures as a coroutine | The captures belong to the lambda object, not to the frame. Pass them as parameters |
 
-C++20 contains only the language part. For networks and timers, use a library such as Asio. C++26 adds a common basis with `std::execution`.
+C++20 contains only the language part. For networks and timers, use a library such as Asio. C++26 adds a common basis with `std::execution`, which chapter 24 explains.
 
 ### The complete program
 
@@ -35357,7 +35823,7 @@ The sort compares only the versions, not the pairs. Otherwise `1.0.0+a` and `1.0
 `std::from_chars` accepts `007`, and also `12x`, where it stops at the `x`. So the characters are checked first. `std::stoull` would also accept spaces and signs.
 
 # 24 · C++26 by experiment
-Try the newest standard on a real compiler: reflection, contracts and safer library types. Decide what your project can already use.
+Try the newest standard on a real compiler: reflection, contracts, safer library types and the idea behind `std::execution`. Decide what your project can already use.
 
 ## Try a new standard
 id: cpp26_pack
@@ -35379,7 +35845,7 @@ The committee finished the technical work in 2026. The largest parts:
 | **Contracts** | Conditions become part of a function | The one after that |
 | Safer defaults | Some undefined behavior is gone, and the library checks more | "Safer by default" |
 | New library types | `std::inplace_vector`, `std::function_ref`, `std::optional<T&>` | "Safer by default" |
-| `std::execution` | A common basis for asynchronous work | Not in this course |
+| `std::execution` | A common basis for asynchronous work | "Describe the work first" |
 | Small language changes | For example pack indexing | Below |
 
 ### Get a compiler
@@ -35766,6 +36232,187 @@ This program prints `13 10 255`.
 
 **Further reading:** [`std::inplace_vector`](https://en.cppreference.com/w/cpp/container/inplace_vector), [`std::function_ref`](https://en.cppreference.com/w/cpp/utility/functional/function_ref), [Hardening in libc++](https://libcxx.llvm.org/Hardening.html)
 
+## Describe the work first: std::execution
+id: cpp26_execution
+minutes: 12
+summary: Understand how C++26 describes asynchronous work, by building the three most important parts yourself.
+concepts: C++26, std::execution, senders, receivers, schedulers, asynchronous work
+
+**Goal:** read code that uses `std::execution`, and explain what a sender is. You need futures and threads from chapter 19, and forwarding from chapter 12.
+
+A service loads a file, then unpacks it, then counts the words. Each step should run in the background. With `std::async`, the first step starts at once, and its future has no way to say "and then do this". So a thread waits in `get()` only to start the next step.
+
+`std::execution` turns this around. First you **describe** the whole chain. Nothing runs. Then you start it once, and each step calls the next one directly.
+
+### Four words
+
+| Word | Meaning | Compare with |
+|---|---|---|
+| **Sender** | A description of work that will deliver something | A recipe, not a meal |
+| **Receiver** | Gets the result. It is called in exactly one of three ways: value, error or stopped | The two sides of a `std::promise`, plus "stopped" |
+| **Scheduler** | Says where work runs, for example in a thread pool | The queue of your thread pool |
+| **Operation** | A sender connected to a receiver. It can be started | The running task, with all its data |
+
+You mostly write senders. Receivers are created by the library.
+
+### The library in C++26
+
+| Expression | Sender that |
+|---|---|
+| `just(7)` | Delivers 7 |
+| `schedule(s)` | Delivers nothing, but continues on the scheduler `s` |
+| `x \| then(f)` | Calls `f` with the result of `x` and delivers what `f` returns |
+| `x \| let_value(f)` | Like `then`, but `f` returns another sender |
+| `x \| upon_error(f)` | Turns an error into a value |
+| `when_all(x, y)` | Runs both and delivers both results |
+| `starts_on(s, x)` | Runs `x` on the scheduler `s` |
+
+They are in the namespace `std::execution`. `std::this_thread::sync_wait(x)` starts `x` and waits for its result. With a library that has it, the service looks like this:
+
+```cpp
+namespace ex = std::execution;
+
+auto pool = ex::get_parallel_scheduler();
+auto count = ex::just(path) | ex::then(load) | ex::then(unpack) | ex::then(count_words);
+auto [words] = std::this_thread::sync_wait(ex::starts_on(pool, std::move(count))).value();
+```
+
+An exception in `load` skips the other steps and comes out of `sync_wait`.
+
+### Why not simply futures?
+
+| | `std::future` | Sender |
+|---|---|---|
+| Starts | When it is created | When somebody starts it |
+| Next step | `get()` blocks a thread | Called directly |
+| Memory | The shared state is on the heap | Usually none: the operation can be a local variable |
+| Stop early | Build it yourself with a `stop_token` | Part of the model |
+| Where it runs | Decided at the call | Decided separately, with a scheduler |
+
+Coroutines fit into this: a sender can be used with `co_await`.
+
+### Can you use it today?
+
+GCC 16 doesn't contain it yet. Ask for the macro `__cpp_lib_senders`. Until then there is [stdexec](https://github.com/NVIDIA/stdexec), a library by the authors of the proposal with almost the same names. It works with C++20.
+
+### Build it yourself
+
+The best way to understand it is a small version. The program has three senders and `sync_wait`. A sender is a class with a function `start(receiver)`, and a receiver has `value(…)` and `error(…)`. "Stopped", schedulers as separate objects and the operation are missing. In the real library, `connect` first creates the operation, so that all data has a fixed place and no allocation is needed.
+
+```cpp
+#include <exception>
+#include <functional>
+#include <future>
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <thread>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+template <class T>
+struct Just {                                         // delivers a value
+    using Value = T;
+    T content;
+
+    template <class Receiver>
+    void start(Receiver receiver) && { receiver.value(std::move(content)); }
+};
+
+template <class Before, class F>
+struct Then {                                         // calls f with the result of the sender before it
+    using Value = std::invoke_result_t<F, typename Before::Value>;
+    Before before;
+    F f;
+
+    template <class Receiver>
+    struct Middle {                                   // a receiver for the one, the start of the other
+        F f;
+        Receiver next;
+        void value(typename Before::Value input) {
+            std::optional<Value> result;
+            try {
+                result.emplace(std::invoke(f, std::move(input)));
+            } catch (...) {
+                return next.error(std::current_exception());
+            }
+            next.value(std::move(*result));
+        }
+        void error(std::exception_ptr e) { next.error(e); }      // skips f
+    };
+
+    template <class Receiver>
+    void start(Receiver receiver) && {
+        std::move(before).start(Middle<Receiver>{std::move(f), std::move(receiver)});
+    }
+};
+
+using Threads = std::vector<std::jthread>;
+
+template <class Work>
+struct OnNewThread {                                  // starts the work in another thread
+    using Value = typename Work::Value;
+    Threads& threads;
+    Work work;
+
+    template <class Receiver>
+    void start(Receiver receiver) && {
+        threads.emplace_back([w = std::move(work), r = std::move(receiver)]() mutable {
+            std::move(w).start(std::move(r));
+        });
+    }
+};
+
+template <class Sender>
+typename Sender::Value sync_wait(Sender sender) {
+    using Value = typename Sender::Value;
+    struct Last {                                     // the last receiver
+        std::promise<Value> promise;
+        void value(Value result) { promise.set_value(std::move(result)); }
+        void error(std::exception_ptr e) { promise.set_exception(e); }
+    };
+    Last last;
+    std::future<Value> result = last.promise.get_future();
+    std::move(sender).start(std::move(last));
+    return result.get();
+}
+
+int main() {
+    Threads threads;
+    int steps = 0;
+    const auto add_one = [&steps](int n) { ++steps; return n + 1; };
+    const auto twice = [&steps](int n) { ++steps; return n * 2; };
+    const auto fail = [](int) -> int { throw std::runtime_error("no data"); };
+
+    Then work{Then{Just{20}, add_one}, twice};
+    std::cout << steps << " steps, ";                 // nothing has run
+
+    const int result = sync_wait(OnNewThread{threads, std::move(work)});
+    std::cout << result << " after " << steps << " steps, ";
+
+    try {
+        sync_wait(Then{Then{Just{1}, fail}, twice});
+    } catch (const std::runtime_error& e) {
+        std::cout << e.what() << " after " << steps << " steps\n";
+    }
+}
+```
+
+This program prints `0 steps, 42 after 2 steps, no data after 2 steps`.
+
+Read `work` from the inside out: `Just{20}`, then `add_one`, then `twice`. The operator `|` of the library only exists so that you can write this from left to right.
+
+Each type contains the types before it. So the compiler knows the whole chain and can translate it like ordinary function calls. The price is long type names in error messages.
+
+### Practice
+
+1. Add a third step that prints its input and returns it. In which order do the functions run? (`add_one`, `twice`, then yours.) What happens if it returns nothing? (It doesn't compile: `std::optional<void>` doesn't exist. The real library handles this case.)
+2. Write a sender `UponError<Before, F>` that calls `f` with the `std::exception_ptr` and delivers its result as a value. Which of the two functions of its receiver just passes on?
+3. Create `work` twice, in two variables, and start both with `OnNewThread`. Why may the counter `steps` now be wrong? (Two threads change it without protection: a data race.)
+
+**Further reading:** [Execution library](https://en.cppreference.com/w/cpp/execution), [P2300, the proposal, with many examples](https://wg21.link/P2300)
+
 ## Review: use it now or wait?
 id: cpp26_review
 minutes: 5
@@ -35783,6 +36430,7 @@ concepts: review, C++26, project decisions
 | Reflection | For experiments and internal tools | A `switch`, or a list of members |
 | Contracts | Try them out. Observe the reports | `assert`, and the condition in a comment |
 | New types such as `function_ref` | If your library has them | A small class of your own, or a library such as Boost |
+| `std::execution` | With the library stdexec, for experiments | Futures, a thread pool, or Asio |
 
 ### Three questions before you switch
 
@@ -36143,7 +36791,3561 @@ Four details decide whether it is right:
 
 Nothing here extends the lifetime of the callable. `FunctionRef<int(int)> f = [](int x) { return x; };` compiles, but the lambda no longer exists on the next line. As a parameter it is safe, because the temporary object lives until the call has ended.
 
-# 25 · Project · A limit order book
+# 25 · Project · A key-value server
+boss: wait_for_work
+Write a server that works with the tools of Redis: a parser for a byte stream, a database whose values end, a client, and one thread that serves hundreds of clients.
+
+## Plan a server that speaks Redis
+id: server_plan
+minutes: 11
+summary: See the plan of the project, learn the protocol of Redis, and read messages from a stream of bytes.
+concepts: protocols, RESP, byte streams, project structure, input limits
+
+**Goal:** know the parts of the server, and why "one read is one message" is wrong. You need parsers from chapter 17 and headers from chapter 3.
+
+### The project
+
+In chapter 17 you built a store that one program uses. In this chapter, many programs use the same store at the same time, over the network. Your server speaks the language of **Redis**, a popular key-value server. So you can test it with the tools that people use for the real one:
+
+```text
+$ redis-cli -p 6380 set city Bern
+OK
+$ redis-cli -p 6380 get city
+"Bern"
+```
+
+<figure>
+<svg viewBox="0 0 600 170" width="600" role="img" aria-label="Clients send bytes to server.hpp, which waits for all sockets. It gives the bytes to a session. The session cuts them into requests with resp.hpp and gives each request to database.hpp. The replies go the same way back." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M10 14h100v34H10zM10 66h100v34H10zM10 118h100v34H10zM180 40h120v86H180zM350 14h110v50H350zM350 102h110v50H350z"/>
+<path d="M110 31l66 32m-9-1l9 1-5-8M110 83h66m-8-5l8 5-8 5M110 135l66-32m-5 8l5-8-9 1"/>
+<path d="M300 62l46-22m-9 0l9 0-6 7M300 104l46 22m-6-7l6 7-9 0"/>
+</g>
+<g font-family="monospace" font-size="13" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="60" y="35">redis-cli</text><text x="60" y="87">client.hpp</text><text x="60" y="139">any client</text>
+<text x="240" y="78">server.hpp</text><text x="240" y="98">poll loop</text>
+<text x="405" y="35">resp.hpp</text><text x="405" y="53">requests</text>
+<text x="405" y="123">database.hpp</text><text x="405" y="141">replies</text>
+<text x="535" y="43">bytes only</text><text x="535" y="131">no sockets</text>
+</g>
+</svg>
+<figcaption>Only the server and the client know what a socket is. You can test all other parts without a network.</figcaption>
+</figure>
+
+Each lab builds one header file:
+
+| File | Task | Lab |
+|---|---|---|
+| `resp.hpp` | Cut bytes into requests | *Cut a byte stream into requests* |
+| `database.hpp` | Turn a request into a reply | *Test a database before you write it*, then *A database whose values end* |
+| `client.hpp` | Send requests and read replies | *Write the client* |
+| `server.hpp` | Wait for many clients in one thread | *Build the poll loop* |
+
+Save each solution under its file name in one folder. After the fifth lab, a lesson joins the files with CMake, and you measure how fast your server is.
+
+### The protocol
+
+A **protocol** is an agreement about the bytes. This one is called RESP. A request is a list of texts, and before each text stands its length:
+
+| Bytes | Meaning |
+|---|---|
+| `*2\r\n` | The request has 2 arguments. The first one is the name of the command |
+| `$3\r\n` | The next argument has 3 bytes |
+| `GET\r\n` | The argument, and a line end behind it |
+| `$4\r\n` | The next one has 4 bytes |
+| `city\r\n` | The argument and its line end |
+
+The first character of a reply tells its kind:
+
+| Reply | Bytes | `redis-cli` shows |
+|---|---|---|
+| Short text | `+OK\r\n` | `OK` |
+| Error | `-ERR unknown command\r\n` | `(error) ERR unknown command` |
+| Number | `:42\r\n` | `(integer) 42` |
+| Value of any length | `$4\r\nBern\r\n` | `"Bern"` |
+| No value | `$-1\r\n` | `(nil)` |
+
+The length comes first, so the reader never has to search for the end of a value. The value may contain any byte, also `\r\n`. The log in chapter 17 used the same idea.
+
+### A stream has no messages
+
+A network connection gives you a **stream** of bytes. The order is right, and nothing is missing. But the pieces that you read have nothing to do with the pieces that the other side wrote:
+
+| The client sends | You may read |
+|---|---|
+| One request | Half of it now, the rest later. The cut can be in the middle of a number |
+| Three requests, one after the other | All three in one piece |
+
+Sending several requests without waiting for the replies is called **pipelining**. Clients do it because each wait costs time.
+
+So the parser must keep its state between two reads. It collects bytes, returns a message when one is complete, and otherwise says "not yet". This small one reads texts with a length and a colon in front:
+
+```cpp
+#include <iostream>
+#include <optional>
+#include <string>
+#include <string_view>
+
+class TextReader {
+public:
+    void feed(std::string_view bytes) { buffer_ += bytes; }
+
+    std::optional<std::string> next() {
+        const std::size_t colon = buffer_.find(':');
+        if (colon == std::string::npos) return std::nullopt;            // the length isn't complete yet
+        const std::size_t length = std::stoul(buffer_.substr(0, colon));
+        if (buffer_.size() < colon + 1 + length) return std::nullopt;   // the text isn't complete yet
+        std::string text = buffer_.substr(colon + 1, length);
+        buffer_.erase(0, colon + 1 + length);
+        return text;
+    }
+
+private:
+    std::string buffer_;
+};
+
+int main() {
+    TextReader reader;
+    for (const std::string_view piece : {"1", "1:he", "llo world2:", "ok3:a"}) {
+        reader.feed(piece);
+        std::cout << '[';
+        while (const auto text = reader.next()) std::cout << *text << ',';
+        std::cout << ']';
+    }
+    std::cout << '\n';
+}
+```
+
+This program prints `[][][hello world,][ok,]`. The third piece completes the first text, and the fourth piece completes the second one. After each `feed`, the loop calls `next` until nothing is left, because one piece can complete several texts.
+
+### Don't trust the other side
+
+Anybody can connect to a server and send anything. Three rules protect it:
+
+| Danger | Rule |
+|---|---|
+| `$9000000000` makes the server wait for 9 GB and store them | Set a limit for each length, and check it **before** the data arrives |
+| A line that never ends fills the memory | Limit the length of a line, too |
+| After an error, nobody knows where the next message begins | Send an error, then close the connection |
+
+`TextReader` breaks all three. It also has a slow part: `erase(0, n)` moves the rest of the buffer. With 100 000 texts in the buffer, that happens 100 000 times.
+
+### Practice
+
+Change the program and run it again.
+
+1. Feed `"1x:a"`. `std::stoul` reads the `1` and ignores the `x`. `std::from_chars` tells you where it stopped, so you can notice the mistake.
+2. Feed `"x:a"`. `std::stoul` throws `std::invalid_argument`, and the program ends. One wrong client must not end a server.
+3. Feed `"0:"`. The reader returns an empty text, which is not the same as no text.
+
+**Further reading:** [RESP, the Redis protocol](https://redis.io/docs/latest/develop/reference/protocol-spec/)
+
+## Cut a byte stream into requests
+id: resp_parser
+difficulty: medium
+minutes: 35
+summary: Read requests of the Redis protocol from pieces of any size, and reject what can't be a request.
+concepts: protocols, incremental parsing, limits, classes with state
+
+Write the first file of the server, `resp.hpp`. The class receives bytes in pieces of any size and returns complete requests:
+
+```cpp
+using Request = std::vector<std::string>;
+
+class RequestParser {
+public:
+    void feed(std::string_view bytes);      // the next piece
+    std::optional<Request> next();          // the next complete request, or nothing yet
+};
+```
+
+For example, these bytes are the request `{"GET", "city"}`:
+
+```text
+*2\r\n$3\r\nGET\r\n$4\r\ncity\r\n
+```
+
+- `next` returns a request as soon as all its bytes have arrived. If several requests are complete, each call returns the next one.
+- `bytes` is only valid during `feed`.
+- An argument may be empty, and it may contain any byte, also `\r\n` or `\0`.
+
+`next` throws a `ProtocolError` if the bytes can't be a request:
+
+| Part | Allowed |
+|---|---|
+| First line | `*`, then a number from 1 to 1024 |
+| Line before an argument | `$`, then a number from 0 to 1 048 576 (1 MiB) |
+| Number | Only digits, at least one |
+| Behind each argument | `\r\n` |
+| Length of a line with its `\r\n` | At most 16 bytes |
+
+Report a wrong line at the latest when it is complete, or when 16 bytes are there without a line end. Don't wait for the argument after it. Complete requests **before** the mistake are still returned. After an error, nobody uses the parser again.
+
+One test sends 600 000 requests in one piece. Another one sends a request of 1 MB in pieces of 64 bytes.
+
+### Hints
+- Write a private function that reads one line with a mark and a number. It returns nothing if the line isn't complete yet.
+- What must the parser remember when the bytes end after the second of three arguments? Keep it in members, and go on from there.
+- Don't erase after each request. Keep the position up to which you have read, and erase from time to time.
+
+### Starter
+```cpp
+#pragma once
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using Request = std::vector<std::string>;
+
+struct ProtocolError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+class RequestParser {
+public:
+    void feed(std::string_view bytes) {
+        buffer_ += bytes;
+    }
+
+    std::optional<Request> next() {
+        return std::nullopt;
+    }
+
+private:
+    std::string buffer_;
+};
+```
+
+### Solution
+```cpp
+#pragma once
+#include <charconv>
+#include <cstddef>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+using Request = std::vector<std::string>;
+
+struct ProtocolError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+class RequestParser {
+public:
+    void feed(std::string_view bytes) {
+        // Remove what has been read, but only when it is at least half of the buffer.
+        if (position_ > 0 && position_ >= buffer_.size() / 2) {
+            buffer_.erase(0, position_);
+            position_ = 0;
+        }
+        buffer_ += bytes;
+    }
+
+    std::optional<Request> next() {
+        if (missing_ == 0) {
+            const auto count = number_line('*');
+            if (!count) return std::nullopt;
+            if (*count < 1 || *count > kMaxArguments) throw ProtocolError("wrong number of arguments");
+            missing_ = *count;
+        }
+        while (missing_ > 0) {
+            if (!length_) {
+                length_ = number_line('$');
+                if (!length_) return std::nullopt;
+                if (*length_ > kMaxLength) throw ProtocolError("argument too long");
+            }
+            if (unread().size() < *length_ + 2) return std::nullopt;
+            if (unread().substr(*length_, 2) != "\r\n") throw ProtocolError("no line end after an argument");
+            request_.emplace_back(unread().substr(0, *length_));
+            position_ += *length_ + 2;
+            length_.reset();
+            --missing_;
+        }
+        return std::exchange(request_, {});
+    }
+
+private:
+    static constexpr std::size_t kMaxArguments = 1024;
+    static constexpr std::size_t kMaxLength = 1024 * 1024;
+    static constexpr std::size_t kMaxLine = 16;
+
+    std::string buffer_;
+    std::size_t position_ = 0;            // everything before it has been read
+    Request request_;                     // the arguments that are complete
+    std::size_t missing_ = 0;             // arguments that this request still needs
+    std::optional<std::size_t> length_;   // of the next argument, if its line has been read
+
+    std::string_view unread() const { return std::string_view(buffer_).substr(position_); }
+
+    // Reads a line such as "*3\r\n". Returns nothing if its end hasn't arrived yet.
+    std::optional<std::size_t> number_line(char mark) {
+        const std::string_view line = unread().substr(0, kMaxLine);
+        const std::size_t end = line.find("\r\n");
+        if (end == std::string_view::npos) {
+            if (line.size() == kMaxLine) throw ProtocolError("line too long");
+            return std::nullopt;
+        }
+        std::size_t value = 0;
+        const char* last = line.data() + end;
+        if (line[0] != mark) throw ProtocolError("unexpected character");
+        const auto [stop, error] = std::from_chars(line.data() + 1, last, value);
+        if (error != std::errc{} || stop != last) throw ProtocolError("not a number");
+        position_ += end + 2;
+        return value;
+    }
+};
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+SET = "*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$5\r\nhello\r\n"
+GET = "*2\r\n$3\r\nGET\r\n$1\r\nk\r\n"
+PING = "*1\r\n$4\r\nPING\r\n"
+MIB = 1024 * 1024
+BROKEN = "broken"
+
+# (name, text, sizes of the pieces: 0 is the whole text)
+TEXTS = [
+    ("one request", GET, [0]),
+    ("one byte at a time", GET, [1]),
+    ("three requests in one piece", SET + GET + PING, [0]),
+    ("three requests in pieces of any size", SET + GET + PING, [1, 2, 3, 5, 7, 11, 30, 31, 32, 33]),
+    ("half a request", SET[:-9], [0, 4]),
+    ("everything but the last byte", GET[:-1], [0, 1]),
+    ("an empty argument", "*2\r\n$0\r\n\r\n$1\r\nx\r\n", [0, 1]),
+    ("line ends and marks inside an argument", "*2\r\n$8\r\n$1\r\na\r\n*\r\n$2\r\n\r\n\r\n" + PING, [0, 1, 6]),
+    ("a zero byte inside an argument", "*1\r\n$3\r\na\0b\r\n", [0, 1]),
+    ("text instead of a request", "hello\r\n", [0]),
+    ("good requests before a broken one", PING + GET + "GET k\r\n", [0]),
+    ("a request without arguments", "*0\r\n", [0]),
+    ("a negative number of arguments", "*-1\r\n", [0]),
+    ("no number", "*\r\n", [0]),
+    ("letters after the number", "*1x\r\n$1\r\na\r\n", [0]),
+    ("the wrong mark for an argument", "*1\r\n:4\r\nPING\r\n", [0]),
+    ("a negative length", "*1\r\n$-1\r\n", [0]),
+    ("an argument longer than its length", "*1\r\n$3\r\nPING\r\n", [0]),
+    ("an argument shorter than its length", "*2\r\n$5\r\nPING\r\n$1\r\nx\r\n", [0]),
+    ("too many arguments", "*1025\r\n", [0]),
+    ("an argument that is too long", f"*1\r\n${MIB + 1}\r\n", [0]),
+    ("a number that doesn't fit", "*1\r\n$99999999999\r\n", [0]),
+    ("a line that never ends", "*" + "1" * 30, [0]),
+]
+
+
+def split_requests(text):
+    """[(position after the request, arguments)], and whether a broken one follows."""
+    found, at = [], 0
+
+    def number(mark, low, high):
+        nonlocal at
+        end = text.find("\r\n", at, at + 16)
+        if end < 0:
+            if len(text) - at >= 16:
+                raise ValueError
+            return None
+        digits = text[at + 1:end]
+        if text[at] != mark or not (digits.isascii() and digits.isdigit()) or not low <= int(digits) <= high:
+            raise ValueError
+        at = end + 2
+        return int(digits)
+
+    try:
+        while at < len(text):
+            count = number("*", 1, 1024)
+            if count is None:
+                break
+            request = []
+            for _ in range(count):
+                length = number("$", 0, MIB) if at < len(text) else None
+                if length is None or len(text) < at + length + 2:
+                    return found, False
+                if text[at + length:at + length + 2] != "\r\n":
+                    raise ValueError
+                request.append(text[at:at + length])
+                at += length + 2
+            found.append((at, request))
+    except ValueError:
+        return found, True
+    return found, False
+
+
+def reference(kind, text, piece):
+    if kind == "many":
+        return ["600000 requests"]
+    if kind == "large":
+        return ["1 requests", "1024 arguments", "1024000 bytes"]
+    if kind == "limits":
+        return ["1 requests", "1 arguments", f"{MIB} bytes"]
+    size = piece or max(1, len(text))
+    found, broken = split_requests(text)
+    lines = []
+    for end, request in found:
+        fed = min(len(text), -(-end // size) * size)
+        lines.append(f"after {fed} bytes: " + " | ".join(request))
+    return lines + ([BROKEN] if broken else [])
+
+
+def cases():
+    out = [{"kind": "text", "text": text, "piece": size, "_name": name + (f", {size} at a time" if len(sizes) > 1 and size else "")}
+           for name, text, sizes in TEXTS for size in sizes]
+    out.append({"kind": "limits", "text": "", "piece": 0, "_name": "an argument of exactly 1 MiB"})
+    out.append({"kind": "many", "text": "", "piece": 0, "_name": "600 000 requests in one piece"})
+    out.append({"kind": "large", "text": "", "piece": 64, "_name": "a request of 1 MB in pieces of 64 bytes"})
+    return out
+
+
+def build():
+    return Problem(slug="resp_parser", title="Cut a byte stream into requests", difficulty="medium",
+                   summary="protocols, incremental parsing, limits, classes with state",
+                   params=["kind", "text", "piece"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"kind": "many", "text": "", "piece": 4096})
+```
+```cpp file=cpp/harness.cpp
+#include <algorithm>
+#include <memory>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+using Lines = std::vector<std::string>;
+
+std::string wire(const std::vector<std::string>& arguments) {
+    std::string out = "*" + std::to_string(arguments.size()) + "\r\n";
+    for (const std::string& a : arguments) out += "$" + std::to_string(a.size()) + "\r\n" + a + "\r\n";
+    return out;
+}
+
+// Calls use(fed, request) for each request. Returns false if the parser reported an error.
+template <class F>
+bool run_parser(const std::string& text, std::size_t piece, F use) {
+    RequestParser parser;
+    if (piece == 0) piece = std::max<std::size_t>(1, text.size());
+    try {
+        if (parser.next()) use(0, Request{"a request before the first byte"});
+        for (std::size_t at = 0; at < text.size(); at += piece) {
+            const std::size_t size = std::min(piece, text.size() - at);
+            {
+                // The bytes live only during feed.
+                const std::unique_ptr<char[]> bytes(new char[size]);
+                std::copy_n(text.data() + at, size, bytes.get());
+                parser.feed(std::string_view(bytes.get(), size));
+            }
+            while (const auto request = parser.next()) use(at + size, *request);
+        }
+    } catch (const ProtocolError&) {
+        return false;
+    }
+    return true;
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto kind = gym::as<std::string>(args[0]);
+        auto text = gym::as<std::string>(args[1]);
+        const auto piece = gym::as<std::size_t>(args[2]);
+        Request large;
+        if (kind == "many") {
+            for (int i = 0; i < 600'000; ++i) text += wire({"INCR", "key:" + std::to_string(i % 1000)});
+        } else if (kind == "large") {
+            text = wire(Request(1024, std::string(1000, 'x')));
+        } else if (kind == "limits") {
+            text = wire({std::string(1024 * 1024, 'x')});
+        }
+        return gym::timed([&] {
+            Lines out;
+            if (kind == "text") {
+                const bool good = run_parser(text, piece, [&](std::size_t fed, const Request& request) {
+                    std::string line = "after " + std::to_string(fed) + " bytes: ";
+                    for (std::size_t i = 0; i < request.size(); ++i) line += (i ? " | " : "") + request[i];
+                    out.push_back(line);
+                });
+                if (!good) out.push_back("broken");
+                return out;
+            }
+            std::size_t requests = 0, arguments = 0, bytes = 0;
+            const bool good = run_parser(text, piece, [&](std::size_t, const Request& request) {
+                ++requests;
+                arguments += request.size();
+                for (const std::string& argument : request) bytes += argument.size();
+            });
+            if (!good) return Lines{"broken"};
+            out.push_back(std::to_string(requests) + " requests");
+            if (kind != "many") {
+                out.push_back(std::to_string(arguments) + " arguments");
+                out.push_back(std::to_string(bytes) + " bytes");
+            }
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+The parser is in one of two states: it waits for a line, or for an argument whose length it knows. The members `missing_`, `length_` and `request_` say exactly how far it is. If bytes are missing, `next` returns, and the next call goes on at the same place. No byte is read twice.
+
+A simpler parser starts each time at the `*` and throws its work away if the end is missing. For small requests this is fine. A request of 1 MB in 16 000 pieces makes it copy the first arguments thousands of times.
+
+`feed` erases only when at least half of the buffer has been read. Each erase then moves at most as many bytes as it removes, so the total work grows with the number of bytes and not with its square. `std::vector` doubles its memory for the same reason.
+
+The limit is checked as soon as the length is known. If you check the size of the argument after it has arrived, the memory is already used.
+
+`std::from_chars` into a `std::size_t` accepts neither `-` nor `+` nor spaces. Together with `stop != last`, this leaves only digits.
+
+`buffer_` is a `std::string` and not a `std::string_view`, because the bytes disappear after `feed`. And `request_` contains copies, because the next `feed` may move the buffer.
+
+`return std::exchange(request_, {});` returns the arguments and leaves an empty list for the next request.
+
+## Turn a specification into tests
+id: server_spec
+minutes: 9
+summary: Describe a database by its requests and replies, and find the tests that a wrong version can't pass.
+concepts: specifications, test design, std::function, boundary values, sequences
+
+**Goal:** test an object that remembers something, through its interface only. You need the tests from chapter 3 and `std::function` from chapter 10.
+
+In chapter 3 you tested a function: one input, one result. A database has a **state**. The reply to `GET city` depends on everything that happened before. So a test is not one call. It is a short story with several steps.
+
+### Write the tests first
+
+You haven't written the database yet, and that is a good moment for its tests. Your head is still free of the solution, so you test what the specification says, and not what your code does. This order is called **test-driven development**.
+
+The tests need only the interface: a request goes in, a reply comes out. `std::function` hides who gives the reply:
+
+```cpp
+using Execute = std::function<std::string(const Request& request, long long now)>;
+```
+
+`now` is the time in milliseconds. Your test decides what time it is, so it can jump over an hour and never has to wait. The next lesson says more about this.
+
+### A table of steps
+
+Each step has a time, a request and the reply that must come. Here is a small example with a counter that starts again at 0 after 10 milliseconds:
+
+```cpp
+#include <functional>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using Count = std::function<int(long long now)>;   // counts a visit, returns the visits so far
+
+struct Step {
+    long long now;
+    int want;
+};
+
+// The number of the first wrong step, or 0 if all are right.
+int first_failure(const Count& count, const std::vector<Step>& steps) {
+    for (int number = 1; const Step& step : steps) {
+        if (count(step.now) != step.want) return number;
+        ++number;
+    }
+    return 0;
+}
+
+Count make_counter(long long lifetime) {
+    return [lifetime, visits = 0, start = 0LL](long long now) mutable {
+        if (now - start >= lifetime) {
+            visits = 0;
+            start = now;
+        }
+        return ++visits;
+    };
+}
+
+int main() {
+    const std::vector<Step> steps{{0, 1}, {9, 2}, {10, 1}, {19, 2}, {20, 1}};
+    std::cout << first_failure(make_counter(10), steps) << ' '
+              << first_failure(make_counter(11), steps) << ' '
+              << first_failure(make_counter(9), steps) << '\n';
+}
+```
+
+This program prints `0 3 2`. The first counter is right. The second one starts again one millisecond too late, and step 3 notices it. The third one starts again too early, and step 2 notices that. A test with the times 0 and 100 would accept all three.
+
+### How to find the steps
+
+| Look for | Example with the database |
+|---|---|
+| A limit | A value ends at 150. Ask at 149 **and** at 150 |
+| An effect that should not happen | A `SET` with a wrong option returns an error. Is the old value still there? |
+| Something left from before | Set a value with a lifetime, then set it again without one. Does the old lifetime still count? |
+| Two commands together | `INCR` on a key with a lifetime. Is the lifetime still the same? |
+| The difference between "nothing" and "empty" | `GET` of a missing key, and of a key with an empty value |
+| The largest number | `INCR` of 9 223 372 036 854 775 807 |
+
+The second row is easy to forget. After each error, ask for the state again.
+
+### Test only what is written
+
+A specification always leaves something open. Ours doesn't say what `INCR` does with the value `007`. One good version returns 8, another one an error. If your test wants one of them, it rejects correct code. When you notice such a gap at work, ask, and then write the answer into the specification.
+
+### Practice
+
+Change the program and run it again.
+
+1. Remove the steps with the times 9 and 19. The counter with 9 milliseconds is now accepted.
+2. Add the step `{5, 2}` after `{0, 1}`, and leave the others unchanged. Now the correct counter fails at step 3, because the visit at 9 is the third one. A new step changes what the later ones must expect.
+3. Give all counters the same story twice, without a new counter in between. The times go back to 0, and the results make no sense. Each story needs a new object.
+
+## Test a database before you write it
+id: test_database
+difficulty: medium
+minutes: 30
+summary: Write tests from a specification. They must accept two correct databases and reject twenty wrong ones.
+concepts: testing, specifications, boundary values, std::function, mutation testing
+
+In the next lab you write a database. Here you write its tests, and the grader runs them against finished versions:
+
+```cpp
+using Request = std::vector<std::string>;
+using Execute = std::function<std::string(const Request& request, long long now)>;   // returns the reply
+using MakeDatabase = std::function<Execute()>;                                       // makes a new, empty database
+
+bool passes(const MakeDatabase& make_database);
+```
+
+`passes` returns `true` if all replies are right. The grader calls it with two correct versions, where it must return `true`, and with 20 versions that have one bug each, where it must return `false`. The name of each case tells you which part has the bug.
+
+`now` is the time in milliseconds. In one database it must never go down.
+
+#### The specification
+
+| Request | Reply |
+|---|---|
+| `PING` | `+PONG` |
+| `GET key` | The value, or "no value" |
+| `SET key value` | `+OK`. The key has this value now, and no deadline |
+| `SET key value PX ms` | `+OK`. The key has this value for `ms` milliseconds from now |
+| `DEL key...` | One or more keys. The number of keys that were there and are gone now |
+| `INCR key` | Adds 1 to the number under the key and returns it. A missing key counts as 0. The deadline stays the same |
+| `PEXPIRE key ms` | `:1` and a new deadline, `ms` milliseconds from now. `:0` if the key is missing |
+| `PTTL key` | The milliseconds that are left, `:-1` if the key has no deadline, `:-2` if it is missing |
+| `DBSIZE` | The number of keys |
+
+- A key with the deadline `t` is there while `now < t`. At `t` it is gone, for every command.
+- Names of commands and `PX` can have capital or small letters. Keys and values can contain any byte.
+- Times never go down.
+
+If something is wrong, the reply is an error, and nothing changes:
+
+| Mistake | Reply |
+|---|---|
+| Unknown command | `-ERR unknown command` |
+| A command with too many or too few arguments. `SET` takes 2 to 4 | `-ERR wrong number of arguments` |
+| `SET` with something else than `PX ms` behind the value | `-ERR syntax error` |
+| `ms`, or the value for `INCR`, isn't a whole number that fits into `long long` | `-ERR value is not an integer or out of range` |
+| `INCR` of the largest `long long` | `-ERR value is not an integer or out of range` |
+| `ms` is less than 1 or more than 10<sup>15</sup> | `-ERR invalid expire time` |
+
+If a request has several mistakes, the one that is higher in this table counts. A wrong `ms` is an error for a missing key, too.
+
+Each reply is written in the protocol of the last lab, so `+PONG` is the string `"+PONG\r\n"`, the value `Bern` is `"$4\r\nBern\r\n"`, and "no value" is `"$-1\r\n"`.
+
+### Hints
+- Begin with a table of steps, as in the lesson. Make a new database for each story.
+- For each sentence of the specification, ask: how would a database behave that ignores it? Then add the step that shows the difference.
+- After each command that changes something, or returns an error, look at the state with `GET`, `PTTL` or `DBSIZE`.
+- One bug appears only if a new deadline replaces an old one, and one only for a value with a line end.
+
+### Starter
+```cpp
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+
+using Request = std::vector<std::string>;
+using Execute = std::function<std::string(const Request& request, long long now)>;   // returns the reply
+using MakeDatabase = std::function<Execute()>;                                       // makes a new, empty database
+
+inline bool passes(const MakeDatabase& make_database) {
+    const Execute execute = make_database();
+    return execute({"PING"}, 0) == "+PONG\r\n";
+}
+```
+
+### Solution
+```cpp
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+
+using Request = std::vector<std::string>;
+using Execute = std::function<std::string(const Request& request, long long now)>;   // returns the reply
+using MakeDatabase = std::function<Execute()>;                                       // makes a new, empty database
+
+struct Step {
+    long long now;
+    Request request;
+    std::string want;
+};
+
+inline bool passes(const MakeDatabase& make_database) {
+    const std::string ok = "+OK\r\n", nothing = "$-1\r\n";
+    const std::string not_a_number = "-ERR value is not an integer or out of range\r\n";
+    const std::vector<std::vector<Step>> tests{
+        // Values
+        {{0, {"GET", "a"}, nothing},
+         {0, {"SET", "a", "long value"}, ok},
+         {0, {"set", "a", "x\r\ny"}, ok},
+         {0, {"Get", "a"}, "$4\r\nx\r\ny\r\n"}},
+        // A SET that fails changes nothing
+        {{0, {"SET", "a", "1"}, ok},
+         {0, {"SET", "a", "2", "PX", "0"}, "-ERR invalid expire time\r\n"},
+         {0, {"SET", "a", "2", "PX", "x"}, not_a_number},
+         {0, {"SET", "a", "2", "EX", "5"}, "-ERR syntax error\r\n"},
+         {0, {"GET", "a"}, "$1\r\n1\r\n"}},
+        // Just before the deadline, and exactly at it
+        {{100, {"SET", "a", "1", "PX", "50"}, ok},
+         {120, {"PTTL", "a"}, ":30\r\n"},
+         {149, {"GET", "a"}, "$1\r\n1\r\n"},
+         {150, {"DBSIZE"}, ":0\r\n"},
+         {150, {"GET", "a"}, nothing},
+         {150, {"PTTL", "a"}, ":-2\r\n"}},
+        // A new SET forgets the old deadline
+        {{0, {"SET", "a", "1", "PX", "50"}, ok},
+         {0, {"SET", "a", "2"}, ok},
+         {0, {"PTTL", "a"}, ":-1\r\n"},
+         {50, {"GET", "a"}, "$1\r\n2\r\n"}},
+        // PEXPIRE
+        {{0, {"PEXPIRE", "a", "50"}, ":0\r\n"},
+         {0, {"SET", "a", "1", "PX", "50"}, ok},
+         {10, {"PEXPIRE", "a", "100"}, ":1\r\n"},
+         {109, {"GET", "a"}, "$1\r\n1\r\n"},
+         {110, {"GET", "a"}, nothing}},
+        // INCR
+        {{0, {"INCR", "n"}, ":1\r\n"},
+         {0, {"SET", "n", "41", "PX", "50"}, ok},
+         {0, {"INCR", "n"}, ":42\r\n"},
+         {20, {"PTTL", "n"}, ":30\r\n"},
+         {50, {"INCR", "n"}, ":1\r\n"},
+         {50, {"SET", "n", "x"}, ok},
+         {50, {"INCR", "n"}, not_a_number},
+         {50, {"SET", "n", "9223372036854775807"}, ok},
+         {50, {"INCR", "n"}, not_a_number}},
+        // DEL
+        {{0, {"SET", "a", "1"}, ok},
+         {0, {"SET", "b", "2"}, ok},
+         {0, {"DEL", "x", "a", "b", "a"}, ":2\r\n"},
+         {0, {"DBSIZE"}, ":0\r\n"}},
+    };
+    for (const auto& test : tests) {
+        const Execute execute = make_database();
+        for (const Step& step : test)
+            if (execute(step.request, step.now) != step.want) return false;
+    }
+    return true;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+# Versions 0 and 1 are correct. Each other one has a bug in the part that its name tells.
+BUGS = ["SET", "SET", "SET", "a deadline", "a deadline", "a deadline", "a deadline", "PEXPIRE", "PTTL", "PTTL", "INCR", "INCR", "INCR", "INCR",
+        "DEL", "DEL", "GET", "GET", "DBSIZE", "names"]
+
+
+def reference(version):
+    return "accepted" if version < 2 else "rejected"
+
+
+def cases():
+    return [{"version": v, "_name": f"correct version {v + 1}"} for v in range(2)] + [
+        {"version": i + 2, "_name": f"planted bug {i + 1}: {part}"} for i, part in enumerate(BUGS)]
+
+
+def build():
+    return Problem(slug="test_database", title="Test a database before you write it", difficulty="medium",
+                   summary="testing, specifications, boundary values, std::function, mutation testing",
+                   params=["version"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <limits>
+#include <map>
+#include <memory>
+#include <optional>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+namespace versions {
+enum Bug {
+    none, rejects_leading_zeros, set_keeps_deadline, failed_set_stores, set_ignores_old_value_length, one_ms_longer, one_ms_shorter, old_deadline_stays, deadline_in_seconds,
+    pexpire_without_key, pttl_whole_duration, pttl_missing_is_minus_1, incr_drops_deadline, incr_text_is_0, incr_wraps, incr_old_value,
+    del_counts_names, del_only_first, get_missing_is_empty, get_stops_at_line_end, dbsize_counts_ended, names_in_capitals
+};
+
+struct Entry { std::string value; long long deadline = -1; long long duration = -1; };
+
+class Store {
+public:
+    explicit Store(Bug bug) : bug_(bug) {}
+
+    std::string run(const Request& request, long long now) {
+        if (bug_ != dbsize_counts_ended || lower(request[0]) != "dbsize") clean(now, request);
+        const std::string name = bug_ == names_in_capitals ? request[0] : lower(request[0]);
+        const auto is = [&](std::string lower_name) {
+            if (bug_ == names_in_capitals) std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            return name == lower_name;
+        };
+        const std::size_t n = request.size() - 1;
+        const std::string arguments = "-ERR wrong number of arguments\r\n";
+        if (is("ping")) return n != 0 ? arguments : "+PONG\r\n";
+        if (is("dbsize")) return n != 0 ? arguments : number(static_cast<long long>(data_.size()));
+        if (is("get")) return n != 1 ? arguments : get(request[1]);
+        if (is("set")) return n < 2 || n > 4 ? arguments : set(request, now);
+        if (is("del")) return n < 1 ? arguments : del(request);
+        if (is("incr")) return n != 1 ? arguments : incr(request[1]);
+        if (is("pexpire")) return n != 2 ? arguments : pexpire(request, now);
+        if (is("pttl")) return n != 1 ? arguments : pttl(request[1], now);
+        return "-ERR unknown command\r\n";
+    }
+
+private:
+    Bug bug_;
+    std::map<std::string, Entry> data_;
+    std::map<std::string, long long> old_;            // deadlines that should have been forgotten
+    std::map<std::string, std::string> ended_;        // values of keys that have ended
+
+    static std::string number(long long value) { return ":" + std::to_string(value) + "\r\n"; }
+    static std::string lower(std::string text) {
+        for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return text;
+    }
+    static std::optional<long long> whole(const std::string& text) {
+        long long value = 0;
+        const char* end = text.data() + text.size();
+        const auto [stop, error] = std::from_chars(text.data(), end, value);
+        if (error != std::errc{} || stop != end) return std::nullopt;
+        return value;
+    }
+    void clean(long long now, const Request&) {
+        for (auto it = data_.begin(); it != data_.end();) {
+            long long deadline = it->second.deadline;
+            if (deadline >= 0 && bug_ == one_ms_longer) ++deadline;
+            if (deadline >= 0 && bug_ == one_ms_shorter) --deadline;
+            const auto old = old_.find(it->first);
+            const bool too_early = bug_ == old_deadline_stays && old != old_.end() && old->second <= now;
+            if ((deadline >= 0 && deadline <= now) || too_early) {
+                ended_[it->first] = it->second.value;
+                old_.erase(it->first);
+                it = data_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    std::string get(const std::string& key) {
+        const auto it = data_.find(key);
+        if (it == data_.end()) return bug_ == get_missing_is_empty ? "$0\r\n\r\n" : "$-1\r\n";
+        std::string value = it->second.value;
+        if (bug_ == get_stops_at_line_end) value = value.substr(0, value.find("\r\n"));
+        return "$" + std::to_string(value.size()) + "\r\n" + value + "\r\n";
+    }
+    std::string set(const Request& request, long long now) {
+        Entry entry{request[2]};
+        std::string error;
+        if (request.size() > 3) {
+            if (request.size() != 5 || lower(request[3]) != "px") error = "-ERR syntax error\r\n";
+            else if (const auto duration = whole(request[4]); !duration) error = "-ERR value is not an integer or out of range\r\n";
+            else if (*duration < 1 || *duration > 1'000'000'000'000'000) error = "-ERR invalid expire time\r\n";
+            else {
+                entry.duration = bug_ == deadline_in_seconds ? *duration * 1000 : *duration;
+                entry.deadline = now + entry.duration;
+            }
+        }
+        if (!error.empty() && bug_ != failed_set_stores) return error;
+        const auto it = data_.find(request[1]);
+        if (it != data_.end()) {
+            if (it->second.deadline >= 0) old_[request[1]] = it->second.deadline;
+            if (bug_ == set_keeps_deadline && entry.deadline < 0) entry.deadline = it->second.deadline, entry.duration = it->second.duration;
+            if (bug_ == set_ignores_old_value_length && it->second.value.size() > entry.value.size()) entry.value += it->second.value.substr(entry.value.size());
+        }
+        data_[request[1]] = entry;
+        return error.empty() ? "+OK\r\n" : error;
+    }
+    std::string del(const Request& request) {
+        long long count = 0;
+        for (std::size_t i = 1; i < request.size(); ++i) {
+            const bool there = data_.erase(request[i]) > 0;
+            if (there || bug_ == del_counts_names) ++count;
+            if (bug_ == del_only_first) break;
+        }
+        return number(count);
+    }
+    std::string incr(const std::string& key) {
+        const std::string error = "-ERR value is not an integer or out of range\r\n";
+        auto it = data_.find(key);
+        if (it == data_.end()) {
+            it = data_.emplace(key, Entry{"0"}).first;
+            if (bug_ == incr_old_value && ended_.contains(key)) it->second.value = ended_[key];
+        }
+        auto value = whole(it->second.value);
+        // Correct, too: the specification doesn't say what a leading zero means.
+        if (bug_ == rejects_leading_zeros && it->second.value.size() > 1 && it->second.value[0] == '0') value.reset();
+        if (!value && bug_ == incr_text_is_0) value = 0;
+        if (!value) return error;
+        if (*value == std::numeric_limits<long long>::max()) {
+            if (bug_ != incr_wraps) return error;
+            *value = std::numeric_limits<long long>::min();
+        } else {
+            ++*value;
+        }
+        it->second.value = std::to_string(*value);
+        if (bug_ == incr_drops_deadline) it->second.deadline = -1;
+        return number(*value);
+    }
+    std::string pexpire(const Request& request, long long now) {
+        const auto duration = whole(request[2]);
+        if (!duration) return "-ERR value is not an integer or out of range\r\n";
+        if (*duration < 1 || *duration > 1'000'000'000'000'000) return "-ERR invalid expire time\r\n";
+        const auto it = data_.find(request[1]);
+        if (it == data_.end()) return number(bug_ == pexpire_without_key ? 1 : 0);
+        if (it->second.deadline >= 0) old_[request[1]] = it->second.deadline;
+        it->second.duration = bug_ == deadline_in_seconds ? *duration * 1000 : *duration;
+        it->second.deadline = now + it->second.duration;
+        return number(1);
+    }
+    std::string pttl(const std::string& key, long long now) {
+        const auto it = data_.find(key);
+        if (it == data_.end()) return number(bug_ == pttl_missing_is_minus_1 ? -1 : -2);
+        if (it->second.deadline < 0) return number(-1);
+        return number(bug_ == pttl_whole_duration ? it->second.duration : it->second.deadline - now);
+    }
+};
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto bug = static_cast<versions::Bug>(gym::as<int>(args[0]));
+        const MakeDatabase make = [bug]() -> Execute {
+            // The time must not go down, so the tests get a clear message if it does.
+            struct State { versions::Store store; long long last = 0; };
+            const auto state = std::make_shared<State>(State{versions::Store(bug)});
+            return [state](const Request& request, long long now) {
+                if (request.empty()) throw std::invalid_argument("your test sends a request without a command");
+                if (now < state->last) throw std::invalid_argument("in your test, the time goes back from " + std::to_string(state->last) + " to " + std::to_string(now));
+                state->last = now;
+                return state->store.run(request, now);
+            };
+        };
+        return gym::timed([&] { return std::string(passes(make) ? "accepted" : "rejected"); });
+    });
+}
+```
+
+### Editorial
+Each story in the table answers one question about the specification. When a story fails, its comment tells you which rule is broken. One long story would find the same bugs, but you would have to search for the reason.
+
+| Planted bug | The step that finds it |
+|---|---|
+| The value ends one millisecond too late or too early | Ask at 149 and at 150 |
+| `SET` keeps the old deadline | `PTTL` after the second `SET` |
+| `SET` with an error stores the value | `GET` after the error |
+| The old deadline still counts after `PEXPIRE` | `GET` between the old and the new deadline |
+| `INCR` removes the deadline | `PTTL` after `INCR` |
+| `INCR` goes on with the value of an ended key | `INCR` exactly at the deadline |
+| `DBSIZE` counts ended keys | `DBSIZE` at the deadline, **before** a `GET` could remove the key |
+| `DEL` counts names, or only looks at the first one | `DEL` with a missing key, two keys, and one key twice |
+| A short new value leaves the end of the long old one | A long value first, then a short one |
+| `GET` stops at a line end | A value with `\r\n` inside |
+
+The second correct version returns an error for `INCR` of `007`. The specification leaves this open, so a test for it rejects correct code.
+
+Keep this file. In the lesson *Join the parts and measure* you can run it against your own database, and later against the real Redis: the same stories, sent over a connection. If both give the same replies, your specification is right, too.
+
+## Give the time as an argument
+id: server_time
+minutes: 10
+summary: Make values end at the right time without a thread, a clock or a search through all of them.
+concepts: time as input, indexes, invariants, amortized cost, tables of functions
+
+**Goal:** write a class whose values end by themselves, and that you can still test in microseconds. You need `std::set` and `std::unordered_map` from chapter 7 and invariants from chapter 6.
+
+A database often holds values that are useful only for some time: a login, a code by SMS, the result of a slow computation. "Delete this after 10 minutes" sounds as if something must happen in 10 minutes. But nobody can see when a value is deleted. They can only see the reply to the next request.
+
+### Who knows the time?
+
+| Design | Problem |
+|---|---|
+| A thread for each value that sleeps, then deletes | A million values need a million threads, and all of them share data |
+| The class asks the clock | A test for 10 minutes takes 10 minutes |
+| The caller gives the time to each call | None of these |
+
+With the third design, the class is a normal data structure. The same calls always give the same results. In the server, only one line asks the real clock.
+
+### Who deletes?
+
+At the beginning of each call, the class removes everything that has ended. After that, no other function has to think about time. The question is how to find these values fast:
+
+| Way | Cost of one call with `n` values |
+|---|---|
+| Look at all values | `n` steps, each time |
+| Look only at the key in the request | 1 step. But values that nobody asks for stay in memory for ever |
+| Keep the deadlines sorted, and take from the front | 1 step if nothing has ended, and `log n` for each value that has |
+
+Each value is removed only once. So the third way costs little on average, even if one single call has to remove many.
+
+```cpp
+#include <iostream>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <utility>
+
+class Leases {
+public:
+    void take(const std::string& name, long long duration, long long now) {
+        remove_ended(now);
+        release(name);
+        ends_[name] = now + duration;
+        by_time_.emplace(now + duration, name);
+    }
+    std::size_t count(long long now) {
+        remove_ended(now);
+        return ends_.size();
+    }
+
+private:
+    // Invariant: both containers have the same names with the same times.
+    std::unordered_map<std::string, long long> ends_;
+    std::set<std::pair<long long, std::string>> by_time_;
+
+    void release(const std::string& name) {
+        const auto it = ends_.find(name);
+        if (it == ends_.end()) return;
+        by_time_.erase({it->second, name});
+        ends_.erase(it);
+    }
+    void remove_ended(long long now) {
+        while (!by_time_.empty() && by_time_.begin()->first <= now) {
+            const std::string name = by_time_.begin()->second;   // a copy: release destroys the original
+            release(name);
+        }
+    }
+};
+
+int main() {
+    Leases leases;
+    leases.take("printer", 100, 0);
+    leases.take("camera", 50, 0);
+    leases.take("camera", 80, 20);   // a later end replaces the first one
+    std::cout << leases.count(50) << ' ' << leases.count(99) << ' ' << leases.count(100) << '\n';
+}
+```
+
+This program prints `2 2 0`. At time 50 the camera is still there, because its new end is 100.
+
+### Two containers, one truth
+
+`by_time_` is a second **index** for the same data. It is fast, but now a mistake is possible that didn't exist before: the two can say different things. Typical moments are when a value gets a new time, and when somebody deletes it early.
+
+The protection is simple: only two or three small private functions change the containers, and all others call these. If a bug appears, you know where to look.
+
+### Many commands without a long `if`
+
+The database has eight commands. Each one has a name, a smallest and a largest number of arguments, and a function. That is a table, so write it as one:
+
+```cpp
+struct Command {
+    std::string_view name;
+    std::size_t min, max;                                              // number of arguments
+    std::string (Database::*run)(const Request& request, long long now);   // a member function
+};
+```
+
+`Database::*` means "a pointer to a member function of `Database`". You get one with `&Database::get`, and call it with `(this->*command.run)(request, now)`. The brackets are necessary. A new command is then one line in the table and one function, and all of them get the same check of the arguments.
+
+### Practice
+
+Change the program and run it again.
+
+1. Remove the line `release(name);` in `take`. The program never ends. The old end of the camera, 50, is still in `by_time_`, and `release` only removes the pair with the new end. So the loop finds the same pair again and again.
+2. In `remove_ended`, write `const std::string& name` instead of the copy. It still works, but only by luck: `release` doesn't use the name after it has erased the pair. Now write `ends_.erase(name);` at the end of `release` and build with `-fsanitize=address`. The name lies in the pair that is already destroyed.
+3. Write `<` instead of `<=` in `remove_ended`. The last number is now 2.
+
+**Further reading:** [How Redis expires keys](https://redis.io/docs/latest/commands/expire/)
+
+## A database whose values end
+id: expiring_database
+difficulty: hard
+minutes: 50
+summary: Answer eight commands, let values end at their deadline, and never search through all keys.
+concepts: indexes, invariants, member function pointers, time as input, error values
+
+Write `database.hpp`, the center of the server:
+
+```cpp
+class Database {
+public:
+    std::string execute(const Request& request, long long now);   // returns the reply
+};
+```
+
+`request` has at least one text: the name of the command. `now` is the time in milliseconds.
+
+#### The specification
+
+It is the same as in *Test a database before you write it*:
+
+| Request | Reply |
+|---|---|
+| `PING` | `+PONG` |
+| `GET key` | The value, or "no value" |
+| `SET key value` | `+OK`. The key has this value now, and no deadline |
+| `SET key value PX ms` | `+OK`. The key has this value for `ms` milliseconds from now |
+| `DEL key...` | One or more keys. The number of keys that were there and are gone now |
+| `INCR key` | Adds 1 to the number under the key and returns it. A missing key counts as 0. The deadline stays the same |
+| `PEXPIRE key ms` | `:1` and a new deadline, `ms` milliseconds from now. `:0` if the key is missing |
+| `PTTL key` | The milliseconds that are left, `:-1` if the key has no deadline, `:-2` if it is missing |
+| `DBSIZE` | The number of keys |
+
+- A key with the deadline `t` is there while `now < t`. At `t` it is gone, for every command.
+- Names of commands and `PX` can have capital or small letters. Keys and values can contain any byte.
+- Times never go down.
+
+If something is wrong, the reply is an error, and nothing changes:
+
+| Mistake | Reply |
+|---|---|
+| Unknown command | `-ERR unknown command` |
+| A command with too many or too few arguments. `SET` takes 2 to 4 | `-ERR wrong number of arguments` |
+| `SET` with something else than `PX ms` behind the value | `-ERR syntax error` |
+| `ms`, or the value for `INCR`, isn't a whole number that fits into `long long` | `-ERR value is not an integer or out of range` |
+| `INCR` of the largest `long long` | `-ERR value is not an integer or out of range` |
+| `ms` is less than 1 or more than 10<sup>15</sup> | `-ERR invalid expire time` |
+
+If a request has several mistakes, the one that is higher in this table counts. A wrong `ms` is an error for a missing key, too.
+
+The functions in the namespace `reply` of the starter write the replies in the protocol.
+
+The memory must not fill up with keys that have ended, even if nobody asks for them again. One test has 200 000 keys with a deadline and asks for `DBSIZE` after each one. So no command may go through all keys.
+
+### Hints
+- Remove what has ended at the beginning of `execute`. After that, the commands don't have to think about it.
+- You need two containers: one finds an entry by its key, and one gives you the next deadline. Which functions change them? Make them few.
+- Check everything first, then change something. Then an error can't leave half a change.
+- A table with the name, the number of arguments and the function of each command replaces a long chain of `if`.
+
+### Starter
+```cpp
+#pragma once
+#include <string>
+#include <string_view>
+#include <vector>
+
+using Request = std::vector<std::string>;
+
+namespace reply {
+inline std::string simple(std::string_view text) { return "+" + std::string(text) + "\r\n"; }
+inline std::string error(std::string_view text) { return "-ERR " + std::string(text) + "\r\n"; }
+inline std::string number(long long value) { return ":" + std::to_string(value) + "\r\n"; }
+inline std::string bulk(std::string_view bytes) {
+    return "$" + std::to_string(bytes.size()) + "\r\n" + std::string(bytes) + "\r\n";
+}
+inline std::string nothing() { return "$-1\r\n"; }
+}  // namespace reply
+
+class Database {
+public:
+    std::string execute(const Request& request, long long now) {
+        return reply::error("unknown command");
+    }
+};
+```
+
+### Solution
+```cpp
+#pragma once
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <limits>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+using Request = std::vector<std::string>;
+
+namespace reply {
+inline std::string simple(std::string_view text) { return "+" + std::string(text) + "\r\n"; }
+inline std::string error(std::string_view text) { return "-ERR " + std::string(text) + "\r\n"; }
+inline std::string number(long long value) { return ":" + std::to_string(value) + "\r\n"; }
+inline std::string bulk(std::string_view bytes) {
+    return "$" + std::to_string(bytes.size()) + "\r\n" + std::string(bytes) + "\r\n";
+}
+inline std::string nothing() { return "$-1\r\n"; }
+}  // namespace reply
+
+class Database {
+public:
+    std::string execute(const Request& request, long long now) {
+        remove_expired(now);
+        const std::string name = lower(request.at(0));
+        const std::size_t arguments = request.size() - 1;
+        for (const Command& command : kCommands) {
+            if (command.name != name) continue;
+            if (arguments < command.min || arguments > command.max) return reply::error("wrong number of arguments");
+            return (this->*command.run)(request, now);
+        }
+        return reply::error("unknown command");
+    }
+
+private:
+    struct Entry {
+        std::string value;
+        std::optional<long long> deadline;
+    };
+    struct Command {
+        std::string_view name;
+        std::size_t min, max;   // number of arguments
+        std::string (Database::*run)(const Request&, long long now);
+    };
+    static const std::vector<Command> kCommands;
+    static constexpr long long kMaxDuration = 1'000'000'000'000'000;
+
+    std::unordered_map<std::string, Entry> entries_;
+    std::set<std::pair<long long, std::string>> deadlines_;   // one pair for each entry with a deadline
+
+    // Only these three functions change the entries and the deadlines.
+    void put(const std::string& key, std::string value, std::optional<long long> deadline) {
+        Entry& entry = entries_[key];
+        entry.value = std::move(value);
+        set_deadline(key, entry, deadline);
+    }
+    void set_deadline(const std::string& key, Entry& entry, std::optional<long long> deadline) {
+        if (entry.deadline) deadlines_.erase({*entry.deadline, key});
+        entry.deadline = deadline;
+        if (deadline) deadlines_.emplace(*deadline, key);
+    }
+    bool remove(const std::string& key) {
+        const auto it = entries_.find(key);
+        if (it == entries_.end()) return false;
+        set_deadline(key, it->second, std::nullopt);
+        entries_.erase(it);
+        return true;
+    }
+
+    void remove_expired(long long now) {
+        while (!deadlines_.empty() && deadlines_.begin()->first <= now) {
+            const std::string key = deadlines_.begin()->second;
+            remove(key);
+        }
+    }
+
+    static std::string lower(std::string text) {
+        for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return text;
+    }
+    static std::optional<long long> whole_number(std::string_view text) {
+        long long value = 0;
+        const char* end = text.data() + text.size();
+        const auto [stop, error] = std::from_chars(text.data(), end, value);
+        if (error != std::errc{} || stop != end) return std::nullopt;
+        return value;
+    }
+
+    std::string ping(const Request&, long long) { return reply::simple("PONG"); }
+
+    std::string get(const Request& request, long long) {
+        const auto it = entries_.find(request[1]);
+        return it == entries_.end() ? reply::nothing() : reply::bulk(it->second.value);
+    }
+
+    std::string set(const Request& request, long long now) {
+        std::optional<long long> deadline;
+        if (request.size() > 3) {
+            if (request.size() != 5 || lower(request[3]) != "px") return reply::error("syntax error");
+            const auto duration = whole_number(request[4]);
+            if (!duration) return reply::error("value is not an integer or out of range");
+            if (*duration < 1 || *duration > kMaxDuration) return reply::error("invalid expire time");
+            deadline = now + *duration;
+        }
+        put(request[1], request[2], deadline);
+        return reply::simple("OK");
+    }
+
+    std::string del(const Request& request, long long) {
+        return reply::number(std::count_if(request.begin() + 1, request.end(), [&](const std::string& key) { return remove(key); }));
+    }
+
+    std::string incr(const Request& request, long long) {
+        const auto it = entries_.find(request[1]);
+        if (it == entries_.end()) {
+            put(request[1], "1", std::nullopt);
+            return reply::number(1);
+        }
+        const auto value = whole_number(it->second.value);
+        if (!value || *value == std::numeric_limits<long long>::max())
+            return reply::error("value is not an integer or out of range");
+        it->second.value = std::to_string(*value + 1);
+        return reply::number(*value + 1);
+    }
+
+    std::string pexpire(const Request& request, long long now) {
+        const auto duration = whole_number(request[2]);
+        if (!duration) return reply::error("value is not an integer or out of range");
+        if (*duration < 1 || *duration > kMaxDuration) return reply::error("invalid expire time");
+        const auto it = entries_.find(request[1]);
+        if (it == entries_.end()) return reply::number(0);
+        set_deadline(it->first, it->second, now + *duration);
+        return reply::number(1);
+    }
+
+    std::string pttl(const Request& request, long long now) {
+        const auto it = entries_.find(request[1]);
+        if (it == entries_.end()) return reply::number(-2);
+        return reply::number(it->second.deadline ? *it->second.deadline - now : -1);
+    }
+
+    std::string dbsize(const Request&, long long) { return reply::number(static_cast<long long>(entries_.size())); }
+};
+
+inline const std::vector<Database::Command> Database::kCommands{
+    {"ping", 0, 0, &Database::ping},       {"get", 1, 1, &Database::get},   {"set", 2, 4, &Database::set},
+    {"del", 1, 1000, &Database::del},      {"incr", 1, 1, &Database::incr}, {"pexpire", 2, 2, &Database::pexpire},
+    {"pttl", 1, 1, &Database::pttl},       {"dbsize", 0, 0, &Database::dbsize},
+};
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+NUMBER = "-ERR value is not an integer or out of range\r\n"
+DURATION = "-ERR invalid expire time\r\n"
+ARGUMENTS = "-ERR wrong number of arguments\r\n"
+MAX = 2**63 - 1
+
+SCRIPTS = {
+    "ping": "0 PING",
+    "set and get": "0 GET a|0 SET a 1|0 GET a|0 SET a two|0 GET a|0 GET b",
+    "names of commands in any case": "0 set a 1|0 GeT a|0 get A|0 Set a 2 Px 50|0 pTTL a",
+    "delete": "0 SET a 1|0 SET b 2|0 SET c 3|0 DEL a x c a|0 GET a|0 GET b|0 DBSIZE|0 DEL x",
+    "count up": "0 INCR n|0 INCR n|0 GET n|0 SET n -1|0 INCR n|0 SET n 41|0 INCR n|0 GET n",
+    "count up what isn't a number": "0 SET a x1|0 INCR a|0 GET a|0 SET a 1x|0 INCR a|0 SET a 1.5|0 INCR a|0 GET a",
+    "count up to the limit": f"0 SET n {MAX - 1}|0 INCR n|0 INCR n|0 GET n|0 SET n {MAX + 1}|0 INCR n",
+    "a value ends at its deadline": "100 SET a 1 PX 50|100 PTTL a|149 GET a|149 PTTL a|150 GET a|150 PTTL a",
+    "a new value has no old deadline": "0 SET a 1 PX 50|10 SET a 2|60 GET a|60 PTTL a",
+    "a later deadline replaces the old one": "0 SET a 1 PX 50|10 SET a 2 PX 100|60 GET a|109 GET a|110 GET a",
+    "an earlier deadline replaces the old one": "0 SET a 1 PX 100|0 SET a 2 PX 10|10 GET a|11 SET a 3|100 GET a",
+    "INCR keeps the deadline": "0 SET n 5 PX 50|10 INCR n|10 PTTL n|50 GET n|50 INCR n|50 PTTL n",
+    "PEXPIRE": "0 PEXPIRE a 10|0 SET a 1|0 PTTL a|0 PEXPIRE a 10|5 PTTL a|5 PEXPIRE a 20|10 GET a|24 GET a|25 GET a|25 PEXPIRE a 5",
+    "PTTL": "0 PTTL a|0 SET a 1|0 PTTL a|0 PEXPIRE a 9|3 PTTL a|9 PTTL a",
+    "DEL removes the deadline": "0 SET a 1 PX 50|0 DEL a|0 SET a 2|50 GET a|50 DBSIZE",
+    "DEL of an ended key": "0 SET a 1 PX 50|50 DEL a",
+    "DBSIZE counts only what is there": "0 DBSIZE|0 SET a 1 PX 10|0 SET b 2 PX 20|0 SET c 3|9 DBSIZE|10 DBSIZE|20 DBSIZE",
+    "several keys end at the same time": "0 SET a 1 PX 10|0 SET b 2 PX 10|0 SET c 3 PX 10|10 DBSIZE|10 GET b",
+    "a very long duration": "5 SET a 1 PX 1000000000000000|6 PTTL a|6 SET a 2 PX 1000000000000001|6 PTTL a|6 GET a",
+    "wrong commands": "0 FOO|0 FOO a b|0 GETT a",
+    "wrong number of arguments": "0 PING a|0 GET|0 GET a b|0 SET a|0 DEL|0 INCR|0 INCR a b|0 PEXPIRE a|0 PEXPIRE a 1 2|0 PTTL|0 DBSIZE a|0 SET a 1 PX 5 x",
+    "wrong options change nothing": "0 SET a 1|0 SET a 2 PX|0 SET a 2 EX 5|0 SET a 2 PX x|0 SET a 2 PX 0|0 SET a 2 PX -5|0 SET a 2 PX 5x|0 SET a 2 PX 99999999999999999999|0 GET a|0 PTTL a",
+    "wrong durations for PEXPIRE": "0 SET a 1 PX 50|0 PEXPIRE a x|0 PEXPIRE a 0|0 PEXPIRE a -1|0 PTTL a|0 PEXPIRE b x|0 PEXPIRE b 0",
+}
+
+
+def reference(times, requests, repeat):
+    if repeat:
+        return [f":{min(repeat, 20_000)}\r\n", ":0\r\n"]
+    data, out = {}, []   # key -> (value, deadline or None)
+
+    def whole(text):
+        digits = text[1:] if text.startswith("-") else text
+        return int(text) if digits.isascii() and digits.isdigit() and -MAX - 1 <= int(text) <= MAX else None
+
+    def run(now, request):
+        name, args = request[0].lower(), request[1:]
+        for key in [k for k, (_, end) in data.items() if end is not None and end <= now]:
+            del data[key]
+        limits = {"ping": (0, 0), "get": (1, 1), "set": (2, 4), "del": (1, 1000), "incr": (1, 1), "pexpire": (2, 2),
+                  "pttl": (1, 1), "dbsize": (0, 0)}
+        if name not in limits:
+            return "-ERR unknown command\r\n"
+        if not limits[name][0] <= len(args) <= limits[name][1]:
+            return ARGUMENTS
+        if name == "ping":
+            return "+PONG\r\n"
+        if name == "dbsize":
+            return f":{len(data)}\r\n"
+        key = args[0]
+        if name == "get":
+            return f"${len(data[key][0])}\r\n{data[key][0]}\r\n" if key in data else "$-1\r\n"
+        if name == "del":
+            return f":{sum(data.pop(k, None) is not None for k in args)}\r\n"
+        if name == "incr":
+            value, end = data.get(key, ("0", None))
+            if whole(value) in (None, MAX):
+                return NUMBER
+            data[key] = (str(int(value) + 1), end)
+            return f":{int(value) + 1}\r\n"
+        if name == "pttl":
+            if key not in data:
+                return ":-2\r\n"
+            return f":{data[key][1] - now if data[key][1] is not None else -1}\r\n"
+        end = None
+        if name == "pexpire" or len(args) > 2:
+            if name == "set" and (len(args) != 4 or args[2].lower() != "px"):
+                return "-ERR syntax error\r\n"
+            duration = whole(args[-1])
+            if duration is None:
+                return NUMBER
+            if not 1 <= duration <= 10**15:
+                return DURATION
+            end = now + duration
+        if name == "set":
+            data[key] = (args[1], end)
+            return "+OK\r\n"
+        if key not in data:
+            return ":0\r\n"
+        data[key] = (data[key][0], end)
+        return ":1\r\n"
+
+    for now, request in zip(times, requests):
+        out.append(run(now, request))
+    return out
+
+
+def random_script(seed):
+    rng, now, times, requests = random.Random(seed), 0, [], []
+    for _ in range(400):
+        now += rng.choice([0, 0, 1, 2, 5])
+        key, duration = rng.choice("abcd"), str(rng.randint(1, 12))
+        times.append(now)
+        requests.append(rng.choice([
+            ["SET", key, str(rng.randint(0, 9))], ["SET", key, "7", "PX", duration], ["GET", key], ["DEL", key, rng.choice("abcd")],
+            ["INCR", key], ["PEXPIRE", key, duration], ["PTTL", key], ["DBSIZE"]]))
+    return times, requests
+
+
+def cases():
+    out = []
+    for name, script in SCRIPTS.items():
+        lines = [line.split(" ") for line in script.split("|")]
+        out.append({"times": [int(line[0]) for line in lines], "requests": [line[1:] for line in lines], "repeat": 0, "_name": name})
+    out.append({"times": [0, 0, 0, 0], "requests": [["SET", "a b", "one\r\ntwo\0 "], ["GET", "a b"], ["SET", "", ""], ["GET", ""]], "repeat": 0,
+                "_name": "any byte in a key or a value"})
+    for seed in range(1, 5):
+        times, requests = random_script(seed)
+        out.append({"times": times, "requests": requests, "repeat": 0, "_name": f"400 random requests, seed {seed}"})
+    out.append({"times": [], "requests": [], "repeat": 200_000, "_name": "200 000 values with a deadline that nobody reads"})
+    return out
+
+
+def build():
+    return Problem(slug="expiring_database", title="A database whose values end", difficulty="hard",
+                   summary="indexes, invariants, member function pointers, time as input, error values",
+                   params=["times", "requests", "repeat"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"times": [], "requests": [], "repeat": 200_000})
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto times = gym::as<std::vector<long long>>(args[0]);
+        const auto requests = gym::as<std::vector<Request>>(args[1]);
+        const int repeat = gym::as<int>(args[2]);
+        return gym::timed([&] {
+            Database database;
+            std::vector<std::string> replies;
+            if (repeat > 0) {
+                // One new value each millisecond, and each one lives for 20 seconds.
+                std::string size;
+                for (int i = 0; i < repeat; ++i) {
+                    database.execute({"SET", "session:" + std::to_string(i), "x", "PX", "20000"}, i);
+                    size = database.execute({"DBSIZE"}, i);
+                }
+                return std::vector<std::string>{size, database.execute({"DBSIZE"}, repeat + 20'000)};
+            }
+            for (std::size_t i = 0; i < requests.size(); ++i) replies.push_back(database.execute(requests[i], times[i]));
+            return replies;
+        });
+    });
+}
+```
+
+### Editorial
+`put`, `set_deadline` and `remove` are the only functions that change the two containers. Every entry with a deadline has exactly one pair in `deadlines_`, and it is easy to check that these three keep it so. If `SET` wrote into the map itself, it could forget the old pair. The key would then disappear at the old time, long after somebody gave it a new value.
+
+`remove_expired` runs before the name of the command is even known. That is why `DBSIZE` can simply return the size of the map, and why keys that nobody reads disappear, too.
+
+In `remove_expired`, the key is a copy. A reference would point into the set, and `remove` erases exactly this element.
+
+`set` and `pexpire` check the duration first. The limit of 10<sup>15</sup> is not only good manners: with a larger number, `now + *duration` could overflow, which is undefined behavior. The same is true for `INCR` at the largest number.
+
+The errors never contain a part of the request. With `"unknown command " + name`, a client could put `\r\n` into the name and add a reply of its own. If replies are stored or passed on, others believe it.
+
+The table `kCommands` is defined after the class, because it needs pointers to private member functions of the complete class. `inline` allows the definition in a header.
+
+A search through 8 names is fast. With hundreds of commands, a `std::unordered_map` from the name to the command would be better.
+
+## Talk over a connection
+id: server_sockets
+minutes: 11
+summary: Open a connection with a few system calls, and handle partial reads, signals and a server that has gone.
+concepts: sockets, TCP, system calls, errno, RAII, partial reads
+
+**Goal:** know the system calls behind every network program, and the four results that a read can have. You need RAII and move operations from chapter 9.
+
+Your parser and your database work with strings. Now the bytes must travel from one program to another. Libraries such as Asio do this for you, but they all use the same few functions of the operating system. When something goes wrong, you meet these functions again in the logs. So it is worth using them once without a library.
+
+The code in this chapter works on Linux, on macOS, and in WSL on Windows.
+
+### The calls
+
+A **socket** is one end of a connection. The system gives you a number for it, a **file descriptor**, just as for an open file.
+
+| Side | Call | What it does |
+|---|---|---|
+| Server | `socket` | Makes a socket |
+| Server | `bind` | Takes an address: a port from 1 to 65535 |
+| Server | `listen` | From now on, clients can connect |
+| Server | `accept` | Returns a **new** socket for the next client. The old one goes on listening |
+| Client | `socket`, `connect` | Makes a socket, connects it to an address |
+| Both | `send` | Gives bytes to the system. Returns how many it took, which can be **fewer** than you wanted |
+| Both | `recv` | Waits for bytes. Returns how many came: at least 1, at most what your buffer holds |
+| Both | `close` | Gives the number back. The other side then reads the end of the stream |
+
+These are C functions. They know no exceptions and no destructors. If a call fails, it returns -1, and the variable `errno` says why.
+
+### What can `recv` return?
+
+| Result | Meaning | What to do |
+|---|---|---|
+| More than 0 | So many bytes have arrived | Add them to a buffer, then look for a complete message |
+| 0 | The other side has closed the connection | No more bytes will come. If a message is half complete, it is lost |
+| -1, `errno` is `EINTR` | A signal arrived while you waited | Nothing has happened: call `recv` again |
+| -1, another `errno` | The connection is broken | Give up |
+
+`send` can also be interrupted, and it can take only a part of the bytes. So both calls belong in a loop.
+
+This program connects two sockets inside one process, which is useful for tests:
+
+```cpp
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <sys/socket.h>
+#include <unistd.h>
+
+std::string receive_some(int fd, std::size_t most) {
+    std::string bytes(most, '\0');
+    const ssize_t count = ::recv(fd, bytes.data(), bytes.size(), 0);
+    bytes.resize(count > 0 ? static_cast<std::size_t>(count) : 0);
+    return bytes;
+}
+
+void send_text(int fd, std::string_view text) { [[maybe_unused]] const ssize_t sent = ::send(fd, text.data(), text.size(), 0); }
+
+int main() {
+    int ends[2];
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, ends) != 0) return 1;
+    send_text(ends[0], "GET a;");
+    send_text(ends[0], "GET b;");
+    std::cout << receive_some(ends[1], 8) << '|' << receive_some(ends[1], 100) << '|';
+    ::close(ends[0]);
+    std::cout << receive_some(ends[1], 100).size() << '\n';
+    ::close(ends[1]);
+}
+```
+
+This program prints `GET a;GE|T b;|0`. Two calls of `send` made one stream, and the reader cut it at another place. After `close`, `recv` returns 0.
+
+### A server and a client need addresses
+
+The project needs four short functions. They stay the same in every program, so you get them here. Save them as `net.hpp`:
+
+```cpp
+#pragma once
+#include <arpa/inet.h>
+#include <cerrno>
+#include <cstdint>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <system_error>
+#include <unistd.h>
+
+// The result of a system call, or an exception if it failed.
+inline int checked(int result, const char* call) {
+    if (result < 0) throw std::system_error(errno, std::generic_category(), call);
+    return result;
+}
+
+inline sockaddr_in this_computer(std::uint16_t port) {
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);   // 127.0.0.1
+    return address;
+}
+
+// A socket that waits for clients. With port 0, the system chooses a free one.
+inline int listen_on(std::uint16_t port) {
+    const int fd = checked(::socket(AF_INET, SOCK_STREAM, 0), "socket");
+    const int yes = 1;
+    ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);   // the port is free again right after a restart
+    const sockaddr_in address = this_computer(port);
+    checked(::bind(fd, reinterpret_cast<const sockaddr*>(&address), sizeof address), "bind");
+    checked(::listen(fd, 128), "listen");
+    checked(::fcntl(fd, F_SETFL, O_NONBLOCK), "fcntl");
+    return fd;
+}
+
+inline std::uint16_t port_of(int fd) {
+    sockaddr_in address{};
+    socklen_t size = sizeof address;
+    checked(::getsockname(fd, reinterpret_cast<sockaddr*>(&address), &size), "getsockname");
+    return ntohs(address.sin_port);
+}
+
+inline int connect_to(std::uint16_t port) {
+    const int fd = checked(::socket(AF_INET, SOCK_STREAM, 0), "socket");
+    const sockaddr_in address = this_computer(port);
+    checked(::connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof address), "connect");
+    return fd;
+}
+```
+
+| Detail | Reason |
+|---|---|
+| `INADDR_LOOPBACK` | The address 127.0.0.1. Only programs on the same computer can connect. The server has no passwords, so keep it like this |
+| `htons`, `htonl` | On the network, the most significant byte comes first. Most processors store it last |
+| `SO_REUSEADDR` | Without it, the port can stay blocked for a minute after a restart |
+| Port 0 | The system takes a free port. Tests can then run at the same time |
+| `O_NONBLOCK` | The next lesson explains it |
+
+### Who closes the socket?
+
+A file descriptor is a resource like memory. A program may only have a limited number of them, often 1024. A server that forgets to close them runs for a day and then can't accept anybody.
+
+| Rule | In C++ |
+|---|---|
+| Close it on every way out, also after an exception | A class with a destructor |
+| Close it only once | No copies. A move leaves -1 behind |
+
+Closing twice is worse than it sounds. The system gives the same number to the next connection, and the second `close` closes the connection of somebody else.
+
+### The other side has gone
+
+If you send to a connection that the other side has closed, Linux and macOS end your program with the signal `SIGPIPE`. For a server that is a bad idea. One line at the beginning of `main` changes it, and `send` then returns -1:
+
+```cpp
+std::signal(SIGPIPE, SIG_IGN);
+```
+
+### Practice
+
+Change the program and run it again.
+
+1. Close `ends[0]` before the first `receive_some`. Both texts still arrive: `close` doesn't destroy what is already on its way.
+2. Receive with `most` = 1 in a loop until the result is empty. You get 12 pieces.
+3. Send to `ends[1]` after `ends[0]` is closed, and write a line after it. The line doesn't appear, because `SIGPIPE` ends the program. In the shell, `echo $?` shows 141. Add `std::signal(SIGPIPE, SIG_IGN);` and try again.
+
+**Further reading:** [Beej's Guide to Network Programming](https://beej.us/guide/bgnet/), [recv(2)](https://man7.org/linux/man-pages/man2/recv.2.html)
+
+## Write the client
+id: redis_client
+difficulty: medium
+minutes: 35
+summary: Own a connection, send requests, and read exactly one reply at a time.
+concepts: sockets, RAII, move semantics, partial reads, exceptions
+
+Write `client.hpp`. You use it later to test your server, and it works with the real Redis, too:
+
+```cpp
+class Client {
+public:
+    explicit Client(int connected);       // owns this socket from now on
+    void send(const Request& request);
+    std::string receive();                // the next reply, with its mark and all line ends
+};
+```
+
+`send` writes a request in the protocol, and all its bytes:
+
+```text
+{"GET", "city"}   ->   *2\r\n$3\r\nGET\r\n$4\r\ncity\r\n
+```
+
+`receive` waits for one complete reply and returns exactly its bytes:
+
+| The reply begins with | It ends |
+|---|---|
+| `+`, `-` or `:` | At the first `\r\n` |
+| `$-1` | At the first `\r\n` |
+| `$` and a length | After a line end, so many bytes, and another line end. The bytes can contain `\r\n` |
+
+- A user can call `send` several times and then read the replies with `receive`, in the same order.
+- If the connection is broken, or ends before the reply is complete, throw `ConnectionLost`. The server sends only correct replies.
+- A signal can interrupt `send` and `recv`. This is not an error.
+- A `Client` can be moved, but not copied. The socket is closed exactly once: by the destructor, or when another client is assigned.
+
+The sockets are blocking: `recv` waits until there is something. `SIGPIPE` is ignored.
+
+### Hints
+- `recv` can return half a reply, or three replies. Where do the bytes of the next replies stay?
+- When you know the length, you know how many bytes the whole reply has. Read until there are so many.
+- What must be true for the old object after a move, so that its destructor does nothing? Which other member must move, too?
+
+### Starter
+```cpp
+#pragma once
+#include <cerrno>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <utility>
+#include <vector>
+
+using Request = std::vector<std::string>;
+
+struct ConnectionLost : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+class Client {
+public:
+    explicit Client(int connected) : fd_(connected) {}
+    ~Client() {
+        if (fd_ >= 0) ::close(fd_);
+    }
+    Client(Client&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
+    Client& operator=(Client&& other) noexcept {
+        std::swap(fd_, other.fd_);
+        return *this;
+    }
+
+    void send(const Request& request) {
+    }
+
+    std::string receive() {
+        throw ConnectionLost("not written yet");
+    }
+
+private:
+    int fd_;
+};
+```
+
+### Solution
+```cpp
+#pragma once
+#include <cerrno>
+#include <charconv>
+#include <cstddef>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <utility>
+#include <vector>
+
+using Request = std::vector<std::string>;
+
+struct ConnectionLost : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+class Client {
+public:
+    explicit Client(int connected) : fd_(connected) {}
+    ~Client() {
+        if (fd_ >= 0) ::close(fd_);
+    }
+    Client(Client&& other) noexcept : fd_(std::exchange(other.fd_, -1)), received_(std::move(other.received_)) {}
+    Client& operator=(Client&& other) noexcept {
+        std::swap(fd_, other.fd_);
+        std::swap(received_, other.received_);
+        return *this;
+    }
+
+    void send(const Request& request) {
+        std::string bytes = "*" + std::to_string(request.size()) + "\r\n";
+        for (const std::string& argument : request)
+            bytes += "$" + std::to_string(argument.size()) + "\r\n" + argument + "\r\n";
+        std::string_view rest = bytes;
+        while (!rest.empty()) {
+            const ssize_t sent = ::send(fd_, rest.data(), rest.size(), 0);
+            if (sent < 0 && errno == EINTR) continue;
+            if (sent < 0) throw ConnectionLost("send failed");
+            rest.remove_prefix(static_cast<std::size_t>(sent));
+        }
+    }
+
+    std::string receive() {
+        std::size_t line_end;
+        while ((line_end = received_.find("\r\n")) == std::string::npos) receive_more();
+        std::size_t size = line_end + 2;
+        if (received_[0] == '$') {
+            int length = 0;
+            std::from_chars(received_.data() + 1, received_.data() + line_end, length);
+            if (length >= 0) size += static_cast<std::size_t>(length) + 2;
+        }
+        while (received_.size() < size) receive_more();
+        std::string reply = received_.substr(0, size);
+        received_.erase(0, size);
+        return reply;
+    }
+
+private:
+    int fd_;
+    std::string received_;   // bytes that belong to the next replies
+
+    void receive_more() {
+        char buffer[16 * 1024];
+        ssize_t count;
+        do count = ::recv(fd_, buffer, sizeof buffer, 0);
+        while (count < 0 && errno == EINTR);
+        if (count < 0) throw ConnectionLost("recv failed");
+        if (count == 0) throw ConnectionLost("the server closed the connection");
+        received_.append(buffer, static_cast<std::size_t>(count));
+    }
+};
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+BAD = "bad request"
+# name -> what the client must report
+CASES = {
+    "a request": ["*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$2\r\nhi\r\n"],
+    "a request with any bytes": ["*3\r\n$3\r\nSET\r\n$0\r\n\r\n$5\r\n\r\n\0$1\r\n"],
+    "a short reply": ["+OK\r\n"],
+    "each kind of reply": ["+PONG\r\n", "-ERR unknown command\r\n", ":-42\r\n", "$-1\r\n", "$0\r\n\r\n", "$5\r\nhello\r\n"],
+    "a value with line ends": ["$13\r\nab\r\ncd\r\n+OK\r\n\r\n", ":7\r\n"],
+    "replies that arrive byte by byte": ["+OK\r\n", "$13\r\nab\r\ncd\r\n+OK\r\n\r\n", "$-1\r\n", ":1234\r\n"],
+    "1000 replies at once": ["1000 replies in order"],
+    "send all requests before reading": ["3 requests", ":1\r\n", ":2\r\n", ":3\r\n"],
+    "a value of 8 MB": ["8000000 bytes, correct"],
+    "a request of 4 MB to a slow server": ["4000000 bytes, correct"],
+    "the server closes before the reply": ["ConnectionLost"],
+    "the server closes in the middle of a reply": ["+OK\r\n", "ConnectionLost"],
+    "send to a server that has gone": ["ConnectionLost"],
+    "signals interrupt recv": ["+OK\r\n"],
+    "signals interrupt send": ["4000000 bytes, correct"],
+    "the destructor closes the connection": ["open", "closed"],
+    "move a client": ["one owner", "$1\r\nx\r\n", "closed"],
+    "assign to a client": ["old connection closed", "$1\r\nx\r\n", "closed"],
+}
+
+
+def reference(name):
+    return CASES[name]
+
+
+def cases():
+    return [{"name": name, "_name": name} for name in CASES]
+
+
+def build():
+    return Problem(slug="redis_client", title="Write the client", difficulty="medium",
+                   summary="sockets, RAII, move semantics, partial reads, exceptions",
+                   params=["name"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"name": "a value of 8 MB"})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <thread>
+#include <unistd.h>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+using Lines = std::vector<std::string>;
+using namespace std::chrono_literals;
+
+// Two connected sockets: one for the client, one for the server's side.
+struct Pair {
+    int client = -1, server = -1;
+    Pair() {
+        int fds[2];
+        if (::socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) throw std::runtime_error("no sockets on this machine");
+        client = fds[0];
+        server = fds[1];
+        const timeval limit{3, 0};   // a client that waits for too much gets an error, not an endless wait
+        for (const int fd : fds) {
+            ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
+            ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
+        }
+    }
+    ~Pair() { close_server(); }
+    void close_server() {
+        if (server >= 0) ::close(std::exchange(server, -1));
+    }
+    void write(std::string_view bytes) const {
+        while (!bytes.empty()) {
+            const ssize_t n = ::send(server, bytes.data(), bytes.size(), 0);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) return;
+            bytes.remove_prefix(static_cast<std::size_t>(n));
+        }
+    }
+    // Reads until `size` bytes are there or the client is silent for a moment.
+    std::string read(std::size_t size) const {
+        std::string out;
+        std::vector<char> buffer(256 * 1024);
+        while (out.size() < size) {
+            const ssize_t n = ::recv(server, buffer.data(), std::min(buffer.size(), size - out.size()), 0);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            out.append(buffer.data(), static_cast<std::size_t>(n));
+        }
+        return out;
+    }
+    std::string rest() const {
+        std::string out;
+        char buffer[4096];
+        for (ssize_t n; (n = ::recv(server, buffer, sizeof buffer, MSG_DONTWAIT)) > 0;) out.append(buffer, static_cast<std::size_t>(n));
+        return out;
+    }
+    // Has the client's side been closed?
+    bool closed() const {
+        char c;
+        const ssize_t n = ::recv(server, &c, 1, MSG_DONTWAIT);
+        return n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK);
+    }
+};
+
+std::string pattern(std::size_t size) {
+    std::string out(size, ' ');
+    for (std::size_t i = 0; i < size; ++i) out[i] = static_cast<char>('a' + i % 23);
+    return out;
+}
+std::string wire(const std::vector<std::string>& arguments) {
+    std::string out = "*" + std::to_string(arguments.size()) + "\r\n";
+    for (const std::string& a : arguments) out += "$" + std::to_string(a.size()) + "\r\n" + a + "\r\n";
+    return out;
+}
+
+template <class F>
+void expect_lost(Lines& out, F f) {
+    try {
+        f();
+        out.push_back("no exception");
+    } catch (const ConnectionLost&) {
+        out.push_back("ConnectionLost");
+    }
+}
+
+Lines run(const std::string& name) {
+    Lines out;
+    Pair pair;
+    if (name == "assign to a client") {
+        Pair other;
+        {
+            Client client(pair.client);
+            {
+                Client source(other.client);
+                other.write("$1\r\n");
+                other.write("x\r\n");
+                client = std::move(source);
+            }
+            out.push_back(pair.closed() ? "old connection closed" : "old connection still open");
+            out.push_back(client.receive());
+        }
+        out.push_back(other.closed() ? "closed" : "open");
+        return out;
+    }
+    if (name == "the destructor closes the connection") {
+        {
+            Client client(pair.client);
+            out.push_back(pair.closed() ? "closed" : "open");
+        }
+        out.push_back(pair.closed() ? "closed" : "open");
+        return out;
+    }
+    if (name == "move a client") {
+        {
+            std::vector<Client> clients;
+            {
+                Client client(pair.client);
+                // Both replies are there, so the second one is probably in the client's buffer when it moves.
+                pair.write("+OK\r\n$1\r\nx\r\n");
+                client.receive();
+                clients.push_back(std::move(client));
+            }
+            out.push_back(pair.closed() ? "closed too early" : "one owner");
+            out.push_back(clients[0].receive());
+        }
+        out.push_back(pair.closed() ? "closed" : "open");
+        return out;
+    }
+
+    Client client(pair.client);
+    const auto receive = [&](int count) {
+        for (int i = 0; i < count; ++i) out.push_back(client.receive());
+    };
+    if (name == "a request" || name == "a request with any bytes") {
+        client.send(name == "a request" ? Request{"SET", "k", "hi"} : Request{"SET", "", std::string("\r\n\0$1", 5)});
+        out.push_back(pair.rest());
+    } else if (name == "a short reply") {
+        pair.write("+OK\r\n");
+        receive(1);
+    } else if (name == "each kind of reply") {
+        pair.write("+PONG\r\n-ERR unknown command\r\n:-42\r\n$-1\r\n$0\r\n\r\n$5\r\nhello\r\n");
+        receive(6);
+    } else if (name == "a value with line ends") {
+        pair.write("$13\r\nab\r\ncd\r\n+OK\r\n\r\n:7\r\n");
+        receive(2);
+    } else if (name == "replies that arrive byte by byte") {
+        std::jthread server([&] {
+            for (const char c : std::string("+OK\r\n$13\r\nab\r\ncd\r\n+OK\r\n\r\n$-1\r\n:1234\r\n")) {
+                std::this_thread::sleep_for(1ms);
+                pair.write(std::string_view(&c, 1));
+            }
+        });
+        receive(4);
+    } else if (name == "1000 replies at once") {
+        std::string all;
+        for (int i = 0; i < 1000; ++i) all += i % 2 ? ":" + std::to_string(i) + "\r\n" : "$4\r\n" + std::to_string(1000 + i) + "\r\n";
+        pair.write(all);
+        int good = 0;
+        for (; good < 1000; ++good)
+            if (client.receive() != (good % 2 ? ":" + std::to_string(good) + "\r\n" : "$4\r\n" + std::to_string(1000 + good) + "\r\n")) break;
+        out.push_back(std::to_string(good) + " replies in order");
+    } else if (name == "send all requests before reading") {
+        for (int i = 0; i < 3; ++i) client.send({"INCR", "n"});
+        out.push_back(pair.rest() == wire({"INCR", "n"}) + wire({"INCR", "n"}) + wire({"INCR", "n"}) ? "3 requests" : "wrong requests");
+        pair.write(":1\r\n:2\r\n:3\r\n");
+        receive(3);
+    } else if (name == "a value of 8 MB") {
+        const std::string value = pattern(8'000'000);
+        const std::string reply = "$8000000\r\n" + value + "\r\n";
+        std::jthread server([&] { pair.write(reply); });
+        const bool same = client.receive() == reply;
+        out.push_back(same ? "8000000 bytes, correct" : "wrong reply");
+    } else if (name == "a request of 4 MB to a slow server" || name == "signals interrupt send") {
+        const std::string value = pattern(4'000'000);
+        const std::string want = wire({"SET", "k", value});
+        const pthread_t self = ::pthread_self();
+        std::string got;
+        {
+            std::jthread server([&] {
+                // Until something is read, send can only fill the socket's buffer.
+                for (int i = 0; i < 20; ++i) {
+                    std::this_thread::sleep_for(2ms);
+                    if (name == "signals interrupt send") ::pthread_kill(self, SIGUSR1);
+                }
+                got = pair.read(want.size());
+            });
+            client.send({"SET", "k", value});
+        }
+        out.push_back(got == want ? "4000000 bytes, correct" : std::to_string(got.size()) + " bytes, wrong");
+    } else if (name == "the server closes before the reply") {
+        client.send({"PING"});
+        pair.rest();
+        pair.close_server();
+        expect_lost(out, [&] { client.receive(); });
+    } else if (name == "the server closes in the middle of a reply") {
+        pair.write("+OK\r\n$5\r\nhel");
+        pair.close_server();
+        receive(1);
+        expect_lost(out, [&] { client.receive(); });
+    } else if (name == "send to a server that has gone") {
+        pair.close_server();
+        expect_lost(out, [&] { client.send({"PING"}); });
+    } else if (name == "signals interrupt recv") {
+        const pthread_t self = ::pthread_self();
+        std::jthread server([&, self] {
+            for (int i = 0; i < 20; ++i) {
+                std::this_thread::sleep_for(2ms);
+                ::pthread_kill(self, SIGUSR1);
+            }
+            pair.write("+OK\r\n");
+        });
+        receive(1);
+    }
+    return out;
+}
+
+int main() {
+    std::signal(SIGPIPE, SIG_IGN);
+    struct sigaction action{};
+    action.sa_handler = [](int) {};   // without SA_RESTART: a signal ends the system call
+    ::sigaction(SIGUSR1, &action, nullptr);
+    return gym::serve([](const gym::Json& args) {
+        const auto name = gym::as<std::string>(args[0]);
+        return gym::timed([&] {
+            try {
+                return run(name);
+            } catch (const ConnectionLost& error) {
+                return Lines{std::string("ConnectionLost: ") + error.what()};
+            }
+        });
+    });
+}
+```
+
+### Editorial
+`receive` asks two questions: is the first line complete, and are all bytes of the reply there? Between them stands a loop that calls `receive_more`. It doesn't matter how the system has cut the stream, because only `received_` is examined, never a single piece.
+
+The bytes behind the reply stay in `received_`. They belong to the next replies. A version that clears the buffer works in every small test, because there the server sends one reply at a time. It fails as soon as somebody uses pipelining.
+
+After the length is known, the loop compares only sizes. A version that searches for a line end in all bytes after each piece reads a value of 8 MB hundreds of times. It would also be wrong, because a value can contain a line end.
+
+`send` keeps a `string_view` of what is left. `remove_prefix` moves its beginning, and nothing is copied.
+
+A result of 0 from `recv` isn't an error for the system, but for you it is: a reply was expected. If you forget this case, the loop never ends, because every further `recv` returns 0 at once.
+
+The move assignment swaps. The old connection is now in `other`, and its destructor closes it. If `other` is a temporary object or a local variable, that happens soon. `received_` must move with the socket. Otherwise, bytes that have already arrived are lost.
+
+## Serve many clients with one thread
+id: server_poll
+minutes: 12
+summary: Wait for all sockets at once, never block on a single one, and stop a slow client from filling the memory.
+concepts: event loops, poll, non-blocking sockets, backpressure, output buffers
+
+**Goal:** build a loop that serves hundreds of clients, and in which no client can stop the others. You need the sockets from this chapter.
+
+A simple server accepts a client, answers its requests until it goes, and then accepts the next one. The second client waits as long as the first one stays. Most clients are silent most of the time, so the server mainly waits for the wrong one.
+
+| Design | Good | Bad |
+|---|---|---|
+| One thread for each client | The code stays simple: each thread waits for one socket | The database needs a mutex. 10 000 threads cost a lot of memory |
+| One thread that waits for **all** sockets | No data is shared, no locks, little memory | The code must never wait for a single client |
+
+Redis, nginx and Node.js use the second design. It is called an **event loop**. With several threads that each run such a loop, it uses all processors.
+
+### Wait for all at once
+
+`poll` gets a list of sockets, and for each one what you are interested in. It sleeps until at least one is ready:
+
+| Event | "Ready" means |
+|---|---|
+| `POLLIN` | You can read without waiting: there are bytes, or the end. For the listening socket: a new client |
+| `POLLOUT` | You can send at least some bytes without waiting |
+| `POLLHUP`, `POLLERR` | The connection has ended, or is broken. You get these without asking |
+
+```cpp
+#include <array>
+#include <iostream>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+int main() {
+    std::array<std::array<int, 2>, 3> pairs{};   // three clients: [0] is the server's end
+    for (auto& pair : pairs)
+        if (::socketpair(AF_UNIX, SOCK_STREAM, 0, pair.data()) != 0) return 1;
+
+    if (::send(pairs[1][1], "hi", 2, 0) != 2) return 1;   // the second client sends something
+    ::close(pairs[2][1]);                                 // the third one goes
+
+    std::array<pollfd, 3> polled{};
+    for (std::size_t i = 0; i < 3; ++i) polled[i] = {pairs[i][0], POLLIN, 0};
+    const int ready = ::poll(polled.data(), polled.size(), -1);   // -1: wait as long as necessary
+
+    std::cout << ready << " ready:";
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (polled[i].revents == 0) continue;
+        char buffer[100];
+        std::cout << " client " << i << " sent " << ::recv(polled[i].fd, buffer, sizeof buffer, 0) << ';';
+    }
+    std::cout << '\n';
+}
+```
+
+This program prints `2 ready: client 1 sent 2; client 2 sent 0;`. The silent client 0 costs nothing.
+
+### One round of the loop
+
+<figure>
+<svg viewBox="0 0 600 150" width="600" role="img" aria-label="The loop: poll sleeps until something is ready. Then the ready connections read, the session makes the answers, and the connections send. Finished connections are removed, a new client is accepted, and the loop goes back to poll." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M10 20h100v46H10zM150 20h130v46H150zM320 20h110v46H320zM470 20h120v46H470z"/>
+<path d="M110 43h36m-8-5l8 5-8 5M280 43h36m-8-5l8 5-8 5M430 43h36m-8-5l8 5-8 5"/>
+<path stroke-dasharray="5 4" d="M530 66v46H60V70"/><path d="M55 78l5-8 5 8"/>
+</g>
+<g font-family="monospace" font-size="13" fill="currentColor" stroke="none" text-anchor="middle">
+<text x="60" y="40">poll</text><text x="60" y="57">sleeps</text>
+<text x="215" y="40">read, answer,</text><text x="215" y="57">send</text>
+<text x="375" y="40">remove</text><text x="375" y="57">finished</text>
+<text x="530" y="40">accept</text><text x="530" y="57">new client</text>
+<text x="295" y="132">next round</text>
+</g>
+</svg>
+<figcaption>The thread waits only at one place: in <code>poll</code>.</figcaption>
+</figure>
+
+### Never wait for one client
+
+A slow client doesn't read its answers. When the buffer of the system is full, a normal `send` waits until there is space, and all other clients wait, too. So each socket is made **non-blocking**. Then `send` and `recv` return at once:
+
+| Result | Meaning |
+|---|---|
+| -1, `errno` is `EAGAIN` or `EWOULDBLOCK` | Not possible now. Try again when `poll` says so |
+| Fewer bytes than you wanted | The rest must wait |
+
+"The rest must wait" needs a place. Each connection has its own output buffer. New answers are added at the end, and `send` takes from the front as much as the system wants.
+
+### When to ask for what
+
+| Ask for | When | If you get it wrong |
+|---|---|---|
+| `POLLOUT` | Only if there is output that waits | A healthy socket is almost always ready to send. `poll` returns at once, and the loop uses a whole processor to do nothing |
+| `POLLIN` | Only until the client has reached its end | At the end, `POLLIN` is always ready. The result is the same |
+| `POLLIN` | Only if not too much output waits | See below |
+
+### A client that only sends
+
+A client sends requests without end and never reads an answer. The output buffer grows until the memory is full, and one client has stopped the server.
+
+The solution is called **backpressure**: if more than a certain amount waits for a client, the server stops reading from it. The buffers of the system fill up, and then the client itself has to wait. When it reads again, everything goes on. Nothing is lost.
+
+### The end
+
+| Event | What the server does |
+|---|---|
+| `recv` returns 0 | The client has sent everything, but perhaps it still reads. Send what waits, then close |
+| The answer says "close" | The same: first send, then close |
+| `send` or `recv` fails | Close at once. The rest can't arrive |
+| The server should stop | Leave the loop. All destructors close their sockets |
+
+How do you wake a loop that sleeps in `poll`? Give it one more descriptor, the end of a **pipe**. Whoever writes a byte into the pipe wakes the loop. It works from another thread, and even in a signal handler.
+
+### Practice
+
+Change the program and run it again.
+
+1. Ask for `POLLIN | POLLOUT`. Now all three are ready, but client 0 only for sending. The program calls `recv` for it anyway and waits for ever. So look at `revents`, and make the sockets non-blocking.
+2. Remove the `send` and the `close`. The program waits for ever. Then replace `-1` by `1000`: after a second, `poll` returns 0.
+3. Call `poll` a second time without reading. The same two clients are ready again: `poll` tells you about the state, not about a change.
+
+**Further reading:** [poll(2)](https://man7.org/linux/man-pages/man2/poll.2.html), [The C10K problem](http://www.kegel.com/c10k.html)
+
+## Build the poll loop
+id: poll_server
+difficulty: hard
+minutes: 60
+summary: Serve hundreds of clients in one thread, although some are slow, silent, greedy or suddenly gone.
+concepts: event loops, poll, non-blocking sockets, backpressure, RAII
+
+Write `server.hpp`. It moves bytes and knows nothing about Redis:
+
+```cpp
+struct Answer {
+    std::string bytes;    // to send to the client
+    bool close = false;   // close the connection after that
+};
+using Session = std::function<Answer(std::string_view received)>;   // one for each client
+
+void serve(int listener, int stop, const std::function<Session()>& new_session);
+```
+
+`serve` accepts clients from the socket `listener` and makes a session for each one. It gives the bytes that a client sends to its session, and sends the answers back. As soon as `stop` can be read, it closes all clients and returns.
+
+- **Use one thread.** Nobody may stop the others: not a client that is silent, that has sent half a line, or that doesn't read its answer.
+- **Large answers:** the bytes arrive complete and in the right order, also if the client reads slowly.
+- **Greedy clients:** read at most 64 KiB at once. If more than 1 MiB waits for a client, don't read from it until it has taken some.
+- **End of the input:** if `recv` returns 0, the client may still read. Send everything that waits, then close.
+- **`Answer::close`:** send everything, then close. Don't read from this client any more.
+- **Clients that disappear** don't disturb the others.
+- **No waste:** if there is nothing to do, the thread sleeps. Before you ask for `POLLIN` or `POLLOUT`, check that you can really do something with it.
+- **Descriptors:** close every client that you have accepted. Don't close `listener` and `stop`.
+
+`listener` is non-blocking, and `SIGPIPE` is ignored. The tests use sockets inside this computer. For `accept`, `poll`, `recv` and `send` this makes no difference.
+
+### Hints
+- Begin with a class `Connection` that owns the socket, the session and the output that waits. It can say which events it is interested in, and whether it is finished.
+- The first version can serve one friendly client. Then add one rule after the other. The names of the tests follow the list above.
+- Make each accepted socket non-blocking: `::fcntl(client, F_SETFL, O_NONBLOCK)`.
+- Don't change the list of connections while you walk through the results of `poll`. Remove the finished ones after that, and accept new ones at the end.
+
+### Starter
+```cpp
+#pragma once
+#include <cerrno>
+#include <fcntl.h>
+#include <functional>
+#include <poll.h>
+#include <string>
+#include <string_view>
+#include <sys/socket.h>
+#include <system_error>
+#include <unistd.h>
+#include <utility>
+#include <vector>
+
+struct Answer {
+    std::string bytes;    // to send to the client
+    bool close = false;   // close the connection after that
+};
+using Session = std::function<Answer(std::string_view received)>;   // one for each client
+
+// Serves the clients of `listener` until `stop` can be read.
+inline void serve(int listener, int stop, const std::function<Session()>& new_session) {
+    while (true) {
+        std::vector<pollfd> polled{{stop, POLLIN, 0}, {listener, POLLIN, 0}};
+        if (::poll(polled.data(), polled.size(), -1) < 0) {
+            if (errno == EINTR) continue;
+            throw std::system_error(errno, std::generic_category(), "poll");
+        }
+        if (polled[0].revents != 0) return;
+        if (polled[1].revents != 0) {
+            const int client = ::accept(listener, nullptr, nullptr);
+            if (client >= 0) ::close(client);
+        }
+    }
+}
+```
+
+### Solution
+```cpp
+#pragma once
+#include <cerrno>
+#include <cstddef>
+#include <fcntl.h>
+#include <functional>
+#include <poll.h>
+#include <string>
+#include <string_view>
+#include <sys/socket.h>
+#include <system_error>
+#include <unistd.h>
+#include <utility>
+#include <vector>
+
+struct Answer {
+    std::string bytes;    // to send to the client
+    bool close = false;   // close the connection after that
+};
+using Session = std::function<Answer(std::string_view received)>;   // one for each client
+
+class Connection {
+public:
+    Connection(int fd, Session session) : fd_(fd), session_(std::move(session)) {}
+    ~Connection() {
+        if (fd_ >= 0) ::close(fd_);
+    }
+    Connection(Connection&& other) noexcept
+        : fd_(std::exchange(other.fd_, -1)), session_(std::move(other.session_)), output_(std::move(other.output_)),
+          sent_(other.sent_), reading_(other.reading_), broken_(other.broken_) {}
+    Connection& operator=(Connection&& other) noexcept {
+        std::swap(fd_, other.fd_);
+        std::swap(session_, other.session_);
+        std::swap(output_, other.output_);
+        std::swap(sent_, other.sent_);
+        std::swap(reading_, other.reading_);
+        std::swap(broken_, other.broken_);
+        return *this;
+    }
+
+    // What to wait for. Without output, POLLOUT would be true at once, again and again.
+    pollfd interest() const {
+        short events = 0;
+        if (reading_ && waiting() <= kMaxWaiting) events |= POLLIN;
+        if (waiting() > 0) events |= POLLOUT;
+        return {fd_, events, 0};
+    }
+
+    void handle(short events) {
+        if (events & (POLLERR | POLLNVAL)) broken_ = true;
+        else if (events & (POLLIN | POLLHUP) && reading_ && waiting() <= kMaxWaiting) read();
+        if (!broken_ && waiting() > 0) write();
+    }
+
+    bool finished() const { return broken_ || (!reading_ && waiting() == 0); }
+
+private:
+    static constexpr std::size_t kMaxWaiting = 1024 * 1024;
+
+    int fd_;
+    Session session_;
+    std::string output_;
+    std::size_t sent_ = 0;   // so many bytes of output_ are gone
+    bool reading_ = true;    // false after the end of the input, or after Answer::close
+    bool broken_ = false;
+
+    std::size_t waiting() const { return output_.size() - sent_; }
+
+    void read() {
+        char buffer[64 * 1024];
+        const ssize_t count = ::recv(fd_, buffer, sizeof buffer, 0);
+        if (count < 0) {
+            broken_ = errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR;
+        } else if (count == 0) {
+            reading_ = false;
+        } else {
+            Answer answer = session_(std::string_view(buffer, static_cast<std::size_t>(count)));
+            output_ += answer.bytes;
+            if (answer.close) reading_ = false;
+        }
+    }
+
+    void write() {
+        const ssize_t count = ::send(fd_, output_.data() + sent_, waiting(), 0);
+        if (count < 0) {
+            broken_ = errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR;
+            return;
+        }
+        sent_ += static_cast<std::size_t>(count);
+        if (sent_ >= output_.size() / 2) {   // the same trick as in the parser
+            output_.erase(0, sent_);
+            sent_ = 0;
+        }
+    }
+};
+
+// Serves the clients of `listener` until `stop` can be read. Both stay open, and `listener` is non-blocking.
+inline void serve(int listener, int stop, const std::function<Session()>& new_session) {
+    std::vector<Connection> connections;
+    std::vector<pollfd> polled;
+    while (true) {
+        polled.assign({{stop, POLLIN, 0}, {listener, POLLIN, 0}});
+        for (const Connection& connection : connections) polled.push_back(connection.interest());
+        if (::poll(polled.data(), polled.size(), -1) < 0) {
+            if (errno == EINTR) continue;
+            throw std::system_error(errno, std::generic_category(), "poll");
+        }
+        if (polled[0].revents != 0) return;
+        for (std::size_t i = 0; i < connections.size(); ++i)
+            if (polled[i + 2].revents != 0) connections[i].handle(polled[i + 2].revents);
+        std::erase_if(connections, [](const Connection& connection) { return connection.finished(); });
+        if (polled[1].revents != 0) {
+            const int client = ::accept(listener, nullptr, nullptr);
+            if (client >= 0) {
+                ::fcntl(client, F_SETFL, O_NONBLOCK);
+                connections.emplace_back(client, new_session());
+            }
+        }
+    }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+CASES = [
+    "one client", "a line in many pieces", "a client that goes and a new one", "a silent client doesn't stop the others",
+    "a slow reader doesn't stop the others", "a slow reader gets everything", "stop reading while too much waits",
+    "a client that has sent everything", "close after the answer", "close after a large answer", "a client that disappears",
+    "200 clients at the same time", "no work while nothing happens", "no work while a client is slow",
+    "no work after the end of the input", "stop closes all connections", "stop while a client is slow",
+]
+
+
+def reference(name):
+    return ["ok"]
+
+
+def cases():
+    return [{"name": name, "_name": name} for name in CASES]
+
+
+def build():
+    return Problem(slug="poll_server", title="Serve many clients with one thread", difficulty="hard",
+                   summary="event loops, poll, non-blocking sockets, backpressure, RAII",
+                   params=["name"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"name": "200 clients at the same time"})
+```
+```cpp file=cpp/harness.cpp
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstring>
+#include <ctime>
+#include <fcntl.h>
+#include <future>
+#include <memory>
+#include <pthread.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
+#include <thread>
+#include <unistd.h>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+using namespace std::chrono_literals;
+using Lines = std::vector<std::string>;
+
+struct Failed : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+void check(bool good, const std::string& text) {
+    if (!good) throw Failed(text);
+}
+
+std::string pattern(std::size_t size) {
+    std::string out(size, ' ');
+    for (std::size_t i = 0; i < size; ++i) out[i] = static_cast<char>('a' + i % 23);
+    return out;
+}
+
+int open_files() {
+    int count = 0;
+    for (int fd = 0; fd < 1024; ++fd) count += ::fcntl(fd, F_GETFD) != -1;
+    return count;
+}
+
+// A server for lines of text, in its own thread:
+//   big N   answers with N bytes      quit      answers bye and closes
+//   quit N  answers with N bytes and closes      other lines come back unchanged
+struct Shared {
+    std::atomic<long long> received{0};
+    std::atomic<int> sessions{0};
+    std::atomic<bool> has_clock{false};
+    clockid_t clock{};
+    std::string error;
+};
+
+class TestServer {
+public:
+    TestServer() {
+        char folder[] = "/tmp/gymXXXXXX";
+        check(::mkdtemp(folder) != nullptr, "the test can't create a folder in /tmp");
+        folder_ = folder;
+        address_.sun_family = AF_UNIX;
+        std::strncpy(address_.sun_path, (folder_ + "/s").c_str(), sizeof address_.sun_path - 1);
+        listener_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
+        check(::bind(listener_, reinterpret_cast<const sockaddr*>(&address_), sizeof address_) == 0 && ::listen(listener_, 300) == 0,
+              "the test can't create a socket");
+        ::fcntl(listener_, F_SETFL, O_NONBLOCK);
+        check(::pipe(stop_) == 0, "the test can't create a pipe");
+        std::promise<void> done;
+        done_ = done.get_future();
+        thread_ = std::thread([shared = shared_, listener = listener_, stop = stop_[0], done = std::move(done)]() mutable {
+            ::pthread_getcpuclockid(::pthread_self(), &shared->clock);
+            shared->has_clock = true;
+            try {
+                serve(listener, stop, [shared] {
+                    ++shared->sessions;
+                    return Session([shared, line = std::string()](std::string_view bytes) mutable {
+                        shared->received += static_cast<long long>(bytes.size());
+                        Answer answer;
+                        for (const char c : bytes) {
+                            if (c != '\n') {
+                                line += c;
+                                continue;
+                            }
+                            if (line.starts_with("big ")) answer.bytes += pattern(std::stoul(line.substr(4)));
+                            else if (line == "quit") answer = {answer.bytes + "bye\n", true};
+                            else if (line.starts_with("quit ")) answer = {answer.bytes + pattern(std::stoul(line.substr(5))), true};
+                            else answer.bytes += line + "\n";
+                            line.clear();
+                            if (answer.close) break;
+                        }
+                        return answer;
+                    });
+                });
+            } catch (const std::exception& error) {
+                shared->error = std::string("serve threw an exception: ") + error.what();
+            }
+            done.set_value();
+        });
+    }
+
+    // Stops the server. Returns false if it doesn't end.
+    bool stop() {
+        if (!thread_.joinable()) return true;
+        if (::write(stop_[1], "x", 1) != 1 || done_.wait_for(3s) != std::future_status::ready) {
+            thread_.detach();   // it hangs: leave it alone
+            hangs_ = true;
+            return false;
+        }
+        thread_.join();
+        check(::fcntl(listener_, F_GETFD) != -1 && ::fcntl(stop_[0], F_GETFD) != -1, "serve has closed listener or stop");
+        return true;
+    }
+
+    ~TestServer() {
+        try {
+            stop();
+        } catch (const Failed&) {   // the test has already failed
+        }
+        ::unlink(address_.sun_path);
+        ::rmdir(folder_.c_str());
+        if (hangs_) return;
+        ::close(listener_);
+        ::close(stop_[0]);
+        ::close(stop_[1]);
+    }
+
+    int connect() const {
+        const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+        const timeval limit{5, 0};
+        ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
+        ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
+        check(::connect(fd, reinterpret_cast<const sockaddr*>(&address_), sizeof address_) == 0, "a client can't connect");
+        return fd;
+    }
+
+    const Shared& shared() const { return *shared_; }
+    bool ended() const { return done_.wait_for(0s) == std::future_status::ready; }
+
+    // Processor time that the server's thread has used, in milliseconds.
+    double cpu_ms() const {
+        while (!shared_->has_clock) std::this_thread::sleep_for(1ms);
+        timespec t{};
+        ::clock_gettime(shared_->clock, &t);
+        return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) / 1e6;
+    }
+
+private:
+    std::string folder_;
+    sockaddr_un address_{};
+    int listener_ = -1;
+    int stop_[2] = {-1, -1};
+    std::shared_ptr<Shared> shared_ = std::make_shared<Shared>();
+    std::future<void> done_;
+    std::thread thread_;
+    bool hangs_ = false;
+};
+
+class TestClient {
+public:
+    explicit TestClient(const TestServer& server) : fd_(server.connect()) {}
+    TestClient(TestClient&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
+    ~TestClient() { close(); }
+    void close() {
+        if (fd_ >= 0) ::close(std::exchange(fd_, -1));
+    }
+    void write(std::string_view bytes) const {
+        while (!bytes.empty()) {
+            const ssize_t n = ::send(fd_, bytes.data(), bytes.size(), 0);
+            check(n > 0, "a client can't send");
+            bytes.remove_prefix(static_cast<std::size_t>(n));
+        }
+    }
+    // Sends as much as fits without waiting for more than `patience`.
+    long long write_until_full(const std::string& block, long long limit, std::chrono::milliseconds patience) const {
+        long long total = 0;
+        auto last = std::chrono::steady_clock::now();
+        while (total < limit && std::chrono::steady_clock::now() - last < patience) {
+            const std::size_t at = static_cast<std::size_t>(total) % block.size();
+            const ssize_t n = ::send(fd_, block.data() + at, block.size() - at, MSG_DONTWAIT);
+            if (n > 0) {
+                total += n;
+                last = std::chrono::steady_clock::now();
+            } else {
+                std::this_thread::sleep_for(1ms);
+            }
+        }
+        return total;
+    }
+    std::string read(std::size_t size) const {
+        std::string out;
+        std::vector<char> buffer(256 * 1024);
+        while (out.size() < size) {
+            const ssize_t n = ::recv(fd_, buffer.data(), std::min(buffer.size(), size - out.size()), 0);
+            if (n <= 0) break;
+            out.append(buffer.data(), static_cast<std::size_t>(n));
+        }
+        return out;
+    }
+    void expect(const std::string& want, const std::string& what) const {
+        const std::string got = read(want.size());
+        check(got == want, what + ": got " + std::to_string(got.size()) + " of " + std::to_string(want.size()) + " bytes" +
+                               (got.size() == want.size() ? ", but wrong ones" : ""));
+    }
+    void expect_end(const std::string& what) const {
+        char c;
+        check(::recv(fd_, &c, 1, 0) == 0, what + ": the connection is still open");
+    }
+    void end_of_input() const { ::shutdown(fd_, SHUT_WR); }
+
+private:
+    int fd_;
+};
+
+void idle(const TestServer& server, const std::string& what) {
+    std::this_thread::sleep_for(100ms);
+    const double before = server.cpu_ms();
+    std::this_thread::sleep_for(400ms);
+    const double used = server.cpu_ms() - before;
+    check(used < 60, what + ", but the server's thread uses the processor all the time");
+}
+
+void run(const std::string& name) {
+    const int files = open_files();
+    {
+        TestServer server;
+        const std::string large = pattern(8'000'000);
+        if (name == "one client") {
+            TestClient a(server);
+            a.write("hello\n");
+            a.expect("hello\n", "the first line");
+            a.write("one\ntwo\n");
+            a.expect("one\ntwo\n", "two lines in one piece");
+        } else if (name == "a line in many pieces") {
+            TestClient a(server);
+            for (const char c : std::string("piece by piece\n")) {
+                a.write(std::string_view(&c, 1));
+                std::this_thread::sleep_for(1ms);
+            }
+            a.expect("piece by piece\n", "the line");
+        } else if (name == "a client that goes and a new one") {
+            for (int i = 0; i < 50; ++i) {
+                TestClient a(server);
+                a.write("hi\nhalf a li");
+                a.expect("hi\n", "client " + std::to_string(i + 1));
+            }
+            check(server.shared().sessions == 50, "each client needs its own session");
+        } else if (name == "a silent client doesn't stop the others") {
+            TestClient silent(server), half(server), b(server);
+            half.write("half a li");
+            std::this_thread::sleep_for(20ms);
+            b.write("hello\n");
+            b.expect("hello\n", "the other client");
+            half.write("ne\n");
+            half.expect("half a line\n", "the client with half a line");
+        } else if (name == "a slow reader doesn't stop the others") {
+            TestClient slow(server), b(server);
+            slow.write("big 8000000\n");
+            std::this_thread::sleep_for(50ms);
+            for (int i = 0; i < 100; ++i) {
+                b.write("hello\n");
+                b.expect("hello\n", "the other client");
+            }
+        } else if (name == "a slow reader gets everything") {
+            TestClient slow(server);
+            slow.write("big 8000000\n");
+            for (int i = 0; i < 8; ++i) {
+                std::this_thread::sleep_for(5ms);
+                slow.expect(large.substr(static_cast<std::size_t>(i) * 1'000'000, 1'000'000), "part " + std::to_string(i + 1) + " of the large answer");
+            }
+            slow.write("next\n");
+            slow.expect("next\n", "the line after the large answer");
+        } else if (name == "stop reading while too much waits") {
+            TestClient greedy(server), b(server);
+            std::string block;
+            while (block.size() < 60'000) block += "a line that comes back\n";
+            const long long sent = greedy.write_until_full(block, 64'000'000, 300ms);
+            check(server.shared().received < 4'000'000, "a client that reads nothing could send " + std::to_string(server.shared().received / 1'000'000) + " MB, and the answers wait in memory");
+            b.write("hello\n");
+            b.expect("hello\n", "the other client");
+            // When the client reads again, everything goes on.
+            std::string want;
+            while (static_cast<long long>(want.size()) < sent) want += block;
+            want.resize(static_cast<std::size_t>(sent));
+            want.resize(want.rfind('\n') + 1);
+            greedy.expect(want, "after the client reads again");
+        } else if (name == "a client that has sent everything") {
+            TestClient a(server);
+            a.write("one\nbig 8000000\n");
+            a.end_of_input();
+            std::this_thread::sleep_for(30ms);
+            a.expect("one\n" + large, "answers after the end of the input");
+            a.expect_end("after the last answer");
+        } else if (name == "close after the answer") {
+            TestClient a(server);
+            a.write("quit\nmore\n");
+            a.expect("bye\n", "the last answer");
+            a.expect_end("after Answer::close");
+        } else if (name == "close after a large answer") {
+            TestClient a(server);
+            a.write("quit 8000000\n");
+            std::this_thread::sleep_for(30ms);
+            a.expect(large, "the last answer");
+            a.expect_end("after Answer::close");
+        } else if (name == "a client that disappears") {
+            TestClient b(server);
+            for (int i = 0; i < 20; ++i) {
+                TestClient a(server);
+                a.write(i % 4 < 2 ? "big 1000000\n" : "big 4000000\n");
+                if (i % 2) a.read(1000);
+            }
+            std::this_thread::sleep_for(50ms);
+            check(!server.ended(), server.shared().error.empty() ? "the server has ended" : server.shared().error);
+            b.write("hello\n");
+            b.expect("hello\n", "the other client");
+            idle(server, "20 clients have gone");
+        } else if (name == "200 clients at the same time") {
+            std::vector<TestClient> clients;
+            for (int i = 0; i < 200; ++i) clients.emplace_back(server);
+            for (int round = 0; round < 20; ++round) {
+                for (int i = 0; i < 200; ++i) clients[static_cast<std::size_t>(i)].write("client " + std::to_string(i) + " rou");
+                for (int i = 0; i < 200; ++i) clients[static_cast<std::size_t>(i)].write("nd " + std::to_string(round) + "\n");
+                for (int i = 199; i >= 0; --i)
+                    clients[static_cast<std::size_t>(i)].expect("client " + std::to_string(i) + " round " + std::to_string(round) + "\n", "client " + std::to_string(i));
+            }
+        } else if (name == "no work while nothing happens") {
+            TestClient silent(server), b(server);
+            b.write("hello\n");
+            b.expect("hello\n", "the client");
+            idle(server, "nothing happens");
+        } else if (name == "no work while a client is slow") {
+            TestClient slow(server);
+            slow.write("big 8000000\n");
+            idle(server, "the only client doesn't read");
+        } else if (name == "no work after the end of the input") {
+            TestClient a(server);
+            a.write("big 8000000\n");
+            a.end_of_input();
+            idle(server, "the client has sent everything and doesn't read yet");
+        } else {
+            TestClient a(server), b(server);
+            b.write("hello\n");
+            b.expect("hello\n", "the client");
+            if (name == "stop while a client is slow") {
+                a.write("big 8000000\n");
+                std::this_thread::sleep_for(50ms);
+            }
+            check(server.stop(), "serve doesn't return, although stop can be read");
+            b.expect_end("after serve has returned");
+        }
+        check(server.stop(), "serve doesn't return, although stop can be read");
+        check(server.shared().error.empty(), server.shared().error);
+    }
+    check(open_files() == files, "the number of open files has changed from " + std::to_string(files) + " to " + std::to_string(open_files()));
+}
+
+int main() {
+    std::signal(SIGPIPE, SIG_IGN);
+    return gym::serve([](const gym::Json& args) {
+        const auto name = gym::as<std::string>(args[0]);
+        return gym::timed([&] {
+            try {
+                run(name);
+                return Lines{"ok"};
+            } catch (const Failed& error) {
+                return Lines{error.what()};
+            }
+        });
+    });
+}
+```
+
+### Editorial
+`interest` contains the rules of the lesson in two lines. `POLLIN` is only asked for if the input is still open and not too much output waits. `POLLOUT` is only asked for if there is output. If a connection asks for nothing, `poll` still reports `POLLERR` and `POLLHUP`, so a client that disappears is noticed.
+
+`handle` sends right after it has read. Most answers fit into the buffer of the system, so they leave in the same round. The loop needs `POLLOUT` only for slow clients.
+
+`reading_` is false for two reasons: the client has reached its end, or the session wants to close. In both cases the same rule applies: a connection is finished when nothing is read and nothing waits. If you close at once when `recv` returns 0, you cut off the client that sends its requests, closes its sending side, and then reads. `printf ... | nc` does exactly this.
+
+`sent_` counts what has gone from the front of `output_`. With `output_.erase(0, count)` after each `send`, an answer of 8 MB is moved about a hundred times. It is the same trick as in `RequestParser`.
+
+The limit of 1 MiB is not exact. After one last read, a bit more can wait. This doesn't matter: the limit must only stop the growth.
+
+`Connection` owns a file descriptor, so it needs move operations of its own. The other members would move correctly by themselves. You can also put the descriptor into a small class with a destructor, and then `Connection` needs none of the five special functions. That is the better way when a second class needs a socket.
+
+With each round, `poll` gets the list of all sockets, and the system looks at each one. For a few hundred clients this is nothing. For 100 000, use `epoll` on Linux or `kqueue` on macOS: the system keeps the list, and returns only what is ready.
+
+## Join the parts and measure
+id: server_assembly
+minutes: 14
+summary: Build the server with CMake, test it over a real connection, talk to it with redis-cli, and find its speed limit.
+concepts: integration tests, CMake, layers, throughput, pipelining, system calls
+
+**Goal:** a running server made of your own files, and numbers that say how fast it is. You need your solutions `resp.hpp`, `database.hpp`, `client.hpp` and `server.hpp`, and `net.hpp` from *Talk over a connection*.
+
+**Local experiment** · Put these five files and the four files of this lesson into one folder. You need CMake 3.20 and a compiler with C++20.
+
+### The glue
+
+The server gives bytes to a session. The parser makes requests from bytes, and the database makes replies from requests. One function connects them. `redis_session.hpp`:
+
+```cpp
+#pragma once
+#include <chrono>
+#include "database.hpp"
+#include "resp.hpp"
+#include "server.hpp"
+
+inline long long now_ms() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+// All sessions share the database. Each one has its own parser.
+inline Session redis_session(Database& database) {
+    return [&database, parser = RequestParser{}](std::string_view received) mutable {
+        Answer answer;
+        try {
+            parser.feed(received);
+            while (const auto request = parser.next()) answer.bytes += database.execute(*request, now_ms());
+        } catch (const ProtocolError&) {
+            answer.bytes += reply::error("Protocol error");
+            answer.close = true;
+        }
+        return answer;
+    };
+}
+```
+
+Here you see the reward for the separate parts. The database is shared, and it needs no mutex, because only one thread runs. The parser belongs to one client, so half a request of one client never mixes with the bytes of another. And the real clock appears in only one place.
+
+`main.cpp`:
+
+```cpp
+#include <csignal>
+#include <iostream>
+#include "net.hpp"
+#include "redis_session.hpp"
+
+int stop_pipe[2];
+
+int main() {
+    std::signal(SIGPIPE, SIG_IGN);   // sending to a client that has gone is an error value, not the end
+    checked(::pipe(stop_pipe), "pipe");
+    std::signal(SIGINT, [](int) { [[maybe_unused]] const auto written = ::write(stop_pipe[1], "x", 1); });
+
+    const int listener = listen_on(6380);
+    std::cout << "ready on port 6380, stop with Ctrl+C" << std::endl;
+    Database database;
+    serve(listener, stop_pipe[0], [&] { return redis_session(database); });
+    std::cout << "stopped\n";
+}
+```
+
+A signal handler may only call very few functions. Writing one byte into a pipe is allowed, and that is enough to wake `poll`.
+
+### Test it from outside
+
+Each part has passed its tests. The mistakes that are left are **between** the parts. An integration test starts the real server on a free port and uses the real client. `server_test.cpp`:
+
+```cpp
+#include <csignal>
+#include <iostream>
+#include <thread>
+#include "client.hpp"
+#include "net.hpp"
+#include "redis_session.hpp"
+
+int failures = 0;
+
+void expect(const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::cerr << "got " << got << "instead of " << want;
+    ++failures;
+}
+
+int main() {
+    std::signal(SIGPIPE, SIG_IGN);
+    int stop[2];
+    checked(::pipe(stop), "pipe");
+    const int listener = listen_on(0);
+    Database database;
+    std::jthread server([&] { serve(listener, stop[0], [&] { return redis_session(database); }); });
+
+    try {
+        Client alice(connect_to(port_of(listener)));
+        Client bob(connect_to(port_of(listener)));
+        alice.send({"SET", "city", "Bern"});
+        expect(alice.receive(), "+OK\r\n");
+        bob.send({"GET", "city"});
+        expect(bob.receive(), "$4\r\nBern\r\n");
+
+        for (int i = 0; i < 1000; ++i) alice.send({"INCR", "visits"});   // all requests first, then all replies
+        for (int i = 1; i <= 1000; ++i) expect(alice.receive(), ":" + std::to_string(i) + "\r\n");
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        ++failures;
+    }
+    checked(::write(stop[1], "x", 1), "write");
+    server.join();
+    return failures == 0 ? 0 : 1;
+}
+```
+
+`CMakeLists.txt`:
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(kv_server CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(Threads REQUIRED)
+
+option(SANITIZE "Build with AddressSanitizer and UBSan" OFF)
+add_compile_options(-Wall -Wextra)
+if(SANITIZE)
+  add_compile_options(-fsanitize=address,undefined)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
+add_executable(kv_server main.cpp)
+
+enable_testing()
+add_executable(server_test server_test.cpp)
+target_link_libraries(server_test PRIVATE Threads::Threads)
+add_test(NAME server_test COMMAND server_test)
+```
+
+```sh
+cmake -B build/debug -DCMAKE_BUILD_TYPE=Debug -DSANITIZE=ON
+cmake --build build/debug
+ctest --test-dir build/debug --output-on-failure
+```
+
+`ctest` ends with `100% tests passed`. If the compiler says that something is defined twice, two of your files have a helper function with the same name. Put it into the class that needs it.
+
+### Talk to it
+
+Build the fast version and start it:
+
+```sh
+cmake -B build/release -DCMAKE_BUILD_TYPE=Release
+cmake --build build/release
+```
+
+```text
+$ ./build/release/kv_server
+ready on port 6380, stop with Ctrl+C
+```
+
+The tools of Redis are in the package `redis-tools` on Ubuntu and Debian, and in `redis` for Homebrew. In a second terminal:
+
+```text
+$ redis-cli -p 6380 set code 4711 px 5000
+OK
+$ redis-cli -p 6380 incr code
+(integer) 4712
+$ redis-cli -p 6380 get code          # more than 5 seconds later
+(nil)
+```
+
+### Measure it
+
+`redis-benchmark` starts 50 clients that send as fast as they can. With `-P 16`, each one sends 16 requests before it waits for the replies:
+
+```text
+$ redis-benchmark -p 6380 -t set,get -n 400000 -c 50 -q
+$ redis-benchmark -p 6380 -t set,get -n 400000 -c 50 -P 16 -q
+```
+
+These are results from one computer with 4 processors, server and clients together. The second column is the original Redis on the same computer, without saving to disk:
+
+| Requests per second | This server | Redis |
+|---|---|---|
+| `SET`, one at a time | 124 000 | 113 000 |
+| `GET`, one at a time | 133 000 | 124 000 |
+| `SET`, 16 at a time | 1 180 000 | 1 300 000 |
+| `GET`, 16 at a time | 1 720 000 | 1 040 000 |
+
+This is not a victory over Redis, which has hundreds of commands and many more checks. Results also change by 10 to 20 percent from run to run. But the table shows where the time goes:
+
+| Observation | Explanation |
+|---|---|
+| Two very different programs are equally fast with one request at a time | The time isn't spent in their code |
+| 16 requests together are about ten times as fast | One `recv`, one `send` and one `poll` now serve many requests. These **system calls** and the network were the largest part |
+
+So it would be useless to replace the `std::unordered_map` by a faster one: with one request at a time, nobody would notice. Measure first, then change the largest part.
+
+### Practice
+
+1. Start your tests from *Test a database before you write it* in `server_test.cpp`: include the file, and call `passes` with a function that makes a new `Database` each time. It takes milliseconds, because no real time passes.
+2. Measure the debug build. With 16 requests at a time, the sanitizers make it more than ten times slower. Never publish numbers from such a build.
+3. Add the command `ECHO text`, which returns its argument. How many files do you change? If it is more than one, look at the table of commands again.
+4. Run `redis-benchmark` with `-c 500`. `poll` now gets a list of 500 sockets in each round. Compare the numbers.
+
+**Further reading:** [redis-benchmark](https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/benchmarks/), [Pipelining](https://redis.io/docs/latest/develop/using-commands/pipelining/)
+
+## Review: the server
+id: server_review
+minutes: 7
+summary: What each layer promises, which mistakes appear only under load, and what a real server adds.
+concepts: review, layers, protocols, event loops, testing
+
+**Goal:** explain why no client can stop or fill your server, and find the right place for a new function.
+
+### What each part promises
+
+| Part | Promise | Doesn't know |
+|---|---|---|
+| `RequestParser` | Complete requests, however the bytes were cut | Sockets, commands |
+| `Database` | One reply for each request. Ended keys are never seen | Sockets, the clock |
+| `serve` | All bytes of an answer arrive in order. Nobody waits for others | What the bytes mean |
+| `Client` | Exactly one reply for each call of `receive` | What the commands mean |
+
+The third column is as important as the second. Because the database knows no clock, its tests need no time. Because `serve` knows no protocol, you could use it for a chat or a web server.
+
+### Mistakes that small tests don't find
+
+| Mistake | It works until |
+|---|---|
+| One `recv` is taken for one message | A message is larger than the network's packets, or a client uses pipelining |
+| The result of `send` isn't used | A client reads slowly |
+| `POLLOUT` is always on | You look at the processor load, or at the battery |
+| No limit for lengths and buffers | One client is faulty, or hostile |
+| A descriptor isn't closed | The server has run for a week |
+
+On your own computer, everything is fast and polite. So build the bad situations on purpose: bytes one at a time, a client that never reads, a client that disappears in the middle.
+
+### Cost of the operations
+
+| Question | Container | Cost |
+|---|---|---|
+| What is under this key? | `std::unordered_map` | 1 step on average |
+| Which deadline is next? | `std::set` of pairs | First element |
+| Replace a deadline | Both | `log n` |
+| Take bytes from the front of a buffer | `std::string` with a position | 1 step for each byte on average |
+
+### What a real server adds
+
+| Missing here | Where to start |
+|---|---|
+| The data is lost at a restart | The log of chapter 17: append each command that changes something |
+| Passwords and encryption | TLS with a library. Never write your own encryption |
+| More than one processor | One loop for each thread, and a part of the keys for each loop |
+| 100 000 clients | `epoll`, `kqueue`, or Asio |
+| "What is it doing now?" | Counters for requests, clients and waiting bytes |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. The parser checks a length before the bytes arrive.
+2. `poll` with an interest in nothing is still useful for a connection.
+3. After `recv` has returned 0, the server may still send.
+4. A key with the deadline 150 is gone at 150, and `DBSIZE` agrees.
+
+The next lab adds a new ability to the server: clients that wait until there is work. It doesn't say which techniques it needs.
+
+## Let clients wait for work
+id: wait_for_work
+difficulty: hard
+minutes: 55
+summary: Give each piece of work to the client that has waited longest, and let clients give up or disappear.
+concepts: mixed practice
+
+Programs often share work through a server. Some push tasks into queues, others take them out. If nothing is there, a client shouldn't ask again and again. It waits, and the server answers as soon as there is something. Redis has the command `BLPOP` for this.
+
+Write the part of the server that decides who gets what:
+
+```cpp
+struct Delivery {
+    int client;
+    std::string queue;   // empty if the time is over
+    std::string value;
+};
+
+class WorkQueues {
+public:
+    std::vector<Delivery> push(const std::string& queue, const std::string& value, long long now);
+    std::vector<Delivery> pop(int client, const std::vector<std::string>& queues, long long patience, long long now);
+    std::vector<Delivery> tick(long long now);
+    void disconnect(int client);
+    std::optional<long long> next_deadline() const;
+};
+```
+
+Each function returns the answers that the server must send now, in this order.
+
+| Call | What it does |
+|---|---|
+| `push` | Gives the value to the client that has waited longest for this queue. If nobody waits for it, the value goes to the end of the queue |
+| `pop` | Looks at `queues` from first to last, and takes the oldest value of the first one that has a value. If all are empty, the client waits for **all** of them |
+| `tick` | Only does what every call with `now` does first, see below |
+| `disconnect` | The client has gone. It waits no more. If it wasn't waiting, nothing happens |
+| `next_deadline` | The earliest time at which a waiting client gives up, or nothing if nobody waits |
+
+**One answer.** A client that waits for several queues gets one value, and then waits for none of them any more.
+
+**Patience.** A client waits for at most `patience` milliseconds, so its deadline is `now + patience`. If `patience` is 0, it doesn't wait at all. Before `push`, `pop` and `tick` do anything else, they answer all clients whose deadline is `now` or earlier: `{client, "", ""}`, sorted by deadline. For the same deadline, the client that began to wait first comes first.
+
+`now` never goes down. A client that waits doesn't call `pop` again before it has its answer or has disconnected. The names in `queues` are different and not empty. Values may be empty.
+
+For example:
+
+| Call | Result |
+|---|---|
+| `pop(1, {"mail", "sms"}, 100, 0)` | Nothing: client 1 waits |
+| `pop(2, {"sms"}, 30, 0)` | Nothing: client 2 waits |
+| `push("sms", "hi", 10)` | `{1, "sms", "hi"}` |
+| `push("mail", "letter", 20)` | Nothing: client 1 waits no more, so the letter goes into the queue |
+| `push("sms", "late", 30)` | `{2, "", ""}`, and `late` goes into the queue |
+
+In one test, 100 000 clients wait for the same three queues, and half of them disconnect. So no call may go through all clients.
+
+### Hints
+- Write down the questions that must be fast. Who waits longest for this queue? Whose time is over next? For which queues does this client wait?
+- A client leaves for three reasons: a value, the time, or a disconnect. How many functions should change your containers?
+- How can you compare who began to wait first, if two clients come at the same millisecond?
+
+### Starter
+```cpp
+#pragma once
+#include <optional>
+#include <string>
+#include <vector>
+
+struct Delivery {
+    int client;
+    std::string queue;   // empty if the time is over
+    std::string value;
+};
+
+class WorkQueues {
+public:
+    std::vector<Delivery> push(const std::string& queue, const std::string& value, long long now) {
+        return {};
+    }
+
+    std::vector<Delivery> pop(int client, const std::vector<std::string>& queues, long long patience, long long now) {
+        return {};
+    }
+
+    std::vector<Delivery> tick(long long now) {
+        return {};
+    }
+
+    void disconnect(int client) {
+    }
+
+    std::optional<long long> next_deadline() const {
+        return std::nullopt;
+    }
+};
+```
+
+### Solution
+```cpp
+#pragma once
+#include <deque>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+struct Delivery {
+    int client;
+    std::string queue;   // empty if the time is over
+    std::string value;
+};
+
+class WorkQueues {
+public:
+    std::vector<Delivery> push(const std::string& queue, const std::string& value, long long now) {
+        std::vector<Delivery> out = tick(now);
+        const auto it = waiting_.find(queue);
+        if (it == waiting_.end()) {
+            values_[queue].push_back(value);
+            return out;
+        }
+        const int client = it->second.begin()->second;   // the one that has waited longest
+        forget(client);
+        out.push_back({client, queue, value});
+        return out;
+    }
+
+    std::vector<Delivery> pop(int client, const std::vector<std::string>& queues, long long patience, long long now) {
+        std::vector<Delivery> out = tick(now);
+        for (const std::string& queue : queues) {
+            const auto it = values_.find(queue);
+            if (it == values_.end()) continue;
+            out.push_back({client, queue, std::move(it->second.front())});
+            it->second.pop_front();
+            if (it->second.empty()) values_.erase(it);
+            return out;
+        }
+        if (patience == 0) {
+            out.push_back({client, "", ""});
+            return out;
+        }
+        const long long number = next_number_++;
+        clients_[client] = {queues, now + patience, number};
+        deadlines_.emplace(now + patience, number, client);
+        for (const std::string& queue : queues) waiting_[queue].emplace(number, client);
+        return out;
+    }
+
+    std::vector<Delivery> tick(long long now) {
+        std::vector<Delivery> out;
+        while (!deadlines_.empty() && std::get<0>(*deadlines_.begin()) <= now) {
+            const int client = std::get<2>(*deadlines_.begin());
+            forget(client);
+            out.push_back({client, "", ""});
+        }
+        return out;
+    }
+
+    void disconnect(int client) { forget(client); }
+
+    std::optional<long long> next_deadline() const {
+        if (deadlines_.empty()) return std::nullopt;
+        return std::get<0>(*deadlines_.begin());
+    }
+
+private:
+    struct Waiting {
+        std::vector<std::string> queues;
+        long long deadline;
+        long long number;   // grows with each request, so a smaller one has waited longer
+    };
+    std::unordered_map<std::string, std::deque<std::string>> values_;            // no empty queues
+    std::unordered_map<std::string, std::map<long long, int>> waiting_;          // number -> client, no empty maps
+    std::unordered_map<int, Waiting> clients_;
+    std::set<std::tuple<long long, long long, int>> deadlines_;                  // deadline, number, client
+    long long next_number_ = 0;
+
+    // The only function that ends the waiting. It keeps the three containers equal.
+    void forget(int client) {
+        const auto it = clients_.find(client);
+        if (it == clients_.end()) return;
+        const Waiting& waiting = it->second;
+        for (const std::string& queue : waiting.queues) {
+            const auto line = waiting_.find(queue);
+            line->second.erase(waiting.number);
+            if (line->second.empty()) waiting_.erase(line);
+        }
+        deadlines_.erase({waiting.deadline, waiting.number, client});
+        clients_.erase(it);
+    }
+};
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+# push QUEUE VALUE, pop CLIENT PATIENCE QUEUE..., tick, gone CLIENT, next. Each line starts with the time.
+SCRIPTS = {
+    "a value waits for a client": "0 push mail m1|0 push mail m2|0 pop 1 100 mail|0 pop 1 100 mail",
+    "a client waits for a value": "0 pop 1 100 mail|5 push mail m1|5 push mail m2|6 pop 2 100 mail",
+    "the first one in the line comes first": "0 pop 3 100 mail|1 pop 1 90 mail|2 pop 2 10 mail|3 push mail a|3 push mail b|3 push mail c|3 push mail d|3 pop 9 0 mail",
+    "the order of the queues in pop": "0 push b 1|0 push a 2|0 pop 1 9 a b|0 pop 1 9 a b|0 pop 1 0 a b",
+    "wait for several queues": "0 pop 1 100 a b|0 pop 2 100 b|1 push b x|1 push a y|1 push b z|1 pop 3 0 a|1 pop 3 0 b",
+    "a client that got a value waits no more": "0 pop 1 100 a b|1 push a x|2 push b y|3 pop 2 0 b|200 tick",
+    "the time is over": "0 pop 1 10 mail|9 tick|10 tick|11 tick|12 push mail m|12 pop 2 0 mail",
+    "push at the deadline": "0 pop 1 10 mail|10 push mail m|10 pop 2 5 mail",
+    "pop at the deadline of another client": "0 pop 1 10 mail|10 pop 2 10 mail|11 push mail m",
+    "patience 0": "0 pop 1 0 mail|0 next|0 push mail m|0 pop 1 0 mail",
+    "several clients give up": "0 pop 1 30 a|0 pop 2 10 a|0 pop 3 20 b|1 pop 4 19 a|50 tick|50 next",
+    "the next deadline": "0 next|0 pop 1 30 a|0 next|0 pop 2 10 b|0 next|1 push b x|1 next|2 gone 1|2 next",
+    "a client disconnects": "0 pop 1 100 a|0 pop 2 100 a|1 gone 1|1 push a x|2 gone 7|2 gone 2|200 tick",
+    "a client disconnects and comes back": "0 pop 1 100 a|0 pop 2 100 a|1 gone 1|1 pop 1 100 a|2 push a x|2 push a y",
+    "wait again after the time was over": "0 pop 1 10 a|10 tick|10 pop 1 10 a b|15 push b x|25 tick",
+    "empty values": "0 push a |0 pop 1 5 a|1 pop 1 5 a|2 push a ",
+}
+
+
+class Model:
+    def __init__(self):
+        self.values, self.line, self.out = {}, [], []   # line: [client, queues, deadline], the oldest first
+
+    def tick(self, now):
+        ended = sorted((w for w in self.line if w[2] <= now), key=lambda w: w[2])
+        self.line = [w for w in self.line if w[2] > now]
+        return [[w[0], "", ""] for w in ended]
+
+    def run(self, now, words):
+        name, args = words[0], words[1:]
+        if name == "next":
+            return [[min((w[2] for w in self.line), default=-1), "", ""]]
+        if name == "gone":
+            self.line = [w for w in self.line if w[0] != int(args[0])]
+            return []
+        out = self.tick(now)
+        if name == "push":
+            queue, value = args
+            for waiting in self.line:
+                if queue in waiting[1]:
+                    self.line.remove(waiting)
+                    return out + [[waiting[0], queue, value]]
+            self.values.setdefault(queue, []).append(value)
+        elif name == "pop":
+            client, patience, queues = int(args[0]), int(args[1]), args[2:]
+            for queue in queues:
+                if self.values.get(queue):
+                    return out + [[client, queue, self.values[queue].pop(0)]]
+            if patience == 0:
+                return out + [[client, "", ""]]
+            self.line.append([client, queues, now + patience])
+        return out
+
+
+def show(name, out):
+    if name == "next":
+        return "none" if out[0][0] < 0 else str(out[0][0])
+    return ", ".join(f"{client}: time over" if not queue else f"{client}: {queue}={value}" for client, queue, value in out) or "nothing"
+
+
+def reference(script, size):
+    if size:
+        half = size // 2
+        return [f"{half} deliveries", f"{size - half - 1000} deliveries", "1000 times over", "none"]
+    model, lines = Model(), []
+    for line in script.split("|"):
+        now, *words = line.split(" ")
+        lines.append(f"{line} -> " + show(words[0], model.run(int(now), words)))
+    return lines
+
+
+def random_script(seed):
+    rng, now, lines, waiting = random.Random(seed), 0, [], Model()
+    for i in range(300):
+        now += rng.choice([0, 0, 1, 3])
+        busy = [w[0] for w in waiting.line]
+        free = [c for c in range(1, 9) if c not in busy]
+        kind = rng.choice(["push", "push", "pop", "pop", "pop", "tick", "gone", "next"])
+        if kind == "pop" and not free:
+            kind = "push"
+        words = {"push": lambda: ["push", rng.choice("abc"), f"v{i}"],
+                 "pop": lambda: ["pop", str(rng.choice(free)), str(rng.choice([0, 4, 8, 20])), *rng.sample("abc", rng.randint(1, 3))],
+                 "tick": lambda: ["tick"], "next": lambda: ["next"],
+                 "gone": lambda: ["gone", str(rng.randint(1, 8))]}[kind]()
+        waiting.run(now, words)
+        lines.append(" ".join([str(now), *words]))
+    return "|".join(lines)
+
+
+def cases():
+    out = [{"script": script, "size": 0, "_name": name} for name, script in SCRIPTS.items()]
+    out += [{"script": random_script(seed), "size": 0, "_name": f"300 random calls, seed {seed}"} for seed in range(1, 6)]
+    out.append({"script": "", "size": 100_000, "_name": "100 000 clients wait for the same queues"})
+    return out
+
+
+def build():
+    return Problem(slug="wait_for_work", title="Let clients wait for work", difficulty="hard", summary="mixed practice",
+                   params=["script", "size"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"script": "", "size": 100_000})
+```
+```cpp file=cpp/harness.cpp
+#include <algorithm>
+#include <set>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+// A loop that never ends must not take all memory of the machine.
+extern "C" const char* __asan_default_options() { return "hard_rss_limit_mb=2000"; }
+
+using Lines = std::vector<std::string>;
+
+Lines cut(const std::string& text, char separator) {
+    Lines out(1);
+    for (const char c : text) {
+        if (c == separator) out.emplace_back();
+        else out.back() += c;
+    }
+    return out;
+}
+
+std::string show(const std::vector<Delivery>& deliveries) {
+    std::string out;
+    for (const Delivery& d : deliveries) {
+        if (!out.empty()) out += ", ";
+        out += std::to_string(d.client) + ": " + (d.queue.empty() ? "time over" : d.queue + "=" + d.value);
+    }
+    return out.empty() ? "nothing" : out;
+}
+
+// After a wrong answer, a script could call pop for a client that still waits, which isn't allowed.
+struct Stop {};
+
+std::string call(WorkQueues& work, std::set<int>& waiting, const std::string& line) {
+    const Lines words = cut(line, ' ');
+    const long long now = std::stoll(words[0]);
+    const auto answered = [&](const std::vector<Delivery>& deliveries) {
+        for (const Delivery& d : deliveries) waiting.erase(d.client);
+        return show(deliveries);
+    };
+    if (words[1] == "push") return answered(work.push(words[2], words[3], now));
+    if (words[1] == "pop") {
+        const int client = std::stoi(words[2]);
+        if (!waiting.insert(client).second) throw Stop{};
+        return answered(work.pop(client, Lines(words.begin() + 4, words.end()), std::stoll(words[3]), now));
+    }
+    if (words[1] == "tick") return answered(work.tick(now));
+    if (words[1] == "gone") {
+        waiting.erase(std::stoi(words[2]));
+        work.disconnect(std::stoi(words[2]));
+        return "nothing";
+    }
+    const auto next = work.next_deadline();
+    return next ? std::to_string(*next) : "none";
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const Lines script = cut(gym::as<std::string>(args[0]), '|');
+        const int size = gym::as<int>(args[1]);
+        return gym::timed([&] {
+            WorkQueues work;
+            Lines out;
+            if (size == 0) {
+                std::set<int> waiting;
+                for (const std::string& line : script) {
+                    try {
+                        out.push_back(line + " -> " + call(work, waiting, line));
+                    } catch (const Stop&) {
+                        out.push_back(line + " -> the test ends here, because this client still waits");
+                        break;
+                    }
+                }
+                return out;
+            }
+            for (int i = 0; i < size; ++i) work.pop(i, {"mail", "sms", "print"}, 1'000'000 + i, 0);
+            const auto count = [&](std::size_t n, const char* what) { out.push_back(std::to_string(n) + what); };
+            // First from the end of the line, so that a search from the front takes long.
+            std::size_t deliveries = 0;
+            for (int i = 0; i < size / 2; ++i) {
+                work.disconnect(size - 1 - i);
+                work.pop(size - 1 - i, {"mail", "sms", "print"}, 1'000'000 + i, 1);
+            }
+            for (int i = 0; i < size / 2; ++i) deliveries += work.push(i % 2 ? "sms" : "print", "x", 2).size();
+            count(deliveries, " deliveries");
+            deliveries = 0;
+            for (int i = 0; i < size - size / 2 - 1000; ++i) deliveries += work.push("mail", "x", 3).size();
+            count(deliveries, " deliveries");
+            count(work.tick(10'000'000).size(), " times over");
+            out.push_back(work.next_deadline() ? "a deadline is left" : "none");
+            return out;
+        });
+    });
+}
+```
+
+### Editorial
+Three questions need three containers, and all three contain the same waiting clients:
+
+| Question | Container |
+|---|---|
+| Who waits longest for this queue? | For each queue, a `std::map` from a number to the client. The smallest number is first |
+| Whose time is over next? | A `std::set` of deadline, number and client |
+| For which queues does this client wait? | A `std::unordered_map` from the client to its queues, deadline and number |
+
+`forget` is the only function that ends the waiting. `push`, `tick` and `disconnect` all call it, so a client that waits for three queues always leaves all three lines. If only `push` removed the client from its own queue, the next `push` into another one would give work to a client that has already got some. That work would be lost.
+
+The number grows with each `pop` that waits. It decides between two clients that came in the same millisecond, and it makes the pair of deadline and number unique.
+
+A `std::deque` for each line looks simpler: new clients at the end, the oldest at the front. But a client that disconnects can stand in the middle of a long line. The usual way out is to leave it there and to skip it later. That also works, if the server notices that the entry is old, for example by its number.
+
+`next_deadline` belongs to the server loop. Until now, `poll` waits with -1, so for ever. With this feature it waits until the next deadline at the latest, and then the server calls `tick`. That is how one thread handles any number of timers without a clock that rings.
+
+Empty queues and empty lines are removed at once. Many programs use a new name for each task, and the maps would otherwise grow for ever.
+
+# 26 · Project · A limit order book
 boss: order_types
 Build the heart of an exchange: match buyers and sellers in the right order, cancel in constant time, and prove with random tests that it is correct.
 

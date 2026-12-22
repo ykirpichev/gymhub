@@ -29,7 +29,7 @@ def test_activities(course):
     tracks = {
         "python": 18,
         "rust": 38,
-        "cpp": 25,
+        "cpp": 26,
         "rattle": 27,
     }
     assert len(course.manifest["tracks"]) == tracks[course.id]
@@ -43,14 +43,14 @@ def test_activities(course):
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
-        "cpp": 108,
-        "rust": 76,
-        "python": 97,
+        "cpp": 115,
+        "rust": 79,
+        "python": 101,
         "rattle": 114,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
-    ladder = {"python": ["fence_length", "clock_parts", "count_slow", "log_line", "retry_waits", "duration_part", "parse_duration", "sum_lines", "low_stock", "cart_total", "box_office", "rate_limiter", "error_messages", "first_errors", "merge_logs", "expense_storage", "expense_report", "expense_cli", "download_log", "import_log", "run_build", "status_page"],
+    ladder = {"python": ["fence_length", "clock_parts", "bill_shipping", "count_slow", "log_line", "retry_waits", "duration_part", "parse_duration", "sum_lines", "low_stock", "cart_total", "folder_usage", "skip_missing", "disk_quota", "box_office", "rate_limiter", "error_messages", "first_errors", "merge_logs", "expense_storage", "expense_report", "expense_cli", "download_log", "import_log", "run_build", "status_page"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "split_borrows",
                        "rust_text", "utf8_prefix", "rust_patterns", "stack_machine", "rust_result", "retry_setting", "rust_iterators", "peak_window",
                        "rust_lifetimes", "rust_traits", "rule_objects", "rule_check", "generic_bounds", "key_extremes",
@@ -71,7 +71,7 @@ def test_activities(course):
                          "pyramid_proof", "admit_batch", "dock_shift", "withdrawal_contract", "settle_hold", "magic_sevenths", "count_up_to", "guarded_read", "store_and_return", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
               "cpp": ["cpp_routes", "cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "repair_averages", "cpp_strings", "tidy_settings", "cpp_pointers", "merge_late", "cpp_classes", "scoreboard",
-                      "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_lifetimes", "owned_slab", "bounded_stack", "ring_buffer", "connection_pool", "cpp_inheritance", "undo_history", "message_template", "traced_call", "move_only_task", "runs_by", "cpp_graphs", "failing_links", "cpp_dijkstra", "critical_tasks", "backup_plan", "roll_out", "kv_store", "kv_session", "load_once", "fetch_all", "closest_customers", "speed_up_report", "changed_pixels", "blur_image", "decode_fields", "hide_members", "typed_amounts", "release_order", "borrow_callable", "price_levels", "order_book", "order_types"]}[course.id]
+                      "cpp_containers", "room_bookings", "cpp_algorithms", "account_report", "cpp_lifetimes", "owned_slab", "bounded_stack", "ring_buffer", "connection_pool", "cpp_inheritance", "undo_history", "message_template", "text_format", "traced_call", "move_only_task", "runs_by", "cpp_graphs", "failing_links", "cpp_dijkstra", "critical_tasks", "backup_plan", "roll_out", "kv_store", "kv_session", "load_once", "fetch_all", "closest_customers", "speed_up_report", "changed_pixels", "blur_image", "decode_fields", "hide_members", "typed_amounts", "release_order", "borrow_callable", "resp_parser", "expiring_database", "poll_server", "wait_for_work", "price_levels", "order_book", "order_types"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
     # Same shape as the Rust course: no quizzes, and a short lesson right before every lab. Only the Python
@@ -255,6 +255,28 @@ def test_cpp_build_chapter_project(course, tmp_path):
     assert sh(release).endswith("\n3")
 
 
+@pytest.mark.skipif(not shutil.which("g++") or not shutil.which("cmake"), reason="needs g++ and cmake")
+@pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
+def test_cpp_server_project(course, tmp_path):
+    # The labs' solutions and the files of the lessons are one project that builds and passes its integration test.
+    for lab, name in {"resp_parser": "resp.hpp", "expiring_database": "database.hpp", "redis_client": "client.hpp",
+                      "poll_server": "server.hpp", "test_database": "database_test.hpp"}.items():
+        (tmp_path / name).write_text(course.references(lab)["cpp"].read_text())
+    for slug in ("server_sockets", "server_assembly"):
+        for name, text in re.findall(r"`([\w.]+)`:\n\n```\w+\n(.*?)```", course.statement(slug), re.S):
+            (tmp_path / name).write_text(text)
+    [commands, _] = re.findall(r"```sh\n(.*?)```", course.statement("server_assembly"), re.S)
+    run = subprocess.run(["sh", "-ec", commands], cwd=tmp_path, capture_output=True, text=True)
+    assert run.returncode == 0 and "100% tests passed" in run.stdout, run.stdout + run.stderr
+    assert "warning" not in run.stdout + run.stderr
+    # The tests written before the database accept it.
+    (tmp_path / "both.cpp").write_text('#include "database.hpp"\n#include "database_test.hpp"\n#include <memory>\n'
+        "int main() { return passes([] { return [db = std::make_shared<Database>()](const Request& r, long long now) "
+        "{ return db->execute(r, now); }; }) ? 0 : 1; }")
+    subprocess.run(["g++", "-std=c++20", "both.cpp", "-o", "both"], cwd=tmp_path, check=True)
+    subprocess.run([tmp_path / "both"], check=True)
+
+
 @pytest.mark.skipif(not shutil.which("g++"), reason="needs g++")
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
 def test_cpp_lesson_programs(course, tmp_path):
@@ -275,7 +297,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             run = subprocess.run([binary], capture_output=True, text=True, check=True)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 126, checked
+    assert len(checked) == 133, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
@@ -468,7 +490,7 @@ def test_python_lesson_programs(course, tmp_path):
         assert run.stdout.strip() == printed[1], slug
 
     lessons = [slug for slug in course.slugs() if course.meta(slug)["kind"] == "lesson"]
-    assert len(lessons) == 102
+    assert len(lessons) == 105
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(check, lessons))
     # The short prompt sessions in a lesson show what Python really prints.
@@ -484,6 +506,14 @@ def test_python_lesson_programs(course, tmp_path):
 # One plausible wrong or slow solution per lab whose tests are easy to weaken by accident:
 # (lab, [(text in the reference solution, replacement)]).
 PYTHON_MUTANTS = [
+    ("folder_usage", [("files += inner_files", "files += 1")]),
+    ("folder_usage", [("isinstance(value, dict)", "not isinstance(value, int) and value")]),
+    ("skip_missing", [("if value is None", "if not value")]),
+    ("skip_missing", [("[*args, *kwargs.values()]", "args")]),
+    ("disk_quota", [("n < 0 or n > self.free", "n > self.free")]),
+    ("disk_quota", [("n < 0 or n > self._used", "n < 0")]),
+    ("bill_shipping", [("lines = prices + [shipping]", "prices.append(shipping)\n    lines = prices")]),
+    ("bill_shipping", [("shipping=500", "shipping")]),
     ("error_messages", [(r'.rstrip("\n")', "")]),
     ("fix_usage_report", [("len(durations) // 2", "len(durations) // 3")]),
     ("repair_invoice", [("amount >= 10", "amount > 10")]),

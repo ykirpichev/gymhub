@@ -73,7 +73,7 @@ from tests.test_sharing import JOB, _lease, _setup  # noqa: E402
 
 def _counting(board, monkeypatch):
     counter = CountingStore(board.store)
-    for name in ("where_all", "recent_where", "where_contains"):
+    for name in ("where_all", "where_any", "recent_where", "where_contains"):
         def counted(*args, _name=name, **kwargs):
             rows = getattr(counter.inner, _name)(*args, **kwargs)
             counter.reads += max(1, len(rows))
@@ -285,8 +285,9 @@ def test_the_exercise_pages_gym_menu_reads_no_jobs(board, monkeypatch):
 
 @pytest.mark.workers_only
 @pytest.mark.parametrize("worker_count", [0, 1, 2])
-def test_whole_idle_day_read_budget(board, monkeypatch, worker_count):
-    """One warm production instance, minute watchdog and staggered idle admin machines."""
+@pytest.mark.parametrize("staging", [False, True])
+def test_whole_idle_day_read_budget(board, monkeypatch, worker_count, staging):
+    """One warm instance, dispatcher watchdog and staggered idle admin machines."""
     from fastapi import Request
 
     from gymhub import guard
@@ -302,6 +303,8 @@ def test_whole_idle_day_read_budget(board, monkeypatch, worker_count):
         headers = [(b"authorization", f"Bearer {token}".encode())]
         return Request({"type": "http", "path": "/v1/worker/" + path, "headers": headers})
 
+    if staging:
+        monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
     # Drive the real handlers and meter synchronously. Offset heartbeats from lease requests.
     monkeypatch.setattr(workers, "_activity", dict.fromkeys(("written", "read", "at"), 0))
     monkeypatch.setattr(workers, "_sweep", {"at": 0})
@@ -314,7 +317,7 @@ def test_whole_idle_day_read_budget(board, monkeypatch, worker_count):
     monkeypatch.setattr(board.store.inner, "fuse", meter)
     beat = [90 * i for i in range(worker_count)]
     for elapsed in range(86400):
-        if elapsed % 60 == 0:
+        if elapsed % (300 if staging else 60) == 0:
             meter.add("requests", 1)
             assert hosted_execution.poll() == {"runs": []}
         for i, token in enumerate(tokens):
@@ -331,8 +334,13 @@ def test_whole_idle_day_read_budget(board, monkeypatch, worker_count):
             meter.flush()
     meter.flush()  # include the final partial batch and its metering transaction
     reads = meter.totals["reads"] + meter.pending["reads"]
-    print("Idle daily reads", reads)
+    writes = meter.totals["writes"] + meter.pending["writes"]
+    print("Idle daily reads and writes", reads, writes)
     assert 384 <= reads < 500  # five-minute work checks and quarter-hour accounting
+    if staging:
+        assert writes <= 105 + 315 * worker_count  # includes hourly checkpoints and five-minute health
+        # The second worker starts 90 seconds later and sends one fewer beat.
+        assert meter.totals["requests"] == (288, 3455, 6621)[worker_count]
     assert not meter.resting
 
 
@@ -563,8 +571,8 @@ def test_staging_busy_host_skips_unchanged_backlog_but_sees_new_work(board, monk
     stamp = time.monotonic() + workers.STAGING_RESCAN_SECONDS + 1
     monkeypatch.setattr(time, "monotonic", lambda: stamp)
     assert _lease(machine) is None
-    # The recovery scan covers supported actions, independent of the validation backlog.
-    assert 1 <= counter.reads - before <= 8
+    # One marker read and one union query, independent of the validation backlog.
+    assert counter.reads - before == 2
 
 
 @pytest.mark.workers_only
@@ -639,6 +647,42 @@ def test_staging_uploads_poll_checks_one_marker_then_reloads_on_change(board, mo
     assert updated["revision"] != page["revision"]
     board.store.set("gyms", "algo", {"version": 49}, merge=True)
     assert owner.get("/api/gym-versions", params={"since": updated["revision"]}).json()["versions"][0]["live"]
+
+
+def test_staging_task_list_reuses_public_rows_until_publish_or_expiry(board, monkeypatch):
+    from gymhub import catalog
+    from gymhub.envtasks.catalog import PUBLISHED_DOC
+    from gymhub.envtasks.routes import TASK_LIST_SECONDS, _task_list
+
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    store = board.store
+    remote = catalog.Watched(store.inner)
+    for n in range(50):
+        store.set("env_tasks", str(n), {"gym": "lab", "slug": str(n), "order": n})
+    remote.set("settings", PUBLISHED_DOC, {"sha": "one"})
+    reads = board.fuse.pending["reads"]
+    rows = _task_list(store)
+    assert [r["order"] for r in rows] == list(range(50))
+    assert board.fuse.pending["reads"] - reads == 51
+    rows[0]["passed"] = True
+    for _ in range(10):
+        assert "passed" not in _task_list(store)[0]
+    assert board.fuse.pending["reads"] - reads == 61
+
+    store.delete("env_tasks", "49")
+    assert len(_task_list(store)) == 49
+    remote.delete("env_tasks", "48")
+    remote.set("settings", PUBLISHED_DOC, {"sha": "two"})
+    assert len(_task_list(store)) == 48
+    remote.delete("env_tasks", "47")  # interrupted publish without a new marker
+    stamp = time.monotonic() + TASK_LIST_SECONDS + 1
+    monkeypatch.setattr(time, "monotonic", lambda: stamp)
+    assert len(_task_list(store)) == 47
+    remote.delete("settings", PUBLISHED_DOC)
+    remote.delete("env_tasks", "46")
+    assert len(_task_list(store)) == 46
+    remote.delete("env_tasks", "45")
+    assert len(_task_list(store)) == 45
 
 
 def test_work_and_guest_markers_are_scoped_and_heartbeats_do_not_wake(tmp_path):

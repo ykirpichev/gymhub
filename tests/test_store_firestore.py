@@ -45,6 +45,24 @@ def test_count_on_each_backend(backend):
     assert scoped.count_where("problems", "gym", "a") == 2
 
 
+def test_equality_union_deduplicates_and_preserves_scope(backend):
+    scoped = PrefixedStore(backend, "stage-")
+    verify = {"action": "verify_env", "status": "queued"}
+    env = {"env": True, "status": "queued"}
+    filters = [verify, env, {"action": "validate", "gym": "rattle", "status": "queued"}]
+    backend.set("jobs", "outside", verify)
+    scoped.set("jobs", "other", {"action": "validate", "gym": "other", "status": "queued"})
+    scoped.set("jobs", "taken", {**env, "status": "running"})
+    assert scoped.where_any("jobs", filters) == []
+    scoped.set("jobs", "legacy", verify)
+    scoped.set("jobs", "both", {**verify, **env})
+    scoped.set("jobs", "proof", filters[-1])
+    assert sorted(key for key, _ in scoped.where_any("jobs", filters)) == ["both", "legacy", "proof"]
+    for invalid in ([], [{}], [env] * 31):
+        with pytest.raises(ValueError):
+            scoped.where_any("jobs", invalid)
+
+
 def test_whole_document_transactions_remove_nested_keys_and_rollback(backend):
     backend.set("scope", "one", {"nested": {"keep": 1, "remove": 2}})
     backend.transact("scope", "one", lambda _: {"nested": {"keep": 3}})

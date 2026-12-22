@@ -149,22 +149,28 @@ size. What the board does to stay inside it:
 - **Staging release traffic.** Each worker service instance listens to the shared work marker.
   A busy on-demand host can skip repeated empty polls. The service reads the marker directly
   after ten seconds without an event and rescans eligible jobs after 30 seconds even if the
-  marker never changes. Modal skips unrelated course validations. Each lease renewal uses
+  marker never changes. Modal checks all eligible job types in one query, skipping unrelated
+  course validations and counting each matching job once. Each lease renewal uses
   one transaction. The uploads panel only polls when visible. On staging it checks a version
   marker every 15 seconds while validation is pending and reloads the list only on changes.
+  Each staging instance caches the public practice task list for up to five minutes, checking
+  the publication marker on every request. It reads each learner's progress separately.
 - **Idle workers.** In workers-only mode the board validates the machine token on each poll.
   When idle it can return an empty reply without looking up the owner. It checks owner permissions
   before granting work. Submissions and page views wake the owner's machines on this instance.
   Other instances refresh activity within five minutes. The board checks nonempty queues at
   least every 15 minutes. Active workers send heartbeats every two minutes and idle workers every five.
   A machine counts as online for eight minutes after the last written heartbeat.
+  Staging saves a separate last-seen timestamp on the worker's first heartbeat, about once
+  an hour and on graceful stop. The Compute page uses the newer of the two timestamps.
 - **Idle board.** The hosted dispatcher checks every two minutes in production and every five minutes on staging. One shared change marker
   per board covers empty queues and unchanged idle heartbeats. Each instance reads it every
   five minutes. Store writes that affect pending work or worker access update the marker atomically.
   Launching a run clears the local result. A full check every six hours covers changes made
-  outside the store. The daily usage counter
-  batches quiet production traffic for up to fifteen minutes and resumes minute checks under load
-  or near a limit. Staging keeps its separate limits.
+  outside the store. Both boards batch quiet usage for up to fifteen minutes and resume minute
+  checks under load or near a limit. Staging rechecks the shared budget before active requests,
+  queue scans and dispatch when the last check is at least a minute old. It still flushes bursts
+  immediately and saves pending usage on graceful shutdown. The daily limits stay separate.
 - **Product metrics are daily totals** (`gymhub/metrics.py`, Admin > Product metrics): a sign-up or a
   first pass adds one transaction to a request that already writes; each member is written once a day
   as active (kept in memory, flushed at most once a minute per instance); the dashboard reads about 100

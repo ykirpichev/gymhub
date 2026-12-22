@@ -478,7 +478,7 @@ def _wake_dispatcher():
         _generation += 1
 
 
-def sweep(store, *, idle_backoff=False) -> list[dict]:
+def sweep(store, *, idle_backoff=False, paused=None) -> list[dict]:
     """Watchdog and durable outbox. Safe to repeat, including after dispatcher crashes."""
     global _empty_until
     revision = store.work_revision() if idle_backoff and hasattr(store, "work_revision") else None
@@ -492,6 +492,8 @@ def sweep(store, *, idle_backoff=False) -> list[dict]:
     attempts = store.where(COLLECTION, "open", True)
     if attempts:
         _wake_dispatcher()
+        if paused and paused():
+            return []  # check the shared budget before reserving compute or dispatching
     elif idle_backoff:
         with _poll_lock:
             # A launch can commit while the query is in flight.

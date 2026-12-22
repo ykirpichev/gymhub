@@ -42,6 +42,7 @@ const flashReader = (() => {
     }
   ];
 
+  const guest = () => document.body.classList.contains("guest-mode");
   const fmt = n=>String(Number(n.toFixed(4)));
   const result = n=>(Number(fmt(n))===n?" = ":" ≈ ")+fmt(n);
   function example(weight) {
@@ -159,7 +160,8 @@ const flashReader = (() => {
       case "recall": return `<div class="fa-evidence">
         <p><b>Attention alone.</b> In Figure 2, attention on one A100 took 7.3 ms instead of 41.7 ms for GPT-2 medium. That’s about 5.7× faster, even though it did more arithmetic.</p>
         <p><b>Training the whole model.</b> Table 2 compares GPT-2 medium on eight A100s. Training took 6.9 days with FlashAttention, 11.5 with Megatron-LM and 21 with Hugging Face. The speedup depends on the baseline and how much time other layers take.</p>
-        <p>Updating softmax one block at a time was already known. The paper shows how to use it to avoid saving full tables in GPU memory, even during training.</p></div>`;
+        <p>Updating softmax one block at a time was already known. The paper shows how to use it to avoid saving full tables in GPU memory, even during training.</p></div>
+        ${claimLab.html(paper, guest() ? "/gyms/" + flashCourse.runtime(paper.course,"fa1") + "/fa1" : "#/gym/"+paper.course+"/fa1")}`;
     }
   }
 
@@ -217,6 +219,7 @@ const flashReader = (() => {
   function bind(root,{space,persist,jump,ask,viewer,available}) {
     const find=s=>root.querySelector(s);
     bindComparison(find(".fa-demo"));
+    claimLab.bind(root);
     let x=update(root,space.flashWeight);
     const {explain,hide}=paperLessons.inlineHelp(root,{space,ask,viewer,available},
       /\b(?:[Aa]ttention|tokens?|head|HBM|SRAM|tile|[Ss]oftmax|scores?|weights?|gradients?|exp|m|O)\b|ℓ/g,identify,describe);

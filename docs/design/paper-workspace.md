@@ -14,6 +14,17 @@ The final question in `#/papers/flash-attention` separates attention timing in F
 
 Use the arrows under the three-token diagram to compare the two implementations. The next section follows the first row with values 2, 6 and 10. Changing the weight of 10 updates the table, both ways of computing the output, the symbol definitions and the backward pass. Expand the derivation to follow Algorithm 1. The optional challenge uses a separate row.
 
+**Rerun a claim yourself** in the last section tests three claims with `flash_claim.py`, a NumPy program that also runs in a terminal. The browser runs it in the scratchpad's isolated Python worker.
+
+- The program measures, words the verdict and writes the recipe. The page (`claim-lab.js`) only displays the report, so both places agree.
+- Every claim is labeled as an algorithm check or an adapted experiment, with a table of differences from the paper. CPU timings never count for or against the paper's GPU numbers.
+- A match on the output counts only if the same input exposes the faulty merges. With equal scores two of them pass, so the result is inconclusive.
+- The recipe holds the settings, versions, a hash of the program and the results. Keep names, paths and host names out of it.
+
+To add a claim lab to another paper, write a program with the same `run`, `revision` and `as_text` functions and pass its claims and controls to the page.
+
+Run `python -m pytest -q tests/test_flash_claim.py`. To run the program in the browser for real, point `GYMHUB_PYODIDE` at a folder with the pinned Pyodide build and NumPy, then run `node tests/ui/check_claim_lab.cjs gymhub/board/static '{}'`.
+
 ## Source viewer
 
 On desktop the guide opens alongside the original PDF. The PDF scrolls continuously. Open a section to follow its source. The viewer fits the cited region or text column until you choose a manual zoom. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper.

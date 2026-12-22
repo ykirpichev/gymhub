@@ -2,7 +2,7 @@ import {course} from "./refresher-course.js";
 
 export default course("Python", [
   ["1 · First program, numbers and functions", [
-    {exercises: "py_first fence_length py_values clock_parts py_names py_calls py_if ticket_charge py_for count_slow", lesson: "py_values",
+    {exercises: "py_first fence_length py_values clock_parts py_names py_calls bill_shipping py_if ticket_charge py_for count_slow", lesson: "py_values",
       title: "Names and numbers",
       rule: "Assignment binds a name; it never copies. / gives a float, // floors, ints never overflow. Test both sides of every limit.",
       trace: "-7 // 2 == -4\n1 <= items <= 3",
@@ -38,7 +38,7 @@ export default course("Python", [
       pitfall: "Take the max of the ends: a nested interval would shrink the merge."},
   ]],
   ["4 · Functions as values", [
-    {exercises: "py_functions py_dispatch apply_steps py_decorators py_decorator_args retry_decorator", lesson: "py_functions",
+    {exercises: "py_functions py_dispatch apply_steps py_self_call folder_usage py_decorators skip_missing py_decorator_args retry_decorator", lesson: "py_functions",
       title: "Closures and decorators",
       rule: "A decorator takes a function and returns a wrapper. A decorator with arguments returns a decorator.",
       trace: "def retry(times, on):\n    def deco(fn):\n        @functools.wraps(fn)\n        def wrapper(*a, **k): ...",
@@ -50,7 +50,7 @@ export default course("Python", [
       pitfall: "if cached_value: recomputes every None, 0 and empty list."},
   ]],
   ["5 · Classes and errors", [
-    {exercises: "py_classes py_dataclasses py_order_methods semver_sort py_ledger box_office", lesson: "py_classes",
+    {exercises: "py_classes disk_quota py_dataclasses py_order_methods semver_sort py_ledger box_office", lesson: "py_classes",
       title: "Small value classes",
       rule: "@dataclass(frozen=True) gives __init__, __eq__ and __hash__. Define __lt__ and add @total_ordering for the rest.",
       trace: "raise ConfigError(f'bad port {raw!r}') from e",
@@ -118,14 +118,14 @@ export default course("Python", [
       rule: "Counter counts, defaultdict groups, heapq keeps the top k, bisect finds a position in a sorted list.",
       trace: "bisect_left([0.1, 0.5], 0.1) == 0",
       pitfall: "Counter.most_common breaks ties by insertion order, not alphabetically."},
-    {exercises: "py_decimal split_bill py_percentile slowest_endpoints payment_reminders review_billing", lesson: "py_decimal",
+    {exercises: "py_decimal split_bill py_percentile slowest_endpoints py_dates payment_reminders review_billing", lesson: "py_decimal",
       title: "Exact arithmetic",
       rule: "Money in Decimal or integer cents; percentiles with integer ceilings.",
       trace: "nearest rank = (p * n + 99) // 100",
       pitfall: "0.1 + 0.2 != 0.3, and math.ceil(0.07 * 100) is 8."},
   ]],
   ["10 · Project 1 · An expense tracker", [
-    {exercises: "py_git expense_storage py_layers expense_report", lesson: "py_layers",
+    {exercises: "py_git py_json expense_storage py_layers expense_report", lesson: "py_layers",
       title: "Calculate in the middle, read and write at the edge",
       rule: "Pure functions get everything as arguments. Files, the clock and print stay in a thin outer layer.",
       trace: "storage.py → report.py → cli.py",

@@ -52,6 +52,52 @@ def test_schedule():
     assert all(item["slug"] != "a" for item in reviews.queue(store, "u", gyms, now=time.time() + 400 * DAY)["due"])
 
 
+class _Reviews(dict):
+    def where(self, *_):
+        return list(self.items())
+
+
+def _queue(problems, days_ago, states=(), now_in=0, **gym):
+    """The slugs that are due, for problems given as (slug, difficulty, concepts)."""
+    stamp = time.time()
+    rows = [{"slug": s, "title": s, "track": "t", "order": i, "difficulty": d, "concepts": c} for i, (s, d, c) in enumerate(problems)]
+    exercises = {s: {"langs": {"python": {"first_solved": _iso(stamp - ago * DAY)}}} for s, ago in days_ago.items()}
+    gyms = [{"id": "g", "problem_list": rows, "progress": {"exercises": exercises}, **gym}]
+    store = _Reviews({f"u__g__{s['slug']}": {"gym": "g", **s} for s in states})
+    return {item["slug"]: item["stage"] for item in reviews.queue(store, "u", gyms, now=stamp + now_in * DAY)["due"]}
+
+
+def test_only_key_exercises_of_a_track_come_back():
+    problems = [("a", "easy", []), ("b", "hard", []), ("c", "medium", []), ("d", "medium", []), ("boss", "easy", [])]
+    solved = dict.fromkeys(["a", "b", "c", "d"], 3)
+    assert set(_queue(problems, solved)) == {"b", "d"}  # the hardest, then the latest
+    tracks = [{"name": "t", "boss": "boss"}]
+    assert set(_queue(problems, solved | {"boss": 3}, tracks=tracks)) == {"boss", "b"}
+    # A review that the learner has started stays, also when better candidates appear.
+    started = [{"slug": "a", "independent_at": time.time() - 3 * DAY, "due_at": time.time() - DAY}]
+    assert set(_queue(problems, solved | {"boss": 3}, started, tracks=tracks)) == {"a", "boss"}
+    # Without tracks, nothing says which exercises belong together.
+    loose = [{"id": "g", "problem_list": [{"slug": s} for s in "xyz"],
+              "progress": {"exercises": {s: {"langs": {"python": {"first_solved": _iso(time.time() - 2 * DAY)}}} for s in "xyz"}}}]
+    assert reviews.queue(_Reviews(), "u", loose)["due_count"] == 3
+
+
+def test_a_related_solve_counts_as_a_due_review():
+    problems = [("a", "easy", ["Loops", "mixed practice"]), ("b", "easy", ["loops"])]
+    assert _queue(problems, {"a": 9}) == {"a": 0}
+    # b came 4 days after a, when a's first review was due: the next one is 7 days after b.
+    assert _queue(problems, {"a": 9, "b": 5}) == {"b": 0}
+    assert _queue(problems, {"a": 9, "b": 5}, now_in=3) == {"a": 1, "b": 0}
+    # Too early to count, no common concept, or only a label that names no skill.
+    assert _queue(problems, {"a": 9, "b": 8.5}) == {"a": 0, "b": 0}
+    assert _queue([("a", "easy", ["loops"]), ("b", "easy", ["sorting"])], {"a": 9, "b": 5}) == {"a": 0, "b": 0}
+    assert _queue([(s, "easy", ["mixed practice"]) for s in "ab"], {"a": 9, "b": 5}) == {"a": 0, "b": 0}
+    # A mastery check needs its own pass. Later reviews don't.
+    checked = {"slug": "a", "independent_at": time.time() - 9 * DAY, "due_at": time.time() - 8 * DAY}
+    assert "a" in _queue(problems, {"a": 9, "b": 5}, [checked])
+    assert "a" not in _queue(problems, {"a": 9, "b": 5}, [{**checked, "mastered_at": time.time() - 8 * DAY, "stage": 1}])
+
+
 def test_resolve_from_scratch_on_the_board(board, people):
     _gym(board, visibility="public")
     eve = people["eve"]
@@ -59,6 +105,7 @@ def test_resolve_from_scratch_on_the_board(board, people):
     board.store.set("workspaces", f"{UIDS['eve']}__g1__p__python", {"code": "MY SAVED SOLUTION"})
     home = eve.get("/api/home").json()
     assert [item["slug"] for item in home["reviews"]["due"]] == ["p"]
+    assert all("concepts" not in problem for gym in home["gyms"] for problem in gym["problem_list"])
     reply = eve.post("/api/jobs", json={"gym": "g1", "slug": "p", "lang": "python", "action": "test",
                                         "code": "from scratch", "options": {"review": True}}, headers=H)
     job = board.store.get("jobs", reply.json()["id"])

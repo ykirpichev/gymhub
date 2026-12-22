@@ -271,6 +271,7 @@ function reviewSection(reviews) {
     ? `<p class="muted small">${reviews.upcoming} more coming up${reviews.next_due_at ? `, the next ${new Date(reviews.next_due_at * 1000).toLocaleDateString()}` : ""}.</p>`
     : "";
   return `<h3 class="section-title">Review <span class="badge wait">${reviews.due_count} due</span></h3>
+    <p class="muted small">Key problems return after 1, 7 and 30 days. Solving a new problem on the same concept when a review is due counts too.</p>
     <section class="next-grid">${cards}</section>${more ? `<p class="muted small">${more.trim()}.</p>` : ""}${later}`;
 }
 

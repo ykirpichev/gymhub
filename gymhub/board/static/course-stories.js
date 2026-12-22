@@ -122,7 +122,7 @@ const courseStories = {
   },
   cpp: {
     hook: "Learn C++ from your first program to modern, fast and safe code, by writing the parts of real services.",
-    journey: "Start with syntax, types, control flow and functions. Build, test and debug with CMake and gdb. Work with strings, pointers and your own classes, then the standard containers and algorithms. Learn ownership, polymorphism, templates and iterators, graphs and advanced algorithms, files and time, exceptions, threads, atomics, thread pools and coroutines, bits and compile-time code, and what each standard from C++14 to C++26 added. Build a crash-safe key-value store, and finish with a price-time-priority order book.",
+    journey: "Start with syntax, types, control flow and functions. Build, test and debug with CMake and gdb. Work with strings, pointers and your own classes, then the standard containers and algorithms. Learn ownership, polymorphism, templates and iterators, graphs and advanced algorithms, files and time, exceptions, threads, atomics, thread pools and coroutines, bits and compile-time code, and what each standard from C++14 to C++26 added. Build a crash-safe key-value store and a server that Redis tools can talk to, and finish with a price-time-priority order book.",
     reflect: "Which mistakes did the compiler catch, which needed a sanitizer, and which only a test with the right input?",
     chapters: {
       cpp_routes: "Compile programs and use types, arithmetic, branches and loops to count pages, classify HTTP statuses, check card numbers and find the longest outage.",
@@ -136,7 +136,7 @@ const courseStories = {
       cpp_lifetimes: "Use RAII, smart pointers and move semantics to build a trie, own buffers, keep move-only orders in a ring buffer, write a vector with inline storage and lend out connections from a pool.",
       cpp_inheritance: "Use virtual functions, std::variant and std::function to evaluate alert rules, replay a ledger, build an event bus and undo the steps of an editor. Fix a missing virtual destructor.",
       cpp17_views: "Use optional, string_view and from_chars to parse integers and FIX messages without copying, and know when a view dangles. Check message templates once and fill them in many times.",
-      cpp_templates: "Use templates, concepts, ranges and your own iterators to write a generic summary and max_by, turn any value into JSON, compute a rolling VWAP, batch rows and group neighbours in any sequence. Wrap any function call, and store any task in one type.",
+      cpp_templates: "Use templates, concepts, ranges and your own iterators to write a generic summary and max_by, turn any value into JSON, read settings of any type, compute a rolling VWAP, batch rows and group neighbours in any sequence. Wrap any function call, and store any task in one type.",
       cpp_graphs: "Use adjacency lists, BFS, union-find and Fenwick trees to count hops through a service mesh, track replica groups, sum counters that change and follow a failing network.",
       cpp_dijkstra: "Use Dijkstra, topological sort, dynamic programming and binary search on the answer to route backups, plan deploys, price diffs, split a model into stages and find the tasks that hold up a project. Find a pattern in a log in linear time.",
       cpp_files: "Read files and streams and use chrono to summarize a CSV log, read the end of a 16 GB log and split activity into sessions. Decide which backups can be deleted.",
@@ -148,7 +148,8 @@ const courseStories = {
       cpp_profiling: "Read a profile and the compiler's assembly, and find out why a loop is slow: gaps in memory, aliases or wrong guesses of the processor. Compare 16 pixels in one step, and blur a large image.",
       cpp_gtest: "Test with GoogleTest, add libraries with fixed versions, and let clang-tidy and a fuzzer search for mistakes. Then design interfaces: hide members behind one pointer, and calculate with units that can't be mixed up.",
       cpp14: "Use generic lambdas, fold expressions, if constexpr and operator<=> to format CSV rows from any arguments and order endpoints case-insensitively. Tour C++23, and sort release versions from old to new.",
-      cpp26_pack: "Run reflection, contracts and new library types on a new compiler, and decide what a project can use today. Build your own function_ref in C++20.",
+      cpp26_pack: "Run reflection, contracts and new library types on a new compiler, build small senders like those of std::execution, and decide what a project can use today. Build your own function_ref in C++20.",
+      server_plan: "Build a server that redis-cli can talk to: cut a byte stream into requests, test and write a database whose values end, own sockets, and serve hundreds of clients with one poll loop. Then let clients wait for work.",
       book_design: "Use map, list and an id index to match orders by price and time with O(log n) cancels. Test it against a simple version, then add new kinds of orders.",
     },
   },

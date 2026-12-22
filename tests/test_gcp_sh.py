@@ -486,8 +486,11 @@ def test_sync_courses_runs_a_job_with_staging_image_account_and_store(gcp):
     job = next(c for c in calls if c.startswith("run jobs deploy "))
     assert job.startswith("run jobs deploy gymhub-board-staging-courses ") and f"--image {image}" in job
     assert "--service-account gymhub-board@test-project.iam.gserviceaccount.com" in job
-    assert ("^@^GYMHUB_STORE=firestore:test-project@GYMHUB_STORE_PREFIX=staging-"
-            "@GYMHUB_ADMIN_EMAILS=a@example.com,b@example.com ") in job + " "
+    # Split as gcloud does: the delimiter must not occur in a value, and email addresses hold "@" and ",".
+    delimiter, pairs = re.search(r"--set-env-vars \^(.)\^(\S+)", job).groups()
+    assert dict(pair.split("=", 1) for pair in pairs.split(delimiter)) == {
+        "GYMHUB_STORE": "firestore:test-project", "GYMHUB_STORE_PREFIX": "staging-",
+        "GYMHUB_ADMIN_EMAILS": "a@example.com,b@example.com"}
     assert "GYMHUB_AUTH" not in job and "ANTHROPIC" not in job  # only what the upload needs
     assert (f"--args -m,gymhub.courses,sync,--ref,{commit},--repo,ykirpichev/gymhub,"
             "gymhub/curricula/golang.gym.md,gymhub/curricula/cpp.gym.md ") in job

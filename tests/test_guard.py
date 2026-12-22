@@ -442,18 +442,20 @@ def test_staging_flushes_read_bursts_and_keeps_request_protection(monkeypatch):
     assert fuse.due()
 
 
-def test_production_batches_only_quiet_traffic_away_from_daily_limits(monkeypatch):
-    monkeypatch.delenv("GYMHUB_STORE_PREFIX", raising=False)
+@pytest.mark.parametrize("staging", [False, True])
+def test_batches_only_quiet_traffic_away_from_daily_limits(monkeypatch, staging):
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-" if staging else "")
     monkeypatch.setenv("GYMHUB_DAILY_READS", "100000")
     fuse = guard.Fuse(lambda: None)
     fuse.flushed_at -= 61
     fuse.add("requests", 2)
     assert not fuse.due()
+    assert fuse.due(active=True) is staging
     fuse.totals = {"reads": 99998}
     assert fuse.due()
     fuse.totals = {}
     fuse.resting = True
-    assert fuse.due()
+    assert fuse.due() == (not staging)  # paused staging already waits 15 minutes
     fuse.resting = False
     fuse.day = "yesterday"
     assert fuse.due()
@@ -467,6 +469,42 @@ def test_production_batches_only_quiet_traffic_away_from_daily_limits(monkeypatc
     assert not fuse.due()
     fuse.flushed_at -= 300
     assert fuse.due()
+
+
+@pytest.mark.parametrize("route", ["member", "lease", "heartbeat"])
+def test_staging_rechecks_remote_stop_before_leaving_idle(board, monkeypatch, route):
+    from tests.test_sharing import JOB, _setup
+
+    _, ann, _, machine, _ = _setup(board)
+    job_id = ann.post("/api/jobs", json=JOB, headers=H).json()["id"]
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    board.fuse.flush()
+    other = guard.Fuse(lambda: board.store)
+    other.add("writes", 5001)
+    other.flush()
+    assert other.resting and not board.fuse.resting
+    board.fuse.flushed_at -= 61
+    assert not board.fuse.due()
+    if route == "member":
+        assert ann.get("/api/home").status_code == 503
+    else:
+        reply = machine.post("/v1/worker/" + route, json={"gyms": ["algo"]})
+        assert reply.status_code == 200 and reply.json()["resting"]
+    assert board.fuse.staging_paused()
+    assert board.store.get("jobs", job_id)["status"] == "queued"
+
+
+def test_staging_shutdown_persists_quiet_batch_once(board, monkeypatch):
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    board.fuse.flush()
+    before = board.fuse.totals["requests"]
+    board.fuse.add("requests", 7)
+    assert not board.fuse.due()
+    board._flush_metrics_at_exit()
+    saved = board.store.inner.inner.get(guard.USAGE, guard.today())
+    assert saved["requests"] == before + 7
+    board._flush_metrics_at_exit()
+    assert board.store.inner.inner.get(guard.USAGE, guard.today()) == saved
 
 
 def test_route_average_includes_zero_read_requests_and_excludes_legacy_traffic(board):
