@@ -18,8 +18,9 @@ Use the arrows under the three-token diagram to compare the two implementations.
 
 - The program measures, words the verdict and writes the recipe. The page (`claim-lab.js`) only displays the report, so both places agree.
 - Every claim is labeled as an algorithm check or an adapted experiment, with a table of differences from the paper. CPU timings never count for or against the paper's GPU numbers.
-- A match on the output counts only if the same input exposes the faulty merges. With equal scores two of them pass, so the result is inconclusive.
-- The recipe holds the settings, versions, a hash of the program and the results. Keep names, paths and host names out of it.
+- A match on the output counts only if the same input exposes the faulty merges. Try averaging tile outputs with equal scores and 1,024 tokens. All eight tiles have the same mass, so the faulty average passes. Change to 300 tokens. The final 44 tokens now get as much influence as either group of 128, exposing the error.
+- Run a claim again to compare settings, verdicts and measurements side by side. Each claim keeps its last completed result in memory while the reader is open. Stopped and failed runs leave it intact. Copy either recipe before leaving the reader.
+- The timing test first checks that dense and tiled float32 outputs agree within an absolute tolerance of 0.00001. A mismatch or nonfinite result stops the benchmark. The recipe lists all nine CPU measurements per implementation after two warm-up runs. It also includes the baseline, tile size, merge, versions, program hash and rerun command. Keep names, paths and host names out of it.
 
 To add a claim lab to another paper, write a program with the same `run`, `revision` and `as_text` functions and pass its claims and controls to the page.
 

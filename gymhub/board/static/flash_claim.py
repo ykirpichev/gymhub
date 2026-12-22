@@ -105,14 +105,22 @@ def check_output(n, merge, scores, seed):
         ["Allowed error", f"{TOLERANCE:.0e}"],
         ["Faulty merges this input exposes", f"{len(faults) - len(missed)} of {len(faults)}"],
     ]
+    if scores == "equal" and merge == "average" and n % TILE:
+        explanation = (f"The last tile has only {n % TILE} tokens. With equal scores, each token should have the same "
+                       f"weight. Averaging tile outputs gives that short tile as much influence as a full tile of {TILE}. ")
+    else:
+        explanation = "This merge doesn’t compute attention. "
     if not match:
         verdict = ["caught" if merge != "correct" else "differs", "The outputs differ",
-                   "This merge doesn’t compute attention. " + ("The mistake is in the code we changed, so it says nothing against the paper."
+                   explanation + ("The mistake is in the code we changed, so it says nothing against the paper."
                     if merge != "correct" else "Algorithm 1 should pass, so check the code and the inputs before blaming the paper.")]
     elif missed:
+        hint = "Try random scores."
+        if merge == "average" and scores == "equal" and n % TILE == 0:
+            hint = "Equal scores and equal tile sizes give every tile the same mass. Try 300 tokens to shorten the final tile."
         verdict = ["inconclusive", "The outputs match, but this input is too easy",
                    "Wrong merges pass here too: " + "; ".join(MERGES[name] for name in missed)
-                   + ". A match on this input can’t show that the merge is right. Try random scores."]
+                   + ". A match on this input can’t show that the merge is right. " + hint]
     else:
         verdict = ["agrees", "The outputs match, up to rounding",
                    "The same input exposes every faulty merge we tried. This checks the arithmetic on one input. "
@@ -162,6 +170,15 @@ def clock_step():
 
 def check_speed(n, seed, warmup=2, repeats=9):
     q, k, v = inputs(n, seed=seed)
+    # A fast implementation computing a different answer is not a speedup.
+    reference = dense(q, k, v)
+    candidate = tiled(q, k, v)
+    error = float(np.abs(reference - candidate).max()) if reference.shape == candidate.shape else math.inf
+    if not math.isfinite(error) or error > TOLERANCE:
+        return ([["Largest absolute difference", f"{error:.2g}"], ["Allowed error", f"{TOLERANCE:.0e}"]],
+                ["inconclusive", "Timing skipped because the outputs differ",
+                 "Check the dense and tiled outputs on this input before comparing their speed."], {})
+    del reference, candidate
     times = {dense: [], tiled: []}
     for turn in range(warmup + repeats):
         for function, taken in times.items():
@@ -175,6 +192,7 @@ def check_speed(n, seed, warmup=2, repeats=9):
         ["Tiled, median", f"{b:.1f} ms (middle half {b1:.1f}–{b3:.1f})"],
         ["Dense time ÷ tiled time", f"{a / b:.2f}" if b else "too fast to time"],
         ["Repeats", f"{repeats} each, after {warmup} warm-up runs"],
+        ["Output check", f"Maximum difference {error:.2g} ≤ {TOLERANCE:.0e}"],
     ]
     limit = "The result can flip on another computer or a busy one. The paper’s 5.7× is for an A100, and this run can’t confirm or refute it."
     if min(a, b) < 20 * clock_step() * 1000:
@@ -189,7 +207,7 @@ def check_speed(n, seed, warmup=2, repeats=9):
     else:
         verdict = ["inconclusive", "The timings are too close to call",
                    "The two sets of runs overlap or differ by less than 10%, which could be noise. " + limit]
-    return rows, verdict
+    return rows, verdict, {"Dense": times[dense], "Tiled": times[tiled]}
 
 
 def hardware():
@@ -232,17 +250,18 @@ def run(claim="output", merge="correct", scores="random", n=1024, seed=0, revisi
         raise ValueError("n must be between 256 and 4096")
     kind, statement, source, page, setup = PAPER[claim]
     command = f"python flash_claim.py --claim {claim}"
+    trials_ms = {}
     if claim == "output":
         rows, verdict = check_output(n, merge, scores, seed)
         command += f" --merge {merge} --scores {scores}"
     elif claim == "memory":
         rows, verdict = check_memory(n, seed)
     else:
-        rows, verdict = check_speed(n, seed)
+        rows, verdict, trials_ms = check_speed(n, seed)
     here = {"Hardware": hardware(), "Size": f"{n:,} tokens, 1 head, batch of 1"}
     return {
         "claim": claim, "kind": kind, "statement": statement, "source": source, "page": page,
-        "rows": rows, "verdict": verdict,
+        "rows": rows, "verdict": verdict, "trials_ms": trials_ms,
         "differences": [[what, paper, mine or here[what]] for what, paper, mine in setup],
         "environment": [
             ["Program", "flash_claim.py " + revision],
@@ -250,6 +269,9 @@ def run(claim="output", merge="correct", scores="random", n=1024, seed=0, revisi
             ["Software", f"Python {platform.python_version()}, NumPy {np.__version__}"],
             ["Input", f"{f'{n // 2:,} to {2 * n:,}' if claim == 'memory' else f'{n:,}'} tokens, head size {HEAD_DIM}, float32, "
                       + (f"{SCORES[scores]}, " if claim == "output" else "") + f"seed {seed}"],
+            ["Tile", f"{TILE} × {TILE} tokens"],
+            ["Merge", MERGES[merge if claim == "output" else "correct"]],
+            ["Baseline", "Dense NumPy attention in float64" if claim == "output" else "Dense NumPy attention in float32"],
             ["GPU", "Not measured"],
         ],
         "command": command + f" --n {n} --seed {seed}",
@@ -267,6 +289,10 @@ def as_text(report):
     lines = [f"FlashAttention (arXiv 2205.14135), {report['source']}, p. {report['page']}",
              f"Claim: {report['statement']}", f"Test: {report['kind']}", "", f"Result: {title}", why, ""]
     lines += [f"- {label}: {value}" for label, value in report["rows"]]
+    if report["trials_ms"]:
+        lines += ["", "Individual CPU timings in milliseconds, excluding warm-up runs"]
+        lines += [f"- {name}: " + ", ".join(f"{t:.6g}" for t in times)
+                  for name, times in report["trials_ms"].items()]
     lines += ["", "Setup"] + [f"- {label}: {value}" for label, value in report["environment"]]
     lines += ["", "Differences from the paper"] + [
         f"- {what}: {paper} → {mine}" for what, paper, mine in report["differences"]]
