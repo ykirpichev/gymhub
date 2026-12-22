@@ -10,7 +10,7 @@ const {chromium} = require("playwright");
     p.on("dialog",d=>d.accept());
     p.on("pageerror",e=>errors.push(e.message));
     const gym = process.argv[3];
-    const [answer, version] = gym.endsWith("2") ? ["d", 2] : ["c", 5];
+    const [answer, version] = [gym.endsWith("2") ? "d" : "c", 5];
     await p.goto(process.argv[2]+"/#/gym/"+gym+"/diagnostic/mock-b");
     await p.click("#begin");
     await p.click("#flag");
