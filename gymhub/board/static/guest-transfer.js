@@ -264,7 +264,7 @@ const guestTransfer = (() => {
     dialog.setAttribute("aria-labelledby","guest-transfer-title");
     dialog.innerHTML = '<h2 id="guest-transfer-title">Keep your guest work?</h2>' +
       '<p>Move your study plans, drafts, paper notes and practice history to <strong></strong> in this browser. Your existing plans stay intact.</p>' +
-      '<p class="muted small">Only move your own work. It stays on this device. Practice stays ungraded. Simulations stay in guest mode.</p>' +
+      '<p class="muted small">Only move your own work. It stays on this device. Practice stays ungraded.</p>' +
       '<p role="status" hidden></p><form method="dialog"><button value="skip">Leave separate</button>' +
       '<button type="button" class="primary">Keep my work</button></form>';
     dialog.querySelector("strong").textContent = user.email || user.name || user.uid;

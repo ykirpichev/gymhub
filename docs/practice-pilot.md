@@ -10,7 +10,7 @@ Recruit 24 engineers who opt in. Explain which attempt records and optional resp
 
 ## Week one
 
-Start with the two-minute retry simulation. For the paired exercise, use two different 30-minute repository tasks, **Review the batching PR** (A, `terminal/review_batching_pr`) and **Stop the retry storm** (B, `terminal/retry_storm`). Both require reading a contract, changing Python and checking edge cases. Randomly assign six people to each row, balancing experience where practical.
+Use two different 30-minute repository tasks, **Review the batching PR** (A, `terminal/review_batching_pr`) and **Stop the retry storm** (B, `terminal/retry_storm`). Both require reading a contract, changing Python and checking edge cases. Randomly assign six people to each row, balancing experience where practical.
 
 | Group | First session | Second session |
 | --- | --- | --- |

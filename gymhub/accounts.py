@@ -29,7 +29,7 @@ from gymhub.store import Store, now
 DELETED = "deleted account"
 
 # Collections whose documents carry the member's uid in a "uid" field and belong to nobody else.
-# review_attempts: historical records kept in scope for account export and deletion only.
+# arena_scores, review_attempts, boxoffice_entries: records of the removed Arena, kept in scope for account export and deletion only.
 # passwords: a local account's password hash (GYMHUB_AUTH=local; "hash" is never exported).
 # gym_reports: reports this member filed about gyms (moderation, PR #178), with their email.
 OWN_BY_UID = ("mock_history", "round_viewers", "round_shares", "user_progress", "workspaces", "jobs", "solves", "bests", "medals", "reviews", "leaderboard", "api_tokens", "tutor_usage",

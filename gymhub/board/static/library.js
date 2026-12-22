@@ -100,6 +100,14 @@ const publicLibrary = (() => {
   function gate(feature) {
     return `<span><a class="button" href="${esc(signin())}">Sign in</a> to ${esc(feature)}. Your guest work stays in this browser.</span>`;
   }
+  // The next open activity in course order. Without one, the rest of the course needs an account.
+  function passed(week) {
+    const steps = data.gyms.find(g => g.id === id).problem_list;
+    const next = steps.slice(steps.findIndex(s => s.slug === slug) + 1).find(s => !s.locked);
+    return `<span><b>Every example passes.</b> <a href="${esc(signin())}">Sign in</a> to run the hidden tests${week ? " and unlock a new problem in seven days" : ""}.</span>
+      ${next ? `<a class="button primary" href="/gyms/${esc(id)}/${esc(next.slug)}" title="${esc(next.title)}">Next: ${esc(next.title)} →</a>`
+        : `<a class="button primary" href="${esc(signin())}">Sign in to continue the course →</a>`}`;
+  }
   function href(hash) {
     const [, section, gym, step, part] = hash.split("/");
     if (!section) return "/guest";
@@ -189,6 +197,6 @@ const publicLibrary = (() => {
       view.replaceChildren(...fallback);
     } finally { document.title = title; }
   }
-  return {start, href, data, course, detail, hint, draftAnswer, check, gate, record,
+  return {start, href, data, course, detail, hint, draftAnswer, check, gate, passed, record,
     code:lang => read(draftKey(lang)), saveCode:(lang, text) => write(draftKey(lang), text)};
 })();

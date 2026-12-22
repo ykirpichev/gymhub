@@ -31,8 +31,10 @@ async function check(browser, width) {
   assert.equal(await page.getAttribute("[data-paper-signin]", "href"), "/?signin=1#/papers/flash-attention/quick/recall");
   const merge = "#/gym/flash-attention/shard_merge";
   const next = page.locator("[data-practice] > a");
-  assert.equal(await next.getAttribute("href"), "/?signin=1" + merge);
+  // A guest reads the public lab page first and signs in from there.
+  assert.equal(await next.getAttribute("href"), "/gyms/flash-attention/shard_merge");
   await next.click();
+  await page.locator(`a[href="/?signin=1${merge}"]`).first().click();
   await login();
   await page.click(".guest-transfer .primary");
   const editor = page.locator("#editor textarea");
