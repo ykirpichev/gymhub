@@ -230,7 +230,7 @@ function langState(progress, slug, lang) {
     const best = entry.best_ms != null ? ` · best ${formatMs(entry.best_ms)}` : "";
     return { mark: "✓", cls: "good", title: `solved${best}`, best: entry.best_ms };
   }
-  return { mark: "✗", cls: "bad", title: `${entry.attempts || 0} tries, not passing yet` };
+  return { mark: "✗", cls: "bad", title: `${entry.attempts || 0} ${entry.attempts === 1 ? "try" : "tries"} so far` };
 }
 
 function setCrumbs(parts) {
@@ -459,7 +459,7 @@ function ladderHtml(ladder, medals, key) {
     ? reached === ladder.length
       ? `<p class="small"><b>Top of the ladder.</b> Now the medals: ${medals?.thresholds ? `gold at ${speed(medals.thresholds.gold)}.` : ""}</p>`
       : `<p class="small">Your best: <b>${best ? speed(best) : "not benched yet"}</b>. Next target: <b>${speed(ladder[reached].target)}</b>. Bench to climb.</p>`
-    : `<p class="small">The starter already works; it is just slow. Submit it, Bench it, and the first idea opens. <button class="small-button ghost" data-ladder-peek>Show me the first idea</button></p>`;
+    : `<p class="small">Each step has an idea and a speed target. Bench a solution that passes its tests, and the next step opens. <button class="small-button ghost" data-ladder-peek>Show me the first step</button></p>`;
   return `<section class="ladder" aria-label="Ladder"><div class="ladder-head"><b>Ladder</b> <span class="muted small">${reached} of ${ladder.length} rungs</span></div>
     ${intro}${runChart(mine?.runs, ladder.map((rung) => rung.target), ladder[reached]?.target)}<div class="rungs">${rungs}</div></section>`;
 }
@@ -1022,7 +1022,12 @@ function flashComparison(root, gym, slug, lang, data) {
   const lastDevice = oldSelection?.dataset.example ? null : oldSelection?.value;
   reference.value = previous?.querySelector(".fa-reference")?.value || stages[0];
   if (previous) previous.replaceWith(panel);
-  else root.prepend(panel);
+  else {
+    // A guest has no results to compare yet. Say what the task is before showing example timings.
+    const steps = state.guest && root.querySelector("ol");
+    if (steps) steps.before(panel);
+    else root.prepend(panel);
+  }
 
   async function load() {
     try {
@@ -1240,7 +1245,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       "You can read, edit and save your code. Running it is not enabled for members on this board yet; ask an admin.";
   }
 
-  const merge = !review && !state.guest && flashJourney.matches(gymId, slug);
+  const merge = !review && flashJourney.matches(gymId, slug);
   if (merge) flashJourney.exercise($("tab-statement"), data.flash_week);
   if (week) $("btn-cases").hidden = true;
 
@@ -1443,6 +1448,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     ? guestPractice.examples(problem, editor, $("btn-run"), $("output"), ok => {
         publicLibrary.record(data.progress, "python", ok);
         updateLangStatus();
+        $("banner").innerHTML = ok ? publicLibrary.passed(merge) : "";
       }) : null;
   const canTry = () => examples && lang === "python";
   const tryButton = state.guest ? {refresh() {

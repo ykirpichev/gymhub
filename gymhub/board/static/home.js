@@ -539,7 +539,7 @@ function goalIntro(visitor = false, joining = false, focus = null) {
       </form>
       <div class="goal-links">${visitor
         ? `<a href="/gyms">${studioIcon("layers")} Browse all courses</a>
-           <a class="guest-start" href="/guest">${studioIcon("book")} Practice as a guest</a>`
+           <a class="guest-start" href="/guest">${studioIcon("code")} Fix a bug without an account</a>`
         : `<a href="#/papers">${studioIcon("book")} Predict a paper’s result</a>
            <a href="#/gyms" aria-label="Browse courses">${studioIcon("layers")} Courses</a>`}</div>`;
   const intro = visitor
