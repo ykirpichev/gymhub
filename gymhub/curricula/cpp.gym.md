@@ -29193,7 +29193,7 @@ minutes: 10
 summary: Let all containers of one task take their memory from one buffer, and find allocations that still use the heap.
 concepts: std::pmr, memory_resource, monotonic_buffer_resource, arena, allocators
 
-**Goal:** avoid thousands of calls to `new`. You need `std::vector` and `std::string` and how they get memory, from chapters 3 and 11.
+**Goal:** avoid thousands of calls to `new`. You need `std::vector` and `std::string` and how they get memory, from chapters 7 and 11.
 
 A server answers a request. For that it builds a map, some vectors and many strings. A millisecond later it throws all of them away. Each string has called `new` and `delete`, and each call searches for a free block and later gives it back. But all this memory is needed for exactly the same time.
 
@@ -29501,7 +29501,7 @@ A report takes 40 seconds. A colleague thinks that the logging is slow and spend
 |---|---|---|
 | 1 | How fast must it be? | The requirement. Without one, you never know when to stop |
 | 2 | Where does the time go? | A **profiler** |
-| 3 | Is there a better algorithm? | The tables from chapters 6 to 8 |
+| 3 | Is there a better algorithm? | Chapters 7 to 10 |
 | 4 | Is the work necessary at all? | Look for repeated calculations, copies and allocations |
 | 5 | Is the data in a good order? | The next lesson |
 | 6 | Did it help? | Measure again. If not, undo it |
@@ -29621,7 +29621,7 @@ minutes: 10
 summary: See why the order of memory accesses matters, and store together what is used together.
 concepts: cache lines, data layout, struct of arrays, row order, false sharing
 
-**Goal:** make a loop several times faster without changing what it calculates. You need vectors from chapter 3 and measuring from the previous lesson.
+**Goal:** make a loop several times faster without changing what it calculates. You need tables in one vector from chapter 5, and measuring from the previous lesson.
 
 Two loops add up the same four million numbers. One goes through the table row by row, the other column by column. Both do four million additions. But the second is often several times slower. The additions aren't the problem. The memory is.
 
