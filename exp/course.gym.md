@@ -148,9 +148,11 @@ Repair the loop and strengthen the invariant in `proofs/Invariants.antt`. The de
 #[total]
 pub fn solve(readings: &[u8], limit: u8) -> u8
     requires { length readings.now ≤ 255 }
-    ensures inside { result ≤ length readings.now }
-    ensures before { specs.Sorted readings.now → specs.AllUpTo readings.now limit result }
-    ensures after { specs.Sorted readings.now → specs.AllAbove readings.now limit result }
+    ensures {
+        (result ≤ length readings.now)
+        × (specs.Sorted readings.now → specs.AllUpTo readings.now limit result)
+        × (specs.Sorted readings.now → specs.AllAbove readings.now limit result)
+    }
 {
     let mut low = 0;
     let mut high = readings.len();
@@ -220,9 +222,11 @@ solve-loop-low-init known = grind in_range
 #[total]
 pub fn solve(readings: &[u8], limit: u8) -> u8
     requires { length readings.now ≤ 255 }
-    ensures inside { result ≤ length readings.now }
-    ensures before { specs.Sorted readings.now → specs.AllUpTo readings.now limit result }
-    ensures after { specs.Sorted readings.now → specs.AllAbove readings.now limit result }
+    ensures {
+        (result ≤ length readings.now)
+        × (specs.Sorted readings.now → specs.AllUpTo readings.now limit result)
+        × (specs.Sorted readings.now → specs.AllAbove readings.now limit result)
+    }
 {
     let mut low = 0;
     let mut high = readings.len();
@@ -325,15 +329,17 @@ With `low = middle` a pass can leave both ends where they were: between 3 and 4 
 
 The invariant is the contract with two positions in place of one. Everything before `low` is at most the limit, and everything from `high` on is above it. Each pass moves one end, and the sorted order carries the result of one comparison to all the readings on that side. At the end both positions meet.
 
-`before` and `after` leave only one answer for a sorted slice, and that answer is the count. You get a count without counting, and the proof covers slices that no test would try.
+The last two promises leave only one answer for a sorted slice, and that answer is the count. You get a count without counting, and the proof covers slices that no test would try.
 
 ```rattle
 #[total]
 pub fn solve(readings: &[u8], limit: u8) -> u8
     requires { length readings.now ≤ 255 }
-    ensures inside { result ≤ length readings.now }
-    ensures before { specs.Sorted readings.now → specs.AllUpTo readings.now limit result }
-    ensures after { specs.Sorted readings.now → specs.AllAbove readings.now limit result }
+    ensures {
+        (result ≤ length readings.now)
+        × (specs.Sorted readings.now → specs.AllUpTo readings.now limit result)
+        × (specs.Sorted readings.now → specs.AllAbove readings.now limit result)
+    }
 {
     let mut low = 0;
     let mut high = readings.len();
