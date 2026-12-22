@@ -721,23 +721,23 @@ return [w - lr*dw/len(xs), b - lr*db/len(xs)]
 
 One pass takes linear time and constant extra space. If every input is zero, only the intercept should move.
 
-## Weighted spread
-id: extra_2_weighted_spread
+## A sensor with two moods
+id: mixture_spread
 difficulty: medium
 minutes: 3
-concepts: variance
+concepts: variance, mixtures
 placeholder: e.g. 007
 
-A variable takes 2 with probability 0.75 and 10 otherwise. What is its variance?
+A sensor is in its quiet state 75% of the time. Its readings then have mean 2 and variance 4. The rest of the time it is noisy, with mean 10 and variance 8. What is the variance of a reading if you don't know the state?
 
 ### Answer
-- 012
+- 017
 
 ### Hints
-- Find its expected value before calculating deviations.
+- The spread inside each state is only part of the answer. How far apart are the two means?
 
 ### Explanation
-The mean is ${0}.75\cdot2+0.25\cdot10=4$. The squared deviations are 4 and 36, so the variance is ${0}.75\cdot4+0.25\cdot36=12$. The same number follows from $p(1-p)d^2$ with $d=8$, a handy form for any variable with only two values.
+The average variance inside the states is ${0}.75\cdot4+0.25\cdot8=5$. The overall mean is 4, so the means themselves vary by ${0}.75\cdot(2-4)^2+0.25\cdot(10-4)^2=12$. The total is ${5}+12=17$. Averaging the two variances alone misses the larger part.
 
 ## At least one cat
 id: at_least_one_cat
@@ -815,41 +815,41 @@ Let $M=ab^\top+cd^\top$ with $a=(1,2)$, $b=(3,0,1)$, $c=(0,1)$ and $d=(2,5,-1)$.
 ### Explanation
 The entries of an outer product sum to (sum of the first vector) × (sum of the second). That gives ${3}\cdot4+1\cdot6=18$. Checking the long way, $M$ has rows $(3,0,1)$ and $(8,5,1)$.
 
-## Project a vector
-id: extra_2_project_a_vector
+## Project onto a plane
+id: onto_a_plane
 difficulty: medium
 minutes: 3
-concepts: linear algebra
+concepts: projections, normal vectors
 placeholder: e.g. 007
 
-Find the squared length of the projection of (7, 1) onto the line spanned by (1, 1).
+A plane through the origin is spanned by $a=(1,1,0)$ and $b=(1,0,1)$. Project $x=(5,1,1)$ onto this plane. What is the squared length of the projection?
 
 ### Answer
-- 032
+- 024
 
 ### Hints
-- Divide the squared dot product by the direction’s squared length.
+- $a$ and $b$ are not orthogonal. Which single direction does the projection remove?
 
 ### Explanation
-The dot product is 8 and the direction has squared length 2, so the projection is $\frac{8}{2}(1,1)=(4,4)$ and its squared length is 32. If you forget to divide by the squared length of the direction, you get $(8,8)$, which is longer than the vector you started from. A projection can never be.
+The vector $n=(1,-1,-1)$ is orthogonal to both $a$ and $b$. Since $x\cdot n=3$ and $n\cdot n=3$, the projection is $x-n=(4,2,2)$, with squared length 24. Adding the separate projections onto $a$ and $b$ gives $(3,3,0)+(3,0,3)=(6,3,3)$. That is longer than $x$ itself and counts the shared direction twice.
 
-## Scale a determinant
-id: extra_2_scale_a_determinant
+## A determinant without the matrix
+id: eigen_product
 difficulty: medium
 minutes: 3
-concepts: linear algebra
+concepts: eigenvalues, determinants
 placeholder: e.g. 007
 
-A 3 × 3 matrix has determinant 4. What is the determinant after multiplying every entry by 3?
+A symmetric 3 × 3 matrix $A$ has the eigenvalues 1, 2 and 4. What is $\det(A^2+A)$?
 
 ### Answer
-- 108
+- 240
 
 ### Hints
-- Each row contributes a scale factor.
+- What does $A^2+A$ do to an eigenvector of $A$?
 
 ### Explanation
-A determinant is linear in each row separately. Tripling every entry triples three rows, so the factor is ${3}^3=27$ and the answer is ${4}\cdot27=108$. In terms of volume, a box whose three sides all triple holds 27 times as much, not 3 times.
+If $Av=\lambda v$, then $(A^2+A)v=(\lambda^2+\lambda)v$. The new eigenvalues are 2, 6 and 20, and their product is 240. As a check, $\det(A)\cdot\det(A+I)=8\cdot30=240$. The tempting $\det(A^2)+\det(A)=72$ is wrong, because the determinant of a sum is not the sum of the determinants.
 
 ## Slope of a squashed loss
 id: tanh_chain
@@ -891,140 +891,185 @@ A centered cloud of points has covariance matrix $C=\begin{pmatrix}7&2\\2&4\end{
 ### Explanation
 With $u=(2,1)/\sqrt5$, the variance is $\frac{1}{5}(4\cdot7+2\cdot2\cdot2+4)=8$. Multiplying gives $C(2,1)^\top=(16,8)^\top$, so $(2,1)$ is an eigenvector and 8 is its eigenvalue. No direction has more variance, because the other eigenvalue is ${11}-8=3$.
 
-## Vector projection
-id: project_onto
+## Take one direction out of the data
+id: remove_direction
 difficulty: medium
 minutes: 8
-concepts: Vector projection
+concepts: projections, matrices
 
-Return the projection of the vector `x` onto the line through `axis`, as a list. Both have the same length and `axis` is not zero, but it need not have length one.
+Every row of `X` is a data point and `axis` is a nonzero vector, not necessarily of length one. Remove from each row its projection onto `axis`, so that every returned row is orthogonal to `axis`. Use NumPy without a loop and return nested lists.
 
-For `x=[3,1]` and `axis=[1,1]`, return `[2,2]`. The rest, `[1,-1]`, is orthogonal to the axis.
+For `X=[[3,1],[2,2]]` and `axis=[1,1]`, return `[[1,-1],[0,0]]`. The second row is parallel to the axis and disappears.
 
 ### Starter
 ```python
-def solve(x, axis):
+import numpy as np
+
+def solve(X, axis):
     pass
 ```
 
 ### Solution
 ```python
-def solve(x, axis):
-    scale = sum(a*b for a,b in zip(x,axis)) / sum(a*a for a in axis)
-    return [scale*a for a in axis]
+import numpy as np
+
+def solve(X, axis):
+    X, a = np.array(X, dtype=float), np.array(axis, dtype=float)
+    scale = X @ a / (a @ a)
+    return (X - np.outer(scale, a)).tolist()
 ```
 
 ### Tests
 ```python
-solve([3,1],[1,1]) == [2,2]
-solve([2,-1],[0,3])
-solve([-4],[2])
-solve([0,1,1],[3,0,0])
-solve([1,2,3,4],[2,-1,0,2])
+solve([[3,1],[2,2]],[1,1]) == [[1,-1],[0,0]]
+solve([[1,2,3],[4,5,6],[7,8,10]],[1,0,2])
+solve([[5,-3]],[0,4])
+solve([[0,0,0],[1,1,1]],[2,-1,-1])
+solve([[1],[-2]],[3])
 ```
 
 ### Hints
-- Divide the dot product by the squared axis length to find the multiplier.
+- One dot product per row gives one scale per row. What shape does the matrix of all projections have?
 
 ### Editorial
-The projection is $c\cdot\text{axis}$, and the rest $x-c\cdot\text{axis}$ must be orthogonal to the axis. This gives $c=\dfrac{x\cdot a}{a\cdot a}$. If you divide by the length instead of its square, the result is right only for unit vectors, and the first test already catches it.
+Each row $x$ loses $\frac{x\cdot a}{a\cdot a}\,a$. The scales form a vector with one entry per row, and the outer product with $a$ turns them into a matrix of the same shape as `X`. Check the result with `result @ axis`, which must be zero up to rounding. Dividing by the length of $a$ instead of its square works only for unit vectors.
+
+The same step finds a second principal component: remove the first one, then look for the largest variance again. It is also used to remove an unwanted direction from word vectors.
 
 ```python
-def solve(x, axis):
-    scale = sum(a*b for a,b in zip(x,axis)) / sum(a*a for a in axis)
-    return [scale*a for a in axis]
+import numpy as np
+
+def solve(X, axis):
+    X, a = np.array(X, dtype=float), np.array(axis, dtype=float)
+    scale = X @ a / (a @ a)
+    return (X - np.outer(scale, a)).tolist()
 ```
 
-## Update a distribution
-id: bayes_weights
+## Update a belief many times
+id: update_beliefs
 difficulty: medium
 minutes: 8
-concepts: Update a distribution
+concepts: Bayes rule, log probabilities
 
-A model has several hypotheses. `prior[i]` is the weight of hypothesis `i` before the data and `likelihood[i]` says how probable the data are under it. All numbers are nonnegative, and the priors need not sum to 1. Return the posterior probabilities.
+There are several hypotheses with positive prior weights that need not sum to 1. `table[h][s]` is the probability that hypothesis `h` produces symbol `s`. You observe the symbols in `data`, which are independent given the hypothesis. Return the posterior probabilities.
 
-For `prior=[1,3]` and `likelihood=[2,2]`, return `[0.25,0.75]`, because the data favor neither side. If every product is zero, return a list of zeros.
+For `prior=[1,1]`, `table=[[0.5,0.5],[0.9,0.1]]` and `data=[0,0]`, the likelihoods are 0.25 and 0.81, so return `[0.25/1.06, 0.81/1.06]`.
+
+The data may contain thousands of symbols. At least one hypothesis can explain them, but others may give a symbol the probability 0.
 
 ### Starter
 ```python
-def solve(prior, likelihood):
+import math
+
+def solve(prior, table, data):
     pass
 ```
 
 ### Solution
 ```python
-def solve(prior, likelihood):
-    w = [p*l for p,l in zip(prior,likelihood)]
-    total = sum(w) or 1
-    return [x/total for x in w]
+import math
+
+def solve(prior, table, data):
+    logs = []
+    for p, row in zip(prior, table):
+        total = math.log(p)
+        for s in data:
+            total += math.log(row[s]) if row[s] > 0 else -math.inf
+        logs.append(total)
+    top = max(logs)
+    weights = [math.exp(v - top) for v in logs]
+    return [w / sum(weights) for w in weights]
 ```
 
 ### Tests
 ```python
-solve([1,3],[2,2]) == [0.25,0.75]
-solve([0,1],[1,0])
-solve([1,1,1],[1,2,0])
-solve([7],[8])
-solve([0.5,0.3,0.2],[0.1,0.4,0.9])
+solve([1,1],[[0.5,0.5],[0.9,0.1]],[0,0]) == [0.2358490566037736,0.7641509433962265]
+solve([1,3],[[0.5,0.5],[0.2,0.8]],[])
+solve([1,1,2],[[1,0],[0.5,0.5],[0.1,0.9]],[0,1,1])
+solve([2,1],[[0.25,0.25,0.5],[0.25,0.5,0.25]],[0,1,2,1])
+solve([1,1],[[0.5,0.5],[0.49,0.51]],[0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1])
 ```
 
 ### Hints
-- Multiply corresponding weights and divide each product by the sum.
+- The product of thousands of probabilities rounds to 0. What can you add up instead?
+- Before you go back from logs to probabilities, subtract the largest log. What does this do to the ratios?
 
 ### Editorial
-Bayes' rule multiplies each prior by its likelihood and rescales so that the results sum to 1. The scale of the priors cancels, so they need no normalization first. A prior of zero stays zero whatever the data say.
+Multiplying directly works for short data. After about a thousand symbols every product rounds to 0, and dividing by the sum gives `0/0`. Sums of logs stay in a harmless range. Subtracting the largest log scales all weights by the same factor, which cancels in the division, and the best hypothesis then has weight 1.
+
+A probability of 0 needs care, because `math.log(0)` raises an error. Minus infinity is the right value: `math.exp(-math.inf)` is 0, so one impossible symbol rules the hypothesis out for good.
 
 ```python
-def solve(prior, likelihood):
-    w = [p*l for p,l in zip(prior,likelihood)]
-    total = sum(w) or 1
-    return [x/total for x in w]
+import math
+
+def solve(prior, table, data):
+    logs = []
+    for p, row in zip(prior, table):
+        total = math.log(p)
+        for s in data:
+            total += math.log(row[s]) if row[s] > 0 else -math.inf
+        logs.append(total)
+    top = max(logs)
+    weights = [math.exp(v - top) for v in logs]
+    return [w / sum(weights) for w in weights]
 ```
 
-## Feature covariance
-id: cov_pair
+## Every correlation at once
+id: correlation_matrix
 difficulty: medium
 minutes: 8
-concepts: Feature covariance
+concepts: covariance, correlation
 
-Return the covariance of two equally long, nonempty lists. Divide by the number of samples $n$, not by $n-1$.
+Rows of `X` are samples and columns are features. Return the matrix of Pearson correlations between all pairs of columns as nested lists. A constant column has no correlation: put 0 in its whole row and column, on the diagonal as well. Use NumPy without a loop. Do not call `np.corrcoef` or `np.cov`.
 
-For `x=[1,3]` and `y=[4,8]`, the deviations are `[-1,1]` and `[-2,2]`, so return `2`.
+For `X=[[1,2,5],[2,4,5],[3,6,5]]`, return `[[1,1,0],[1,1,0],[0,0,0]]`.
 
 ### Starter
 ```python
-def solve(x, y):
+import numpy as np
+
+def solve(X):
     pass
 ```
 
 ### Solution
 ```python
-def solve(x, y):
-    n = len(x)
-    a,b = sum(x)/n,sum(y)/n
-    return sum((v-a)*(w-b) for v,w in zip(x,y))/n
+import numpy as np
+
+def solve(X):
+    X = np.array(X, dtype=float)
+    Z = X - X.mean(axis=0)
+    length = np.sqrt((Z ** 2).sum(axis=0))
+    Z = np.divide(Z, length, out=np.zeros_like(Z), where=length > 0)
+    return (Z.T @ Z).tolist()
 ```
 
 ### Tests
 ```python
-solve([1,3],[4,8]) == 2
-solve([5],[3])
-solve([2,4,9],[9,4,2])
-solve([0,0],[1,4])
-solve([1,2,3,4],[2,4,6,8.5])
+solve([[1,2,5],[2,4,5],[3,6,5]]) == [[1,1,0],[1,1,0],[0,0,0]]
+solve([[1,3],[2,2],[3,1]])
+solve([[0,1,2],[1,0,4],[5,2,1],[3,3,3]])
+solve([[7,7]])
+solve([[1],[4]])
 ```
 
 ### Hints
-- Center each variable using its own mean before multiplying.
+- After you center a column and scale it to length 1, the dot product of two columns is their correlation.
 
 ### Editorial
-Subtract each mean, multiply matching deviations and average. The formula $\overline{xy}-\bar x\,\bar y$ is the same on paper. In floating point it subtracts two almost equal numbers when the means are large, so centering first is the safer habit. A single sample always gives 0.
+Center the columns, divide each by its length, and one matrix product gives every pair. The number of samples cancels, so it does not matter whether you divide by $n$ or $n-1$. A constant column has length 0. `np.divide` with `where` leaves zeros there and avoids `nan`, which would otherwise spread to the whole row and column.
+
+A correlation matrix is therefore a matrix of cosine similarities of centered columns. That is why its eigenvalues are never negative.
 
 ```python
-def solve(x, y):
-    n = len(x)
-    a,b = sum(x)/n,sum(y)/n
-    return sum((v-a)*(w-b) for v,w in zip(x,y))/n
+import numpy as np
+
+def solve(X):
+    X = np.array(X, dtype=float)
+    Z = X - X.mean(axis=0)
+    length = np.sqrt((Z ** 2).sum(axis=0))
+    Z = np.divide(Z, length, out=np.zeros_like(Z), where=length > 0)
+    return (Z.T @ Z).tolist()
 ```
 
 ## Store a big table as a few columns
@@ -1147,41 +1192,41 @@ X and Y have variances 4 and 9. The variance of X + Y is 19. What is the varianc
 ### Explanation
 From ${1}9=4+9+2c$ the covariance is $c=3$. Then $\mathrm{Var}(2X-Y)=4\cdot4+9-2\cdot2\cdot3=13$. The 2 is squared in front of the variance but not in front of the covariance, and the minus sign affects only the covariance term.
 
-## Find a null space
-id: extra_2_find_a_null_space
+## The spectrum of a similarity matrix
+id: cosine_spectrum
 difficulty: hard
 minutes: 6
-concepts: linear algebra
+concepts: rank, eigenvalues, trace
 placeholder: e.g. 007
 
-A linear map sends 11 input features to seven outputs. Exactly two output rows are redundant and the other five are independent. What is the dimension of the kernel?
+Forty word vectors with 8 coordinates each are scaled to length 1 and stored as the rows of $W$. The matrix $W$ has rank 8. Let $S=WW^\top$ be the matrix of cosine similarities. Let $z$ be the number of zero eigenvalues of $S$, and $m$ the average of the other eigenvalues. What is $z+m$?
 
 ### Answer
-- 006
+- 037
 
 ### Hints
-- Use rank plus nullity.
+- What are the numbers on the diagonal of $S$, and what do they add up to?
 
 ### Explanation
-The rank is 5, so the kernel has dimension ${1}1-5=6$. The redundant rows add no constraint: any input that the five independent rows send to zero is sent to zero by the other two as well. Subtracting all seven rows would give 4, which is too few.
+$S$ is 40 × 40 and has the rank of $W$, so $z=40-8=32$. The eigenvalues sum to the trace. Every diagonal entry is the similarity of a word with itself, which is 1, so the trace is 40 and the 8 nonzero eigenvalues average 5. The answer is 37. $S$ cannot be inverted, however different the words are. The 2026 Round 1 asked about such a matrix.
 
-## Rotate a quadratic
-id: extra_2_rotate_a_quadratic
+## The largest value on a circle
+id: largest_quadratic
 difficulty: hard
 minutes: 6
-concepts: linear algebra
+concepts: eigenvalues, quadratic forms
 placeholder: e.g. 007
 
-A symmetric matrix has eigenvalues 2 and 5. A vector has coordinates 3 and 4 along the corresponding orthonormal eigenvectors. Compute the quadratic form vᵀAv.
+Let $f(x,y)=2x^2+4xy+5y^2$. What is the largest value of $f$ on the circle $x^2+y^2=9$?
 
 ### Answer
-- 098
+- 054
 
 ### Hints
-- Work in the eigenbasis.
+- Write $f$ as $v^\top Av$ with a symmetric matrix. Half of the mixed term goes in each corner.
 
 ### Explanation
-In the eigenbasis the matrix is diagonal, so there are no cross terms and $v^\top Av=2\cdot3^2+5\cdot4^2=98$. As a check, $v^\top Av/\lVert v\rVert^2={98}/25=3.92$ lies between the two eigenvalues, as it must.
+The matrix is $\begin{pmatrix}2&2\\2&5\end{pmatrix}$, with trace 7 and determinant 6, so its eigenvalues are 1 and 6. On a circle of radius 3 the largest value is ${6}\cdot9=54$, reached along $(1,2)$. Trying only the axes gives $f(0,3)=45$, which misses the mixed term. The same argument shows that the first principal component has the largest variance.
 
 ## Audit an embedding table
 id: embedding_table
@@ -1737,95 +1782,120 @@ solve([[-2, 3, 8], [4, 1, 0]], [[True, True, True], [True, False, True]]) == [[-
 ### Editorial
 Multiply by the mask before the row sum. Keep `counts` and `means` shaped `(rows, 1)` to broadcast them across the columns. For an empty row the sum is zero. Dividing by one and applying `np.where(mask, x - means, 0)` keeps that row zero.
 
-## Share a list
-id: extra_3_share_a_list
+## The list that remembers
+id: default_list
 difficulty: medium
 minutes: 3
-concepts: Python, references
+concepts: default arguments, references
 placeholder: e.g. 007
 
-Run `a = [[0]*3]*4` and then `a[2][1] = 7`. What is `sum(map(sum, a))`?
+What does this program print?
+
+```python
+def add(x, seen=[]):
+    seen.append(x)
+    return sum(seen)
+
+print(add(5) + add(7, []) + add(4) + add(1))
+```
 
 ### Answer
-- 028
+- 031
 
 ### Hints
-- Check whether the rows are independent.
+- When is the default list created, and how many times?
 
 ### Explanation
-The outer `*4` copies a reference, so `a` holds the same row four times and the 7 shows up in each of them. The sum is 28. The inner `*3` does no harm, because assigning to a slot replaces the number there. Writing `[[0]*3 for _ in range(4)]` builds four separate rows and gives 7.
+Python builds the default list once, when it defines the function. The calls without a list share it, so they return 5, ${5}+4=9$ and ${5}+4+1=10$. The call with its own list returns 7 and leaves the shared one alone. The sum is 31. The usual fix is `seen=None` and a new list inside the function.
 
-## Find a reversed stride
-id: extra_3_find_a_reversed_stride
+## Slice a square twice
+id: reversed_block
 difficulty: medium
 minutes: 3
-concepts: Python, slicing
+concepts: slicing, two axes
 placeholder: e.g. 007
 
-For `x = list(range(12))`, find `sum(x[10:1:-3])`.
+What is the result?
+
+```python
+x = np.arange(36).reshape(6, 6)
+x[4:0:-2, ::-1][:, 2::3].sum()
+```
 
 ### Answer
-- 021
+- 078
 
 ### Hints
-- Start at index 10 and stop before 1.
+- Write down the chosen rows first. Then reverse the columns before you pick from them.
 
 ### Explanation
-The slice visits 10, 7 and 4. The next index would be 1, but the stop is excluded in both directions, so the sum is 21 rather than 22.
+The rows are 4 and 2, because the stop 0 is excluded. The reversed columns are 5, 4, 3, 2, 1, 0, and `2::3` keeps the third and the sixth of them, columns 3 and 0. The entries are 27 and 24 from row 4, and 15 and 12 from row 2. They sum to 78. If you overlook the reversal, you pick columns 2 and 5 and get 86.
 
-## Broadcast a batch
-id: extra_3_broadcast_a_batch
+## The price of a distance matrix
+id: pairwise_memory
 difficulty: medium
 minutes: 3
-concepts: NumPy
+concepts: broadcasting, memory
 placeholder: e.g. 007
 
-Arrays of shapes (3, 1, 5) and (4, 1) are added. How many elements are in the output?
+`x` is a `float64` array with 200 points in 3 dimensions, so its shape is (200, 3). You compute all pairwise distances with
+
+```python
+diff = x[:, None] - x[None]
+dist = (diff ** 2).sum(-1) ** 0.5
+```
+
+How many kilobytes does `diff` need? Use 1 kB = 1000 bytes.
 
 ### Answer
-- 060
+- 960
 
 ### Hints
-- Right-align the axes.
+- Find the shape of `diff` before you think about bytes.
 
 ### Explanation
-Line the shapes up from the right: 5 meets 1, then 1 meets 4, and the 3 meets nothing. Each pair takes the larger size, so the output has shape (3, 4, 5) and 60 elements. Neither input is that large, and this is how a small mistake in a shape can fill the memory.
+The shapes (200, 1, 3) and (1, 200, 3) broadcast to (200, 200, 3), which is 120,000 numbers of 8 bytes, or 960 kB. The input needs less than 5 kB. With 20,000 points `diff` would need 9.6 GB. The identity $\|a-b\|^2=\|a\|^2+\|b\|^2-2a\cdot b$ avoids the third axis.
 
-## Unravel an index
-id: extra_3_unravel_an_index
+## Where is the largest value?
+id: find_the_pixel
 difficulty: medium
 minutes: 3
-concepts: NumPy
+concepts: row-major order, argmax
 placeholder: e.g. 007
 
-A row-major array of shape (4, 3, 5) uses zero-based indexing. What is the flat index of entry (2, 1, 4)?
+A batch of feature maps has the shape (8, 3, 6, 9) for image, channel, row and column. `maps.argmax()` returns 461. All indices count from 0. Compute 100 × channel + 10 × row + column for the largest value.
 
 ### Answer
-- 039
+- 232
 
 ### Hints
-- Count complete blocks and rows.
+- How many entries does one image hold? How many does one channel hold?
 
 ### Explanation
-Two full blocks of ${3}\cdot5=15$ come first, then one full row of 5, then 4 entries: ${30}+5+4=39$. The numbers 15, 5 and 1 are the strides of the array, counted in elements.
+An image holds ${3}\cdot6\cdot9=162$ entries, and ${4}61=2\cdot162+137$, so it is image 2. A channel holds 54, and ${1}37=2\cdot54+29$ gives channel 2. Finally ${2}9=3\cdot9+2$ gives row 3 and column 2, so the answer is 232. In code, `np.unravel_index(461, maps.shape)` returns (2, 2, 3, 2).
 
-## Reduce two axes
-id: extra_3_reduce_two_axes
+## Best column against the row average
+id: keepdims_gap
 difficulty: medium
 minutes: 3
-concepts: NumPy
+concepts: reductions, broadcasting
 placeholder: e.g. 007
 
-X has shape (5, 3, 2, 7). Find the number of elements in `X.mean(axis=(1, 3), keepdims=True)`.
+What is the result?
+
+```python
+x = np.arange(12).reshape(3, 4)
+(x.max(axis=0, keepdims=True) - x.mean(axis=1, keepdims=True)).sum()
+```
 
 ### Answer
-- 010
+- 048
 
 ### Hints
-- Replace reduced dimensions with 1.
+- What is the shape of each of the two terms, and of their difference?
 
 ### Explanation
-The mean removes the variation along axes 1 and 3, and `keepdims=True` leaves them with length 1. The result has shape (5, 1, 2, 1) and 10 elements. Without `keepdims` it would have the same 10 elements in shape (5, 2), which would no longer broadcast against `X`.
+The maxima are $(8,9,10,11)$ with shape (1, 4). The means are 1.5, 5.5 and 9.5 with shape (3, 1). The difference has shape (3, 4), so each maximum appears three times and each mean four times: ${3}\cdot38-4\cdot16.5=48$. Without `keepdims` the shapes (4,) and (3,) would not fit together.
 
 ## Write through a mask
 id: mask_write
@@ -1880,179 +1950,240 @@ print(100 * rank[0] + 10 * order[0] + rank[3])
 ### Explanation
 Sorting visits positions `[1, 2, 0, 3]`, so that is `order`. The score 30 is third smallest and has rank 2. The full ranks are `[2, 0, 1, 3]`. The expression is 200 + 10 + 3.
 
-## Count a join
-id: extra_3_count_a_join
+## The merge that made money
+id: inflated_total
 difficulty: medium
 minutes: 3
-concepts: pandas, joins
+concepts: joins, duplicate keys
 placeholder: e.g. 007
 
-Table A has keys [a, a, b, c]. Table B has keys [a, a, a, b, b]. How many rows result from an inner join on key?
+A shop has four orders. Customer 1 ordered for 10 and for 20, customer 2 for 5, and customer 3 for 7. The table `cards` lists loyalty cards by customer: 1, 1 and 3.
+
+```python
+orders.merge(cards, on="customer", how="left")["amount"].sum()
+```
+
+What does this return?
 
 ### Answer
-- 008
+- 072
 
 ### Hints
-- Count matching pairs per key.
+- How many rows does each order turn into? A left join keeps orders without a partner.
 
 ### Explanation
-Every matching pair becomes a row. Key a gives ${2}\cdot3=6$ rows, key b gives ${1}\cdot2=2$, and c has no partner, so there are 8. The join has more rows than either table. Duplicate keys do this silently in real pipelines, so compare the row counts before and after a merge.
+Customer 1 has two cards, so both of their orders appear twice and count ${2}\cdot30=60$. Customer 2 has no card, but a left join keeps the row, which adds 5. Customer 3 adds 7. The result is 72, although the shop sold for 42. A left join never loses rows, but it can multiply them. Check `cards["customer"].is_unique` first.
 
-## Read an accumulator
-id: extra_3_read_an_accumulator
+## Count the inner steps
+id: halving_loop
 difficulty: medium
 minutes: 3
-concepts: Python, loops
+concepts: loops, integer division
 placeholder: e.g. 007
 
-Find `sum(i*j for i in range(4) for j in range(i))`.
+What is `count` at the end?
+
+```python
+count, n = 0, 40
+while n > 1:
+    for i in range(n):
+        count += 1
+    n //= 2
+```
 
 ### Answer
-- 011
+- 077
 
 ### Hints
-- Group terms by i.
+- List the values that `n` takes. `//` rounds down.
 
 ### Explanation
-For a fixed `i`, the inner loop adds `i` times the sum of `0` to `i-1`. That is 0, 0, 2 and ${3}\cdot(0+1+2)=9$ for `i` from 0 to 3, which makes 11.
+`n` is 40, 20, 10, 5 and 2, and the loop stops at 1. The sum is 77. Although there are two nested loops, the total stays below ${2}\cdot40$, because each round costs half of the one before. Nested loops do not always mean quadratic time.
 
-## Window totals
-id: stride_windows
+## How unusual is the newest value?
+id: rolling_zscore
 difficulty: medium
 minutes: 9
-concepts: Window totals
+concepts: rolling windows, standard deviation
 
-Slide a window of length `width` along `xs`, starting at 0 and moving by `stride`. Return the sum of each window that fits completely. Both sizes are positive.
+For every full window of `width` consecutive values, compare the **last** value with the window. Return $(x-\mu)/\sigma$, where $\mu$ and $\sigma$ are the mean and the standard deviation of that window. Divide by `width` in the variance. If all values in the window are equal, return 0 for it.
 
-For `xs=[1,2,3,4,5]`, `width=3` and `stride=2`, the windows are `[1,2,3]` and `[3,4,5]`, so return `[6,12]`.
+For `xs=[1,1,4,4]` and `width=3`, the windows are `[1,1,4]` and `[1,4,4]`, so return `[1.4142135623730951, 0.7071067811865475]`. If no window fits, return an empty list.
 
 ### Starter
 ```python
-def solve(xs, width, stride):
+def solve(xs, width):
     pass
 ```
 
 ### Solution
 ```python
-def solve(xs, width, stride):
-    return [sum(xs[i:i+width]) for i in range(0,len(xs)-width+1,stride)]
-```
-
-### Tests
-```python
-solve([1,2,3,4,5],3,2) == [6,12]
-solve([],2,1)
-solve([-1,2,-3,9],2,1)
-solve([1],2,3)
-solve([1,2,3,4,5,6,7],2,3)
-solve([1,2,3],3,1)
-```
-
-### Hints
-- The last valid start is the list length minus the width.
-
-### Editorial
-The last possible start is `len(xs) - width`, and `range` excludes its end, so it needs `+ 1`. Forgetting it drops the final window. If the list is shorter than the window, the range is empty and so is the answer. With large windows and stride 1, prefix sums would avoid adding the same numbers again.
-
-```python
-def solve(xs, width, stride):
-    return [sum(xs[i:i+width]) for i in range(0,len(xs)-width+1,stride)]
-```
-
-## Recover original ranks
-id: stable_ranks
-difficulty: medium
-minutes: 9
-concepts: Recover original ranks
-
-Return the rank of every entry of `xs`, counting from 0 for the smallest. Equal values get consecutive ranks in the order in which they appear.
-
-For `xs=[5,1,5]`, return `[1,0,2]`.
-
-### Starter
-```python
-def solve(xs):
-    pass
-```
-
-### Solution
-```python
-def solve(xs):
-    out = [0]*len(xs)
-    for rank,i in enumerate(sorted(range(len(xs)),key=xs.__getitem__)):
-        out[i] = rank
+def solve(xs, width):
+    out = []
+    for end in range(width, len(xs) + 1):
+        w = xs[end - width:end]
+        mean = sum(w) / width
+        var = sum((v - mean) ** 2 for v in w) / width
+        out.append(0 if max(w) == min(w) else (w[-1] - mean) / var ** 0.5)
     return out
 ```
 
 ### Tests
 ```python
-solve([5,1,5]) == [1,0,2]
+solve([1,1,4,4],3) == [1.4142135623730951,0.7071067811865475]
+solve([5,5,5,8],2)
+solve([1,2],3)
+solve([3,1,4,1,5,9,2,6],4)
+solve([0.1,0.1,0.1,0.1],3)
+solve([2,7],1)
+```
+
+### Hints
+- A window that ends just before position `end` starts at `end - width`.
+- Compare the largest and the smallest value to detect a constant window. Why is `var == 0` less safe?
+
+### Editorial
+The first window ends at position `width` and the last at `len(xs)`, so the range needs `+ 1`. Testing `var == 0` is risky: the mean of three values 0.1 is not exactly 0.1 in floating point, so the variance is tiny but not zero, and the result is a wild number instead of 0.
+
+Each window costs `width` steps here. For long windows, keep running sums of $x$ and $x^2$ and use $\sigma^2=\overline{x^2}-\mu^2$. That is faster, but it subtracts two similar numbers and loses digits when the mean is large.
+
+```python
+def solve(xs, width):
+    out = []
+    for end in range(width, len(xs) + 1):
+        w = xs[end - width:end]
+        mean = sum(w) / width
+        var = sum((v - mean) ** 2 for v in w) / width
+        out.append(0 if max(w) == min(w) else (w[-1] - mean) / var ** 0.5)
+    return out
+```
+
+## Share the rank on a tie
+id: average_ranks
+difficulty: medium
+minutes: 9
+concepts: ranking, ties
+
+Return the rank of every value, with 1 for the smallest. Equal values share the average of the ranks that they cover together.
+
+For `xs=[30,10,30,20]`, the two values 30 cover the ranks 3 and 4, so return `[3.5,1,3.5,2]`.
+
+### Starter
+```python
+def solve(xs):
+    pass
+```
+
+### Solution
+```python
+def solve(xs):
+    order = sorted(range(len(xs)), key=xs.__getitem__)
+    ranks = [0] * len(xs)
+    start = 0
+    while start < len(xs):
+        end = start
+        while end < len(xs) and xs[order[end]] == xs[order[start]]:
+            end += 1
+        for i in order[start:end]:
+            ranks[i] = (start + 1 + end) / 2
+        start = end
+    return ranks
+```
+
+### Tests
+```python
+solve([30,10,30,20]) == [3.5,1,3.5,2]
 solve([])
-solve([-2,-2,0,-3])
-solve([7,6,5,4])
-solve([3,1,2,3,1])
+solve([7,7,7])
+solve([2,1,2,1,2])
+solve([-1.5,0,3,-1.5,0,8])
+solve([5])
 ```
 
 ### Hints
-- Sort original indices stably and write each rank back to its index.
+- Sort the indices and walk over groups of equal values.
+- A group at sorted positions `start` to `end - 1` covers the ranks `start + 1` to `end`. What is their average?
 
 ### Editorial
-Sorting the indices by value tells you which entry comes first, second and so on. That is `argsort`, not the rank. The rank is the inverse permutation, so write `rank` into the position that the sorted index names. On `[3,1,2]` the sorted indices are `[1,2,0]` and the ranks are `[2,0,1]`. Python's sort is stable, which settles the ties.
+After sorting, equal values stand next to each other. A group in the positions `start` to `end - 1` covers the ranks `start + 1` to `end`, and the average of consecutive integers is the average of the first and the last. The result goes back to the original index, which is the step that is easy to forget.
+
+Pearson correlation of such ranks is Spearman's correlation. The same ranks also give the area under the ROC curve with ties handled correctly, because each tied pair then counts one half.
 
 ```python
 def solve(xs):
-    out = [0]*len(xs)
-    for rank,i in enumerate(sorted(range(len(xs)),key=xs.__getitem__)):
-        out[i] = rank
-    return out
+    order = sorted(range(len(xs)), key=xs.__getitem__)
+    ranks = [0] * len(xs)
+    start = 0
+    while start < len(xs):
+        end = start
+        while end < len(xs) and xs[order[end]] == xs[order[start]]:
+            end += 1
+        for i in order[start:end]:
+            ranks[i] = (start + 1 + end) / 2
+        start = end
+    return ranks
 ```
 
-## Join repeated IDs
-id: merge_streams
+## The latest value you could have known
+id: latest_reading
 difficulty: medium
 minutes: 9
-concepts: Join repeated IDs
+concepts: time joins, leakage
 
-`keys` and `values` are the two columns of a table in which a key may appear several times. For each entry of `ids`, return the sum of its values, or 0 if the key is not in the table. An id that appears twice gets the same total twice.
+A sensor stores readings as `[time, value]` pairs in any order. For each query time, return the value of the latest reading that is **not later** than the query. If there is none, return `None`. If several readings have the same time, the one that comes last in the list replaces the others.
 
-For `ids=[3,1,2,3]`, `keys=[3,3,1]` and `values=[4,7,-1]`, return `[11,-1,0,11]`.
+For `readings=[[5,50],[1,10],[3,30]]` and `queries=[4,0,5]`, return `[30,None,50]`.
 
 ### Starter
 ```python
-def solve(ids, keys, values):
+def solve(readings, queries):
     pass
 ```
 
 ### Solution
 ```python
-def solve(ids, keys, values):
-    totals = {}
-    for k,v in zip(keys,values):
-        totals[k] = totals.get(k,0)+v
-    return [totals.get(i,0) for i in ids]
+from bisect import bisect_right
+
+def solve(readings, queries):
+    rows = sorted(readings, key=lambda r: r[0])
+    times = [t for t, _ in rows]
+    out = []
+    for q in queries:
+        i = bisect_right(times, q)
+        out.append(rows[i - 1][1] if i else None)
+    return out
 ```
 
 ### Tests
 ```python
-solve([3,1,2,3],[3,3,1],[4,7,-1]) == [11,-1,0,11]
-solve([0],[],[])
-solve([],[1],[2])
-solve([1,2],[2,1,2],[5,7,-6])
-solve([5,5,9],[9,5,9,5,5],[1,2,3,4,5])
+solve([[5,50],[1,10],[3,30]],[4,0,5]) == [30,None,50]
+solve([],[1,2])
+solve([[2,7],[2,3],[1,9]],[2,1,10])
+solve([[2,9],[2,1]],[2])
+solve([[4,0],[8,1]],[4,7,8,3])
+solve([[1,1]],[])
 ```
 
 ### Hints
-- Build a dictionary of totals, then look up IDs in output order.
+- Sort the readings by time only. What does a stable sort do with equal times?
+- `bisect_right` counts the readings with a time up to and including the query.
 
 ### Editorial
-First collect one total per key, then look the ids up in their own order. This is a group-by followed by a left join. It takes one pass over each list, while scanning the table again for every id takes time proportional to the product of the lengths. Joining before you sum would repeat rows.
+Sort by time, then find the insertion point of each query. `bisect_right` puts the query after all equal times, so the reading just before it is the one you want. If you sort whole pairs instead of times, equal times are ordered by value and the wrong one wins.
+
+This is an as-of join, `merge_asof` in pandas. It is the right tool for building training data from logs. Joining to the *nearest* reading may pick one from the future, and the model then looks better in validation than it can ever be in use.
 
 ```python
-def solve(ids, keys, values):
-    totals = {}
-    for k,v in zip(keys,values):
-        totals[k] = totals.get(k,0)+v
-    return [totals.get(i,0) for i in ids]
+from bisect import bisect_right
+
+def solve(readings, queries):
+    rows = sorted(readings, key=lambda r: r[0])
+    times = [t for t, _ in rows]
+    out = []
+    for q in queries:
+        i = bisect_right(times, q)
+        out.append(rows[i - 1][1] if i else None)
+    return out
 ```
 
 ## Accumulate repeated indices
@@ -2866,23 +2997,23 @@ winner = min(votes, key=lambda y: (-votes[y], y))
 
 Sorting by label during distance selection would fail the first example. With $n$ rows and $d$ features, each query takes $O(nd+n\log n)$ time and $O(n)$ extra space.
 
-## Reverse an F1 score
-id: extra_4_reverse_an_f1_score
+## F1 for both classes
+id: macro_f1
 difficulty: medium
 minutes: 3
-concepts: metrics
+concepts: F1, macro average
 placeholder: e.g. 007
 
-A detector has 24 true positives and 8 false positives. Its F1 score is 0.6. How many false negatives are there?
+A classifier is tested on 150 examples. It finds 30 of the 60 positives and raises 10 false alarms. What is the macro F1 score in percent? Macro F1 is the plain average of the F1 score of each class.
 
 ### Answer
-- 024
+- 070
 
 ### Hints
-- Solve for the F1 denominator.
+- Compute F1 twice. In the second round, the negatives play the role of the positives.
 
 ### Explanation
-Write $F_1=\dfrac{2TP}{2TP+FP+FN}$. The numerator is 48, so the denominator must be ${48}/0.6=80$, and $FN=80-48-8=24$. Precision is 0.75 here and recall only 0.5. F1 sits below their average because it is a harmonic mean.
+For the positives, $TP=30$, $FP=10$ and $FN=30$, so $F_1=\frac{60}{60+10+30}=0.6$. For the negatives, 80 are correct, 30 missed positives are false alarms and 10 are missed, so $F_1=\frac{160}{160+30+10}=0.8$. The average is 70%. Accuracy is 73%. Macro F1 gives the small class the same weight as the large one.
 
 ## A penalty with a corner
 id: lasso_corner
@@ -3049,59 +3180,59 @@ The query is (30, 50,000). First predict with the raw features. Then predict aft
 ### Explanation
 Raw distances are ruled by income, so B wins with a gap of 500 and predicts 22. After scaling, the squared distances are 4.04 for A, 4.25 for B and 2 for C, so the prediction is 33. The sum is 55.
 
-## Choose a component count
-id: extra_4_choose_a_component_count
+## From singular values to variance
+id: singular_share
 difficulty: medium
 minutes: 3
-concepts: PCA
+concepts: PCA, singular values
 placeholder: e.g. 007
 
-PCA eigenvalues are 12, 5, 2 and 1. What is the smallest number of leading components retaining at least 90% of variance?
+A centered data matrix has the singular values 6, 3, 2 and 1. What percentage of the variance do the first two principal components keep?
 
 ### Answer
-- 003
+- 090
 
 ### Hints
-- Sum eigenvalues in descending order.
+- The variance along a component is not proportional to the singular value itself.
 
 ### Explanation
-The eigenvalues sum to 20. Two components keep ${1}7/20=85\%$ and three keep ${1}9/20=95\%$, so three are needed. Each eigenvalue is already the variance along its component, so don't square them. Squares belong to singular values.
+The variance along a component is proportional to the **square** of its singular value. The squares are 36, 9, 4 and 1, so two components keep ${45}/50=90\%$. Using the values without squaring gives ${9}/12=75\%$, and you would keep more components than you need.
 
-## Avoid a learning leak
-id: extra_4_avoid_a_learning_leak
+## The bill for an honest estimate
+id: nested_fits
 difficulty: medium
 minutes: 3
-concepts: cross-validation
+concepts: nested cross-validation
 placeholder: e.g. 007
 
-A five-fold validation experiment compares four settings. Each setting fits one full pipeline per fold, and the winner is refit once. How many pipeline fits occur?
+You choose among 6 settings with 4-fold cross-validation and refit the winner on the same data. To estimate the quality of this whole procedure, you repeat it inside each of 5 outer folds. Finally you run it once more on all data to get the model you ship. How many models do you train?
 
 ### Answer
-- 021
+- 150
 
 ### Hints
-- Count validation fits and final training separately.
+- Count one run of the inner procedure first. How often does it run?
 
 ### Explanation
-Four settings on five folds make 20 fits, and the final refit of the winner on all the training data makes 21. "Full pipeline" matters: scaling and feature selection are fitted again in every fold, otherwise the validation rows influence them.
+One run costs ${6}\cdot4$ fits and one refit, 25 in total. It runs once for each outer fold and once at the end, so ${6}\cdot25=150$. The outer folds score data that played no part in choosing the setting. The inner score of the winner is too optimistic, because it was picked for being the best.
 
-## Vote with weights
-id: extra_4_vote_with_weights
+## Everyone else is the training set
+id: leave_one_out
 difficulty: medium
 minutes: 3
-concepts: kNN
+concepts: leave-one-out, nearest neighbor
 placeholder: e.g. 007
 
-Three nearest neighbors have labels 1, 0, 0 at distances 1, 2 and 4. Weight each vote by inverse distance. What is 100 times the winning margin in total vote weight?
+Five points lie on a line at 0, 1, 3, 6 and 7. Their labels are A, A, B, B and A. You test a 1-nearest-neighbor classifier with leave-one-out validation. What is its accuracy in percent?
 
 ### Answer
-- 025
+- 040
 
 ### Hints
-- Compare sums rather than counts.
+- For each point, find the closest of the other four.
 
 ### Explanation
-Class 1 gets a weight of 1 and class 0 gets $\frac12+\frac14=0.75$, so class 1 wins by 0.25. A plain majority vote would have picked class 0. Weighting lets one close neighbor outvote two distant ones.
+The points 0 and 1 are each other's neighbors and share a label, so both are right. The point 3 is closest to 1 and gets A, which is wrong. The points 6 and 7 are neighbors with different labels, so both are wrong. The accuracy is ${2}/5=40\%$. If you forget to leave the point out, every point is its own neighbor and the accuracy is 100%.
 
 ## Squash the scores
 id: auc_squash
@@ -3218,57 +3349,78 @@ def solve(scores, labels):
     return max(sorted(set(scores)), key=hits)
 ```
 
-## Hinge loss
-id: hinge_mean
+## One step of a linear SVM
+id: hinge_step
 difficulty: medium
 minutes: 10
-concepts: Hinge loss
+concepts: hinge loss, subgradient
 
-`labels` contains −1 and 1, and `scores` the raw outputs of a linear classifier. The hinge loss of one example is $\max(0,1-ys)$ for label $y$ and score $s$. Return the mean over the nonempty batch.
+A linear classifier scores an example with $s=w\cdot x+b$. The labels are −1 and 1. The loss is
 
-For `scores=[2,-1,0,1]` and `labels=[1,-1,1,-1]`, the losses are 0, 0, 1 and 2, so return `0.75`.
+$$\frac{\lambda}{2}\|w\|^2+\frac1n\sum_i\max(0,\,1-y_is_i).$$
+
+Take one gradient descent step from `w` and `b`, and return `[new_w, new_b]`. An example with $y_is_i=1$ exactly contributes no gradient. The bias is not penalized.
+
+For `X=[[1,0],[0,2]]`, `y=[1,-1]`, `w=[0,0]`, `b=0`, `lam=0` and `rate=1`, return `[[0.5,-1],0]`.
 
 ### Starter
 ```python
-def solve(scores, labels):
+def solve(X, y, w, b, lam, rate):
     pass
 ```
 
 ### Solution
 ```python
-def solve(scores, labels):
-    return sum(max(0,1-y*s) for s,y in zip(scores,labels))/len(labels)
+def solve(X, y, w, b, lam, rate):
+    n = len(X)
+    grad = [lam * v for v in w]
+    grad_b = 0
+    for x, t in zip(X, y):
+        if t * (sum(p * q for p, q in zip(w, x)) + b) < 1:
+            grad = [g - t * v / n for g, v in zip(grad, x)]
+            grad_b -= t / n
+    return [[p - rate * g for p, g in zip(w, grad)], b - rate * grad_b]
 ```
 
 ### Tests
 ```python
-solve([2,-1,0,1],[1,-1,1,-1]) == 0.75
-solve([0],[1])
-solve([-3,4],[-1,1])
-solve([-2,-1,0],[1,1,1])
-solve([0.5,-0.5,3],[1,-1,-1])
+solve([[1,0],[0,2]],[1,-1],[0,0],0,0,1) == [[0.5,-1],0]
+solve([[1],[3]],[1,1],[1],0,0.5,0.1)
+solve([[2,1],[-1,1],[0,-3]],[1,-1,-1],[0.5,-0.5],0.25,0.1,0.5)
+solve([[4],[-4]],[1,-1],[1],0,0.1,1)
+solve([[1,1]],[-1],[1,2],3,0,0.1)
 ```
 
 ### Hints
-- Compute each margin before clipping. Average after clipping.
+- Which examples have a loss that changes when $w$ moves a little?
+- For such an example, the derivative of ${1}-y(w\cdot x+b)$ is $-yx$ for $w$ and $-y$ for $b$.
 
 ### Editorial
-The product $ys$ is positive when the sign is right, and the loss vanishes only once it reaches 1. A correct prediction with $ys=0.5$ still costs 0.5, which pushes the model to leave a margin. Clip each example before averaging. Clipping the average would let very good examples pay for bad ones.
+Only examples inside the margin, with $y_is_i<1$, have a gradient, and it is $-y_ix_i/n$. A correct prediction with $y_is_i=0.5$ still pushes, which separates this loss from counting mistakes. The penalty adds $\lambda w$. Without active examples the step only shrinks $w$, and that widens the margin until some example touches it.
+
+Compute all gradients with the old `w` and `b`. If you update inside the loop, the result depends on the order of the examples. That is a different algorithm, stochastic gradient descent.
 
 ```python
-def solve(scores, labels):
-    return sum(max(0,1-y*s) for s,y in zip(scores,labels))/len(labels)
+def solve(X, y, w, b, lam, rate):
+    n = len(X)
+    grad = [lam * v for v in w]
+    grad_b = 0
+    for x, t in zip(X, y):
+        if t * (sum(p * q for p, q in zip(w, x)) + b) < 1:
+            grad = [g - t * v / n for g, v in zip(grad, x)]
+            grad_b -= t / n
+    return [[p - rate * g for p, g in zip(w, grad)], b - rate * grad_b]
 ```
 
-## Cluster assignment
-id: nearest_centers
+## One full round of k-means
+id: kmeans_round
 difficulty: medium
 minutes: 10
-concepts: Cluster assignment
+concepts: k-means, empty clusters
 
-For each point, return the index of the closest center by Euclidean distance. If several centers are equally close, return the smallest index. There is at least one center, and all vectors have the same length.
+Do one round of k-means. Assign each point to the closest center by Euclidean distance, and take the smallest index on a tie. Then move each center to the mean of its points. A center without points stays where it is. Return `[labels, new_centers]`.
 
-For `points=[[0],[3],[2]]` and `centers=[[1],[3]]`, return `[0,1,0]`. The point 2 is equally far from both.
+For `points=[[0],[2],[9]]` and `centers=[[1],[8],[50]]`, return `[[0,0,1],[[1],[9],[50]]]`.
 
 ### Starter
 ```python
@@ -3279,83 +3431,116 @@ def solve(points, centers):
 ### Solution
 ```python
 def solve(points, centers):
-    def dist(x,y):
-        return sum((a-b)**2 for a,b in zip(x,y))
-    return [min(range(len(centers)),key=lambda j:dist(x,centers[j])) for x in points]
+    def dist(p, c):
+        return sum((a - b) ** 2 for a, b in zip(p, c))
+    labels = [min(range(len(centers)), key=lambda j: dist(p, centers[j])) for p in points]
+    moved = []
+    for j, c in enumerate(centers):
+        mine = [p for p, k in zip(points, labels) if k == j]
+        moved.append([sum(v) / len(mine) for v in zip(*mine)] if mine else c)
+    return [labels, moved]
 ```
 
 ### Tests
 ```python
-solve([[0],[3],[2]],[[1],[3]]) == [0,1,0]
-solve([],[[2]])
-solve([[1,2],[-1,2]],[[0,0],[-2,2]])
-solve([[4,4]],[[4,4],[4,4]])
-solve([[1,1],[5,4],[3,3]],[[6,4],[0,0],[1,2]])
+solve([[0],[2],[9]],[[1],[8],[50]]) == [[0,0,1],[[1],[9],[50]]]
+solve([[1,1],[1,3],[5,5],[7,5]],[[0,0],[6,6]])
+solve([[2,0]],[[1,0],[3,0]])
+solve([[0,0],[4,0],[4,4]],[[0,0],[0,0]])
+solve([[1,2],[3,4],[5,9]],[[100,100],[0,0],[5,8]])
 ```
 
 ### Hints
-- Minimize over indices to keep the index of the first minimum.
+- Finish all assignments before you move a center.
+- `zip(*mine)` turns a list of points into a list of coordinates.
 
 ### Editorial
-This is the assignment step of k-means. Squared distances rank the centers in the same order as distances, so the root is unnecessary. Taking `min` over the indices, with the distance as the key, returns the first of several equal centers.
+The two steps use different information. The assignment needs the old centers, and the means need the finished assignment. An empty cluster would divide by zero, so it needs its own rule. Keeping the center is the simplest one. Libraries often move it to the point that is farthest from its center.
+
+Neither step can increase the total squared distance. The assignment picks the closest center, and the mean is the point with the smallest sum of squared distances. So k-means always stops, but maybe in a poor solution.
 
 ```python
 def solve(points, centers):
-    def dist(x,y):
-        return sum((a-b)**2 for a,b in zip(x,y))
-    return [min(range(len(centers)),key=lambda j:dist(x,centers[j])) for x in points]
+    def dist(p, c):
+        return sum((a - b) ** 2 for a, b in zip(p, c))
+    labels = [min(range(len(centers)), key=lambda j: dist(p, centers[j])) for p in points]
+    moved = []
+    for j, c in enumerate(centers):
+        mine = [p for p, k in zip(points, labels) if k == j]
+        moved.append([sum(v) / len(mine) for v in zip(*mine)] if mine else c)
+    return [labels, moved]
 ```
 
-## Precision along a ranking
-id: pr_curve
+## The area under a curve without a curve
+id: auc_ties
 difficulty: medium
 minutes: 10
-concepts: Precision along a ranking
+concepts: ROC, ranking, ties
 
-A model has ranked some examples from the highest score to the lowest, and `labels` gives their true classes in that order. Return the precision among the first 1, first 2 and so on up to all examples.
+The area under the ROC curve equals the chance that a random positive example gets a higher score than a random negative one. A tie counts one half. Return this number for `scores` and binary `labels`. Both classes occur.
 
-For `labels=[1,0,0,1]`, return `[1, 1/2, 1/3, 2/4]`.
+For `scores=[0.9,0.4,0.4,0.1]` and `labels=[1,1,0,0]`, three of the four pairs are in the right order and one is tied, so return `0.875`.
+
+Real test sets have many thousands of rows, so look for a way that does not compare all pairs.
 
 ### Starter
 ```python
-def solve(labels):
+def solve(scores, labels):
     pass
 ```
 
 ### Solution
 ```python
-def solve(labels):
-    count = 0
-    out = []
-    for k,y in enumerate(labels,1):
-        count += y
-        out.append(count/k)
-    return out
+def solve(scores, labels):
+    rows = sorted(zip(scores, labels))
+    below = wins = i = 0
+    while i < len(rows):
+        j = i
+        pos = neg = 0
+        while j < len(rows) and rows[j][0] == rows[i][0]:
+            pos += rows[j][1]
+            neg += 1 - rows[j][1]
+            j += 1
+        wins += pos * (below + neg / 2)
+        below += neg
+        i = j
+    return wins / (below * (len(rows) - below))
 ```
 
 ### Tests
 ```python
-solve([1,0,0,1]) == [1,0.5,0.3333333333333333,0.5]
-solve([])
-solve([0,0,0])
-solve([0,1,1,1])
-solve([1,1,0,1,0,0,1])
+solve([0.9,0.4,0.4,0.1],[1,1,0,0]) == 0.875
+solve([1,2],[1,0])
+solve([3,3,3],[1,0,1])
+solve([0.2,0.8,0.5,0.5,0.7],[0,1,1,0,0])
+solve([-1,-2,5,5,5,0],[0,0,1,1,0,1])
+solve([15,37,34,8,23,38,30,37,4,38,0,30,16,35,14,12,30,34,35,30,25,9,14,9,33,24,0,4,10,37,2,19,1,17,30,38,24,27,25,36,28,8,23,6,2,8,31,13,16,27,19,26,32,24,36,22,34,37,26,37,14,21,1,17,38,10,20,34,36,36,6,13,36,17,18,7,4,30,30,5,22,4,26,9,1,18,27,26,7,2,38,39,2,24,37,21,35,17,32,15,2,19,0,4,6,38,34,2,12,26,18,39,16,9,2,21,20,23,8,24,24,29,33,24,38,35,6,39,32,17,27,15,19,27,16,33,19,35,21,0,26,37,20,1,24,39,37,8,3,21,29,22,22,38,17,31,1,37,3,1,23,16,29,19,37,38,20,11,23,11,20,23,38,16,19,24,6,1,36,8,19,32,14,17,15,20,11,27,6,6,38,20,21,14,28,10,5,21,13,36,28,17,14,7,2,33,12,20,36,11,17,21,5,39,22,37,8,26,18,33,17,29,22,26,18,26,36,26,2,26,9,12,0,30,39,32,27,35,14,2,29,33,18,34,21,14,4,37,18,7,15,2,2,32,12,27,36,3,0,30,7,10,32,19,15,1,33,34,26,3,39,7,21,8,16,34,30,3,22,14,12,7,34,7,10,15,17,8,0,31,36,25,3,17,15,17,39,33,33,27],[1,1,0,0,0,1,1,1,1,0,0,1,1,1,0,0,1,1,0,1,1,1,0,0,1,1,0,0,0,1,1,0,1,0,0,1,0,1,1,1,1,0,0,1,1,1,1,0,0,0,1,0,0,0,0,0,1,1,1,1,0,0,0,1,1,0,0,0,1,0,0,0,1,1,0,0,0,1,1,0,0,0,1,0,1,0,0,0,1,1,0,1,0,0,0,1,1,0,1,0,0,1,0,0,0,1,1,0,0,0,1,1,0,1,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,1,1,0,1,0,0,1,0,1,0,0,1,1,0,0,1,0,1,0,0,0,1,0,0,0,0,1,1,1,0,0,1,0,0,1,0,1,1,1,1,0,1,1,0,1,0,0,1,1,1,1,1,0,0,0,1,1,0,1,0,1,0,1,0,0,0,1,0,0,0,0,0,1,0,1,0,0,0,0,1,1,0,0,0,0,1,1,0,1,1,0,0,1,0,0,1,1,0,0,0,1,1,0,1,0,1,1,1,1,1,1,0,0,0,0,0,0,1,0,0,1,0,0,0,0,1,0,0,0,1,0,1,1,0,0,0,1,1,0,0,1,0,1,0,0,1,0,0,1,0,0,0,0,1,1,0,1,0,1,1,0,1,0,1,0,0])
 ```
 
 ### Hints
-- Maintain a running count of positives and divide by the current prefix length.
+- Sort by score. For each positive, how many negatives have a smaller score?
+- Handle all examples with the same score together.
 
 ### Editorial
-One running count is enough, because each step adds one label. Precision goes up at every positive that follows a mistake and down at every negative, which gives precision-recall curves their saw-tooth shape. The last value is always the share of positives in the data. Averaging the values at the positive positions gives average precision.
+After sorting, walk from the lowest score up and count the negatives seen so far. Each positive in a group of equal scores beats all negatives below the group and ties with the ones inside it. The sort dominates the time. Comparing all pairs would need up to 100 million steps for 20,000 scores.
+
+The order inside a tied group must not matter. If you count example by example, the result depends on how the sort arranged the ties, and a model that gives everyone the same score could reach 0 or 1 instead of 0.5.
 
 ```python
-def solve(labels):
-    count = 0
-    out = []
-    for k,y in enumerate(labels,1):
-        count += y
-        out.append(count/k)
-    return out
+def solve(scores, labels):
+    rows = sorted(zip(scores, labels))
+    below = wins = i = 0
+    while i < len(rows):
+        j = i
+        pos = neg = 0
+        while j < len(rows) and rows[j][0] == rows[i][0]:
+            pos += rows[j][1]
+            neg += 1 - rows[j][1]
+            j += 1
+        wins += pos * (below + neg / 2)
+        below += neg
+        i = j
+    return wins / (below * (len(rows) - below))
 ```
 
 ## Score a decision stump
@@ -3458,41 +3643,41 @@ Positive predictions cost 3 per false alarm. Misses cost 8 each. Scores 0.9, 0.6
 ### Explanation
 At 0.9 there is 1 false alarm and there are 4 misses, which costs ${3}+32=35$. At 0.6 there are 5 false alarms and 1 miss, which costs ${1}5+8=23$. At 0.2 nothing is missed, but 17 false alarms cost 51. The best threshold depends on the two costs. If a miss cost 100, the last one would win.
 
-## Recover an error rate
-id: extra_4_recover_an_error_rate
+## How common must it be?
+id: needed_prevalence
 difficulty: hard
 minutes: 6
-concepts: metrics
+concepts: Bayes rule, precision
 placeholder: e.g. 007
 
-A model has 80% precision and 60% recall on 100 actual positives among 200 examples. How many predictions are wrong?
+A test finds 90% of the sick and wrongly flags 10% of the healthy. What percentage of the tested people must be sick for a positive result to be right 75% of the time?
 
 ### Answer
-- 055
+- 025
 
 ### Hints
-- Use recall to get true positives and precision to recover predicted positives.
+- Precision of 75% means three true alarms for each false one.
 
 ### Explanation
-Recall gives ${0}.6\cdot100=60$ true positives, so 40 positives are missed. Precision gives ${60}/0.8=75$ predicted positives, so 15 of them are false alarms. That makes 55 errors among 200 examples, an accuracy of 72.5%.
+Let $p$ be the share of sick people. True alarms are ${0}.9p$ and false alarms are ${0}.1(1-p)$. The condition ${0}.9p=3\cdot0.1(1-p)$ gives ${1}.2p=0.3$, so $p=25\%$. In odds form it is one line: the test multiplies the odds by 9, and odds of ${1}/3$ become 3. The same test on a population with 1% sick is right for only 8% of its alarms.
 
-## Decompose squared loss
-id: extra_4_decompose_squared_loss
+## Ten models that agree too much
+id: correlated_ensemble
 difficulty: hard
 minutes: 6
-concepts: bias and variance
+concepts: ensembles, correlation
 placeholder: e.g. 007
 
-Predictions of three equally likely models are 2, 5 and 8. The true target is 7. What is the mean squared prediction error across models?
+Ten models each make a prediction with variance 20. Any two of them have a correlation of 0.4. You average the ten predictions. What is 10 times the variance of the average?
 
 ### Answer
-- 010
+- 092
 
 ### Hints
-- Separate squared bias from spread.
+- Write the variance of a sum with all its covariances. How many pairs are there?
 
 ### Explanation
-The mean prediction is 5, so the squared bias is $(5-7)^2=4$. The variance is $\frac{9+0+9}{3}=6$, and the total is 10. Directly, the squared errors 25, 4 and 1 also average to 10. The averaged prediction alone has error 4, which is why ensembles help: averaging removes the variance part.
+Each covariance is ${0}.4\cdot20=8$. The sum has the variance ${1}0\cdot20+90\cdot8=920$, and dividing by ${1}0^2$ gives 9.2, so the answer is 92. Independent models would reach 2. Even infinitely many models cannot get below 8 here. This is why a random forest hides features from its trees: it lowers the correlation, not the variance of each tree.
 
 ## Estimate the rare class
 id: extra_4_estimate_the_rare_class
@@ -4218,77 +4403,93 @@ You build a classifier for 20 classes. Before training, it gives every class nea
 ### Explanation
 Each class has probability $1/20$, so the loss is $\ln20=\ln2+\ln10\approx2.9957$. If your first printed loss is far from this, look for a bug in the labels, the reduction or the last layer before you spend time on training.
 
-## Mean gradient
-id: extra_5_mean_gradient
+## The gradient of a ratio
+id: ratio_gradient
 difficulty: medium
 minutes: 3
-concepts: PyTorch
+concepts: autograd, quotient rule
 placeholder: e.g. 007
 
-For `x = torch.tensor([2., 4., 6.], requires_grad=True)`, call `(x*x).mean().backward()`. What is the sum of the gradients?
+What is 100 times the last entry of `x.grad`?
+
+```python
+x = torch.tensor([2., 4., 4.], requires_grad=True)
+((x * x).sum() / x.sum()).backward()
+```
 
 ### Answer
-- 008
+- 044
 
 ### Hints
-- A mean divides each contribution by three.
+- `x` appears in the numerator and in the denominator.
 
 ### Explanation
-The derivative of the mean of squares is ${2}x/3$ for each entry. The gradients sum to $(4+8+12)/3=8$. With `.sum()` in place of `.mean()` it would be 24, so switching the reduction changes the effective learning rate by the batch size.
+The numerator is $q=36$ and the denominator is $s=10$. By the quotient rule the gradient is $\frac{2x_i s-q}{s^2}$, which is $\frac{80-36}{100}=0.44$ for the last entry. The answer is 44. If you treat the denominator as a constant, you get 0.8. The first entry has gradient ${0}.04$, so raising the small value hardly changes the ratio.
 
-## Gather one per row
-id: extra_5_gather_one_per_row
+## One row from each image
+id: pick_per_image
 difficulty: medium
 minutes: 3
-concepts: PyTorch
+concepts: advanced indexing
 placeholder: e.g. 007
 
-Gather columns [2, 0, 1] from successive rows of `torch.arange(12).reshape(3,4)`. What is their sum?
+What is the result?
+
+```python
+x = torch.arange(24).reshape(2, 3, 4)
+x[torch.arange(2), torch.tensor([2, 0])].sum()
+```
 
 ### Answer
-- 015
+- 092
 
 ### Hints
-- Offset each row by four.
+- The two index lists are read in pairs. Which axis is left?
 
 ### Explanation
-Row $i$ starts at ${4}i$, so the picked values are ${0}+2$, ${4}+0$ and ${8}+1$, which sum to 15. This is the pattern behind cross-entropy: one column per row, chosen by the label. `x[:, [2, 0, 1]]` is different, since it takes all three columns from every row.
+The pairs are $(0,2)$ and $(1,0)$, so the result has shape (2, 4). It holds row 2 of the first block, 8 to 11, and row 0 of the second, 12 to 15. The sums are 38 and 54, together 92. `x[:, [2, 0]]` is different: it takes both rows from both blocks and has shape (2, 2, 4).
 
-## Expand a singleton
-id: extra_5_expand_a_singleton
+## A small view with a long shadow
+id: small_view
 difficulty: medium
 minutes: 3
-concepts: PyTorch
+concepts: views, storage
 placeholder: e.g. 007
 
-A contiguous tensor of shape (1, 6) is expanded to (9, 6) without copying. How many distinct original storage elements are referenced?
+A `float32` tensor `x` has shape (200, 1000). You run `row = x[0]` and then `del x`. How many kilobytes does `row` keep in memory? Use 1 kB = 1000 bytes.
 
 ### Answer
-- 006
+- 800
 
 ### Hints
-- Expansion reuses a row.
+- Does `x[0]` copy the numbers?
 
 ### Explanation
-`expand` sets the stride of the first axis to 0, so all nine rows read the same six numbers. The tensor reports 54 elements, but 6 are stored. That is why you should not write into an expanded tensor in place. `repeat` copies and would store all 54.
+`x[0]` is a view, and the storage lives as long as any tensor uses it. So all ${2}00\cdot1000\cdot4$ bytes stay, 800 kB, although `row` has only 4 kB of its own numbers. `x[0].clone()` copies the row and lets the rest go. The same thing makes memory grow when you collect small slices of large batches in a list.
 
-## Detach a factor
-id: extra_5_detach_a_factor
+## Round it, but keep the gradient
+id: straight_through
 difficulty: medium
 minutes: 3
-concepts: PyTorch
+concepts: detach, straight-through
 placeholder: e.g. 007
 
-Scalar x equals 5 and requires gradients. For `y = x * x.detach() + 3*x`, what gradient does `y.backward()` produce for x?
+What is `x.grad` after this code?
+
+```python
+x = torch.tensor(2.6, requires_grad=True)
+q = x + (x.round() - x).detach()
+(q ** 3).backward()
+```
 
 ### Answer
-- 008
+- 027
 
 ### Hints
-- One copy of x acts as a constant.
+- Find the value of `q` and its derivative separately.
 
 ### Explanation
-The detached factor counts as the constant 5, so the derivative is ${5}+3=8$. Without `detach` it would be ${2}x+3=13$. The value of `y` is the same in both cases. Only the gradient changes, so printing the loss will not reveal a wrong `detach`.
+The value of `q` is ${2}.6+(3-2.6)=3$. The detached bracket counts as a constant, so $dq/dx=1$. The gradient is ${3}q^2\cdot1=27$. Without the trick, `x.round()` has derivative 0 almost everywhere and nothing could learn. This straight-through estimator is used to train networks with rounded weights.
 
 ## Same shape, different tensor
 id: view_or_transpose
@@ -4334,176 +4535,227 @@ A batch of 32 does not fit in memory. You split it into four batches of 8. For e
 ### Explanation
 Gradients add up, so the stored gradient is the sum of four batch means. That is four times the full-batch mean. The step equals one with learning rate 0.4. Divide each loss by 4 to get the intended update.
 
-## Normalize over time
-id: extra_5_normalize_over_time
+## Two ways to average a masked loss
+id: masked_loss_gap
 difficulty: medium
 minutes: 3
-concepts: PyTorch
+concepts: masking, reductions
 placeholder: e.g. 007
 
-A tensor of shape (2, 4, 7) is passed through `softmax(dim=1)`. What is the sum of all output values in exact arithmetic?
+A batch has two sequences. The last two positions of the first sequence are padding.
+
+```python
+loss = torch.tensor([[2., 4., 5., 9.], [9., 3., 6., 12.]])
+mask = torch.tensor([[1., 1., 0., 0.], [1., 1., 1., 1.]])
+a = (loss * mask).sum() / mask.sum()
+b = (loss * mask).mean()
+```
+
+What is 100 × (`a` − `b`)?
 
 ### Answer
-- 014
+- 150
 
 ### Hints
-- Each slice along dimension 1 sums to one.
+- Both have the same numerator. By what does each one divide?
 
 ### Explanation
-Softmax makes each slice along dimension 1 sum to 1. The other dimensions give ${2}\cdot7=14$ such slices, so the total is 14. The number 4 does not matter. Comparing `sum(dim=...)` with 1 is a quick test that you normalized the axis you meant.
+The masked losses sum to ${6}+30=36$. `a` divides by the 6 real tokens and gives 6. `b` divides by all 8 positions and gives 4.5, so the answer is 150. With `b`, a batch with more padding looks better and gets smaller gradients, although the model is the same.
 
-## Broadcast a bias
-id: extra_5_broadcast_a_bias
+## One bias for every entry
+id: one_shared_bias
 difficulty: medium
 minutes: 3
-concepts: PyTorch
+concepts: broadcasting, chain rule
 placeholder: e.g. 007
 
-A learned three-entry bias is added to each row of a (9, 3) tensor. The loss sums every output. What is the sum of all entries in the bias gradient?
+What is `b.grad`?
+
+```python
+x = torch.full((4, 3), 2.0)
+w = torch.ones(3, requires_grad=True)
+b = torch.tensor(1.0, requires_grad=True)
+(x * w + b).sum().pow(2).backward()
+```
 
 ### Answer
-- 027
+- 864
 
 ### Hints
-- Each bias value is reused nine times.
+- How does the sum change when `b` grows by a small amount?
 
 ### Explanation
-Each bias entry is added to nine rows, so its gradient collects nine ones. Three entries of 9 make 27. The general rule is that whatever broadcasting copied on the way forward is summed on the way back.
+Every output is 3, so the sum is $s=12\cdot3=36$. The scalar `b` is added to all 12 entries, so $ds/db=12$. The gradient is ${2}s\cdot12=864$. Each entry of `w` touches only the four rows, with $x=2$, and gets ${2}\cdot36\cdot8=576$.
 
-## Batch outer products
-id: torch_outer
+## One score for each pair
+id: bilinear_scores
 difficulty: medium
 minutes: 10
-concepts: Batch outer products
+concepts: batched products, einsum
 
-`x` and `y` are matrices with the same number of rows. For every row `i`, compute the outer product of `x[i]` and `y[i]`, so entry `[i][a][b]` is `x[i][a] * y[i][b]`. Use PyTorch without a loop and return nested lists.
+For every row $i$, compute the score $x_i^\top Wy_i$. `x` has shape (n, a), `y` has shape (n, b) and `W` has shape (a, b). Use PyTorch without a loop and return a list of `n` numbers. Do not compute scores for pairs from different rows.
 
-For `x=[[2,3]]` and `y=[[4,5]]`, return `[[[8,10],[12,15]]]`.
+For `x=[[1,2]]`, `W=[[1,0,1],[0,1,0]]` and `y=[[3,4,5]]`, $x^\top W$ is `[1,2,1]`, so return `[16]`.
 
 ### Starter
 ```python
-def solve(x, y):
+import torch
+
+def solve(x, W, y):
     pass
 ```
 
 ### Solution
 ```python
-def solve(x, y):
-    import torch
-    return (torch.tensor(x).unsqueeze(2)*torch.tensor(y).unsqueeze(1)).tolist()
+import torch
+
+def solve(x, W, y):
+    x, W, y = (torch.tensor(v, dtype=torch.float64) for v in (x, W, y))
+    return ((x @ W) * y).sum(1).tolist()
 ```
 
 ### Tests
 ```python
-solve([[2,3]],[[4,5]]) == [[[8,10],[12,15]]]
-solve([[1],[2]],[[3,-4],[1,2]])
-solve([[1,0,-1]],[[3]])
-solve([[0]],[[0]])
-solve([[1,2],[3,4]],[[1,0,2],[0,5,-1]])
+solve([[1,2]],[[1,0,1],[0,1,0]],[[3,4,5]]) == [16]
+solve([[1,0],[0,1],[1,1]],[[1,2],[3,4]],[[1,0],[0,1],[1,-1]])
+solve([[2],[-3]],[[0.5]],[[4],[1]])
+solve([[1,2,3],[4,5,6]],[[1],[0],[-1]],[[2],[3]])
 ```
 
 ### Hints
-- Insert a trailing singleton on x and a middle singleton on y.
+- `x @ W` has shape (n, b), the same as `y`. What is left to do for each row?
 
 ### Editorial
-Shape `(n, a, 1)` times shape `(n, 1, b)` broadcasts to `(n, a, b)`. If you put the new axis on the wrong side, the result is transposed, and with equal lengths no error tells you. `torch.einsum("na,nb->nab", x, y)` says the same thing by name. Summed over the batch, these products form the gradient of a linear layer.
+`x @ W` handles the first product for all rows. Multiplying entry by entry with `y` and summing each row finishes it. The version `x @ W @ y.T` also contains the right numbers, on its diagonal, but it computes all $n^2$ pairs. For a batch of 10,000 that is 100 million scores for 10,000 answers.
+
+`torch.einsum("na,ab,nb->n", x, W, y)` states the same thing. Attention with a learned weight between query and key is exactly this score.
 
 ```python
-def solve(x, y):
-    import torch
-    return (torch.tensor(x).unsqueeze(2)*torch.tensor(y).unsqueeze(1)).tolist()
+import torch
+
+def solve(x, W, y):
+    x, W, y = (torch.tensor(v, dtype=torch.float64) for v in (x, W, y))
+    return ((x @ W) * y).sum(1).tolist()
 ```
 
-## Sum bins
-id: torch_scatter
+## A softmax for each group
+id: segment_softmax
 difficulty: medium
 minutes: 10
-concepts: Sum bins
+concepts: scatter, softmax, groups
 
-Add each value to the bin that its id names, and return all `n` bins in order, including the empty ones. Ids lie between 0 and `n - 1` and may repeat. Use PyTorch without a loop.
+Entry `i` has the score `scores[i]` and belongs to group `groups[i]`, a number from 0 to `n - 1`. Apply softmax inside each group and return the weights in the original order. Groups have different sizes and may be mixed up in the list or empty. Scores can be as large as 1000. Use PyTorch without a loop.
 
-For `ids=[1,0,1]`, `values=[3,5,-2]` and `n=3`, return `[5,1,0]`.
+For `scores=[0,1000,0,1000]`, `groups=[0,1,0,1]` and `n=2`, return `[0.5,0.5,0.5,0.5]`.
 
 ### Starter
 ```python
-def solve(ids, values, n):
+import torch
+
+def solve(scores, groups, n):
     pass
 ```
 
 ### Solution
 ```python
-def solve(ids, values, n):
-    import torch
-    out = torch.zeros(n,dtype=torch.float64)
-    return out.scatter_add_(0,torch.tensor(ids,dtype=torch.long),torch.tensor(values,dtype=torch.float64)).tolist()
+import torch
+
+def solve(scores, groups, n):
+    s = torch.tensor(scores, dtype=torch.float64)
+    g = torch.tensor(groups, dtype=torch.long)
+    top = torch.full((n,), -torch.inf, dtype=torch.float64).scatter_reduce(0, g, s, "amax")
+    e = (s - top[g]).exp()
+    total = torch.zeros(n, dtype=torch.float64).index_add(0, g, e)
+    return (e / total[g]).tolist()
 ```
 
 ### Tests
 ```python
-solve([1,0,1],[3,5,-2],3) == [5,1,0]
-solve([],[],2)
-solve([0,0,0],[0.5,1,3],1)
-solve([3,1],[-4,0],4)
-solve([2,2,0,2,1],[1,2,3,4,5],3)
+solve([0,1000,0,1000],[0,1,0,1],2) == [0.5,0.5,0.5,0.5]
+solve([1,2,3],[0,0,0],1)
+solve([5,1,-1000,2,1],[2,0,2,0,3],4)
+solve([-1000,-1001],[1,1],3)
+solve([3],[0],1)
 ```
 
 ### Hints
-- Use scatter_add_ so repeated IDs accumulate.
+- Build one value per group, then use `value[groups]` to send it back to the entries.
+- You need this pattern twice: for the largest score and for the sum of the exponentials.
 
 ### Editorial
-The obvious `out[ids] += values` is wrong. It reads the old bins once and writes back, so for a repeated id only one of the additions survives. `scatter_add_` and `index_add_` accumulate all of them. This is also how a graph network sums messages, with the target node as the id.
+The pattern is always the same: reduce the entries to one number per group, then index with `groups` to spread it out again. First find the largest score of each group and subtract it, so that no exponential overflows. Then sum the exponentials per group and divide.
+
+One maximum for the whole list is not enough. A group whose scores are all around −1000 would turn into zeros next to a group around 1000, and the division would give `0/0`. Graph attention uses this function, with the receiving node as the group.
 
 ```python
-def solve(ids, values, n):
-    import torch
-    out = torch.zeros(n,dtype=torch.float64)
-    return out.scatter_add_(0,torch.tensor(ids,dtype=torch.long),torch.tensor(values,dtype=torch.float64)).tolist()
+import torch
+
+def solve(scores, groups, n):
+    s = torch.tensor(scores, dtype=torch.float64)
+    g = torch.tensor(groups, dtype=torch.long)
+    top = torch.full((n,), -torch.inf, dtype=torch.float64).scatter_reduce(0, g, s, "amax")
+    e = (s - top[g]).exp()
+    total = torch.zeros(n, dtype=torch.float64).index_add(0, g, e)
+    return (e / total[g]).tolist()
 ```
 
-## Prefix means
-id: torch_cumsum
+## The mean so far, with gaps
+id: masked_prefix_mean
 difficulty: medium
 minutes: 10
-concepts: Prefix means
+concepts: cumulative sums, masks
 
-For every row of a nonempty matrix, return the running means: entry `j` is the mean of the first `j + 1` numbers in that row. Use PyTorch without a loop.
+`x` and `mask` are matrices of the same shape. A mask entry of 0 marks a missing number. For each position, return the mean of the present numbers in the same row up to and including this position. If there are none yet, return 0. Use PyTorch without a loop.
 
-For `x=[[2,6],[1,3]]`, return `[[2,4],[1,2]]`.
+For `x=[[9,2,7,4]]` and `mask=[[0,1,0,1]]`, return `[[0,2,2,3]]`.
 
 ### Starter
 ```python
-def solve(x):
+import torch
+
+def solve(x, mask):
     pass
 ```
 
 ### Solution
 ```python
-def solve(x):
-    import torch
-    a = torch.tensor(x,dtype=torch.float64)
-    return (a.cumsum(1)/torch.arange(1,a.shape[1]+1)).tolist()
+import torch
+
+def solve(x, mask):
+    x = torch.tensor(x, dtype=torch.float64)
+    m = torch.tensor(mask, dtype=torch.float64)
+    total = (x * m).cumsum(1)
+    count = m.cumsum(1)
+    return (total / count.clamp(min=1)).tolist()
 ```
 
 ### Tests
 ```python
-solve([[2,6],[1,3]]) == [[2,4],[1,2]]
-solve([[3]])
-solve([[1,-1,6],[0,3,4]])
-solve([[-2],[7]])
-solve([[1,2,3,4],[4,3,2,1]])
+solve([[9,2,7,4]],[[0,1,0,1]]) == [[0,2,2,3]]
+solve([[1,2,3],[4,5,6]],[[1,1,1],[0,0,1]])
+solve([[5,5]],[[0,0]])
+solve([[-2,4,6,8]],[[1,0,1,1]])
+solve([[3],[1]],[[1],[0]])
 ```
 
 ### Hints
-- Divide row-wise cumulative sums by column counts starting at one.
+- Divide a running sum by a running count. Which entries belong in each?
+- Where nothing has been seen, the sum is 0. Which divisor keeps it 0?
 
 ### Editorial
-Take the cumulative sum along dimension 1 and divide column `j` by `j + 1`. The divisor has shape `(columns,)` and lines up with the last axis, so it applies to each row. Averaging a prefix is also what causal attention does when all its scores are equal.
+Multiply by the mask before you accumulate, and accumulate the mask as well to count. A plain `cumsum` divided by the position number counts the gaps as zeros. `clamp(min=1)` changes only the places where the count is 0, and there the sum is 0 too, so the result is 0 and not `nan`.
+
+No position uses a later value, so this is a safe feature for predicting the next number in a series. Causal attention with equal scores and a padding mask computes the same thing.
 
 ```python
-def solve(x):
-    import torch
-    a = torch.tensor(x,dtype=torch.float64)
-    return (a.cumsum(1)/torch.arange(1,a.shape[1]+1)).tolist()
+import torch
+
+def solve(x, mask):
+    x = torch.tensor(x, dtype=torch.float64)
+    m = torch.tensor(mask, dtype=torch.float64)
+    total = (x * m).cumsum(1)
+    count = m.cumsum(1)
+    return (total / count.clamp(min=1)).tolist()
 ```
 
 ## Trace a reused tensor
@@ -4551,23 +4803,28 @@ X is a 3 × 2 tensor of ones requiring gradients. Let `loss = X.sum(0).square().
 ### Explanation
 Both column sums are 3. The loss is $(s_1^2+s_2^2)/2$, so its derivative in $s_j$ is $s_j=3$. A sum passes this on unchanged to each of the three entries in its column. All six gradients are 3, and ${6}\cdot3^2=54$.
 
-## Inspect a permuted stride
-id: extra_5_inspect_a_permuted_stride
+## Follow one entry home
+id: transposed_slice
 difficulty: hard
 minutes: 6
-concepts: PyTorch
+concepts: transpose, strides
 placeholder: e.g. 007
 
-X is contiguous with shape (2, 3, 5, 7). Let `Y = X.permute(2,0,3,1)`. What is `Y.stride(1)` in elements?
+What is `y.flatten()[3]`?
+
+```python
+x = torch.arange(24).view(4, 6)
+y = x.t()[1::2, ::2]
+```
 
 ### Answer
-- 105
+- 015
 
 ### Hints
-- Identify the original axis at position 1.
+- Find the shape of `y`. Which row and column of `y` hold entry 3?
 
 ### Explanation
-In elements, the original strides are $(105,35,7,1)$. `permute(2,0,3,1)` reorders them to $(7,105,1,35)$, and position 1 holds 105. The strides no longer decrease from left to right, so `Y` is not contiguous and `Y.view(-1)` fails until you call `.contiguous()`.
+`x.t()` has shape (6, 4), and the slice keeps its rows 1, 3, 5 and its columns 0, 2, so `y` has shape (3, 2). Entry 3 is row 1, column 1 of `y`. That is row 3, column 2 of `x.t()`, or `x[2, 3]`, which is ${2}\cdot6+3=15$. `flatten` follows the order of `y`, not the order in memory, and has to copy here.
 
 ## Route a maximum
 id: extra_5_route_a_maximum
@@ -4587,23 +4844,23 @@ Let `x = torch.tensor([2., 5., 1.], requires_grad=True)`. With `loss = x.max() *
 ### Explanation
 The loss is $m\cdot s$ with $m=5$ and $s=8$. The middle entry is the maximum and is also part of the sum, so its gradient is ${1}\cdot8+5\cdot1=13$. The other two entries only affect the sum and get 5 each.
 
-## Weight uneven batches
-id: extra_5_weight_uneven_batches
+## Three steps without zero_grad
+id: forgotten_zero_grad
 difficulty: hard
 minutes: 6
-concepts: PyTorch
+concepts: gradient accumulation, SGD
 placeholder: e.g. 007
 
-A loss averages four per-example losses. The gradient of the first three examples’ mean is 6 and that of the last example is 2. What is ten times the correct combined gradient?
+The loss is $w^2/2$ and $w$ starts at 8. You take three steps of plain gradient descent with learning rate 0.5, but you forget `optimizer.zero_grad()`. What is the absolute value of $w$ after the third step?
 
 ### Answer
-- 050
+- 007
 
 ### Hints
-- Weight the means by their batch sizes.
+- Keep two numbers: the weight, and the gradient that PyTorch has stored so far.
 
 ### Explanation
-The combined gradient is $\frac{3\cdot6+1\cdot2}{4}=5$, and ten times that is 50. Averaging the two means would give 4, because it counts the last example three times as heavily as the others. Gradient accumulation makes this mistake whenever the last batch is smaller.
+The gradient of the loss is $w$, and it is added to what is stored. Step 1 stores 8 and $w=4$. Step 2 stores ${8}+4=12$ and $w=-2$. Step 3 stores ${1}2-2=10$ and $w=-7$, so the answer is 7. With `zero_grad()` the weight would go 4, 2, 1. The old gradients act like momentum that never fades, so $w$ swings instead of settling.
 
 ## Unfold a sequence
 id: transfer_5_unfold_a_sequence
@@ -5229,23 +5486,23 @@ A linear layer has 400 inputs and no bias. The inputs are independent with mean 
 ### Explanation
 Each output adds 400 independent products, each with variance $\sigma^2$, so its variance is ${400}\sigma^2$. Setting that to 1 gives $\sigma=1/20=0.05$. With $\sigma=0.1$ every layer would double the typical size, and 20 layers would multiply it by about a million.
 
-## Collapse two linear layers
-id: extra_6_collapse_two_linear_layers
+## Where three kinks lead
+id: sum_of_relus
 difficulty: medium
 minutes: 3
-concepts: linear layers
+concepts: ReLU, piecewise linear
 placeholder: e.g. 007
 
-The first layer computes h = 4x + 3. The next computes y = 5h − 2. What is the effective bias of the combined line?
+A network computes $f(x)=2\,\mathrm{ReLU}(x)-3\,\mathrm{ReLU}(x-4)+\mathrm{ReLU}(x-10)$. What is $f(500)$?
 
 ### Answer
-- 013
+- 002
 
 ### Hints
-- Evaluate at input zero.
+- What is the slope of $f$ to the right of the last kink?
 
 ### Explanation
-Substituting gives $y=5(4x+3)-2=20x+13$, so the bias is 13. Two linear layers are always one linear layer, and extra depth gains nothing until you put a nonlinearity between them.
+The slopes add up from left to right: 2, then ${2}-3=-1$, then $-1+1=0$. So $f$ rises to 8 at $x=4$, falls to 2 at $x=10$, and stays there. The answer is 2. Reading slopes this way lets you draw any network with one hidden layer, or design one for a given shape.
 
 ## A network that shares its weights
 id: tied_weights
@@ -5306,23 +5563,23 @@ An activation equal to 4 passes through two inverted dropout layers in a row dur
 ### Explanation
 A value survives both with probability ${0.5}\cdot0.8=0.4$ and becomes ${4}/0.4=10$. The mean stays 4. The variance is ${0.4}\cdot100-16=24$.
 
-## An inactive path
-id: extra_6_an_inactive_path
+## How long does the last unit fire?
+id: active_interval
 difficulty: medium
 minutes: 3
-concepts: backpropagation
+concepts: ReLU, activation regions
 placeholder: e.g. 007
 
-The network computes 7 × ReLU(2x − 9) + 3x. What is its slope at x = 4?
+A small network computes $h_1=\mathrm{ReLU}(x)$, $h_2=\mathrm{ReLU}(x-4)$ and the output $\mathrm{ReLU}(h_1-2h_2-1)$. The output is positive exactly on one interval of $x$. How long is it?
 
 ### Answer
-- 003
+- 006
 
 ### Hints
-- Check the sign at the ReLU input.
+- Write $h_1-2h_2$ without ReLUs, once for ${0}\le x\le4$ and once for $x>4$.
 
 ### Explanation
-At $x=4$ the ReLU input is ${2}\cdot4-9=-1$, so that path outputs 0 and stays at 0 for small changes of $x$. The slope is 3, from the direct path. Just past $x=4.5$ the gate opens and the slope jumps to ${7}\cdot2+3=17$.
+Between 0 and 4 the inner value is $x-1$, which is positive for $x>1$. Beyond 4 it is $x-2(x-4)-1=7-x$, which is positive for $x<7$. The interval from 1 to 7 has length 6. A second layer can switch on for a bounded region, which a single ReLU of $x$ never does.
 
 ## One dead block
 id: skip_rescue
@@ -5343,82 +5600,110 @@ Three layers are applied in a row. At the current input their own slopes are 1, 
 ### Explanation
 Each block has slope $1+F'$, giving 2, 1 and 5. Their product is 10. The dead layer passes the gradient through unchanged. This is the main reason that networks with 100 layers can be trained.
 
-## A softmax ratio
-id: extra_6_a_softmax_ratio
+## Cool down a confident model
+id: temperature_odds
 difficulty: medium
 minutes: 3
-concepts: softmax
+concepts: softmax, temperature
 placeholder: e.g. 007
 
-Two logits differ by the natural logarithm of 4. What is the larger class probability in percent when there are only these two classes?
+A model with two classes gives the winner a probability of 90%. You divide both logits by a temperature of 2 and apply softmax again. What is the winner's probability in percent?
 
 ### Answer
-- 080
+- 075
 
 ### Hints
-- Exponentiating gives odds of four to one.
+- Work with odds. What does halving a logit difference do to them?
 
 ### Explanation
-The ratio of two softmax probabilities is $e^{\text{difference}}$, here 4 to 1, so the larger one is ${4}/5=80\%$. The logits themselves are not needed. Adding the same number to both changes nothing.
+Odds of ${0}.9:0.1$ are 9, which is $e^{\Delta}$ for the logit difference $\Delta$. Halving $\Delta$ takes the square root, so the new odds are 3 and the probability is ${3}/4=75\%$. The winner stays the same, only the confidence changes. This is why temperature scaling can repair calibration without changing the accuracy.
 
-## Propagate a residual
-id: extra_6_propagate_a_residual
+## Two weights step together
+id: simultaneous_step
 difficulty: medium
 minutes: 3
-concepts: backpropagation
+concepts: gradient descent, chain rule
 placeholder: e.g. 007
 
-For prediction p = 3w + 1 and loss (p − 5)², what is the derivative with respect to w at w = 2?
+A tiny network predicts $p=ab$ with $a=2$ and $b=3$. The target is 4 and the loss is $(p-4)^2$. You take one gradient descent step with learning rate 0.1 on both weights. What is 100 times the new prediction?
 
 ### Answer
-- 012
+- 176
 
 ### Hints
-- Multiply the output derivative by the prediction slope.
+- Compute both gradients before you change either weight.
 
 ### Explanation
-The prediction is 7 and the residual is 2. By the chain rule the derivative is ${2}(p-5)\cdot3=2\cdot2\cdot3=12$. It is positive, so gradient descent lowers $w$, and that is right, because the prediction was too high.
+The residual is 2, so $dL/da=2\cdot2\cdot3=12$ and $dL/db=2\cdot2\cdot2=8$. The new weights are ${2}-1.2=0.8$ and ${3}-0.8=2.2$, and the prediction is 1.76. The answer is 176. The step overshoots: the error grows from 2 to 2.24 in size, although each weight moved in the right direction. The learning rate is too large.
 
-## Leaky gate backward
-id: leaky_grad
+## Backpropagate through a smooth gate
+id: swish_backward
 difficulty: medium
 minutes: 9
-concepts: Leaky gate backward
+concepts: chain rule, activations
 
-A leaky ReLU returns $z$ for positive $z$ and `slope` times $z$ otherwise. `upstream` holds the derivative of the loss with respect to each output. Return the derivative with respect to each input. At $z=0$ use `slope`.
+The activation $f(z)=z\cdot\sigma(z)$ is called SiLU or Swish, where $\sigma$ is the sigmoid. `upstream` holds the derivative of the loss with respect to each output. Return the derivative with respect to each `z`. Inputs can be as large as 1000 in size, and `math.exp` must not overflow.
 
-For `z=[-1,0,1]`, `upstream=[2,4,3]` and `slope=0.5`, return `[1,2,3]`.
+For `z=[0]` and `upstream=[4]`, the slope is $\sigma(0)=0.5$, so return `[2]`.
 
 ### Starter
 ```python
-def solve(z, upstream, slope):
+import math
+
+def solve(z, upstream):
     pass
 ```
 
 ### Solution
 ```python
-def solve(z, upstream, slope):
-    return [g if x > 0 else slope*g for x,g in zip(z,upstream)]
+import math
+
+def solve(z, upstream):
+    def sigmoid(v):
+        if v >= 0:
+            return 1 / (1 + math.exp(-v))
+        e = math.exp(v)
+        return e / (1 + e)
+    out = []
+    for v, g in zip(z, upstream):
+        s = sigmoid(v)
+        out.append(g * (s + v * s * (1 - s)))
+    return out
 ```
 
 ### Tests
 ```python
-solve([-1,0,1],[2,4,3],0.5) == [1,2,3]
-solve([],[],0.1)
-solve([3,-1],[-1,7],0)
-solve([-2,-9],[3,-4],0.25)
-solve([0.5,-0.5,2,0],[1,1,-2,5],0.1)
+solve([0],[4]) == [2]
+solve([1,-1,3],[1,1,-2])
+solve([1000,-1000],[2,2])
+solve([-1.2784645427610738],[1])
+solve([],[])
+solve([0.5,-6],[0,10])
 ```
 
 ### Hints
-- Only strictly positive entries have local derivative one.
+- $z$ appears twice in $z\cdot\sigma(z)$, so you need the product rule.
+- $\sigma'=\sigma(1-\sigma)$. For very negative $z$, write $\sigma$ with $e^{z}$ instead of $e^{-z}$.
 
 ### Editorial
-Backpropagation multiplies the incoming derivative by the local one, which is 1 on the positive side and `slope` elsewhere. The sign of $z$ decides, not the sign of the gradient. With `slope = 0` this is an ordinary ReLU, and negative inputs then block the gradient completely.
+The product rule gives $f'(z)=\sigma(z)+z\,\sigma(z)(1-\sigma(z))$. For large positive inputs it tends to 1, for large negative ones to 0, much like ReLU. Near $z=-1.278$ the slope is 0, and below that it is slightly negative: the function goes down before it goes up.
+
+`math.exp(1000)` raises an error, so the sigmoid needs two forms. Both are equal on paper, and each is used where its exponential is at most 1.
 
 ```python
-def solve(z, upstream, slope):
-    return [g if x > 0 else slope*g for x,g in zip(z,upstream)]
+import math
+
+def solve(z, upstream):
+    def sigmoid(v):
+        if v >= 0:
+            return 1 / (1 + math.exp(-v))
+        e = math.exp(v)
+        return e / (1 + e)
+    out = []
+    for v, g in zip(z, upstream):
+        s = sigmoid(v)
+        out.append(g * (s + v * s * (1 - s)))
+    return out
 ```
 
 ## Batch normalization at inference
@@ -5463,15 +5748,15 @@ def solve(x, mean, var, gamma, beta):
     return [[(v-mean[j])/var[j]**0.5*gamma[j]+beta[j] for j,v in enumerate(row)] for row in x]
 ```
 
-## Residual computation
-id: residual_stack
+## Back through a residual stack
+id: residual_backward
 difficulty: medium
 minutes: 9
-concepts: Residual computation
+concepts: residual networks, backpropagation
 
-A small residual network has one scalar weight per layer. A layer with weight $w$ replaces every component $v$ by $v+\max(0,wv)$. Apply the layers in order and return the final vector.
+A network applies one block per weight $w$ in `weights`. Each block replaces every component $v$ by $v+\mathrm{ReLU}(wv)$. The loss is the sum of the final components. Return the gradient of the loss with respect to each input component. The slope of ReLU at 0 is 0. Do not use autograd.
 
-For `x=[-2,3]` and `weights=[1,-1]`, the first layer gives `[-2,6]` and the second gives `[0,6]`.
+For `x=[1,-1]` and `weights=[2,-1]`, the first component becomes 3 and stays 3, with gradient 3. The second stays −1 in the first block and becomes 0 in the second, also with gradient 0. Return `[3,0]`.
 
 ### Starter
 ```python
@@ -5482,32 +5767,47 @@ def solve(x, weights):
 ### Solution
 ```python
 def solve(x, weights):
-    for w in weights:
-        x = [v+max(0,w*v) for v in x]
-    return x
+    out = []
+    for v in x:
+        grad = 1
+        for w in weights:
+            if w * v > 0:
+                grad *= 1 + w
+                v += w * v
+        out.append(grad)
+    return out
 ```
 
 ### Tests
 ```python
-solve([-2,3],[1,-1]) == [0,6]
-solve([1,2,3],[])
-solve([-2,1,0],[-2,3])
-solve([1,-4],[0,0.5])
-solve([1,-1],[1,1,1,1])
-solve([3,-3],[-1,2,-0.5])
+solve([1,-1],[2,-1]) == [3,0]
+solve([5,-5,0],[1,1,1])
+solve([1,2],[])
+solve([-1],[-3,2,-0.5])
+solve([-2,3],[-0.5,0.5,-2])
+solve([1,-1],[-1,-1])
 ```
 
 ### Hints
-- Save the output of each layer as the next input.
+- What is the slope of $v+\mathrm{ReLU}(wv)$ when the gate is open, and when it is closed?
+- The gate of each block depends on the value that arrives there, not on the input `x`.
 
 ### Editorial
-Each layer starts from the output of the one before it, including the skipped part. The sum is $v$ plus the ReLU, not the ReLU alone. A layer that is switched off returns its input unchanged, which is why very deep residual networks can still be trained. With four weights of 1, a positive input doubles four times.
+An open block has slope ${1}+w$ and a closed one has slope 1, thanks to the skip path. The chain rule multiplies the slopes of all blocks. Because each component runs on its own, you can multiply on the way forward and need no second pass. This works for any chain with one input. With many inputs and one loss, going backward is cheaper.
+
+Follow the sign of the current value. In `x=[-1]` with the weights −3 and 2, the first block turns −1 into 2, so the second gate is open although the input was negative. Without skips, one closed gate would make the whole gradient 0.
 
 ```python
 def solve(x, weights):
-    for w in weights:
-        x = [v+max(0,w*v) for v in x]
-    return x
+    out = []
+    for v in x:
+        grad = 1
+        for w in weights:
+            if w * v > 0:
+                grad *= 1 + w
+                v += w * v
+        out.append(grad)
+    return out
 ```
 
 ## Track momentum
@@ -5608,51 +5908,64 @@ def solve(x, upstream):
     return (np.asarray(x).T @ np.asarray(upstream)).tolist()
 ```
 
-## Stable log normalizer
-id: stable_logsum
+## Cross-entropy that never overflows
+id: stable_cross_entropy
 difficulty: medium
 minutes: 9
-concepts: Stable log normalizer
+concepts: log-sum-exp, cross-entropy
 
-Return $\log\sum_i e^{x_i}$ for a nonempty list of numbers between −1000 and 1000. Computing the exponentials directly fails: `math.exp(1000)` overflows, and $e^{-1000}$ rounds to 0.
+Return the mean cross-entropy of a batch. `logits` has one row per example, and `targets` gives the index of the true class. Entries can be as large as 1000 in size. A confident mistake must give a large loss, not infinity or an error.
 
-For `xs=[1000]`, return `1000`.
+For `logits=[[1000,0],[0,0]]` and `targets=[1,0]`, the losses are 1000 and $\ln2$, so return `500.34657359027997`.
 
 ### Starter
 ```python
-def solve(xs):
+import math
+
+def solve(logits, targets):
     pass
 ```
 
 ### Solution
 ```python
-def solve(xs):
-    import math
-    m = max(xs)
-    return m + math.log(sum(math.exp(x-m) for x in xs))
+import math
+
+def solve(logits, targets):
+    total = 0
+    for row, t in zip(logits, targets):
+        top = max(row)
+        total += top + math.log(sum(math.exp(v - top) for v in row)) - row[t]
+    return total / len(logits)
 ```
 
 ### Tests
 ```python
-solve([1000]) == 1000
-solve([1000,1000])
-solve([-1000,-999,-998])
-solve([0,1,-1])
-solve([-1000,-1000,-1000,-1000])
-solve([1000,-1000,999])
+solve([[1000,0],[0,0]],[1,0]) == 500.34657359027997
+solve([[1,2,3]],[2])
+solve([[-1000,-1001]],[0])
+solve([[0,0,0,0]],[3])
+solve([[5,-5],[-5,5],[700,-700]],[0,0,1])
+solve([[3]],[0])
 ```
 
 ### Hints
-- Subtract the maximum before exponentiating and add it back after taking the logarithm.
+- Write $-\log\frac{e^{x_t}}{\sum_j e^{x_j}}$ as a difference before you compute anything.
+- What can you subtract from every logit of a row without changing the probabilities?
 
 ### Editorial
-For any $m$, $\log\sum e^{x_i}=m+\log\sum e^{x_i-m}$. With $m=\max x_i$, the largest exponent is 0, so nothing overflows and the sum is at least 1. Terms that round to 0 were too small to matter. Subtracting the mean or the minimum does not give this guarantee. Cross-entropy in PyTorch takes logits so that it can do exactly this.
+The loss is $\log\sum_je^{x_j}-x_t$. With $m=\max x$, the first term is $m+\log\sum_je^{x_j-m}$. The largest exponent is then 0, so nothing overflows and the sum is at least 1.
+
+Computing the softmax first and the logarithm second fails even with a safe softmax. In the first example the true class has the probability $e^{-1000}$, which rounds to 0, and `log(0)` is an error. The information is lost before the logarithm sees it. This is why PyTorch's `cross_entropy` takes logits and not probabilities.
 
 ```python
-def solve(xs):
-    import math
-    m = max(xs)
-    return m + math.log(sum(math.exp(x-m) for x in xs))
+import math
+
+def solve(logits, targets):
+    total = 0
+    for row, t in zip(logits, targets):
+        top = max(row)
+        total += top + math.log(sum(math.exp(v - top) for v in row)) - row[t]
+    return total / len(logits)
 ```
 
 ## One weight in two layers
@@ -5694,23 +6007,23 @@ Define h = x + 2 × ReLU(3x − 1). Let L = h²/2. At x = 2 find dL/dx.
 ### Explanation
 At $x=2$ the ReLU is open with value 5, so $h=2+2\cdot5=12$. The slope is ${1}+2\cdot3=7$, one for the skip path and six for the ReLU path. Since $dL/dh=h$, the answer is ${1}2\cdot7=84$. Without the skip path both numbers would be smaller, $h=10$ and slope 6.
 
-## A dead second layer
-id: extra_6_a_dead_second_layer
+## Fold the line five times
+id: folded_lines
 difficulty: hard
 minutes: 6
-concepts: backpropagation
+concepts: depth, linear regions
 placeholder: e.g. 007
 
-Let h = ReLU(2x+1), z = ReLU(3−h), and p = h + 4z. At x = 3, what is dp/dx?
+The tent function $g(x)=2\,\mathrm{ReLU}(x)-4\,\mathrm{ReLU}(x-\frac12)$ needs two ReLU units. It maps the interval from 0 to 1 onto itself. A network applies $g$ five times in a row. How many straight pieces does its graph have between 0 and 1?
 
 ### Answer
-- 002
+- 032
 
 ### Hints
-- Check each gate after the forward pass.
+- Draw $g(g(x))$. What happens to each straight piece when $g$ is applied once more?
 
 ### Explanation
-Here $h=7$ and ${3}-h=-4$, so $z=0$ and it stays there for small changes. Only the direct term is left and $dp/dx=dh/dx=2$. If the second gate were open, the slope would be ${2}+4\cdot(-2)=-6$. The gates can change the sign of a gradient, not only its size.
+$g$ rises from 0 to 1 and falls back to 0. Each straight piece of the current graph runs over the whole range from 0 to 1, so another $g$ folds it in two. Five folds give ${2}^5=32$ pieces from only 10 units. A network with one hidden layer needs a unit for each kink, 31 of them. This is a clean example of what depth buys.
 
 ## Compare dropout masks
 id: extra_6_compare_dropout_masks
@@ -6497,113 +6810,113 @@ A 28 × 28 grayscale image goes through a 5 × 5 convolution with 8 filters, 2 �
 ### Explanation
 The side length goes 28, 24, 12, 8, 4. Sixteen channels of ${4}\cdot4$ values give 256. The number of filters in the first layer does not matter here.
 
-## Set the stride
-id: extra_7_set_the_stride
+## The smallest image that fits
+id: smallest_input
 difficulty: medium
 minutes: 3
-concepts: CNN
+concepts: output size, floor
 placeholder: e.g. 007
 
-A length-17 signal passes through a size-five filter without padding. Which positive integer stride yields exactly seven outputs?
+A convolution with kernel 5, stride 2 and padding 1 on each side is followed by 2 × 2 max pooling with stride 2. The final map is 7 pixels wide. What is the smallest possible width of the input?
 
 ### Answer
-- 002
+- 029
 
 ### Hints
-- Match the last complete window to the boundary.
+- Go backward. Each layer rounds down, so ask for the smallest width that still works.
 
 ### Explanation
-There is room for ${1}7-5=12$ steps after the first window. Seven outputs need six moves, so each move is 2. Strides 1 and 3 give 13 and 5 outputs, so no other stride works.
+The pooling layer needs at least 14 pixels. The convolution gives $\lfloor(n+2-5)/2\rfloor+1=14$ for $\lfloor(n-3)/2\rfloor=13$, so $n$ is 29 or 30, and the smaller one is 29. With 28 the convolution gives 13 pixels, and pooling leaves only 6.
 
-## Preserve spatial size
-id: extra_7_preserve_spatial_size
+## Never look ahead
+id: causal_padding
 difficulty: medium
 minutes: 3
-concepts: CNN
+concepts: dilation, causal convolution
 placeholder: e.g. 007
 
-A 7 × 7 kernel uses unit stride and dilation one. What symmetric padding per side keeps a 21 × 21 image the same size?
+Four 1D convolutions with kernel size 3 and dilations 1, 2, 4 and 8 are stacked. Each layer is padded with zeros on the left only, so that its output has the same length as its input and never depends on later values. How many zeros are added in all four layers together?
 
 ### Answer
-- 003
+- 030
 
 ### Hints
-- Split the lost width evenly.
+- How far back does the oldest tap of one layer reach?
 
 ### Explanation
-A valid 7-wide kernel loses ${7}-1=6$ positions, so you need 3 on each side. In general $(k-1)/2$ keeps the size, and it is a whole number only for odd $k$. This is one reason why odd kernels are the usual choice. The image size does not matter.
+A layer with dilation $d$ reaches back ${2}d$ positions, so it needs ${2}d$ zeros on the left. Together that is ${2}(1+2+4+8)=30$. The last output therefore sees 31 inputs: itself and the 30 before it. Padding both sides with $d$ zeros would also keep the length, but it would let the model read the future.
 
-## Count a pointwise layer
-id: extra_7_count_a_pointwise_layer
+## Count multiplications, not weights
+id: count_products
 difficulty: medium
 minutes: 3
-concepts: CNN
+concepts: convolution cost
 placeholder: e.g. 007
 
-A 1 × 1 convolution maps 12 input channels to seven output channels with bias. How many parameters does it have?
+A 3 × 3 convolution maps 4 channels to 10. The image is 20 × 20, with padding 1 and stride 2. How many **thousand** multiplications does the layer need?
 
 ### Answer
-- 091
+- 036
 
 ### Hints
-- Each output mixes all input channels.
+- How many output values are there, and what does each one cost?
 
 ### Explanation
-Each of the seven outputs has one weight per input channel and a bias: ${7}\cdot(12+1)=91$. A ${1}\times1$ convolution is a small linear layer applied at every pixel. It does not see neighbors, but it is far from trivial.
+The output is $\lfloor(20+2-3)/2\rfloor+1=10$ pixels wide and high, so it has ${1}0\cdot10\cdot10=1000$ values. Each needs ${3}\cdot3\cdot4=36$ products, which makes 36 thousand. The layer has only 360 weights, and each is used 100 times. With stride 1 the cost would be four times higher with the same weights.
 
-## Track two filters
-id: extra_7_track_two_filters
+## Slide a whole network
+id: slide_the_network
 difficulty: medium
 minutes: 3
-concepts: CNN
+concepts: fully convolutional, stride
 placeholder: e.g. 007
 
-A length-20 input goes through a size-three convolution at stride two followed by a size-three convolution at stride one. Both are valid with dilation one. How many outputs remain?
+A network without padding turns a 28 × 28 image into a single score. All its strides multiply to 4. You feed it a 60 × 60 image instead. How many scores does it return?
 
 ### Answer
-- 007
+- 081
 
 ### Hints
-- Apply the size formula twice.
+- Treat the whole network as one large filter. What are its size and its stride?
 
 ### Explanation
-The first layer gives $\lfloor(20-3)/2\rfloor+1=9$ outputs and the second gives ${9}-3+1=7$. In the first layer 17 is odd, so the last input position is never used. Rounding up would give one output too many.
+The network acts like a single filter of size 28 with stride 4. It fits $\lfloor(60-28)/4\rfloor+1=9$ times in each direction, so there are 81 scores. Early object detectors used this trick. One pass over the large image shares all the work between overlapping windows, instead of running the network 81 times.
 
-## Dilate a filter
-id: extra_7_dilate_a_filter
+## Reach far with few layers
+id: doubling_dilation
 difficulty: medium
 minutes: 3
-concepts: CNN
+concepts: receptive field, dilation
 placeholder: e.g. 007
 
-A one-dimensional kernel has five taps with dilation three. What is the distance from the first tapped index to the last, plus one?
+An output should see at least 100 input positions. You stack 1D convolutions with kernel size 3 and stride 1. Design A uses no dilation. Design B doubles the dilation in every layer: 1, 2, 4 and so on. How many layers fewer does B need?
 
 ### Answer
-- 013
+- 044
 
 ### Hints
-- Count gaps between taps.
+- Each layer adds two times its dilation to the reach.
 
 ### Explanation
-Five taps have four gaps between them. Each gap is 3, so the taps cover ${4}\cdot3+1=13$ positions. Multiplying taps by dilation gives 15, which counts one gap too many. The filter still has only five weights.
+Design A sees ${1}+2L$ positions and needs 50 layers. Design B sees ${1}+2(2^L-1)$ positions. Five layers give 63 and six give 127, so it needs 6. The difference is 44. The reach of B grows exponentially while its number of weights grows linearly. WaveNet used this for sound.
 
-## Pool an odd edge
-id: extra_7_pool_an_odd_edge
+## Average or maximum first?
+id: pool_order
 difficulty: medium
 minutes: 3
-concepts: CNN
+concepts: pooling
 placeholder: e.g. 007
 
-A 7 × 9 map uses a 2 × 2 pooling window and stride two. Ignore partial windows. How many original positions go unused?
+A 4 × 4 image holds the numbers 0 to 15 row by row. Path A applies 2 × 2 average pooling with stride 2 and then takes the maximum of the result. Path B applies 2 × 2 max pooling with stride 2 and then takes the average. What is 10 × (A − B)?
 
 ### Answer
-- 015
+- 025
 
 ### Hints
-- Find the fully covered rectangle.
+- Write down the four blocks. The first one holds 0, 1, 4 and 5.
 
 ### Explanation
-Three windows fit vertically and four horizontally, so they cover ${6}\times8=48$ of 63 positions. The remaining 15 are the last row and the last column, ${9}+7-1$. A strong feature on that edge is lost completely.
+The block averages are 2.5, 4.5, 10.5 and 12.5, so A is 12.5. The block maxima are 5, 7, 13 and 15, so B is 10. The answer is 25. The order matters because a maximum is not linear. Two average poolings, or two max poolings, can be merged into one.
 
 ## Move the cat
 id: move_the_cat
@@ -6627,33 +6940,33 @@ A network applies one convolution (stride 1, no padding), ReLU and then **global
 ### Explanation
 The feature map moves with the object, so it contains the same values 3 columns to the right. The maximum of the map does not depend on where it occurs. If you flatten the map instead, the linear layer does see different positions, and the scores change.
 
-## Reverse a kernel
-id: extra_7_reverse_a_kernel
+## Two filters in one
+id: two_filters_one
 difficulty: medium
 minutes: 3
-concepts: CNN
+concepts: convolution, linearity
 placeholder: e.g. 007
 
-A 1D layer uses cross-correlation on [2, 1, 5] with weights [1, 2, 3]. What is the absolute difference between that result and the result with reversed weights?
+A signal passes through the filter $[1,2,1]$ and then through $[1,0,-1]$, both without padding and with stride 1. One single filter gives the same output. What is the sum of the squares of its weights?
 
 ### Answer
-- 006
+- 010
 
 ### Hints
-- Compute both dot products.
+- Send a signal through both filters by hand. Which inputs reach one output, and how strongly?
 
 ### Explanation
-Cross-correlation gives ${2}\cdot1+1\cdot2+5\cdot3=19$. With reversed weights, which is what mathematicians call convolution, it is ${2}\cdot3+1\cdot2+5\cdot1=13$. The difference is 6. Deep learning libraries compute the first and call it convolution. This is harmless when weights are learned, but not when you copy a filter from a textbook.
+The combined filter is $[1,2,1]$ minus the same filter moved by two places: $[1,2,0,-2,-1]$. Its squares sum to 10. Two convolutions without an activation between them are always one longer convolution, so the second layer adds reach but no new kind of function. This one first smooths and then finds edges.
 
-## Detect horizontal changes
-id: edge_map
+## Edges in both directions
+id: edge_strength
 difficulty: medium
 minutes: 10
-concepts: Detect horizontal changes
+concepts: filters, gradients
 
-Slide the filter `[-1, 0, 1]` along every row of `image` with stride 1 and no padding. As in deep learning libraries, do not flip the filter. Each row has at least three entries. Return the grid of responses.
+For each pixel that is not on the border, compute the horizontal difference $g_x$ = right − left and the vertical difference $g_y$ = below − above. Return the grid of $\sqrt{g_x^2+g_y^2}$. The image has at least three rows and three columns, so the result has two rows and two columns less.
 
-For `image=[[1,5,3,2]]`, return `[[2,-3]]`.
+For the image `[[0,0,0],[0,5,3],[0,4,0]]`, the only inner pixel has the differences 3 and 4, so return `[[5]]`.
 
 ### Starter
 ```python
@@ -6664,38 +6977,44 @@ def solve(image):
 ### Solution
 ```python
 def solve(image):
-    return [[c-a for a,c in zip(row,row[2:])] for row in image]
+    h, w = len(image), len(image[0])
+    return [[((image[r][c + 1] - image[r][c - 1]) ** 2 + (image[r + 1][c] - image[r - 1][c]) ** 2) ** 0.5
+             for c in range(1, w - 1)] for r in range(1, h - 1)]
 ```
 
 ### Tests
 ```python
-solve([[1,5,3,2]]) == [[2,-3]]
-solve([[0,0,0],[2,-3,1]])
-solve([[4,2,8,5,3]])
-solve([[-1,0,1]])
-solve([[0,0,9,9,9,0],[1,2,3,4,5,6]])
+solve([[0,0,0],[0,5,3],[0,4,0]]) == [[5]]
+solve([[1,2,3,4],[1,2,3,4],[1,2,3,4]])
+solve([[0,0,0],[0,9,0],[0,0,0]])
+solve([[1,0,2],[3,1,4],[1,5,9],[2,6,5]])
+solve([[0,0,1,1,1],[0,0,1,1,1],[0,0,1,1,1],[5,5,5,5,5]])
 ```
 
 ### Hints
-- At each start subtract the left value from the one two places later.
+- The value of the pixel itself does not appear in either difference.
 
 ### Editorial
-Each response is the right neighbor minus the left one, so a row of length $n$ gives $n-2$ numbers. A step from dark to bright is positive and a step back is negative. If you flip the filter, all signs change. A steady ramp gives the same value everywhere, and flat areas give 0.
+Each inner pixel reads its four neighbors. Combining both differences finds edges in every direction, while one filter alone misses the edges that run along it. The square root of the sum of squares does not depend on the sign, so a change from dark to bright counts as much as the reverse.
+
+A single bright pixel in the middle gives 0 at its own position, because its neighbors on both sides are equal. The response appears next to it instead. The Sobel filter averages three such differences to reduce noise.
 
 ```python
 def solve(image):
-    return [[c-a for a,c in zip(row,row[2:])] for row in image]
+    h, w = len(image), len(image[0])
+    return [[((image[r][c + 1] - image[r][c - 1]) ** 2 + (image[r + 1][c] - image[r - 1][c]) ** 2) ** 0.5
+             for c in range(1, w - 1)] for r in range(1, h - 1)]
 ```
 
-## Pool odd edges
-id: maxpool_grid
+## Pool, then put it back
+id: max_unpool
 difficulty: medium
 minutes: 10
-concepts: Pool odd edges
+concepts: max pooling, routing gradients
 
-Split `image` into 2 by 2 blocks, starting at the top left, and return the largest number of each block. If the height or width is odd, ignore the last row or column. The image has at least two rows and two columns.
+Split `image` into 2 by 2 blocks from the top left and ignore an incomplete last row or column. Return `[pooled, back]`. `pooled` holds the largest value of each block. `back` has the size of the image. It holds each maximum at its original position and 0 everywhere else. If a maximum occurs twice in a block, use the first position in reading order.
 
-For `image=[[1,2,99],[3,4,99]]`, return `[[4]]`.
+For `image=[[1,7,5],[3,7,5]]`, return `[[[7]],[[0,7,0],[0,0,0]]]`.
 
 ### Starter
 ```python
@@ -6706,72 +7025,105 @@ def solve(image):
 ### Solution
 ```python
 def solve(image):
-    return [[max(image[r][c:c+2]+image[r+1][c:c+2]) for c in range(0,len(image[0])-1,2)] for r in range(0,len(image)-1,2)]
+    h, w = len(image), len(image[0])
+    back = [[0] * w for _ in range(h)]
+    pooled = []
+    for r in range(0, h - 1, 2):
+        row = []
+        for c in range(0, w - 1, 2):
+            cells = [(r, c), (r, c + 1), (r + 1, c), (r + 1, c + 1)]
+            i, j = max(cells, key=lambda p: image[p[0]][p[1]])
+            back[i][j] = image[i][j]
+            row.append(image[i][j])
+        pooled.append(row)
+    return [pooled, back]
 ```
 
 ### Tests
 ```python
-solve([[1,2,99],[3,4,99]]) == [[4]]
+solve([[1,7,5],[3,7,5]]) == [[[7]],[[0,7,0],[0,0,0]]]
 solve([[-3,-1],[-4,-2]])
-solve([[1,2,3,4],[8,6,2,1],[99,99,99,99]])
-solve([[0,0],[1,1],[2,2],[3,3]])
-solve([[5,1,0,2,7],[3,2,8,1,7],[0,0,1,1,7],[0,9,1,1,7],[7,7,7,7,7]])
+solve([[1,2,3,4],[8,6,2,1],[0,0,5,5],[0,0,5,5]])
+solve([[2,2],[2,2],[9,9]])
+solve([[4,1,9,8],[0,5,7,9]])
 ```
 
 ### Hints
-- Step by two and stop before a lone bottom row or right column.
+- Search for the position of the maximum, not only for its value.
+- Python's `max` returns the first of several equal elements.
 
 ### Editorial
-The starts are 0, 2, 4 and so on, up to the length minus 2. The code writes that bound as `len - 1`, because `range` excludes its end. Column slices do not fail at the border, so a wrong column bound silently adds a block that is half empty. An image of only negative numbers also shows why the search must not start at 0.
+Keep the position, because the value alone does not tell you where it came from. With `max` over the four cells in reading order, ties go to the first one. Negative blocks still have a maximum, so a search that starts at 0 fails on them.
+
+`back` shows where the gradient goes: max pooling sends each gradient to the winner, and the other three pixels get nothing. PyTorch offers the same pair as `max_pool2d(..., return_indices=True)` and `max_unpool2d`. Early segmentation networks used it to restore sharp borders.
 
 ```python
 def solve(image):
-    return [[max(image[r][c:c+2]+image[r+1][c:c+2]) for c in range(0,len(image[0])-1,2)] for r in range(0,len(image)-1,2)]
+    h, w = len(image), len(image[0])
+    back = [[0] * w for _ in range(h)]
+    pooled = []
+    for r in range(0, h - 1, 2):
+        row = []
+        for c in range(0, w - 1, 2):
+            cells = [(r, c), (r, c + 1), (r + 1, c), (r + 1, c + 1)]
+            i, j = max(cells, key=lambda p: image[p[0]][p[1]])
+            back[i][j] = image[i][j]
+            row.append(image[i][j])
+        pooled.append(row)
+    return [pooled, back]
 ```
 
-## Dilated cross-correlation
-id: dilated_corr
+## A full one-dimensional convolution
+id: channel_conv
 difficulty: medium
 minutes: 10
-concepts: Dilated cross-correlation
+concepts: convolution, channels, padding
 
-A dilated filter reads its inputs `dilation` positions apart. Output `i` is the sum of `k[j] * x[i + j * dilation]` over all `j`. Use stride 1 and no padding, and return only outputs for which every position exists. If the filter does not fit, return an empty list.
+`x` is a signal with one list per input channel. `kernels[k][c]` is the filter of output channel `k` for input channel `c`, and `bias[k]` is its bias. Add `padding` zeros at both ends of each input channel. Then compute a cross-correlation with the given `stride` and return one list per output channel. At least one window fits.
 
-For `x=[1,2,3,4]`, `k=[1,-1]` and `dilation=2`, return `[-2,-2]`.
+For `x=[[1,2,3],[0,1,0]]`, `kernels=[[[1,1],[2,0]]]`, `bias=[10]`, `stride=1` and `padding=0`, the windows give ${1}+2+0$ and ${2}+3+2$, so return `[[13,17]]`.
 
 ### Starter
 ```python
-def solve(x, k, dilation):
+def solve(x, kernels, bias, stride, padding):
     pass
 ```
 
 ### Solution
 ```python
-def solve(x, k, dilation):
-    span = (len(k)-1)*dilation
-    return [sum(v*x[i+j*dilation] for j,v in enumerate(k)) for i in range(len(x)-span)]
+def solve(x, kernels, bias, stride, padding):
+    x = [[0] * padding + row + [0] * padding for row in x]
+    size = len(kernels[0][0])
+    starts = range(0, len(x[0]) - size + 1, stride)
+    return [[b + sum(w * row[s + j] for f, row in zip(kernel, x) for j, w in enumerate(f)) for s in starts]
+            for kernel, b in zip(kernels, bias)]
 ```
 
 ### Tests
 ```python
-solve([1,2,3,4],[1,-1],2) == [-2,-2]
-solve([1],[1,1],1)
-solve([4,-1],[3],2)
-solve([2,3,5,7,11],[1,2,3],2)
-solve([1,0,0,0,0,0,1],[1,2,3],3)
-solve([1,2,3],[1,1],3)
+solve([[1,2,3],[0,1,0]],[[[1,1],[2,0]]],[10],1,0) == [[13,17]]
+solve([[1,2,3,4,5]],[[[1,0,-1]]],[0],2,1)
+solve([[1,2],[3,4],[5,6]],[[[1],[0],[0]],[[1],[1],[1]]],[0,-1],1,0)
+solve([[1,-1,2,0]],[[[1,2]],[[-1,3]]],[1,2],3,1)
+solve([[4]],[[[1,2,3]]],[0],1,1)
 ```
 
 ### Hints
-- The distance between first and last taps is dilation times the number of gaps.
+- Pad every channel first. Then each output is one sum over all input channels and all taps.
+- The bias is added once per output value, not once per input channel.
 
 ### Editorial
-From the first tap to the last there are `len(k) - 1` gaps, so the filter reaches `(len(k) - 1) * dilation` positions ahead and that many outputs are lost. Using `len(k) * dilation` drops valid outputs at the end. If the reach is longer than the signal, `range` gets a negative number and the result is empty, as required.
+An output channel has one filter for each input channel, and their results are added together. This is how a layer mixes channels. The number of outputs is $\lfloor(n+2p-k)/s\rfloor+1$, which `range` with a step produces by itself.
+
+The two typical mistakes are to add the bias inside the sum over channels, and to pair output channel `k` with input channel `k` only. The second one is a depthwise convolution. Compare your result with `torch.nn.functional.conv1d`, which expects the same layout with a batch axis in front.
 
 ```python
-def solve(x, k, dilation):
-    span = (len(k)-1)*dilation
-    return [sum(v*x[i+j*dilation] for j,v in enumerate(k)) for i in range(len(x)-span)]
+def solve(x, kernels, bias, stride, padding):
+    x = [[0] * padding + row + [0] * padding for row in x]
+    size = len(kernels[0][0])
+    starts = range(0, len(x[0]) - size + 1, stride)
+    return [[b + sum(w * row[s + j] for f, row in zip(kernel, x) for j, w in enumerate(f)) for s in starts]
+            for kernel, b in zip(kernels, bias)]
 ```
 
 ## Count real pixels at the border
@@ -6835,23 +7187,23 @@ A valid size-three filter with dilation two is followed by a valid size-two filt
 ### Explanation
 The first output reads hidden positions 0 and 4. These read the inputs $\{0,2,4\}$ and $\{4,6,8\}$, which makes 5 distinct positions. The receptive field formula reports a width of 9, but the four odd positions in it are never read. Stacked dilations can leave such holes.
 
-## Count grouped weights
-id: extra_7_count_grouped_weights
+## Three small filters or a large one
+id: three_small_kernels
 difficulty: hard
 minutes: 6
-concepts: CNN
+concepts: parameters, receptive field
 placeholder: e.g. 007
 
-A 3 × 3 convolution has 12 inputs, 16 outputs, four equal groups and biases. How many parameters does it learn?
+A 7 × 7 convolution maps 4 channels to 4. You replace it by a stack of 3 × 3 convolutions with stride 1 and 4 channels everywhere, and use as many as you need for the same receptive field. All layers have biases. How many parameters do you save?
 
 ### Answer
-- 448
+- 344
 
 ### Hints
-- Each output sees only three inputs.
+- How much does each 3 × 3 layer add to the receptive field?
 
 ### Explanation
-Four groups split 12 inputs into threes, so each filter has ${3}\cdot3\cdot3=27$ weights and one bias. Sixteen filters make ${1}6\cdot28=448$. Without groups there would be ${1}6\cdot(108+1)=1744$. Groups divide the weights by four but leave the biases alone.
+Each 3 × 3 layer adds 2 to the width, so three layers see ${1}+3\cdot2=7$ pixels. The large layer has ${4}9\cdot16+4=788$ parameters. The stack has ${3}\cdot(9\cdot16+4)=444$, so you save 344. You also get an activation after each layer. The price is memory, because training must keep three feature maps instead of one.
 
 ## Separate spatial mixing
 id: extra_7_separate_spatial_mixing
