@@ -730,7 +730,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     }
     const body = { gym: gymId, slug: tab.slug, lang: tab.lang, action };
     if (["run", "test", "bench", "save"].includes(action)) body.code = ide.models.get(tab.id).getValue();
-    const target = ["run", "test", "bench"].includes(action) && runOnTarget($("ide-run-on"));
+    const target = ["run", "test", "bench"].includes(action) && runOnTarget($("ide-run-on"), action);
     if (target) body.target = target;
     if (action === "run" && ide.cases && tab.slug === ide.slug) {
       const custom = ide.cases.read();

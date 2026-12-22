@@ -30,7 +30,7 @@ def test_activities(course):
         "python": 18,
         "rust": 38,
         "cpp": 23,
-        "rattle": 26,
+        "rattle": 27,
     }
     assert len(course.manifest["tracks"]) == tracks[course.id]
     labs = {}
@@ -46,7 +46,7 @@ def test_activities(course):
         "python": 96,
         "rust": 76,
         "cpp": 80,
-        "rattle": 98,
+        "rattle": 103,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
@@ -458,7 +458,7 @@ def test_python_lesson_programs(course, tmp_path):
         assert run.stdout.strip() == printed[1], slug
 
     lessons = [slug for slug in course.slugs() if course.meta(slug)["kind"] == "lesson"]
-    assert len(lessons) == 100
+    assert len(lessons) == 101
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(check, lessons))
     # The short prompt sessions in a lesson show what Python really prints.

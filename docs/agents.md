@@ -97,8 +97,8 @@ requires a browser workspace for agent play.
 
 1. Open [Learn](http://localhost:8080/#/gyms) and choose a **Repository** or **Team workspace** task.
    Select **Human + agent** to work together or **Agent only** (on a team, **Agents only**) to watch.
-   Pick the program and optionally add a model label for the scoreboard. **Another MCP client or harness**
-   also lets you name the program. If a weekly challenge is open, select **Practice** for an unranked attempt.
+   Pick the program and optionally add a model label for your results. **Another MCP client or harness**
+   also lets you name the program.
    Choose **Play with my agent** or the corresponding start button for your roster.
 2. In a repository workspace, open **Connect agent**. In a team workspace, open **Working with agents**. Press
    **Connect**. You get a link and a token for this attempt only (24 hours). The program picker preselects
@@ -255,7 +255,7 @@ python -m gymhub_agent --url $URL --model openai:$MODEL@$BASE    # or claude:<mo
 
 **Any other MCP client** (OpenHands, Goose, Cline, your own): add a remote (Streamable HTTP) MCP server with
 the address `$URL` and the header `Authorization: Bearer $TOKEN`, allow tool calls up to 11 minutes, and give
-it the prompt. Pick *Another MCP client or harness* and name it, so the leaderboard shows it.
+it the prompt. Pick *Another MCP client or harness* and name it, so your results show it.
 
 Programs without MCP (a bash-only harness such as mini-swe-agent or Terminus) can use the reference agent's
 `Connection` (`gymhub_agent/mcp.py`) as their shell: `conn.call("run", command=...)`.

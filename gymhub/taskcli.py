@@ -1,9 +1,7 @@
 """`python -m gymhub.cli task ...`: work on an environment task in your own Docker (ADR D1).
 
     task list                                  the board's tasks
-    task week                                  this week's challenge: its tasks and your standing
     task start <gym>/<slug> [--build DIR] [--entrant ID]   a session on the board + a hardened container here
-    task start <gym>/<slug> --week [ID]        the same, as an attempt at this week's challenge (or week ID)
     task start <gym>/<slug> --session ID --image IMG   the container for a session started on the task page
     task shell <session>                       a shell in the workspace (docker exec -it)
     task submit <session>                      freeze the workspace, upload it, wait for the verdict
@@ -116,8 +114,7 @@ def _start(args) -> int:
         body = {"gym": gym, "slug": slug}
         if args.entrant:
             body["entrant_id"] = args.entrant
-        path = f"/api/env/competitions/{args.week}/sessions" if getattr(args, "week", None) else "/api/env/sessions"
-        reply = _api("POST", path, body)
+        reply = _api("POST", "/api/env/sessions", body)
         session, task = reply["session"], reply["task"]
     image = task.get("image") or ""
     if not image:
@@ -415,7 +412,7 @@ def _join(args) -> int:
     print(f"Joining as {member} with: {program}")
     if session not in _sessions():
         _start(argparse.Namespace(task=setup["task"], session=session, image=setup.get("image") or "", workdir=setup.get("workdir") or "/app",
-                                  build=args.build, shell=False, week=None, entrant=None))
+                                  build=args.build, shell=False, entrant=None))
     return teammate.run(argparse.Namespace(session=session, run=command, max_cards=args.max_cards, rounds=3, timeout=3600, wait=1800, poll=30))
 
 
@@ -451,17 +448,6 @@ def _sync(args) -> int:
     return 1 if conflicts else 0
 
 
-def _week(_args) -> int:
-    page = _api("GET", "/api/env/competitions/current")
-    competition = page["competition"]
-    print(f"{competition['title']} ({'open' if page['open'] else 'closed'}): {competition['competition_id']}")
-    for task in competition.get("tasks") or []:
-        print(f"  {task['gym']}/{task['slug']}  {task.get('title') or ''}")
-    for row in [row for row in page["standings"]["rows"] if row.get("mine")]:
-        print(f"  you: #{row['rank']} {row['name']}, reward {row['reward']}")
-    return 0
-
-
 def _status(args) -> int:
     return _print_result(_api("GET", f"/api/env/sessions/{args.session}")["session"])
 
@@ -470,7 +456,6 @@ def register(groups) -> None:
     task = groups.add_parser("task", help="environment tasks: work in your own Docker, submit a snapshot").add_subparsers(
         dest="command", required=True)
     task.add_parser("list", help="the board's environment tasks").set_defaults(func=_list)
-    task.add_parser("week", help="this week's challenge: its tasks and your standing").set_defaults(func=_week)
     start = task.add_parser("start", help="start a session and its workspace container here")
     start.add_argument("task", help="<gym>/<slug>")
     start.add_argument("--build", help="build the image from this environment folder (when none is published)")
@@ -478,7 +463,6 @@ def register(groups) -> None:
     start.add_argument("--session", help="a session started on the task page (no board call: for boards behind a sign-in proxy)")
     start.add_argument("--image", help="with --session: the task's image (repo@sha256:..., shown on the task page)")
     start.add_argument("--workdir", default="/app", help="with --session: the workspace folder")
-    start.add_argument("--week", nargs="?", const="current", help="an attempt at this week's challenge (or the week id given)")
     start.add_argument("--entrant", help="play for this team (ent_..., see the board's Teams page); default: you alone")
     start.set_defaults(func=_start)
     shell = task.add_parser("shell", help="a shell in the workspace")
@@ -487,7 +471,7 @@ def register(groups) -> None:
     submit = task.add_parser("submit", help="freeze the workspace, upload it and wait for the verdict")
     submit.add_argument("session")
     submit.add_argument("--wait", type=int, default=int(os.environ.get("GYMHUB_TASK_WAIT", "300")))
-    submit.add_argument("--cost-usd", type=float, help="agents: what this attempt cost you (model spend), shown in standings")
+    submit.add_argument("--cost-usd", type=float, help="agents: what this attempt cost you (model spend), shown with your result")
     submit.set_defaults(func=_submit)
     snap = task.add_parser("snapshot", help="freeze the workspace into a .tar to upload on the task page")
     snap.add_argument("session")

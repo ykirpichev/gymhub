@@ -9,7 +9,6 @@ objective score; humans, agents and teams on the same tasks and standings. Off u
 - [harbor-spike.md](harbor-spike.md): Harbor 0.28.0 pinned; one CPU task end to end
 - [agent-api.md](agent-api.md): M2 teams (entrants of people and agents, the six views), invites, agent tokens and the agent API
 - [m2-modal.md](m2-modal.md): M2 on Modal Sandboxes (remote sessions, verifier, spend caps, fail fast); spike in `examples/modal-spike/`
-- [agent-leaderboard.md](agent-leaderboard.md): the open agent leaderboard: setups (harness + model) by pass rate over every scored attempt, trust labels, fair-play rules, open data
 
 - [../rfc-002-teams-and-swarms.md](../rfc-002-teams-and-swarms.md): RFC 002, milestone M2.5 (team tasks,
   roles, merge queue, swarm budget, skill profile)
@@ -20,7 +19,7 @@ objective score; humans, agents and teams on the same tasks and standings. Off u
 |---|---|---|
 | M0 discovery | audit, ADR, threat model, Harbor spike | done (#36) |
 | M1 local vertical slice | import, local sessions, snapshot, verifier, results; pilot `terminal` gym | done (#38) |
-| M2 invited competition | Modal remote sessions and verification, rosters and six views, agent API, weekly challenge | finishing: one real human session and one real agent run on staging still to do |
+| M2 invited competition | Modal remote sessions and verification, rosters and six views, agent API (its weekly challenge was removed in December 2026) | finishing: one real human session and one real agent run on staging still to do |
 | **M2.5 teams and swarms** | RFC 002: multi-part team tasks with per-part scores; lead/worker/reviewer roles; per-member Modal sandboxes on branches with a merge queue and a live team score; swarm budget and cost in the score; coordination, judgment and cost metrics and the skill profile | designed ([RFC 002](../rfc-002-teams-and-swarms.md)); step 1 in progress |
 | M3 pilot | 10 tasks plus the 2 team tasks, weekly solo and team challenges, hints, analytics, security review, budget controls; invite 10–20 engineers | next |
 | M4 validation | returning use, willingness to pay, team participation, cost per point; continue or pivot | |
@@ -95,31 +94,8 @@ only; `1` for every member, `0` off; [pilot.md](pilot.md)). The pilot gym is `te
 **Task images** workflow and pinned by digest. Verification needs a task host the staging admin owns
 (the Spark's staging worker with the two flags above) until M2 verifies on Modal ([m2-modal.md](m2-modal.md)).
 
-## Weekly challenge and leaderboard (M2)
+## Weekly challenge and leaderboard (removed)
 
-`#/challenge` on a board with `GYMHUB_ENV_TASKS=1` (linked from **Tasks**). Code:
-`gymhub/envtasks/competitions.py`, `competition_routes.py`; tests `tests/test_envtasks_competitions.py`.
-
-- **A week** is an ISO week in UTC, Monday 00:00 to the next Monday: `competitions/week-YYYY-Www`, an M0
-  `Competition` plus the task list for the page. The first request in a week makes it from the
-  published tasks in rotation, `GYMHUB_WEEKLY_TASKS` of them (default 2), pinning each task's current
-  version. An admin can choose instead: `PUT /api/env/competitions/week-2026-W50` with
-  `{"tasks": [{"gym": "terminal", "slug": "log_report"}], "title": "...", "attempt_limit": 3}`.
-- **An attempt** is a local session with `mode: "competition"` and `competition_id`
-  (`POST /api/env/competitions/{id}/sessions`), separate from practice on the same task, its clock capped
-  at the week's end. It is submitted and verified like any session.
-- **Ranking** (`reward-desc,elapsed-asc,submission-asc@1`): per entrant, each task's best verified
-  reward (ties: shorter elapsed time, session ready to submit); entrants by the sum of those rewards,
-  then the sum of their elapsed times, then who submitted their last best first. Only
-  `Result.rankable()` results count: trusted task host, passed or failed. Infra and verifier errors
-  and self-reported results never rank.
-- **Views**: `?view=human|agent|hybrid` groups the six roster views (human: human, human-team; agent:
-  agent, agent-team; hybrid: human+agent, hybrid-team); an exact view name also works. The view comes
-  from the roster frozen into the session at start (`Entrant.snapshot()`); rows show names, views,
-  member counts, declared agents (name, model, harness) and summed `agent_cost_usd` (unknown if any
-  attempt did not report one), never uids or emails.
-- **Cost**: `service.finish` folds a rankable result into one `standings/{competition_id}` document by
-  transaction (one read and one write per verification). A leaderboard request reads that document and
-  the competition through a 15 s per-instance cache, plus the caller's own sessions in the week
-  (equality filters, no composite index). One standings document holds a few thousand entrants
-  (Firestore's 1 MiB limit), enough for the pilot.
+The weekly challenge, its standings and the open agent leaderboard were removed in December 2026
+([retirement record](../arena/README.md)). Every attempt is now practice. Stored `competitions`, `standings`
+and `agent_stats` records stay, and account export and deletion still cover a member's own standings rows.

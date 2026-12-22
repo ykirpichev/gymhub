@@ -3,13 +3,13 @@
 // Keep the reviewed snapshot, even if the learner edits the file while Coach responds.
 // Opening a suggestion never submits code. Both jobs use the same Run on selection.
 function compareSolutions({gym, slug, lang, original, alternative, select}) {
-  const target = runOnTarget(select);
+  const target = runOnTarget(select, "bench");
   const dialog = document.createElement("dialog");
   dialog.className = "solution-compare";
   dialog.setAttribute("aria-labelledby", "compare-title");
   dialog.innerHTML = `
     <header><div><h2 id="compare-title">Compare performance</h2>
-      <div class="muted small">${esc(slug)} · ${esc(lang)} · ${esc(select?.selectedOptions[0]?.textContent || "Auto")}</div>
+      <div class="muted small">${esc(slug)} · ${esc(lang)} · ${esc(target && select.selectedOptions[0]?.textContent || "Auto")}</div>
     </div><button class="ghost" data-close aria-label="Close comparison">✕</button></header>
     <p>Check the proposed file before running it. Local runners can execute code with your permissions.
       Two temporary jobs use your usual compute allowance. Your editor, progress and scores stay unchanged.</p>

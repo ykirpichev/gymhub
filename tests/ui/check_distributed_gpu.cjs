@@ -23,7 +23,7 @@ async function check(browser, width) {
     await page.locator(`.track-head a[href="${lab}/${slug}"]`).waitFor();
   }
   await fits();
-  for (const [course, anchor, count] of [["pytorch-numpy", "ddp_lesson", 82], ["gpu-interview", "parallelism_lesson", 93]]) {
+  for (const [course, anchor, count] of [["pytorch-numpy", "ddp_lesson", 106], ["gpu-interview", "parallelism_lesson", 117]]) {
     await page.goto(process.argv[2] + "/#/gym/" + course);
     const track = page.locator(`.course-track:has(a[href="#/gym/${course}/${anchor}"]) + .course-track`);
     const gradient = track.locator(`.ex-row[href="${lab}/dist_gradient/in/${course}"]`);
@@ -31,7 +31,7 @@ async function check(browser, width) {
     await gradient.locator(".mark.good").waitFor();
     assert.equal((await page.locator(".gym-intro .studio-progress").innerText()).trim(), totals[course]);
     assert.equal(await track.locator(".ex-row").count(), count);
-    assert.equal(await track.locator('.ex-row[href*="_quiz/in/"]').count(), course === "pytorch-numpy" ? 26 : 28);
+    assert.equal(await track.locator('.ex-row[href*="_quiz/in/"]').count(), course === "pytorch-numpy" ? 33 : 35);
     assert.equal(await track.locator(".ex-row").first().getAttribute("href"), `${lab}/dist_intro/in/${course}`);
     assert.match(await track.locator(".lab-chapter").first().innerText(), /Intro/);
     await fits();
@@ -46,8 +46,8 @@ async function check(browser, width) {
     if (course === "gpu-interview") await track.locator(`a[href="${lab}"]`).click();
   }
   await page.locator(".gym-intro h2").filter({hasText: "Distributed GPU programming"}).waitFor();
-  assert.equal(await page.locator(".ex-row").count(), 93);
-  assert.match(totals["distributed-gpu"], /^1 of 62 /);
+  assert.equal(await page.locator(".ex-row").count(), 117);
+  assert.match(totals["distributed-gpu"], /^1 of 78 /);
   await fits();
   await page.locator(`.ex-row[href="${lab}/dist_gradient"] .mark.good`).waitFor();
   const shot = async (node, name) => {
@@ -108,7 +108,7 @@ async function check(browser, width) {
     await page.locator(".dg-mesh").waitFor();
     await page.goto(process.argv[2] + "/" + lab);
     await page.locator(`.ex-row[href="${lab}/dist_groups_quiz"] .mark.good`).waitFor();
-    assert.match(await page.locator(".gym-intro .studio-progress").innerText(), /2 of 62/);
+    assert.match(await page.locator(".gym-intro .studio-progress").innerText(), /2 of 78/);
   }
   await page.goto(process.argv[2] + "/" + lab + "/model_quiz");
   await page.locator(".q-match").waitFor();
@@ -119,6 +119,11 @@ async function check(browser, width) {
     ["dist_moe_study", "dist_moe_quiz", "dist_moe", [0,5,2]],
     ["dist_overlap_study", "dist_overlap_quiz", "dist_overlap", ["Both launch A with zeros"]],
     ["dist_adam_study", "dist_adam_quiz", "dist_adamw", ["The new raw m is 0.054"]],
+    ["dist_accumulate_study", "dist_accumulate_quiz", "dist_accumulate", [2,0,256]],
+    ["dist_recompute_study", "dist_recompute_quiz", "dist_recompute", [100,250,24]],
+    ["dist_ulysses_study", "dist_ulysses_quiz", "dist_ulysses", [2,1024,75]],
+    ["dist_mesh_study", "dist_mesh_quiz", "dist_mesh", [5,1,2,5]],
+    ["dist_pipeline_study", "dist_pipeline_quiz", "dist_pipeline_schedule", [64,37.5,18.75]],
     ["dist_link_study", "dist_link_quiz", "dist_link", [21,15,6]],
     ["dist_algorithm_study", "dist_algorithm_quiz", "dist_algorithm", [14,42,60]],
     ["dist_topology_study", "dist_topology_quiz", "dist_topology", [40,60]],
@@ -356,8 +361,31 @@ async function check(browser, width) {
   await page.close();
 }
 
+// "Cloud 2 × T4" is for Run. Submit goes to the usual grader, and the choice is not remembered.
+async function twoGpus(browser) {
+  const page = await browser.newPage();
+  const pair = {cloud:"T4:2"}, posts = [];
+  await page.route("**/api/run-targets?*", route => route.fulfill({json:{choices:[
+    {target:pair, name:"Cloud 2 × T4 (Modal)", hardware:"Run only · 90 s limit · up to $0.039", kind:"cloud"}]}}));
+  await page.route("**/api/jobs", route => {
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({status:409, json:{detail:"Fixture stopped before billing"}});
+  });
+  await page.goto(process.argv[2] + "/#/gym/distributed-gpu/dist_ring");
+  await page.waitForFunction(() => state.editor?.getValue?.().includes("def solve"));
+  await page.locator("#run-on").selectOption(JSON.stringify(pair));
+  for (const action of ["run", "test"]) {
+    const sent = page.waitForRequest(req => req.url().endsWith("/api/jobs") && req.method() === "POST");
+    await page.locator("#btn-" + action).click();
+    await sent;
+  }
+  assert.deepEqual(posts.map(job => [job.action, job.target]), [["run", pair], ["test", undefined]]);
+  assert.equal(await page.evaluate(() => localStorage.getItem("gymhub:run-on:distributed-gpu")), null);
+  await page.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
-  try { for (const width of [1280, 390]) await check(browser, width); }
+  try { for (const width of [1280, 390]) await check(browser, width); await twoGpus(browser); }
   finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

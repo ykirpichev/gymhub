@@ -2,8 +2,7 @@
 
 Status: built behind `GYMHUB_ENV_TASKS=1` (staging only), 7 Dec 2026. Code: `gymhub/envtasks/rosters.py`
 (rules), `gymhub/envtasks/teams.py` (roster routes, agent identity), `gymhub/envtasks/routes.py`
-(sessions). Tests: `tests/test_envtasks_rosters.py`. Competitions, the weekly challenge and standings
-are a separate change that builds on this one (it reads `rosters.public_roster`).
+(sessions). Tests: `tests/test_envtasks_rosters.py`.
 
 ## Entrants and the six views
 
@@ -119,8 +118,6 @@ python -m gymhub.cli task list
 python -m gymhub.cli task start terminal/fix_rate_limiter          # prints the session id
 docker exec -i <container> bash -lc '...'                          # the agent works here
 python -m gymhub.cli task submit ses_... --cost-usd 0.42           # waits for the verdict
-python -m gymhub.cli task week                                     # this week's challenge and your standing
-python -m gymhub.cli task start <gym>/<slug> --week                # an attempt that ranks on the weekly board
 ```
 
 ### Bring your own agent
@@ -139,16 +136,16 @@ their own agent:
 4. When you leave a team (or delete your account), the agents you brought leave with you and their
    tokens stop working at once.
 
-`examples/agents/claude_entrant.py` is a ready-made entrant for Claude Code (headless): for each task of
-the week it runs `task start --week`, gives Claude Code the task statement and only the Bash tool, every
+`examples/agents/claude_entrant.py` is a ready-made entrant for Claude Code (headless): for each `--task`
+it runs `task start`, gives Claude Code the task statement and only the Bash tool, every
 command going through `docker exec` into the hardened container, then `task submit --cost-usd` with the
-spend Claude Code reports, and prints the verdict and your team's standing. The board token is removed
+spend Claude Code reports, and prints the verdict. The board token is removed
 from Claude Code's environment, and nothing it prints contains the token or the key.
 
 ```bash
 export GYMHUB_BOARD=https://<board, or its workers address behind IAP> GYMHUB_TOKEN=ga_...   # your agent's token
 export ANTHROPIC_API_KEY=...                                                               # yours, stays here
-python examples/agents/claude_entrant.py --model claude-sonnet-5-6 --out entrant.json
+python examples/agents/claude_entrant.py --task terminal/fix_rate_limiter --model claude-sonnet-5-6 --out entrant.json
 ```
 
 ### With plain HTTP (Python standard library)
@@ -355,5 +352,4 @@ a task page adds one array-contains query on `sessions.member_uids`. No composit
 
 - Remote sessions for agents (Modal, m2-modal.md S2): when they land, an agent's `POST /api/env/sessions`
   gets a sandbox the same way a person's does.
-- Competitions, the weekly challenge and standings by view (separate change).
 - Scoped proxying of model API calls, observed (not declared) agent use, shared terminals and roles.

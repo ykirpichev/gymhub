@@ -7,7 +7,7 @@ gpu: false
 order: 2.35
 ---
 
-Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 98 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
+Learn Rattle and AnTT, and write programs that come with a proof. Rattle looks like Rust, and its compiler checks what your functions promise for every possible input. The course has 103 runnable lessons, each followed by a coding exercise. You need some programming experience, but no Rust and no logic.
 
 Chapters 1–2 show the problem that Rattle solves and your first verified functions. Chapter 3 is a quick Rust refresher with links into the [full Rust course](https://gymhub.dev/gyms/rust).
 
@@ -17,7 +17,7 @@ Chapters 11–17 are the heart of the course. Find loop invariants, learn AnTT, 
 
 Chapter 18 opens the lowest layer: unsafe code, raw pointers and a proof in separation logic. You can skip it.
 
-Chapters 19–26 build systems with files, sockets, threads and futures, up to a parallel log search tool. Most of these exercises are checked by tests, since shared state and IO are hard to prove with today’s tools.
+Chapters 19–27 build systems with files, sockets, threads and futures, up to a parallel log search tool. Chapter 26 proves a codec, a cache and a worker pool. Most of these exercises are checked by tests, since shared state and IO are hard to prove with today’s tools.
 
 **Where to start**
 
@@ -4549,6 +4549,249 @@ pub fn solve(weight: u8, tare: u8, limit: u8) -> u8 {
         }
     }
     Parcel { weight, tare }.net().min(limit)
+}
+```
+
+## Say how long a borrow lasts
+id: borrow_lifetimes
+minutes: 12
+summary: Name the lifetime of borrowed data and keep two results of one reader.
+concepts: lifetimes, borrowed fields, modules
+
+A function that returns a reference has to say what the reference borrows from. Mostly the compiler fills that in. In a method with `&mut self`, it assumes that the result borrows from `self`. Sometimes that is too careful: a reader that walks over a buffer returns parts of the **buffer**, not of itself. A **lifetime** such as `'a` lets you say so.
+
+```rattle
+mod reader {
+    #[derive(Drop)]
+    pub struct Reader<'a> {
+        rest: &'a [u8],
+    }
+
+    impl<'a> Reader<'a> {
+        pub fn new(data: &'a [u8]) -> Self {
+            Self { rest: data }
+        }
+
+        pub fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+            let (part, rest) = self.rest.split_at_checked(count)?;
+            self.rest = rest;
+            Some(part)
+        }
+    }
+}
+
+use reader::Reader;
+
+#[unconfined]
+fn main() {
+    let message = [2u8, 1, 7, 7, 9];
+    let mut reader = Reader::new(&message);
+    let kind = reader.take(2);
+    let body = reader.take(3);
+    let more = reader.take(1);
+    println!("{:?} {:?} {:?}", kind, body, more);
+}
+```
+
+**Expected output**
+
+```text
+Some([2, 1]) Some([7, 7, 9]) None
+```
+
+**Step by step**
+
+1. `Reader<'a>` holds a slice that lives for `'a`. The reader can’t outlive the message.
+2. `take` returns `&'a [u8]`. So the part lives as long as the message, whatever happens to the reader.
+3. `kind` is still in use while the second `take` changes the reader. That is allowed because `kind` borrows from the message.
+4. `split_at_checked` returns `None` if fewer bytes are left, and `?` passes it on. Then the reader stays where it was.
+
+**Leave out the `'a` in the result of `take`.** Then `Option<&[u8]>` means: borrowed from the reader. The first part would keep the reader borrowed, and the second `take` would be refused.
+
+**A module draws a line.** `rest` is private to `mod reader`. Code outside can’t move the position by hand and can use only `new` and `take`. `use` brings the name `Reader` into scope. In the exercises of this course, a module and its `use` go inside `solve`.
+
+**A lifetime changes nothing at run time.** It is a statement about the program that the compiler checks, much like a contract. More examples: [lifetimes in the Rust course](https://gymhub.dev/gyms/rust/rust_lifetimes).
+
+**Predict** · Can a function create an array, make a `Reader` for it and return the result of `take(1)`?
+
+<details><summary>Show the reasoning</summary>
+
+No. The result borrows from the array, and the array ends with the function. No lifetime can stretch the life of the data. Return an owned value instead, for example with `to_vec()`.
+
+</details>
+
+## Keep the longest record
+id: longest_record
+difficulty: medium
+minutes: 16
+summary: Hold on to one record while the reader moves to the next.
+concepts: lifetimes, readers, borrowed data
+
+A message is a row of records. Each record starts with a byte that gives its length, and that many bytes follow. Return the bytes of the longest record. If two are equally long, the first one wins. Stop at a record that is cut off, and return an empty list if there is no complete record.
+
+For `[1, 9, 3, 4, 5, 6]` the records are `[9]` and `[4, 5, 6]`, so the answer is `[4, 5, 6]`.
+
+The compiler refuses the starter: `solve` still needs the longest record when it asks for the next one. Repair the reader. Don’t copy the records along the way.
+
+### Hints
+- From what does the result of `record` borrow, as the signature stands? From what should it?
+- `take` already names the lifetime. Compare the two signatures.
+- Once it compiles, test two records of the same length.
+
+### Starter
+```rattle
+pub fn solve(data: &[u8]) -> Vec<u8> {
+    mod reader {
+        #[derive(Drop)]
+        pub struct Reader<'a> {
+            rest: &'a [u8],
+        }
+
+        impl<'a> Reader<'a> {
+            pub fn new(data: &'a [u8]) -> Self {
+                Self { rest: data }
+            }
+
+            fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+                let (part, rest) = self.rest.split_at_checked(count)?;
+                self.rest = rest;
+                Some(part)
+            }
+
+            pub fn record(&mut self) -> Option<&[u8]> {
+                let &count = self.take(1)?.first()?;
+                self.take(count as usize)
+            }
+        }
+    }
+
+    use reader::Reader;
+
+    let mut reader = Reader::new(data);
+    let mut longest: &[u8] = &[];
+    while let Some(record) = reader.record() {
+        if record.len() >= longest.len() {
+            longest = record;
+        }
+    }
+    longest.to_vec()
+}
+```
+
+### Solution
+```rattle
+pub fn solve(data: &[u8]) -> Vec<u8> {
+    mod reader {
+        #[derive(Drop)]
+        pub struct Reader<'a> {
+            rest: &'a [u8],
+        }
+
+        impl<'a> Reader<'a> {
+            pub fn new(data: &'a [u8]) -> Self {
+                Self { rest: data }
+            }
+
+            fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+                let (part, rest) = self.rest.split_at_checked(count)?;
+                self.rest = rest;
+                Some(part)
+            }
+
+            pub fn record(&mut self) -> Option<&'a [u8]> {
+                let &count = self.take(1)?.first()?;
+                self.take(count as usize)
+            }
+        }
+    }
+
+    use reader::Reader;
+
+    let mut reader = Reader::new(data);
+    let mut longest: &[u8] = &[];
+    while let Some(record) = reader.record() {
+        if record.len() > longest.len() {
+            longest = record;
+        }
+    }
+    longest.to_vec()
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(data):
+    best, i = [], 0
+    while i < len(data) and i + 1 + data[i] <= len(data):
+        record = data[i + 1:i + 1 + data[i]]
+        if len(record) > len(best):
+            best = record
+        i += 1 + data[i]
+    return best
+
+def cases():
+    return [dict(zip(['data'], values)) for values in [
+        ([1, 9, 3, 4, 5, 6],),
+        ([],),
+        ([0],),
+        ([2, 1, 2, 2, 3, 4],),
+        ([5, 1, 2],),
+        ([1, 7, 4, 1, 2],),
+        ([0, 0, 1, 8, 0],),
+        ([3, 1, 2, 3, 1, 9],),
+    ]]
+
+def build():
+    return Problem(slug="longest_record", title='Keep the longest record', difficulty="medium",
+                   summary='Hold on to one record while the reader moves to the next.',
+                   params=['data'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+With `Option<&[u8]>`, the compiler reads the signature as a borrow from the reader. The body would allow more, but callers see only the signature. `Option<&'a [u8]>` tells them that the record belongs to the message.
+
+The second mistake was `>=`, which lets the last of several equal records win.
+
+You could make the first version compile with `to_vec()` for each record. That costs an allocation for each one, only to work around a signature that says too little. A weak contract causes the same kind of work for its callers.
+
+```rattle
+pub fn solve(data: &[u8]) -> Vec<u8> {
+    mod reader {
+        #[derive(Drop)]
+        pub struct Reader<'a> {
+            rest: &'a [u8],
+        }
+
+        impl<'a> Reader<'a> {
+            pub fn new(data: &'a [u8]) -> Self {
+                Self { rest: data }
+            }
+
+            fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+                let (part, rest) = self.rest.split_at_checked(count)?;
+                self.rest = rest;
+                Some(part)
+            }
+
+            pub fn record(&mut self) -> Option<&'a [u8]> {
+                let &count = self.take(1)?.first()?;
+                self.take(count as usize)
+            }
+        }
+    }
+
+    use reader::Reader;
+
+    let mut reader = Reader::new(data);
+    let mut longest: &[u8] = &[];
+    while let Some(record) = reader.record() {
+        if record.len() > longest.len() {
+            longest = record;
+        }
+    }
+    longest.to_vec()
 }
 ```
 
@@ -10625,6 +10868,187 @@ pub fn solve(start: u8, amount: u8) -> u8
 
     let mut balance = start;
     if withdraw(&mut balance, amount) { balance } else { 255 }
+}
+```
+
+## From a sentence to a contract
+id: contract_from_words
+minutes: 12
+summary: Turn a requirement into clauses, and let small callers test them.
+concepts: specification, ensures, test callers
+
+So far most contracts were given to you. At work you start with a sentence instead, such as this one: “Seat the guests of a group, as long as chairs are free.” Before you write the clauses, write down a few answers that everybody agrees on:
+
+| Guests | Chairs | Taken | Seated | Why |
+|---|---|---|---|---|
+| 4 | 10 | 3 | 4 | Enough room |
+| 9 | 10 | 3 | 7 | Only 7 chairs are free |
+| 2 | 10 | 10 | 0 | Full house |
+
+Each row can become a small function that has to prove its answer. It sees only the contract, so it tests the contract and not the body.
+
+```rattle
+#[total]
+fn seat(guests: u8, chairs: u8, taken: u8) -> u8
+    requires { taken ≤ chairs }
+    ensures { result ≡ min guests (chairs - taken) }
+{
+    let free = chairs - taken;
+    if guests < free { guests } else { free }
+}
+
+#[total]
+fn enough_room() -> u8
+    ensures { result ≡ 4 }
+{
+    seat(4, 10, 3)
+}
+
+#[total]
+fn some_wait() -> u8
+    ensures { result ≡ 7 }
+{
+    seat(9, 10, 3)
+}
+
+#[total]
+fn full_house() -> u8
+    ensures { result ≡ 0 }
+{
+    seat(2, 10, 10)
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {} {}", enough_room(), some_wait(), full_house());
+}
+```
+
+**Expected output**
+
+```text
+4 7 0
+```
+
+**Step by step**
+
+1. The sentence has two parts: nobody sits without a chair, and no chair stays free while someone waits. `min` says both at once.
+2. `requires` covers what the sentence takes for granted: no more chairs are taken than there are.
+3. The three small functions stand for the rows of the table. Each proves its number from the clauses of `seat`.
+
+**Test a weak version.** Write only `ensures { result ≤ guests }`. `seat` still passes, and `enough_room` fails. The checker shows a value such as `solve.result = 0` that the clause allows, though 4 is right. A body that seats nobody would keep this promise too.
+
+**How to get from words to clauses**
+
+1. Write a table of answers. Include the boundaries: zero, equal values and the largest value.
+2. Say what the caller must guarantee. Put only that into `requires`.
+3. Write the result as an equation if there is a simple one. Otherwise list the properties that hold, until only one answer is left for each row.
+4. Ask of each clause: which wrong program does it exclude? A clause without an answer can go.
+
+**Rows aren’t a proof of the sentence.** They catch a contract that says too little for these inputs. Whether the clauses mean what the sentence means is still for a person to judge.
+
+**Predict** · Somebody writes `ensures { (result ≤ guests) × (result ≤ chairs - taken) }`. Which rows still pass?
+
+<details><summary>Show the reasoning</summary>
+
+Only the full house. There the second part leaves 0 as the only answer. In the other two rows every smaller number is allowed as well, so a body that returns 0 would be fine.
+
+</details>
+
+## Write the contract of a late fee
+id: late_fee_contract
+difficulty: hard
+minutes: 18
+summary: The body is right. State what it promises, precisely enough for its callers.
+concepts: specification, postconditions, boundaries
+
+A library charges for books that come back late:
+
+> The first `grace` days are free. Each day after that costs one coin. Nobody pays more than 30 coins.
+
+The body of `solve` does this. Its contract says `ensures { ⊤ }`, which is always true and promises nothing. Replace it.
+
+For each test case, a caller has to prove the right answer from your contract alone. For example, it has to know that 9 days with 7 free days cost 2 coins. Every pair of days and grace days is allowed, so callers may pass any two bytes.
+
+You can write one `ensures`, and join several facts with `×`.
+
+### Hints
+- Make a table first: 9 days with 7 free, 7 with 7, 3 with 7, 200 with 0. What does each cost?
+- In a contract, `days - grace` on natural numbers stops at 0. Which rows does that settle?
+- Now only the limit is missing. Which function gives the smaller of two numbers?
+
+### Starter
+```rattle
+#[total]
+pub fn solve(days: u8, grace: u8) -> u8
+    ensures { ⊤ }
+{
+    if days <= grace {
+        return 0;
+    }
+    let late = days - grace;
+    if late < 30 { late } else { 30 }
+}
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(days: u8, grace: u8) -> u8
+    ensures { result ≡ min (days - grace) 30 }
+{
+    if days <= grace {
+        return 0;
+    }
+    let late = days - grace;
+    if late < 30 { late } else { 30 }
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(days, grace):
+    return min(max(days - grace, 0), 30)
+
+def cases():
+    return [dict(zip(['days', 'grace'], values)) for values in [
+        (9, 7),
+        (7, 7),
+        (3, 7),
+        (8, 7),
+        (37, 7),
+        (38, 7),
+        (200, 0),
+        (0, 0),
+        (0, 255),
+        (255, 254),
+    ]]
+
+def build():
+    return Problem(slug="late_fee_contract", title='Write the contract of a late fee', difficulty="hard",
+                   summary='The body is right. State what it promises, precisely enough for its callers.',
+                   params=['days', 'grace'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+`min (days - grace) 30` covers all three sentences. Subtraction of natural numbers stops at 0, so the free days need no case of their own.
+
+You could also list the cases, one for each branch of the body. That is longer, and it repeats the code. The equation is easier to compare with the rule of the library.
+
+A contract such as `result ≤ 30` is true, and the body keeps it. The first caller already fails, because it can’t tell 2 from 30. A `requires { grace ≤ days }` would make the proof easier and turn callers away who return a book on time.
+
+```rattle
+#[total]
+pub fn solve(days: u8, grace: u8) -> u8
+    ensures { result ≡ min (days - grace) 30 }
+{
+    if days <= grace {
+        return 0;
+    }
+    let late = days - grace;
+    if late < 30 { late } else { 30 }
 }
 ```
 
@@ -17130,7 +17554,1192 @@ pub fn solve(data: &[u8], budget: u8) -> Vec<u8> {
 }
 ```
 
-# 26 · Capstone · A parallel log search tool
+# 26 · Project · Three verified components
+Build a codec, a cache and a worker pool, each with a proof of the promise that matters most for it.
+
+## Prove that decoding undoes encoding
+id: round_trip
+minutes: 16
+summary: Prove for every message that a decoder gets back what an encoder was given.
+concepts: codec, round trip, induction, loop invariant
+
+This chapter builds three small components of real systems, each with the promise that matters most for it. The first is a **codec**, a pair of an encoder and a decoder. Storage formats, network protocols and compression all contain one. Its promise is the **round trip**: decode what you encoded, and you get the original.
+
+A test can try a thousand messages. The number of messages is unlimited, so this is a job for a proof. The encoder here writes each byte as two half bytes, the digits of its hexadecimal form.
+
+```rattle
+#[total]
+fn split(data: &[u8]) -> Vec<u8>
+    ensures { specs.join result ≡ data.now }
+{
+    let mut out = Vec::new();
+    for &x in data {
+        out.push(x / 16);
+        out.push(x % 16);
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", split(&[7, 200, 16]));
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub join : List ℕ → List ℕ
+join [] = []
+join (_ ∷ []) = []
+join (high ∷ low ∷ rest) = (high * 16 + low) ∷ join rest
+
+abbrev pub parts : List ℕ → List ℕ
+parts [] = []
+parts (x ∷ rest) = (x / 16) ∷ (x % 16) ∷ parts rest
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use split-given
+from Rattle.dock.specs use parts
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub split {𝓁} : split-given {𝓁, _}
+split = record {
+  loop-x = λ now. now.out ++ parts now.x-iterator ≡ parts now.data.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌≡◌
+from Rattle.dock.specs use join, parts
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub round_trip : (xs : List ℕ) → join (parts xs) ≡ xs
+round_trip [] = refl
+round_trip (x ∷ rest) =
+    let one : (x / 16) * 16 + x % 16 ≡ x = omega in
+    let others = round_trip rest in
+    grind_qf
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, round_trip)
+```
+
+**Expected output**
+
+```text
+[0, 7, 12, 8, 1, 0]
+```
+
+**Step by step**
+
+1. `join` is the decoder, written as a definition in AnTT. It reads two numbers at a time and puts them together. The contract of `split` says: decode the result, and you have `data` again.
+2. `parts` describes what the encoder writes. The invariant is the pattern you know from the filter: written so far, joined with the parts of the rest, is everything.
+3. After the loop, `out` is `parts data.now`. What is still missing is a fact about the two definitions alone: `join (parts xs) ≡ xs`.
+4. `round_trip` proves it by induction. For one byte, `omega` shows that quotient and remainder give back `x`. For the rest, the lemma calls itself.
+
+**Two jobs, two proofs.** The invariant connects the loop with `parts`. The lemma connects `parts` with `join`. No proof has to deal with a loop and a decoder at the same time. If you make the loop faster later, the lemma stays as it is.
+
+**What the promise leaves open.** It doesn’t say that each number is a half byte: `[0, 23]` decodes to 23, just as `[1, 7]` does. It also allows one extra number at the end, which `join` drops without an error. If damaged input can reach your decoder, promise something about that too.
+
+**Predict** · The encoder writes the low half first by mistake. Which part of the proof fails?
+
+<details><summary>Show the reasoning</summary>
+
+The invariant, since `out` no longer matches `parts`. If you swap the halves in `parts` as well, the invariant holds again and the lemma fails: `(x % 16) * 16 + x / 16` isn’t `x` for most bytes, such as 7. The proof works again only when encoder and decoder agree on the order: repair the encoder, or change `join` as well.
+
+</details>
+
+## Keep a marker out of a message
+id: byte_stuffing
+difficulty: hard
+minutes: 30
+summary: Write an encoder, its invariant and the lemma that nothing is lost.
+concepts: codec, byte stuffing, induction, loop invariant
+
+A serial line uses the byte 255 to mark the end of a message. So 255 must not appear inside one. The encoder replaces two bytes:
+
+| Byte | Written as |
+|---|---|
+| 0 to 253 | itself |
+| 254 | 254, 0 |
+| 255 | 254, 1 |
+
+For `[7, 254, 255, 0]` the result is `[7, 254, 0, 254, 1, 0]`.
+
+`specs/Lib.antt` has the decoder `unstuff` and the description `stuffed`. The first argument of `unstuff` says whether the last byte was a 254. The contract promises that decoding gives the original message.
+
+Complete three parts: the loop body, the invariant and the second case of the lemma `round_trip`.
+
+### Hints
+- Above 253, push two bytes. The second one is `x - 254`.
+- For the invariant, take the one from the lesson and use `stuffed`.
+- The lemma needs the same fact about `rest`. Name it with `let ... in`, and let `grind_qf` finish.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { specs.unstuff false result ≡ data.now }
+{
+    let mut out = Vec::new();
+    for &x in data {
+        out.push(x);
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub unstuff : Bool → List ℕ → List ℕ
+unstuff _ [] = []
+unstuff true (x ∷ rest) = (254 + x) ∷ unstuff false rest
+unstuff false (x ∷ rest) = cond (leb 254 x) (unstuff true rest) (x ∷ unstuff false rest)
+
+abbrev pub stuffed : List ℕ → List ℕ
+stuffed [] = []
+stuffed (x ∷ rest) = cond (leb 254 x) (254 ∷ (x - 254) ∷ stuffed rest) (x ∷ stuffed rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use stuffed
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ≡ now.out;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from Rattle.dock.specs use stuffed, unstuff
+from std.Bool use false
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub round_trip : (xs : List ℕ) → unstuff false (stuffed xs) ≡ xs
+round_trip [] = refl
+round_trip (x ∷ rest) = ?
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, round_trip)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { specs.unstuff false result ≡ data.now }
+{
+    let mut out = Vec::new();
+    for &x in data {
+        if x < 254 {
+            out.push(x);
+        } else {
+            out.push(254);
+            out.push(x - 254);
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub unstuff : Bool → List ℕ → List ℕ
+unstuff _ [] = []
+unstuff true (x ∷ rest) = (254 + x) ∷ unstuff false rest
+unstuff false (x ∷ rest) = cond (leb 254 x) (unstuff true rest) (x ∷ unstuff false rest)
+
+abbrev pub stuffed : List ℕ → List ℕ
+stuffed [] = []
+stuffed (x ∷ rest) = cond (leb 254 x) (254 ∷ (x - 254) ∷ stuffed rest) (x ∷ stuffed rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use stuffed
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ stuffed now.x-iterator ≡ stuffed now.data.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from Rattle.dock.specs use stuffed, unstuff
+from std.Bool use false
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub round_trip : (xs : List ℕ) → unstuff false (stuffed xs) ≡ xs
+round_trip [] = refl
+round_trip (x ∷ rest) =
+    let others = round_trip rest in
+    grind_qf
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, round_trip)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(data):
+    out = []
+    for x in data:
+        out += [x] if x < 254 else [254, x - 254]
+    return out
+
+def cases():
+    return [dict(zip(['data'], values)) for values in [
+        ([7, 254, 255, 0],),
+        ([],),
+        ([253],),
+        ([254],),
+        ([255, 255],),
+        ([1, 254, 0, 254, 1],),
+        ([0, 1, 2],),
+    ]]
+
+def build():
+    return Problem(slug="byte_stuffing", title='Keep a marker out of a message', difficulty="hard",
+                   summary='Write an encoder, its invariant and the lemma that nothing is lost.',
+                   params=['data'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+`round_trip` splits on whether `x` is at least 254. Below that, both definitions keep `x`. Otherwise `stuffed` writes 254 and `x - 254`, `unstuff` remembers the 254 and adds it back.
+
+The contract has a gap, and it’s worth finding: it doesn’t promise that 255 never appears in the result. An encoder that writes 255 as the pair 255, 1 would also satisfy it, because `unstuff` treats every byte from 254 up as the start of a pair. Only the tests check that rule here. In a real protocol it belongs in the contract, as a second clause.
+
+```rattle
+#[total]
+pub fn solve(data: &[u8]) -> Vec<u8>
+    ensures { specs.unstuff false result ≡ data.now }
+{
+    let mut out = Vec::new();
+    for &x in data {
+        if x < 254 {
+            out.push(x);
+        } else {
+            out.push(254);
+            out.push(x - 254);
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌+◌, ◌-◌
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub unstuff : Bool → List ℕ → List ℕ
+unstuff _ [] = []
+unstuff true (x ∷ rest) = (254 + x) ∷ unstuff false rest
+unstuff false (x ∷ rest) = cond (leb 254 x) (unstuff true rest) (x ∷ unstuff false rest)
+
+abbrev pub stuffed : List ℕ → List ℕ
+stuffed [] = []
+stuffed (x ∷ rest) = cond (leb 254 x) (254 ∷ (x - 254) ∷ stuffed rest) (x ∷ stuffed rest)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use stuffed
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-x = λ now. now.out ++ stuffed now.x-iterator ≡ stuffed now.data.now;
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ℕ, ◌≡◌
+from Rattle.dock.specs use stuffed, unstuff
+from std.Bool use false
+from std.List use List, [], ◌∷◌, append-nil, append_assoc
+from std.Path use refl
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub round_trip : (xs : List ℕ) → unstuff false (stuffed xs) ≡ xs
+round_trip [] = refl
+round_trip (x ∷ rest) =
+    let others = round_trip rest in
+    grind_qf
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, round_trip)
+```
+
+## State a cache as a list
+id: cache_model
+minutes: 16
+summary: Describe a cache by a simple list, and prove that fast code behaves the same.
+concepts: cache, model, refinement, loop invariant
+
+A **cache** keeps the results that were used last, so that the next request for them is fast. Mistakes in a cache are hard to see. If it drops the wrong key, the answers stay right and only the speed suffers. If it reports a hit by mistake, the caller gets a wrong value.
+
+The second component of this chapter shows a method for such code. Write down the behavior in the simplest way, even if that would be slow. This is the **model**. Then write the fast code and prove that nobody can tell the two apart.
+
+The smallest cache holds one key. The function reports 1 for each key that is in the cache and 0 for each key that isn’t.
+
+```rattle
+#[total]
+fn repeats(keys: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.report [] keys.now }
+{
+    let mut out = Vec::new();
+    let mut last = 0;
+    let mut full = false;
+    for &key in keys {
+        if full && key == last {
+            out.push(1);
+        } else {
+            out.push(0);
+            last = key;
+            full = true;
+        }
+    }
+    out
+}
+
+#[unconfined]
+fn main() {
+    println!("{:?}", repeats(&[4, 4, 9, 9, 4]));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub holds : ℕ → List ℕ → ℕ
+holds _ [] = 0
+holds key (x ∷ rest) = cond (eqb key x) 1 (holds key rest)
+
+abbrev pub report : List ℕ → List ℕ → List ℕ
+report _ [] = []
+report cache (key ∷ rest) = holds key cache ∷ report (key ∷ []) rest
+
+abbrev pub cache : Bool → ℕ → List ℕ
+cache false _ = []
+cache true x = x ∷ []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use repeats-given
+from Rattle.dock.specs use cache, report
+from std.List use [], ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub repeats {𝓁} : repeats-given {𝓁, _}
+repeats = record {
+  loop-key = λ now. now.out ++ report (cache now.full now.last) now.key-iterator ≡ report [] now.keys.now;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+**Expected output**
+
+```text
+[0, 1, 0, 1, 0]
+```
+
+**Step by step**
+
+1. In the model, the cache is a list. `report` goes through the keys. For each it writes whether the list holds the key, and goes on with a list that has only this key.
+2. The code has no list. It has two variables, `last` and `full`.
+3. `cache now.full now.last` says which list the two variables stand for. This function is the bridge between code and model.
+4. The invariant uses the bridge: the output so far, joined with what the model would report from here on, is the full report.
+
+**Why `full`?** Before the first key, `last` is 0, and that is only a placeholder. Without `full`, the code would report a hit if the first key is 0. A test with the keys 4 and 9 wouldn’t notice. The proof does: the model starts with the empty list, and without `full` the variables can only stand for a list with one key. So the invariant would fail before the loop.
+
+**What do you gain?** A reviewer reads the few lines of the model and doesn’t have to follow the variables. The next lab has a cache with two entries and a rule about which one has to go. Its model is still short.
+
+**Predict** · You leave out `last = key;`. Does the invariant fail before the loop, during a pass or after the loop?
+
+<details><summary>Show the reasoning</summary>
+
+During a pass. After a miss, the model goes on with a list that holds the new key, while the bridge still gives the old one. Before the loop the statement is true for any code in the body.
+
+</details>
+
+## Prove a cache with two entries
+id: two_entry_cache
+difficulty: hard
+minutes: 35
+summary: Repair a cache that drops the wrong key and prove it against its model.
+concepts: LRU cache, model, invariant, refinement
+
+A cache holds two keys. When a third one comes in, the key that wasn’t used for the longest time has to go. This rule is called **LRU**, for “least recently used”. A hit counts as a use.
+
+Report 1 for each key that is in the cache and 0 for each other key. For `[1, 2, 1, 3, 1, 2]` the result is `[0, 0, 1, 0, 1, 0]`: when 3 comes in, 2 has to go, because 1 was used after it.
+
+`specs/Lib.antt` has the model. `report` keeps a list with the newest key first. `cache` says which list the variables `used`, `newest` and `older` stand for.
+
+The code makes a mistake when it finds the older key. Repair it, and write the invariant. Keep the fact `now.used ≤ 2`, and join yours to it with `×`.
+
+### Hints
+- Follow `[1, 2, 1, 3, 1]` by hand. Which key is `newest` after the second 1?
+- After a hit on the older key, the two keys change places.
+- For the invariant, take the one from the lesson. The bridge is now `cache now.used now.newest now.older`.
+
+### Starter
+```rattle
+#[total]
+pub fn solve(keys: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.report [] keys.now }
+{
+    let mut out = Vec::new();
+    let mut newest = 0;
+    let mut older = 0;
+    let mut used = 0u8;
+    for &key in keys {
+        if used > 0 && key == newest {
+            out.push(1);
+        } else if used > 1 && key == older {
+            out.push(1);
+        } else {
+            out.push(0);
+            older = newest;
+            newest = key;
+            if used < 2 {
+                used += 1;
+            }
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 1 if the cache holds the key, otherwise 0
+abbrev pub holds : ℕ → List ℕ → ℕ
+holds _ [] = 0
+holds key (x ∷ rest) = cond (eqb key x) 1 (holds key rest)
+
+abbrev pub without : ℕ → List ℕ → List ℕ
+without _ [] = []
+without key (x ∷ rest) = cond (eqb key x) rest (x ∷ without key rest)
+
+abbrev pub first_two : List ℕ → List ℕ
+first_two [] = []
+first_two (x ∷ []) = x ∷ []
+first_two (x ∷ y ∷ _) = x ∷ y ∷ []
+
+-- The newest key comes first. A key that is used moves to the front.
+abbrev pub report : List ℕ → List ℕ → List ℕ
+report _ [] = []
+report cache (key ∷ rest) = holds key cache ∷ report (first_two (key ∷ without key cache)) rest
+
+-- The list that the three variables stand for
+abbrev pub cache : ℕ → ℕ → ℕ → List ℕ
+cache zero _ _ = []
+cache (suc zero) newest _ = newest ∷ []
+cache (suc (suc _)) newest older = newest ∷ older ∷ []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≤◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use cache, report
+from std.List use [], ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-key = λ now. now.used ≤ 2;
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Solution
+```rattle
+#[total]
+pub fn solve(keys: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.report [] keys.now }
+{
+    let mut out = Vec::new();
+    let mut newest = 0;
+    let mut older = 0;
+    let mut used = 0u8;
+    for &key in keys {
+        if used > 0 && key == newest {
+            out.push(1);
+        } else if used > 1 && key == older {
+            out.push(1);
+            older = newest;
+            newest = key;
+        } else {
+            out.push(0);
+            older = newest;
+            newest = key;
+            if used < 2 {
+                used += 1;
+            }
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 1 if the cache holds the key, otherwise 0
+abbrev pub holds : ℕ → List ℕ → ℕ
+holds _ [] = 0
+holds key (x ∷ rest) = cond (eqb key x) 1 (holds key rest)
+
+abbrev pub without : ℕ → List ℕ → List ℕ
+without _ [] = []
+without key (x ∷ rest) = cond (eqb key x) rest (x ∷ without key rest)
+
+abbrev pub first_two : List ℕ → List ℕ
+first_two [] = []
+first_two (x ∷ []) = x ∷ []
+first_two (x ∷ y ∷ _) = x ∷ y ∷ []
+
+-- The newest key comes first. A key that is used moves to the front.
+abbrev pub report : List ℕ → List ℕ → List ℕ
+report _ [] = []
+report cache (key ∷ rest) = holds key cache ∷ report (first_two (key ∷ without key cache)) rest
+
+-- The list that the three variables stand for
+abbrev pub cache : ℕ → ℕ → ℕ → List ℕ
+cache zero _ _ = []
+cache (suc zero) newest _ = newest ∷ []
+cache (suc (suc _)) newest older = newest ∷ older ∷ []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≤◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use cache, report
+from std.List use [], ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-key = λ now. (now.used ≤ 2)
+      × (now.out ++ report (cache now.used now.newest now.older) now.key-iterator
+          ≡ report [] now.keys.now);
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(keys):
+    cache, out = [], []
+    for key in keys:
+        out.append(int(key in cache))
+        cache = [key, *(k for k in cache if k != key)][:2]
+    return out
+
+def cases():
+    return [dict(zip(['keys'], values)) for values in [
+        ([1, 2, 1, 3, 1, 2],),
+        ([],),
+        ([0],),
+        ([0, 0, 0],),
+        ([1, 2, 2, 1, 3, 1],),
+        ([5, 6, 7, 5, 6, 7],),
+        ([1, 2, 1, 2, 3, 2, 1],),
+    ]]
+
+def build():
+    return Problem(slug="two_entry_cache", title='Prove a cache with two entries', difficulty="hard",
+                   summary='Repair a cache that drops the wrong key and prove it against its model.',
+                   params=['keys'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The first version is a cache that drops the key that came in first. On many inputs both rules give the same report, so a short test passes. The invariant fails at the hit on the older key, because the model moves the key to the front there.
+
+`now.used ≤ 2` is a fact about the code alone. `cache` treats every number above 1 as two entries, so the model doesn’t need it. `used += 1` can’t overflow anyway, because of the test `used < 2` just before it. The fact documents what the variable means.
+
+For a cache with many entries you would use a hash map and a linked list, and the bridge would be longer. The model would change in one place: `first_two` becomes “the first n”. The contract stays as easy to read as it is here.
+
+```rattle
+#[total]
+pub fn solve(keys: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.report [] keys.now }
+{
+    let mut out = Vec::new();
+    let mut newest = 0;
+    let mut older = 0;
+    let mut used = 0u8;
+    for &key in keys {
+        if used > 0 && key == newest {
+            out.push(1);
+        } else if used > 1 && key == older {
+            out.push(1);
+            older = newest;
+            newest = key;
+        } else {
+            out.push(0);
+            older = newest;
+            newest = key;
+            if used < 2 {
+                used += 1;
+            }
+        }
+    }
+    out
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, suc, zero
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- 1 if the cache holds the key, otherwise 0
+abbrev pub holds : ℕ → List ℕ → ℕ
+holds _ [] = 0
+holds key (x ∷ rest) = cond (eqb key x) 1 (holds key rest)
+
+abbrev pub without : ℕ → List ℕ → List ℕ
+without _ [] = []
+without key (x ∷ rest) = cond (eqb key x) rest (x ∷ without key rest)
+
+abbrev pub first_two : List ℕ → List ℕ
+first_two [] = []
+first_two (x ∷ []) = x ∷ []
+first_two (x ∷ y ∷ _) = x ∷ y ∷ []
+
+-- The newest key comes first. A key that is used moves to the front.
+abbrev pub report : List ℕ → List ℕ → List ℕ
+report _ [] = []
+report cache (key ∷ rest) = holds key cache ∷ report (first_two (key ∷ without key cache)) rest
+
+-- The list that the three variables stand for
+abbrev pub cache : ℕ → ℕ → ℕ → List ℕ
+cache zero _ _ = []
+cache (suc zero) newest _ = newest ∷ []
+cache (suc (suc _)) newest older = newest ∷ older ∷ []
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≤◌, ◌≡◌
+from Rattle.dock.crate.given use solve-given
+from Rattle.dock.specs use cache, report
+from std.List use [], ◌++◌
+
+abbrev pub solve {𝓁} : solve-given {𝓁, _}
+solve = record {
+  loop-key = λ now. (now.used ≤ 2)
+      × (now.out ++ report (cache now.used now.newest now.older) now.key-iterator
+          ≡ report [] now.keys.now);
+}
+
+//@ proofs/Lib.antt
+pub from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+```
+
+## A pool that always finishes
+id: finite_workers
+minutes: 16
+summary: Let two workers share a list of jobs, and prove that the pool always finishes.
+concepts: worker pool, Leveled, total_if, job queue
+
+The third component is a **worker pool**: several threads take jobs from one list until it is empty. Chapter 23 built one with channels, and tests checked it. This one uses locks with levels, and the checker proves that the whole pool ends: no worker waits forever for a lock, and nobody waits forever for a worker.
+
+```rattle
+use std::sync::{Leveled, Mutex};
+
+fn work(data: &[u8], next: &Mutex<usize, Leveled>, total: &Mutex<u8, Leveled>)
+    requires { specs.InOrder next.now total.now }
+    total_if { specs.MayLock next.now this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    for _ in 0..data.len() {
+        let mut place = next.lock();
+        let mine = *place;
+        *place = mine.saturating_add(1);
+        place.unlock();
+        let Some(&job) = data.get(mine) else { return; };
+        let mut sum = total.lock();
+        *sum = sum.saturating_add(job % 10);
+        sum.unlock();
+    }
+}
+
+fn run(data: &[u8]) -> u8
+    total_if { 3 < this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let next = Mutex::with_level(0);
+    let total = Mutex::with_level(0);
+    std::thread::join(
+        ||
+            requires { specs.InOrder next.now total.now }
+            total_if { specs.MayLock next.now this-call.lock_limit }
+            panics_only_if { ⊥ }
+        {
+            work(data, &next, &total)
+        },
+        ||
+            requires { specs.InOrder next.now total.now }
+            total_if { specs.MayLock next.now this-call.lock_limit }
+            panics_only_if { ⊥ }
+        {
+            work(data, &next, &total)
+        },
+    );
+    let sum = total.lock();
+    let answer = *sum;
+    sum.unlock();
+    answer
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", run(&[12, 9, 30, 255, 1]));
+}
+
+//@ specs/Lib.antt
+mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
+pub from Rattle.std.specs use MayLock
+
+abbrev pub InOrder : Option ℕ → Option ℕ → Type 0
+InOrder next total = (next ≡ some 1) × (total ≡ some 0)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use run-given
+from std.Option use some
+
+abbrev pub run {𝓁} : run-given {𝓁}
+run = record {
+  with_level-next-ghosts = record { level = some 1 };
+  with_level-total-ghosts = record { level = some 0 };
+}
+```
+
+**Expected output**
+
+```text
+17
+```
+
+**Step by step**
+
+1. `next` holds the number of the next free job. A worker reads it and raises it by one **while it holds the lock**. So no two workers get the same job.
+2. The worker gives the lock back before it works on the job. The other worker can take the next job meanwhile.
+3. `total` collects the results. Here a job costs its last digit: 2 + 9 + 0 + 5 + 1 = 17. Either worker may do any job, and the sum is the same.
+4. `work` ends if its caller may take the lock `next`. The two locks are never held together here. The levels in `InOrder` keep it safe if somebody nests them later.
+5. `run` starts both workers with `std::thread::join`, which runs two closures at the same time and waits for both. It ends if both closures end. So each closure states its own clauses, and the checker compares them with those of `work`. `3 < this-call.lock_limit` asks the caller of `run` to hold no lock that the pool could need. Waiting for a thread counts as taking a lock, so the bound is a little higher than the levels alone.
+
+**Why `for` and not `loop`?** A `loop` that stops when no job is left would do the same work. But why does it end? Because `next` grows, and other threads change `next` too. The contract of a lock says nothing about the value inside, so the checker couldn’t use that reason. `for _ in 0..data.len()` ends whatever is in the lock. No worker needs more passes than there are jobs.
+
+**What the proof covers.** `run` ends, if the system lets every thread run now and then. The handles of `std::thread::scope` have no such promise: their `join` may wait forever, as far as the contract says. That the sum is 17 isn’t proved. This needs a proof about data that threads share, which takes far more work. So tests check the result, and the proof covers what tests can hardly find, a pool that hangs.
+
+**Predict** · A worker reads `next`, unlocks, locks again and then writes the raised number. What can go wrong, and does the checker notice?
+
+<details><summary>Show the reasoning</summary>
+
+Both workers can read the same number and do the same job, so a cost is counted twice. A late write can even set `next` back. Then the workers repeat jobs, and they can use up their passes before the last job is done. The checker accepts it: each lock is released, the order is right and the worker ends. The contract doesn’t promise that each job is done once. Know what your contract leaves out, and test that part.
+
+</details>
+
+**Chapter check** · You proved a codec, a cache and a pool. Each contract leaves something out. Name one gap for each before you go on: the range of the half bytes, the speed of the cache, the sum of the costs.
+
+## Run a pool with three locks
+id: locked_pool
+difficulty: hard
+minutes: 25
+summary: Repair a worker that can deadlock and skips a job.
+concepts: worker pool, lock levels, total_if, threads
+
+Two workers share a list of jobs. The cost of a job is its last digit. Return two numbers: the sum of all costs, at most 255, and the highest cost. For `[12, 9, 30, 255, 1]` the costs are 2, 9, 0, 5 and 1, so the result is `[17, 9]`. Without jobs it is `[0, 0]`.
+
+The pool has three locks: `next` for the next free job, `total` for the sum and `peak` for the highest cost. A worker updates `total` and `peak` together, so that nobody sees one without the other.
+
+The checker refuses the worker, because it could deadlock. A second mistake shows up only when there is a single job. Repair both, and keep the contracts of `work` and `run`.
+
+### Hints
+- A thread takes locks from the highest level to the lowest. Look at `InOrder`: which of `total` and `peak` has the higher level?
+- With one job, how many passes does the loop make?
+- Keep both guards until both values are updated.
+
+### Starter
+```rattle
+pub fn solve(jobs: &[u8]) -> Vec<u8> {
+    use std::sync::{Leveled, Mutex};
+
+    fn work(
+        jobs: &[u8],
+        next: &Mutex<usize, Leveled>,
+        total: &Mutex<u8, Leveled>,
+        peak: &Mutex<u8, Leveled>,
+    )
+        requires { specs.InOrder next.now total.now peak.now }
+        total_if { specs.MayLock next.now this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        for _ in 1..jobs.len() {
+            let mut place = next.lock();
+            let mine = *place;
+            *place = mine.saturating_add(1);
+            place.unlock();
+
+            let Some(&job) = jobs.get(mine) else {
+                return;
+            };
+            let cost = job % 10;
+
+            let mut top = peak.lock();
+            let mut sum = total.lock();
+            *sum = sum.saturating_add(cost);
+            *top = (*top).max(cost);
+            sum.unlock();
+            top.unlock();
+        }
+    }
+
+    fn run(jobs: &[u8]) -> (u8, u8)
+        total_if { 4 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let next = Mutex::with_level(0);
+        let total = Mutex::with_level(0);
+        let peak = Mutex::with_level(0);
+        std::thread::join(
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+        );
+        let sum = total.lock();
+        let top = peak.lock();
+        let answer = (*sum, *top);
+        top.unlock();
+        sum.unlock();
+        answer
+    }
+
+    let (sum, highest) = run(jobs);
+    let mut out = Vec::new();
+    out.push(sum);
+    out.push(highest);
+    out
+}
+
+//@ specs/Lib.antt
+mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
+pub from Rattle.std.specs use MayLock
+
+abbrev pub InOrder : Option ℕ → Option ℕ → Option ℕ → Type 0
+InOrder next total peak = (next ≡ some 2) × (total ≡ some 1) × (peak ≡ some 0)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-block-1-run-given
+from std.Option use some
+
+abbrev pub solve-block-1-run {𝓁} : solve-block-1-run-given {𝓁}
+solve-block-1-run = record {
+  with_level-next-ghosts = record { level = some 2 };
+  with_level-total-ghosts = record { level = some 1 };
+  with_level-peak-ghosts = record { level = some 0 };
+}
+```
+
+### Solution
+```rattle
+pub fn solve(jobs: &[u8]) -> Vec<u8> {
+    use std::sync::{Leveled, Mutex};
+
+    fn work(
+        jobs: &[u8],
+        next: &Mutex<usize, Leveled>,
+        total: &Mutex<u8, Leveled>,
+        peak: &Mutex<u8, Leveled>,
+    )
+        requires { specs.InOrder next.now total.now peak.now }
+        total_if { specs.MayLock next.now this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        for _ in 0..jobs.len() {
+            let mut place = next.lock();
+            let mine = *place;
+            *place = mine.saturating_add(1);
+            place.unlock();
+
+            let Some(&job) = jobs.get(mine) else {
+                return;
+            };
+            let cost = job % 10;
+
+            let mut sum = total.lock();
+            let mut top = peak.lock();
+            *sum = sum.saturating_add(cost);
+            *top = (*top).max(cost);
+            top.unlock();
+            sum.unlock();
+        }
+    }
+
+    fn run(jobs: &[u8]) -> (u8, u8)
+        total_if { 4 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let next = Mutex::with_level(0);
+        let total = Mutex::with_level(0);
+        let peak = Mutex::with_level(0);
+        std::thread::join(
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+        );
+        let sum = total.lock();
+        let top = peak.lock();
+        let answer = (*sum, *top);
+        top.unlock();
+        sum.unlock();
+        answer
+    }
+
+    let (sum, highest) = run(jobs);
+    let mut out = Vec::new();
+    out.push(sum);
+    out.push(highest);
+    out
+}
+
+//@ specs/Lib.antt
+mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
+pub from Rattle.std.specs use MayLock
+
+abbrev pub InOrder : Option ℕ → Option ℕ → Option ℕ → Type 0
+InOrder next total peak = (next ≡ some 2) × (total ≡ some 1) × (peak ≡ some 0)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-block-1-run-given
+from std.Option use some
+
+abbrev pub solve-block-1-run {𝓁} : solve-block-1-run-given {𝓁}
+solve-block-1-run = record {
+  with_level-next-ghosts = record { level = some 2 };
+  with_level-total-ghosts = record { level = some 1 };
+  with_level-peak-ghosts = record { level = some 0 };
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(jobs):
+    costs = [job % 10 for job in jobs]
+    return [min(255, sum(costs)), max(costs, default=0)]
+
+def cases():
+    return [dict(zip(['jobs'], values)) for values in [
+        ([12, 9, 30, 255, 1],),
+        ([],),
+        ([7],),
+        ([10, 20],),
+        ([9] * 40,),
+        (list(range(256)),),
+    ]]
+
+def build():
+    return Problem(slug="locked_pool", title='Run a pool with three locks', difficulty="hard",
+                   summary='Repair a worker that can deadlock and skips a job.',
+                   params=['jobs'], reference=reference, functional_cases=cases)
+```
+
+### Editorial
+The worker took `peak` at level 0 and then asked for `total` at level 1. If another function took them in the opposite order, both could wait forever. Here every worker used the same wrong order, so this program would never have hung. The checker refuses it anyway, because the order has to be right for all code that uses the locks.
+
+The loop started at 1, so each worker made one pass too few. With two workers and at least two jobs, there are still enough passes for every job, so the result is right. With one job, neither worker makes a pass.
+
+The sum doesn’t depend on which worker does which job, and neither does the maximum. That is why the result is the same in each run. If the order mattered, you would store each result under the number of its job.
+
+```rattle
+pub fn solve(jobs: &[u8]) -> Vec<u8> {
+    use std::sync::{Leveled, Mutex};
+
+    fn work(
+        jobs: &[u8],
+        next: &Mutex<usize, Leveled>,
+        total: &Mutex<u8, Leveled>,
+        peak: &Mutex<u8, Leveled>,
+    )
+        requires { specs.InOrder next.now total.now peak.now }
+        total_if { specs.MayLock next.now this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        for _ in 0..jobs.len() {
+            let mut place = next.lock();
+            let mine = *place;
+            *place = mine.saturating_add(1);
+            place.unlock();
+
+            let Some(&job) = jobs.get(mine) else {
+                return;
+            };
+            let cost = job % 10;
+
+            let mut sum = total.lock();
+            let mut top = peak.lock();
+            *sum = sum.saturating_add(cost);
+            *top = (*top).max(cost);
+            top.unlock();
+            sum.unlock();
+        }
+    }
+
+    fn run(jobs: &[u8]) -> (u8, u8)
+        total_if { 4 < this-call.lock_limit }
+        panics_only_if { ⊥ }
+    {
+        let next = Mutex::with_level(0);
+        let total = Mutex::with_level(0);
+        let peak = Mutex::with_level(0);
+        std::thread::join(
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+            ||
+                requires { specs.InOrder next.now total.now peak.now }
+                total_if { specs.MayLock next.now this-call.lock_limit }
+                panics_only_if { ⊥ }
+            {
+                work(jobs, &next, &total, &peak)
+            },
+        );
+        let sum = total.lock();
+        let top = peak.lock();
+        let answer = (*sum, *top);
+        top.unlock();
+        sum.unlock();
+        answer
+    }
+
+    let (sum, highest) = run(jobs);
+    let mut out = Vec::new();
+    out.push(sum);
+    out.push(highest);
+    out
+}
+
+//@ specs/Lib.antt
+mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
+pub from Rattle.std.specs use MayLock
+
+abbrev pub InOrder : Option ℕ → Option ℕ → Option ℕ → Type 0
+InOrder next total peak = (next ≡ some 2) × (total ≡ some 1) × (peak ≡ some 0)
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use solve-block-1-run-given
+from std.Option use some
+
+abbrev pub solve-block-1-run {𝓁} : solve-block-1-run-given {𝓁}
+solve-block-1-run = record {
+  with_level-next-ghosts = record { level = some 2 };
+  with_level-total-ghosts = record { level = some 1 };
+  with_level-peak-ghosts = record { level = some 0 };
+}
+```
+
+# 27 · Capstone · A parallel log search tool
 Read a query and a log from disk, filter lines on two threads and write a stable report.
 
 ## Search a log one line at a time

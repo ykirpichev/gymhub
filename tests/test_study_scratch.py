@@ -35,6 +35,19 @@ def test_errors_and_output_limit(session):
     assert run("x + 1") == (False, "3\n")
 
 
+def test_a_program_shows_only_what_it_prints(session):
+    run = session["run"]
+    program = "import io\nf = io.StringIO()\nf.write('tea')\n"
+    assert run(program + "print(f.getvalue())") == (False, "tea\n")
+    assert run(program) == (False, "3\n")                       # without print, every value is shown
+    assert run("a = [1]\nlen(a)\nprint(a)") == (False, "1\n[1]\n")
+
+
+def test_a_missing_thread_is_explained(session):
+    failed, output = session["run"]("raise RuntimeError(\"can't start new thread\")")
+    assert failed and "run it on your computer" in output
+
+
 def test_torch_is_loaded_only_for_code(session):
     needs = session["needs_torch"]
     assert all(needs(code) for code in ["torch.arange(3)", "import torch as t", "from torch.nn import Linear"])

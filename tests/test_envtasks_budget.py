@@ -1,14 +1,13 @@
 """Swarm budgets and cost (RFC 002 step 3, gymhub/envtasks/budget.py): what an attempt used and cost,
-caps that make it unranked (shown, not scored), and cost-ranked agent views."""
+and which caps it went over."""
 
 import sys
 
 import pytest
 
-from gymhub.envtasks import budget, competitions
+from gymhub.envtasks import budget
 from gymhub.store import SqliteStore
 from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
-from tests.test_envtasks_competitions import _verify
 from tests.test_envtasks_sessions import _host, _setup, _workspace
 
 pytestmark = [pytest.mark.workers_only, pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib is Python 3.11+")]
@@ -17,9 +16,6 @@ pytestmark = [pytest.mark.workers_only, pytest.mark.skipif(sys.version_info < (3
 @pytest.fixture(autouse=True)
 def _env_tasks_on(monkeypatch):
     monkeypatch.setenv("GYMHUB_ENV_TASKS", "1")
-    competitions.clear_cache()
-    yield
-    competitions.clear_cache()
 
 
 def _roster(humans=1, agents=0):
@@ -50,9 +46,16 @@ def test_usage_is_observed_or_declared_and_unknown_is_never_zero(tmp_path):
     assert pricey["over"] == ["usd"]
 
 
-def _attempt(board, person, cid, view_team=None, cost=None, reward=1.0, host=None):
+def _verify(host, reward):
+    job = host.post("/v1/worker/lease", json={"gyms": []}).json()["job"]
+    final = {"status": "done", "ok": True, "output": "",
+             "result": {"status": "passed" if reward >= 1 else "failed", "reward": reward, "components": {"reward": reward}}}
+    host.post(f"/v1/worker/jobs/{job['id']}/complete", json={"final": final, "lease_id": job["lease_id"]})
+
+
+def _attempt(board, person, view_team=None, cost=None, reward=1.0, host=None):
     task = {"gym": "systems", "slug": "fix_rate_limiter", **({"entrant_id": view_team} if view_team else {})}
-    session = person.post(f"/api/env/competitions/{cid}/sessions", json=task, headers=H).json()["session"]
+    session = person.post("/api/env/sessions", json=task, headers=H).json()["session"]
     headers = {**H, "Idempotency-Key": session["session_id"], "Content-Type": "application/x-tar"}
     if cost is not None:
         headers["X-Agent-Cost-Usd"] = str(cost)
@@ -61,35 +64,19 @@ def _attempt(board, person, cid, view_team=None, cost=None, reward=1.0, host=Non
     return session
 
 
-def test_agent_views_rank_by_cost_and_over_budget_is_shown_not_ranked(board, tmp_path):
+def test_a_result_keeps_the_declared_cost_and_the_caps_it_went_over(board, tmp_path):
     from tests.test_envtasks_rosters import _team
 
-    _gym, owner, ann, eve = _setup(board, tmp_path)
-    cid = competitions.week_id()
-    set_ = owner.put(f"/api/env/competitions/{cid}", json={"tasks": [{"gym": "systems", "slug": "fix_rate_limiter"}],
-                                                          "budget": {"usd": 3}}, headers=H)
-    assert set_.status_code == 200 and set_.json()["competition"]["budget"]["usd"] == 3.0
-    assert owner.put(f"/api/env/competitions/{cid}", json={"tasks": [{"gym": "systems", "slug": "fix_rate_limiter"}],
-                                                          "budget": {"gpus": 1}}, headers=H).status_code == 400
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
     host = _host(board, owner)
-    cheap = _team(ann, "Cheap", agents=["a"])
-    dear = _team(eve, "Dear", agents=["a", "b"])
-    silent = _team(owner, "Silent", agents=["a"])
-    broke = _team(ann, "Broke", agents=["a"])
-    _attempt(board, eve, cid, dear["entrant_id"], cost=2.0, host=host)
-    _attempt(board, ann, cid, cheap["entrant_id"], cost=0.5, host=host)
-    _attempt(board, owner, cid, silent["entrant_id"], host=host)
-    _attempt(board, ann, cid, broke["entrant_id"], cost=9.0, host=host)
-    board_ = ann.get(f"/api/env/competitions/{cid}/standings?view=hybrid", headers=H).json()
-    assert board_["rule"] == competitions.COST_RULE and board_["budget"]["usd"] == 3.0
-    rows = [(r["name"], r["rank"], r["cost_usd"], r["over_budget"]) for r in board_["rows"]]
-    assert rows == [("Cheap", 1, 0.5, []), ("Dear", 2, 2.0, []), ("Silent", 3, None, []), ("Broke", None, 9.0, ["usd"])]
-    assert board_["rows"][0]["value"] == 2.0  # reward per dollar
-    everyone = ann.get(f"/api/env/competitions/{cid}/standings", headers=H).json()
-    assert everyone["rule"] == competitions.RULE and everyone["rows"][-1]["rank"] is None
-    mine = ann.get(f"/api/env/competitions/{cid}", headers=H).json()["sessions"]
-    usage = [ann.get(f"/api/env/sessions/{s['session_id']}", headers=H).json()["session"]["result"].get("usage") for s in mine]
-    assert sorted((u["usd_declared"], u["over"]) for u in usage) == [(0.5, []), (9.0, ["usd"])]
+    team = _team(ann, "Ann + a", agents=["a"])
+    seen = []
+    # The last cost passes the $10 cap by less than the page shows.
+    for cost in (0.5, None, 10.000001):
+        session = _attempt(board, ann, team["entrant_id"], cost=cost, host=host)
+        result = ann.get(f"/api/env/sessions/{session['session_id']}", headers=H).json()["session"]["result"]
+        seen.append((result["reward"], result["usage"]["cost_usd"] is None, result["usage"]["over"]))
+    assert seen == [(1.0, False, []), (1.0, True, []), (1.0, False, ["usd"])]
 
 
 def test_cap_uses_known_sandbox_and_checks_when_agent_cost_is_unknown(tmp_path, monkeypatch):
@@ -112,18 +99,3 @@ def test_caps_compare_before_rounding_and_do_not_double_count_a_retry(tmp_path, 
     monkeypatch.setattr(budget, "of_session", lambda *_: {**budget.DEFAULT, "usd": 0.3, "agent_minutes": 1})
     assert budget.summary(store, session, 30000, 0.1, "a0")["over"] == []
     assert budget.summary(store, session, 30001, 0.100001, "a0")["over"] == ["agent_minutes", "usd"]
-
-
-def test_weekly_overrun_before_display_rounding_is_unranked(board, tmp_path):
-    from tests.test_envtasks_rosters import _team
-
-    _gym, owner, ann, _eve = _setup(board, tmp_path)
-    cid = competitions.week_id()
-    response = owner.put(f"/api/env/competitions/{cid}", json={"tasks": [{"gym": "systems", "slug": "fix_rate_limiter"}],
-                                                                 "budget": {"usd": 1}}, headers=H)
-    assert response.status_code == 200
-    team = _team(ann, "Tiny overrun", agents=["a"])
-    _attempt(board, ann, cid, team["entrant_id"], cost=1.000001, host=_host(board, owner))
-    for view in ("hybrid", "all"):
-        rows = ann.get(f"/api/env/competitions/{cid}/standings?view={view}", headers=H).json()["rows"]
-        assert len(rows) == 1 and rows[0]["over_budget"] == ["usd"] and rows[0]["rank"] is None
