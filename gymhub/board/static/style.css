@@ -1124,6 +1124,8 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 /* Optional course diagnostics */
 .diagnostic-entry, .diagnostic-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
 .diagnostic-entry .button { text-decoration: none; }
+.diagnostic-more summary { cursor: pointer; }
+.diagnostic-more a { display: inline-block; margin: 10px 14px 0 0; }
 .diagnostic .panel { margin-top: 14px; }
 .diagnostic h1 { font-size: 22px; margin: 0; }
 .diagnostic h2 { font-size: 17px; margin: 0 0 5px; }
