@@ -27,7 +27,7 @@ def test_activities(course):
     tracks = {
         "python": 16,
         "rust": 22,
-        "cpp": 21,
+        "cpp": 23,
         "rattle": 22,
     }
     assert len(course.manifest["tracks"]) == tracks[course.id]
@@ -43,7 +43,7 @@ def test_activities(course):
     lab_counts = {
         "python": 57,
         "rust": 31,
-        "cpp": 71,
+        "cpp": 77,
         "rattle": 58,
     }
     assert len(labs) == lab_counts[course.id]
@@ -60,8 +60,8 @@ def test_activities(course):
               "rattle": ["first_program", "syntax_units", "dock_contract", "space_left", "native_proof",
                          "dock_borrow", "dequeue", "admit_batch", "dock_shift", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
-              "cpp": ["cpp_program", "page_count", "cpp_basics", "cpp_strings", "cpp_pointers", "cpp_classes",
-                      "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
+              "cpp": ["cpp_program", "page_count", "cpp_basics", "catch_bugs", "cpp_strings", "cpp_pointers", "cpp_classes",
+                      "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "kv_store", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
     # Same shape as the Rust course: no quizzes, and a short lesson right before every lab.
@@ -159,13 +159,17 @@ def test_rust_library_project(course, tmp_path):
     assert subprocess.check_output(["cargo", "run", "--offline", "--quiet"], cwd=tmp_path, text=True) == "notes\n"
 
 
+# Programs for newer toolchains (see test_cpp_versions) and one with a bug to find in a debugger.
+EXPERIMENTS = ("cpp_debugger", "cpp_format", "cpp23_expected", "cpp23_tour", "cpp26_pack")
+
+
 @pytest.mark.skipif(not shutil.which("g++"), reason="needs g++")
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
 def test_cpp_lesson_programs(course, tmp_path):
     # Every complete lesson program compiles warning-free under the sanitizers and prints what the lesson says.
     checked = []
     for slug in course.slugs():
-        if course.meta(slug)["kind"] != "lesson" or slug in ("cpp23_expected", "cpp26_pack"):
+        if course.meta(slug)["kind"] != "lesson" or slug in EXPERIMENTS:
             continue
         statement = course.statement(slug)
         for source in re.findall(r"```cpp\n(.*?)```", statement, re.S):
@@ -178,7 +182,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             [printed] = re.findall(r"prints `([^`]*)`", statement)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 74, checked
+    assert len(checked) == 79, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
@@ -207,17 +211,20 @@ def test_compiled_labs_fit_the_grader(course):
 @pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
 @pytest.mark.parametrize("slug,standard", [("ring_buffer", 17), ("bounded_stack", 17), ("price_levels", 17), ("fix_fields", 17), ("order_book", 17),
-                                           ("cpp26_pack", 20), ("cpp23_expected", 23), ("cpp26_pack", 26)])
+                                           ("cpp26_pack", 20), ("cpp_format", 20), ("cpp23_expected", 23), ("cpp23_tour", 23), ("cpp26_pack", 26)])
 def test_cpp_versions(course, tmp_path, slug, standard):
     # The board runs C++20. Check the older solutions in their original modes
     # and the complete local experiments on toolchains implementing each feature.
     compiler = ["c++", f"-std=c++{standard}", "-pedantic-errors", "-x", "c++", "-"]
-    if standard > 20:
-        feature = {23: "__cpp_lib_expected", 26: "__cpp_pack_indexing"}[standard]
+    needs = {("cpp_format", 20): ["__cpp_lib_format"], ("cpp23_expected", 23): ["__cpp_lib_expected"],
+             ("cpp23_tour", 23): ["__cpp_lib_print", "__cpp_lib_ranges_to_container", "__cpp_lib_ranges_enumerate"],
+             ("cpp26_pack", 26): ["__cpp_pack_indexing"]}.get((slug, standard), [])
+    if needs:
         probe = subprocess.run([*compiler, "-dM", "-E"], input="#include <version>\n",
                                capture_output=True, text=True)
-        if probe.returncode or feature not in probe.stdout:
-            pytest.skip(f"compiler does not advertise {feature} in C++{standard} mode")
+        missing = [feature for feature in needs if feature not in probe.stdout]
+        if probe.returncode or missing:
+            pytest.skip(f"compiler does not advertise {missing} in C++{standard} mode")
     if standard < 20:
         source = course.references(slug)["cpp"].read_text()
         subprocess.run([*compiler, "-fsyntax-only"], input=source, text=True, check=True)
@@ -228,6 +235,9 @@ def test_cpp_versions(course, tmp_path, slug, standard):
     result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
     if slug == "cpp26_pack":
         assert result.stdout.strip() == ("pack indexing" if standard == 26 else "tuple fallback")
+    if slug in ("cpp_format", "cpp23_tour"):
+        [printed] = re.findall(r"prints `([^`]*)`", course.statement(slug))
+        assert result.stdout.rstrip() == printed
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node for the reader")
