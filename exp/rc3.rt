@@ -62,7 +62,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.dock.crate.given use run-given
 from std.Option use some
 
-abbrev pub main {𝓁} : run-given {𝓁}
+abbrev pub run {𝓁} : run-given {𝓁}
 run = record {
   with_level-next-ghosts = record { level = some 1 };
   with_level-total-ghosts = record { level = some 0 };
