@@ -3,7 +3,8 @@ pub fn solve(yard: u8, dock: u8) -> u8 {
         yard: &std::sync::Mutex<u8, std::sync::Leveled>,
         dock: &std::sync::Mutex<u8, std::sync::Leveled>,
     )
-        total_if { (yard.now ≡ specs.some 1) × (dock.now ≡ specs.some 0) × specs.MayLock yard.now this-call.lock_limit }
+        requires { specs.InOrder yard.now dock.now }
+        total_if { specs.MayLock yard.now this-call.lock_limit }
         panics_only_if { ⊥ }
     {
         let mut from = yard.lock();
@@ -19,7 +20,8 @@ pub fn solve(yard: u8, dock: u8) -> u8 {
         yard: &std::sync::Mutex<u8, std::sync::Leveled>,
         dock: &std::sync::Mutex<u8, std::sync::Leveled>,
     )
-        total_if { (yard.now ≡ specs.some 1) × (dock.now ≡ specs.some 0) × specs.MayLock yard.now this-call.lock_limit }
+        requires { specs.InOrder yard.now dock.now }
+        total_if { specs.MayLock yard.now this-call.lock_limit }
         panics_only_if { ⊥ }
     {
         let mut to = yard.lock();
@@ -45,9 +47,14 @@ pub fn solve(yard: u8, dock: u8) -> u8 {
 fn main() { println!("{}", solve(9, 3)); }
 
 //@ specs/Lib.antt
-mod specs {𝓁} where
+mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
 pub from Rattle.std.specs use MayLock
-pub from std.Option use some
+
+abbrev pub InOrder : Option ℕ → Option ℕ → Type 0
+InOrder yard dock = (yard ≡ some 1) × (dock ≡ some 0)
 
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
@@ -57,6 +64,6 @@ from std.Option use some
 
 abbrev pub solve {𝓁} : solve-given {𝓁}
 solve = record {
-  with_level-yard_count-ghosts = λ _. record { level = some 1 };
-  with_level-dock_count-ghosts = λ _. record { level = some 0 };
+  with_level-yard_count-ghosts = record { level = some 1 };
+  with_level-dock_count-ghosts = record { level = some 0 };
 }

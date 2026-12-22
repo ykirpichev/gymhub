@@ -1,11 +1,12 @@
 use std::sync::{Leveled, Mutex};
 
 fn move_one(yard: &Mutex<u8, Leveled>, dock: &Mutex<u8, Leveled>)
-    total_if { (yard.now ≡ specs.some 1) × (dock.now ≡ specs.some 0) × specs.MayLock yard.now this-call.lock_limit }
+    requires { specs.InOrder yard.now dock.now }
+    total_if { specs.MayLock yard.now this-call.lock_limit }
     panics_only_if { ⊥ }
 {
-    let mut to = dock.lock();
     let mut from = yard.lock();
+    let mut to = dock.lock();
     if *from > 0 && *to < 255 {
         *from = *from - 1;
         *to = *to + 1;
@@ -33,9 +34,14 @@ fn main() {
 }
 
 //@ specs/Lib.antt
-mod specs {𝓁} where
+mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
 pub from Rattle.std.specs use MayLock
-pub from std.Option use some
+
+abbrev pub InOrder : Option ℕ → Option ℕ → Type 0
+InOrder yard dock = (yard ≡ some 1) × (dock ≡ some 0)
 
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget

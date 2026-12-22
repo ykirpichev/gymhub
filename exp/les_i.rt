@@ -1,7 +1,8 @@
 use std::sync::{Leveled, Mutex};
 
 fn move_one(yard: &Mutex<u8, Leveled>, dock: &Mutex<u8, Leveled>)
-    total_if { (yard.now ≡ specs.some 1) × (dock.now ≡ specs.some 0) × specs.MayLock yard.now this-call.lock_limit }
+    requires { (yard.now ≡ specs.some 1) × (dock.now ≡ specs.some 0) }
+    total_if { specs.MayLock yard.now this-call.lock_limit }
     panics_only_if { ⊥ }
 {
     let mut from = yard.lock();
@@ -33,7 +34,7 @@ fn main() {
 }
 
 //@ specs/Lib.antt
-mod specs {𝓁} where
+mod specs where
 pub from Rattle.std.specs use MayLock
 pub from std.Option use some
 
