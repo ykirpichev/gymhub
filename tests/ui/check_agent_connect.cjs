@@ -132,7 +132,7 @@ function noMarks() {
       await page.locator('[data-setup-backend="ref"]').waitFor();
       assert.equal(await page.locator('[data-client="ref"]').inputValue(), "sdk");
       let args = argv(await block("ref", 0));
-      assert.deepEqual(args, [TOKEN, "--url", URL1, "--model", "claude:claude-opus-5-5"]);
+      assert.deepEqual(args, [TOKEN, "--url", URL1, "--model", "claude:claude-opus-5-6"]);
       assert.match(await block("ref", 0), /gymhub-agent\[claude\]/);
 
       // A custom endpoint: nothing to copy until every field is valid; never a fallback to Claude.
@@ -250,7 +250,7 @@ function noMarks() {
       await page.locator('[data-client="*"]').selectOption("sdk");
       assert.equal(await focused(), "client/*");
       args = argv(await block("*", 0));
-      assert.deepEqual(args.slice(1), ["--url", URL1, "--swarm", "--model", "claude:claude-opus-5-5"]);
+      assert.deepEqual(args.slice(1), ["--url", URL1, "--swarm", "--model", "claude:claude-opus-5-6"]);
       await page.locator('[data-setup-backend="*"]').selectOption("openai");
       await page.locator('[data-setup-model="*"]').fill("gpt-5.5-mini");
       assert.deepEqual(argv(await block("*", 0)).slice(1), ["--url", URL1, "--swarm", "--model", "openai:gpt-5.5-mini"]);
