@@ -2301,7 +2301,7 @@ async function route() {
     const guided = pathFor(state.practicePaths, location.hash);
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
     if (guided || parts[0] === "gyms" || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
-    const section = guided ? "gyms" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["arena", "challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "scenarios", "scenario", "skills", "replay", "workspace"].includes(parts[0]) ? "gyms" : "home";
+    const section = guided ? "gyms" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "arena", "scenarios", "scenario", "skills", "replay", "workspace"].includes(parts[0]) ? "gyms" : "home";
     highlightNav(section);
     if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
     else if (parts[0] === "admin") await renderAdmin();
@@ -2323,13 +2323,7 @@ async function route() {
     else if (parts[0] === "plans") await studyPlans.render(parts);
     else if (parts[0] === "papers") await paperPaths.render(parts);
     else if (parts[0] === "compute") await renderCompute();
-    else if (["tasks","arena"].includes(parts[0]) && parts[1] === "review") await collaborationGym.render(parts);
-    else if (["tasks","arena"].includes(parts[0]) && parts[1] === "boxoffice") await boxOffice.render(parts);
-    else if (parts[0] === "tasks" && parts[1] === "engineering") await engineeringGym.render(parts[2], parts[3]);
-    else if (parts[0] === "tasks" && parts[1] === "benchmarks") await agentBench.render(parts[2]);
-    else if (parts[0] === "tasks" && parts[1] === "lab") visualLabs.render(parts[2]);
-    else if (parts[0] === "tasks" && parts[1] === "drill") renderDrill(parts[2]);
-    else if (parts[0] === "tasks") location.replace("#/gyms");
+    else if (["tasks", "arena"].includes(parts[0])) location.replace("#/gyms"); // Old links to simulations and Arena.
     else if (parts[0] === "workspace" && (parts.length === 2 || parts[2] === "attempt") && state.me.env_tasks && state.me.hosted_agents)
       await renderHostedWorkspace(parts[1], parts[2] === "attempt");
     else if (parts[0] === "task" && parts.length === 3 && state.me.env_tasks) await renderEnvTask(parts[1], parts[2]);
@@ -2338,7 +2332,7 @@ async function route() {
     else if (parts[0] === "scenario" && parts.length === 2 && state.me.env_tasks) await renderScenario(parts[1]);
     else if (parts[0] === "replay" && parts.length === 2 && state.me.env_tasks) await renderSharedReplay(parts[1]);
     else if (parts[0] === "challenge" && state.me.env_tasks) await renderEnvChallenge(parts[1] || "current");
-    else if (parts[0] === "arena" || parts[0] === "challenge") await agentBench.arena(parts[1], parts[2]);
+    else if (parts[0] === "challenge") location.replace("#/gyms");
     else if (parts[0] === "teams" && state.me.env_tasks) await renderEnvTeams();
     else if (parts[0] === "profile" && state.me.env_tasks) await renderEnvProfile(parts[1] || "");
     else if (parts[0] === "team-join" && parts.length === 2 && state.me.env_tasks) await renderEnvTeamJoin(parts[1]);
@@ -2487,7 +2481,8 @@ function publicBookmark() {
     const [, gym, slug] = course;
     path = "/gyms/" + flashCourse.runtime(gym, slug) + (slug ? "/" + slug : "");
   } else if (hash === "#/papers") path = "/papers";
-  else if (/^#\/(papers|tasks|arena)(\/|$)/.test(hash)) path = "/guest" + hash;
+  else if (/^#\/papers(\/|$)/.test(hash)) path = "/guest" + hash;
+  else if (/^#\/(tasks|arena)(\/|$)/.test(hash)) path = "/gyms";
   if (!path) return false;
   location.replace(path);
   return true;
@@ -2612,7 +2607,7 @@ function tryChallengeLink() {
 
 function landingSections(config, joining) {
   const source = config.source_url || "";
-  return `${joining ? "" : learningPreview(true) + computePreview(true) + paperPaths.feature(true)}
+  return `${joining ? "" : paperPaths.feature(true) + learningPreview(true) + computePreview(true)}
   <section class="landing">
     <details class="fold"><summary>Explore the course catalog</summary>
       <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading courses…</p></div>
@@ -2655,7 +2650,7 @@ function renderNoAccess(email, message) {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Solve hard problems with AI agents.</p>
+        <p class="landing-tagline">Understand a paper. Then build its key idea.</p>
         ${tryChallengeLink()}
         <p>You are signed in as <b>${esc(email || "an unknown account")}</b>.</p>
         <p class="signin-error">${esc(message || "This board is invite-only.")}</p>

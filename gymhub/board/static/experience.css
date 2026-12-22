@@ -543,7 +543,7 @@ body:has(.landing-hero:not(.joining)) .landing-nav {
 .path-gym { display: flex; align-items: flex-start; gap: 10px; text-decoration: none; padding: 10px; border-radius: 11px; }
 .path-gym:hover, .path-gym:focus-visible { background: var(--bg); }
 .path-gym .studio-mark { width: 36px; height: 36px; border-radius: 10px; margin-top: 1px; }
-:is(.plan-tools, .catalog, .open-arena) .studio-mark.purple { background: color-mix(in srgb, #8b5cf6 16%, var(--panel)); color: color-mix(in srgb, #9065fc 70%, var(--text)); }
+:is(.plan-tools, .catalog) .studio-mark.purple { background: color-mix(in srgb, #8b5cf6 16%, var(--panel)); color: color-mix(in srgb, #9065fc 70%, var(--text)); }
 .path-gym svg { width: 19px; height: 19px; }
 .path-gym b { display: block; line-height: 1.35; font-weight: 600; letter-spacing: -.012em; }
 .path-gym small { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }

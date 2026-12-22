@@ -1,7 +1,6 @@
 {
 "tests/test_account.py": 6,
 "tests/test_account_envtasks.py": 1,
-"tests/test_agent_bench.py": 17,
 "tests/test_agent_connect_ui.py": 1,
 "tests/test_agent_docker_inventory.py": 7,
 "tests/test_agent_review_ui.py": 1,
@@ -56,7 +55,6 @@
 "tests/test_benchmark_worker_artifacts.py": 6,
 "tests/test_board_auth.py": 12,
 "tests/test_board_image.py": 3,
-"tests/test_boxoffice.py": 4,
 "tests/test_browser_examples.py": 32,
 "tests/test_chip_design.py": 13,
 "tests/test_choice_balance.py": 7,
@@ -249,7 +247,6 @@
 "tests/test_store_id_pages.py": 33,
 "tests/test_study_scratch.py": 13,
 "tests/test_sync.py": 6,
-"tests/test_team_missions.py": 14,
 "tests/test_team_replay_ui.py": 1,
 "tests/test_tensor_cases.py": 5,
 "tests/test_terminalbench_harbor_parity.py": 45,

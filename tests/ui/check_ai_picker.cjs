@@ -40,8 +40,8 @@ async function check(browser, base, width) {
     }
     await route.fulfill({contentType:"application/x-ndjson", body:[{text:"An answer."}, {done:true}].map(x => JSON.stringify(x) + "\n").join("")});
   });
-  await page.goto(base + "/#/tasks/drill/double-charge");
-  const line = page.locator(".drill-code pre span").nth(2);
+  await page.goto(base + "/#/plans/debug/votes");
+  const line = page.locator(".case-source pre span").nth(2);
   await line.evaluate(el => getSelection().selectAllChildren(el));
   await page.locator(".selection-tutor").click();
   const panel = page.locator(".excerpt-panel.front");

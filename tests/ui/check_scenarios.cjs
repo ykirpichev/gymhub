@@ -14,13 +14,13 @@ const base = process.argv[2], out = process.argv[3];
     await page.goto(base + "/#/tasks");
     await page.getByRole("link", { name: /Scenarios · Lead and review/ }).click();
     await page.waitForSelector(".scenario-list li");
-    assert.equal(await page.locator(".scenario-list > li").count(), 5);
+    assert.equal(await page.locator(".scenario-list > li").count(), 4);
     await shot(`list-${name}.png`);
     // filter
-    await page.selectOption("select[name=category]", "Cost challenge");
+    await page.selectOption("select[name=category]", "Code review");
     await page.waitForFunction(() => document.querySelectorAll(".scenario-list > li").length === 1);
     await page.selectOption("select[name=category]", "");
-    await page.waitForFunction(() => document.querySelectorAll(".scenario-list > li").length === 5);
+    await page.waitForFunction(() => document.querySelectorAll(".scenario-list > li").length === 4);
     // open the incident, decide wrong first, by keyboard
     await page.getByRole("link", { name: "The gateway won't come back", exact: true }).click();
     await page.waitForSelector(".scenario-decision");
@@ -43,14 +43,6 @@ const base = process.argv[2], out = process.argv[3];
     await page.getByRole("link", { name: /Continue in the task/ }).click();
     await page.waitForURL(/#\/task\/terminal\/retry_storm/);
     await page.locator("#env-work").waitFor();  // let the task page finish before leaving it
-    // cost challenge
-    await page.goto(base + "/#/scenario/cost-one-dollar");
-    await page.waitForSelector(".scenario-decision");
-    await page.getByLabel(/Small model drafts/).check();
-    await page.getByRole("button", { name: name === "desktop" ? "Decide" : "Try another answer" }).click();
-    await page.waitForSelector("#scenario-outcome h3");
-    assert.match(await page.locator("#scenario-outcome").innerText(), /Right on the first try/);
-    if (name === "desktop") await shot(`cost-after-${name}.png`);
     await page.goto(base + "/#/scenarios");
     await page.waitForSelector(".scenario-list li");
     assert.match(await page.locator(".practice-intro").innerText(), /Continue · The gateway won't come back/);

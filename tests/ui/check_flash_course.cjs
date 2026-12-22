@@ -18,7 +18,6 @@ async function check(browser, base, width) {
   await course.waitFor();
   assert.equal(await page.locator('.gym-row[href="#/gym/flash-kernels"]').count(), 0);
   const courseText = await course.innerText();
-  assert.equal(await page.locator('.task-card[href="#/tasks/benchmarks/flash"]').count(), 1);
   await page.locator("#task-format").selectOption("papers");
   assert.equal(await page.locator('.task-card[href^="#/gym/flash-attention/study/"]').count(), 4);
   await page.locator('.task-card[href="#/gym/flash-attention/study/version_map"]').waitFor();
