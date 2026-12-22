@@ -90,8 +90,12 @@ def publish_bundles(store: Store, folder: Path) -> dict[str, list[str]]:
         return out
     bundles = sorted(env_dir.glob("*.tar.gz"))
     # Every board instance runs this when it starts (Cloud Run starts them often): an unchanged set of
-    # bundles costs one read, not a read and a write per task. A deploy (K_REVISION) publishes again.
-    digest = hashlib.sha256(os.environ.get("K_REVISION", "").encode())
+    # bundles costs one read. On staging, revisions change several times per deploy.
+    # Keep the list across revisions until either the bundles or publisher change.
+    if os.environ.get("GYMHUB_STORE_PREFIX") == "staging-":
+        digest = hashlib.sha256(Path(__file__).read_bytes())
+    else:
+        digest = hashlib.sha256(os.environ.get("K_REVISION", "").encode())
     complete = True
     for bundle in bundles:
         digest.update(bundle.name.encode() + b"\0" + hashlib.sha256(bundle.read_bytes()).digest())

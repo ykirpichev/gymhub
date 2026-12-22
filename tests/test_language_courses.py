@@ -44,13 +44,13 @@ def test_activities(course):
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
         "cpp": 115,
-        "rust": 76,
-        "python": 97,
+        "rust": 79,
+        "python": 98,
         "rattle": 114,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
-    ladder = {"python": ["fence_length", "clock_parts", "count_slow", "log_line", "retry_waits", "duration_part", "parse_duration", "sum_lines", "low_stock", "cart_total", "box_office", "rate_limiter", "error_messages", "first_errors", "merge_logs", "expense_storage", "expense_report", "expense_cli", "download_log", "import_log", "run_build", "status_page"],
+    ladder = {"python": ["fence_length", "clock_parts", "bill_shipping", "count_slow", "log_line", "retry_waits", "duration_part", "parse_duration", "sum_lines", "low_stock", "cart_total", "box_office", "rate_limiter", "error_messages", "first_errors", "merge_logs", "expense_storage", "expense_report", "expense_cli", "download_log", "import_log", "run_build", "status_page"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "split_borrows",
                        "rust_text", "utf8_prefix", "rust_patterns", "stack_machine", "rust_result", "retry_setting", "rust_iterators", "peak_window",
                        "rust_lifetimes", "rust_traits", "rule_objects", "rule_check", "generic_bounds", "key_extremes",
@@ -506,6 +506,8 @@ def test_python_lesson_programs(course, tmp_path):
 # One plausible wrong or slow solution per lab whose tests are easy to weaken by accident:
 # (lab, [(text in the reference solution, replacement)]).
 PYTHON_MUTANTS = [
+    ("bill_shipping", [("lines = prices + [shipping]", "prices.append(shipping)\n    lines = prices")]),
+    ("bill_shipping", [("shipping=500", "shipping")]),
     ("error_messages", [(r'.rstrip("\n")', "")]),
     ("fix_usage_report", [("len(durations) // 2", "len(durations) // 3")]),
     ("repair_invoice", [("amount >= 10", "amount > 10")]),

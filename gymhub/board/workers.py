@@ -15,6 +15,7 @@ runners/{id}   heartbeat (what the Compute page shows)
 
 import hashlib
 import hmac
+import logging
 import secrets
 import threading
 import time
@@ -67,8 +68,50 @@ _user_activity_written: dict[tuple[int, str], float] = {}  # (store, uid) -> whe
 _idle_checked: dict[str, tuple[float, bool]] = {}  # last idle queue check and whether board jobs can wake it
 # On-demand hosts poll each second while busy, even with a backlog only other machines can run.
 STAGING_RESCAN_SECONDS = 30
+STAGING_MARKER_SECONDS = 10  # less than the Modal host's 20 second idle exit
 _staging_misses: dict[str, tuple[float, str, list[str], dict]] = {}
+_staging_marker: tuple[float, str | None] = (0, None)
+_stop_marker_watch = None
 _heartbeats: dict[str, tuple[float, dict, dict]] = {}  # worker id -> (when written, its fields, the doc written)
+
+
+def watch_staging_work():
+    """One metered marker listener per staging worker service, shared by every busy host."""
+    global _stop_marker_watch
+    if (not guard.Fuse.staging() or os.environ.get("GYMHUB_SURFACE") != "workers"
+            or _stop_marker_watch is not None):
+        return
+
+    def changed(doc):
+        global _staging_marker
+        _staging_marker = (time.monotonic() + STAGING_MARKER_SECONDS, (doc or {}).get("rev"))
+
+    try:
+        _stop_marker_watch = _store().watch_doc("board_cache", "work", changed)
+    except Exception:
+        # The synchronous marker read remains available if the listener cannot start.
+        logging.getLogger(__name__).exception("Unable to watch staging work marker")
+
+
+def stop_staging_watch():
+    global _stop_marker_watch, _staging_marker
+    if _stop_marker_watch is not None:
+        _stop_marker_watch()
+        _stop_marker_watch = None
+    _staging_marker = (0, None)
+    _staging_misses.clear()
+
+
+def _work_marker(store):
+    """Fall back to a direct read before an idle host can exit if the stream stalls."""
+    global _staging_marker
+    cached = _staging_marker
+    if cached[1] and time.monotonic() < cached[0]:
+        return cached[1]
+    marker = (store.get("board_cache", "work") or {}).get("rev")
+    if _stop_marker_watch is not None and _staging_marker is cached:
+        _staging_marker = (time.monotonic() + STAGING_MARKER_SECONDS, marker)
+    return marker
 
 
 def _store():
@@ -572,7 +615,7 @@ def lease(body: LeaseRequest, worker: Worker | None = Depends(_lease_worker)):
         return {"job": None, "poll_ms": IDLE_POLL_MS}
     store = _store()
     poll_ms = poll_interval_ms(worker)
-    # An on-demand host (one with a wake link) must see newly queued work on its next poll.
+    # An on-demand host (one with a wake link) must not wait for the idle scan.
     woken = worker.owner_is_admin and bool((_worker_capabilities(store, worker.id) or {}).get("wake_url"))
     idle = poll_ms == IDLE_POLL_MS and not pools_enabled() and not woken
     revision = store.work_revision()
@@ -590,10 +633,10 @@ def lease(body: LeaseRequest, worker: Worker | None = Depends(_lease_worker)):
     capabilities = _worker_capabilities(store, worker.id)
     marker = None
     if woken and guard.Fuse.staging():
-        # Every enqueue and requeue atomically replaces this marker. Read it before scanning,
-        # without the idle workers' five-minute cache. A miss can only defer another scan.
-        marker = (store.get("board_cache", "work") or {}).get("rev")
+        # Every enqueue and requeue atomically replaces this marker. Notifications can
+        # only suppress empty polls. Even a stalled watch cannot extend the rescan deadline.
         miss = _staging_misses.get(worker.id)
+        marker = _work_marker(store)
         if (marker and miss and time.monotonic() < miss[0]
                 and miss[1:] == (marker, body.gyms, capabilities)):
             return {"job": None, "poll_ms": _next_poll(worker.id, poll_ms, False)}
@@ -627,8 +670,16 @@ def _lease_scopes(worker: Worker, capabilities: dict | None) -> list[dict] | Non
     workers only, `_lease_rules` lets a machine take its owner's jobs, and an admin's task host also
     anyone's environment jobs (`env`: verifications and browser workspaces); so only those are read.
     The cloud GPU fallback takes anyone's GPU runs, and with pools on machines may be shared: both
-    still read the whole queue, as does every machine once every FULL_SCAN_SECONDS (a job with no
+    normally read the whole queue, as does every admin machine once every FULL_SCAN_SECONDS (a job with no
     submitter, from before sign-in, is an admin machine's)."""
+    if worker.owner_is_admin and guard.Fuse.staging() and gpufallback.is_fallback_host(capabilities):
+        # A Modal host cannot validate ordinary course uploads. Leave that backlog
+        # out of its queries. Session jobs have env=True, older verifications may not.
+        scopes = [{"action": action} for action in sorted(gpufallback.ACTIONS)]
+        scopes.extend([{"env": True}, {"action": "verify_env"}])
+        if (capabilities or {}).get("rattle_modal"):
+            scopes.append({"action": "validate", "gym": "rattle"})
+        return scopes
     if pools_enabled() or gpufallback.is_fallback_host(capabilities):
         return None
     stamp = time.time()

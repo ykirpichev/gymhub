@@ -189,7 +189,7 @@ def test_sequence_and_parallel_boundaries(course):
     assert gym.load("utf8_length").reference([195, 169]) == 1
     assert gym.load("utf8_length").reference([195]) == 255
     assert gym.load("parse_label").reference([48], 91) == 0
-    assert gym.load("sorted_rank").reference([0] * 256, 1) == 255
+    assert gym.load("sorted_rank").reference([0] * 256, [1, 0]) == [255, 0]
     assert gym.load("stack_check").reference([1, 2, 3, 4]) == 0
     assert gym.load("parallel_peak").reference([]) == 0
     assert gym.load("channel_job").reference([8, 2, 6], 6) == 14
@@ -524,8 +524,22 @@ def test_hosted_rattle_leases_use_the_proof_grader(course, action, monkeypatch):
     job = {"id": "id", "action": action, "gym": "rattle", "lang": "rattle" if action != "validate" else "",
            "isolated": True, "requires": packages.requirements(course), "bundle": {"sha": "a" * 64}}
     monkeypatch.setattr(bundles, "ensure", lambda *args: course.root)
-    monkeypatch.setattr(modal_rattle, "run", lambda *args: ("verified", True, 0, {"ok": True}))
-    final = modalhost._run(job, None, course.root, None, print)
+    monkeypatch.setenv("GYMHUB_MODAL_APP", "gymhub-taskhost-staging")
+    clock = SimpleNamespace(monotonic=lambda: stamp)
+    monkeypatch.setattr(modal_rattle, "time", clock)
+    stamp = 0
+    updates = []
+
+    def verify(adapter, job, update, timeout):
+        nonlocal stamp
+        for stamp in range(0, 60, 3):
+            update("checking")
+        return "verified", True, 0, {"ok": True}
+
+    monkeypatch.setattr(modal_rattle, "run", verify)
+    backend = SimpleNamespace(update=lambda *_: updates.append(stamp))
+    final = modalhost._run(job, backend, course.root, None, print)
+    assert updates == list(range(0, 60, 15 if action == "validate" else 3))
     assert final["ok"] and final["host"] == "Modal Rattle"
     assert final["usage"]["kind"] == "cpu" and final["usage"]["memory_mb"] == 16384
     assert ("result" in final) == (action == "validate")
