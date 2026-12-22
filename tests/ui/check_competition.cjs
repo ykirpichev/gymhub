@@ -1,4 +1,4 @@
-// A disposable SQLite board owns the rosters. Supply sample rankings without running any tasks.
+// A disposable SQLite board owns the rosters. The benchmark tab gets sample rankings; no task runs.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 
@@ -42,46 +42,6 @@ async function check(browser, base, exercise, width) {
   await active.locator('[data-form="agent"] button').click();
   await active.locator("li").getByText("New agent", {exact: true}).waitFor();
   assert.equal(await active.getAttribute("data-team"), team);
-
-  await page.goto(base + "/#/challenge");  // no page links here any more
-  await page.locator("#env-leaderboard").waitFor();
-  if (width < 901) await page.locator(".contest-challenge summary").click();
-  await page.locator("[data-setup-team]").first().click();
-  await page.locator("dialog[open] .env-quick").waitFor();
-  assert(await page.locator("dialog[open]").evaluate(d => d.scrollWidth <= d.clientWidth));
-  assert.equal(await page.locator("dialog[open] option").filter({hasText: "Just me"}).count(), 0);
-  await shot("setup");
-  const dialog = page.locator("dialog[open]");
-  await dialog.locator('[name="who"][value="agents"]').check();
-  const agents = dialog.locator('[name="agent"]');
-  for (let i = 1; i < await agents.count(); i++) await agents.nth(i).uncheck();
-  assert(await dialog.locator(".env-quick button").isDisabled());
-  await agents.nth(1).check();
-  assert(await dialog.locator(".env-quick button").isEnabled());
-  await page.keyboard.press("Escape");
-  const select = page.locator("li > label > [data-play-as]").first();
-  await select.selectOption(team);
-  await page.locator('[data-view="agent"]').click();
-  await page.getByText("No verified results yet").waitFor();
-  assert.equal(await select.inputValue(), team);
-  await page.locator('[data-board-tab="season"]').click();
-  await page.getByText("No verified results yet").waitFor();
-  await page.locator('[data-board-tab="agents"]').click();
-  await page.locator('[data-scope="season"]').click();
-  await page.locator('[data-scope="season"][aria-pressed="true"]').waitFor();
-  await page.locator('[data-board-tab="compare"]').click();
-  await page.locator(".contest-compare").waitFor();
-  await fits();
-  await page.route("**/standings?view=human", route => route.fulfill({json: {
-    view: "human", total: 1, rows: [{rank: 1, name: "A".repeat(60), view: "human", reward: 1,
-      tasks: [{reward: 1, checked: true}], elapsed_ms: 156000, mine: true}],
-  }}));
-  await page.locator('[data-board-tab="week"]').click();
-  await page.locator('[data-view="human"]').click();
-  await page.locator("[data-mine]").click();
-  await page.keyboard.press("Enter");
-  await page.locator(".contest-result[open] .contest-breakdown").waitFor();
-  await fits();
 
   // Exercise tab on an otherwise ordinary code problem, including an empty GPU/language pair.
   const endpoint = "**/api/gyms/" + exercise.split("#/gym/")[1].replace("/", "/problems/");

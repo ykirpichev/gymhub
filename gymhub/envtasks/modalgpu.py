@@ -72,7 +72,7 @@ def hardware() -> str:
 def capabilities() -> dict:
     """What the host adds to its heartbeat when it grades GPU runs (the board routes by these)."""
     return {"gpus": [{"name": hardware(), "compute_capability": None, "memory_gb": None}], "tools": ["nvcc"],
-            "bundles": True, "gpu_fallback": gpu(), "flash_gpus": list(flashgpu.DEVICES), "python_fallback": True,
+            "bundles": True, "gpu_fallback": gpu(), "flash_gpus": list(flashgpu.ALL), "python_fallback": True,
             "python_scratch": True}
 
 
@@ -112,17 +112,21 @@ def grade(job: dict, backend, log=print) -> dict:
     native = flashgpu.selected(job)
     if flashgpu.targets(job) and not native:
         return _error("Choose a compatible GPU for this lab in Run on.\n")
-    if (job.get("target") or {}).get("cloud") in flashgpu.DEVICES and not native:
+    if (job.get("target") or {}).get("cloud") in flashgpu.ALL and not native:
         return _error("Unsupported GPU target for this exercise.\n")
-    timeout = flashgpu.MAX_SECONDS - 3 if native else TIMEOUTS[action]
+    pair = native == flashgpu.PAIR
+    box = flashgpu.limits(native) if native else {"seconds": TIMEOUTS[action] + GRACE_S, "cpu": CPU, "memory_mb": MEMORY_MB}
+    timeout = box["seconds"] - 3 if native else TIMEOUTS[action]
     options = {**(job.get("options") or {}), "action": action}
-    cpu_only = lang == "python" and (job.get("requires") or {}).get("gpu") is False
+    if pair:  # NCCL needs a GPU for each process, so only the two-process case fits
+        options.update(cases=[{"world_size": 2, "_name": "2 NCCL ranks"}], only_custom=True)
+    cpu_only = not pair and lang == "python" and (job.get("requires") or {}).get("gpu") is False
     if native and cpu_only:
         return _error("Native attention requires a GPU.\n")
     kind = "cpu" if cpu_only else "gpu"
     model = native or gpu()
-    device = "CPU" if cpu_only else f"{GPU_NAMES.get(model, model)} GPU"
-    label = "CPU (Modal)" if cpu_only else (f"NVIDIA {native} (Modal)" if native else hardware())
+    device = "CPU" if cpu_only else "pair of Tesla T4 GPUs" if pair else f"{GPU_NAMES.get(model, model)} GPU"
+    label = "CPU (Modal)" if cpu_only else flashgpu.hardware(native) if native else hardware()
     header = f"[graded on a cloud {device}]\n"
     with tempfile.TemporaryDirectory(prefix="gymhub-grade-") as tmp:
         folder = Path(tmp) / "work"
@@ -132,6 +136,7 @@ def grade(job: dict, backend, log=print) -> dict:
                     or job.get("target") != {"cloud": "CPU" if cpu_only else gpu()}):
                 return _error("Invalid Python scratchpad target.\n")
             timeout = SCRATCH_SECONDS
+            box["seconds"] = timeout + GRACE_S
             header = f"[Python scratchpad · {label}]\n"
             (folder / "cell.py").write_text(job["code"], encoding="utf-8")
             (folder / "scratch.py").write_text(SCRATCH_MAIN, encoding="utf-8")
@@ -149,16 +154,17 @@ def grade(job: dict, backend, log=print) -> dict:
         work = _tar(folder)
     env = {"POOL_WORK": "/work", "POOL_OUTPUTS": "/outputs", "PYTHONDONTWRITEBYTECODE": "1", "GYM_SANDBOX": "1",
            "NO_COLOR": "1", "TERM": "dumb", "GPU_GYM_CACHE": "/tmp/cache/gpu", "TRITON_CACHE_DIR": "/tmp/cache/triton",
-           "TORCH_EXTENSIONS_DIR": "/tmp/cache/torch_extensions", "HOME": "/tmp"}
+           "TORCH_EXTENSIONS_DIR": "/tmp/cache/torch_extensions", "HOME": "/tmp",
+           **({"GYMHUB_RANK_DEVICE": "cuda", "GYMHUB_RANK_SECONDS": str(flashgpu.PAIR_RANK_SECONDS)} if pair else {})}
     started = time.monotonic()
     try:
         import modal
 
         app = modal.App.lookup(app_name(), create_if_missing=True)
         sandbox = modal.Sandbox.create(
-            *MAIN, app=app, image=modal.Image.from_registry(image()), cpu=CPU, memory=MEMORY_MB,
+            *MAIN, app=app, image=modal.Image.from_registry(image()), cpu=box["cpu"], memory=box["memory_mb"],
             **({} if cpu_only else {"gpu": flashgpu.DEVICES.get(model, model)}),
-            block_network=True, timeout=flashgpu.MAX_SECONDS if native else timeout + GRACE_S, tags={"gymhub": kind, "job": str(job.get("id", ""))[:60]})
+            block_network=True, timeout=box["seconds"], tags={"gymhub": kind, "job": str(job.get("id", ""))[:60]})
     except Exception as exc:  # noqa: BLE001 - ours, not the submission's
         log(f"job {job.get('id')}: no {kind} sandbox: {exc}")
         return _error(f"{header}The cloud {device} could not start ({type(exc).__name__}). Nothing was graded; try again.\n")
@@ -189,7 +195,7 @@ def grade(job: dict, backend, log=print) -> dict:
     except Exception as exc:  # noqa: BLE001
         log(f"job {job.get('id')}: sandbox failed: {exc}")
         return {**_error(f"{header}{text}\nThe cloud {device} failed while grading ({type(exc).__name__}). Try again.\n"),
-                "usage": _usage(started, kind, model)}
+                "usage": _usage(started, kind, model, box)}
     finally:
         try:
             sandbox.terminate()
@@ -197,13 +203,16 @@ def grade(job: dict, backend, log=print) -> dict:
             pass
     seconds = time.monotonic() - started
     footer = "\nStopped from the board.\n" if stopped else f"\n[{label}, {seconds:.0f} s]\n"
+    if pair and not stopped and exit_code not in (0, 1):  # the grader itself ends with 0 or 1
+        footer = ("\nThe two GPUs stopped before the check finished. This run says nothing about your code. Try again.\n"
+                  if seconds < timeout else f"\nThe run reached its limit of {box['seconds']} s. Look for ranks that wait for each other.\n") + footer
     final = {"status": "done", "ok": not stopped and exit_code == 0, "exit_code": exit_code,
-             "output": header + text + footer, "hardware": label, "usage": _usage(started, kind, model)}
+             "output": header + text + footer, "hardware": label, "usage": _usage(started, kind, model, box)}
     if progress is not None and isinstance(progress, dict):
         final["user_progress"] = progress
     return final
 
 
-def _usage(started: float, kind: str, model: str) -> dict:
+def _usage(started: float, kind: str, model: str, box: dict) -> dict:
     return {"kind": kind, **({"gpu": model} if kind == "gpu" else {}),
-            "seconds": round(min(time.monotonic() - started, flashgpu.MAX_SECONDS if model in flashgpu.DEVICES else 86400), 3), "cpu": CPU, "memory_mb": MEMORY_MB}
+            "seconds": round(min(time.monotonic() - started, box["seconds"] if model in flashgpu.ALL else 86400), 3), "cpu": box["cpu"], "memory_mb": box["memory_mb"]}

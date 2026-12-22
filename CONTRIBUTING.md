@@ -73,15 +73,10 @@ npm install --no-save --no-package-lock --prefix .cache/pytest-pw playwright@1.6
 python -m pip install --target .cache/pytest-java 'jdk4py>=21'
 curl -fL https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.23.0.jar \
   -o .cache/cloud-firestore-emulator-v1.23.0.jar
-
-# The SWE-bench tests use synthetic logs and check the exact upstream revision.
-git clone --depth=1 --revision=87ab1f6ced28f75ba73ca899dc759b019310944a \
-  https://github.com/SWE-bench/SWE-bench.git .cache/pytest-swebench
-python -m pip install -e .cache/pytest-swebench
 ```
 
 Pytest verifies the emulator checksum before launch and stops the process at exit.
-Existing `FIRESTORE_EMULATOR_HOST`, `NODE_PATH` and `GYMHUB_SWEBENCH_CHECKOUT` settings take precedence.
+Existing `FIRESTORE_EMULATOR_HOST` and `NODE_PATH` settings take precedence.
 
 Tests that need CUDA skip themselves. `tests/test_ui.py` opens the board in headless Chromium and needs Node and Playwright. The pool's Postgres tests run when `POOL_TEST_POSTGRES` points at a database (see `CLAUDE.md`).
 

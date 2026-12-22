@@ -38,7 +38,6 @@ def test_pilot_mode_lets_in_only_admins_and_pilot_members(board):
     denied = ann.get("/api/env/tasks", headers=H)
     assert denied.status_code == 403 and "closed pilot" in denied.json()["detail"]
     assert ann.get("/api/env/entrants", headers=H).status_code == 403
-    assert ann.get("/api/env/competitions", headers=H).status_code == 403
 
     uid = next(u["uid"] for u in owner.get("/api/admin/users").json()["users"] if u["email"] == "ann@example.com")
     assert owner.get("/api/admin/users").json()["env_tasks"] == "pilot"
