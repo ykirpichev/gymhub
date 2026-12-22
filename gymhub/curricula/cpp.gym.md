@@ -36981,7 +36981,7 @@ For example, these bytes are the request `{"GET", "city"}`:
 
 Report a wrong line at the latest when it is complete, or when 16 bytes are there without a line end. Don't wait for the argument after it. Complete requests **before** the mistake are still returned. After an error, nobody uses the parser again.
 
-One test sends 200 000 requests in one piece. Another one sends a request of 1 MB in pieces of 64 bytes.
+One test sends 600 000 requests in one piece. Another one sends a request of 1 MB in pieces of 64 bytes.
 
 ### Hints
 - Write a private function that reads one line with a mark and a number. It returns nothing if the line isn't complete yet.
@@ -37179,7 +37179,7 @@ def split_requests(text):
 
 def reference(kind, text, piece):
     if kind == "many":
-        return ["200000 requests"]
+        return ["600000 requests"]
     if kind == "large":
         return ["1 requests", "1024 arguments", "1024000 bytes"]
     if kind == "limits":
@@ -37197,7 +37197,7 @@ def cases():
     out = [{"kind": "text", "text": text, "piece": size, "_name": name + (f", {size} at a time" if len(sizes) > 1 and size else "")}
            for name, text, sizes in TEXTS for size in sizes]
     out.append({"kind": "limits", "text": "", "piece": 0, "_name": "an argument of exactly 1 MiB"})
-    out.append({"kind": "many", "text": "", "piece": 0, "_name": "200 000 requests in one piece"})
+    out.append({"kind": "many", "text": "", "piece": 0, "_name": "600 000 requests in one piece"})
     out.append({"kind": "large", "text": "", "piece": 64, "_name": "a request of 1 MB in pieces of 64 bytes"})
     return out
 
@@ -37252,7 +37252,7 @@ int main() {
         const auto piece = gym::as<std::size_t>(args[2]);
         Request large;
         if (kind == "many") {
-            for (int i = 0; i < 200'000; ++i) text += wire({"INCR", "key:" + std::to_string(i % 1000)});
+            for (int i = 0; i < 600'000; ++i) text += wire({"INCR", "key:" + std::to_string(i % 1000)});
         } else if (kind == "large") {
             text = wire(Request(1024, std::string(1000, 'x')));
         } else if (kind == "limits") {
