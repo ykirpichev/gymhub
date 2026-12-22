@@ -148,3 +148,22 @@ body:has(#view > .pr-reader) .content-comment-launch { font-size:12px; padding:2
   .pr-guide .pr-modes a { padding:5px 1px; }
   .pr-reader .pr-summary { padding-block:12px; }
 }
+
+/* Lead with the reading. Everything about the guide itself stays on one line above it. */
+.pr-title { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; }
+.pr-reader .pr-title .ps-tools { margin:0; }
+.pr-reader .pr-title .ps-tools button { min-height:32px; padding:4px 9px; font-size:12px; }
+.pw-nav .paper-progress { position:absolute; inset:auto 0 -2px; height:3px; margin:0; }
+.pr-reader .paper-aid { margin-top:16px; font-size:16px; line-height:1.65; }
+.pr-reader .paper-read { padding:8px 12px; font-size:13px; }
+.pr-guide [data-source][aria-current],.pr-guide :is(.paper-read,.paper-claims) a[aria-current] { background:#ffe9a8; color:#3b2e00; border-radius:3px; box-shadow:0 0 0 3px #ffe9a8; }
+.paper-step-tools { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+.paper-step-tools:not(:has(button)) { display:none; }
+.pr-reader .paper-predict.answered { padding:10px 14px; font-size:14px; margin:4px 0 14px; }
+.pr-reader .paper-predict.answered p { margin:4px 0; }
+.pr-reader .paper-predict.answered p:first-of-type b { font-weight:400; color:var(--muted); }
+.pr-tour { display:flex; align-items:center; gap:6px; padding:6px 8px; border-bottom:1px solid var(--line); background:var(--wash); font-size:13px; }
+.pr-tour[hidden] { display:none; }
+.pr-tour button { font:inherit; font-weight:600; color:var(--good); background:var(--panel); border:1px solid var(--line); border-radius:8px; min-height:34px; padding:4px 11px; cursor:pointer; white-space:nowrap; }
+.pr-tour button:disabled { opacity:.4; cursor:default; }
+.pr-tour [data-tour-label] { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; text-align:left; color:var(--text); background:transparent; border-color:transparent; padding-inline:4px; }

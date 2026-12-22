@@ -158,6 +158,30 @@ async function check(browser, base) {
     }
   }
   assert.equal(submissions.length, 4);
+
+  // A worker claims "finishing" before it publishes the proof verdict.
+  // Leave the final poll pending so we can inspect that intermediate state.
+  await page.setViewportSize({width:1280, height:860});
+  await page.goto(base + "/#/gym/rattle/syntax_units");
+  const interim = {action:"run", lang:"rattle", status:"finishing", ok:null};
+  let release;
+  const verdict = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/jobs/example-5/events", route => route.fulfill({
+    contentType:"text/event-stream", body:"data: " + JSON.stringify(interim) + "\n\n",
+  }));
+  await page.route("**/api/jobs/example-5", async route => {
+    await verdict;
+    return route.fulfill({json:{...interim, status:"done", ok:true, output:"7/7 passed"}});
+  });
+  const run = page.locator("#btn-run");
+  await page.locator("#editor .monaco-editor").waitFor();
+  await run.click();
+  await page.locator("#job-status .badge", {hasText:"finishing"}).waitFor();
+  assert.ok(await run.isDisabled() && await page.locator("#btn-test").isDisabled());
+  assert.ok(await page.locator("#btn-cancel").isHidden());
+  release();
+  await page.locator("#job-status .badge", {hasText:"pass"}).waitFor();
+  assert.ok(await run.isEnabled());
   assert.deepEqual(errors, []);
 }
 

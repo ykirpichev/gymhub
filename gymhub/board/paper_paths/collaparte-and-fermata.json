@@ -268,5 +268,8 @@
         "hint": "Divide the change in departure time by the change in pause length, not by the pause itself."
       }
     }
-  ]
+  ],
+  "drafted": {
+    "model": "claude"
+  }
 }

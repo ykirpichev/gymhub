@@ -53,7 +53,8 @@ async function check(browser,width) {
     const summary = page.locator("article.pr-summary");
     await summary.waitFor();
     assert.equal(await page.locator(".paper-check").count(),0);
-    await page.locator(".pr-split .pr-pdf[open]").waitFor();
+    if (width<600) assert.equal(await page.locator(".pr-pdf[open]").count(),0,id);
+    else await page.locator(".pr-split .pr-pdf[open]").waitFor();
     if (fixtures && note && width===1280) {
       const first=steps[0].read[0][1];
       await page.locator(`.pr-sheet canvas[aria-label$="page ${first}"]`).waitFor();
@@ -99,6 +100,12 @@ async function check(browser,width) {
     assert.equal(await page.locator(".paper-check").count(),steps.length,id);
     assert.match(await page.locator(".paper-head > small").innerText(),/15 min/);
     assert.equal(await page.locator("#step-method .ps-lab").count(),1,id);
+    // The explanation leads. No map or notice may push it below the first screen.
+    assert.equal(await page.locator(".pw-map").count(),0,id);
+    if (!steps.some(s=>s.prediction)) {
+      const top = await page.locator(".paper-step[open] .paper-aid").first().evaluate(el=>el.getBoundingClientRect().top);
+      assert(top<600,id+" explanation starts at "+top);
+    }
     const short = await page.locator("#step-method .paper-evidence > .paper-aid").textContent();
     await page.goto(base + "/master");
     await page.locator('.pr-modes [aria-current][href$="/master"]').waitFor();

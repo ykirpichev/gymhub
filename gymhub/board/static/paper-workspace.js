@@ -55,6 +55,8 @@ const paperWorkspace = (() => {
   const method = paper => paper.steps.find(s=>s.id==="method" || s.lab) || paper.steps.filter(s=>!s.recall)[1];
   function html(paper) {
     const {nodes,title} = diagram(paper);
+    // Without a worked example, the map only repeats the steps listed below it.
+    if (paper.mode!=="skim" && !nodes[0][3]) return "";
     return `<section class="pw-map panel">
       <div class="paper-tag">${nodes[0][3] ? "Worked example · GymHub" : "Reading map"}</div>
       <h3>${esc(title)}</h3>
@@ -65,12 +67,12 @@ const paperWorkspace = (() => {
     </section>`;
   }
 
-  function nav(paper) {
-    return `<nav class="pw-nav" aria-label="Explore paper"><button data-back aria-label="Back in guide">←</button><button data-forward aria-label="Forward in guide">→</button>
-      <select aria-label="Jump to section"><option value="">Jump to…</option><option value="@map">Overview</option>
+  function nav(paper,progress) {
+    return `<nav class="pw-nav" aria-label="Explore paper"><button data-back aria-label="Back in guide" hidden>←</button><button data-forward aria-label="Forward in guide" hidden>→</button>
+      <select aria-label="Jump to section"><option value="">Jump to…</option>${html(paper) ? '<option value="@map">Overview</option>' : ""}
       <option value="@summary">Results &amp; limitations</option>
       ${paper.steps.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select>
-      <button data-open-paper title="Toggle original paper">PDF</button><button data-companion title="Reading companion">Discuss</button></nav>`;
+      <button data-open-paper title="Toggle original paper">PDF</button><button data-companion title="Reading companion">Discuss</button>${progress}</nav>`;
   }
 
   function bind(root,paper,viewer,space,save,signal,ask,restore) {
@@ -96,13 +98,18 @@ const paperWorkspace = (() => {
       reading.step = current();
       reading.scroll = guide.scrollTop;
       reading.summary = find(".pr-summary").open;
+      const i = paper.steps.findIndex(s=>s.id===reading.step);
+      nav.querySelector("option").textContent = i<0 ? "Jump to…" : `${i+1} of ${paper.steps.length} · ${paper.steps[i].title}`;
     }
     function snapshot() {
       return {step:reading.step,scroll:reading.scroll,summary:reading.summary,node:space.node};
     }
     function buttons() {
-      find("[data-back]").disabled = !reading.back.length;
-      find("[data-forward]").disabled = !reading.forward.length;
+      const back = find("[data-back]"), forward = find("[data-forward]");
+      back.disabled = !reading.back.length;
+      forward.disabled = !reading.forward.length;
+      // Both appear with the first jump, so neither moves under the pointer afterwards.
+      back.hidden = forward.hidden = back.disabled && forward.disabled;
     }
     function remember() {
       reading.back = [...reading.back.slice(-29),snapshot()];
@@ -120,6 +127,7 @@ const paperWorkspace = (() => {
       if (!nodes[i]) i = 0;
       space.node = i;
       const [,id,page,,detail] = nodes[i];
+      if (!find(".pw-map")) return;
       root.querySelectorAll("[data-node]").forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));
       find(".pw-detail").textContent = detail;
       const source = find("[data-evidence]");
