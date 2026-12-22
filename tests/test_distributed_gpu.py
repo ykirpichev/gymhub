@@ -459,6 +459,8 @@ def test_overlap_rejects_wait_before_compute(lab, tmp_path):
      "round(elapsed_ms), round(collective_ms), peak_bytes], dtype", "without rounding"),
     ("dist_transformer_profile", "def checkpoint(folder, state, ids):",
      "def checkpoint(folder, state, ids):\n    return None", "Missing checkpoint shard"),
+    ("dist_transformer_recover", 'tmp.replace(folder / "manifest.json")',
+     '(folder / "manifest.json").write_bytes(tmp.read_bytes())', "atomic rename"),
     ("dist_transformer_recover", 'folder.name != f"step-{step}" or ', "", "invalid step"),
     ("dist_transformer_recover", ' or names != {f.name for f in folder.glob("rank-*.pt")}', "", "extra shards"),
     ("dist_transformer_recover", 'type(meta["seed"]) is not int', "False", "invalid seed"),
