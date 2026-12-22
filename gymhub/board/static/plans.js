@@ -503,7 +503,7 @@ const studyPlans = (() => {
         const key = gym.id + "/" + p.slug;
         items.set(key, {key, title: p.title.replace(/^Lesson: /i, ""), kind: p.kind || "code",
           minutes: Number(p.minutes) || 10, track: p.track || "", gpu: Boolean(gym.requires?.gpu),
-          public: gym.visibility === "public"});
+          public: gym.visibility === "public", solved: isSolved(gym, p.slug), languages: gym.langs});
       }
     }
     return items;
@@ -578,15 +578,24 @@ const studyPlans = (() => {
   }
 
   // Each occurrence is a separate step so a later review can be checked independently.
+  // A step is done once marked in the plan, or once its exercise is solved in the course after the plan
+  // was saved (record.known: what was solved before). A repeat later in the plan stays to do.
+  function solvedSince(record, item, seen) {
+    if (!item?.key || seen.has(item.key)) return false;
+    seen.add(item.key);
+    return Boolean(item.solved && Array.isArray(record.known) && !record.known.includes(item.key));
+  }
+
   function resolve(record, items) {
-    const steps = [];
+    const steps = [], seen = new Set();
     const sessions = record.doc.days.map(day => {
       const parts = day.steps.map(ref => {
         const index = steps.length;
         const card = typeof ref !== "string";
         const item = card ? {...ref, kind: "lesson", card: true} : items.get(ref);
+        const solved = solvedSince(record, item, seen);
         const step = {...(item || {title: ref + " (unavailable)", key: ref, minutes: 0, missing: true}),
-          index, done: record.done.includes(index), href: root(record.id) + "/step/" + index};
+          index, done: record.done.includes(index) || solved && !record.reopened?.includes(index), href: root(record.id) + "/step/" + index};
         steps.push(step);
         return step;
       });
@@ -798,7 +807,16 @@ Available IDs:
 ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   }
 
-  function save(doc,minutes,by) {
+  function markStep(id, index, done) {
+    const records = read();
+    const current = records.find(r => r.id === id);
+    current.done = current.done.filter(i => i !== index);
+    current.reopened = (current.reopened || []).filter(i => i !== index);
+    (done ? current.done : current.reopened).push(index);
+    localStorage.setItem(libraryKey(), JSON.stringify(records));
+  }
+
+  function save(doc,items,minutes,by) {
     try {
       const records = read();
       const existing = records.find(r => JSON.stringify(r.doc) === JSON.stringify(doc));
@@ -810,7 +828,8 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         return root(existing.id);
       }
       const id = Array.from(crypto.getRandomValues(new Uint32Array(3)), x => x.toString(16)).join("");
-      const record = {id, doc, minutes, done: []};
+      const known = [...new Set(doc.days.flatMap(day => day.steps))].filter(ref => items.get(ref)?.solved);
+      const record = {id, doc, minutes, done: [], known};
       if (typeof by === "string" && by) record.by = by.slice(0, 120);
       localStorage.setItem(libraryKey(), JSON.stringify([record, ...records]));
       return root(id);
@@ -913,7 +932,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
             check(over < 0, "Day " + (over+1) + " exceeds your daily limit. Try again or adjust minutes per day.");
           }
           const by = model?.label ? model.label + (model.seconds ? ` in ${Math.round(model.seconds)} s` : "") : undefined;
-          const href = save(doc, request.minutes_per_day, by);
+          const href = save(doc, items, request.minutes_per_day, by);
           const notice = view.querySelector("#plan-pending");
           if (notice) {
             notice.href = href;
@@ -983,7 +1002,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       if (!form.checkValidity()) return;
       try {
         const doc = generate(form, items);
-        if (create) return location.replace(save(doc,+form.elements.minutes.value));
+        if (create) return location.replace(save(doc,items,+form.elements.minutes.value));
         preview.innerHTML = schedule(doc, items);
         preview.hidden = false;
         if (doc.days.length < +form.elements.days.value) {
@@ -1096,7 +1115,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           <p class="small"><a href="https://pytorch.org/blog/flexattention-flashattention-4-fast-and-flexible/" target="_blank" rel="noopener noreferrer">Read the PyTorch announcement</a> · March 5, 2026</p>
         </details>
       </div>
-      <p class="small muted">${state.guest ? "Anyone using this browser profile can see your guest plans." : "Plans, notes and progress stay in this browser profile."} Clearing site data removes them. No work is submitted.</p>
+      <p class="small muted">${state.guest ? "Anyone using this browser profile can see your guest plans." : "Plans, notes and progress stay in this browser profile."} Clearing site data removes them.${state.guest ? "" : " Code you submit from a plan is saved in its course."}</p>
     </div>`;
     const input = view.querySelector("#plan-source");
     const error = view.querySelector("#plan-error");
@@ -1114,7 +1133,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         preview.hidden = false;
         preview.innerHTML = `<button type="button" class="primary">Save &amp; open plan →</button>${schedule(doc, items)}`;
         preview.querySelector("button").onclick = () => {
-          try { location.replace(save(doc)); } catch (e) { message(e); }
+          try { location.replace(save(doc, items)); } catch (e) { message(e); }
         };
         preview.focus({preventScroll:true});
         preview.scrollIntoView({block:"start"});
@@ -1306,12 +1325,12 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
             status.textContent = "Replying…";
           }
           const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 28;
-          reply.lastElementChild.textContent = partial;
+          renderSelectionAnswer(reply.lastElementChild, partial, false);
           if (follow) log.scrollTop = log.scrollHeight;
         }, signal, left => { status.textContent = left ? `Sending in ${left} s…` : "Thinking…"; });
         reply ||= message(aiPicker.label("chat") || "Tutor", "");
         aiPicker.answered("chat");
-        reply.lastElementChild.innerHTML = cardText(text);
+        renderSelectionAnswer(reply.lastElementChild, text, true);
         if (pad) exampleButtons(reply, pad);
         history.push({question, answer:text.slice(0, 4000)});
         if (history.length > 4) history.shift();
@@ -1413,7 +1432,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     </form>`;
   }
 
-  function wirePractice(form, key, problem) {
+  function wirePractice(form, key, problem, passed) {
     const checkClock=studySkills.activeClock();
     const kind = problem.kind;
     if (!form) return;
@@ -1453,6 +1472,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         feedback.classList.add(result.ok ? "correct" : "incorrect");
         feedback.innerHTML = md(result.feedback);
         mistakeBook.answer({...problem,slug:key.split("/")[1]}, response, result, feedback, key, checkClock.lap());
+        if (result.ok) passed?.();
         const wrong = new Set(result.wrong || []);
         blanks.forEach(input => input.classList.toggle("invalid", wrong.has(input.dataset.blank)));
       } catch (error) {
@@ -1464,6 +1484,49 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     };
   }
 
+  // Submit the draft for the course's own tests, from the plan step. It is an ordinary course submission:
+  // it saves the code there and records the pass. Leaving the page does not cancel it.
+  function submission(host, pad, {gym, slug}, passed) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "plan-submit";
+    button.className = "primary";
+    button.textContent = "Submit";
+    button.title = "Run the course tests and record the result";
+    host.querySelector("#scratch-run").classList.remove("primary");
+    host.querySelector("#scratch-run").after(button);
+    const result = document.createElement("section");
+    result.className = "plan-result";
+    result.setAttribute("role", "status");
+    result.hidden = true;
+    host.querySelector(".scratch-result").before(result);
+    function show(title, output = "", kind = "") {
+      result.hidden = false;
+      result.className = "plan-result " + kind;
+      result.innerHTML = `<b>${esc(title)}</b>${output ? `<pre>${esc(output)}</pre>` : ""}`;
+    }
+    button.onclick = async () => {
+      const code = pad.editor.getValue();
+      if (!code.trim()) return pad.editor.textarea.focus();
+      button.disabled = true;
+      show("Submitting…");
+      try {
+        const {id, warning} = await api("/api/jobs", {method:"POST",
+          body:JSON.stringify({gym, slug, lang:"python", action:"test", code})});
+        const job = await followJob(id, update => {
+          if (button.isConnected) show(update.status === "queued" ? "Waiting to run the tests…" : "Running the tests…", update.output || warning);
+        });
+        if (!button.isConnected) return;
+        const ok = job.status === "done" && job.ok;
+        show(ok ? "✓ Passed. Recorded in the course." : job.status === "done" ? "Not passing yet" : "The tests did not finish. Submit again.",
+          job.output, ok ? "correct" : "incorrect");
+        if (ok) passed();
+      } catch (error) {
+        if (button.isConnected) show(error.message, "", "incorrect");
+      } finally { button.disabled = false; }
+    };
+  }
+
   async function study(record, data, step) {
     const hash = location.hash;
     const {mountScratchpad} = await import("./scratchpad.js");
@@ -1472,7 +1535,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     const dayIndex = data.sessions.indexOf(day);
     const back = data.root + "/day/" + (dayIndex+1);
     const next = data.steps.slice(step.index+1).find(s => !s.done);
-    let body = "", starter = "", reading = step;
+    let body = "", starter = "", reading = step, elsewhere = "";
     if (step.card) {
       body = `<div class="plan-text">${cardText(step.lesson)}</div>
         <p class="plan-text"><b>${esc(step.question)}</b></p>
@@ -1485,7 +1548,12 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       if (location.hash !== hash) return;
       reading = problem;
       const kind = problem.kind || "code";
-      if (kind === "code") starter = problem.starter || problem.starters?.python || Object.values(problem.starters || {})[0] || "";
+      if (kind === "code") {
+        // A solved exercise starts blank again: the plan repeats it as a review. The scratchpad runs Python only. Other languages are written and tested in the course editor.
+        const langs = problem.langs || [];
+        if (langs.length && !langs.includes("python")) elsewhere = langs[0];
+        else starter = !step.solved && problem.current?.python || problem.starter || problem.starters?.python || "";
+      }
       body = `<div class="markdown">${md(problem.statement)}</div>${practiceQuestion(problem, step.key.split("/")[1])}
         ${problem.editorial ? `<details class="plan-answer plan-editorial"><summary>Editorial</summary><div class="markdown">${md(problem.editorial)}</div></details>` : ""}
         ${step.key === "gpu-interview/flash_attention_tiles" ? interviewPrep.flashLab() : ""}
@@ -1526,10 +1594,38 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
            version: fingerprint(JSON.stringify([step.title, step.lesson, step.question, step.answer])).toString(16)};
     }
     bindPaneGrip(view.querySelector("#study-grip"), lesson, "study prompt", 360, 480);
-    if (!state.guest) wirePractice(view.querySelector(".plan-check"), step.key, reading);
     interviewPrep.wireFlashLab();
     const key = scratchKey(record.id, step.index);
     const [gym, slug] = step.key?.split("/") || [];
+    const status = () => view.querySelector("#scratch-status") || view.querySelector("#plan-elsewhere");
+    const mark = (done, message) => {
+      try {
+        markStep(record.id, step.index, done);
+        view.querySelector("#plan-done").textContent = done ? "Undo completion" : "Mark complete";
+        status().textContent = message;
+      } catch { status().textContent = "Couldn’t update this plan. Check your browser storage."; }
+    };
+    view.querySelector("#plan-done").onclick = event => {
+      const done = event.target.textContent !== "Undo completion";
+      mark(done, done ? "✓ Complete in this plan only." : "Marked incomplete.");
+    };
+    if (!state.guest) wirePractice(view.querySelector(".plan-check"), step.key, reading,
+      () => mark(true, "✓ Correct. Step complete."));
+    if (elsewhere) {
+      const label = step.languages?.find(lang => lang.id === elsewhere)?.label || elsewhere;
+      const host = view.querySelector(".study-scratch");
+      host.setAttribute("aria-label", label + " exercise");
+      host.innerHTML = `<h2>Write this one in ${esc(label)}</h2>
+        <p>Open it in the course editor to write, run and submit your ${esc(label)} code. When it passes, this step is complete here too.</p>
+        <a class="button primary" href="${courseHref(gym, slug)}">Open the ${esc(label)} editor →</a>
+        <p class="small muted" id="plan-elsewhere" role="status"></p>`;
+      if (!state.guest) {
+        chat(host, reading, "step", () => [step.title, reading.statement].join("\n\n"), gym);
+        Object.assign(state.selectionScope, {gym, reading, lesson});
+      }
+      window.scrollTo(0,0);
+      return;
+    }
     const pad = mountScratchpad(view.querySelector(".study-scratch"), localStorage.getItem(key) ?? starter,
       step.title, null, step.missing ? null : {gym, slug});
     const {editor} = pad;
@@ -1543,26 +1639,16 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       chat(view.querySelector(".study-scratch"), reading, "step", context, gym, pad);
       Object.assign(state.selectionScope, {gym, reading, pad, lesson});
     }
-    const status = view.querySelector("#scratch-status");
+    if (!state.guest && state.me?.can_run && reading.langs?.includes("python") && !step.missing && !step.card) {
+      submission(view.querySelector(".study-scratch"), pad, {gym, slug}, () => mark(true, "✓ Passed. Step complete."));
+    }
     editor.onDidChangeModelContent(() => {
       try {
         if (!read().some(r => r.id === record.id)) throw new Error();
         localStorage.setItem(key, editor.getValue());
-        status.textContent = "Draft saved in this browser.";
-      } catch { status.textContent = "Couldn’t save locally. Copy your notes before leaving."; }
+        status().textContent = "Draft saved in this browser.";
+      } catch { status().textContent = "Couldn’t save locally. Copy your notes before leaving."; }
     });
-    view.querySelector("#plan-done").onclick = event => {
-      try {
-        const records = read();
-        const current = records.find(r => r.id === record.id);
-        if (current.done.includes(step.index)) current.done = current.done.filter(i => i !== step.index);
-        else current.done.push(step.index);
-        localStorage.setItem(libraryKey(), JSON.stringify(records));
-        const done = current.done.includes(step.index);
-        event.target.textContent = done ? "Undo completion" : "Mark complete";
-        status.textContent = done ? "✓ Complete in this plan only." : "Marked incomplete.";
-      } catch { status.textContent = "Couldn’t update this plan. Check your browser storage."; }
-    };
     window.scrollTo(0,0);
   }
 

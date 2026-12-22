@@ -863,8 +863,10 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     $("st-gym").textContent = `⎇ ${ide.gym.id}`;
     const runners = state.runners || [];
     const runner = runners.find((r) => r.online);
-    $("st-runner").innerHTML = runner ? `● ${esc(runner.name)}${gpuLabel(runner) ? ` · ${esc(gpuLabel(runner))}` : ""}${runner.busy ? " · busy" : ""}` : `<span class="warn">● ${state.me?.pools ? "runner offline" : "no worker online"}</span>`;
-    $("ide-runner").innerHTML = runner ? `<span class="good">●</span> ${esc(runner.name)}` : `<span class="bad">●</span> ${state.me?.pools ? "runner offline" : "no worker online"}`;
+    const idle = state.me?.cloud ? "cloud grading" : state.me?.pools ? "runner offline" : "no worker online";
+    const mark = state.me?.cloud ? "good" : "bad";
+    $("st-runner").innerHTML = runner ? `● ${esc(runner.name)}${gpuLabel(runner) ? ` · ${esc(gpuLabel(runner))}` : ""}${runner.busy ? " · busy" : ""}` : state.me?.cloud ? `● ${idle}` : `<span class="warn">● ${idle}</span>`;
+    $("ide-runner").innerHTML = runner ? `<span class="good">●</span> ${esc(runner.name)}` : `<span class="${mark}">●</span> ${idle}`;
     if (tab) {
       const position = editor.getPosition();
       $("st-pos").textContent = position ? `Ln ${position.lineNumber}, Col ${position.column}` : "";

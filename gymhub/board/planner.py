@@ -821,7 +821,7 @@ When explaining code, trace a small concrete input through the important lines a
 the result follows. Show expected output separately in a fenced text block when helpful.
 """ + MATH_STYLE
     else:
-        prompt += "Use plain text. Use a tiny fenced python example if useful.\n"
+        prompt += "Use short Markdown paragraphs. Use a tiny fenced python example if useful.\n" + MATH_STYLE
     if body.paper and body.selection and not body.exercise and not body.practice_task:
         prompt += """You are a reading companion. The selection includes paper evidence and a GymHub guide.
 Distinguish the authors' findings from GymHub's explanations and your own examples or inferences.

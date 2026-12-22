@@ -895,3 +895,8 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
 .excerpt-input .ai-picker { align-self: center; margin-right: auto; }
 .coach-picker { display: inline-flex; margin-right: auto; min-width: 0; }
 .pair-composer .ai-picker { margin-left: auto; margin-right: 6px; }
+.plan-result { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.plan-result.correct { border-color: var(--good); background: color-mix(in srgb, var(--good) 7%, var(--panel)); }
+.plan-result.incorrect { border-color: var(--bad); }
+.plan-result pre { margin: 8px 0 0; max-height: 40vh; overflow: auto; white-space: pre-wrap; font: 13px/1.5 var(--mono); }
+.study-chat .chat-message.markdown { white-space: normal; }

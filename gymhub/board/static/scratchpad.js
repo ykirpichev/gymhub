@@ -198,7 +198,7 @@ export function mountScratchpad(host, value, title, onOutput, exercise) {
       <p>The first browser run downloads Python and NumPy. Import other packages available in Pyodide as needed.</p>
       <p>Use <code>import torch</code> to try a subset of PyTorch with torch-pyodide. Requires WebGPU and a compatible browser. Some APIs and results differ from native PyTorch.</p>
     </details>
-    <p id="scratch-status" class="small muted" role="status">${host.closest(".lesson-tools") ? "Draft lasts until you leave this lesson." : "Draft saved in this browser. No submissions."}</p>`;
+    <p id="scratch-status" class="small muted" role="status">${host.closest(".lesson-tools") ? "Draft lasts until you leave this lesson." : "Draft saved in this browser."}</p>`;
   const runButton = host.querySelector("#scratch-run");
   const reset = host.querySelector("#scratch-reset");
   const output = host.querySelector("#scratch-output");
