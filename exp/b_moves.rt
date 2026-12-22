@@ -1,0 +1,20 @@
+fn total(items: &[u8]) -> u8 {
+    items.iter().fold(0, |sum, &n| u8::saturating_add(sum, n))
+}
+
+fn add_label(items: &mut Vec<u8>, label: u8) {
+    items.push(label);
+}
+
+fn close(items: Vec<u8>) -> usize {
+    items.len()
+}
+
+#[unconfined]
+fn main() {
+    let mut crates = vec![3, 4];
+    println!("{}", total(&crates));
+    add_label(&mut crates, 9);
+    println!("{:?}", crates);
+    println!("{}", close(crates));
+}

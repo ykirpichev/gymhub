@@ -1,0 +1,22 @@
+struct Seal(u8);
+
+#[total]
+fn open(door: u8) -> Seal
+    ensures { result.field-0 ≡ door }
+{
+    Seal(door)
+}
+
+#[total]
+fn close(seal: Seal) -> u8
+    ensures { result ≡ seal.field-0 }
+{
+    let Seal(door) = seal;
+    door
+}
+
+#[unconfined]
+fn main() {
+    let seal = open(7);
+    println!("{}", close(seal));
+}

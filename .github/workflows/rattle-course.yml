@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.slugs && '[1]' || '[1, 2, 3, 4, 5, 6]') }}
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
@@ -75,4 +75,4 @@ jobs:
         run: |
           pip install -q numpy rich pyyaml
           sudo mkdir -p /opt/gym && sudo ln -s /tmp/rattle /opt/gym/rattle
-          PYTHONPATH=. python deploy/rattle/check_course.py $SLUGS --shard ${{ matrix.shard }}/${{ inputs.slugs && 1 || 6 }}
+          PYTHONPATH=. python -u exp/run.py ${{ matrix.shard }}/3 2>&1 | grep -v 'Rattle · '

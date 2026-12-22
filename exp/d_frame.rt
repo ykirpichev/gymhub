@@ -1,0 +1,21 @@
+#[total]
+fn restock(bins: &mut [u8], place: usize, count: u8)
+    requires { place < length bins.old }
+    ensures { bins.new ≡ set bins.old place count }
+{
+    bins[place] = count;
+}
+
+#[total]
+fn check() -> u8
+    ensures { result ≡ 5 }
+{
+    let mut bins = [5u8, 6, 7];
+    restock(&mut bins, 1, 40);
+    bins[0]
+}
+
+#[unconfined]
+fn main() {
+    println!("{}", check());
+}

@@ -1,0 +1,12 @@
+#[total]
+fn midpoint(low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { result ≡ (low + high) / 2 }
+{
+    low + (high - low) / 2
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", midpoint(10, 20), midpoint(200, 250));
+}
