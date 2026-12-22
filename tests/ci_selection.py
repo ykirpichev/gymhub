@@ -201,7 +201,11 @@ def for_base(base):
         print(f"Unable to determine affected tests ({type(exc).__name__}). Running all checks.")
         return plan(None)
     if not any(p.startswith(ARENA_PATHS) for p in paths):
-        return plan(without_arena(selected), full=selected is None)
+        names = without_arena(selected)
+        # The native task IDs include the gyms revision, even when both graders are unchanged.
+        if "gyms.lock" in paths or "tests/fixtures/benchmarks/native-current.json" in paths:
+            names.add("benchmark_native")
+        return plan(names, full=selected is None)
     return plan(selected)
 
 
