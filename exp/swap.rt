@@ -1,0 +1,55 @@
+use std::sync::{Leveled, Mutex};
+
+fn move_one(yard: &Mutex<u8, Leveled>, dock: &Mutex<u8, Leveled>)
+    total_if { specs.InOrder yard.now dock.now this-call.lock_limit }
+    panics_only_if { ⊥ }
+{
+    let mut to = dock.lock();
+    let mut from = yard.lock();
+    if *from > 0 && *to < 255 {
+        *from = *from - 1;
+        *to = *to + 1;
+    }
+    to.unlock();
+    from.unlock();
+}
+
+fn count(place: &Mutex<u8, Leveled>) -> u8 {
+    let guard = place.lock();
+    *guard
+}
+
+#[unconfined]
+fn main() {
+    let yard = Mutex::with_level(9);
+    let dock = Mutex::with_level(0);
+    std::thread::scope(|s| {
+        let left = s.spawn(|| move_one(&yard, &dock));
+        let right = s.spawn(|| move_one(&yard, &dock));
+        left.join();
+        right.join();
+    });
+    println!("{} {}", count(&yard), count(&dock));
+}
+
+//@ specs/Lib.antt
+mod specs {𝓁} where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
+pub from Rattle.std.specs use MayLock
+
+abbrev pub InOrder : Option ℕ → Option ℕ → ℕ → Type 0
+InOrder yard dock limit = (yard ≡ some 1) × (dock ≡ some 0) × MayLock yard limit
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use main-given
+from std.Option use some
+
+abbrev pub main {𝓁} : main-given {𝓁}
+main = record {
+  with_level-yard-ghosts = record { level = some 1 };
+  with_level-dock-ghosts = record { level = some 0 };
+}
