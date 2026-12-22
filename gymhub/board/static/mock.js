@@ -71,7 +71,7 @@ const courseMock = (() => {
         ${picker(gym,form)}
         <p>Each paper has its own tasks, timer and saved attempt. The tasks also appear in regular practice.</p>
         <p>Flag tricky tasks and return to them before locking each section. The pace estimate divides the remaining time among unanswered tasks.</p>
-        ${gym==="usaaio-round-2" ? "<p>Start with A. B and C need a faster pace. Paper D includes three Expert questions.</p>" : ""}
+        ${gym==="usaaio-round-2" ? "<p>Start with A. B, C and D ask for more steps per question. Paper D includes three Expert questions.</p>" : ""}
         <p>${questions.length} questions · ${minutes[0]} minutes. Each correct answer earns ${form.correct} points, each blank earns ${form.blank}, and a mistake earns zero. Enter exactly three digits for numeric answers.</p>
         <p>Then take a break before ${coding.length} Python tasks · ${minutes[1]} minutes. Your coding score is the number of tasks that pass all tests. Submit frozen solutions for ${form.gpu ? "GPU" : "CPU"} grading after the clock stops. Regular machine limits apply.</p>
         <p>Use one tab. The clock runs even if you leave. Your answers and Python drafts stay in this browser until you clear or replace the attempt. Scratch submissions leave your saved solutions intact.</p>

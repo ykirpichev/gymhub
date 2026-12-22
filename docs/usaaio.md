@@ -154,18 +154,42 @@ The plan merges results when you open it or choose **Sync now**. After grading, 
 
 Start with [Round 2](https://gymhub.dev/#/gym/usaaio-round-2) after you can work with arrays, trace a gradient and train a small classifier in [Round 1](https://gymhub.dev/#/gym/usaaio-round-1). Start the [14-question diagnostic](https://gymhub.dev/#/gym/usaaio-round-2/diagnostic/start) without hints. Choose a 10-, 20- or 30-minute session. On a later day, retry mistakes and visit [Readiness](https://gymhub.dev/#/gym/usaaio-round-2/diagnostic/readiness) for a fresh exercise and the weekly check.
 
-The 278 activities include 14 illustrated lessons, 177 questions, 32 graded programs and 55 self-checked Colab experiments. The diagnostic is separate. For a fresh score, take Paper A before browsing Advanced. Papers B and C need a faster pace. Paper D also draws three questions from Expert.
+The 245 activities include 14 illustrated lessons, 184 questions, 32 contest-speed Python tasks and 15 challenge labs. The diagnostic is separate. For a fresh score, take Paper A before browsing Advanced. Papers B, C and D were renewed with questions that need several steps, so an unfinished attempt on an older version starts over. Paper D also draws three questions from Expert.
 
 | Start here | Basics | Advanced | Expert | What to practice |
 | --- | ---: | ---: | ---: | --- |
-| [Responsible experiments](https://gymhub.dev/#/gym/usaaio-round-2/audit) | 10 | 21 | 10 | Report a fairness gap, avoid leakage and identify a misleading reward. |
-| [Math and machine learning](https://gymhub.dev/#/gym/usaaio-round-2/ridge) | 10 | 18 | 10 | Derive a slope, check a kernel and implement PCA. |
-| [PyTorch and optimization](https://gymhub.dev/#/gym/usaaio-round-2/backward) | 10 | 18 | 10 | Trace a shared gradient and debug normalization. |
-| [Transformers and graphs](https://gymhub.dev/#/gym/usaaio-round-2/attention) | 10 | 24 | 10 | Implement a causal mask and generalize it to graph neighborhoods. |
-| [Language models](https://gymhub.dev/#/gym/usaaio-round-2/tokens) | 10 | 18 | 10 | Count token targets, pool a sentence and fine-tune a small adapter. |
-| [Vision and detection](https://gymhub.dev/#/gym/usaaio-round-2/boxes) | 10 | 18 | 10 | Calculate overlap, test suppression and debug skip connections. |
-| [Generative AI](https://gymhub.dev/#/gym/usaaio-round-2/latent) | 10 | 21 | 10 | Sample a latent vector, measure mode coverage and recover a noisy signal. |
-| **Total** | **70** | **138** | **70** | |
+| [Responsible experiments](https://gymhub.dev/#/gym/usaaio-round-2/audit) | 4 | 20 | 12 | Repair a leaking evaluation, choose a threshold and unmask a redacted table. |
+| [Math and machine learning](https://gymhub.dev/#/gym/usaaio-round-2/ridge) | 4 | 19 | 13 | Work with kernels, posteriors and constraints, and separate two mixed signals. |
+| [PyTorch and optimization](https://gymhub.dev/#/gym/usaaio-round-2/backward) | 4 | 19 | 10 | Rebuild batch normalization and AdamW, and trace gradients through shared weights. |
+| [Transformers and graphs](https://gymhub.dev/#/gym/usaaio-round-2/attention) | 4 | 22 | 14 | Write masks, heads and graph layers, then make attention linear. |
+| [Language models](https://gymhub.dev/#/gym/usaaio-round-2/tokens) | 4 | 19 | 10 | Train a tokenizer, decode with a beam and fit a low-rank adapter. |
+| [Vision and detection](https://gymhub.dev/#/gym/usaaio-round-2/boxes) | 4 | 18 | 11 | Score a detector, find the source of a force field and classify shapes from few labels. |
+| [Generative AI](https://gymhub.dev/#/gym/usaaio-round-2/latent) | 3 | 20 | 11 | Derive the reverse step of diffusion and train a small model. |
+| **Total** | **27** | **137** | **81** | |
+
+### Labs modeled on the real contest
+
+The 2026 Round 2 had two days of open problems. You can read the [Day 1](https://www.usaaio.org/attachments/past-problems/2026/usaaio-2026-round-2-day-1-problems.pdf) and [Day 2](https://www.usaaio.org/attachments/past-problems/2026/usaaio-2026-round-2-day-2-problems.pdf) problems and the [design notes](https://www.usaaio.org/attachments/past-problems/2026/usaaio-2026-round-2-design-and-rationale.pdf). Several labs train the same skills on data sets that a CPU can handle in under a minute:
+
+| 2026 problem | Labs and questions |
+| --- | --- |
+| Linear attention with relative positions | [Causal attention in linear time](https://gymhub.dev/#/gym/usaaio-round-2/fast_linear_attention), [Backpropagate through attention](https://gymhub.dev/#/gym/usaaio-round-2/attention_backward), [Replace the exponential](https://gymhub.dev/#/gym/usaaio-round-2/taylor_features) |
+| Source of a central force field | [Find the hidden source of a force field](https://gymhub.dev/#/gym/usaaio-round-2/central_field) |
+| Derive and design a diffusion model | [Derive the step back](https://gymhub.dev/#/gym/usaaio-round-2/posterior_derivation), [One reverse step by formula](https://gymhub.dev/#/gym/usaaio-round-2/ddpm_posterior), [Design a noise predictor](https://gymhub.dev/#/gym/usaaio-round-2/design_denoiser), [Train a diffusion model in a minute](https://gymhub.dev/#/gym/usaaio-round-2/tiny_diffusion) |
+| Classify shapes with few labels | [Three shapes, thirty labels](https://gymhub.dev/#/gym/usaaio-round-2/few_labels) |
+| Mixture of function families | [Untangle two curves](https://gymhub.dev/#/gym/usaaio-round-2/tangled_curves) |
+
+Every topic ends with a boss lab. Solving it earns the topic badge.
+
+| Topic | Boss lab |
+| --- | --- |
+| Responsible experiments | [The study that found nothing](https://gymhub.dev/#/gym/usaaio-round-2/honest_cv) |
+| Math and machine learning | [Untangle two curves](https://gymhub.dev/#/gym/usaaio-round-2/tangled_curves) |
+| PyTorch and optimization | [One honest training step](https://gymhub.dev/#/gym/usaaio-round-2/adam_by_hand) |
+| Transformers and graphs | [The transformer that cannot read order](https://gymhub.dev/#/gym/usaaio-round-2/order_matters) |
+| Language models | [The best low-rank adapter](https://gymhub.dev/#/gym/usaaio-round-2/lora_fit) |
+| Vision and detection | [Three shapes, thirty labels](https://gymhub.dev/#/gym/usaaio-round-2/few_labels) |
+| Generative AI | [Train a diffusion model in a minute](https://gymhub.dev/#/gym/usaaio-round-2/tiny_diffusion) |
 
 ### Try an experiment
 

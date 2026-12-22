@@ -41,7 +41,8 @@ async function check(browser, width) {
   await paper.locator("a.button").click();
   await page.locator(".paper-path h1").filter({hasText:"FlashAttention"}).waitFor();
   await shot("paper");
-  // Guests can preview the selected exercise before signing in for grading.
+  // Guests code the paper's idea in the browser. Only the hidden tests need an account.
+  assert.equal(await page.locator("[data-practice] > a.button").getAttribute("href"), "/gyms/flash-attention/shard_merge");
   const exercise = page.locator("#prove .paper-prove-list a").first();
   assert.equal(await exercise.getAttribute("href"), "/gyms/flash-attention/shard_merge");
   await page.evaluate(() => localStorage.removeItem("gymhub:guest:v1:last"));
@@ -301,8 +302,34 @@ async function check(browser, width) {
   await page.close();
 }
 
+// Stub the browser's Python to check what a guest sees after passing and failing every example.
+async function solved(browser, width) {
+  const page = await browser.newPage({viewport:{width,height:900}});
+  page.setDefaultTimeout(9500);
+  await page.addInitScript(() => localStorage.setItem("gymhub:editor","plain"));
+  await page.route("**/static/scratchpad.js*", route => route.fulfill({contentType:"text/javascript", body:`
+    const reply = (receive, {source}) => receive({report:{passed:+source.includes("x * 2"), total:1, text:"\\n"}});
+    export const session = (box, receive) => ({start:async r => reply(receive,r), send:r => reply(receive,r), close() {}});`}));
+  await page.goto(base + "/gyms/basics/double");
+  const banner = page.locator("#banner"), code = page.locator("#editor textarea");
+  await code.fill("def solve(x):\n    return x");
+  await page.click("#btn-run");
+  await page.locator("#lang-status").filter({hasText:"1 try so far"}).waitFor();
+  assert.equal(await banner.innerText(), "");
+  await code.fill("def solve(x):\n    return x * 2");
+  await page.click("#btn-run");
+  await banner.getByText("Every example passes.").waitFor();
+  assert.equal(await banner.locator("span a").getAttribute("href"), base + "/?signin=1#/gym/basics/double");
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "The pass banner overflows at " + width);
+  const next = await banner.locator(".button.primary").getAttribute("href");
+  assert.match(next, /^\/gyms\/basics\/(?!double$)/);
+  await banner.locator(".button.primary").click();
+  await page.waitForURL(base + next);
+  await page.close();
+}
+
 (async () => {
   const browser=await chromium.launch();
-  try { for (const width of [1280,390]) await check(browser,width); }
+  try { for (const width of [1280,390]) { await solved(browser,width); await check(browser,width); } }
   finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exit(1);});
