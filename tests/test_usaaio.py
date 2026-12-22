@@ -69,7 +69,7 @@ def test_round_one_format_and_answers(tmp_path):
         assert kinds.grade(kind, meta, key, answer)["ok"], slug
     assert counts == {
         ("easy", "lesson"): 16, ("easy", "question"): 14, ("easy", "fill"): 3, ("easy", "code"): 4, ("easy", "checklist"): 1,
-        ("medium", "lesson"): 1, ("medium", "question"): 81, ("medium", "code"): 32,
+        ("medium", "lesson"): 9, ("medium", "question"): 84, ("medium", "code"): 32,
         ("hard", "question"): 33, ("hard", "fill"): 2, ("hard", "order"): 1, ("hard", "match"): 1,
         ("hard", "code"): 17, ("hard", "checklist"): 2,
     }
