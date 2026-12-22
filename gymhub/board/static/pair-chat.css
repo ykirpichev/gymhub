@@ -5,7 +5,7 @@
   --pair-edge: color-mix(in srgb, var(--accent) 21%, var(--line));
   --pair-pad: clamp(18px, 2vw, 28px);
   display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(365px, 1fr);
-  gap: 18px 22px; align-items: start; max-width: 1240px; margin: 0 auto 40px;
+  gap: 18px 22px; align-items: start; margin: 0 auto 40px;
 }
 .pair-page [hidden] { display: none !important; }
 .pair-page > *, .pair-left > *, .pair-chat > * { min-width: 0; }
