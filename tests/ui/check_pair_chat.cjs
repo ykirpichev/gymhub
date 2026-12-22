@@ -21,8 +21,7 @@ async function check(browser,width) {
   await page.route("**/demo-terminal",route=>route.fulfill({body:"Test workspace",contentType:"text/html"}));
   await page.route("**/api/env/tasks/terminal/fix_rate_limiter",async route=>{
     const response = await route.fetch(), data = await response.json();
-    return route.fulfill({response,json:{...data,remote:{available:true},sessions:remote?[session]:[],
-      week:{title:"Week 50",competition_id:"weekly"}}});
+    return route.fulfill({response,json:{...data,remote:{available:true},sessions:remote?[session]:[]}});
   });
   await page.route("**/api/plans/chat",route=>{
     prompts.push(route.request().postDataJSON());
@@ -51,10 +50,8 @@ async function check(browser,width) {
   assert(await page.locator("#env-start").isVisible());
   await page.locator(".pair-modes button").first().click();
   assert(await page.locator("form[data-quick] button.primary").isVisible());
-  assert.equal(await page.locator("#env-attempt-mode").inputValue(),"challenge");
-  await page.locator("#env-attempt-mode").selectOption("practice");
   await page.locator(".pair-rules > summary").click();
-  assert.match(await page.locator("#env-attempt-policy").innerText(),/Practice/i);
+  assert.match(await page.locator("#env-attempt-policy").innerText(),/Selected roster/);
   await page.locator(".pair-rules > summary").click();
   await open();
   if (width > 940) {

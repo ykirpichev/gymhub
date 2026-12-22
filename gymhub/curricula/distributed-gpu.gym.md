@@ -6791,10 +6791,17 @@ def check(solve, rank, p, trace):
     if saving:
         ref = lib["shard"](history[-2], rank, p)
         from unittest.mock import patch
-        with patch("os.replace", wraps=os.replace) as moved, patch("os.rename", wraps=os.rename) as renamed:
+        # Python 3.10 pathlib caches the OS functions, so observe Path calls directly too.
+        with (
+            patch("os.replace", wraps=os.replace) as moved,
+            patch("os.rename", wraps=os.rename) as renamed,
+            patch.object(Path, "replace", autospec=True, side_effect=Path.replace) as replaced_path,
+            patch.object(Path, "rename", autospec=True, side_effect=Path.rename) as renamed_path,
+        ):
             assert solve(folder, lib["shard"](history[-2], rank, p), ids.clone()) is None
+        moves = (moved, renamed, replaced_path, renamed_path)
         assert any(len(call.args) >= 2 and Path(call.args[1]) == folder / f"rank-{rank}.pt" and
-                   Path(call.args[0]) != Path(call.args[1]) for call in moved.call_args_list + renamed.call_args_list), "Publish each shard with an atomic rename."
+                   Path(call.args[0]) != Path(call.args[1]) for op in moves for call in op.call_args_list), "Publish each shard with an atomic rename."
         assert not trace, "Save only local state."
         path = folder / f"rank-{rank}.pt"
         assert path.is_file(), f"Missing {path.name}"
@@ -8085,10 +8092,17 @@ def protocols(ns, solve, old):
         else:
             raise AssertionError("No valid generations must raise ValueError.")
         manifest.unlink()
-        with patch("os.replace", wraps=os.replace) as moved, patch("os.rename", wraps=os.rename) as renamed:
+        # Python 3.10 pathlib caches the OS functions, so observe Path calls directly too.
+        with (
+            patch("os.replace", wraps=os.replace) as moved,
+            patch("os.rename", wraps=os.rename) as renamed,
+            patch.object(Path, "replace", autospec=True, side_effect=Path.replace) as replaced_path,
+            patch.object(Path, "rename", autospec=True, side_effect=Path.rename) as renamed_path,
+        ):
             ns["commit"](folder, dict(meta))
+        moves = (moved, renamed, replaced_path, renamed_path)
         assert any(len(c.args) >= 2 and Path(c.args[1]) == manifest and
-                   Path(c.args[0]) != manifest for c in moved.call_args_list + renamed.call_args_list), "Publish the manifest by atomic rename."
+                   Path(c.args[0]) != manifest for op in moves for c in op.call_args_list), "Publish the manifest by atomic rename."
         data = json.loads(manifest.read_text())
         assert data["meta"] == meta, "Preserve validation, sampler and run metadata."
         assert data["sha256"] == {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
