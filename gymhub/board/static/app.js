@@ -1390,6 +1390,8 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       })
     : monaco.editor.create($("editor"), {
     value: "",
+    // Proofs in Rattle labs use these letters. Don't flag them as lookalikes of plain ones.
+    unicodeHighlight: {allowedCharacters: {"ℕ": true, "ℤ": true, "𝓁": true, "×": true, "∷": true}},
     language: "python",
     theme: dark ? "vs-dark" : "vs",
     automaticLayout: true,
