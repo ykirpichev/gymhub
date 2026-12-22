@@ -1,7 +1,7 @@
 use std::sync::{Leveled, Mutex};
 
 fn move_one(yard: &Mutex<u8, Leveled>, dock: &Mutex<u8, Leveled>)
-    requires { (yard.now ≡ specs.some 1) × (dock.now ≡ specs.some 0) }
+    requires { specs.InOrder yard.now dock.now }
     total_if { specs.MayLock yard.now this-call.lock_limit }
     panics_only_if { ⊥ }
 {
@@ -12,7 +12,7 @@ fn move_one(yard: &Mutex<u8, Leveled>, dock: &Mutex<u8, Leveled>)
         *to = *to + 1;
     }
     to.unlock();
-    from.unlock();
+    std::mem::forget(from);
 }
 
 fn count(place: &Mutex<u8, Leveled>) -> u8 {
@@ -35,8 +35,13 @@ fn main() {
 
 //@ specs/Lib.antt
 mod specs where
+from Prim.Native.Nat use ℕ
+from std.Option use Option, some
+from std.Path use ◌≡◌
 pub from Rattle.std.specs use MayLock
-pub from std.Option use some
+
+abbrev pub InOrder : Option ℕ → Option ℕ → Type 0
+InOrder yard dock = (yard ≡ some 1) × (dock ≡ some 0)
 
 //@ proofs/Invariants.antt
 from RattleGenerated.Prelude use ThisTarget
