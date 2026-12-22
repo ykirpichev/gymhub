@@ -2303,8 +2303,7 @@ async function route() {
     if (guided || parts[0] === "gyms" || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
     const section = guided ? "gyms" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "arena", "scenarios", "scenario", "skills", "replay", "workspace"].includes(parts[0]) ? "gyms" : "home";
     highlightNav(section);
-    if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
-    else if (parts[0] === "admin") await renderAdmin();
+    if (parts[0] === "admin") await renderAdmin();
     else if (parts[0] === "account" || parts[0] === "settings") await renderAccount();
     else if (parts[0] === "profile" && !parts[1]) await renderProfile();
     else if (location.hash === flashJourney.check) await renderProblem("flash-attention", "shard_merge", true);
@@ -3011,7 +3010,6 @@ async function renderAdmin() {
   view.innerHTML = `
     <h2 class="page-title">Admin</h2>
     <p><a href="#/ml100/reports">Review reported ML 100 solutions</a></p>
-    ${state.me.arena_preview ? `<p><a href="#/admin/arena">Arena standings preview</a></p>` : ""}
     <section class="panel" id="metrics-panel"><h3>Product metrics</h3><p class="muted small">Loading…</p></section>
     ${state.me.env_tasks && state.me.user?.is_admin ? `<section class="panel" id="env-pilot"><h3>Workspace pilot</h3>
       <button id="env-pilot-load">Load costs, feedback and host controls</button></section>` : ""}

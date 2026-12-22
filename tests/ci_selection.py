@@ -15,33 +15,20 @@ POSTGRES = {
     "pool_execution_access", "pool_execution_pool_admin", "pool_execution_tickets",
     "pool_execution_machine_guard",
 }
-FIRESTORE = {
-    "benchmark_" + name for name in (
-        "firestore", "cohort_study", "pricing_registry", "profile_controls", "launches", "launch_flow",
-        "launch_stop", "launch_discovery", "launch_settlement", "integrity", "launch_retention",
-    )
-}
+FIRESTORE = {"store_firestore"}
 DOCKER = {"envtasks", "envtasks_import", "envtasks_sessions", "envtasks_verify"}
-BOUNDED = {"native_bounded_docker", "native_completion_docker"}
 ROOTS = ("gymhub", "gymkit", "gpu_gym", "pool", "tests")
 SHARED = {
     "tests/conftest.py", "tests/pytest_tools.py", "tests/ci_selection.py", "tests/durations.py",
     "gymhub/store.py", "gymhub/packages.py", "gymhub/gymsfetch.py",
 }
-# Arena (benchmark editions, native verifiers, SWE-bench): over half of the suite's tests. A pull request runs
-# them only when it changes Arena code or tests; every push to main still runs them all.
-ARENA_TESTS = ("benchmark_", "native_", "arena_")
-ARENA_PATHS = (
-    "gymhub/envtasks/benchmarks/", "gymhub/envtasks/benchmark_routes.py", "gymhub/board/static/arena.js",
-    "tests/benchmark_", "tests/native_", *(f"tests/test_{prefix}" for prefix in ARENA_TESTS),
-)
 # A course (gymhub/curricula/<id>.gym.md) reaches the test modules that name it, plus these checks of every course.
 COURSE = re.compile(r"gymhub/curricula/([a-z0-9][a-z0-9_-]*)\.gym\.md")
 EVERY_COURSE = {"course_stories", "local_board"}
 DOCS = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "CLAUDE.md", "SECURITY.md",
         # Recorded test times and counts: they only balance shards (and mark tests slow), and the tests a PR
         # adds or changes are selected by their own files.
-        "tests/durations.json", "tests/test-counts.json", "tests/durations-firestore.json"}
+        "tests/durations.json", "tests/test-counts.json"}
 
 
 def imports(path, tree):
@@ -132,9 +119,7 @@ def affected(paths):
             matches = {tests[m] for m in seen if m in tests}
             if "gymhub.board.app" in seen:
                 matches.update(browser)
-            # Native and pool executables also load code in separate processes.
-            if change.startswith("gymhub/envtasks/benchmarks/native"):
-                matches.update(t for t in tests.values() if t.startswith("native_"))
+            # Pool executables also load code in separate processes.
             if change.startswith("pool/"):
                 matches.update(t for t in tests.values() if t.startswith("pool"))
         else:
@@ -146,17 +131,6 @@ def affected(paths):
         # Avoid duplicate collection when both a wrapper and its script changed.
         return {name.partition("::")[0] for name in selected}
     return selected
-
-
-def is_arena(name):
-    return name.partition("::")[0].startswith(ARENA_TESTS)
-
-
-def without_arena(selected):
-    """Drop Arena modules; full coverage becomes every other test module."""
-    if selected is None:
-        selected = {path.stem[5:] for path in Path("tests").glob("test_*.py")}
-    return {name for name in selected if not is_arena(name)}
 
 
 def suite(names, limit, per_shard):
@@ -184,10 +158,8 @@ def plan(selected, full=None, shards=6):
     return {
         "pytest": pytest,
         "postgres": suite(include(POSTGRES), 2, 4),
-        "firestore": suite(include(FIRESTORE), 6, 2),
+        "firestore": suite(include(FIRESTORE), 1, 1),
         "docker": bool(include(DOCKER)),
-        "native": bool(include({"native_verifier_docker"})),
-        "bounded": bool(include(BOUNDED)),
     }
 
 
@@ -203,12 +175,6 @@ def for_base(base):
     except (OSError, subprocess.CalledProcessError, SyntaxError, UnicodeError, ValueError) as exc:
         print(f"Unable to determine affected tests ({type(exc).__name__}). Running all checks.")
         return plan(None)
-    if not any(p.startswith(ARENA_PATHS) for p in paths):
-        names = without_arena(selected)
-        # The native task IDs include the gyms revision, even when both graders are unchanged.
-        if "gyms.lock" in paths or "tests/fixtures/benchmarks/native-current.json" in paths:
-            names.add("benchmark_native")
-        return plan(names, full=selected is None)
     return plan(selected)
 
 

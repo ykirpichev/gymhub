@@ -1,23 +1,19 @@
-name: Arena Firestore integration
-# Pull requests that change Arena code (tests/ci_selection.py), and main every two hours rather than on each
-# merge: six emulator jobs per merge took runners from everyone's pull requests, and production does not wait
-# for this workflow.
+name: Firestore integration
+# Pull requests that change the store or the code whose races are tested on the emulator, and main every two
+# hours rather than on each merge; production does not wait for this workflow.
 on:
-  # The paths of tests/ci_selection.py ARENA_PATHS: other pull requests never select Firestore tests, so they
-  # don't start this workflow at all (no selection or summary job taking a runner).
   pull_request:
     paths:
-      - gymhub/envtasks/benchmarks/**
-      - gymhub/envtasks/benchmark_routes.py
-      - gymhub/board/static/arena.js
-      - tests/benchmark_*
-      - tests/native_*
-      - tests/test_benchmark_*
-      - tests/test_native_*
-      - tests/test_arena_*
+      - gymhub/store.py
+      - gymhub/envtasks/agentboard.py
+      - gymhub/envtasks/competitions.py
+      - gymhub/envtasks/hosted_runs.py
+      - gymhub/envtasks/spend.py
+      - tests/test_store_firestore.py
+      - tests/test_store_due_pages.py
+      - tests/test_store_id_pages.py
       - tests/ci_selection.py
-      - tests/durations-firestore.json
-      - .github/workflows/benchmark-firestore.yml
+      - .github/workflows/firestore.yml
       - .github/workflows/affected-tests.yml
   schedule:
     - cron: "47 */2 * * *"
@@ -34,19 +30,16 @@ jobs:
   firestore-shard:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan).firestore.files != '' }}
-    # Up to six runners, each with its own emulator and a share of the tests by recorded time (GYMHUB_TEST_SHARD, tests/conftest.py).
     name: firestore-emulator (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event_name == 'pull_request' && 6 || 2 }}
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.plan).firestore.shards }}
     env:
       GYMHUB_TEST_SHARD: ${{ matrix.shard }}
       SELECTED: ${{ fromJSON(needs.changes.outputs.plan).firestore.files }}
-      GYMHUB_TEST_DURATIONS: tests/durations-firestore.json  # the main suite skips these tests
       FIRESTORE_EMULATOR_HOST: 127.0.0.1:8787
       GYMHUB_FIRESTORE_TESTS: required
       CLOUDSDK_CORE_PROJECT: demo-gymhub-tests

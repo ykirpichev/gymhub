@@ -63,10 +63,6 @@ def _mount_env_tasks() -> None:
 
     app.include_router(routes.router)
     app.include_router(competition_routes.router)
-    if os.environ.get("GYMHUB_ARENA_PREVIEW") == "1":
-        from gymhub.envtasks import benchmark_routes
-
-        app.include_router(benchmark_routes.router)
 
 
 _mount_env_tasks()
@@ -613,7 +609,6 @@ def me(request: Request, user: User = Depends(current_user)):
     workers.record_activity(user)
     me = {"user": user.public(), "auth": mode(), "assessment_gyms": sorted(diagnostics.FORMS), "can_run": auth.can_run(user), "owner": is_owner(user),
           "pools": workers.pools_enabled(), "env_tasks": _env_tasks_allowed(user),
-          "arena_preview": bool(user.is_admin and _env_tasks_mode() and os.environ.get("GYMHUB_ARENA_PREVIEW") == "1"),
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
     if user.is_admin and planner.enabled(request, user):
         me["plan_agent"] = True

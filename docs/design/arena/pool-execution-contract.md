@@ -3,7 +3,7 @@
 Issue [#131](https://github.com/ykirpichev/gymhub/issues/131), coordination
 [#123](https://github.com/ykirpichev/gymhub/issues/123). This is a proposed implementation path for
 our compute pool, not provider qualification or runtime enablement. The existing
-[execution authorization contract](execution-authorization.md#provider-contract) remains the gate.
+execution authorization contract (removed with the benchmark package; see Git history) remains the gate.
 `pool/` stays independent of `gymhub/`; its records and APIs must use generic execution terms.
 
 ## What exists, and what the new path must distinguish
