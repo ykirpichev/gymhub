@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -403,6 +404,26 @@ def solve(logits):
     problem = load_gym(lab.root).load("dist_softmax")
     with pytest.raises(AssertionError, match="expected .*MAX.*SUM"):
         problem.call(load_module(file), [2])
+
+
+def test_gloo_ranks_finish_without_blocking_group_destruction(lab, tmp_path, capsys):
+    # Fail immediately at the point where a real Jetson rank hung after a successful check.
+    folder = lab.root / "problems" / "dist_gradient"
+    grader = tmp_path / "grader.py"
+    grader.write_text((folder / "problem.py").read_text() + """
+import torch.distributed as dist
+
+def stuck_teardown():
+    raise AssertionError("entered blocking Gloo teardown")
+
+dist.destroy_process_group = stuck_teardown
+print("checked rank", dist.get_rank())
+""")
+    launch = runpy.run_path(str(folder / "workers.py"))["launch"]
+    launch(str(grader), str(lab.references("dist_gradient")["python"]), 2)
+    output = capsys.readouterr().out
+    for rank in range(2):
+        assert f"checked rank {rank}" in output
 
 
 def test_rank_failure_survives_slower_teardown(lab, tmp_path):
