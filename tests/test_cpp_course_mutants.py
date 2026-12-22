@@ -74,6 +74,18 @@ MUTANTS = {
         "compares only the number of pieces": ("split(c.line, c.sep) != c.want", "split(c.line, c.sep).size() != c.want.size()"),
         "never fails": ("return false;", "return true;"),
     },
+    "repair_averages": {
+        "drops the last, smaller group": ("from < samples.size(); from += step", "from + step <= samples.size(); from += step"),
+        "the unsigned subtraction wraps": ("from < samples.size(); from += step", "from <= samples.size() - step; from += step"),
+        "reads past the last sample": ("std::min(from + step, samples.size())", "from + step"),
+        "the sum overflows": ("long long sum", "int sum"),
+        "drops the fraction": ("static_cast<double>(sum) / static_cast<double>(to - from)", "sum / static_cast<long long>(to - from)"),
+        "divides by an unsigned count": ("static_cast<double>(sum) / static_cast<double>(to - from)", "static_cast<double>(sum / (to - from))"),
+        "divides a short group by the full size": (
+            "averages.push_back(mean(samples, from, std::min(from + step, samples.size())));",
+            "std::size_t to = std::min(from + step, samples.size());\n"
+            "        averages.push_back(mean(samples, from, to) * static_cast<double>(to - from) / size);"),
+    },
     "format_duration": {
         "no padding": ("std::setfill('0')", "std::setfill(' ')"),
         "negating the smallest value overflows": ("unsigned long long a = ms < 0 ? 0ULL - static_cast<unsigned long long>(ms) : ms;", "long long a = ms < 0 ? -ms : ms;"),

@@ -45,7 +45,7 @@ def test_activities(course):
     lab_counts = {
         "python": 57,
         "rust": 45,
-        "cpp": 79,
+        "cpp": 80,
         "rattle": 90,
     }
     assert len(labs) == lab_counts[course.id]
@@ -66,7 +66,7 @@ def test_activities(course):
                          "undo_log", "thermometer", "dock_borrow", "dequeue", "loop_invariant", "peak_proof", "clamp_proof", "fair_split_proof",
                          "pyramid_proof", "admit_batch", "dock_shift", "withdrawal_contract", "settle_hold", "magic_sevenths", "count_up_to", "journal_export",
                          "tcp_service", "channel_job", "worker_report", "async_dispatch", "parallel_search"],
-              "cpp": ["cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "cpp_strings", "cpp_pointers", "cpp_classes",
+              "cpp": ["cpp_program", "page_count", "longest_outage", "cpp_basics", "append_levels", "catch_bugs", "repair_averages", "cpp_strings", "cpp_pointers", "cpp_classes",
                       "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "kv_store", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
@@ -200,6 +200,31 @@ def test_rust_library_project(course, tmp_path):
 
 # Programs for newer toolchains (see test_cpp_versions) and one with a bug to find in a debugger.
 EXPERIMENTS = ("cpp_debugger", "cpp_format", "cpp23_expected", "cpp23_tour", "cpp26_pack")
+
+
+@pytest.mark.skipif(not shutil.which("g++"), reason="needs g++")
+@pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
+def test_cpp_build_chapter_project(course, tmp_path):
+    # The files and commands of the two build lessons give the results the lessons state.
+    commands = {}
+    for slug in ("cpp_headers", "cpp_cmake"):
+        statement = course.statement(slug)
+        for name, text in re.findall(r"`([\w.]+)`:\n\n```\w+\n(.*?)```", statement, re.S):
+            (tmp_path / name).write_text(text)
+        commands[slug] = re.findall(r"```sh\n(.*?)```", statement, re.S)
+
+    def sh(script):
+        run = subprocess.run(["sh", "-ec", script], cwd=tmp_path, capture_output=True, text=True)
+        assert run.returncode == 0, run.stdout + run.stderr
+        return run.stdout.rstrip()
+
+    [by_hand] = commands["cpp_headers"]
+    assert sh(by_hand) == "3"
+    if not shutil.which("cmake"):
+        pytest.skip("needs cmake")
+    debug, release = commands["cpp_cmake"]
+    assert "100% tests passed" in sh(debug)
+    assert sh(release).endswith("\n3")
 
 
 @pytest.mark.skipif(not shutil.which("g++"), reason="needs g++")

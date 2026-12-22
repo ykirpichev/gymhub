@@ -1841,76 +1841,230 @@ Split a program into files, build and test it with CMake, write tests that find 
 
 ## Headers, namespaces and the build
 id: cpp_headers
-minutes: 8
+minutes: 9
 summary: Split a program into header and source files, use namespaces, and compile and link it.
 concepts: header files, #pragma once, namespaces, translation units, linker
 
-A real program is several files. Declarations go in a header that others include; definitions go in a `.cpp` file that is compiled once.
+**Goal:** split a program into files that compile separately. You need function declarations and definitions from chapter 2.
 
-`stats.hpp`:
+Your program and its test both need the function `mean`. If you copy it into both files, someone will fix one copy and forget the other. If the whole program is one file, every small change recompiles all of it, and the test can't use `mean` without bringing along `main`. Real programs therefore put shared functions in files of their own.
+
+### Three files
+
+A **header** announces the functions, so that other files can call them. `stats.hpp`:
 
 ```cpp
-#pragma once                      // include this file at most once per .cpp
+#pragma once
 #include <vector>
 
-namespace stats {                 // group names to avoid clashes
+namespace stats {
+
+// Mean of xs, or 0 if xs is empty.
 double mean(const std::vector<double>& xs);
-inline constexpr double kEpsilon = 1e-9;   // inline: one shared definition, legal in a header
-}
+
+}  // namespace stats
 ```
 
-`stats.cpp`:
+A **source file** defines them. `stats.cpp`:
 
 ```cpp
-#include "stats.hpp"              // "..." searches next to this file first
+#include "stats.hpp"
 
 namespace stats {
-namespace {                       // anonymous namespace: visible only in this file
+
+namespace {   // only this file can use what is in here
+
 double sum(const std::vector<double>& xs) {
-    double s = 0;
-    for (double x : xs) s += x;
-    return s;
+    double total = 0;
+    for (double x : xs) total += x;
+    return total;
 }
-}
+
+}  // namespace
 
 double mean(const std::vector<double>& xs) {
-    return xs.empty() ? 0.0 : sum(xs) / xs.size();
+    if (xs.empty()) return 0.0;
+    return sum(xs) / static_cast<double>(xs.size());
 }
-}
+
+}  // namespace stats
 ```
 
-`main.cpp`:
+Any other file includes the header and calls the function. `main.cpp`:
 
 ```cpp
 #include <iostream>
 #include "stats.hpp"
 
 int main() {
-    std::cout << stats::mean({1.0, 2.0, 6.0}) << '\n';   // prints 3
+    std::cout << stats::mean({1.0, 2.0, 6.0}) << '\n';
 }
 ```
 
-Build it:
+| Write | Meaning | Common mistake |
+|---|---|---|
+| `#include <vector>` | Paste in a header of the standard library or another installed library | Relying on another header to include it for you |
+| `#include "stats.hpp"` | Paste in your own header. The search starts in the folder of the including file. | Including a `.cpp` file, which defines its functions twice |
+| `#pragma once` | Paste this header at most once into each source file | Leaving it out, so that types in the header are defined twice |
+| `namespace stats { ... }` | Put `stats::` in front of these names, so that they can't clash with another library's | Writing `using namespace std;` in a header, which affects every file that includes it |
+| `namespace { ... }` | Keep these names inside this source file | Using it in a header |
+
+### Compile, then link
 
 ```sh
-g++ -std=c++20 -Wall -Wextra -c stats.cpp      # compile: stats.cpp -> stats.o
-g++ -std=c++20 -Wall -Wextra -c main.cpp       # compile: main.cpp -> main.o
-g++ stats.o main.o -o app                      # link the object files
+g++ -std=c++20 -Wall -Wextra -c stats.cpp   # makes stats.o
+g++ -std=c++20 -Wall -Wextra -c main.cpp    # makes main.o
+g++ stats.o main.o -o app                   # links them into app
+./app
 ```
 
-Each `.cpp` file with everything it includes is a **translation unit**, compiled on its own. The compiler only needs the declaration of `mean` to compile `main.cpp`; the **linker** then finds its one definition in `stats.o`. Two classic errors follow from this: "undefined reference" (declared, never defined or not linked) and "multiple definition" (a non-`inline` function or variable defined in a header included by two `.cpp` files).
+The program writes `3`.
 
-Write `std::` in full, or `using std::string;` inside a function. Never put `using namespace std;` in a header: it leaks into every file that includes it.
+<figure class="diagram">
+<svg role="img" aria-label="stats.cpp and main.cpp each include stats.hpp and are compiled separately into stats.o and main.o; the linker joins both into app" viewBox="0 0 480 150" width="480" style="max-width:100%" text-anchor="middle">
+<rect x="4" y="12" width="122" height="46" rx="7" class="d-a"/><text x="65" y="32" class="d-text d-bold">stats.cpp</text><text x="65" y="49" class="d-muted">+ stats.hpp</text>
+<rect x="4" y="80" width="122" height="46" rx="7" class="d-a"/><text x="65" y="100" class="d-text d-bold">main.cpp</text><text x="65" y="117" class="d-muted">+ stats.hpp</text>
+<path class="d-line" d="M130 35L192 35" marker-end="url(#d-arrow)"/><text x="160" y="27" class="d-text">g++ -c</text>
+<path class="d-line" d="M130 103L192 103" marker-end="url(#d-arrow)"/><text x="160" y="95" class="d-text">g++ -c</text>
+<rect x="200" y="12" width="96" height="46" rx="7" class="d-b"/><text x="248" y="32" class="d-text d-bold">stats.o</text><text x="248" y="49" class="d-muted">has mean</text>
+<rect x="200" y="80" width="96" height="46" rx="7" class="d-b"/><text x="248" y="100" class="d-text d-bold">main.o</text><text x="248" y="117" class="d-muted">needs mean</text>
+<path class="d-line" d="M300 35L370 60" marker-end="url(#d-arrow)"/><path class="d-line" d="M300 103L370 78" marker-end="url(#d-arrow)"/><text x="332" y="74" class="d-text">link</text>
+<rect x="378" y="46" width="98" height="46" rx="7" class="d-c"/><text x="427" y="66" class="d-text d-bold">app</text><text x="427" y="83" class="d-muted">executable</text>
+</svg>
+<figcaption>Each source file is compiled on its own. The linker connects calls to definitions.</figcaption>
+</figure>
+
+A source file together with everything it includes is a **translation unit**. While compiling `main.cpp`, the compiler sees only the declaration of `mean`, and that is enough to check the call. The **linker** then finds the definition in `stats.o`. After a change to `stats.cpp`, you rebuild `stats.o` and link again; `main.o` stays as it is.
+
+### What goes where
+
+| You have | Put it in | Why |
+|---|---|---|
+| A function that other files call | Declaration in the header, definition in one `.cpp` | A program may define it only once |
+| A helper for one file | An unnamed namespace in that `.cpp` | Other files can't call it or clash with it |
+| A shared constant | The header, as `inline constexpr double kLimit = 0.5;` | Every file sees the value |
+| A very short function | The header, marked `inline` | `inline` allows the same definition in several files |
+
+### When linking fails
+
+Linker messages have no line number, only the name of a function.
+
+| Message | Cause | Fix |
+|---|---|---|
+| `undefined reference to 'stats::mean(...)'` | Declared and called, but no definition was linked | Add the missing `.o` file, or check that the definition has the same namespace and parameter types |
+| `multiple definition of 'stats::mean(...)'` | Defined in two object files, usually because the header holds the definition | Move the definition to a `.cpp`, or mark it `inline` |
+
+On macOS the first message reads `Undefined symbols` and the second `duplicate symbol`.
+
+### Practice
+
+Save the three files in one folder and build them.
+
+1. Link without `stats.o`: `g++ main.o -o app`. The linker reports an undefined reference to `stats::mean`, although `main.cpp` compiled without a warning.
+2. In `main.cpp`, call `stats::sum` instead of `stats::mean`. This time the compiler refuses, because the header doesn't mention `sum`. Undo it.
+3. Add `double largest(const std::vector<double>& xs)` to the header and the source file, and decide what it returns for an empty vector. Write that decision in the header, where callers will read it.
+
+**Further reading:** [Phases of translation](https://en.cppreference.com/w/cpp/language/translation_phases), [Source files](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-source)
+
+## Read errors and warnings
+id: cpp_messages
+minutes: 7
+summary: Find the line that matters in compiler errors, warnings and sanitizer reports.
+concepts: compiler errors, warnings, sanitizers, undefined behavior
+
+**Goal:** get from a long report to the line you need to change. You need the compiler flags from chapter 1.
+
+One missing character can fill the screen with messages. Most of it is detail for the authors of the library. A few habits find the useful line quickly.
+
+### Compiler errors
+
+Here is the start of a function with a mistake in line 5:
+
+```text
+4  int count_failed(const std::vector<int>& codes) {
+5      int failed = 0
+6      for (int c : codes) {
+```
+
+GCC reports:
+
+```text
+count.cpp:6:5: error: expected ',' or ';' before 'for'
+```
+
+This means file `count.cpp`, line 6, column 5. The compiler noticed the problem at `for`, but the `;` is missing at the end of line 5. When the marked line looks right, check the line before it.
+
+| Habit | Reason |
+|---|---|
+| Fix the first error, then compile again | Later errors often follow from the first |
+| Look for `error:` and skip `note:` at first | Notes list what else the compiler tried |
+| If the error is inside a library file, find the line that names your file, such as `count.cpp:12:14: required from here` | The library is fine; your call gave it a type it can't use |
+| Read the types in the message | `no match for 'operator<' (operand types are 'Host' and 'Host')` says that sorting needs `<`, which `Host` doesn't have |
+
+### Warnings
+
+A program with warnings still builds, but each warning may be a bug. Turn on `-Wall -Wextra` from the first day, and keep the count at zero so that a new warning stands out. Teams often add `-Werror` to their automatic builds, which turns warnings into errors.
+
+| Warning | Usually means |
+|---|---|
+| `-Wunused-variable` | You computed something and then used another name |
+| `-Wsign-compare` | An `int` is compared with a `size()`, so a negative number becomes huge |
+| `-Wparentheses` | `if (x = 5)` instead of `if (x == 5)` |
+| `-Wreturn-type` | Some path through the function returns nothing |
+
+### Sanitizer reports
+
+Some mistakes can only be seen while the program runs. This loop goes one step too far:
+
+```cpp
+std::vector<int> codes{200, 503};
+int failed = 0;
+for (std::size_t i = 0; i <= codes.size(); ++i) {   // line 7
+    if (codes[i] >= 500) ++failed;                  // line 8
+}
+```
+
+Built without sanitizers, it may even write the right answer. This is **undefined behavior**: the language makes no promise about what happens. Built with `-g -fsanitize=address,undefined`, it stops with a long report. Three lines matter:
+
+```text
+ERROR: AddressSanitizer: heap-buffer-overflow on address 0x502000000018 ...
+READ of size 4 at 0x502000000018 thread T0
+    #0 0x5605eb7976f2 in main count.cpp:8
+```
+
+They say what went wrong, whether it was a read or a write, and where. Below `#0`, each line is the caller of the one above. Take the first line that names your own file.
+
+| Flag | Finds |
+|---|---|
+| `-fsanitize=address` | Access outside a list or string, use of memory after it was freed, and leaks on Linux |
+| `-fsanitize=undefined` | Signed overflow, division by zero for integers, invalid shifts |
+| `-fsanitize=thread` | Two threads that use the same variable without coordination. It needs a build of its own. |
+
+A sanitizer checks only the code that runs. If no test reaches the bad line, there is no report. The next lessons build such tests.
+
+### Practice
+
+1. Write the loop above as a complete program and save it as `count.cpp`. Build it with sanitizers and find the line number in the report. Then replace `<=` with `<`; the report disappears.
+2. Remove a `;` from any program of yours. Compare the reported line with the line you changed.
+3. Add `int big = 2147483647; ++big;` and write `big` to the screen. The undefined-behavior sanitizer reports a `signed integer overflow` and lets the program continue.
+
+**Further reading:** [GCC warning options](https://gcc.gnu.org/onlinedocs/gcc/Warning-Options.html), [AddressSanitizer](https://clang.llvm.org/docs/AddressSanitizer.html), [UndefinedBehaviorSanitizer](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html)
 
 ## Build and test with CMake
 id: cpp_cmake
-minutes: 8
+minutes: 9
 summary: A two-target CMake project, debug and sanitizer builds side by side, and tests run by ctest.
 concepts: CMake, targets, build directory, build types, ctest, compile_commands.json
 
-**Local experiment** · Put the three files from the previous lesson (`stats.hpp`, `stats.cpp`, `main.cpp`) in a folder and add the two below. You need CMake 3.20 or newer.
+**Goal:** build and test a project of any size with the same three commands. You need the three files from *Headers, namespaces and the build*.
 
-`stats_test.cpp`:
+With three files you can type the compiler commands yourself. With thirty, you forget to rebuild one, or a colleague uses other flags and gets another result. **CMake** is the most widely used tool for this in C++. You describe the project once, and it works out what to compile on Linux, macOS and Windows.
+
+**Local experiment** · Put `stats.hpp`, `stats.cpp` and `main.cpp` in a folder and add the two files below. You need CMake 3.20 or newer.
+
+### The test and the project file
+
+A test is a program that returns a number other than 0 when something is wrong. `stats_test.cpp`:
 
 ```cpp
 #include <iostream>
@@ -1919,7 +2073,7 @@ concepts: CMake, targets, build directory, build types, ctest, compile_commands.
 int main() {
     if (stats::mean({}) != 0.0 || stats::mean({2.0, 4.0}) != 3.0) {
         std::cerr << "mean is wrong\n";
-        return 1;                              // ctest counts any non-zero exit code as a failure
+        return 1;
     }
 }
 ```
@@ -1952,78 +2106,150 @@ target_link_libraries(stats_test PRIVATE stats)
 add_test(NAME stats_test COMMAND stats_test)
 ```
 
-Make two builds next to each other, a sanitized one for development and an optimized one:
+The libraries and programs in this file are its **targets**. The code is in a library, so the program and the test use the same compiled functions, and the test needs no copy of `main`.
+
+| Command | Says |
+|---|---|
+| `add_library(stats stats.cpp)` | Compile these files into a library named `stats` |
+| `add_executable(app main.cpp)` | Build a program named `app` |
+| `target_include_directories(stats PUBLIC ...)` | Headers are in this folder, for `stats` and for every target that links to it |
+| `target_link_libraries(app PRIVATE stats)` | `app` uses `stats` and gets its `PUBLIC` settings |
+| `add_test(NAME ... COMMAND ...)` | `ctest` runs this program and expects it to return 0 |
+
+### Configure, build, test
 
 ```sh
 cmake -B build/debug -DCMAKE_BUILD_TYPE=Debug -DSANITIZE=ON
 cmake --build build/debug
 ctest --test-dir build/debug --output-on-failure
-
-cmake -B build/release -DCMAKE_BUILD_TYPE=Release
-cmake --build build/release && ./build/release/app
 ```
 
-`ctest` ends with `100% tests passed`, and `app` writes `3`.
+| Step | Does | Repeat it when |
+|---|---|---|
+| Configure: `cmake -B` | Reads `CMakeLists.txt` and writes build files into the folder after `-B` | You want other options. The build step notices changes to `CMakeLists.txt` by itself. |
+| Build: `cmake --build` | Compiles what changed and links | You changed the code |
+| Test: `ctest` | Runs every test and reports the failures | After each build |
 
-CMake doesn't compile anything itself. The first command **configures**: it reads `CMakeLists.txt` and writes build files into the folder after `-B`. The second **builds** what changed. All output stays in that folder, so you can delete it at any time. Keep it out of version control.
+`ctest` ends with `100% tests passed`. Everything CMake creates is in `build`, so you can delete that folder at any time. Keep it out of version control.
 
-Everything hangs off **targets**: libraries and programs. `target_link_libraries(app PRIVATE stats)` links the library and also passes on what `stats` declared `PUBLIC`, here the folder with its header. Putting the code in a library is what makes it testable: the program and the test link the same compiled code, and the test needs no copy of `main`.
+### Two builds side by side
 
-`Debug` means `-g` without optimization. `Release` means `-O3 -DNDEBUG`, which also removes every `assert`, so a check with a side effect inside `assert(...)` disappears in release builds. If you set no build type, you get neither debug information nor optimization.
+Use one build for development and another for the program you ship:
+
+```sh
+cmake -B build/release -DCMAKE_BUILD_TYPE=Release
+cmake --build build/release
+./build/release/app
+```
+
+| Build type | Flags with GCC and Clang | Use it for |
+|---|---|---|
+| `Debug` | `-g` | Development, sanitizers and the debugger |
+| `Release` | `-O3 -DNDEBUG` | Measuring and shipping |
+| None given | Neither | Nothing: it is slow and hard to debug |
+
+`-DNDEBUG` removes every `assert`. If you write `assert(save(data))`, a release build never saves. Call the function first and check its result afterwards.
+
+### Practice
+
+1. In `stats.cpp`, delete the line that handles an empty vector, then build and test again. `ctest` shows `mean is wrong`: 0 divided by 0 gives a value that isn't equal to anything, including 0. Undo it.
+2. Change only `main.cpp` and build. The output shows that `main.cpp` is compiled and `stats.cpp` isn't.
+3. Remove `target_link_libraries(stats_test PRIVATE stats)` and build. Everything compiles, because `stats.hpp` is in the same folder, but the linker reports an undefined reference to `stats::mean`. Undo it.
+
+**Further reading:** [CMake tutorial](https://cmake.org/cmake/help/latest/guide/tutorial/index.html), [ctest](https://cmake.org/cmake/help/latest/manual/ctest.1.html)
 
 ## Test your code
 id: cpp_testing
-minutes: 8
-summary: Write small tests that report every failure, run them under sanitizers, and read the first compiler error.
-concepts: testing, assert, sanitizers, compiler errors
+minutes: 9
+summary: Turn a description into test cases, report every failure, and check that a test can fail.
+concepts: testing, edge cases, table of cases, CHECK macro, function pointers
+
+**Goal:** choose a few inputs that catch the likely mistakes. You need functions and vectors, and a `struct`, which this lesson introduces.
+
+You write `is_leap(year)`, try 2024 and 2023, and both answers are right. In the year 2100 your calendar is one day off. Checking more ordinary years wouldn't have helped. A good test asks which mistakes are likely and picks an input for each.
+
+### From the description to the cases
+
+A year is a leap year if it is divisible by 4. Years divisible by 100 are not, unless they are divisible by 400.
+
+| Part of the description | Code that ignores it | Input that shows it |
+|---|---|---|
+| Divisible by 4 | `return year % 2 == 0;` | 2022 must be false |
+| Not if divisible by 100 | `return year % 4 == 0;` | 1900 must be false |
+| Unless divisible by 400 | `return year % 4 == 0 && year % 100 != 0;` | 2000 must be true |
+
+For other functions, also try the edges of the input:
+
+| Input | Try |
+|---|---|
+| A list or string | Empty, one element, all equal, the interesting element first and last |
+| A number | 0, 1, a negative number, the limit, and one step past the limit |
+| Text with separators | None, one at each end, two in a row |
+
+### A table of cases
+
+A `struct` groups values under one name. Here each `Case` holds an input and the answer you expect. A new case is one new line in the table.
 
 ```cpp
 #include <iostream>
-#include <string>
+#include <vector>
 
-int failures = 0;
-#define CHECK(expr)                                                                        \
-    do {                                                                                   \
-        if (!(expr)) {                                                                     \
-            std::cerr << __FILE__ << ':' << __LINE__ << ": CHECK failed: " #expr "\n";     \
-            ++failures;                                                                    \
-        }                                                                                  \
-    } while (0)
-
-std::string trim(const std::string& s) {
-    auto b = s.find_first_not_of(' ');
-    if (b == std::string::npos) return "";
-    auto e = s.find_last_not_of(' ');
-    return s.substr(b, e - b + 1);
+bool is_leap(int year) {
+    if (year % 400 == 0) return true;
+    if (year % 100 == 0) return false;
+    return year % 4 == 0;
 }
 
-void test_trim() {
-    CHECK(trim("  a b ") == "a b");
-    CHECK(trim("") == "");                       // edge cases are where bugs live
-    CHECK(trim("   ") == "");
-    CHECK(trim("x") == "x");
-}
+struct Case {
+    int year;
+    bool want;
+};
 
 int main() {
-    test_trim();
-    if (failures) return 1;                      // a failing test makes the program fail
+    const std::vector<Case> cases{
+        {2024, true},
+        {2023, false},
+        {2022, false},
+        {1900, false},
+        {2000, true},
+    };
+    int failures = 0;
+    for (const Case& c : cases) {
+        if (is_leap(c.year) != c.want) {
+            std::cerr << "is_leap(" << c.year << ") is wrong\n";
+            ++failures;
+        }
+    }
+    if (failures > 0) return 1;
     std::cout << "all tests passed\n";
 }
 ```
 
-The program prints `all tests passed`.
+This program prints `all tests passed`. When a case fails, it names the input and continues, so one run shows every failure. The return value 1 tells `ctest` that the test failed.
 
-**Tests.** Write the function, then a test function that calls it with ordinary inputs and with edge cases: empty, one element, all equal, the largest value, negative numbers. Unlike `assert`, a `CHECK` like the one above reports every failure and keeps going, and it isn't removed by `-DNDEBUG` in release builds. Real projects use a framework such as GoogleTest or Catch2 (`TEST(Trim, Empty) { EXPECT_EQ(trim(""), ""); }`) run by `ctest`.
+### Check the test
 
-**Sanitizers** add run-time checks; build test binaries with them:
+A test that can't fail proves nothing. Before you trust a new one, break the code on purpose and watch the test fail. Then undo the change. This is **mutation testing** by hand.
 
-| Flag | Finds |
+Test the correct behavior too. A test that rejects good code wastes everyone's time and is soon ignored.
+
+### Tools
+
+| Tool | Use it for |
 |---|---|
-| `-fsanitize=address` | out-of-bounds access, use after free, leaks |
-| `-fsanitize=undefined` | signed overflow, bad shifts, null dereference, misaligned access |
-| `-fsanitize=thread` | data races (not combinable with address) |
+| `assert(x == 3);` | Short examples and conditions that must always hold. It stops at the first failure and disappears with `-DNDEBUG`. |
+| Your own check, as above | Small programs without dependencies |
+| GoogleTest, Catch2 or doctest | Projects: they show both values, run single tests and work with `ctest` |
 
-**Compiler errors.** Read the **first** error; later ones are often consequences. In template errors, look for the line in your own file (`required from here`). Warnings are bugs that haven't happened yet: build with `-Wall -Wextra -Werror` in CI.
+A test can also receive the function it checks. In `bool passes(bool (*f)(int))`, the parameter `f` is a **function pointer**: it accepts any function that takes an `int` and returns a `bool`. You call it like any function, `f(2024)`. The next lab uses this to run your test against several versions of the same function.
+
+### Practice
+
+1. Replace the body of `is_leap` with each line from the middle column of the first table. Each time, the program names at least one year. Undo the change.
+2. Remove `{2000, true}` and use the third wrong version again. All tests pass, although the function is wrong.
+3. List the cases you would need for `count_even` from chapter 2, and name the mistake that each one catches.
+
+**Further reading:** [GoogleTest primer](https://google.github.io/googletest/primer.html), [Catch2 tutorial](https://github.com/catchorg/Catch2/blob/devel/docs/tutorial.md)
 
 ## Write tests that catch planted bugs
 id: catch_bugs
@@ -2206,11 +2432,15 @@ The correct version matters as much. A test that rejects good code, say because 
 
 ## Find a bug with a debugger
 id: cpp_debugger
-minutes: 8
+minutes: 9
 summary: Stop a program where it goes wrong, look at its variables, and walk the call stack with gdb.
 concepts: gdb, breakpoints, backtrace, watchpoints, unsigned wraparound
 
-**Local experiment** · This function averages the last `window` values. Save it as `avg.cpp`.
+**Goal:** stop a running program at the interesting moment and see how it got there. You need `size_t` arithmetic from chapter 1.
+
+A test tells you that an answer is wrong. It doesn't tell you why. You could add output lines, rebuild, read them and add more. A **debugger** stops the program at a line you choose and shows every variable, without changing the code.
+
+**Local experiment** · This function averages the last `window` values. Save the program as `avg.cpp`. You need `gdb`, or `lldb` on macOS.
 
 ```cpp
 #include <iostream>
@@ -2229,7 +2459,11 @@ int main() {
 }
 ```
 
-The first line it writes is `13`, which is right. The second is `0`, which can't be the average of positive numbers. No sanitizer complains. Build it without optimization, so that variables stay visible, and stop at the interesting call:
+The first line it writes is `13`, which is right. The second is `0`, although the average of positive numbers can't be 0. The compiler gives no warning, and the sanitizers report nothing.
+
+### One debugging session
+
+Build with `-g` for line numbers and `-O0` to turn optimization off, so that every variable stays visible. The first call is fine, so stop only when `window` is too large:
 
 ```text
 $ g++ -std=c++20 -g -O0 avg.cpp -o avg && gdb ./avg
@@ -2247,22 +2481,223 @@ Breakpoint 1, average (v=std::vector of length 3, ... window=5) at avg.cpp:5
 $1 = 18446744073709551614
 ```
 
-The loop at line 6 was left at once: `3 - 5` in an unsigned type wraps around to a huge number, so `i < v.size()` is false from the start. Fix: `if (window > v.size()) window = v.size();`, plus a decision about an empty vector.
+1. `bt` shows the **call stack**: `average` was called from line 13 of `main`.
+2. `next` runs line 5 and stops before line 6. The second `next` goes straight to line 7, so the loop never ran.
+3. `print` shows why. `3 - 5` in an unsigned type wraps around to a huge number, so `i < v.size()` is false from the start.
+
+The fix is to limit the window first: `if (window > v.size()) window = v.size();`. An empty vector then needs its own answer, because it would divide by 0.
+
+### The commands you need
 
 | Command | Does |
 |---|---|
-| `break file.cpp:42`, `break f if x > 9` | stop at a line, or in a function when a condition holds |
-| `run`, `continue` | start; go on to the next stop |
-| `next`, `step`, `finish` | run one line; also enter calls; run until this function returns |
-| `print expr`, `info locals` | show a value; show all local variables |
-| `bt`, `up`, `down` | show the call stack; look at the caller's variables |
-| `watch total` | stop whenever the variable changes, and show old and new value |
+| `break file.cpp:42`, `break f if x > 9` | Stop at a line, or in a function when a condition holds |
+| `run`, `continue` | Start the program; go on to the next stop |
+| `next`, `step`, `finish` | Run one line; also enter the functions it calls; run until this function returns |
+| `print expr`, `info locals` | Show a value; show all local variables |
+| `bt`, `up`, `down` | Show the call stack; move to the caller; move back |
+| `watch sum` | Stop when the variable changes, and show the old and new values |
 
-A program that crashes stops in gdb by itself: `run`, then `bt`. The first frame in **your** code is where to look, then use `up` to see who passed the bad value. With `catch throw` it stops where an exception is thrown, before the stack is unwound.
+A program that crashes stops in gdb by itself. Type `run`, then `bt`. Look at the first line that names your own file, and use `up` to see who passed the bad value.
 
-`lldb` on macOS has the same `run`, `next`, `step`, `finish`, `print`, `bt` and `up`; conditions are written `breakpoint set --name average --condition 'window > 3'`. VS Code and CLion drive the same debuggers with buttons.
+`lldb` has the same `run`, `next`, `step`, `finish`, `print`, `bt` and `up`. It writes conditions as `breakpoint set --name average --condition 'window > 3'`. VS Code and CLion use the same debuggers with buttons.
 
-A debugger answers "how did it get into this state?". When you can't stop the program (production, timing bugs), log instead. And once you have found the bug, write the test that would have caught it.
+### Which tool first?
+
+| Symptom | Start with |
+|---|---|
+| It doesn't compile or link | The first error message |
+| It crashes, or gives different answers on each run | The sanitizers |
+| The answer is always wrong in the same way | The smallest input that shows it, then the debugger |
+| It fails only on a server, or only sometimes | Lines written to a log, because you can't stop the program there |
+
+When you have found the bug, add the input that showed it to your tests. The same mistake can then never return unnoticed.
+
+### Practice
+
+1. Repeat the session above. After `bt`, type `up` and then `info locals` to see `latencies` in `main`.
+2. Start again with `break average`, `run`, `next` and `watch sum`. Each `continue` stops when `sum` changes, first from 0 to 15 and then from 15 to 26.
+3. Add the fix, and return 0 for an empty vector. The second line becomes `12.6667`.
+
+**Further reading:** [gdb manual](https://sourceware.org/gdb/current/onlinedocs/gdb.html/), [lldb commands for gdb users](https://lldb.llvm.org/use/map.html)
+
+## Chapter 3 review
+id: cpp_build_review
+minutes: 5
+summary: Files, builds, tests and debugging on one page, and a routine for repairing code you didn't write.
+concepts: review, choosing a tool, reproducing a bug, regression tests
+
+**Goal:** choose the right tool for a problem without being told. In the next lab you repair a function that someone else wrote.
+
+### Choose the tool
+
+| You need to | Use | Check |
+|---|---|---|
+| Call a function from another file | A declaration in a header, one definition in a `.cpp` | Is the `.cpp` part of the build? |
+| Hide a helper | An unnamed namespace in the `.cpp` | |
+| Build the program and its tests | A CMake library, linked to both | Is there a debug build with sanitizers? |
+| Understand a compiler error | The first `error:`, and the line before it | Did you compile again after the first fix? |
+| Find an access outside a list, or an overflow | Sanitizers | Does a test reach that line? |
+| Find a wrong result | A small failing input, then a debugger | Do you know the right answer for it? |
+| Keep a bug from returning | A test case with that input | Did it fail before the fix? |
+
+### Repair code you didn't write
+
+1. **Read the description, then the code.** Note what each line assumes, such as "the list isn't empty".
+2. **Find an input that fails.** Start with the edges: empty, one element, too short, not an exact multiple, negative, very large.
+3. **Fix one cause and run all your cases again.** One wrong result can have two causes, and a fix can uncover the next bug.
+4. **Change as little as you can.** Someone has to review the difference.
+
+A list of small cases with known answers saves time here. Write it before the first change.
+
+## Repair the chart's averages
+id: repair_averages
+difficulty: medium
+minutes: 18
+summary: Find and fix the bugs in a function that averages samples in groups.
+concepts: mixed practice
+
+A monitoring page draws one point for every `size` samples. The function behind it has been in use for a year, and users report four problems:
+
+- The newest samples are sometimes missing from the chart.
+- A server that has just started crashes the page.
+- Negative temperatures give absurd values.
+- Large byte counts give wrong averages.
+
+Repair `std::vector<double> solve(const std::vector<int>& samples, int size)`. It splits `samples` into groups of `size` and returns the average of each group, in order. If samples are left over at the end, they form a last, smaller group. `size` is at least 1, and `samples` may be empty.
+
+| `samples` | `size` | Returns |
+|---|---|---|
+| `{1, 2, 3, 6}` | 2 | `{1.5, 4.5}` |
+| `{10, 20, 40}` | 2 | `{15, 40}` |
+| `{-3, -4}` | 2 | `{-3.5}` |
+| `{7}` | 5 | `{7}` |
+| `{}` | 3 | `{}` |
+
+You can edit the code or replace it. Every sample is a valid `int`, but the sum of a group may not fit in one.
+
+### Hints
+- Try each row of the table on the starter code. Which rows fail, and does the program crash or give a wrong number?
+- `samples.size() - size` is unsigned. What is it when there are fewer samples than `size`?
+- In `mean`, look at the type on each side of the division. Then ask what the largest possible sum is.
+
+### Starter
+```cpp
+#include <vector>
+
+// Average of samples[from] up to, but not including, samples[to].
+double mean(const std::vector<int>& samples, std::size_t from, std::size_t to) {
+    int sum = 0;
+    for (std::size_t i = from; i < to; ++i) sum += samples[i];
+    return sum / (to - from);
+}
+
+std::vector<double> solve(const std::vector<int>& samples, int size) {
+    std::vector<double> averages;
+    for (std::size_t from = 0; from <= samples.size() - size; from += size) {
+        averages.push_back(mean(samples, from, from + size));
+    }
+    return averages;
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <vector>
+
+// Average of samples[from] up to, but not including, samples[to].
+double mean(const std::vector<int>& samples, std::size_t from, std::size_t to) {
+    long long sum = 0;
+    for (std::size_t i = from; i < to; ++i) sum += samples[i];
+    return static_cast<double>(sum) / static_cast<double>(to - from);
+}
+
+std::vector<double> solve(const std::vector<int>& samples, int size) {
+    const std::size_t step = static_cast<std::size_t>(size);
+    std::vector<double> averages;
+    for (std::size_t from = 0; from < samples.size(); from += step) {
+        averages.push_back(mean(samples, from, std::min(from + step, samples.size())));
+    }
+    return averages;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+BIG = 2**31 - 1
+
+
+def reference(samples, size):
+    groups = [samples[i:i + size] for i in range(0, len(samples), size)]
+    return [sum(group) / len(group) for group in groups]
+
+
+CASES = [
+    [[1, 2, 3, 6], 2],
+    [[10, 20, 40], 2],
+    [[-3, -4], 2],
+    [[7], 5],
+    [[], 3],
+    [[], 1],
+    [[4, -5, 6], 1],
+    [[1, 2], 2],
+    [[1, 2, 4], 4],
+    [[BIG, BIG, BIG], 3],
+    [[-BIG - 1, -BIG - 1], 2],
+    [[BIG, BIG, 1], 2],
+    [[5, 6], BIG],
+    [[-1, 0, 0, -1, -1], 3],
+]
+
+
+def cases():
+    rng = random.Random(9)
+    out = [{"samples": samples, "size": size} for samples, size in CASES]
+    for limit in (10, 1000, BIG):
+        for _ in range(8):
+            samples = [rng.randint(-limit, limit) for _ in range(rng.randrange(0, 30))]
+            out.append({"samples": samples, "size": rng.randrange(1, 9)})
+    return out
+
+
+def build():
+    return Problem(slug='repair_averages', title="Repair the chart's averages", difficulty='medium',
+                   summary='mixed practice', params=['samples', 'size'], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto samples = gym::as<std::vector<int>>(args[0]);
+        auto size = gym::as<int>(args[1]);
+        return gym::timed([&] { return solve(samples, size); });
+    });
+}
+```
+
+### Editorial
+Four bugs, and each one shows up in a different way:
+
+| Report | Cause | What finds it |
+|---|---|---|
+| Newest samples missing | `from <= samples.size() - size` stops before an incomplete group | A test whose length isn't a multiple of `size` |
+| A new server crashes the page | With fewer samples than `size`, the unsigned subtraction wraps around, so the loop reads outside the vector | A sanitizer, once a test has a short list |
+| Negative values are absurd | `sum / (to - from)` divides an `int` by an unsigned number, which turns a negative sum into a huge one | A test with a negative sum |
+| Large values are wrong | `int sum` overflows | The undefined-behavior sanitizer, once a test has large values |
+
+None of them produces a warning with `-Wall -Wextra`. The third line also hides a second mistake: for positive numbers the division drops the fraction, so `{1, 2}` gave 1. Converting both sides to `double` fixes both.
+
+The loop condition `from < samples.size()` contains no subtraction, so it can't wrap around, and it is right for an empty vector without a special case. `std::min` ends the last group at the last sample. Without it, you can write `if (to > samples.size()) to = samples.size();`.
+
+`long long` is needed for the sum, not for the samples. Two `int` values near the limit already add up to more than an `int` can hold.
 
 # 4 · Strings and text
 Search, slice, split, convert and format text with std::string and streams.
