@@ -10,6 +10,17 @@ const origin = "http://gymhub.test";
 const paths = path.join(dir,"../paper_paths");
 const papers = fs.readdirSync(paths).filter(f => f.endsWith(".json") && f !== "loopserve.json")
   .map(f => require(path.join(paths,f)));
+// The production catalog uses the original URL and citation labels.
+const openSauce=papers.find(p=>p.arxiv==="2612.17072");
+const publishedReads=[
+  [["Section 1, Introduction", 2], ["Figure 1, weights vs. skills", 2]],
+  [["Section 3.1, Problem formulation", 5], ["Figure 2, example artifacts", 6], ["Section 3.4, Adaptation procedure", 7]],
+  [["Table 2, summary of transfer", 10], ["Section 4.2, reliability after first success", 11], ["Table 3, comparison with VLA/WAM", 12]],
+  [["Section 2, Skills and experience for agents", 4], ["Section 1, scope statement", 3]],
+  []
+];
+papers.push({...openSauce,id:"opensauce-robot-skills-via-coding-agents",
+  steps:openSauce.steps.map((step,i)=>({...step,read:publishedReads[i]}))});
 const notes = require(path.join(dir,"paper-guides.json"));
 
 async function check(browser,width) {

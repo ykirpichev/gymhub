@@ -31,6 +31,9 @@ const paperLessons = (() => {
       terms:{problem:[primary,secondary],method:[primary,secondary,metric],
         results:[metric,"baseline"].filter((t,i,a)=>a.indexOf(t)===i),new:[secondary,metric]}};
   }
+  // The published OpenSauce path predates the bundled slug. Preserve its
+  // links and notebook key, with the same PDF version check as the bundle.
+  lessons["opensauce-robot-skills-via-coding-agents"]=lessons["opensauce-robot-skills-not-weights"];
   const get = paper => {
     if (paper.flash) return null;
     const lesson = Object.hasOwn(lessons,paper.id) && lessons[paper.id];
