@@ -1,0 +1,57 @@
+#[total]
+fn first_at_least(items: &[u8], key: u8) -> usize
+    requires { specs.Sorted items.now }
+    ensures inside { result ≤ length items.now }
+    ensures before { specs.AllBelow items.now key result }
+    ensures after { specs.AllFrom items.now key result }
+{
+    let mut low = 0;
+    let mut high = items.len();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if items[middle] < key {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
+#[unconfined]
+fn main() {
+    println!("ok");
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
+from native.List use get_elem?
+from RattleGenerated.Prelude use Some
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub Sorted : List ℕ → Type 0
+Sorted items = (i j x y : ℕ) → i ≤ j → get_elem? items i ≡ Some x → get_elem? items j ≡ Some y → x ≤ y
+
+abbrev pub AllBelow : List ℕ → ℕ → ℕ → Type 0
+AllBelow items key end = (i x : ℕ) → i < end → get_elem? items i ≡ Some x → x < key
+
+abbrev pub AllFrom : List ℕ → ℕ → ℕ → Type 0
+AllFrom items key start = (i x : ℕ) → start ≤ i → get_elem? items i ≡ Some x → key ≤ x
+
+//@ proofs/Invariants.antt
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.dock.crate.given use first_at_least-given
+from Rattle.dock.specs use AllBelow, AllFrom
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from native.List use length
+
+abbrev pub first_at_least {𝓁} : first_at_least-given {𝓁, _}
+first_at_least = record {
+  loop-low = λ now.
+      (now.low ≤ now.high × now.high ≤ length now.items.now)
+      × AllBelow now.items.now now.key now.low
+      × AllFrom now.items.now now.key now.high;
+  loop-low-measure = λ now. now.high - now.low;
+}
