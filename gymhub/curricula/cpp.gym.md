@@ -15774,21 +15774,28 @@ int main() {
             }
             long long received = 0, sum = 0;
             bool in_order = true;
+            // Spin briefly, then let the other thread run: on a busy machine both may share one core.
+            auto wait = [](int& tries) { if (++tries % 64 == 0) std::this_thread::yield(); };
             {
                 std::jthread consumer([&] {
                     long long expect = 0;
+                    int tries = 0;
                     while (expect < count) {
                         if (auto x = ring.try_pop()) {
                             if (*x != expect) in_order = false;
                             sum += *x;
                             ++expect;
+                        } else {
+                            wait(tries);
                         }
                     }
                     received = expect;
                 });
                 std::jthread producer([&] {
+                    int tries = 0;
                     for (long long i = 0; i < count;) {
                         if (ring.try_push(static_cast<int>(i))) ++i;
+                        else wait(tries);
                     }
                 });
             }
