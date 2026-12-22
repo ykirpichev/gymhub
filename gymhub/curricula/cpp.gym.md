@@ -21679,13 +21679,78 @@ There are two kinds of distances. "Less than 7 days" is a difference of `sys_day
 `today` is a parameter. If the function asked the clock itself, no test could check it.
 
 # 16 · Errors and exceptions
-Throw, catch and unwind; or return the reason as a value.
+Report failures so that callers can't miss them, and keep every object usable when something goes wrong.
 
-## Exceptions and error handling
+## Throw and catch exceptions
 id: cpp_exceptions
-minutes: 10
-summary: throw, try and catch, the standard exception types, custom exceptions, stack unwinding, noexcept and exception safety.
-concepts: exceptions, try, catch, throw, std::runtime_error, stack unwinding, noexcept, exception safety
+minutes: 11
+summary: Report an error with throw, handle it with catch, and see what happens to the objects in between.
+concepts: exceptions, try, catch, throw, std::runtime_error, stack unwinding
+
+**Goal:** report an error where it is found and handle it where something can be done about it. You need classes from chapter 6 and base classes from chapter 12.
+
+A service reads its settings when it starts. Five calls deep, a function finds the port `80x`. It can't repair that. Only `main` can decide to print a message and stop. With return values, each of the five functions would have to check for the error and pass it on. If one forgets it, the service starts with a wrong port.
+
+An **exception** travels by itself from the place that finds the error to the place that handles it.
+
+### The three keywords
+
+```cpp
+if (value > 65535) throw std::out_of_range("port too large");   // report
+
+try {
+    start_server(settings);                                      // may throw, at any depth
+} catch (const std::out_of_range& e) {                           // handle this type
+    std::cerr << e.what() << '\n';                               // the message
+}
+```
+
+| Keyword | What it does |
+|---|---|
+| `throw X;` | Leaves the function at once, and then its callers one by one, until a `catch` fits |
+| `try { … }` | Marks the statements whose exceptions the `catch` blocks after it handle |
+| `catch (const X& e)` | Runs for an `X`, and for every class derived from `X`. Then the program continues **after** the `catch` |
+
+If no `catch` fits, the program ends with `std::terminate`.
+
+### What happens on the way
+
+<figure>
+<svg viewBox="0 0 580 190" width="580" role="img" aria-label="Three stacked calls: main with try and catch, load with a vector, parse_port with a string. The exception goes from parse_port up to main and destroys the local objects of both functions." style="max-width:100%;height:auto">
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M20 16h250v42H20zM20 74h250v42H20zM20 132h250v42H20z"/>
+<path stroke-width="2.5" d="M290 153h30V37h-42m9-6l-9 6 9 6"/>
+</g>
+<g font-family="monospace" font-size="14" fill="currentColor" stroke="none">
+<text x="34" y="42">main: try { … } catch</text><text x="34" y="100">load: vector lines</text><text x="34" y="158">parse_port: string text</text>
+<text x="336" y="42">3. caught here</text><text x="336" y="100">2. lines is destroyed</text><text x="336" y="158">1. throw: text is destroyed</text>
+</g>
+</svg>
+<figcaption>The exception leaves one function after another. Each one destroys its local objects first.</figcaption>
+</figure>
+
+This is called **stack unwinding**. Every local object that has been created is destroyed, in reverse order, exactly as with `return`. So a vector frees its memory, a file is closed and a lock is released. Code that owns everything through objects (chapter 11) needs no cleanup code for errors.
+
+### Which type to throw
+
+| Type from `<stdexcept>` | For |
+|---|---|
+| `std::runtime_error` | Something outside the program went wrong: bad input, a lost connection |
+| `std::invalid_argument` | A value that can't be used, such as `"abc"` for a number |
+| `std::out_of_range` | An index or a number outside the allowed range |
+| Your own class, derived from one of these | The caller needs more than a message, such as the line number |
+
+They all derive from `std::exception`, which has the function `what()`. The library throws them too: `v.at(i)` and `std::stoi` for example.
+
+### Rules for `catch`
+
+| Rule | Otherwise |
+|---|---|
+| Throw an object, catch it by `const&` | Catching by value copies only the base class part (slicing, chapter 12), and the message can change |
+| Put derived classes before their base class | The first `catch` that fits is taken, so the later one never runs |
+| Catch only what you can handle here | An empty `catch` block hides the error from everybody |
+
+### The complete program
 
 ```cpp
 #include <cassert>
@@ -21694,33 +21759,35 @@ concepts: exceptions, try, catch, throw, std::runtime_error, stack unwinding, no
 #include <string>
 #include <vector>
 
-class ParseError : public std::runtime_error {      // derive from a standard exception
+class ParseError : public std::runtime_error {
 public:
-    ParseError(int line, const std::string& what)
-        : std::runtime_error("line " + std::to_string(line) + ": " + what), line_(line) {}
-    int line() const noexcept { return line_; }
+    ParseError(int line, const std::string& why)
+        : std::runtime_error("line " + std::to_string(line) + ": " + why), line_(line) {}
+    int line() const { return line_; }
+
 private:
     int line_;
 };
 
-int parse_port(const std::string& s, int line) {
+int parse_port(const std::string& text, int line) {
     int value = 0;
+    std::size_t used = 0;
     try {
-        std::size_t used = 0;
-        value = std::stoi(s, &used);                 // throws invalid_argument or out_of_range
-        if (used != s.size()) throw ParseError(line, "trailing characters in '" + s + "'");
-    } catch (const std::invalid_argument&) {
-        throw ParseError(line, "not a number: '" + s + "'");   // translate into our own error
+        value = std::stoi(text, &used);
+    } catch (const std::invalid_argument&) {                 // translate into our own error
+        throw ParseError(line, "'" + text + "' is not a number");
     } catch (const std::out_of_range&) {
         throw ParseError(line, "number too large");
     }
-    if (value < 1 || value > 65535) throw ParseError(line, "port out of range");
+    if (used != text.size()) throw ParseError(line, "unexpected text after the number");
+    if (value < 1 || value > 65535) throw ParseError(line, "port must be 1 to 65535");
     return value;
 }
 
-struct Guard {                                       // a destructor runs during unwinding
-    std::vector<std::string>& log;
-    ~Guard() { log.push_back("released"); }
+struct Connection {                                          // stands for anything that must be released
+    explicit Connection(std::vector<std::string>& log) : log_(log) { log_.push_back("open"); }
+    ~Connection() { log_.push_back("close"); }
+    std::vector<std::string>& log_;
 };
 
 int main() {
@@ -21728,36 +21795,32 @@ int main() {
 
     std::vector<std::string> log;
     try {
-        Guard g{log};
+        Connection connection(log);
         parse_port("80x", 7);
-        log.push_back("not reached");
-    } catch (const ParseError& e) {                  // catch by const reference
+        log.push_back("ready");                              // never reached
+    } catch (const ParseError& e) {
         assert(e.line() == 7);
-        log.push_back(e.what());
+        log.push_back("failed");
     }
-    assert(log.size() == 2 && log[0] == "released" && log[1] == "line 7: trailing characters in '80x'");
+    assert((log == std::vector<std::string>{"open", "close", "failed"}));
 
     try {
         parse_port("99999999999", 2);
-    } catch (const std::exception& e) {              // a base class catches every derived exception
+    } catch (const std::exception& e) {                      // the base class catches it too
         std::cout << e.what() << '\n';
     }
-
-    std::vector<int> v;
-    try { log.push_back(std::to_string(v.at(3))); } catch (const std::out_of_range&) { log.push_back("bad index"); }
-    assert(log.back() == "bad index");
 }
 ```
 
-The program prints `line 2: number too large`.
+This program prints `line 2: number too large`.
 
-`throw` leaves the current function and every caller until a matching `catch`. On the way, the destructors of all local objects run (**stack unwinding**), so RAII objects (`std::vector`, `std::unique_ptr`, `std::lock_guard`, the `Guard` above) release their resources even on the error path. Code that manages resources only with RAII is exception-safe without any `try` blocks.
+### Practice
 
-**Throw by value, catch by `const&`.** Catching by value copies and slices a derived exception. Order `catch` clauses from most derived to most general. Derive your own errors from `std::runtime_error` (failures the program can't prevent: bad input, I/O) or `std::logic_error` (bugs), so a top-level `catch (const std::exception& e)` sees them all. If nothing catches an exception, the program calls `std::terminate`.
+1. Add `parse_port("0", 3);` as the last line of `main`. What happens? (The program ends with `terminate`, because nothing catches the error. GCC also shows the message.) Undo it.
+2. Write `catch (std::exception e)` at the end of `main`. What does the program print now? (With GCC `std::exception`: the message was in the part that was cut off. The compiler warns, too.) Undo it.
+3. Remove the `catch` for `std::out_of_range` in `parse_port`. Does the program still end normally? (Yes. The error of `std::stoi` reaches `main`, and the message is only `stoi`. That helps nobody.)
 
-**`noexcept`** promises a function never throws; if it does anyway, the program terminates. Mark destructors (they are by default), move constructors and swap functions `noexcept`: containers rely on it (chapter 11).
-
-**When to use what.** Exceptions suit errors that are rare and handled far from where they happen: a corrupt config at startup, a lost connection deep in a call stack. They cost nothing when not thrown, but a throw takes microseconds. For failures that are a normal outcome handled by the immediate caller (one malformed message in a stream), return `std::optional` or `std::expected` (later in this chapter). Some codebases (games, embedded, Google's style guide) build with exceptions disabled and use return values throughout.
+**Further reading:** [Exceptions](https://en.cppreference.com/w/cpp/language/exceptions), [`std::exception`](https://en.cppreference.com/w/cpp/error/exception)
 
 ## Parse a config file with exceptions
 id: parse_config
@@ -21913,30 +21976,211 @@ int main() {
 ### Editorial
 The parser throws at the first bad line and lets the caller decide what to do; at startup that usually means logging `e.what()` and exiting with an error. Deriving `ConfigError` from `std::runtime_error` gives it a message and makes it catchable as `std::exception` by generic handlers, while code that cares can catch `ConfigError` specifically. The lambda `fail` builds the exception and `throw fail(...)` throws it, so every message has the same `line N: ` prefix. `map::emplace` returns whether it inserted, which detects duplicates without a second lookup. No cleanup code is needed on the error path: `out`, `in` and every string are destroyed during unwinding.
 
-## All or nothing: the strong exception guarantee
-id: cpp_strong_guarantee
-minutes: 8
-summary: What a function promises about its object when it throws, and three ways to change everything or nothing.
-concepts: exception safety, strong guarantee, copy-and-swap, rollback, noexcept
+## Decide where errors stop
+id: cpp_error_boundaries
+minutes: 10
+summary: Continue after a failed job, add context on the way, and mark the functions that must not throw.
+concepts: catch all, rethrow, noexcept, std::terminate, destructors, exception_ptr
+
+**Goal:** catch errors at the few places where the program can go on, and never lose the reason. You need the previous lesson.
+
+A worker processes 10 000 jobs overnight. Job 17 contains a broken file. In the morning the worker is gone, and the other 9 983 jobs are not done. A second version catches every exception and does nothing with it. It runs to the end, but nobody learns that 300 jobs failed.
+
+### Where to catch
+
+| Place | What it does with the error |
+|---|---|
+| The loop over independent jobs or requests | Records it, and continues with the next one |
+| `main` | Prints the message and returns 1, so that scripts notice the failure |
+| The function of a thread | Hands it over to the thread that waits. An exception that leaves a thread's function ends the program |
+| A function that C code calls | Turns it into an error code, because C knows no exceptions |
+| A function that knows more than the message says | Adds this and throws again |
+
+Everywhere else, let it pass.
+
+### Catch everything
+
+A program can throw any type, even an `int`. At a boundary, end with a `catch` for the rest:
+
+```cpp
+} catch (const std::exception& e) {
+    report(e.what());
+} catch (...) {                        // three dots: any type at all
+    report("unknown error");
+}
+```
+
+### Throw again
+
+| Inside `catch (const std::exception& e)` | Effect |
+|---|---|
+| `throw;` | The **same** exception goes on, with its own type |
+| `throw e;` | A copy goes on, with only the base class part |
+| `throw JobError("job 17: " + std::string(e.what()));` | A new exception with more context |
+| `std::exception_ptr p = std::current_exception();` | Keeps it for later, or for another thread. `std::rethrow_exception(p)` throws it again |
+
+### Functions that must not throw
+
+`noexcept` after the parameters promises that no exception leaves the function. If one does, the program ends at once. There is no unwinding that you can rely on, and no `catch` further up helps.
+
+| Function | Why it must not throw |
+|---|---|
+| Destructor (`noexcept` without writing it) | It also runs while another exception is on its way |
+| Move constructor, move assignment | `std::vector` copies instead of moving if they can throw (chapter 11) |
+| `swap` | Other functions use it as their last, safe step (next lesson) |
+
+If a destructor calls something that can fail, it has to catch the error itself. If the caller must know about the failure, offer a function such as `close()` that can throw, in addition to the destructor.
+
+Don't write `noexcept` everywhere. Later you may want to report an error there, and callers rely on the promise.
+
+### The complete program
 
 ```cpp
 #include <cassert>
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+struct Job {
+    std::string name;
+    std::function<void()> work;
+};
+
+void run(const Job& job) {
+    try {
+        job.work();
+    } catch (const std::exception& e) {                       // we know the name, so add it
+        throw std::runtime_error(job.name + ": " + e.what());
+    }
+}
+
+struct Report {
+    int done = 0;
+    std::vector<std::string> failures;
+};
+
+Report run_all(const std::vector<Job>& jobs) {                // the boundary
+    Report report;
+    for (const Job& job : jobs) {
+        try {
+            run(job);
+            ++report.done;
+        } catch (const std::exception& e) {
+            report.failures.push_back(e.what());
+        } catch (...) {
+            report.failures.push_back(job.name + ": unknown error");
+        }
+    }
+    return report;
+}
+
+class Counter {
+public:
+    void swap(Counter& other) noexcept { std::swap(value_, other.value_); }
+    void add(const std::string& number) { value_ += std::stoi(number); }      // can throw
+
+private:
+    int value_ = 0;
+};
+
+int main() {
+    const std::vector<Job> jobs{
+        {"import", [] {}},
+        {"resize", [] { throw std::invalid_argument("no image"); }},
+        {"legacy", [] { throw 42; }},
+        {"report", [] {}},
+    };
+    const Report report = run_all(jobs);
+    assert(report.done == 2 && report.failures.size() == 2);
+    assert(report.failures[1] == "legacy: unknown error");
+
+    Counter a, b;
+    static_assert(noexcept(a.swap(b)));                       // the compiler knows the promise
+    static_assert(!noexcept(a.add("1")));
+
+    std::cout << report.done << " done, " << report.failures[0] << '\n';
+}
+```
+
+This program prints `2 done, resize: no image`.
+
+### Practice
+
+1. Move the `try` in `run_all` around the whole loop. How many jobs are done? (One. The error leaves the loop, so `report` never runs.) Undo it.
+2. Remove the block `catch (...)`. What happens? (The `int` finds no `catch`, and the program ends.) Undo it.
+3. Write `noexcept` after `void run(const Job& job)`. Why does the program end now, although `run_all` has a `catch`? (The exception would have to leave `run`. The promise forbids that.)
+
+**Further reading:** [`noexcept`](https://en.cppreference.com/w/cpp/language/noexcept_spec), [`std::exception_ptr`](https://en.cppreference.com/w/cpp/error/exception_ptr)
+
+## Change everything or nothing
+id: cpp_strong_guarantee
+minutes: 10
+summary: What a function promises about its object when it fails, and three ways to keep the old state.
+concepts: exception safety, strong guarantee, copy-and-swap, rollback, noexcept
+
+**Goal:** write functions that leave their object unchanged when they fail. You need `noexcept` from the previous lesson and RAII from chapter 11.
+
+`playlist.add_all({"outro", ""})` throws because the second name is empty. The caller catches the error, corrects the name and tries again. Now `"outro"` is in the playlist twice. The first call had failed, but only after half of its work.
+
+### Four promises
+
+What state is the object in after an exception?
+
+| Guarantee | After an exception | Typical for |
+|---|---|---|
+| **No-throw** | There is none | Destructors, `swap`, moves |
+| **Strong** | Nothing has changed | `v.push_back(x)` for elements that can be copied |
+| **Basic** | The object is valid and nothing leaks, but its content may have changed | `v.insert(…)` in the middle |
+| None | The object is broken | A bug |
+
+If all resources belong to objects and the class keeps its invariant, you have the basic guarantee. The strong one needs a plan. It isn't always worth its price, but the caller must know which one applies.
+
+### Three plans
+
+All of them do the risky part first. The last step must be one that can't throw.
+
+| Plan | How | Cost |
+|---|---|---|
+| **Check first** | Look at all input, and change something only then | None, if the checks don't depend on earlier changes and the changes can't fail |
+| **Copy and swap** | Change a copy, then swap it with the original | A copy of the whole object per call |
+| **Undo log** | Change the original, note for each step how to reverse it, and go backwards on failure | Depends on the size of the change, not of the object |
+
+A playlist can be copied. For a table with a million rows, use an undo log, as databases do.
+
+### Who runs the undo steps?
+
+A **guard** object can do it in its destructor, unless you tell it that all went well:
+
+```cpp
+Restore guard(stock);      // remembers the value
+stock -= 3;
+pay();                     // if this throws, ~Restore puts the old value back
+guard.keep();              // success: the destructor does nothing
+```
+
+Or use a `catch (...)` that undoes the steps and ends with `throw;`. The guard has an advantage: it also works with an early `return`.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 class Playlist {
 public:
-    // Strong guarantee: do everything that can throw on a copy, then commit with a swap that can't.
     void add_all(const std::vector<std::string>& names) {
-        std::vector<std::string> next = names_;
-        for (const auto& name : names) {
+        std::vector<std::string> next = names_;               // work on a copy
+        for (const std::string& name : names) {
             if (name.empty()) throw std::invalid_argument("empty name");
             next.push_back(name);
         }
-        names_.swap(next);                           // noexcept: nothing can fail any more
+        names_.swap(next);                                    // can't throw
     }
     std::size_t size() const { return names_.size(); }
 
@@ -21944,54 +22188,63 @@ private:
     std::vector<std::string> names_;
 };
 
-class Rollback {                                     // undoes a step unless told that all went well
+class Restore {
 public:
-    explicit Rollback(int& value) : value_(value), old_(value) {}
-    ~Rollback() { if (armed_) value_ = old_; }
-    void commit() noexcept { armed_ = false; }
+    explicit Restore(int& value) : value_(value), old_(value) {}
+    ~Restore() { if (!keep_) value_ = old_; }
+    Restore(const Restore&) = delete;
+    Restore& operator=(const Restore&) = delete;
+    void keep() noexcept { keep_ = true; }
 
 private:
     int& value_;
     int old_;
-    bool armed_ = true;
+    bool keep_ = false;
 };
 
+void pay(int amount) {
+    if (amount > 100) throw std::runtime_error("card declined");
+}
+
+void sell(int& stock, int count, int price) {
+    Restore guard(stock);
+    stock -= count;
+    pay(count * price);
+    guard.keep();
+}
+
 int main() {
-    Playlist p;
-    p.add_all({"intro", "theme"});
+    Playlist playlist;
+    playlist.add_all({"intro", "theme"});
     try {
-        p.add_all({"outro", ""});                    // fails after "outro" was accepted
-    } catch (const std::invalid_argument&) {}
-    assert(p.size() == 2);                           // and the playlist never saw it
+        playlist.add_all({"outro", ""});
+        assert(false);
+    } catch (const std::invalid_argument&) {
+        assert(playlist.size() == 2);                         // no "outro"
+    }
 
     int stock = 10;
+    sell(stock, 2, 5);
+    assert(stock == 8);
     try {
-        Rollback guard(stock);
-        stock -= 3;
-        throw std::runtime_error("payment failed");  // guard's destructor restores the stock
-    } catch (const std::runtime_error&) {}
-    std::cout << p.size() << ' ' << stock << '\n';
+        sell(stock, 3, 50);
+        assert(false);
+    } catch (const std::runtime_error&) {
+        assert(stock == 8);                                   // restored
+    }
+    std::cout << playlist.size() << " songs, " << stock << " in stock\n";
 }
 ```
 
-The program prints `2 10`.
+This program prints `2 songs, 8 in stock`.
 
-When a member function throws, what state is the object in? There are four usual answers:
+### Practice
 
-| Guarantee | After an exception |
-|---|---|
-| **no-throw** | it doesn't throw: destructors, `swap`, move operations |
-| **strong** | nothing changed, as if the call had never happened |
-| **basic** | the object is valid and leaks nothing, but its value may have changed |
-| none | broken invariants or leaks: a bug |
+1. Let `add_all` work on `names_` directly. Which assert fails, and which guarantee is left? (`playlist.size() == 2`. The basic one.) Undo it.
+2. Write `add_all` with the plan "check first". Which step can still throw, even though all names are fine? (`push_back` and `insert` need memory. Call `names_.reserve(…)` first, and copy the strings before you change anything.)
+3. Remove `guard.keep();`. Which assert notices it? (`stock == 8` after the first sale: the successful one was undone, too.)
 
-RAII gives you the basic guarantee almost for free. The strong one takes a plan. Whatever the plan, the last step must be one that can't throw:
-
-1. **Copy, change, swap.** The simplest. It costs a full copy per call, which is fine for a playlist and not for a table with a million rows.
-2. **Validate first, then change.** No cost when the checks don't depend on earlier changes and the changes themselves can't fail.
-3. **Undo log.** Change in place, remember how to reverse each step, and replay the log backwards on failure. The cost depends on the size of the change, not of the object. Databases do this.
-
-Use a destructor (as in `Rollback`) or a `catch (...)` that ends in `throw;` to run the undo step. `throw;` rethrows the original exception with its type intact; `throw e;` would copy and slice it.
+**Further reading:** [Exception safety](https://en.cppreference.com/w/cpp/language/exceptions#Exception_safety), [Copy-and-swap](https://en.cppreference.com/w/cpp/language/operators#Assignment_operator)
 
 ## Apply settings atomically
 id: atomic_settings
@@ -22170,43 +22423,549 @@ Order matters twice. Each step is **logged before** it is applied, so an excepti
 
 Checking all lines first and then applying them also works, but the check needs the state after the earlier lines (`t=1` then `-t` is valid), so it has to keep an overlay of pending changes. One weakness remains here: `values_[key] = ...` in the rollback can allocate, and so throw, when a removed key is put back. Keeping the removed node with `values_.extract(it)` and reinserting it closes that gap, because node insertion doesn't allocate.
 
-## Return typed errors with C++23
+## Errors from the operating system
+id: cpp_error_codes
+minutes: 8
+summary: Read errno at the right moment, and turn error numbers into messages, comparisons and exceptions.
+concepts: errno, std::error_code, std::errc, std::system_error
+
+**Goal:** report why a call to the operating system failed. You need `std::error_code` from the lesson on paths in chapter 15.
+
+`cannot open settings.txt` doesn't tell the user what to do. Is the file missing, or is only the permission missing? The system knows the reason. It is lost if the program doesn't ask in time.
+
+### `errno`
+
+C functions such as `std::fopen`, and system calls such as `open`, `read` and `connect`, return a special value (`nullptr` or `-1`) when they fail. The reason is a number in the global variable `errno`.
+
+```cpp
+std::FILE* file = std::fopen(path, "r");
+if (!file) {
+    const int reason = errno;                 // first of all, save it
+    log("open failed");                       // may change errno
+    throw std::system_error(reason, std::generic_category(), path);
+}
+```
+
+| Rule | Otherwise |
+|---|---|
+| Look at `errno` only after a call has reported a failure | A successful call may leave any old number there |
+| Save it before you call anything else | The next call can overwrite it |
+
+Each thread has its own `errno`.
+
+### From number to type
+
+A plain `int` doesn't say which list of numbers it belongs to. `<system_error>` puts both together:
+
+| Type | What it is |
+|---|---|
+| `std::error_code` | A number and its category. `if (ec)` means "there is an error" |
+| `std::generic_category()` | The category of the `errno` numbers from the standard |
+| `std::errc` | Names for the usual reasons, to compare with |
+| `std::system_error` | An exception that contains an `error_code`. Get it with `e.code()` |
+
+These reasons are the most common ones:
+
+| `std::errc::…` | Meaning | What a program often does |
+|---|---|---|
+| `no_such_file_or_directory` | It doesn't exist | Uses default settings |
+| `permission_denied` | You may not do this | Reports it to the user |
+| `no_space_on_device` | The disk is full | Stops writing |
+| `interrupted` | A signal came in between | Repeats the call |
+| `connection_refused` | Nobody listens there | Tries again later |
+
+Compare with these names, never with the text of `message()`. The text depends on the system.
+
+### The complete program
+
+```cpp
+#include <cassert>
+#include <cerrno>
+#include <cstdio>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <system_error>
+
+struct CloseFile {
+    void operator()(std::FILE* file) const { std::fclose(file); }
+};
+using File = std::unique_ptr<std::FILE, CloseFile>;
+
+File open_for_reading(const std::string& path) {
+    File file(std::fopen(path.c_str(), "r"));
+    if (!file) {
+        const int reason = errno;
+        throw std::system_error(reason, std::generic_category(), "cannot open " + path);
+    }
+    return file;
+}
+
+// A missing file is normal. Every other problem goes on to the caller.
+bool has_settings(const std::string& path) {
+    try {
+        open_for_reading(path);
+        return true;
+    } catch (const std::system_error& e) {
+        if (e.code() == std::errc::no_such_file_or_directory) return false;
+        throw;
+    }
+}
+
+int main() {
+    const std::string missing =
+        (std::filesystem::temp_directory_path() / "cpp-course" / "missing.txt").string();
+    assert(!has_settings(missing));
+
+    std::error_code ok;
+    assert(!ok);                                              // the number 0 means success
+
+    const std::error_code full = std::make_error_code(std::errc::no_space_on_device);
+    assert(full && full == std::errc::no_space_on_device);
+    assert(full.category() == std::generic_category());
+
+    try {
+        open_for_reading(missing);
+        assert(false);
+    } catch (const std::system_error& e) {
+        const std::string text = e.what();
+        assert(text.starts_with("cannot open "));             // the reason is added to it
+        std::cout << e.code().message() << '\n';
+    }
+}
+```
+
+This program prints `No such file or directory`.
+
+### Practice
+
+1. Print `e.what()` in the last `catch`. What does it consist of? (Your text, a colon and the message for the number.)
+2. Call `has_settings(missing + "/x/" + std::string(5000, 'a'))`. Does it return `false`? (No, it throws: the name is too long, which is a different reason.)
+3. Write a function `bool can_retry(const std::error_code& ec)` that returns `true` for `interrupted` and `connection_refused`. Test it with `std::make_error_code`.
+
+**Further reading:** [`errno`](https://en.cppreference.com/w/cpp/error/errno), [`std::error_code`](https://en.cppreference.com/w/cpp/error/error_code), [`std::errc`](https://en.cppreference.com/w/cpp/error/errc)
+
+## Return a value or an error
 id: cpp23_expected
-minutes: 7
-summary: Use expected when the caller needs the reason for a failure.
-concepts: C++23, expected, error handling
+minutes: 9
+summary: Use std::expected from C++23, chain steps that can fail, and choose between exceptions and return values.
+concepts: C++23, expected, and_then, transform, error handling
 
-`std::optional<int>` says a value is missing, not why. A caller that should reconnect on `offline` and reject on `invalid` needs the reason. C++23's `std::expected<T, E>` holds a `T` or an error `E`, with no exception and no allocation.
+**Goal:** return an error as a value, and know when that is better than an exception. You need the result types from chapter 13.
 
-**Local experiment** · Save as `decode.cpp` and run `c++ -std=c++23 decode.cpp -o decode && ./decode` on a toolchain whose library has `<expected>` (GCC 12+, Clang 16+ with libc++ 16+). The assertions are silent on success.
+A sensor sends a million messages per hour, and every tenth one is damaged. That isn't an exceptional situation. The loop that reads the messages counts the error and goes on. An exception would travel only one function far, and each one costs about as much time as a thousand simple function calls.
+
+`std::optional` says that a value is missing, but not why. `std::expected<T, E>` contains either a `T` or an error `E`.
+
+### Create and ask
+
+| Write | Meaning |
+|---|---|
+| `return 42;` | A result with the value 42 |
+| `return std::unexpected(Fault::offline);` | A result with an error |
+| `if (r)` | Is there a value? |
+| `*r` | The value. **Undefined behavior** if there is an error |
+| `r.error()` | The error. **Undefined behavior** if there is a value |
+| `r.value()` | The value, or it throws `std::bad_expected_access` |
+| `r.value_or(0)` | The value, or 0 |
+
+### Chain steps
+
+If three steps can fail, three times `if (!r) return …` hides what the function does. These functions do the check for you:
+
+| Write | If there is a value | If there is an error |
+|---|---|---|
+| `r.transform(f)` | Calls `f`, which can't fail, and keeps its result | Passes the error on |
+| `r.and_then(f)` | Calls `f`, which returns an `expected` itself | Passes the error on |
+| `r.or_else(f)` | Passes the value on | Calls `f` with the error |
+
+### Exception or return value?
+
+| Question | Exception | Return value |
+|---|---|---|
+| How often does it happen? | Rarely | It is a normal result |
+| Who handles it? | Somebody far up | The direct caller |
+| Can the caller forget it? | No, the program ends | Yes, without `[[nodiscard]]` |
+| What does it cost if nothing fails? | Almost nothing | One comparison per call |
+| What does a failure cost? | Often a microsecond or more | The same as a success |
+| In a constructor? | Yes | No, it has no return value |
+
+Both can be used in one program: `expected` in the parser for single messages, exceptions for a lost database. But one function should report its errors in one way. Some projects, such as many games and small devices, turn exceptions off entirely and use only return values.
+
+### Local experiment
+
+The graders of this course use C++20, so run this on your computer. You need GCC 13, or Clang 17 with its own library libc++. Save it as `decode.cpp` and run `c++ -std=c++23 decode.cpp -o decode && ./decode`. If all is well, it says nothing.
 
 ```cpp
 #include <cassert>
 #include <expected>
+#include <string_view>
 
-enum class Fault { offline, invalid };
+static_assert(__cpp_lib_expected >= 202211L);                 // and_then and transform
 
-std::expected<int, Fault> decode(bool online, int raw) {
-    if (!online) return std::unexpected(Fault::offline);
-    if (raw < -100 || raw > 100) return std::unexpected(Fault::invalid);
-    return raw;
+enum class Fault { offline, damaged, out_of_range };
+
+std::expected<int, Fault> read_digit(std::string_view message) {
+    if (message.empty()) return std::unexpected(Fault::offline);
+    if (message[0] < '0' || message[0] > '9') return std::unexpected(Fault::damaged);
+    return message[0] - '0';
+}
+
+std::expected<int, Fault> check(int level) {
+    if (level > 5) return std::unexpected(Fault::out_of_range);
+    return level;
+}
+
+std::expected<int, Fault> percent(std::string_view message) {
+    return read_digit(message)
+        .and_then(check)                                      // can fail
+        .transform([](int level) { return level * 20; });     // can't fail
 }
 
 int main() {
-    auto good = decode(true, 0);
-    assert(good && *good == 0);
-    auto bad = decode(true, 101);
-    assert(!bad && bad.error() == Fault::invalid);
-#if __cpp_lib_expected >= 202211L  // transform and and_then: GCC 13+, not GCC 12
-    auto shifted = decode(true, 5).transform([](int x) { return x + 2; });
-    assert(shifted && *shifted == 7);
-#endif
+    assert(percent("3") == 60);
+    assert(percent("").error() == Fault::offline);
+    assert(percent("x").error() == Fault::damaged);
+    assert(percent("7").error() == Fault::out_of_range);
+    assert(percent("x").value_or(-1) == -1);
+
+    std::expected<int, Fault> zero = percent("0");
+    assert(zero && *zero == 0);                               // 0 is a value, not an error
 }
 ```
 
-Check before you dereference: `*bad` on an error is undefined, and `error()` on a value is undefined too. `transform` maps a success and passes an error through; `and_then` chains another step that can fail. Both arrived after the first `<expected>` (library version 202211L), so GCC 12 has `expected` without them.
+### Practice
 
-Exceptions or `expected`? Use exceptions for failures that unwind far (a corrupt config at startup). Use `expected` when failure is a normal outcome the immediate caller handles, such as one malformed message out of millions, where a throw per message costs microseconds.
+1. Write `percent` with `if` instead of `and_then` and `transform`. Which version is easier to read for you?
+2. Call `percent("x").value()`. What happens? (It throws `std::bad_expected_access`, and nothing catches it.)
+3. Pass a function that returns an `int` to `and_then`. What does the compiler say? (An error: the function must return an `expected`. That is what `transform` is for.)
+
+**Further reading:** [`std::expected`](https://en.cppreference.com/w/cpp/utility/expected), [Error handling in the C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-errors)
+
+## Review: errors
+id: cpp_errors_review
+minutes: 6
+summary: The decisions of this chapter on one page, and questions to ask about every function that can fail.
+concepts: review, exceptions, exception safety, error handling
+
+**Goal:** choose how a function reports a failure, and check that the program is still in order afterwards.
+
+### Decide
+
+| Situation | Use |
+|---|---|
+| The programmer made a mistake, such as a wrong index | `assert` (chapter 3) |
+| Not found, and the reason is obvious | `std::optional` |
+| Failing is normal, and the direct caller handles it | `std::expected`, or a `std::variant` before C++23 |
+| Rare, and handled far away | An exception |
+| A constructor can't do its work | An exception |
+| A call to the operating system fails | `std::error_code`, or `std::system_error` |
+| A destructor finds an error | Catch it there. Offer `close()` for callers who must know |
+
+### Three questions for each function
+
+| Question | Good answer |
+|---|---|
+| What can throw here? | Nearly everything that allocates memory, and every function that somebody passes in |
+| What is half done at this moment? | Nothing, or a guard will undo it |
+| Who learns the reason? | A `catch` that reports it, not an empty one |
+
+### Often forgotten
+
+| Area | Case |
+|---|---|
+| Undoing | The steps go backwards. An undo step can fail as well |
+| Retrying | Only errors that can pass by themselves, and only a limited number of times |
+| Messages | The first error is the important one. A later one must not replace it |
+| `what()` | The pointer is valid only as long as the exception. Copy the text into a `std::string` |
+| Types | Somebody throws something that isn't a `std::exception` |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. `throw;` and `throw e;` are not the same.
+2. `names_.swap(next)` comes last in a function with the strong guarantee.
+3. A `noexcept` function that throws ends the program, even inside a `try`.
+
+The next lab combines these ideas and doesn't say which ones it needs.
+
+**Further reading:** [Error handling in the C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-errors)
+
+## Roll out a release
+id: roll_out
+difficulty: medium
+minutes: 35
+summary: Run the steps of a release, and put everything back if one of them fails.
+concepts: mixed practice
+
+A release consists of steps: stop the old service, change the database, copy the files, start the new service. If a step fails, the finished ones have to be undone. The steps come from different teams, so their functions can throw anything. These types are given:
+
+```cpp
+// This error may go away if you try again.
+struct Temporary : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+struct Step {
+    std::string name;
+    std::function<void()> run;
+    std::function<void()> undo;
+};
+```
+
+`undo` can be empty. Then there is nothing to undo for this step.
+
+Write `std::string roll_out(const std::vector<Step>& steps)`. It returns a report, and no exception of a step ever leaves it.
+
+**Running:** call `run` of each step in order. If it throws a `Temporary`, call it again at once, up to **3 calls** in total for this step. If the third call throws as well, or if a call throws anything else, the step has failed. No later step runs.
+
+**Undoing:** after a failure, call `undo` of all **finished** steps, the last one first. The failed step has cleaned up after itself, so don't undo it. If an `undo` throws, don't repeat it, but continue with the others.
+
+**Report:**
+
+- If all steps have finished: `done`.
+- Otherwise `failed at NAME: MESSAGE`, with the last error of the failed step. For every `undo` that threw, ` | cannot undo NAME: MESSAGE` follows, in the order of the calls.
+
+`MESSAGE` is the text of the exception. For something that isn't a `std::exception`, it is `unknown error`.
+
+For example, `stop` and `migrate` finish, and `copy` throws `std::runtime_error("disk full")`. Then `undo` of `migrate` throws `std::logic_error("no backup")`, and `undo` of `stop` works. The report is:
+
+```text
+failed at copy: disk full | cannot undo migrate: no backup
+```
+
+### Hints
+- "Call this function and tell me what went wrong" is needed for `run` and for `undo`. Write it once.
+- `Temporary` is a `std::exception`, too. Which `catch` has to come first?
+- How do you find out whether a `std::function` is empty?
+
+### Starter
+```cpp
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+struct Temporary : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+struct Step {
+    std::string name;
+    std::function<void()> run;
+    std::function<void()> undo;
+};
+
+std::string roll_out(const std::vector<Step>& steps) {
+    return "";
+}
+```
+
+### Solution
+```cpp
+#include <functional>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+struct Temporary : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+struct Step {
+    std::string name;
+    std::function<void()> run;
+    std::function<void()> undo;
+};
+
+struct Failure {
+    std::string message;
+    bool temporary = false;
+};
+
+// Calls the function. Every exception becomes a value.
+std::optional<Failure> attempt(const std::function<void()>& action) {
+    try {
+        action();
+        return std::nullopt;
+    } catch (const Temporary& e) {
+        return Failure{e.what(), true};
+    } catch (const std::exception& e) {
+        return Failure{e.what()};
+    } catch (...) {
+        return Failure{"unknown error"};
+    }
+}
+
+std::optional<Failure> attempt_with_retries(const std::function<void()>& action) {
+    constexpr int max_calls = 3;
+    std::optional<Failure> failure = attempt(action);
+    for (int calls = 1; failure && failure->temporary && calls < max_calls; ++calls) {
+        failure = attempt(action);
+    }
+    return failure;
+}
+
+std::string roll_out(const std::vector<Step>& steps) {
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        const std::optional<Failure> failure = attempt_with_retries(steps[i].run);
+        if (!failure) continue;
+
+        std::string report = "failed at " + steps[i].name + ": " + failure->message;
+        for (std::size_t k = i; k-- > 0;) {                       // i-1, i-2, …, 0
+            if (!steps[k].undo) continue;
+            if (const std::optional<Failure> problem = attempt(steps[k].undo)) {
+                report += " | cannot undo " + steps[k].name + ": " + problem->message;
+            }
+        }
+        return report;
+    }
+    return "done";
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+# A step is [name, what each call of run does, what undo does]. The last entry of run repeats.
+# "ok", "none" (an empty undo), "int" (throws 42), or "<type>:<message>".
+
+
+def message(outcome):
+    return "unknown error" if outcome == "int" else outcome.partition(":")[2]
+
+
+def reference(steps):
+    log = []
+    for i, (name, runs, _) in enumerate(steps):
+        for call in range(3):
+            log.append(f"run {name}")
+            outcome = runs[min(call, len(runs) - 1)]
+            if outcome.partition(":")[0] not in ("temporary", "timeout"):
+                break
+        if outcome == "ok":
+            continue
+        report = f"failed at {name}: {message(outcome)}"
+        for other, _, undo in reversed(steps[:i]):
+            if undo == "none":
+                continue
+            log.append(f"undo {other}")
+            if undo != "ok":
+                report += f" | cannot undo {other}: {message(undo)}"
+        return [report, log]
+    return ["done", log]
+
+
+FIXED = [
+    [["stop", ["ok"], "ok"], ["migrate", ["ok"], "logic:no backup"], ["copy", ["runtime:disk full"], "ok"], ["start", ["ok"], "ok"]],
+    [],
+    [["a", ["ok"], "ok"], ["b", ["ok"], "none"]],
+    [["a", ["runtime:first"], "ok"], ["b", ["ok"], "ok"]],
+    [["a", ["temporary:busy", "ok"], "ok"], ["b", ["temporary:busy", "temporary:still busy", "ok"], "ok"]],
+    [["a", ["ok"], "ok"], ["b", ["temporary:one", "temporary:two", "temporary:three", "ok"], "ok"], ["c", ["ok"], "ok"]],
+    [["a", ["ok"], "ok"], ["b", ["temporary:busy", "logic:broken", "ok"], "ok"]],
+    [["a", ["timeout:slow", "ok"], "temporary:locked"], ["b", ["ok"], "ok"], ["c", ["runtime:no"], "ok"]],
+    [["a", ["ok"], "none"], ["b", ["ok"], "int"], ["c", ["ok"], "none"], ["d", ["int"], "ok"]],
+    [["a", ["ok"], "runtime:x"], ["b", ["ok"], "int"], ["c", ["ok"], "logic:z"], ["d", ["runtime:the real reason, which is longer than a short string"], "ok"]],
+    [["a", ["temporary:1", "int"], "ok"]],
+    [["a", ["runtime:"], "ok"]],
+]
+
+
+def generated(seed):
+    rng = random.Random(seed)
+    steps = []
+    for i in range(rng.randint(3, 30)):
+        runs = []
+        while rng.random() < 0.35 and len(runs) < 3:
+            runs.append(rng.choice(["temporary", "timeout"]) + f":try {len(runs)}")
+        runs.append("ok" if rng.random() < 0.95 else rng.choice(["runtime:failed", "logic:wrong", "int"]))
+        undo = rng.choice(["ok", "ok", "ok", "none", "int", "runtime:lost", "logic:never", "temporary:later"])
+        steps.append([f"s{i}", runs, undo])
+    return steps
+
+
+def cases():
+    return ([{"steps": s} for s in FIXED]
+            + [{"steps": generated(s), "_name": f"random {s}"} for s in range(12)])
+
+
+def build():
+    return Problem(slug="roll_out", title="Roll out a release", difficulty="medium", summary="mixed practice",
+                   params=["steps"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+#include <algorithm>
+#include <string>
+#include <vector>
+
+struct Timeout : Temporary {
+    using Temporary::Temporary;
+};
+
+void act(const std::string& outcome) {
+    if (outcome == "ok") return;
+    if (outcome == "int") throw 42;
+    const std::size_t colon = outcome.find(':');
+    const std::string type = outcome.substr(0, colon), text = outcome.substr(colon + 1);
+    if (type == "temporary") throw Temporary(text);
+    if (type == "timeout") throw Timeout(text);
+    if (type == "logic") throw std::logic_error(text);
+    throw std::runtime_error(text);
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        std::vector<std::string> log;
+        std::vector<Step> steps;
+        for (const gym::Json& item : args[0].items) {
+            const auto name = gym::as<std::string>(item[0]);
+            const auto runs = gym::as<std::vector<std::string>>(item[1]);
+            const auto undo = gym::as<std::string>(item[2]);
+            Step step{name, nullptr, nullptr};
+            step.run = [&log, name, runs, calls = std::size_t{0}]() mutable {
+                log.push_back("run " + name);
+                act(runs[std::min(calls++, runs.size() - 1)]);
+            };
+            if (undo != "none") {
+                step.undo = [&log, name, undo] {
+                    log.push_back("undo " + name);
+                    act(undo);
+                };
+            }
+            steps.push_back(std::move(step));
+        }
+        return gym::timed([&] {
+            std::string report;
+            try {
+                report = roll_out(steps);
+            } catch (...) {
+                report = "an exception left roll_out";
+            }
+            return gym::Raw{"[" + gym::dump(report) + "," + gym::dump(log) + "]"};
+        });
+    });
+}
+```
+
+### Editorial
+The core is `attempt`. It turns every exception into a value, at one place. After that, the rest is ordinary code with loops and conditions, and the order of its lines shows the rules of the release. With `try` blocks directly in `roll_out`, retries, undoing and reporting would be nested inside each other.
+
+The order of the `catch` blocks matters. `Temporary` derives from `std::exception`, so it has to come first. Because it is caught by reference, a class derived from `Temporary` is recognized too. The text is copied into a `std::string` at once: the pointer from `what()` is no longer valid after the `catch` block.
+
+`undo` is an action like `run`, so it can throw. The error must not stop the loop, otherwise the remaining steps stay half released. It must not replace the first error either, because that one explains what happened. An empty `std::function` is skipped. Calling it would throw `std::bad_function_call`, and the report would name a problem that doesn't exist.
+
+The loop `for (std::size_t k = i; k-- > 0;)` counts down without a mistake at 0. `k >= 0` is always true for an unsigned number.
+
+`roll_out` itself can still throw if there is no memory for the report. In a real tool, you would write each line to a log file as it happens.
 
 # 17 · Project · A key-value store
 Build a small database in three steps: parse commands, decode a log that may be damaged, and keep the data in a file that survives crashes.
