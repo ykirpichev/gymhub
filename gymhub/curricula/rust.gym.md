@@ -2560,11 +2560,9 @@ concepts: trait, dyn, Box, split_once, dynamic dispatch
 
 A sign-up form checks each new password against rules listed in a configuration file. Implement `Rule` for the three rule types. Then write `parse_rule`, which turns one configuration entry into a boxed rule, and `failures`, which returns the names of the rules a text breaks, in list order.
 
-| Entry | Rule | `name()` | The rule accepts a text when |
-|---|---|---|---|
-| `min:N` | `MinLen(N)` | `min N` | it has at least N characters, counted as `char` values |
-| `digit` | `HasDigit` | `digit` | it contains an ASCII digit |
-| `forbid:WORD` | `Forbid(WORD)` | `forbid WORD` | it does not contain WORD, ignoring ASCII case |
+- The entry `min:N` builds `MinLen(N)`. Its name is `min N`. It accepts a text with at least N characters, counted as `char` values.
+- The entry `digit` builds `HasDigit`. Its name is `digit`. It accepts a text that contains an ASCII digit.
+- The entry `forbid:WORD` builds `Forbid(WORD)`. Its name is `forbid WORD`. It accepts a text that does not contain WORD, ignoring ASCII case.
 
 `parse_rule` returns `None` for any other entry, for an N that is not a `usize` and for an empty WORD. Everything after the first colon belongs to the value. The name keeps the spelling of WORD from the entry.
 
@@ -4038,6 +4036,8 @@ id: rust_cli
 minutes: 12
 summary: Separate command-line arguments from the counting function so files and standard input use the same code.
 concepts: Cargo, args_os, stdin, File, BufReader, tests
+
+A function that counts is a library. A program also has to find its input: a file named on the command line, or whatever another program pipes in. This lesson adds that last layer, and the counting code does not change.
 
 Put this program in `src/main.rs`. The `count` function is the solution from the previous exercise. Keep your own implementation if you already wrote it.
 
@@ -6823,7 +6823,7 @@ minutes: 9
 summary: Distinguish failure to start a process from an unsuccessful exit after it starts.
 concepts: std::process, Command, ExitStatus, OsString, env
 
-This example starts a second copy of its own executable. The child branch exits before it can start another copy.
+Programs often delegate work to other programs: a compiler, `git`, an image converter. The safe way to start one passes each argument as its own value and never builds a shell command line from text. So that it runs on any machine, this example starts a second copy of its own executable. The child branch exits before it can start another copy.
 
 ```rust
 use std::{env, io, process::Command};
@@ -7665,6 +7665,8 @@ id: rust_await
 minutes: 12
 summary: Calling an async function builds a future. Its body starts when the future is polled.
 concepts: async fn, await, Future, Pin, Context, Waker
+
+A server with ten thousand open connections cannot afford ten thousand threads that mostly wait. Async Rust lets one thread run many tasks by pausing a function where it would block and resuming it when it can continue. The mechanism is visible in the standard library alone, without a runtime.
 
 `async fn double(n: u32) -> u32` describes the eventual output. The caller receives a type implementing `Future<Output = u32>`. Inside another async function, `.await` asks that future for its result. If the result is pending, the outer function suspends at that point.
 
@@ -8707,6 +8709,8 @@ minutes: 11
 summary: Call a trait method through a generic parameter, a trait object and an opaque return type, then extend every type at once.
 concepts: generics, dyn Trait, impl Trait, vtable, blanket impl, extension trait
 
+A drawing program sums the areas of its shapes. The same call, `shape.area()`, can be compiled in two ways: the compiler picks the function while it builds the program, or the program looks it up while it runs. Chapter 7 used both forms. This lesson compares their costs so you can choose between them on purpose.
+
 ```rust
 use std::fmt::Display;
 
@@ -8786,7 +8790,7 @@ fn main() {
 | Does compile time and binary size grow with each type? | Yes | No |
 | Does the trait need to be object safe? | No | Yes |
 
-A trait is **object safe** when its methods can be called without knowing the concrete type. A method that returns `Self` or has its own type parameter breaks that. Adding `where Self: Sized` to such a method keeps it out of the vtable and the rest of the trait usable as `dyn`.
+A trait is **object safe** when its methods can be called without knowing the concrete type. Documentation written since Rust 1.83 calls the same property *dyn compatible*. A method that returns `Self` or has its own type parameter breaks that. Adding `where Self: Sized` to such a method keeps it out of the vtable and the rest of the trait usable as `dyn`.
 
 **Opaque return types.** `evens` returns `impl Iterator`. The function has one concrete return type, a `Filter` around a range with an unnameable closure, and the caller may rely only on the trait. No box and no vtable are involved.
 
@@ -10245,14 +10249,15 @@ fn main() {
 
 **Writing changes the rule.** `store` writes `value` into the slot. In the program, the slot is a `&str` that borrows `local`, and storing the longer-lived `fixed` in it is fine. Now change `let mut slot: &str = &local;` to `let mut slot: &'static str = fixed;` and the call to `store(&mut slot, &local);`. If the compiler shortened the type behind `&mut`, the function would put a reference to `local` into a variable that promises `'static`. Instead it reports E0597: `local` does not live long enough. `&mut T` is **invariant** in `T`. The type behind it must match exactly.
 
-| Type | In `'a` | In `T` |
-|---|---|---|
-| `&'a T` | covariant | covariant |
-| `&'a mut T` | covariant | invariant |
-| `Box<T>`, `Vec<T>`, `Option<T>` | | covariant |
-| `Cell<T>`, `RefCell<T>`, `Mutex<T>` | | invariant |
-| `*const T` / `*mut T` | | covariant / invariant |
-| `fn(T) -> U` | | contravariant in `T`, covariant in `U` |
+| Type | Variance |
+|---|---|
+| `&'a T` | Covariant in `'a` and in `T` |
+| `&'a mut T` | Covariant in `'a`, invariant in `T` |
+| `Box<T>`, `Vec<T>`, `Option<T>` | Covariant in `T` |
+| `Cell<T>`, `RefCell<T>`, `Mutex<T>` | Invariant in `T` |
+| `*const T` | Covariant in `T` |
+| `*mut T` | Invariant in `T` |
+| `fn(T) -> U` | Contravariant in `T`, covariant in `U` |
 
 Interior mutability counts as writing. `Slot<'a>` contains a `Cell<&'a str>`, so it is invariant in `'a`. A copy of `shorten` for `Slot` does not compile, and the note in the error says so in plain words: the struct `Slot<'a>` is invariant over the parameter `'a`.
 
@@ -11884,7 +11889,8 @@ impl<T, const N: usize> ArrayVec<T, N> {
         if len >= self.len {
             return;
         }
-        let tail = std::ptr::slice_from_raw_parts_mut(self.slots[len..].as_mut_ptr().cast::<T>(), self.len - len);
+        let first = self.slots[len..].as_mut_ptr().cast::<T>();
+        let tail = std::ptr::slice_from_raw_parts_mut(first, self.len - len);
         self.len = len;
         // SAFETY: the tail was initialized, and len already excludes it.
         unsafe { std::ptr::drop_in_place(tail) }
@@ -12086,7 +12092,8 @@ impl<T, const N: usize> ArrayVec<T, N> {
         if len >= self.len {
             return;
         }
-        let tail = std::ptr::slice_from_raw_parts_mut(self.slots[len..].as_mut_ptr().cast::<T>(), self.len - len);
+        let first = self.slots[len..].as_mut_ptr().cast::<T>();
+        let tail = std::ptr::slice_from_raw_parts_mut(first, self.len - len);
         self.len = len;
         // SAFETY: the tail was initialized, and len already excludes it.
         unsafe { std::ptr::drop_in_place(tail) }
@@ -13126,7 +13133,11 @@ impl Bank {
         let (low, high) = (from.min(to), from.max(to));
         let mut first = self.accounts[low].lock().unwrap();
         let mut second = self.accounts[high].lock().unwrap();
-        let (source, target) = if from < to { (&mut *first, &mut *second) } else { (&mut *second, &mut *first) };
+        let (source, target) = if from < to {
+            (&mut *first, &mut *second)
+        } else {
+            (&mut *second, &mut *first)
+        };
         *source -= amount;
         *target += amount;
     }
@@ -13172,8 +13183,8 @@ fn main() {
 |---|---|---|---|
 | `i32`, `String`, `Vec<T>` | Yes | Yes | No shared mutable state |
 | `Rc<T>` | No | No | Its reference count is updated without synchronization |
-| `Cell<T>`, `RefCell<T>` | Yes | No | Mutation through `&self` is unsynchronized |
-| `Mutex<T>` | Yes | Yes, if `T: Send` | The lock serializes access |
+| `Cell<T>`, `RefCell<T>` | If `T: Send` | No | Mutation through `&self` is unsynchronized |
+| `Mutex<T>` | If `T: Send` | If `T: Send` | The lock serializes access |
 | `Arc<T>` | If `T: Send + Sync` | If `T: Send + Sync` | It hands out `&T` on many threads |
 | `MutexGuard<T>` | No | Yes, if `T: Sync` | Some systems require unlocking on the locking thread |
 | `*mut T` | No | No | A raw pointer promises nothing |
@@ -13582,7 +13593,11 @@ unsafe impl Sync for Spin {}
 
 impl Spin {
     fn with<R>(&self, work: impl FnOnce(&mut u64) -> R) -> R {
-        while self.locked.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        while self
+            .locked
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
             std::hint::spin_loop();
         }
         // SAFETY: the flag is set, so no other thread is between these two lines.
@@ -13731,7 +13746,11 @@ impl<T> SpinLock<T> {
     }
 
     fn lock(&self) -> Guard<'_, T> {
-        while self.locked.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        while self
+            .locked
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
             std::hint::spin_loop();
         }
         Guard { lock: self }
@@ -13867,7 +13886,11 @@ impl<T> SpinLock<T> {
     }
 
     fn lock(&self) -> Guard<'_, T> {
-        while self.locked.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        while self
+            .locked
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
             std::hint::spin_loop();
         }
         Guard { lock: self }
@@ -14687,7 +14710,8 @@ Each argument is evaluated once because it is bound with `let` before use. Writi
 | `ty` | A type | `Vec<u8>` |
 | `tt` | One token or bracketed group | `(a, b)` |
 | `literal` | A literal | `"red"` |
-| `pat`, `stmt`, `block`, `item`, `path`, `lifetime`, `vis`, `meta` | The syntax category of that name | |
+| `pat`, `path`, `lifetime`, `vis` | The syntax category of that name | `Some(x)`, `std::fmt`, `'a`, `pub` |
+| `stmt`, `block`, `item`, `meta` | A statement, a block, an item such as a function, the inside of an attribute | `{ a }` |
 
 **Exported macros.** A macro used from other crates is marked `#[macro_export]` and refers to its own crate's items through `$crate::path`, so it works whatever the caller has imported.
 
@@ -15531,14 +15555,20 @@ Merging `[1, 4, 9]` with `[2, 4, 10, 11]` gives `[1, 2, 4, 4, 9, 10, 11]`.
 
 ### Starter
 ```rust
-fn merge<T: Ord>(a: impl Iterator<Item = T>, b: impl Iterator<Item = T>) -> impl Iterator<Item = T> {
+fn merge<T: Ord>(
+    a: impl Iterator<Item = T>,
+    b: impl Iterator<Item = T>,
+) -> impl Iterator<Item = T> {
     a.chain(b)
 }
 ```
 
 ### Solution
 ```rust
-fn merge<T: Ord>(a: impl Iterator<Item = T>, b: impl Iterator<Item = T>) -> impl Iterator<Item = T> {
+fn merge<T: Ord>(
+    a: impl Iterator<Item = T>,
+    b: impl Iterator<Item = T>,
+) -> impl Iterator<Item = T> {
     let mut a = a.peekable();
     let mut b = b.peekable();
     std::iter::from_fn(move || {
@@ -15647,7 +15677,10 @@ The laziness bound is tight. To yield `k` items the merge pulls those `k` plus t
 `T: Ord` is the only bound. The same function merges numbers, strings or the tagged pairs the grader uses, whose ordering ignores the tag. To merge more than two inputs, keep the front item of each in a `BinaryHeap`, as chapter 13 did with the k smallest values.
 
 ```rust
-fn merge<T: Ord>(a: impl Iterator<Item = T>, b: impl Iterator<Item = T>) -> impl Iterator<Item = T> {
+fn merge<T: Ord>(
+    a: impl Iterator<Item = T>,
+    b: impl Iterator<Item = T>,
+) -> impl Iterator<Item = T> {
     let mut a = a.peekable();
     let mut b = b.peekable();
     std::iter::from_fn(move || {
@@ -16208,7 +16241,8 @@ impl ThreadPool {
     where
         F: FnOnce() + Send + 'static,
     {
-        self.sender.as_ref().expect("the pool is shutting down").send(Box::new(job)).expect("no worker is running");
+        let sender = self.sender.as_ref().expect("the pool is shutting down");
+        sender.send(Box::new(job)).expect("no worker is running");
     }
 }
 
@@ -16354,7 +16388,8 @@ impl ThreadPool {
     where
         F: FnOnce() + Send + 'static,
     {
-        self.sender.as_ref().expect("the pool is shutting down").send(Box::new(job)).expect("no worker is running");
+        let sender = self.sender.as_ref().expect("the pool is shutting down");
+        sender.send(Box::new(job)).expect("no worker is running");
     }
 }
 
@@ -16374,7 +16409,7 @@ minutes: 11
 summary: Link nodes by index inside one Vec to get constant-time unlink and move-to-front without Rc or unsafe.
 concepts: index links, doubly linked list, sentinel, arena, O(1) reordering
 
-A doubly linked list lets you remove a node from the middle in constant time when you already know where it is. In Rust, two nodes that point at each other cannot both be owned boxes. The options are `Rc<RefCell<_>>` with weak back links, raw pointers with `unsafe`, or the one professionals reach for first: keep every node in a `Vec` and link them by index.
+A doubly linked list lets you remove a node from the middle in constant time when you already know where it is. In Rust, two nodes that point at each other cannot both be owned boxes. The options are `Rc<RefCell<_>>` with weak back links as in chapter 9, raw pointers with `unsafe` as in the deque of chapter 29, or the one professionals reach for first: keep every node in a `Vec` and link them by index.
 
 ```rust
 const NIL: usize = usize::MAX;
