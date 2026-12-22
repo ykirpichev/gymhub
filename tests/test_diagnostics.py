@@ -100,7 +100,7 @@ def test_mock_scoring_and_privacy(tmp_path, board, people):
     assert all(i["starter"] and "<details" not in i["statement"] for i in form["coding"])
 
     def grade(answers):
-        return member.post(path, json={"version": 1, "answers": answers}, headers=H)
+        return member.post(path, json={"version": mocks.FORMS[GYM].version, "answers": answers}, headers=H)
 
     assert grade({}).json()["points"] == 30
     expected = {}
@@ -108,7 +108,7 @@ def test_mock_scoring_and_privacy(tmp_path, board, people):
         key = pkg.answer_key(slug)
         expected[slug] = (key.get("answers") or key.get("correct"))[0]
     assert grade(expected).json()["points"] == 150
-    assert grade({"ridge_minimum": "003", "pooled_folds": "68"}).json()["points"] == 34.5
+    assert grade({"ridge_minimum": "003", "paired_folds": "20"}).json()["points"] == 34.5
     assert grade({"unlisted": "000"}).status_code == 409
     assert grade({"colab_loss": "absent"}).status_code == 400
     board.store.set("answer_keys", problem_id(GYM, "ridge_minimum"), {"version": 1}, merge=True)

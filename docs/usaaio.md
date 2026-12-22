@@ -94,10 +94,10 @@ After both sections close, select **Grade frozen answers and submit code**. Use 
 | Minutes | Coding exercise |
 | ---: | --- |
 | 7 | [Update a line](http://localhost:8080/#/gym/usaaio-round-1/line_step) |
-| 6 | [Center only the observed entries](http://localhost:8080/#/gym/usaaio-round-1/center_mask) |
-| 8 | [Scale a held-out batch](http://localhost:8080/#/gym/usaaio-round-1/standardize) |
+| 6 | [Shrink an image with holes](http://localhost:8080/#/gym/usaaio-round-1/masked_blocks) |
+| 8 | [Scale data that does not fit in memory](http://localhost:8080/#/gym/usaaio-round-1/pool_statistics) |
 | 12 | [Classify by nearest neighbors](http://localhost:8080/#/gym/usaaio-round-1/nearest_vote) |
-| 8 | [Score the true class](http://localhost:8080/#/gym/usaaio-round-1/true_class_probability) |
+| 8 | [Which temperature fits best?](http://localhost:8080/#/gym/usaaio-round-1/pick_temperature) |
 | 10 | [Differentiate a batch loss](http://localhost:8080/#/gym/usaaio-round-1/batch_autograd) |
 | 12 | [Backpropagate through a hidden layer](http://localhost:8080/#/gym/usaaio-round-1/manual_backprop) |
 | 12 | [Convolve, activate and pool](http://localhost:8080/#/gym/usaaio-round-1/pooled_filter) |

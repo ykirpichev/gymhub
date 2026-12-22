@@ -15,7 +15,7 @@ const { chromium } = require("playwright");
   await p.locator('a[href$="diagnostic/mock"]').click();
   await p.click("#begin");
   await p.waitForSelector("#jump");
-  const key = "gymhub:mock:local-dev:"+gym+":v1";
+  const key = "gymhub:mock:local-dev:"+gym+":v11";
   const deadline = () => p.evaluate(k => JSON.parse(localStorage.getItem(k)).until, key);
   const first = await deadline();
   assert.equal(await p.locator("#jump option").count(),20);
