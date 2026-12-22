@@ -68,8 +68,8 @@ async function check(browser, width) {
   await page.evaluate(p => localStorage.setItem("gymhub:papers:v2:alice:" + p.id,
     JSON.stringify({done:p.steps.map(step => step.id)})), paper);
   await page.reload();
-  // The guide's practice sits in its last step, which is folded once the reading is done.
-  await page.locator(".paper-step").last().evaluate(step => { step.open = true; });
+  // They sit in the last step, which is closed after a reload.
+  await page.locator("#step-recall > summary").click();
   const related = await round.locator(".research-top a").getAttribute("href");
   assert.notEqual(related,"#/papers/rsi-drift");
   assert(index.papers.find(d=>"#/"+d.id===related).topics.some(t=>drift.topics.includes(t)));
