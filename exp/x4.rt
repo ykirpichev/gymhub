@@ -1,0 +1,118 @@
+#[total]
+pub fn clear(target: &mut u8)
+    ensures { target.new ≡ 0 }
+{
+    unsafe { *(target as *mut u8) = 0 }
+}
+
+#[unconfined]
+fn main() {
+    let mut stock = 9;
+    clear(&mut stock);
+    println!("{}", stock);
+}
+
+//@ proofs/Lib.antt
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌<◌
+use Rattle.dock.contracts {𝓁} as contracts
+use Rattle.dock.crate.goals {𝓁} as goals
+use Rattle.dock.crate.src
+use Rattle.core.contracts {𝓁} as core
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    and_scalar, asking_only, naming_latest_pointer, naming_pointer, naming_size, nth_number,
+    only_starred, rewriting_latest, scalar_owned, scalars, typing_latest
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use starred_fact
+from Rattle.core.specs.Lemmas.Tokens {𝓁} use
+    bounded_callee, bounded_row, calls_bounded, for_ever, live_throughout
+from Rattle.core.specs.Lemmas.Unsafe.Memory {𝓁} use addressable_below
+from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use
+    decoded_element, decoded_length, decoded_set, open_slice, slice_parts, slices_used
+from Rattle.core.specs.Lemmas.Written use asked_possible, to_clause
+from Rattle.core.specs.Unsafe.Memory use element
+use Rattle.core.types {𝓁} as core_types
+from RattleAssertions.Assertion {𝓁} use Resources, emp
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.Rows {𝓁} use calls_rows, row_for_index
+from RattleDescriptions.Use {𝓁} use lower_rank
+from RattleIntegers.Integer use pos
+from RattleLanguage.Syntax use Ty, u8
+from RattleLanguage.Types use to_args
+from RattleLanguage.Value use Value, ptr
+from RattleOwnership.Builtin {𝓁} use Mut, Scalar
+from RattleOwnership.Lifetime use ◌⊑◌
+from RattleOwnership.Meaning {𝓁} use own
+from RattleOwnership.Model use left_of, model_at, nil, number_of, unlisted
+from RattleOwnership.Name {𝓁} use concrete_of
+from RattleOwnership.Proofs.Lifetime use ⊑_static, ⊑_trans
+from RattleOwnership.References use mut, mut_name, mut_now, scalar_model
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Values use a_usize, first_value, pointer_of, slice_length, slice_start
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Laws {𝓁} use points_place, points_room
+from RattleSep.Places.Typing use declared_variants
+from RattleSep.Statements.Accesses {𝓁} use storing
+from RattleSep.Statements.Effects {𝓁} use addressing, addressing_part
+from RattleSep.Statements.Scalars use as_non_null, as_raw
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, rewriting, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, along, alone, first, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, give
+from RattleSpecs.Proofs.SepScript {𝓁} use have, update, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use known_by
+from RattleStatements.Use {𝓁} use calls_function
+from RattleTypes.Builtin.Mutable {𝓁} use mut_close, mut_drop, mut_open, mut_shape
+from RattleTypes.Builtin.Owned {𝓁} use place_in
+from RattleTypes.Lifetime use meet_left, meet_right
+from RattleTypes.Slice.Arrays {𝓁} use array_end
+from RattleTypes.Slice.Lengths {𝓁} use read_last
+from RattleTypes.Slice.References {𝓁} use mut_element
+from RattleTypes.Tracking {𝓁} use tracks_ends
+from RattleTyping.Givens {𝓁} use use_among
+from native.List use length-set, set
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub clear-by_hand : goals.clear
+  clear-by_hand G B x uses _ _ =
+      implementing_plain src.clear [] contracts.clear-contract none B x
+        (known_by G B.callees goals.clear-uses uses) refl refl
+        λ _ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let byte = Scalar (Ty.int u8)
+          let zero = Value.int u8 (pos 0)
+          let κ = a.ghost.0 0
+          let m = left_of a.models
+          let γ = mut_name m
+          let v = first_value a.values
+          have [ "pre" ] [ "target" ] (first _ ⨾ first _)
+          is_mut ← learn [ "target" ] (mut_shape κ byte m v)
+          have [ "target" ] [ "target" ] (along (λ n. own (Mut κ byte) n v) is_mut)
+          update [ "target", "alive" ] [ "opened", "place" ]
+              (mut_open emp τ byte γ (mut_now m) v (⊑_trans lasts (meet_left κ _)))
+          old ← obtain "place" itself
+          have [ "place" ] [ "place", "_" ] itself
+          naming_pointer 0 refl as_raw
+          is_place ← learn [ "place" ] (points_place _ _ _ old)
+          addressing refl is_place
+          storing "place" refl (points_room _ _ _)
+          have [ "place" ] [ "place" ]
+              (alone ⨾ mono itself (scalar_owned G _ zero) ⨾ place_in _ _ zero byte)
+          update [ "opened", "place" ] [ "target", "alive" ]
+              (mut_close emp κ τ byte γ (scalar_model zero) v)
+          returning refl
+          leaving [ "target" ] refl (
+              mut_drop κ byte γ _ v
+              ⨾ tracks_ends γ _
+              ⨾ add_emp
+              ⨾ choosing _ nil
+                  (mono (scalar_owned G _ Value.unit) (to_clause λ π ends. ap number_of ends)))
+

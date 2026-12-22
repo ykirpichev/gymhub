@@ -1,0 +1,31 @@
+use std::hint::unreachable_unchecked;
+
+#[total]
+unsafe fn last(items: &[u8]) -> u8
+    requires { 0 < length items.now }
+    ensures { get_elem? items.now (length items.now - 1) ≡ Some result }
+{
+    unsafe { *items.get_unchecked(items.len() - 1) }
+}
+
+#[total]
+fn last_or_zero(items: &[u8]) -> u8 {
+    if items.len() == 0 { 0 } else { unsafe { last(items) } }
+}
+
+#[total]
+fn lane(tag: u8) -> char {
+    match tag % 3 {
+        0 => 'a',
+        1 => 'b',
+        2 => 'c',
+        _ => unsafe { unreachable_unchecked() },
+    }
+}
+
+ghost { from native.List use get_elem?; };
+
+#[unconfined]
+fn main() {
+    println!("{} {} {}", last_or_zero(&[4, 9]), last_or_zero(&[]), lane(14));
+}

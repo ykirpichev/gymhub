@@ -1,0 +1,25 @@
+#[total]
+pub fn solve(readings: &[u8], place: u8) -> u8
+    ensures { result ≡ specs.reading_or_zero readings.now place }
+{
+    let place = place as usize;
+    if place < readings.len() {
+        unsafe { *readings.get_unchecked(place) }
+    } else {
+        0
+    }
+}
+
+#[unconfined]
+fn main() {
+    println!("{} {}", solve(&[4, 9], 1), solve(&[4, 9], 2));
+}
+
+//@ specs/Lib.antt
+from Prim.Native.Nat use zero, suc, ℕ
+from std.List use List, [], ◌∷◌
+
+abbrev pub reading_or_zero : List ℕ → ℕ → ℕ
+reading_or_zero [] _ = 0
+reading_or_zero (first ∷ _) zero = first
+reading_or_zero (_ ∷ rest) (suc place) = reading_or_zero rest place
