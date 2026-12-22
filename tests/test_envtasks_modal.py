@@ -238,3 +238,75 @@ def test_verifier_checks_the_leased_bounds_before_creation(fake_modal, tmp_path,
     with pytest.raises(modalhost.ModalError, match="reserved attempt budget"):
         modalhost.verify(IMAGE, _tests(tmp_path), _snap(), CONFIG, bounds=bounds)
     assert not FakeSandbox.created
+
+
+def test_keepalive_waits_for_confirmed_progress_and_recovers_after_stalls(monkeypatch):
+    from gymhub.runner.backends import ApiBackend
+
+    parent = ApiBackend("https://board", "token")
+    parent.leases["job"] = "old"
+    bound = parent.for_lease({"id": "job", "lease_id": "old"})
+    parent.leases["job"] = "new"
+    clock = 0
+    calls = []
+    monkeypatch.setattr(modalhost.time, "monotonic", lambda: clock)
+
+    def send(path, body):
+        assert body["lease_id"] == "old"
+        calls.append((clock, body["output"]))
+        return {"stop": clock >= 105}
+
+    monkeypatch.setattr(bound, "_call", send)
+
+    class Finished:
+        def wait(self, seconds):
+            nonlocal clock
+            assert 0 < seconds <= 30
+            end = clock + seconds
+            for stamp in (15, 30, 45):
+                if clock < stamp <= end:
+                    clock = stamp
+                    assert not bound.update("job", "progress")
+            clock = end
+            assert clock <= 105
+            return False
+
+    modalhost._keep_lease(bound, "job", Finished(), True)
+    assert calls == [(15, "progress"), (30, "progress"), (45, "progress"), (75, None), (105, None)]
+    assert bound.update("job", "cancelled")
+    assert parent.leases == {"job": "new"}
+    fresh = parent.for_lease({"id": "job", "lease_id": "new"})
+    assert fresh.renewed_at is None and not fresh.stopped
+
+
+@pytest.mark.parametrize("reply", [None, {}, {"stop": 0}, RuntimeError(), {"stop": False}])
+def test_missing_or_late_ack_cannot_postpone_renewal(monkeypatch, reply):
+    from gymhub.runner.backends import ApiBackend
+
+    parent = ApiBackend("https://board", "token")
+    parent.leases["j"] = "lease"
+    bound = parent.for_lease({"id": "j", "lease_id": "lease"})
+    clock = 1
+    calls = []
+    monkeypatch.setattr(modalhost.time, "monotonic", lambda: clock)
+
+    def send(path, body):
+        nonlocal clock
+        calls.append(clock)
+        if body["output"] is None:
+            return {"stop": True}
+        clock = 31
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(bound, "_call", send)
+    if isinstance(reply, Exception):
+        with pytest.raises(RuntimeError):
+            bound.update("j", "progress")
+    else:
+        assert not bound.update("j", "progress")
+    assert bound.renewed_at == (1 if isinstance(reply, dict) and reply.get("stop") is False else None)
+    waits = iter([False, True])
+    modalhost._keep_lease(bound, "j", types.SimpleNamespace(wait=lambda _: next(waits)), True)
+    assert calls == [1, 31]
