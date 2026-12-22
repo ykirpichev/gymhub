@@ -14,24 +14,24 @@ The board checks your answers without recording a submission. Your latest checkm
 
 ## Choose a level
 
-Each track opens with a worked example. Use **Contents** to move between topics. Submit answers to record progress and use **Unsolved only** to find the next exercise. The course has 191 exercises and 17 lessons, whose read marks are counted separately. All three levels cover all seven topics. In normal practice, `7` and `007` both count. Only the timed papers ask for three digits. Choose **Surprise me** for a random unsolved exercise matching your filters.
+Each track opens with a worked example. Use **Contents** to move between topics. Submit answers to record progress and use **Unsolved only** to find the next exercise. The course has 194 exercises and 25 lessons, whose read marks are counted separately. All three levels cover all seven topics. In normal practice, `7` and `007` both count. Only the timed papers ask for three digits. Choose **Surprise me** for a random unsolved exercise matching your filters.
 
 | Level | What to try |
 | --- | --- |
 | Basics | Work through 16 illustrated lessons, 17 warm-up questions, four coding drills and one Colab task. |
-| Advanced | Choose from 81 contest-speed questions and 32 coding problems, plus a lesson on low-rank approximation. The four mocks use separate subsets. |
+| Advanced | Choose from 84 contest-speed questions and 32 coding problems. Nine lessons teach the ideas they need, such as how variances add up, where gradients stop and how AUC counts pairs. Each one sits right before the first task that uses it. The four mocks use separate subsets. |
 | Expert | Tackle 37 multi-step questions, 17 challenge labs and two Colab projects. Design, break or repair something, then try to break your own solution. |
 
 | Topic | Basics | Advanced | Expert |
 | --- | ---: | ---: | ---: |
 | Colab Markdown | 4 | 4 | 2 |
-| Math | 6 | 19 | 8 |
-| Basic coding | 6 | 15 | 7 |
-| Machine learning | 7 | 25 | 8 |
-| PyTorch | 5 | 16 | 9 |
-| Deep learning | 4 | 19 | 9 |
-| CNNs | 6 | 16 | 13 |
-| **Total** | **38** | **114** | **56** |
+| Math | 6 | 21 | 8 |
+| Basic coding | 6 | 19 | 7 |
+| Machine learning | 7 | 27 | 8 |
+| PyTorch | 5 | 17 | 9 |
+| Deep learning | 4 | 20 | 9 |
+| CNNs | 6 | 17 | 13 |
+| **Total** | **38** | **125** | **56** |
 
 ### Boss labs
 
@@ -154,18 +154,18 @@ The plan merges results when you open it or choose **Sync now**. After grading, 
 
 Start with [Round 2](https://gymhub.dev/#/gym/usaaio-round-2) after you can work with arrays, trace a gradient and train a small classifier in [Round 1](https://gymhub.dev/#/gym/usaaio-round-1). Start the [14-question diagnostic](https://gymhub.dev/#/gym/usaaio-round-2/diagnostic/start) without hints. Choose a 10-, 20- or 30-minute session. On a later day, retry mistakes and visit [Readiness](https://gymhub.dev/#/gym/usaaio-round-2/diagnostic/readiness) for a fresh exercise and the weekly check.
 
-The 245 activities include 14 illustrated lessons, 184 questions, 32 contest-speed Python tasks and 15 challenge labs. The diagnostic is separate. For a fresh score, take Paper A before browsing Advanced. Papers B, C and D were renewed with questions that need several steps, so an unfinished attempt on an older version starts over. Paper D also draws three questions from Expert.
+The 256 activities include 25 illustrated lessons, 184 questions, 32 contest-speed Python tasks and 15 challenge labs. The diagnostic is separate. For a fresh score, take Paper A before browsing Advanced. Papers B, C and D were renewed with questions that need several steps, so an unfinished attempt on an older version starts over. Paper D also draws three questions from Expert.
 
 | Start here | Basics | Advanced | Expert | What to practice |
 | --- | ---: | ---: | ---: | --- |
-| [Responsible experiments](https://gymhub.dev/#/gym/usaaio-round-2/audit) | 4 | 20 | 12 | Repair a leaking evaluation, choose a threshold and unmask a redacted table. |
-| [Math and machine learning](https://gymhub.dev/#/gym/usaaio-round-2/ridge) | 4 | 19 | 13 | Work with kernels, posteriors and constraints, and separate two mixed signals. |
-| [PyTorch and optimization](https://gymhub.dev/#/gym/usaaio-round-2/backward) | 4 | 19 | 10 | Rebuild batch normalization and AdamW, and trace gradients through shared weights. |
-| [Transformers and graphs](https://gymhub.dev/#/gym/usaaio-round-2/attention) | 4 | 22 | 14 | Write masks, heads and graph layers, then make attention linear. |
-| [Language models](https://gymhub.dev/#/gym/usaaio-round-2/tokens) | 4 | 19 | 10 | Train a tokenizer, decode with a beam and fit a low-rank adapter. |
-| [Vision and detection](https://gymhub.dev/#/gym/usaaio-round-2/boxes) | 4 | 18 | 11 | Score a detector, find the source of a force field and classify shapes from few labels. |
-| [Generative AI](https://gymhub.dev/#/gym/usaaio-round-2/latent) | 3 | 20 | 11 | Derive the reverse step of diffusion and train a small model. |
-| **Total** | **27** | **137** | **81** | |
+| [Responsible experiments](https://gymhub.dev/#/gym/usaaio-round-2/audit) | 4 | 22 | 12 | Repair a leaking evaluation, choose a threshold and unmask a redacted table. |
+| [Math and machine learning](https://gymhub.dev/#/gym/usaaio-round-2/ridge) | 4 | 21 | 13 | Work with kernels, posteriors and constraints, and separate two mixed signals. |
+| [PyTorch and optimization](https://gymhub.dev/#/gym/usaaio-round-2/backward) | 4 | 20 | 10 | Rebuild batch normalization and AdamW, and trace gradients through shared weights. |
+| [Transformers and graphs](https://gymhub.dev/#/gym/usaaio-round-2/attention) | 4 | 24 | 14 | Write masks, heads and graph layers, then make attention linear. |
+| [Language models](https://gymhub.dev/#/gym/usaaio-round-2/tokens) | 5 | 20 | 10 | Train a tokenizer, decode with a beam and fit a low-rank adapter. |
+| [Vision and detection](https://gymhub.dev/#/gym/usaaio-round-2/boxes) | 4 | 19 | 11 | Score a detector, find the source of a force field and classify shapes from few labels. |
+| [Generative AI](https://gymhub.dev/#/gym/usaaio-round-2/latent) | 3 | 21 | 11 | Derive the reverse step of diffusion and train a small model. |
+| **Total** | **28** | **147** | **81** | |
 
 ### Labs modeled on the real contest
 
