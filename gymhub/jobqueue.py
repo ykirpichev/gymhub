@@ -167,12 +167,12 @@ def lease(
         # Graded on the pool: the pool machine's hardware class arrives with the result (complete), so
         # a best time is never filed under the leasing runner's own GPU.
         hardware = None if routing.on_pool(capabilities, doc) else routing.hardware(capabilities)
-        if native := flashgpu.selected(doc):
-            hardware = f"NVIDIA {native} (Modal)"
         if (capabilities or {}).get("python_fallback") and doc.get("lang") == "python" and not (doc.get("requires") or {}).get("gpu"):
             hardware = "CPU (Modal)"
         if (capabilities or {}).get("rattle_modal") and routing.modal_rattle_job(doc):
             hardware = routing.RATTLE_MODAL_HARDWARE
+        if native := flashgpu.selected(doc):
+            hardware = flashgpu.hardware(native)
         claimed = store.claim(
             "jobs", doc_id, {"status": "queued"},
             {"status": "running", "runner": worker, "host": name or worker, "via": None, "started_at": now(), "hardware": hardware,

@@ -1220,7 +1220,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   }
 
   function canAsk(gym) {
-    return state.me?.plan_agent || (gym && state.me?.study_chat_gyms?.includes(gym));
+    return state.me?.plan_agent || (gym && state.me?.study_chat);
   }
 
   // Separate the problem conversation from the unlocked editorial on the same page.
