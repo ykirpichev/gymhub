@@ -619,6 +619,8 @@ def me(request: Request, user: User = Depends(current_user)):
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
     if fuse.staging():
         me["runner_poll_ms"] = 120_000  # match the busy runner heartbeat
+    if me["can_run"] and (cloud := gpufallback.grades(store)):
+        me["cloud"] = cloud
     if user.is_admin and planner.enabled(request, user):
         me["plan_agent"] = True
     if not user.is_admin:

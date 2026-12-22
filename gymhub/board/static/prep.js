@@ -152,7 +152,7 @@ const interviewPrep = (() => {
     view.innerHTML = `<div class="prep">
       <header><div><h1>${esc(data.title || "ML interview prep")}</h1>
         ${privatePlan ? "" : "<p>Imagine you have 45 minutes to turn a model into working code and explain every choice. Rehearse one part each day, then try the full mock without hints.</p>"}
-        <p>${privatePlan ? "Private study · Saved in this browser · No submissions" : 'One session a day. No GPU needed. <a class="private-copy" href="#/plans/copy/' + mode + '">Study without submitting →</a>'}</p></div>
+        <p>${privatePlan ? "Private plan · Saved in this browser" : 'One session a day. No GPU needed. <a class="private-copy" href="#/plans/copy/' + mode + '">Study without submitting →</a>'}</p></div>
         ${privatePlan ? '<a class="button" href="#/plans">My plans</a>' :
           `<nav aria-label="Plan length">${[["week","7 days"],["short","3 days"]].map(([key,label]) =>
           `<a href="#/prep/${key}" ${mode === key ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>`}
@@ -180,7 +180,7 @@ const interviewPrep = (() => {
           ${day.ask ? `<details class="prep-prompt"><summary><small>Practice aloud</small>${esc(day.ask)}</summary><p>${esc(day.check)}</p></details>` : ""}
         </section>
       </div>
-      <p class="prep-note">${privatePlan ? "Mark each step complete yourself. Your graded course progress stays separate." :
+      <p class="prep-note">${privatePlan ? "A step completes when you answer correctly or your code passes. You can also mark it yourself." :
         "Use <b>Mark as read</b> for lessons and <b>Submit</b> for exercises. Both plans share your GymHub progress."}</p>
     </div>`;
     const picker = view.querySelector(".prep select");

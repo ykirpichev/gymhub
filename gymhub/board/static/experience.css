@@ -214,14 +214,15 @@
     display: grid; grid-template-columns: minmax(0, 1fr) 24%; column-gap: 22px;
   }
   .goal-home > * { grid-column: 1 / -1; }
-  .goal-home:has(> .plan-tools) > .daily { margin-top: 0; }
+  .goal-home:has(> .plan-tools) > .daily:has(+ .goal-start) { margin-top: 0; }
   .goal-home > .goal-start { grid-column: 1; display: flex; flex-direction: column; }
   .goal-home .plan-focus { flex: 1; display: flex; flex-direction: column; justify-content: center; }
   .goal-home .plan-focus::after { right: 6%; width: min(30%, 270px); }
   .goal-home > .plan-tools {
-    grid-area: 3 / 2; margin: 0; padding: 20px 24px;
+    grid-area: 2 / 2; margin: 0; padding: 20px 24px;
     display: flex; flex-direction: column;
   }
+  .goal-home > .daily + .goal-start ~ .plan-tools { grid-row: 3; } /* today's session is above the plan */
   .goal-home > .plan-tools > div { flex: 1; grid-template-columns: 1fr; gap: 4px; }
   .goal-home > .plan-tools a { padding-block: 5px; }
   .goal-home:has(.other-goal[open]) > .plan-tools { align-self: start; }

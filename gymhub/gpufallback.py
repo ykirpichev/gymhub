@@ -159,6 +159,13 @@ def available(store: Store, cpu: bool = False) -> bool:
     return bool(_ready(store, cpu))
 
 
+def grades(store: Store) -> dict | None:
+    """What the cloud grades for someone with no worker of their own ({"python", "gpu"}), or None."""
+    python = os.environ.get("GYMHUB_PYTHON_FALLBACK") == "1" and available(store, cpu=True)
+    gpu = available(store)
+    return {"python": python, "gpu": gpu} if python or gpu else None
+
+
 def own_grader_online(store: Store, job: dict, exclude: str = "", cache: dict | None = None) -> bool:
     """Has the submitter an online worker of their own that could grade this job? Theirs always comes first."""
     from gymhub import health, routing

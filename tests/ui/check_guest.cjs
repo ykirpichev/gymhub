@@ -152,7 +152,7 @@ async function check(browser, width) {
   await page.locator("#learning-goal").fill("double");
   await page.locator(".goal-form button").click();
   await page.locator('.goal-list a[href="/gyms/basics/double"]').waitFor();
-  await page.locator(".goal-plan").click();
+  await page.locator(".plan-create").click();
   assert.equal(await page.locator("#plan-form [name=topics]").inputValue(), "double");
   await nav.locator('[href="#/"]').click();
   await page.locator('.guest-library a[href="#/plans/numpy"]').click();
