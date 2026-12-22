@@ -29988,7 +29988,1534 @@ A product that occurs twice sets the same bit twice, so it counts once without f
 
 For millions of customers, 125 steps for each pair are too many again. Then programs use methods that only estimate the similarity, such as MinHash, and compare only the promising pairs exactly.
 
-# 21 · C++14 to C++23 in practice
+# 21 · Performance in depth
+Read a profile, understand what the compiler makes of your code, avoid wrong guesses of the processor, and work on many values in one step.
+
+## Read a profile
+id: cpp_profiling
+minutes: 12
+summary: Find the function that is really responsible for the time, even if a profiler shows another one at the top.
+concepts: profilers, perf, sampling, call stacks, Amdahl's law
+
+**Goal:** go from a slow program to the line that you should change. You need the order of work from the lesson *Measure before you change anything*.
+
+A program adds up sales for each product. With 200 000 sales it takes a second, far too long for such simple work. You start a profiler, and at the top of the list is `memcmp`. You never wrote that. Is the C library slow?
+
+### Record and show
+
+```bash
+g++ -std=c++20 -O2 -g report.cpp -o report
+perf record --call-graph dwarf ./report 200000
+perf report
+```
+
+| Option | Why |
+|---|---|
+| `-O2` | You want to know where the **optimized** program spends its time |
+| `-g` | Names of functions, line numbers, and who called whom |
+| `--call-graph dwarf` | Stores the whole chain of calls with each sample |
+| `perf report --no-children` | Sorts by the time in the function itself |
+
+`perf` exists only on Linux. Virtual machines often have no hardware counters. Then add `-e cpu-clock` to `perf record`. On other systems, use Instruments (Mac) or the Performance Profiler (Visual Studio). They show the same two numbers.
+
+### Two numbers for each function
+
+This is the result for the program below:
+
+| Function | Self | With the functions it calls |
+|---|---|---|
+| `main` | 0% | 100% |
+| `add_up` | 0% | 97% |
+| `find_total` | 17% | 97% |
+| `memcmp@plt`, the jump into the C library | 12% | 12% |
+| `memcmp` | 69% | 69% |
+
+- **Self** is the time in the function's own code. `memcmp` compares the characters of two strings. It is fast, but it is called half a billion times.
+- **With calls**, or *children*, contains everything that the function starts.
+
+So the question isn't "How do I make `memcmp` faster?" but "Who calls it so often?" Go up the chain until you reach your own code. `operator==` for strings calls `memcmp`, and `find_total` compares with every product, one after the other. The mistake is the search.
+
+The sum of the "with calls" column is more than 100%, because the same sample counts for each function in the chain.
+
+You will often read `perf record -g`. It is faster and its files are smaller, but it needs programs that are compiled with `-fno-omit-frame-pointer`, and it can lose a caller. In this example it shows `memcmp` directly below `add_up`, and `find_total` gets only 16%. If a chain looks strange, record it with `dwarf`.
+
+### What the shape tells you
+
+| You see | Probable cause | Look for |
+|---|---|---|
+| A tiny function with a large share | It is called too often | A search in a loop, a comparison function |
+| `malloc`, `free`, `memcpy` | Copies and short-lived objects | Parameters by value, containers created in a loop |
+| `std::_Hashtable`, `std::_Rb_tree` | Many lookups | Several lookups for the same key |
+| Everything is flat, nothing above 5% | No single mistake | Order of the data in memory, a different design |
+| Little time in the program at all | It waits | Files, network, locks. A profiler of the processor doesn't show this |
+
+A **flame graph** shows the same data as a picture. Each function is a bar on top of its caller, and the width is the time. Look for wide bars.
+
+### How much can you gain?
+
+If a part takes 20% of the time, the program can't become more than 1.25 times faster, even if this part costs nothing afterwards. This is **Amdahl's law**:
+
+| Share of the part | Part becomes 10 times faster | Part costs nothing |
+|---|---|---|
+| 20% | 1.2 times | 1.25 times |
+| 50% | 1.8 times | 2 times |
+| 97% | 7.9 times | 33 times |
+
+After each change, record a **new** profile. The shares have changed, and the next problem was hidden behind the first.
+
+### Samples aren't exact
+
+By default, `perf` takes a sample a few thousand times per second. A function with 3 samples is noise. Run the program for at least a few seconds, with data like in real use. For exact counts there is `valgrind --tool=callgrind`, but the program then runs about 50 times slower.
+
+### The complete program
+
+It is slow on purpose. Without an argument it uses only 2000 sales.
+
+```cpp
+#include <algorithm>
+#include <iostream>
+#include <string>
+#include <vector>
+
+struct Sale {
+    std::string product;
+    int cents;
+};
+
+struct Total {
+    std::string product;
+    long long cents = 0;
+};
+
+// Compares with one product after the other.
+Total& find_total(std::vector<Total>& totals, const std::string& product) {
+    for (Total& total : totals)
+        if (total.product == product) return total;
+    totals.push_back({product});
+    return totals.back();
+}
+
+std::vector<Total> add_up(const std::vector<Sale>& sales) {
+    std::vector<Total> totals;
+    for (Sale sale : sales) find_total(totals, sale.product).cents += sale.cents;
+    return totals;
+}
+
+std::vector<Sale> make_sales(int count, int products) {
+    std::vector<Sale> sales;
+    for (int i = 0; i < count; ++i)
+        sales.push_back({"product-number-" + std::to_string(i * 7919LL % products), i % 100});
+    return sales;
+}
+
+int main(int argc, char** argv) {
+    const int count = argc > 1 ? std::stoi(argv[1]) : 2000;
+    std::vector<Total> totals = add_up(make_sales(count, 5000));
+    std::sort(totals.begin(), totals.end(), [](const Total& a, const Total& b) { return a.cents > b.cents; });
+    std::cout << totals.size() << " products, the best: " << totals.front().cents << '\n';
+}
+```
+
+This program prints `2000 products, the best: 99`.
+
+The compiler can put the code of a small function directly into its caller. Then the function doesn't appear in the profile, and its time counts for the caller.
+
+### Practice
+
+1. Record a profile with 200 000 sales. If you can't use `perf`, measure `add_up` with `steady_clock`.
+2. `for (Sale sale : sales)` copies each sale. Repair only that and measure. How much does it help? (Very little here. The profile shows why: `malloc` has less than 1%.)
+3. Replace the vector in `add_up` with a `std::unordered_map<std::string, long long>`. What is at the top of the profile now? (Mostly the work for creating the sales.)
+
+**Further reading:** [`perf` examples](https://www.brendangregg.com/perf.html), [Flame graphs](https://www.brendangregg.com/flamegraphs.html)
+
+## Make a slow report fast
+id: speed_up_report
+difficulty: medium
+minutes: 35
+summary: The report is right but takes minutes. Find its three slow places, one after the other.
+concepts: profiling, unordered_map, unordered_set, sorting, performance
+
+A colleague wrote this report. Every number in it is right. But since the shop has grown, it takes minutes. Make it fast without changing the result:
+
+```cpp
+struct Sale {
+    std::string product;
+    int customer;
+    int cents;
+};
+
+struct Line {
+    std::string product;
+    int customers;        // how many different customers bought it
+    long long cents;      // total of all sales
+};
+
+std::vector<Line> best_products(const std::vector<Sale>& sales, std::size_t count);
+```
+
+The result has one line for each product, the one with the largest total first. If two totals are equal, the product that comes first in the alphabet is first. The report shows at most `count` lines.
+
+For example, the sales `{"tea", 7, 300}`, `{"cup", 7, 900}`, `{"tea", 8, 250}` and `{"tea", 7, 100}` give `{"cup", 1, 900}` and `{"tea", 2, 650}`. Customer 7 bought tea twice and counts once.
+
+The starter works, but it is too slow for the three large tests:
+
+| Test | Sales | Products |
+|---|---|---|
+| Many products | 200 000 | 100 000 |
+| One popular product | 300 000 | 1, with 300 000 customers |
+| A long report | 200 000 | 100 000, all of them in the report |
+
+Each call may take at most 20 seconds on the grader, where the sanitizers make the program several times slower. A good solution needs less than one.
+
+If you can, copy the starter to your computer, call it with many sales and record a profile. Repair the place at the top, and record again.
+
+### Hints
+- How many comparisons does the starter need to find the right line for one sale? Which container finds a key without a search?
+- Next, the popular product: how does the program find out whether a customer is new?
+- The last loop looks for the largest total again and again. What does that cost if all products are in the report?
+
+### Starter
+```cpp
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <vector>
+
+struct Sale {
+    std::string product;
+    int customer;
+    int cents;
+};
+
+struct Line {
+    std::string product;
+    int customers;        // how many different customers bought it
+    long long cents;      // total of all sales
+};
+
+std::vector<Line> best_products(const std::vector<Sale>& sales, std::size_t count) {
+    std::vector<Line> lines;
+    std::vector<std::vector<int>> customers;   // customers[i] belongs to lines[i]
+    for (Sale sale : sales) {
+        std::size_t i = 0;
+        while (i < lines.size() && lines[i].product != sale.product) ++i;
+        if (i == lines.size()) {
+            lines.push_back({sale.product, 0, 0});
+            customers.push_back({});
+        }
+        lines[i].cents += sale.cents;
+        std::vector<int>& known = customers[i];
+        if (std::find(known.begin(), known.end(), sale.customer) == known.end()) {
+            known.push_back(sale.customer);
+            ++lines[i].customers;
+        }
+    }
+    std::vector<Line> report;
+    while (report.size() < count && !lines.empty()) {
+        std::size_t best = 0;
+        for (std::size_t i = 1; i < lines.size(); ++i) {
+            if (lines[i].cents > lines[best].cents ||
+                (lines[i].cents == lines[best].cents && lines[i].product < lines[best].product)) {
+                best = i;
+            }
+        }
+        report.push_back(lines[best]);
+        lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(best));
+    }
+    return report;
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+struct Sale {
+    std::string product;
+    int customer;
+    int cents;
+};
+
+struct Line {
+    std::string product;
+    int customers;        // how many different customers bought it
+    long long cents;      // total of all sales
+};
+
+std::vector<Line> best_products(const std::vector<Sale>& sales, std::size_t count) {
+    std::vector<Line> lines;
+    std::vector<std::unordered_set<int>> customers;        // customers[i] belongs to lines[i]
+    std::unordered_map<std::string, std::size_t> place;    // product -> number of its line
+    for (const Sale& sale : sales) {
+        const auto [found, is_new] = place.try_emplace(sale.product, lines.size());
+        if (is_new) {
+            lines.push_back({sale.product, 0, 0});
+            customers.emplace_back();
+        }
+        Line& line = lines[found->second];
+        line.cents += sale.cents;
+        if (customers[found->second].insert(sale.customer).second) ++line.customers;
+    }
+    std::sort(lines.begin(), lines.end(), [](const Line& a, const Line& b) {
+        if (a.cents != b.cents) return a.cents > b.cents;
+        return a.product < b.product;
+    });
+    if (lines.size() > count) lines.resize(count);
+    return lines;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def formula(n, products, customers):
+    # The large cases, calculated in the same way in the harness.
+    return [[f"product-{i * 104729 % products}", i * 7919 % customers, i * 31 % 1009] for i in range(n)]
+
+
+def reference(sales, large, count):
+    # `large` is empty, or the three numbers for the formula.
+    cents, buyers = {}, {}
+    for product, customer, paid in formula(*large) if large else sales:
+        cents[product] = cents.get(product, 0) + paid
+        buyers.setdefault(product, set()).add(customer)
+    order = sorted(cents, key=lambda p: (-cents[p], p))[:count]
+    lines = [[p, len(buyers[p]), cents[p]] for p in order]
+    if not large:
+        return lines
+    total = 0
+    for name, customers, paid in lines:
+        for value in (*name.encode(), customers, paid):
+            total = (total * 1_000_003 + value) % 2_305_843_009
+    return [["checksum", len(lines), total]]
+
+
+def cases():
+    def case(name, sales, count):
+        return {"sales": sales, "large": [], "count": count, "_name": name}
+
+    def shop(name, n, products, customers, count):
+        return {"sales": [], "large": [n, products, customers], "count": count, "_name": name}
+
+    return [
+        case("the example", [["tea", 7, 300], ["cup", 7, 900], ["tea", 8, 250], ["tea", 7, 100]], 10),
+        case("no sales", [], 3),
+        case("equal totals", [["pen", 1, 50], ["ink", 2, 50], ["cap", 3, 20], ["cap", 3, 30]], 3),
+        case("only the best two", [["a", 1, 1], ["b", 1, 5], ["c", 1, 3], ["d", 1, 4]], 2),
+        case("an empty report", [["a", 1, 1]], 0),
+        case("free products", [["b", 1, 0], ["a", 1, 0], ["a", 2, 0]], 5),
+        case("a total above 2^31", [["gold", c, 2_000_000_000] for c in (1, 2, 1)] + [["tea", 1, 5]], 2),
+        case("the same customer for two products", [["a", 1, 10], ["b", 1, 10], ["a", 1, 10]], 2),
+        shop("40 products", 1000, 40, 17, 12),
+        shop("many products", 200_000, 100_000, 5_000, 10),
+        shop("one popular product", 300_000, 1, 300_000, 10),
+        shop("a long report", 200_000, 100_000, 5_000, 100_000),
+    ]
+
+
+def build():
+    return Problem(slug="speed_up_report", title="Make a slow report fast", difficulty="medium",
+                   summary="profiling, unordered_map, unordered_set, sorting, performance",
+                   params=["sales", "large", "count"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"sales": [], "large": [300_000, 50_000, 9_000], "count": 100})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <csignal>
+#include <unistd.h>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+namespace {
+extern "C" void too_slow(int) {
+    const char text[] = "too slow: one call of best_products took more than 20 seconds\n";
+    if (write(STDERR_FILENO, text, sizeof text - 1)) {}
+    _exit(1);
+}
+}
+
+int main() {
+    std::signal(SIGALRM, too_slow);
+    return gym::serve([](const gym::Json& args) {
+        std::vector<Sale> sales;
+        for (std::size_t i = 0; i < args[0].size(); ++i) {
+            sales.push_back({gym::as<std::string>(args[0][i][0]), gym::as<int>(args[0][i][1]), gym::as<int>(args[0][i][2])});
+        }
+        const auto large = gym::as<std::vector<long long>>(args[1]);
+        const auto count = gym::as<std::size_t>(args[2]);
+        for (long long i = 0; !large.empty() && i < large[0]; ++i) {
+            sales.push_back({"product-" + std::to_string(i * 104729 % large[1]), static_cast<int>(i * 7919 % large[2]),
+                             static_cast<int>(i * 31 % 1009)});
+        }
+        std::vector<Line> lines;
+        alarm(20);
+        auto result = gym::timed([&] {
+            lines = best_products(sales, count);
+            std::vector<std::tuple<std::string, long long, long long>> out;
+            if (large.empty()) {
+                for (const Line& line : lines) out.emplace_back(line.product, line.customers, line.cents);
+                return out;
+            }
+            unsigned long long total = 0;
+            const auto add = [&](unsigned long long value) { total = (total * 1'000'003 + value) % 2'305'843'009; };
+            for (const Line& line : lines) {
+                for (unsigned char c : line.product) add(c);
+                add(static_cast<unsigned long long>(line.customers));
+                add(static_cast<unsigned long long>(line.cents));
+            }
+            out.emplace_back("checksum", static_cast<long long>(lines.size()), static_cast<long long>(total));
+            return out;
+        });
+        alarm(0);
+        return result;
+    });
+}
+```
+
+### Editorial
+The starter has three slow places, and each one hides the next. With many products, the search for the line dominates the profile: 200 000 sales times up to 100 000 string comparisons. As soon as an `unordered_map` finds the line, the program with one popular product is still slow, because `std::find` goes through all customers so far. With a set for each product, only the long report remains slow. There, the program looks for the largest total 100 000 times, and `erase` moves the rest each time.
+
+So one profile isn't enough. After each repair you need a new one, with data that shows the next problem. That is why the tests contain three different shops.
+
+The map stores the **number** of the line, not a pointer to it. `lines` is a vector and moves its elements when it grows. A pointer would then be invalid, but the number stays right.
+
+`try_emplace` does the search and the insertion in one step. The usual `if (!place.contains(product)) place[product] = …` searches two or three times.
+
+If the report needs only the best 10 of 100 000 products, `std::partial_sort` is a little faster than `std::sort`. Measure before you decide that it matters: here the sorting is a small part.
+
+A set for each product costs memory. Another way is a vector of pairs (line, customer). Sort it, and count the pairs that differ from the one before. That is often faster, because the data lies in one block.
+
+## How objects lie in memory
+id: cpp_layout
+minutes: 10
+summary: Know the size of a struct before you ask the compiler, and copy bytes only when that is allowed.
+concepts: object layout, alignment, padding, offsetof, trivially copyable, no_unique_address
+
+**Goal:** predict how large your objects are and where each member lies. You need structs from chapter 6 and cache lines from chapter 20.
+
+A program keeps 100 million measurements in memory. Each one has a `char`, a `double` and another `char`: 10 bytes, so about 1 GB. But the program uses 2.4 GB. The missing 1.4 GB contain nothing at all.
+
+### Alignment
+
+A processor likes to read a `double` from an address that is divisible by 8. This number is the **alignment** of the type. Typical values for a PC or a Mac with 64 bits:
+
+| Type | `sizeof` | `alignof` |
+|---|---|---|
+| `char`, `bool`, `std::byte` | 1 | 1 |
+| `short` | 2 | 2 |
+| `int`, `float` | 4 | 4 |
+| `long long`, `double`, any pointer | 8 | 8 |
+| `std::string` (GCC) | 32 | 8 |
+
+A struct gets the largest alignment among its members.
+
+### Padding
+
+The members lie in the order in which you wrote them. If the next one doesn't fit at this address, the compiler leaves a gap, the **padding**. At the end it also adds bytes, until the size is divisible by the alignment. Otherwise the second element of an array would lie at a wrong address.
+
+<svg viewBox="0 0 640 190" role="img" aria-label="Memory of two structs. char, double, char needs 24 bytes with 14 empty bytes. double, char, char needs 16 bytes with 6 empty bytes." style="max-width:640px;width:100%;font-family:ui-monospace,monospace;font-size:13px" fill="none" stroke="currentColor">
+<text x="10" y="18" fill="currentColor" stroke="none">char, double, char: 24 bytes</text>
+<rect x="10" y="28" width="25" height="34"/><rect x="35" y="28" width="175" height="34" stroke-dasharray="4 3"/><rect x="210" y="28" width="200" height="34"/><rect x="410" y="28" width="25" height="34"/><rect x="435" y="28" width="175" height="34" stroke-dasharray="4 3"/>
+<g fill="currentColor" stroke="none"><text x="17" y="50">c</text><text x="88" y="50">7 empty</text><text x="288" y="50">double</text><text x="417" y="50">c</text><text x="488" y="50">7 empty</text><text x="10" y="78">0</text><text x="210" y="78">8</text><text x="410" y="78">16</text>
+<text x="10" y="114">double, char, char: 16 bytes</text></g>
+<rect x="10" y="124" width="200" height="34"/><rect x="210" y="124" width="25" height="34"/><rect x="235" y="124" width="25" height="34"/><rect x="260" y="124" width="150" height="34" stroke-dasharray="4 3"/>
+<g fill="currentColor" stroke="none"><text x="88" y="146">double</text><text x="217" y="146">c</text><text x="242" y="146">c</text><text x="308" y="146">6 empty</text><text x="10" y="174">0</text><text x="210" y="174">8</text></g>
+</svg>
+
+If you sort the members from large to small alignment, there are gaps only at the end.
+
+### Ask the compiler
+
+| Question | Code |
+|---|---|
+| How large is it? | `sizeof(Sample)` |
+| At which byte does a member start? | `offsetof(Sample, value)`, from `<cstddef>` |
+| Must the size stay the same? | `static_assert(sizeof(Sample) == 16);` |
+| Where are the gaps? | `g++ -Wpadded`, or the tool `pahole` |
+
+### What else needs space
+
+| Part of the class | Bytes |
+|---|---|
+| Normal member functions, `static` members | 0. They exist once for the program, not in each object |
+| The first `virtual` function | 8, for a pointer to the table of functions |
+| An empty class as a member | 1, and often 7 more as padding |
+| The same with `[[no_unique_address]]` | Usually 0 |
+
+An example for the last line is a container with a comparison object. `std::less<int>` has no data, so it shouldn't cost any memory. Visual Studio ignores the attribute. There you write `[[msvc::no_unique_address]]`.
+
+### May I copy the bytes?
+
+`std::memcpy` copies bytes and doesn't call a copy constructor. That is allowed only for **trivially copyable** types: those whose copy is nothing but its bytes.
+
+| Type | Trivially copyable | Why |
+|---|---|---|
+| `int`, `double`, enums, pointers | Yes | |
+| A struct of such members, without its own copy functions or destructor | Yes | |
+| `std::string`, `std::vector` | No | The copy would point to the same memory, and both would free it |
+
+Let the compiler check it: `static_assert(std::is_trivially_copyable_v<Sample>);`.
+
+Two traps remain even then:
+
+- **Don't compare with `memcmp`.** The padding contains arbitrary bytes, so two equal objects can look different. Use `operator==`.
+- **Don't write whole structs into a file** that other programs read. Padding, sizes and the order of the bytes differ between systems. Write one field after the other, as in the binary log of chapter 17.
+
+### The complete program
+
+```cpp
+#include <cstddef>
+#include <cstring>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <type_traits>
+
+struct Wasteful { char kind; double value; char state; };
+struct Compact { double value; char kind; char state; };
+
+struct Shape { virtual ~Shape() = default; double size = 0; };
+
+template <class Compare>
+struct Plain { long long count; Compare compare; };
+template <class Compare>
+struct Saving { long long count; [[no_unique_address]] Compare compare; };
+
+static_assert(std::is_trivially_copyable_v<Compact>);
+static_assert(!std::is_trivially_copyable_v<std::string>);
+
+int main() {
+    const Compact original{2.5, 'a', 'b'};
+    std::byte buffer[sizeof(Compact)];
+    std::memcpy(buffer, &original, sizeof original);          // allowed: trivially copyable
+    Compact copy;
+    std::memcpy(&copy, buffer, sizeof copy);
+
+    std::cout << sizeof(Wasteful) << ' ' << offsetof(Wasteful, state) << ", " << sizeof(Compact) << ' '
+              << offsetof(Compact, state) << ", " << sizeof(Shape) << ", " << sizeof(Plain<std::less<int>>) << ' '
+              << sizeof(Saving<std::less<int>>) << ", " << copy.value << copy.kind << copy.state << '\n';
+}
+```
+
+This program prints `24 16, 16 9, 16, 16 8, 2.5ab` on Linux or a Mac with 64 bits.
+
+### Practice
+
+1. How large is `struct { int a; char b; int c; char d; };`? Calculate first, then ask the compiler. Which order needs only 12 bytes? (It has 16 bytes. With both `char`s next to each other it has 12.)
+2. Add a second `virtual` function to `Shape`. Does the size change? (No. The object has one pointer to a table, and only the table grows.)
+3. Remove `[[no_unique_address]]` from `Saving`. How many bytes does a vector of a million such objects lose?
+
+**Further reading:** [Objects and alignment](https://en.cppreference.com/w/cpp/language/object#Alignment), [`std::is_trivially_copyable`](https://en.cppreference.com/w/cpp/types/is_trivially_copyable)
+
+## Read what the compiler made
+id: cpp_assembly
+minutes: 12
+summary: Read a dozen assembly instructions, enough to see whether the compiler did what you hoped for.
+concepts: assembly, Compiler Explorer, registers, inlining, optimization
+
+**Goal:** answer questions such as "Is this copy really gone?" by looking at the result. You don't have to write assembly.
+
+A colleague replaces `x * 8` with `x << 3` "because it's faster", and the code is harder to read now. Is it faster? You don't have to discuss that. The compiler shows you what it does with both.
+
+### Make it visible
+
+The simplest tool is the website [Compiler Explorer](https://godbolt.org). On the left is your code, on the right the instructions, and matching lines have the same color. On your own computer:
+
+```bash
+g++ -std=c++20 -O2 -S -masm=intel -o - file.cpp
+```
+
+Always use the options of the real program. Without `-O2` you see code that nobody runs.
+
+### The words
+
+The processor calculates with about 16 **registers**, tiny memories that have names such as `rax`. In this lesson: an x86 processor with Linux.
+
+| You read | Meaning |
+|---|---|
+| `rdi`, `rsi`, `rdx`, `rcx` | The first four parameters, 64 bits each |
+| `edi`, `esi`, `eax` | The lower 32 bits of the same registers, for `int` |
+| `rax`, `eax` | The result |
+| `xmm0`, `ymm0`, `zmm0` | Registers for floating point, or for several values at once |
+| `[rdi+rax*4]` | The value in memory at this address |
+| `.L6:` | A label, a place where a jump can go |
+
+| Instruction | Meaning |
+|---|---|
+| `mov a, b` | `a = b` |
+| `lea a, [b+c*4]` | `a = b + c * 4`. It only calculates and doesn't read memory |
+| `add a, b`, `sub`, `imul`, `xor` | `a += b` and so on. `xor eax, eax` is a short way to write 0 |
+| `cmp a, b`, `test a, a` | Compare, for the next jump |
+| `je`, `jne`, `jl`, `jb` | Jump if equal, not equal, less, below |
+| `cmovge a, b` | `a = b`, but only if the last comparison said "greater or equal" |
+| `call f`, `ret` | Call a function, return |
+
+### Four short examples
+
+This is what GCC 11 and 13 make with `-O2`:
+
+| C++ | Assembly |
+|---|---|
+| `int f(int x) { return x * 8; }` | `lea eax, 0[0+rdi*8]` |
+| `int f(int x) { return x << 3; }` | The same |
+| `int f(int x) { return 2 * x + 3; }` | `lea eax, 3[rdi+rdi]` |
+| `int f(int a, int b) { return a > b ? a : b; }` | `cmp edi, esi`, `mov eax, esi`, `cmovge eax, edi` |
+
+So write `x * 8` if you mean "times 8". The last example has a condition, but no jump. That will be important in a later lesson.
+
+### Read a loop
+
+```cpp
+long long sum(const int* p, std::size_t n) {
+    long long s = 0;
+    for (std::size_t i = 0; i < n; ++i) s += p[i];
+    return s;
+}
+```
+
+```text
+        test    rsi, rsi                 n == 0?
+        je      .L7                      then return 0
+        lea     rcx, [rdi+rsi*4]         rcx = the end, p + n
+        xor     eax, eax                 s = 0
+.L6:    movsx   rdx, DWORD PTR [rdi]     load an int, make it 64 bits long
+        add     rdi, 4                   the next element
+        add     rax, rdx                 s += element
+        cmp     rdi, rcx                 at the end?
+        jne     .L6                      no: once more
+        ret
+```
+
+Look for the loop first: a label, and a jump back to it. Everything between them runs for each element. Here that is five instructions and one access to memory. The index `i` is gone, because the compiler moves the pointer instead. So a loop with pointers instead of an index gains nothing.
+
+### Questions you can answer
+
+| Question | Look for |
+|---|---|
+| Was my function put into its caller? | No `call` with its name. This is called **inlining** |
+| Does the loop allocate memory? | `call operator new` between the label and the jump |
+| Is a value loaded again in each round? | A `mov` from the same address in the loop. See the next lesson |
+| Does the loop work on several values at once? | Instructions such as `paddd` with `xmm` registers |
+| Did the compiler remove my measurement? | The function contains only `ret` |
+
+Fewer instructions aren't always faster. One division takes longer than ten additions, and one access to main memory longer than a hundred. Assembly explains a measurement, but it doesn't replace it.
+
+### The complete program
+
+The compiler may calculate everything in advance here. Look at `main` with `-O2`: is there still a loop?
+
+```cpp
+#include <iostream>
+
+constexpr int times_eight(int x) { return x * 8; }
+constexpr int shifted(int x) { return x << 3; }
+
+int sum_to(int n) {
+    int sum = 0;
+    for (int i = 1; i <= n; ++i) sum += i;
+    return sum;
+}
+
+int main() {
+    static_assert(times_eight(5) == shifted(5));
+    static_assert(times_eight(-5) == shifted(-5));            // defined since C++20
+    std::cout << times_eight(5) << ' ' << sum_to(100) << '\n';
+}
+```
+
+This program prints `40 5050`.
+
+### Practice
+
+1. Open the program in Compiler Explorer with `-O2`. Search for the number 5050 in the output of GCC and of Clang. What happened to the loop in `main`?
+2. Compile `sum_to` alone with Clang and `-O2`. It has no loop at all. Which formula do you recognize? (Clang calculates the sum from `n` with a multiplication, as in n · (n + 1) / 2.)
+3. Write a function with a parameter `std::string text` and one with `const std::string& text`, both returning `text.size()`. Call both from a third function with a `std::string`. For which call can the third function allocate memory? (Look for `operator new`. The copy needs it for texts with more than 15 characters.)
+
+**Further reading:** [Compiler Explorer](https://godbolt.org), [What has my compiler done for me lately? (talk by Matt Godbolt)](https://www.youtube.com/watch?v=bSkpMdDe4g4)
+
+## When two names mean the same memory
+id: cpp_aliasing
+minutes: 11
+summary: See why the compiler sometimes loads a value again in each round, and which casts it doesn't forgive.
+concepts: aliasing, strict aliasing, restrict, std::bit_cast, memcpy
+
+**Goal:** help the compiler with one local variable, and look at the bytes of a value without undefined behavior. You need the previous lesson.
+
+This function changes every character of a text:
+
+```cpp
+struct Text {
+    char* data;
+    std::size_t size;
+
+    void flip() {
+        for (std::size_t i = 0; i < size; ++i) data[i] ^= 1;
+    }
+};
+```
+
+If you copy `data` and `size` into two local variables before the loop, it does the same thing, and it is **15 times faster**: 2 instead of 30 microseconds for 100 000 characters (GCC 13, `-O3`). Why can't the compiler do that itself?
+
+### It might be the same memory
+
+If two names refer to the same memory, they are **aliases**. A `char*` may point to any object, also to the `Text` object itself. Then `data[i] ^= 1` would change `size` or `data`! That is absurd, but the compiler must be right in this case, too. So in each round it loads `size` and `data` again, and it can't work on several characters at once.
+
+A local variable whose address you never give away can't have an alias:
+
+```cpp
+    void flip() {
+        char* const p = data;
+        const std::size_t n = size;
+        for (std::size_t i = 0; i < n; ++i) p[i] ^= 1;
+    }
+```
+
+| Situation | Can it be an alias? | Do this |
+|---|---|---|
+| Write through `char*`, `unsigned char*`, `std::byte*`; read a member | Yes, always | Copy the member into a local variable |
+| Write through `int*`, read an `int` through a reference | Yes, the same type | A local variable |
+| Write through `float*`, read an `int` | No, says the language | Nothing |
+| Two `int*` parameters, one is written | Yes | The compiler often checks at run time whether they overlap |
+
+`std::uint8_t` is usually `unsigned char`, so the first line is also true for it. That is why this problem appears so often with images, network packets and files.
+
+A normal example is a loop that adds to a member or to a reference: `for (int x : values) total_ += x;`. Calculate in a local variable and store the sum once at the end. This is also easier to read.
+
+### A promise with `__restrict`
+
+```cpp
+void add(float* __restrict out, const float* __restrict in, std::size_t n);
+```
+
+`__restrict` promises that nobody else reaches this memory during the call. It isn't part of standard C++, but GCC, Clang and Visual Studio know it. The compiler doesn't check the promise. If the two ranges overlap, the result is undefined behavior. Use it only where a measurement shows a gain.
+
+### The rule in the other direction
+
+The compiler trusts that an `int` and a `float` are never at the same address. This is the **strict aliasing rule**. If you break it with a cast, the program is wrong:
+
+```cpp
+int set(int* i, float* f) {
+    *i = 1;
+    *f = 2.0f;
+    return *i;                // the compiler returns 1 without looking
+}
+
+int x = 0;
+set(&x, reinterpret_cast<float*>(&x));      // undefined behavior
+```
+
+| Compiled with | Result of `set` |
+|---|---|
+| `-O0` | 1073741824, the bytes of 2.0f |
+| `-O2` | 1 |
+
+Both answers are allowed, because the program breaks the rule. Such a mistake shows up only when you turn on the optimization, and even `-Wall` said nothing here.
+
+### Look at bytes the right way
+
+| You want | Write |
+|---|---|
+| The bits of a `float` as a number | `std::bit_cast<std::uint32_t>(f)` from `<bit>` |
+| A number from the middle of a buffer | `std::uint32_t n; std::memcpy(&n, buffer + 5, sizeof n);` |
+| The bytes of any object | `reinterpret_cast<const unsigned char*>(&object)`. For bytes, this is allowed |
+| Never | `*reinterpret_cast<const std::uint32_t*>(buffer + 5)` |
+
+The last line is wrong for two reasons: the wrong type, and an address that may not be divisible by 4. `memcpy` with a small constant size costs nothing extra. The compiler turns it into a single `mov`.
+
+### The complete program
+
+```cpp
+#include <bit>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <vector>
+
+// Flips the lowest bit of each byte. The local variables can't be aliases of the bytes.
+struct Text {
+    char* data;
+    std::size_t size;
+
+    void flip() {
+        char* const p = data;
+        const std::size_t n = size;
+        for (std::size_t i = 0; i < n; ++i) p[i] ^= 1;
+    }
+};
+
+std::uint32_t read_u32(const std::vector<unsigned char>& buffer, std::size_t offset) {
+    assert(offset + sizeof(std::uint32_t) <= buffer.size());
+    std::uint32_t value;
+    std::memcpy(&value, buffer.data() + offset, sizeof value);
+    return value;
+}
+
+int main() {
+    char word[] = "bcd";
+    Text text{word, 3};
+    text.flip();
+
+    const std::vector<unsigned char> packet{9, 1, 1, 1, 1};
+    std::cout << word << ' ' << std::hex << std::bit_cast<std::uint32_t>(2.0f) << ' ' << read_u32(packet, 1) << '\n';
+}
+```
+
+This program prints `cbe 40000000 1010101`.
+
+### Practice
+
+1. Copy `flip` in both versions into [Compiler Explorer](https://godbolt.org) with `-O3`. In which loop do you find a `mov` that loads `size` in every round?
+2. Change `char*` to `int*` in the first version of `Text`. Does the compiler still load `size` in every round? (No. An `int*` can't point to a `std::size_t`. But it is still a good habit to use local variables.)
+3. Compile the program with `set` once with `-O0` and once with `-O2`. Then add `-fno-strict-aliasing`. What does this option do? (The compiler no longer uses the rule. Some large projects, such as the Linux kernel, are built like that.)
+
+**Further reading:** [Type aliasing](https://en.cppreference.com/w/cpp/language/reinterpret_cast#Type_accessibility), [`std::bit_cast`](https://en.cppreference.com/w/cpp/numeric/bit_cast)
+
+## Conditions that the processor can guess
+id: cpp_branches
+minutes: 9
+summary: See why the same loop is ten times slower with unsorted data, and when to write it without a condition.
+concepts: branch prediction, branchless code, conditional move, likely
+
+**Goal:** recognize a condition that costs time, and know two ways to repair it. You need the lesson on assembly.
+
+This function copies all numbers below a limit:
+
+```cpp
+std::size_t keep_below(const std::vector<int>& values, int limit, std::vector<int>& out) {
+    std::size_t n = 0;
+    for (int x : values)
+        if (x < limit) out[n++] = x;
+    return n;
+}
+```
+
+The values are random numbers from 0 to 99. The number of comparisons is always the same. But look at the time for one element (GCC 13, `-O2`):
+
+| `limit` | Condition is true | Time | Without a jump (see below) |
+|---|---|---|---|
+| 0 | Never | 0.4 ns | 0.6 ns |
+| 1 | 1% | 0.5 ns | 0.8 ns |
+| 10 | 10% | 1.6 ns | 0.8 ns |
+| 50 | 50% | **4.2 ns** | 0.8 ns |
+| 90 | 90% | 1.2 ns | 0.6 ns |
+| 100 | Always | 0.4 ns | 0.5 ns |
+
+### The processor guesses
+
+A processor works on many instructions at the same time, like a factory line. At a jump it doesn't know yet where to go on. It doesn't wait: it **guesses**, with the help of what happened there before. This is called **branch prediction**.
+
+| | Cost |
+|---|---|
+| Guessed right | Almost nothing |
+| Guessed wrong | About 15 to 20 cycles, 4 to 8 ns. All work after the jump is thrown away |
+
+At 50%, half of the guesses are wrong. With **sorted** data, the same loop is fast again: first the condition is always true, then always false.
+
+Most conditions in programs are easy to guess. The end of a loop, an error check or a test for an empty list has nearly always the same result. Only conditions that depend on irregular data cost time.
+
+### Calculate instead of jumping
+
+```cpp
+    for (int x : values) {
+        out[n] = x;           // always write
+        n += x < limit;       // but go on only if it counts
+    }
+```
+
+A `bool` is 0 or 1 as a number. Now there is no jump in the loop except its end, and each element takes 0.5 to 0.8 ns, for every limit. Note the new requirement: `out[n]` is written even if the value doesn't count, so `out` must have space for **all** values.
+
+| Instead of | Write |
+|---|---|
+| `if (x < limit) ++count;` | `count += x < limit;` |
+| `if (x > best) best = x;` | `best = std::max(best, x);` |
+| `if (x < 0) x = 0;` | `x = std::max(x, 0);` |
+| A `switch` that returns a constant | A table: `return names[code];` |
+
+### The compiler does that, too
+
+In the well-known example `if (x >= limit) sum += x;`, today's compilers don't make a jump. They use a conditional instruction such as `cmovge`, or work on several values at once. With sorted data it isn't faster any more. So measure first, and look at the assembly: is there a jump in the loop that depends on the data?
+
+A version without jumps isn't always better. It always does all the work. With a limit of 1% it is **slower** in the table above: 0.8 instead of 0.5 ns. And if one side of the condition is expensive, such as an access to a map, the guess usually pays off.
+
+### Hints for the compiler
+
+```cpp
+if (size > capacity) [[unlikely]] return grow();
+```
+
+`[[likely]]` and `[[unlikely]]` (C++20) tell the compiler which way is the usual one. It then puts the other one out of the way. They don't change how the processor guesses. Use them only for real exceptions, such as errors in a loop that runs very often.
+
+To count wrong guesses, use `perf stat -e branches,branch-misses ./program`. More than about 5% is worth a look. In a virtual machine, these counters are often missing.
+
+### The complete program
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <chrono>
+#include <iostream>
+#include <random>
+#include <vector>
+
+std::size_t keep_with_if(const std::vector<int>& values, int limit, std::vector<int>& out) {
+    std::size_t n = 0;
+    for (int x : values)
+        if (x < limit) out[n++] = x;
+    return n;
+}
+
+// Writes each value, so `out` needs as much space as `values`.
+std::size_t keep_without_if(const std::vector<int>& values, int limit, std::vector<int>& out) {
+    assert(out.size() >= values.size());
+    std::size_t n = 0;
+    for (int x : values) {
+        out[n] = x;
+        n += x < limit;
+    }
+    return n;
+}
+
+template <class F>
+double ms(F function) {
+    const auto start = std::chrono::steady_clock::now();
+    function();
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+int main() {
+    std::mt19937 random(1);
+    std::vector<int> values(1'000'000);
+    for (int& x : values) x = static_cast<int>(random() % 100);
+
+    std::vector<int> first(values.size()), second(values.size());
+    std::size_t a = 0, b = 0;
+    const double jumps = ms([&] { a = keep_with_if(values, 50, first); });
+    const double calculates = ms([&] { b = keep_without_if(values, 50, second); });
+    std::cerr << "with if " << jumps << " ms, without " << calculates << " ms\n";
+
+    first.resize(a);
+    second.resize(b);
+    std::sort(values.begin(), values.end());                  // now the condition is easy to guess
+    std::vector<int> third(values.size());
+    std::cerr << "sorted, with if " << ms([&] { keep_with_if(values, 50, third); }) << " ms\n";
+    std::cout << std::boolalpha << (first == second) << ' ' << (a > 490'000 && a < 510'000) << '\n';
+}
+```
+
+This program prints `true true`. The times go to `std::cerr`.
+
+### Practice
+
+1. Compile with `-O2` and compare the three times. Then use the limits 1 and 99. Which version wins now?
+2. `if (out[n - 1] != x) out[n++] = x;` removes repeated values. Write it without an `if`.
+3. A binary search asks a question whose answer is 50 to 50, about 20 times for a million elements. How long do 20 questions take if half of the guesses are wrong? (About 10 wrong guesses, so 40 to 80 ns, even if all data is in the cache.)
+
+**Further reading:** [`[[likely]]`](https://en.cppreference.com/w/cpp/language/attributes/likely), [Branch prediction (Algorithmica)](https://en.algorithmica.org/hpc/pipelining/branching/)
+
+## Many values in one step
+id: cpp_simd
+minutes: 13
+summary: Let one instruction work on 16 values, first with the help of the compiler, then with your own code.
+concepts: SIMD, vectorization, std::experimental::simd, masks, reduction
+
+**Goal:** know when the compiler works on several values at once, and write such a loop yourself when it can't. You need the previous lessons of this chapter.
+
+A camera sends images with 4 million pixels, and the program compares each one with the image before. A pixel is one byte. But the processor calculates with registers of 128 bits or more. If it puts only one byte into each of them, it wastes 15 of 16 places.
+
+### One instruction, several values
+
+**SIMD** means *single instruction, multiple data*: one instruction does the same calculation in all places, or **lanes**, of a wide register.
+
+| Processor | Bits | `float` | Bytes |
+|---|---|---|---|
+| Every PC with 64 bits (SSE2), ARM with 64 bits (NEON) | 128 | 4 | 16 |
+| Most PCs since about 2015 (AVX2) | 256 | 8 | 32 |
+| Many servers (AVX-512) | 512 | 16 | 64 |
+
+### Let the compiler do it
+
+Often you don't have to do anything. The compiler turns simple loops into SIMD instructions by itself. This is called **auto-vectorization**:
+
+| Compiler | From which option |
+|---|---|
+| Clang | `-O2` |
+| GCC 12 and newer | `-O2` for simple cases, `-O3` for more |
+| GCC 11 and older | `-O3` |
+
+Ask why a loop didn't work: `g++ -O3 -fopt-info-vec-missed`, or `clang++ -O2 -Rpass-missed=loop-vectorize`. The usual reasons:
+
+| Reason | Example | Repair |
+|---|---|---|
+| A round needs the result of the one before | `a[i] = a[i - 1] + b[i]` | Another algorithm |
+| The loop can end early | `if (x == 0) break;` | Work in blocks, and check after each block |
+| The memory could be an alias | Writing through `char*` | Local variables |
+| Function calls | `std::sin(x)`, virtual functions | Keep them out of the loop |
+| Adding up `float` | `sum += x` | See below |
+
+### Why not for a sum of `float`?
+
+Four lanes add up four partial sums, and the program adds those at the end. This changes the order of the additions. For `int` the result is the same. For `float` it isn't always, because each addition rounds. So the compiler leaves the loop as it is. You can decide that another order is fine, and write it yourself. The option `-ffast-math` also allows it, but it changes much more: for example, `std::isnan` may stop working.
+
+### Write it yourself
+
+GCC 11 and newer contain a library for this, `<experimental/simd>`. It works on PC and ARM. C++26 has nearly the same thing as `std::simd`.
+
+```cpp
+#include <experimental/simd>
+namespace stdx = std::experimental;
+using Floats = stdx::native_simd<float>;           // as many floats as the register holds
+```
+
+| Code | Meaning |
+|---|---|
+| `Floats::size()` | Number of lanes |
+| `Floats v = 1.5f;` | The same value in all lanes |
+| `Floats v(p, stdx::element_aligned);` | Load `size()` values from address `p` |
+| `v.copy_to(p, stdx::element_aligned);` | Store them |
+| `a + b`, `a * b`, `max(a, b)` | Lane by lane |
+| `auto mask = a > b;` | One `bool` for each lane |
+| `popcount(mask)`, `any_of(mask)` | How many lanes are true? Is there one? |
+| `where(mask, a) = b;` | Assign only in the lanes that are true. This replaces `if` |
+| `reduce(v)`, `hmax(v)` | The sum or the largest value of all lanes |
+
+`element_aligned` accepts any address that is right for a single `float`. `vector_aligned` requires an address that is divisible by the size of the whole register, and otherwise the program can crash.
+
+### The shape of every loop
+
+1. A loop in steps of `size()`, as long as a **full** block is left: `i + size() <= n`.
+2. A normal loop for the rest.
+
+The second loop is the one people forget. Without it, up to `size() - 1` values are missing. If you load a full block anyway, you read memory that isn't yours.
+
+### Small types overflow
+
+16 lanes of `std::uint8_t` calculate with bytes. `200 + 100` is 44 there, and `3 - 5` is 254. In normal C++, `a[i] - b[i]` is an `int`, and nothing happens. So think about the range of every intermediate result:
+
+| You want | In byte lanes |
+|---|---|
+| The distance between two values | `max(a, b) - min(a, b)` |
+| How many lanes are true | `popcount(mask)`, an `int` |
+| The sum of many bytes | Wider lanes, or sum up in blocks |
+
+### Is it worth it?
+
+Four million elements, with registers of 128 bits (GCC 13):
+
+| Loop | Normal, `-O2` | Normal, `-O3` | Own SIMD, `-O2` |
+|---|---|---|---|
+| Count changed pixels | 3.8 ms | 1.0 ms | 0.8 ms |
+| Add up `float` | 2.9 ms | 2.6 ms | 1.0 ms |
+
+So try `-O3` first. For the pixels, it brings nearly the whole gain, and the code stays simple. With `-march=native`, both become faster again, but then the program may not start on an older processor.
+
+### The complete program
+
+```cpp
+#include <cstddef>
+#include <experimental/simd>
+#include <iostream>
+#include <vector>
+
+namespace stdx = std::experimental;
+
+float sum(const std::vector<float>& values) {
+    using Floats = stdx::native_simd<float>;
+    Floats sums = 0.0f;                                       // one partial sum for each lane
+    std::size_t i = 0;
+    for (; i + Floats::size() <= values.size(); i += Floats::size())
+        sums += Floats(&values[i], stdx::element_aligned);
+    float total = reduce(sums);
+    for (; i < values.size(); ++i) total += values[i];        // the rest
+    return total;
+}
+
+// Replaces negative values by 0.
+void remove_negative(std::vector<float>& values) {
+    using Floats = stdx::native_simd<float>;
+    std::size_t i = 0;
+    for (; i + Floats::size() <= values.size(); i += Floats::size()) {
+        Floats v(&values[i], stdx::element_aligned);
+        where(v < 0.0f, v) = 0.0f;
+        v.copy_to(&values[i], stdx::element_aligned);
+    }
+    for (; i < values.size(); ++i)
+        if (values[i] < 0.0f) values[i] = 0.0f;
+}
+
+int main() {
+    std::vector<float> values;
+    for (int i = 0; i < 1001; ++i) values.push_back(i % 2 == 0 ? 1.0f : -3.0f);
+    const float before = sum(values);
+    remove_negative(values);
+    std::cerr << stdx::native_simd<float>::size() << " lanes\n";
+    std::cout << before << ' ' << sum(values) << '\n';
+}
+```
+
+This program prints `-999 501`. All sums here are whole numbers, so the order doesn't matter.
+
+### Practice
+
+1. Run the program with and without `-march=native`. How many lanes do you have?
+2. Remove the loop for the rest in `sum`. For which sizes is the result still right?
+3. Write `float largest(const std::vector<float>&)` with `max` and `hmax`. What must the lanes contain at the beginning?
+
+**Further reading:** [`std::experimental::simd`](https://en.cppreference.com/w/cpp/experimental/simd), [Auto-vectorization in GCC](https://gcc.gnu.org/projects/tree-ssa/vectorization.html), [Algorithms for modern hardware: SIMD](https://en.algorithmica.org/hpc/simd/)
+
+## Count changed pixels
+id: changed_pixels
+difficulty: medium
+minutes: 25
+summary: Compare two camera images, many pixels in one step, and don't forget the last ones.
+concepts: SIMD, std::experimental::simd, masks, overflow, std::uint8_t
+
+A camera watches a door. The program compares each image with the one before and raises an alarm if enough pixels have changed. Write:
+
+```cpp
+std::size_t changed_pixels(const std::uint8_t* before, const std::uint8_t* after, std::size_t count, int limit);
+```
+
+Both images have `count` pixels, each with a brightness from 0 to 255. Return the number of pixels whose brightness differs by **more than** `limit`, in either direction. `limit` is between 0 and 255.
+
+For example, with `before = {10, 200, 30}`, `after = {13, 190, 30}` and `limit = 3`, the answer is 1: the differences are 3, 10 and 0.
+
+- `count` can be any number, also 0. It doesn't have to be divisible by the number of lanes.
+- The images can start at any address. Don't assume that it is divisible by 16.
+- Don't read before the first or after the last pixel.
+
+The tests check only the result, so a normal loop passes them. Write that first. Then write the version with `<experimental/simd>`, and compare the two with **Bench**.
+
+### Hints
+- In lanes of `std::uint8_t`, `3 - 5` is 254. How do you get the distance with `max` and `min`?
+- `popcount(mask)` counts the lanes for which a comparison is true. What type should the total have?
+- When does the loop with full blocks end, and who counts the pixels after it?
+
+### Starter
+```cpp
+#include <cstddef>
+#include <cstdint>
+
+std::size_t changed_pixels(const std::uint8_t* before, const std::uint8_t* after, std::size_t count, int limit) {
+    return 0;
+}
+```
+
+### Solution
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <experimental/simd>
+
+namespace stdx = std::experimental;
+
+std::size_t changed_pixels(const std::uint8_t* before, const std::uint8_t* after, std::size_t count, int limit) {
+    using Bytes = stdx::native_simd<std::uint8_t>;
+    const Bytes most = static_cast<std::uint8_t>(limit);
+
+    std::size_t changed = 0;
+    std::size_t i = 0;
+    for (; i + Bytes::size() <= count; i += Bytes::size()) {
+        const Bytes a(before + i, stdx::element_aligned);
+        const Bytes b(after + i, stdx::element_aligned);
+        // b - a would wrap around if a is larger.
+        const Bytes difference = max(a, b) - min(a, b);
+        changed += static_cast<std::size_t>(popcount(difference > most));
+    }
+    for (; i < count; ++i) changed += std::abs(before[i] - after[i]) > limit;
+    return changed;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(before, after, limit, offset):
+    return sum(abs(a - b) > limit for a, b in zip(bytes.fromhex(before), bytes.fromhex(after)))
+
+
+def images(seed, count, limit, noise=255, offset=0):
+    # The images are hexadecimal text with two digits for each pixel. `offset` moves them to an odd address.
+    rng = random.Random(seed)
+    before = [rng.randrange(256) for _ in range(count)]
+    after = [min(255, max(0, x + rng.randint(-noise, noise))) for x in before]
+    return {"before": bytes(before).hex(), "after": bytes(after).hex(), "limit": limit, "offset": offset}
+
+
+def cases():
+    def case(name, before, after, limit, offset=0):
+        return {"before": bytes(before).hex(), "after": bytes(after).hex(), "limit": limit, "offset": offset, "_name": name}
+
+    dark, bright = [0] * 200, [255] * 200
+    return [
+        case("the example", [10, 200, 30], [13, 190, 30], 3),
+        case("no pixels", [], [], 0),
+        case("one pixel", [5], [6], 0),
+        case("from dark to bright", dark, bright, 254),
+        case("from bright to dark", bright, dark, 254),
+        case("nothing is above 255", dark, bright, 255),
+        case("a little darker", [100] * 64, [98] * 64, 2),
+        case("only the last pixel", [7] * 131, [7] * 130 + [90], 20),
+        case("only the first pixel", [90] + [7] * 130, [7] * 131, 20),
+        case("a large limit", [0, 255, 0, 255] * 20, [200, 55, 201, 54] * 20, 200),
+        *({**images(n, n, 40, offset=n % 7), "_name": f"{n} pixels"} for n in (15, 16, 17, 31, 33, 63, 64, 65, 127, 129)),
+        {**images(1, 5000, 30, noise=60, offset=3), "_name": "5000 pixels at an odd address"},
+        {**images(2, 300_000, 0, noise=1, offset=1), "_name": "300 000 pixels with noise"},
+    ]
+
+
+def build():
+    return Problem(slug="changed_pixels", title="Count changed pixels", difficulty="medium",
+                   summary="SIMD, std::experimental::simd, masks, overflow, std::uint8_t",
+                   params=["before", "after", "limit", "offset"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: images(3, 4_000_000, 25, noise=60))
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <memory>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+namespace {
+// Exactly as large as the image, so that the sanitizer sees every access beyond it.
+struct Pixels {
+    std::unique_ptr<std::uint8_t[]> memory;
+    std::size_t offset, count;
+
+    Pixels(const std::string& hex, std::size_t start)
+        : memory(new std::uint8_t[start + hex.size() / 2]), offset(start), count(hex.size() / 2) {
+        const auto digit = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
+        for (std::size_t i = 0; i < start; ++i) memory[i] = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            memory[start + i] = static_cast<std::uint8_t>(digit(hex[2 * i]) * 16 + digit(hex[2 * i + 1]));
+        }
+    }
+    const std::uint8_t* data() const { return memory.get() + offset; }
+};
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        const auto offset = gym::as<std::size_t>(args[3]);
+        const Pixels before(gym::as<std::string>(args[0]), offset), after(gym::as<std::string>(args[1]), offset);
+        const auto limit = gym::as<int>(args[2]);
+        return gym::timed([&] { return static_cast<long long>(changed_pixels(before.data(), after.data(), before.count, limit)); });
+    });
+}
+```
+
+### Editorial
+The difference is the trap. In normal code, `before[i] - after[i]` has the type `int`, and `std::abs` does the rest. In lanes of bytes, there is no negative number, and `98 - 100` becomes 254. If you calculate the larger value minus the smaller one, the result always fits.
+
+`popcount` returns the number of true lanes as an `int`. A solution that adds 1 in byte lanes instead has to empty the lanes after 255 rounds at the latest. Otherwise the counters start again at 0. Fast libraries do exactly that, because it saves the `popcount` in each round.
+
+The loop `i + Bytes::size() <= count` handles only full blocks. The normal loop counts the rest. The condition `i <= count - Bytes::size()` would be wrong for small images: `count` has no sign, so `3 - 16` is a huge number.
+
+The images may start anywhere, so the loads use `element_aligned`. On today's processors this is hardly slower than `vector_aligned`.
+
+Compare your two versions on Bench, which uses `-O2`. With GCC 13 and registers of 128 bits, the version with SIMD was about five times faster than the normal loop. With `-O3`, the compiler vectorizes the normal loop, and the difference nearly disappears.
+
+## Review: fast programs
+id: cpp_depth_review
+minutes: 7
+summary: From the profile to the right tool, and what each tool costs you.
+concepts: review, performance, profiling, SIMD, aliasing
+
+**Goal:** choose the next step from what you see in a profile.
+
+### From the symptom to the tool
+
+| You see | Probable cause | Try |
+|---|---|---|
+| A small function is called a billion times | The algorithm | Another container or algorithm, chapters 7 to 10 |
+| `malloc` and `memcpy` at the top | Copies | References, `reserve`, an arena (chapter 20) |
+| A simple loop over a lot of data, much slower than 1 ns for each step | Waiting for memory | Row order, smaller structs, only the fields you need |
+| A loop with an `if` on irregular data | Wrong guesses | Calculate instead of jumping, or sort |
+| A value is loaded again in each round | A possible alias | A local variable |
+| A simple loop, one element at a time | No SIMD | `-O3`, then `<experimental/simd>` |
+| Little time in the program | It waits | Threads, or fewer accesses to files and networks |
+
+Work from top to bottom. The first lines save a factor of 100 or 1000, the last ones 2 to 16.
+
+### What it costs
+
+| Tool | Price |
+|---|---|
+| A better algorithm | Often none. The code can even become simpler |
+| Local variables instead of members | None |
+| Struct of arrays | One object is spread over several vectors |
+| Code without jumps | Harder to read, and it always does all the work |
+| Own SIMD code | Two loops instead of one, and more tests |
+| `-march=native` | The program runs only on similar processors |
+| `__restrict` | A promise that nobody checks |
+
+Keep the simple version. It is the reference model for your tests, and the next compiler may make it fast enough.
+
+### Often forgotten
+
+| Area | Case |
+|---|---|
+| Profile | Built without `-O2`, or with too little data |
+| Profile | The function at the top isn't guilty, but its caller |
+| Layout | `memcmp` and `memcpy` for a type with padding or its own copy functions |
+| Aliasing | `reinterpret_cast` between numbers instead of `std::bit_cast` or `memcpy` |
+| Without jumps | The output needs space for all elements |
+| SIMD | The rest after the last full block |
+| SIMD | Overflow in small lanes |
+
+### Practice
+
+Explain each line in one sentence. If you can't, go back to the lesson.
+
+1. A part takes 20% of the time, so the program can become at most 1.25 times faster.
+2. Writing through a `char*` can slow down a loop.
+3. Sorting the data first can make a loop faster, although it does the same number of steps.
+
+The next lab doesn't tell you which tool it needs. Start with an estimate.
+
+**Further reading:** [Algorithms for modern hardware](https://en.algorithmica.org/hpc/), [Optimization manuals by Agner Fog](https://www.agner.org/optimize/)
+
+## Blur an image
+id: blur_image
+difficulty: hard
+minutes: 40
+summary: Replace every pixel by the average of its neighborhood, for a large image and a large radius.
+concepts: mixed practice
+
+A photo program makes the background of a picture soft. Each pixel becomes the average of the pixels around it. Write:
+
+```cpp
+struct Image {
+    int width;
+    int height;
+    std::vector<std::uint8_t> pixels;      // row after row, width * height values
+};
+
+Image blur(const Image& image, int radius);
+```
+
+The new value at column `x` and row `y` is the average of all pixels in the square from `x - radius` to `x + radius` and from `y - radius` to `y + radius`, both ends included. At the border, use only the pixels **inside** the image, and divide by their number. Round down.
+
+All averages use the pixels of the **original** image. The result has the same width and height.
+
+For example, take an image with 3 columns and 2 rows and `radius = 1`:
+
+```text
+image             result
+10 20 30          30 35 40
+40 50 60          30 35 40
+```
+
+The square around the top left pixel contains four pixels of the image: (10 + 20 + 40 + 50) / 4 = 30.
+
+`radius` is 0 or larger, and it can be larger than the image. Width and height can be 0. The largest image has 2000 × 1000 pixels, with a radius of 300. Estimate the number of steps first. One call may take at most 20 seconds on the grader.
+
+### Hints
+- How many pixels are in a square with radius 300? Multiply that by 2 million.
+- You have already answered many questions about sums of ranges without adding up each range. How does this work with rows **and** columns?
+- For the sum over a rectangle you need only four values from a table. Which type can hold the sum of all pixels?
+
+### Starter
+```cpp
+#include <cstdint>
+#include <vector>
+
+struct Image {
+    int width;
+    int height;
+    std::vector<std::uint8_t> pixels;      // row after row, width * height values
+};
+
+Image blur(const Image& image, int radius) {
+    return image;
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+struct Image {
+    int width;
+    int height;
+    std::vector<std::uint8_t> pixels;      // row after row, width * height values
+};
+
+Image blur(const Image& image, int radius) {
+    const auto width = static_cast<std::size_t>(image.width);
+    const auto height = static_cast<std::size_t>(image.height);
+    const auto r = static_cast<std::size_t>(radius);
+
+    // sums[y * stride + x] is the sum of all pixels above row y and left of column x.
+    const std::size_t stride = width + 1;
+    std::vector<std::uint64_t> sums(stride * (height + 1));
+    for (std::size_t y = 0; y < height; ++y) {
+        std::uint64_t row = 0;
+        for (std::size_t x = 0; x < width; ++x) {
+            row += image.pixels[y * width + x];
+            sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1] + row;
+        }
+    }
+
+    Image result{image.width, image.height, std::vector<std::uint8_t>(image.pixels.size())};
+    for (std::size_t y = 0; y < height; ++y) {
+        const std::size_t top = y - std::min(y, r), bottom = std::min(height, y + r + 1);
+        for (std::size_t x = 0; x < width; ++x) {
+            const std::size_t left = x - std::min(x, r), right = std::min(width, x + r + 1);
+            const std::uint64_t sum = sums[bottom * stride + right] - sums[top * stride + right]
+                                    - sums[bottom * stride + left] + sums[top * stride + left];
+            result.pixels[y * width + x] = static_cast<std::uint8_t>(sum / ((bottom - top) * (right - left)));
+        }
+    }
+    return result;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def formula(width, height):
+    # The large images, calculated in the same way in the harness.
+    return [(x * x + 3 * y * y + x * y) % 251 for y in range(height) for x in range(width)]
+
+
+def reference(width, height, pixels, radius):
+    # An empty list for an image that has pixels stands for the formula. Then only a checksum is compared.
+    large = not pixels and width * height > 0
+    image = formula(width, height) if large else pixels
+    above = [0] * (width + 1)
+    sums = [above]
+    for y in range(height):
+        row, line = 0, [0]
+        for x in range(width):
+            row += image[y * width + x]
+            line.append(above[x + 1] + row)
+        sums.append(line)
+        above = line
+    out = []
+    columns = [(max(0, x - radius), min(width, x + radius + 1)) for x in range(width)]
+    for y in range(height):
+        top, bottom = max(0, y - radius), min(height, y + radius + 1)
+        a, b, rows = sums[top], sums[bottom], bottom - top
+        out.extend((b[right] - a[right] - b[left] + a[left]) // (rows * (right - left)) for left, right in columns)
+    if not large:
+        return [width, height, *out]
+    total = 0
+    for value in out:
+        total = (total * 1_000_003 + value) % 2_305_843_009
+    return [width, height, total]
+
+
+def cases():
+    def case(name, width, height, pixels, radius):
+        return {"width": width, "height": height, "pixels": pixels, "radius": radius, "_name": name}
+
+    dot = [0] * 63
+    dot[3 * 9 + 4] = 255
+    return [
+        case("the example", 3, 2, [10, 20, 30, 40, 50, 60], 1),
+        case("no pixels", 0, 0, [], 2),
+        case("one pixel", 1, 1, [77], 5),
+        case("radius 0 changes nothing", 3, 2, [9, 8, 7, 6, 5, 4], 0),
+        case("one row", 7, 1, [0, 0, 90, 0, 0, 0, 30], 1),
+        case("one column", 1, 6, [255, 0, 0, 0, 0, 100], 2),
+        case("one bright pixel", 9, 7, dot, 1),
+        case("radius larger than the image", 4, 3, list(range(0, 240, 20)), 1000),
+        case("round down", 2, 1, [1, 2], 1),
+        case("all white", 40, 30, [255] * 1200, 7),
+        case("wide", 50, 8, formula(50, 8), 3),
+        case("high", 8, 50, formula(8, 50), 3),
+        case("60 x 45", 60, 45, formula(60, 45), 10),
+        case("2000 x 1000 with radius 300", 2000, 1000, [], 300),
+        case("1000 x 2000 with radius 5000", 1000, 2000, [], 5000),
+    ]
+
+
+def build():
+    return Problem(slug="blur_image", title="Blur an image", difficulty="hard", summary="mixed practice",
+                   params=["width", "height", "pixels", "radius"], reference=reference, functional_cases=cases,
+                   performance_case=lambda: {"width": 2000, "height": 1500, "pixels": [], "radius": 40})
+```
+```cpp file=cpp/harness.cpp
+// gymkit: check=leaks
+#include <csignal>
+#include <unistd.h>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+namespace {
+extern "C" void too_slow(int) {
+    const char text[] = "too slow: one call of blur took more than 20 seconds\n";
+    if (write(STDERR_FILENO, text, sizeof text - 1)) {}
+    _exit(1);
+}
+}
+
+int main() {
+    std::signal(SIGALRM, too_slow);
+    return gym::serve([](const gym::Json& args) {
+        Image image{gym::as<int>(args[0]), gym::as<int>(args[1]), {}};
+        for (int value : gym::as<std::vector<int>>(args[2])) image.pixels.push_back(static_cast<std::uint8_t>(value));
+        const auto radius = gym::as<int>(args[3]);
+        const bool large = image.pixels.empty() && image.width > 0 && image.height > 0;
+        if (large) {
+            for (long long y = 0; y < image.height; ++y) {
+                for (long long x = 0; x < image.width; ++x) {
+                    image.pixels.push_back(static_cast<std::uint8_t>((x * x + 3 * y * y + x * y) % 251));
+                }
+            }
+        }
+        alarm(20);
+        auto result = gym::timed([&] {
+            const Image soft = blur(image, radius);
+            std::vector<long long> out{soft.width, soft.height};
+            if (!large) {
+                out.insert(out.end(), soft.pixels.begin(), soft.pixels.end());
+                return out;
+            }
+            long long total = 0;
+            for (std::uint8_t value : soft.pixels) total = (total * 1'000'003 + value) % 2'305'843'009;
+            out.push_back(total);
+            return out;
+        });
+        alarm(0);
+        return result;
+    });
+}
+```
+
+### Editorial
+The estimate decides again. A square with radius 300 has 601 × 601 pixels, about 360 000. For 2 million pixels that is 700 billion additions. SIMD with 16 lanes would still need a minute, so none of the small tools of this chapter helps. The algorithm must change.
+
+Neighboring squares have almost the same sum. This is the problem of the range sums from chapter 8, but with two dimensions. `sums` contains, for each corner, the sum of all pixels above and to the left. Then the sum of a rectangle needs four values: bottom right, minus top right, minus bottom left, plus top left. The last one is added because both subtractions have removed it. The time doesn't depend on the radius any more.
+
+The additional row and column with zeros save the special cases at the border. `y - std::min(y, r)` is `max(0, y - r)` without negative numbers, which `std::size_t` doesn't have.
+
+A sum of 2 million pixels with 255 each is about 510 million and still fits into 32 bits. With `std::uint32_t`, the table would need only half the memory and could be faster, up to 16 million pixels. `std::uint64_t` is the safe choice.
+
+After the change of the algorithm, the rest of the chapter counts: both loops go through the memory row by row, and the row sum is a local variable. Another good solution blurs all rows first and then all columns, with a sum that moves along. But then you must not round after the first step, because the result would differ.
+
+Programs often blur an image three times with a small radius. The result looks nearly like the famous Gaussian blur.
+
+# 22 · C++14 to C++23 in practice
 Know which standard you are using, write shorter code with its features, compare objects with one operator, and modernize old code step by step.
 
 ## Which C++ is this?
@@ -30010,7 +31537,7 @@ You copy ten lines from a website, and your compiler rejects them. The code is r
 | C++17 | `std::optional`, `std::variant`, `std::string_view`, files, `if constexpr` | Chapters 13 to 15 |
 | C++20 | Concepts, ranges, coroutines, `std::format`, `<=>` | Chapters 4, 14, 19 and this one |
 | C++23 | `std::print`, `std::expected`, many additions to ranges | Chapter 16 and this one |
-| C++26 | Reflection, contracts | Chapter 22 |
+| C++26 | Reflection, contracts | Chapter 23 |
 
 New standards keep nearly all old code working. So you can switch to a newer one without rewriting the program. Some old things have been removed, for example `std::auto_ptr` in C++17.
 
@@ -31259,7 +32786,7 @@ The sort compares only the versions, not the pairs. Otherwise `1.0.0+a` and `1.0
 
 `std::from_chars` accepts `007`, and also `12x`, where it stops at the `x`. So the characters are checked first. `std::stoull` would also accept spaces and signs.
 
-# 22 · C++26 by experiment
+# 23 · C++26 by experiment
 Try the newest standard on a real compiler: reflection, contracts and safer library types. Decide what your project can already use.
 
 ## Try a new standard
@@ -31268,7 +32795,7 @@ minutes: 8
 summary: Get a compiler for C++26, see what the standard brings, and write a program that also works without it.
 concepts: C++26, pack indexing, feature detection, experiments
 
-**Goal:** run your first C++26 program, with a second way for older compilers. You need the feature macros from chapter 21 and parameter packs from chapter 14.
+**Goal:** run your first C++26 program, with a second way for older compilers. You need the feature macros from chapter 22 and parameter packs from chapter 14.
 
 A new standard starts as a list of promises. The interesting question is a different one: what can you use today, and what happens on a compiler that doesn't know it yet?
 
@@ -32046,7 +33573,7 @@ Four details decide whether it is right:
 
 Nothing here extends the lifetime of the callable. `FunctionRef<int(int)> f = [](int x) { return x; };` compiles, but the lambda no longer exists on the next line. As a parameter it is safe, because the temporary object lives until the call has ended.
 
-# 23 · Project · A limit order book
+# 24 · Project · A limit order book
 Build the heart of an exchange: match buyers and sellers in the right order, cancel in constant time, and prove with random tests that it is correct.
 
 ## Plan the order book
