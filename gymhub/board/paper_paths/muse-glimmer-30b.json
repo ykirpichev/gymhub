@@ -1,0 +1,236 @@
+{
+  "id": "muse-glimmer-30b",
+  "title": "Muse Glimmer 30B",
+  "full": "Muse Glimmer 30B: An On-Device Agentic Model",
+  "authors": "Arash Ebrahim Abtahizadeh, Muna Aghamelu et al. · 2026",
+  "arxiv": "2610.24628",
+  "pdf": "https://arxiv.org/pdf/2610.24628",
+  "topic": "reports",
+  "blurb": "Meta’s 30B agent model for one consumer GPU, and the architecture Muse Glimmer 1.5 is built on. Why choose a dense model over a mixture of experts, and what does 4-bit storage cost?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Fit an agent into 32 GB",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Section 2.3, on-device design",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "The design target was reliable operation inside 32GB of GPU memory.",
+          3,
+          "operate reliably within a strict 32GB VRAM"
+        ],
+        [
+          "At a fixed memory footprint, the authors’ scaling curves gave dense models 2 to 2.5 times the training compute efficiency of the MoE candidates.",
+          3,
+          "dense configurations yielded a 2×-2.5× increase in"
+        ]
+      ],
+      "aid": "An agent on your own machine has to share one GPU between the model’s weights and the KV cache, its record of the conversation so far. Meta fixes that budget at 32 GB and asks which architecture uses it best.\n\nA mixture-of-experts model computes with a few experts per token but must still store all of them. When memory is the limit, idle experts take space that a dense model would use on every token. The authors trained ladders of dense and MoE models at the same memory footprint and chose a dense 30B design. The result depends on their training budget: every ladder was in an over-trained regime.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why can an MoE model lose its usual advantage when GPU memory is the fixed limit?",
+        "why": "Sparse routing saves computation per token. It does not shrink the weights you have to store.",
+        "choices": [
+          [
+            "Routing sends every token to every expert.",
+            false
+          ],
+          [
+            "MoE models cannot be quantized.",
+            false
+          ],
+          [
+            "Dense models need no KV cache.",
+            false
+          ],
+          [
+            "All experts occupy memory, including the ones a token does not use.",
+            true
+          ]
+        ],
+        "hint": "Separate what is computed from what is stored."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Bound the cache with local attention",
+      "minutes": 7,
+      "read": [
+        [
+          "Section 2.1, attention pattern",
+          2
+        ],
+        [
+          "Table 1, architecture",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "Three local-attention layers with a 2048-token window are followed by one global layer.",
+          2,
+          "We employ a sliding window of 2048 tokens in a repeating pattern of three"
+        ]
+      ],
+      "aid": "Every attention layer keeps keys and values for the tokens it may look back at. A global layer keeps all of them, so its cache grows with the conversation. A local layer keeps only the latest 2,048.\n\nTake a block of four layers and an 8,192-token chat. Four global layers would hold 4 × 8,192 = 32,768 token entries. With three local layers and one global layer the block holds 8,192 + 3 × 2,048 = 14,336. The gap widens as the chat grows, because only the global layer keeps growing.\n\nEach entry is small too: 32 query heads share just 2 key-value heads. The team also tried a simplified latent-attention variant and kept grouped-query attention because it did better on long-context tests.",
+      "check": {
+        "kind": "number",
+        "prompt": "A block has three local layers (window 2,048) and one global layer. How many token entries does its cache hold after 4,096 tokens?",
+        "why": "The global layer holds 4,096 and each local layer holds 2,048, so 4,096 + 3 × 2,048 = 10,240.",
+        "answer": 10240.0,
+        "tolerance": 0.5,
+        "hint": "Local layers stop growing once the window is full."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Mixed 4 to 6-bit storage cuts the language model from 55.7 GB to 19.65 GB. What happens to its average accuracy on 15 benchmarks?",
+        "options": [
+          "It changes by less than one point.",
+          "It drops by more than five points."
+        ],
+        "correct": 0,
+        "why": "The search spends extra bits on the tensors that affect the output most. The reported average goes from 75.7 to 75.6."
+      },
+      "id": "results",
+      "title": "Read what quantization costs",
+      "minutes": 6,
+      "read": [
+        [
+          "Table 3, quantized accuracy",
+          11
+        ],
+        [
+          "Section 7.1, chosen profiles",
+          10
+        ],
+        [
+          "Table 2, capability scorecard",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "The selected EvoPress profile stores the language model’s weights in 19.65GB.",
+          10,
+          "a total of 19.65GB for the model weights"
+        ],
+        [
+          "Across 15 downstream benchmarks, average accuracy is 75.7 in BF16 and 75.6 with EvoPress.",
+          11,
+          "variants across a mix of 15 downstream benchmarks"
+        ]
+      ],
+      "aid": "The weights take 55.7 GB in BF16, too large for the target GPU. The EvoPress profile gives sensitive tensors more bits and brings them to 19.65 GB. Mean accuracy over 15 benchmarks moves from 75.7 to 75.6. The smaller Q4KM build, meant for 24 GB cards, scores 74.8.\n\nThese are averages without error bars, and a flat average can hide a drop on one task.\n\nThe scorecard is mixed as well. Muse Glimmer leads Gemma4-31B and Qwen3.6-27B on MCPAtlas and GAIA2, while Qwen3.6-27B is ahead on TerminalBench 2.1 (60.7 against 51.7) and OSWorld-Verified (75.6 against 65.9). “State of the art for its size” holds for some agent tasks, not all of them.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which statement does Table 3 support?",
+        "why": "The table reports averages over 15 benchmarks and response lengths. It shows neither per-task changes nor speed.",
+        "choices": [
+          [
+            "Every 4-bit format scored the same.",
+            false
+          ],
+          [
+            "No individual benchmark lost accuracy.",
+            false
+          ],
+          [
+            "Quantization made the model faster.",
+            false
+          ],
+          [
+            "Mean accuracy stayed within about one point for the two selected profiles.",
+            true
+          ]
+        ],
+        "hint": "Look at what each row averages over."
+      }
+    },
+    {
+      "id": "new",
+      "title": "See what carries over to 1.5",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 4.2, co-distillation",
+          5
+        ],
+        [
+          "Section 5.3, on-policy distillation",
+          7
+        ]
+      ],
+      "claims": [
+        [
+          "Pre-training uses the teacher’s top 256 logits, with only KL divergence for the first 95% of the run.",
+          5,
+          "our objective consists of only KL"
+        ],
+        [
+          "The authors find that on-policy distillation before RL improves later RL results.",
+          7,
+          "intermediate stage consistently improves downstream"
+        ]
+      ],
+      "aid": "Local windows, grouped-query attention and distillation all existed before. The contribution is the combination: a small dense student that learns from a larger teacher, Muse Spark, first by matching its output distribution during pre-training and later by having the teacher score the student’s own attempts.\n\n**Muse Glimmer 1.5** (December 18, 2026) is a separate release and this paper does not cover it. Meta’s model card says 1.5 is built on the 1.0 architecture, with stronger agent and coding results, context above one million tokens, and quantization-aware distillation. We found a blog post, a model card and an evaluation report for 1.5, but no paper on how it was trained. Use this guide for the shared design, not for 1.5’s scores or training recipe.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You want to know how Muse Glimmer 1.5 was trained. What can this paper tell you?",
+        "why": "The paper describes the October model. The model card links the two through their architecture.",
+        "choices": [
+          [
+            "Nothing, because the two architectures are unrelated.",
+            false
+          ],
+          [
+            "The full 1.5 training recipe.",
+            false
+          ],
+          [
+            "The design 1.5 builds on, but not what changed in its training.",
+            true
+          ],
+          [
+            "1.5’s benchmark results.",
+            false
+          ]
+        ],
+        "hint": "Check which release the paper describes."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A different model repeats five local layers (window 1,000 tokens) and one global layer. How many token entries does one such block cache after 10,000 tokens?",
+        "why": "The global layer holds 10,000 and the five local layers hold 1,000 each, giving 15,000.",
+        "answer": 15000.0,
+        "tolerance": 0.5,
+        "hint": "Cap the local layers, then add the one that keeps growing."
+      }
+    }
+  ],
+  "submitted": "2026-10-17",
+  "tags": [
+    "llm",
+    "agents"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

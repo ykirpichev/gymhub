@@ -424,5 +424,55 @@ const paperExperiments = {
     calculate:(s,d)=>[s,d>=.5?1:0,d>=.5?s:0],
     python:"gate = 1 if departure >= 0.5 else 0\nprint(similarity, gate, similarity * gate)",
     steps:"Measure how similar the return frame is to the earlier frame.|Check from the camera poses that the camera really left.|Credit the similarity only when the gate passes. A frozen video matches perfectly but never leaves."
+  },
+  // Muse Glimmer 30B
+  "2610.24628": {
+    page:2, title:"How fast does the agent’s memory grow?",
+    concept:"Take a block of four layers. A global layer caches every token so far. A local layer caches only the latest 2 thousand. Counts are in thousands of token entries.",
+    inputs:[["context","Conversation, thousand tokens",[1,2,8,32,128],8],["full","Global layers of four",[1,2,3,4],1]],
+    rows:["All layers global","Mixed layers","Entries saved"],
+    calculate:(n,g)=>[4*n,g*n+(4-g)*Math.min(n,2),(4-g)*(n-Math.min(n,2))],
+    python:"mixed = full * context + (4 - full) * min(context, 2)\nprint(4 * context, mixed, 4 * context - mixed)",
+    steps:"Give every layer the whole conversation.|Cap each local layer at its window and let the global layers grow.|Subtract. Nothing is saved until the conversation outgrows the window."
+  },
+  // DeepSeek-V4.1-Flash
+  "2609.19969": {
+    page:9, title:"How much reading can the upper layers skip?",
+    concept:"A 40-layer model reads a prompt. The lower layers process every token. The upper layers process only the last 128 tokens. One layer handling one token is one layer-step.",
+    inputs:[["prompt","Prompt tokens",[128,512,1024,4096,16384],1024],["encoder","Lower layers of 40",[10,20,30,40],20]],
+    rows:["All 40 layers","Split model","Layer-steps saved"],
+    calculate:(p,e)=>[40*p,e*p+(40-e)*128,(40-e)*(p-128)],
+    python:"split = encoder * prompt + (40 - encoder) * 128\nprint(40 * prompt, split, 40 * prompt - split)",
+    steps:"Run every layer on every token.|Run the lower layers on the whole prompt and the upper ones on the last 128 tokens.|Subtract. A prompt as short as the window saves nothing."
+  },
+  // Kimi K3
+  "2607.24653": {
+    page:8, title:"What does one popular expert cost?",
+    concept:"Four experts share a batch and each token picks one of them. Every expert waits until the busiest one finishes. Change how much of the traffic the busiest expert attracts.",
+    inputs:[["tokens","Tokens in the batch",[8,16,32,64],8],["share","Busiest expert’s share",[.25,.5,.75,1],.5]],
+    rows:["Busiest expert’s load","Balanced load","Idle token slots"],
+    calculate:(t,s)=>[t*s,t/4,4*t*s-t],
+    python:"busiest = tokens * share\nprint(busiest, tokens / 4, 4 * busiest - tokens)",
+    steps:"Multiply the batch by the busiest expert’s share.|Divide the tokens evenly over four experts.|Every expert waits for the busiest, so subtract the useful work from four times its load."
+  },
+  // MiniMax-M4
+  "2612.11484": {
+    page:6, title:"Are small blocks better at finding scattered facts?",
+    concept:"Attention may read 2,048 tokens from a long history. Suppose each useful fact sits in a different block and the indexer always finds the right blocks. Change the block size.",
+    inputs:[["facts","Scattered facts",[8,16,32,64,128],64],["block","Tokens per block",[16,32,64,128],128]],
+    rows:["Useful facts","Facts reached","Facts missed"],
+    calculate:(f,b)=>[f,Math.min(f,2048/b),f-Math.min(f,2048/b)],
+    python:"reached = min(facts, 2048 // block)\nprint(facts, reached, facts - reached)",
+    steps:"Count the facts the answer needs.|Divide the budget by the block size to get the number of blocks, then cap it at the facts available.|Subtract. The indexer is assumed to be perfect, so a real one can miss more."
+  },
+  // Gemma 4
+  "2607.02770": {
+    page:2, title:"When can one vector do two jobs?",
+    concept:"A cache stores a key and a value for each token. Suppose they share one vector, but the rotated part of the key must also be kept unrotated. Change how much is rotated. This is GymHub’s accounting of the reported saving.",
+    inputs:[["size","Numbers per vector",[64,128,256],128],["rotated","Rotated fraction",[0,.25,.5,1],.25]],
+    rows:["Separate key and value","Shared vector","Numbers saved"],
+    calculate:(d,p)=>[2*d,d*(1+p),d*(1-p)],
+    python:"shared = size * (1 + rotated)\nprint(2 * size, shared, 2 * size - shared)",
+    steps:"Store two full vectors.|Store one vector plus a second copy of the rotated part.|Subtract. At one quarter the saving is 37.5% of the original."
   }
 };

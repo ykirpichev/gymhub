@@ -351,7 +351,7 @@ def verify(paper: Paper, raw: dict, seed: str | None = None) -> tuple[dict, dict
 
 
 def _authors(names: list[str]) -> str:
-    names = [n for n in names if n]
+    names = [n for n in names if n.strip(" :")]  # arXiv lists a team as "DeepSeek-AI, :, First Author"
     if len(names) <= 3:
         return ", ".join(names) or "Unknown authors"
     return f"{names[0]}, {names[1]} et al."

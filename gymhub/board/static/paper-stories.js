@@ -513,5 +513,65 @@ const paperStories = {
     remove:"Remove the departure check and a static frame can earn full credit for remembering a room it never left.",
     before:"A model can keep a scene visually stable while making an impossible motion. Consider whether the two scores should track each other.",
     math:["similarity","1 if departure ≥ 0.5, else 0","similarity × gate"],picture:"return"
+  },
+  "muse-glimmer-30b":{
+    version:"2610.24628v3", terms:["KV cache","attention","baseline"],
+    why:"Why not keep every layer global?",
+    question:"Can a capable agent live on one graphics card?",
+    scene:"A coding agent has been working on your laptop for an hour. Its weights already fill most of the GPU, and the KV cache grows with every file it reads.",
+    snag:"If every attention layer remembers the whole session, the cache keeps growing until the memory runs out.",
+    insight:"Let three of every four layers look back over a short window. One global layer in each group still sees the whole session.",
+    bridge:"Count the token entries in one block of four layers. While the conversation fits in the window, both designs store the same amount. After that only the global layers keep growing.",
+    remove:"Make all four layers global and the saving disappears.",
+    before:"The weights must shrink as well. Decide how much accuracy you would expect to lose when 55.7 GB becomes 19.65 GB.",
+    math:["4 × context","full × context + (4 − full) × min(context, 2)","(4 − full) × (context − min(context, 2))"],picture:"shrink"
+  },
+  "deepseek-v4-1-flash":{
+    version:"2609.19969v1", terms:["KV cache","token","benchmark"],
+    why:"Why run the last few tokens again?",
+    question:"Does a model need every layer just to read?",
+    scene:"An agent opens a long log file. Each token passes through all 40 layers and leaves a KV cache entry behind, though the reply will be one line.",
+    snag:"The upper layers do as much work on the log as the lower ones, and their caches fill memory for the rest of the session.",
+    insight:"Stop reading halfway. Build the upper layers’ global cache from the output of the lower half.",
+    bridge:"Count one layer handling one token as one step. The lower half reads the whole prompt. The upper half needs recent tokens for its short window, so it replays just the last 128.",
+    remove:"Give the lower part all 40 layers and the split saves nothing.",
+    before:"A close result on an easy test can hide a gap. Watch what happens as the benchmark gets harder.",
+    math:["40 × prompt","encoder × prompt + (40 − encoder) × 128","(40 − encoder) × (prompt − 128)"],picture:"shrink"
+  },
+  "kimi-k3":{
+    version:"2607.24653v2", terms:["expert","token","benchmark"],
+    why:"Why compute the cutoff directly?",
+    question:"What happens when everyone picks the same expert?",
+    scene:"Eight tokens arrive at a layer with four experts. Four tokens choose the first expert and none choose the last.",
+    snag:"The step cannot finish until the first expert has worked through its queue. The last expert sits idle and learns nothing from this batch.",
+    insight:"Give each expert a bias. Set it from the scores in the current batch so that the right number of tokens would clear the cutoff next time.",
+    bridge:"The busiest expert sets the pace. Compare its load to an even split, then count the slots left idle while the others wait.",
+    remove:"Drop the bias and popular experts keep attracting more tokens than their share.",
+    before:"The abstract says the model consistently beats most rivals. Look for a benchmark row that disagrees.",
+    math:["tokens × share","tokens ÷ 4","4 × tokens × share − tokens"],picture:"shrink"
+  },
+  "minimax-m4":{
+    version:"2612.11484v1", terms:["KV cache","attention","benchmark"],
+    why:"Why choose the blocks two layers early?",
+    question:"Which 2,048 tokens would you reread?",
+    scene:"An agent’s session has reached a million tokens. The facts it needs now are scattered across dozens of old files, and its KV cache no longer fits in fast memory.",
+    snag:"A few large blocks spend the attention budget on the neighbours of each fact. Most of the facts are never read.",
+    insight:"Spend the same budget on many small blocks. Pick them early so the SSD can deliver them before they are needed.",
+    bridge:"The budget stays at 2,048 tokens. Halve the block size and you can visit twice as many places. Try to reach every fact.",
+    remove:"Go back to blocks of 128 tokens and only 16 places can be read.",
+    before:"The model leads the open models on 27 of 30 benchmarks. Think about what the other three could mean for your own work.",
+    math:["facts","min(facts, 2048 ÷ block)","facts − min(facts, 2048 ÷ block)"],picture:"memory"
+  },
+  "gemma-4":{
+    version:"2607.02770v2", terms:["KV cache","token","baseline"],
+    why:"Why rotate only a quarter of the key?",
+    question:"Can one stored vector do two jobs?",
+    scene:"You chat with a model on your laptop. For every token it saves two vectors in the KV cache, one for finding the token and one for reading it.",
+    snag:"Using one vector for both would halve the cache. But the key is rotated to mark its position, and that would leak into what the model reads.",
+    insight:"Rotate only part of the key. The rest is identical in both roles and can be stored once.",
+    bridge:"Start with one shared vector. Add a second copy of just the rotated part. A smaller rotated fraction brings you closer to half the storage.",
+    remove:"Rotate the whole key and you are back to storing two vectors.",
+    before:"One of the models in the next comparison reasons before it answers. Its larger baseline does not.",
+    math:["2 × size","size × (1 + rotated)","size × (1 − rotated)"],picture:"memory"
   }
 };

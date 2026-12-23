@@ -20,5 +20,10 @@
   "scalemore": ["Average displacement error after 50,000 updates · meters", ["2.8B expert", "0.0745"], ["5.8B expert", "0.0755"]],
   "self-shot": ["Mean progress on five layouts", ["Zero-shot", "71"], ["One-shot", "58"]],
   "sens": ["Accuracy on 256 re-selected tasks in round 9", ["Teacher", "84.62%"], ["Student", "60.99%"]],
-  "valen-decision-1-5": ["Accuracy change with the block mask · percentage points", ["VDB-Video", "+1.32"], ["ACOS", "−19.21"]]
+  "valen-decision-1-5": ["Accuracy change with the block mask · percentage points", ["VDB-Video", "+1.32"], ["ACOS", "−19.21"]],
+  "muse-glimmer-30b": ["Average accuracy on 15 benchmarks", ["BF16", "75.7"], ["EvoPress, 19.65 GB", "75.6"]],
+  "deepseek-v4-1-flash": ["Terminal-Bench 4.0 pass rate", ["DeepSeek-V4.1-Flash", "31.2"], ["Opus-5", "51.8"]],
+  "kimi-k3": ["HLE-Full accuracy without tools", ["Kimi K3", "43.5"], ["Claude Opus 4.8", "49.8"]],
+  "minimax-m4": ["Terminal Bench 4.1 score", ["MiniMax-M4", "56.6"], ["Kimi K3.1 Pro", "68.2"]],
+  "gemma-4": ["AIME 2026 score without tools", ["Gemma 3 27B, no thinking", "20.8"], ["Gemma 4 E2B, thinking", "37.5"]]
 }

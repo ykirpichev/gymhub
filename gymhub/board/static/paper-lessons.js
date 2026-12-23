@@ -46,6 +46,7 @@ const paperLessons = (() => {
 
   // Only include terms chosen for the current guide.
   const glossary = {
+    expert:"A part of the network that handles only some of the tokens.",
     gate:"A switch that decides when a signal or action can pass.",
     latitude:"How far above or below the equator a point lies.",
     "error rate":"The share of cases a system gets wrong.",

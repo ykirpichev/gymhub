@@ -21,5 +21,10 @@
   "gym/computer-architecture/bypass": ["cpu forwarding", "forward a pipeline result"],
   "gym/distributed-gpu/dist_collectives": ["all reduce", "synchronize gradients across gpus"],
   "gym/digital-design/handshake": ["ready valid backpressure", "stall a hardware pipeline"],
-  "gym/ml-fundamentals/leakage_lesson": ["avoid data leakage", "train test contamination"]
+  "gym/ml-fundamentals/leakage_lesson": ["avoid data leakage", "train test contamination"],
+  "papers/muse-glimmer-30b": ["muse glimmer", "local agent model on one gpu", "on device llm"],
+  "papers/deepseek-v4-1-flash": ["kv cache compression", "deepseek", "reduce prefill cost"],
+  "papers/kimi-k3": ["kimi", "balance mixture of experts load", "trillion parameter model"],
+  "papers/minimax-m4": ["minimax", "sparse attention", "offload kv cache to ssd"],
+  "papers/gemma-4": ["gemma", "small open models", "reasoning on small devices"]
 }

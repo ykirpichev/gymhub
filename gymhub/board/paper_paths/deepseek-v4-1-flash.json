@@ -1,0 +1,241 @@
+{
+  "id": "deepseek-v4-1-flash",
+  "title": "DeepSeek-V4.1-Flash",
+  "full": "DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression",
+  "authors": "DeepSeek-AI, Anyi Xu et al. · 2026",
+  "arxiv": "2609.19969",
+  "pdf": "https://arxiv.org/pdf/2609.19969",
+  "topic": "reports",
+  "blurb": "Agents read far more than they write. What if a model could skip half its layers while reading, and keep a quarter of the cache?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Reading is the expensive part",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          4
+        ],
+        [
+          "Abstract",
+          1
+        ]
+      ],
+      "claims": [
+        [
+          "The model activates 16B parameters per token during decode and 8B during prefill.",
+          1,
+          "per token during decode but only 8B parameters during prefill"
+        ],
+        [
+          "The authors report a global KV cache of 890 bytes per token, about 1/4 of DeepSeek-V4-Flash’s.",
+          1,
+          "These designs reduce its global KV cache footprint (always in HBM) to 890 bytes"
+        ]
+      ],
+      "aid": "Each time an agent calls a tool, the output goes back into the model as input. Reading that input is called prefill, and writing the answer is called decode. A long agent session is mostly prefill.\n\nReading also leaves a KV cache behind. It has to stay in fast GPU memory while the session runs, then move to SSD or host memory so the next turn can reuse it. Earlier sparse-attention work cut the computation. The authors argue that storing and moving the cache is now the bottleneck, so they redesign the model around it.",
+      "check": {
+        "kind": "choice",
+        "prompt": "An agent reads 200,000 tokens of logs and replies with 300. Which saving matters most for this request?",
+        "why": "Nearly all of the tokens are input, so the prefill cost dominates.",
+        "choices": [
+          [
+            "A longer maximum answer.",
+            false
+          ],
+          [
+            "A larger output vocabulary.",
+            false
+          ],
+          [
+            "Faster sampling of output tokens.",
+            false
+          ],
+          [
+            "Less work and storage per input token.",
+            true
+          ]
+        ],
+        "hint": "Compare the two token counts."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Stop halfway while reading",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 2.2, causal encoder-decoder",
+          9
+        ],
+        [
+          "Section 3.2.2, bounded replay",
+          20
+        ],
+        [
+          "Section 2.3.1, reuse modes",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "CED computes only the first half of the layers for most of the prompt during prefill.",
+          9,
+          "This design allows CED to compute only the first half of the layers during the prefill"
+        ],
+        [
+          "Bounded replay reruns only the most recent window and accepts approximate local states.",
+          20,
+          "tokens and truncates SWA to the replay segment, accepting approximate states"
+        ]
+      ],
+      "aid": "The 40 layers are split into a 20-layer causal encoder and a 20-layer decoder. The decoder’s global keys and values are projected from the encoder’s final output, so the prompt can stop at layer 20.\n\nThe decoder also has a short sliding window of its own, and that does need decoder states. The model therefore runs the upper 20 layers over just the last 128 prompt tokens. For a 1,024-token prompt that is 20 × 1,024 + 20 × 128 = 23,040 layer-steps instead of 40,960.\n\nTwo more changes shrink the cache itself: groups of layers share one set of global keys and values, and those values are stored in 4 bits. The short replay is an approximation, so the rebuilt states differ slightly from an exact pass.",
+      "check": {
+        "kind": "number",
+        "prompt": "A 40-layer model uses this split (20 + 20 layers, 128-token window). How many layer-steps does it need to read a 2,048-token prompt?",
+        "why": "The encoder runs 20 × 2,048 = 40,960 and the decoder replays 20 × 128 = 2,560. Together that is 43,520.",
+        "answer": 43520.0,
+        "tolerance": 0.5,
+        "hint": "Only the last window goes through the upper half."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "DeepSeek-V4.1-Flash edges past Opus-5 on Terminal-Bench 2.1, 90.6 to 89.1. What happens on the harder Terminal-Bench 4.0?",
+        "options": [
+          "Opus-5 leads by about 20 points.",
+          "DeepSeek stays slightly ahead."
+        ],
+        "correct": 0,
+        "why": "The easier test is close to its ceiling. On version 4.0 the scores are 31.2 and 51.8."
+      },
+      "id": "results",
+      "title": "Compare within each difficulty",
+      "minutes": 6,
+      "read": [
+        [
+          "Table 3, model comparison",
+          33
+        ],
+        [
+          "Section 6, limitations",
+          37
+        ]
+      ],
+      "claims": [
+        [
+          "DeepSWE v1.1 pass rate rises to 74.2% from 54.4% for DeepSeek-V4-Flash.",
+          33,
+          "SWE v1.1, DeepSeek-V4.1-Flash reaches 74.2% pass rate"
+        ],
+        [
+          "The authors say a performance gap remains on the most challenging tasks.",
+          37,
+          "a performance gap remains on the most challenging"
+        ]
+      ],
+      "aid": "Against its predecessor the gain is large: DeepSWE v1.1 rises from 54.4 to 74.2. On Terminal-Bench 2.1 the model scores 90.6, ahead of Opus-5 at 89.1.\n\nTerminal-Bench 4.0 is harder, and the order changes. DeepSeek-V4.1-Flash scores 31.2 and Opus-5 scores 51.8. A near tie on an easier test did not predict a near tie on a harder one.\n\nThe new model is also much larger than V4-Flash and was trained on different data. The score gain therefore cannot be credited to the cache design, which is meant to save cost. What matters for that design is whether quality survives the compression.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Can the DeepSWE gain over V4-Flash be credited to the new cache design?",
+        "why": "Several things changed between the two models. An ablation that changes only the cache would be needed.",
+        "choices": [
+          [
+            "Yes. A smaller cache raises accuracy.",
+            false
+          ],
+          [
+            "No. Model size and training data changed as well.",
+            true
+          ],
+          [
+            "Yes. The cache is the only difference.",
+            false
+          ],
+          [
+            "No. The two models were given different benchmarks.",
+            false
+          ]
+        ],
+        "hint": "List everything that differs between the two models."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Trade exactness for storage",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 2.2, link to YOCO",
+          9
+        ],
+        [
+          "Section 6, untested boundaries",
+          37
+        ]
+      ],
+      "claims": [
+        [
+          "CED builds on YOCO, where the upper layers share the cache made by the lower ones.",
+          9,
+          "reduces prefill computation by allowing the upper half of the layers to directly share the KV"
+        ],
+        [
+          "The authors warn that selection errors and approximate replay may still degrade quality in untested cases.",
+          37,
+          "approximate state reconstruction in SWA Bounded Replay may still cause capability degradation"
+        ]
+      ],
+      "aid": "YOCO already let upper layers reuse the lower half’s cache. DeepSeek’s version gives each decoder layer its own projection of the encoder’s output and keeps a local window in every layer. The other new idea is operational: the sliding-window cache is not saved to SSD. It is rebuilt approximately when a session resumes.\n\nThe ideas are spreading. MiniMax-M4 trains its draft model the way this paper does, and Muse Glimmer 1.5’s model card cites this paper for its 4-bit cache format.\n\nThe simpler choice still makes sense for short prompts. If the prompt fits inside the window, the split saves nothing.",
+      "check": {
+        "kind": "choice",
+        "prompt": "When does running only half the layers on the prompt save almost nothing?",
+        "why": "The upper half replays the last window. If that is the whole prompt, every layer still runs on every token.",
+        "choices": [
+          [
+            "When the prompt is very long.",
+            false
+          ],
+          [
+            "When the prompt is about as short as the replay window.",
+            true
+          ],
+          [
+            "When the cache is stored in 4 bits.",
+            false
+          ],
+          [
+            "When the output is short.",
+            false
+          ]
+        ],
+        "hint": "Set the prompt equal to the window."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A 60-layer model reads with its first 30 layers and replays the last 100 tokens through the other 30. How many layer-steps does a 1,000-token prompt need?",
+        "why": "30 × 1,000 = 30,000 for the first half and 30 × 100 = 3,000 for the replay.",
+        "answer": 33000.0,
+        "tolerance": 0.5,
+        "hint": "Count the two halves separately."
+      }
+    }
+  ],
+  "submitted": "2026-09-17",
+  "tags": [
+    "llm",
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

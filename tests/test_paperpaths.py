@@ -320,3 +320,8 @@ def test_pasting_shipped_papers_is_free(board, drafting, monkeypatch, tmp_path):
         assert reply.json() == {"id": slug, "status": "published", "new": False}
         assert owner.post("/api/admin/papers/links", json={"text": pid}, headers=H).json()["papers"][0]["id"] == slug
     assert not drafting and board_papers._today_count(board.store) == 0
+
+
+def test_team_papers_name_the_team_without_arxivs_separator():
+    # arXiv's API lists "DeepSeek-AI: Anyi Xu, ..." as the authors "DeepSeek-AI", ":", "Anyi Xu", ...
+    assert paperpaths._authors(["DeepSeek-AI", ":", "Anyi Xu", "B. Li"]) == "DeepSeek-AI, Anyi Xu et al."
