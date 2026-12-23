@@ -34,5 +34,16 @@
   "intellect-4": ["Tasks solved by the same weights in three harnesses", ["Prime Agent, its own harness", "71.6"], ["Pi", "63.0"]],
   "clover-35b-a3b": ["Writing speed on two workloads", ["Agent sessions, Clover", "556.6"], ["Agent sessions, Qwen3.6 + DFlash 2", "396.7"]],
   "stridekv": ["Decoding speed with 32 different requests", ["Fetch every second step", "566.99"], ["Fetch at every step", "379.91"]],
-  "nemotron-3-5-bolt-e4b": ["Completing tasks in conversation (Tau2-Bench)", ["Nemotron 3.5 Bolt", "55.10"], ["Gemma4-E4B-it, its starting point", "38.50"]]
+  "nemotron-3-5-bolt-e4b": ["Completing tasks in conversation (Tau2-Bench)", ["Nemotron 3.5 Bolt", "55.10"], ["Gemma4-E4B-it, its starting point", "38.50"]],
+  "smat": ["Hidden tests passed on five programs", ["SMAT", "71.40"], ["Sixteen runs, pooled", "63.04"]],
+  "cyberplayground": ["Planted bugs found and proven", ["Claude Opus 5.5", "61.7"], ["DeepSeek-V4.1-Flash", "45.5"]],
+  "hidden-positives": ["Code search quality with new labels", ["MegaCode 0.5B", "88.2"], ["Qwen3-Embedding 0.6B", "84.8"]],
+  "ichnia": ["Hard-to-find facts (BrowseComp)", ["Ichnia, 35B", "88.1"], ["AREX-2, 27B", "84.0"]],
+  "llscenes": ["Match to the photos, indoor scenes", ["Average", "17.96"], ["Upper end of the middle half", "19.06"]],
+  "keep-moving-robot": ["Average time per LIBERO episode", ["Taking turns", "11.47"], ["Overlapped", "7.92"]],
+  "cosit": ["Robot moves over four tasks", ["No practice notes", "121"], ["Notes from CoSiT", "46"]],
+  "swiftwam": ["Success on 50 simulated two-arm tasks", ["79.0M world model", "70.82"], ["Same size, no far frames", "59.03"]],
+  "spatial-intelligence-handbook": ["Wrong labels found in picture benchmarks", ["RefCOCO+", "24"], ["RefCOCO", "14"]],
+  "miaodabench": ["Usable apps, nine models together", ["Easiest requests", "91.3"], ["Hardest requests", "61.1"]],
+  "syncstream": ["Camera angle error, in degrees", ["Final model", "6.02"], ["Slow teacher", "9.17"]]
 }

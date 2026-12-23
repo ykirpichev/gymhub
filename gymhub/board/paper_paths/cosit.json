@@ -1,0 +1,235 @@
+{
+  "id": "cosit",
+  "title": "CoSiT",
+  "full": "CoSiT: Construct, Simulate, and Transfer for Real-to-Sim-to-Real Robot Manipulation",
+  "authors": "Yongwei Chen, Zexin He et al. · 2026",
+  "arxiv": "2612.34071",
+  "pdf": "https://arxiv.org/pdf/2612.34071",
+  "topic": "robotics",
+  "blurb": "A robot gets to practice in a copy of your kitchen before it touches the real one. What does it bring back?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Practice without the robot",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Section 3, paired recordings",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "Testing a robot in a new place takes costly trials on real hardware.",
+          1,
+          "costly trials on real robots"
+        ]
+      ],
+      "aid": "A robot faces a new task, such as wiping a spill. It could try ten ways and keep the best one. On a real robot, each try takes time and can break something.\n\nA simulator lets it fail for free. But a simulator can be wrong in two ways. Its physics may let a grasp work that would slip in reality. Its pictures may also look so different that the robot cannot connect them with the real scene.\n\nCoSiT works on both problems.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A grasp works in the simulator and fails on the real robot. Which part was wrong?",
+        "why": "The simulator allowed a grip that real surfaces do not.",
+        "choices": [
+          [
+            "The length of the video.",
+            false
+          ],
+          [
+            "The name of the task.",
+            false
+          ],
+          [
+            "The physics of the contact.",
+            true
+          ],
+          [
+            "The number of tries.",
+            false
+          ]
+        ],
+        "hint": "Pictures or physics?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Build, practice, remember",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 4.1, build the scene",
+          4
+        ],
+        [
+          "Section 4.2, make it look real",
+          4
+        ],
+        [
+          "Section 4.3, carry the notes over",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The agent records which strategies worked or failed.",
+          5,
+          "agent records which strategies worked or failed"
+        ],
+        [
+          "The real run starts with the record from simulation.",
+          5,
+          "same agent starts with its simulation record"
+        ]
+      ],
+      "aid": "First, a model looks at a photo or video of the real scene and writes code for a simple simulated copy. A physics engine handles the contacts. A video model then turns the plain pictures into realistic ones.\n\nNext, the robot agent practices in this copy. It writes down what worked, what failed and how it recovered.\n\nOn the real robot the same agent starts with those notes. Its weights do not change. It simply has more to read.\n\nSuppose a try takes 5 minutes on the robot, our own number. Ten tries cost 50 minutes. If the practice happens in simulation, one real run costs 5.",
+      "check": {
+        "kind": "number",
+        "prompt": "A real try takes 4 minutes. A robot would need 8 tries to learn a task. How many minutes on the robot are saved if practice is simulated and it runs once for real?",
+        "why": "Eight real tries take 32 minutes and one takes 4, so 28 are saved.",
+        "answer": 28.0,
+        "tolerance": 0.01,
+        "hint": "One real run is still needed."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "The robot reads notes from practice in a simulated copy. How do its moves on the real robot change?",
+        "options": [
+          "It needs fewer than half as many.",
+          "It needs about the same number."
+        ],
+        "correct": 0,
+        "why": "They fall from 121 to 46 over four tasks, with one run each."
+      },
+      "id": "results",
+      "title": "Count the moves",
+      "minutes": 7,
+      "read": [
+        [
+          "Table 2, the real robot",
+          8
+        ],
+        [
+          "Table 1, how real the video looks",
+          7
+        ],
+        [
+          "Table 3, a simpler guide picture",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "Over four tasks, the robot’s moves fell from 121 to 46, which is 62.0% fewer.",
+          8,
+          "segment count fell from 121 to 46 (62.0% fewer)"
+        ],
+        [
+          "Each task was run once in each condition.",
+          8,
+          "Table 2 reports one deployment per condition for each"
+        ]
+      ],
+      "aid": "With notes from simulated practice, the robot needed 46 arm moves and gripper actions over four tasks. Without them it needed 121. Its active time fell from 1,029.2 to 621.1 seconds.\n\nPractice on the real robot was better still. It needed fewer moves than CoSiT on three of the four tasks.\n\nNow the big caution. Each task was run **once** per condition. One lucky or unlucky run could change a row, so read this as a promising sign and not as a measured average.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The robot used 62.0% fewer moves with the notes. What would make this result more convincing?",
+        "why": "With one run per condition you cannot tell the effect from luck.",
+        "choices": [
+          [
+            "Drawing the bars in color.",
+            false
+          ],
+          [
+            "Reporting more decimal places.",
+            false
+          ],
+          [
+            "Leaving out the slowest task.",
+            false
+          ],
+          [
+            "Repeating each task many times.",
+            true
+          ]
+        ],
+        "hint": "How many times was each task tried?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Separate the notes from the skill",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 5.3, what was compared",
+          8
+        ],
+        [
+          "Section 6, conclusion",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "Only the source of the notes changes. The policy stays the same.",
+          8,
+          "We vary the source of the trial record in Sec. 4.3 while"
+        ]
+      ],
+      "aid": "Robots have trained in simulators for years, usually by changing the model’s weights. Here the robot keeps its weights and carries over a written record of its practice.\n\nThat makes the lesson easy to read and quick to replace. It also means the lesson stays tied to this scene and this task.\n\nThe other sources of notes were weaker. With notes from a plain physics engine, the robot made 390 moves at the box task and still did not finish it. Bad practice can be worse than none.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What does the robot bring back from the simulator?",
+        "why": "The model is the same before and after. The difference is what it can read.",
+        "choices": [
+          [
+            "A recording made by a person.",
+            false
+          ],
+          [
+            "A record of what worked and what failed.",
+            true
+          ],
+          [
+            "A faster arm.",
+            false
+          ],
+          [
+            "New weights for its model.",
+            false
+          ]
+        ],
+        "hint": "What changes, and what stays fixed?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A real try takes 6 minutes. A robot would need 10 tries. How many minutes on the robot are saved if practice is simulated and it runs once for real?",
+        "why": "Ten real tries take 60 minutes and one takes 6, so 54 are saved.",
+        "answer": 54.0,
+        "tolerance": 0.01,
+        "hint": "Keep one real run."
+      }
+    }
+  ],
+  "submitted": "2026-12-21",
+  "tags": [
+    "agents",
+    "vision"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

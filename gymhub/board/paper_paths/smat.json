@@ -1,0 +1,235 @@
+{
+  "id": "smat",
+  "title": "SMAT",
+  "full": "Self-Managing Agent Teams Achieve Collective Intelligence",
+  "authors": "Xinglang Zhang, Hang Li et al. · 2026",
+  "arxiv": "2612.34628",
+  "pdf": "https://arxiv.org/pdf/2612.34628",
+  "topic": "agents",
+  "blurb": "Who decides when a team of agents needs more help? In SMAT, any member can hire, retire or wake a teammate.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Let the team run itself",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Section 2.1, who organizes the work",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "Most multi-agent systems share the work among agents but leave the organizing to one mind.",
+          1,
+          "hand the work to the whole team but leave the organizing to a single mind"
+        ]
+      ],
+      "aid": "Put 32 agents on one large program and somebody has to decide who does what. Often a person fixes the team in advance. Sometimes one lead agent hands out every task.\n\nBoth plans can miss things. A fixed team cannot grow when a new problem turns up. A busy lead can overlook a report that something is missing.\n\nSMAT, short for self-managing agent team, gives that authority to every member.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A worker finds a missing part while everyone is busy. What can go wrong in a team with one lead?",
+        "why": "The one who sees the problem is not the one who can act on it.",
+        "choices": [
+          [
+            "The lead may never assign the job.",
+            true
+          ],
+          [
+            "The worker cannot read the code.",
+            false
+          ],
+          [
+            "The missing part fixes itself.",
+            false
+          ],
+          [
+            "The team has too many leads.",
+            false
+          ]
+        ],
+        "hint": "Who notices, and who decides?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Give everyone the same tools",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 2.2, changing the team",
+          4
+        ],
+        [
+          "Section 2.3, keeping the board clean",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "Four operations control the team: recruit, retire, wait and wake.",
+          4,
+          "is on the team (recruit, retire) and who is currently active (wait, wake)"
+        ],
+        [
+          "Boards that only grow collect outdated notes that bury newer ones.",
+          4,
+          "grow and tasks run longer, append-only boards accumulate outdated notes and bury newer updates"
+        ]
+      ],
+      "aid": "A member that finds new work can **recruit** a teammate and pass on a note about it. It can **retire** when it has nothing left to do, or **wait** until someone **wakes** it.\n\nThe team also shares a board. Any member can post, search, edit and delete notes, so an old claim on a task can be removed.\n\nHere is why size matters, with our own numbers. A team of 16 that stays for all 10 hours uses 16 × 10 = 160 agent-hours. If the crowd is needed for only 4 of those hours and one agent covers the other 6, the bill is 16 × 4 + 6 = 70.",
+      "check": {
+        "kind": "number",
+        "prompt": "A job runs for 10 hours. Eight agents are needed for 2 of them and one agent for the other 8. How many agent-hours is that?",
+        "why": "The busy part takes 8 × 2 = 16 and the quiet part takes 8, so the total is 24.",
+        "answer": 24.0,
+        "tolerance": 0.01,
+        "hint": "Add the busy hours and the quiet hours."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Sixteen separate runs are pooled, and a test counts if any run passed it. Can one self-managing team beat that for less money?",
+        "options": [
+          "Yes, on average.",
+          "No, pooling always wins."
+        ],
+        "correct": 0,
+        "why": "The average was 71.40% against 63.04%, at $1,207 against $1,861. The team lost on one program of the five."
+      },
+      "id": "results",
+      "title": "Compare teams at a similar cost",
+      "minutes": 7,
+      "read": [
+        [
+          "Table 1, five hard programs",
+          6
+        ],
+        [
+          "Table 2, bug fixing",
+          7
+        ],
+        [
+          "Table 4, which part helped",
+          8
+        ],
+        [
+          "Table 5, keeping notes current",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "SMAT beat the pooled results of sixteen separate runs by 8.36 points on average, at 35.1% lower cost.",
+          5,
+          "exceeds this bound by 8.36 percentage points on average at 35.1% lower total cost"
+        ],
+        [
+          "Its members never retrieved an outdated claim. The fixed team did so 484 times.",
+          9,
+          "never retrieved an outdated claim, compared with 484 such retrievals"
+        ]
+      ],
+      "aid": "The task is to rebuild a program so that it passes hidden tests. SMAT passed 71.40% on average, for $1,207 in total.\n\nThe strongest comparison is Union@16. It takes sixteen separate runs and counts a test as passed if any one of them passed it. That reached 63.04% for $1,861. No single one of those programs scores that high.\n\nSMAT lost on one of the five programs, GROMACS, by 48.87 to 50.49.\n\nIn a separate test on FFmpeg, letting the team change size added 22.39 points. Cleaning the board added another 3.72.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why is Union@16 a hard target for a single team?",
+        "why": "Union@16 pools the best parts of many attempts. A team has to put them all into one program.",
+        "choices": [
+          [
+            "It credits a test if any of sixteen runs passed it.",
+            true
+          ],
+          [
+            "It counts only the easiest program.",
+            false
+          ],
+          [
+            "It uses a stronger model.",
+            false
+          ],
+          [
+            "It is allowed sixteen times more tests.",
+            false
+          ]
+        ],
+        "hint": "Whose passes are being counted?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Ask what the team size proves",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 5.1, one missing encoder",
+          10
+        ],
+        [
+          "Section 7, limitations",
+          11
+        ]
+      ],
+      "claims": [
+        [
+          "How well members use this authority depends on what the underlying model already learned.",
+          11,
+          "members exercise that authority depends on what the underlying model has already learned"
+        ]
+      ],
+      "aid": "Agent teams and shared boards existed before. SMAT’s idea is to let every member change both the team and its notes.\n\nOne trace shows the difference. Three teams noticed that video and audio encoders were missing. In the fixed team nobody claimed the video part. A lead agent never assigned the audio part. In SMAT, the member who saw both gaps recruited two teammates.\n\nThe main test covers only five programs, picked because they are hard. On GROMACS, clashes between code changes became more common, rising from 6.4% to 7.9%. A small job may not need a team at all.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What would best show that SMAT helps with your own projects?",
+        "why": "More agents and more notes are activity. You want finished work for the same money.",
+        "choices": [
+          [
+            "Run it and a single agent on your projects with the same budget.",
+            true
+          ],
+          [
+            "Use the largest team possible.",
+            false
+          ],
+          [
+            "Check that every member posts notes.",
+            false
+          ],
+          [
+            "Count how many agents it recruits.",
+            false
+          ]
+        ],
+        "hint": "Compare results, not activity."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A job runs for 12 hours. Ten agents are needed for 3 of them and one agent for the other 9. How many agent-hours is that?",
+        "why": "The busy part takes 10 × 3 = 30 and the quiet part takes 9, so the total is 39.",
+        "answer": 39.0,
+        "tolerance": 0.01,
+        "hint": "Two parts, then add."
+      }
+    }
+  ],
+  "submitted": "2026-12-21",
+  "tags": [
+    "llm",
+    "evaluation"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

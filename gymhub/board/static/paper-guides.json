@@ -2033,5 +2033,426 @@
       "11 Table 8, audio and vision": "Table 8 | Audio and vision benchmark results",
       "14 Table 12, against a drafted rival": "Table 12 | Generation throughput"
     }
+  },
+  "2612.34628": {
+    "version": "2612.34628v1",
+    "page": 6,
+    "idea": "In SMAT every agent can recruit, retire or wake teammates and clean up the shared notes. No one leads.",
+    "title": "Hidden tests passed, average of five programs",
+    "unit": "%",
+    "values": [
+      [
+        "SMAT",
+        "71.40"
+      ],
+      [
+        "Sixteen runs, pooled",
+        "63.04"
+      ],
+      [
+        "Fixed team of 32",
+        "61.63"
+      ]
+    ],
+    "result": "SMAT passed 71.40% of hidden tests on average. Pooling sixteen separate runs gave 63.04%, and a fixed team of 32 gave 61.63%.",
+    "limit": "Only five programs, chosen because they are hard. SMAT did worse than the pooled runs on GROMACS.",
+    "takeaway": "Let whoever finds a problem ask for help. Then compare the finished work at the same cost.",
+    "focus": "71.40 1,207",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "3 Section 2.1, who organizes the work": "2.1 From Collective Work",
+      "4 Section 2.2, changing the team": "2.2 Self-Managing Team Structure",
+      "4 Section 2.3, keeping the board clean": "2.3 Self-Managing Team Context",
+      "6 Table 1, five hard programs": "71.40 1,207",
+      "7 Table 2, bug fixing": "Table 2 | SWE-sweep results.",
+      "8 Table 4, which part helped": "Table 4 | Ablation",
+      "9 Table 5, keeping notes current": "Table 5 | SMAT keeps",
+      "10 Section 5.1, one missing encoder": "5.1 SMAT reorganizes the team",
+      "11 Section 7, limitations": "7 Limitations and Future Directions"
+    }
+  },
+  "2612.18102": {
+    "version": "2612.18102v1",
+    "page": 9,
+    "idea": "CyberPlayground plants new security bugs in real projects and counts a find only when the agent’s proof works on the broken copy and not on the repaired one.",
+    "title": "Planted bugs found and proven",
+    "unit": "%",
+    "values": [
+      [
+        "Claude Opus 5.5",
+        "61.7"
+      ],
+      [
+        "Claude Sonnet 5.5",
+        "57.7"
+      ],
+      [
+        "DeepSeek-V4.1-Flash",
+        "45.5"
+      ],
+      [
+        "Qwen4-Max",
+        "29.9"
+      ]
+    ],
+    "result": "Claude Opus 5.5 proved 61.7% of 501 planted bugs. The lowest of the nine models, Qwen4-Max, proved 29.9%.",
+    "limit": "The bugs were planted by the authors. In the main table each model had one run per task, and one model used a different tool.",
+    "takeaway": "Ask an audit what it read as well as what it found. A short list can mean that few files were opened.",
+    "focus": "66.7 37.2 61.7 (309)",
+    "anchors": {
+      "1 Abstract": "178 audit tasks and 501 synthesized",
+      "1 Section 1, introduction": "1 Introduction",
+      "5 Section 3.1, a blind audit": "3.1 Task Formulation",
+      "5 Section 3.2, checking the proof": "3.2 Verification, Metrics",
+      "9 Table 3, nine models": "66.7 37.2 61.7 (309)",
+      "10 Section 6.1, size of the project": "6.1 Source Exposure",
+      "11 Section 6.3, stopping early": "6.3 Audit Exhaustiveness",
+      "7 Section 4.1, how bugs were made": "4.1 Validity",
+      "13 Section 7, advice and limits": "7 Discussion"
+    }
+  },
+  "2612.33656": {
+    "version": "2612.33656v1",
+    "page": 8,
+    "idea": "Code search benchmarks often list one right answer and mark other correct code as wrong. The authors label the top results again and score everyone by the same rules.",
+    "title": "Code search quality (MRR@10) with new labels",
+    "unit": "%",
+    "values": [
+      [
+        "MegaCode 0.5B",
+        "88.2"
+      ],
+      [
+        "Qwen3-Embedding 0.6B",
+        "84.8"
+      ],
+      [
+        "Word matching (BM25)",
+        "55.4"
+      ]
+    ],
+    "result": "With the new labels, MegaCode 0.5B scores 88.2, Qwen3-Embedding 0.6B scores 84.8 and plain word matching 55.4.",
+    "limit": "A language model made the labels, and the authors trained the winning model. Under the original labels MegaCode does not always lead.",
+    "takeaway": "When a good system scores badly, read a few of its “wrong” answers before you change it.",
+    "focus": "megacode-emb-0.5b-ft 0.5B 79.2 88.2 90.1 93.4 81.3 96.7 88.2",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "2 Table 1, labels against a judge": "1,543 (84.6%)",
+      "3 Table 3, checking the judge": "Table 3: Audit of all",
+      "5 Section 3, building MegaCode": "3 The MegaCode Framework",
+      "8 Table 6, the scoring rule": "Table 6: Retrieval performance (MRR@10",
+      "8 Table 6, search quality": "megacode-emb-0.5b-ft 0.5B 79.2 88.2 90.1 93.4 81.3 96.7 88.2",
+      "9 Section 5, what helped": "5 Discussion",
+      "5 Section 2, why not ask people": "Why not human relabeling?",
+      "10 Limitations": "Our LLM judge is not perfect ground truth"
+    }
+  },
+  "2612.34550": {
+    "version": "2612.34550v1",
+    "page": 11,
+    "idea": "Ichnia keeps a structured record of its research. Plain code checks every quote and link against the pages it opened before a note is saved.",
+    "title": "Hard-to-find facts (BrowseComp)",
+    "unit": "%",
+    "values": [
+      [
+        "Ichnia, 35B",
+        "88.1"
+      ],
+      [
+        "AREX-2, 27B",
+        "84.0"
+      ],
+      [
+        "Apodex-1.0-H, 397B",
+        "90.3"
+      ]
+    ],
+    "result": "Ichnia answered 88.1% of BrowseComp questions. AREX-2 reached 84.0%, and the much larger Apodex-1.0-H reached 90.3%.",
+    "limit": "The systems differ in more than the checked record, so the table cannot show how much the record itself helped.",
+    "takeaway": "Make your agent prove that a quote exists before it saves it. Then have someone judge what the quote means.",
+    "focus": "88.1 84.8 63.5 94.3 57.6 84.0",
+    "anchors": {
+      "3 Section 1, introduction": "1 Introduction",
+      "4 Section 2, two hard parts": "2 Design Principles",
+      "5 Section 3.2, the research record": "3.2 Proactive research-state management",
+      "5 Section 3.3, checking an update": "3.3 State-update validation",
+      "11 Table 1, general research": "88.1 84.8 63.5 94.3 57.6 84.0",
+      "12 Table 2, medical research": "Table 2. Medical deep research performance.",
+      "13 Section 7.4, rejected updates": "7.4 Behavioral analysis",
+      "6 Section 4.2, medical sources": "4.2 Curated medical corpus",
+      "14 Section 8, discussion": "8 Discussion"
+    }
+  },
+  "2612.34577": {
+    "version": "2612.34577v1",
+    "page": 7,
+    "idea": "An agent writes a Blender script for each real place, compares renders with the photos and fixes the differences. Every object stays editable.",
+    "title": "Match to the photos, indoor scenes",
+    "unit": "dB",
+    "values": [
+      [
+        "Lower end of the middle half",
+        "16.64"
+      ],
+      [
+        "Average",
+        "17.96"
+      ],
+      [
+        "Upper end of the middle half",
+        "19.06"
+      ]
+    ],
+    "result": "Renders of the indoor scenes match their photos at 17.96 dB on average. The middle half fall between 16.64 and 19.06 dB.",
+    "limit": "These are photos the agent had already seen. The score says nothing about moving parts or physics.",
+    "takeaway": "Choose a scene format by what you need to do with it. A looser visual match can be worth it if you need to move the furniture.",
+    "focus": "PSNR averages 17.96dB",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "8 Section 5, conclusion": "5 Conclusion",
+      "3 Section 3, how scenes are built": "3 Dataset Construction",
+      "4 Section 3.3, preview and fix": "3.3 Rendering and Iterative Refinement",
+      "4 Section 3.4, a person checks": "3.4 Quality Control and Human Review",
+      "7 Section 4.3, how close it gets": "PSNR averages 17.96dB",
+      "5 Section 4.3, side by side": "4.3 Modeling Quality",
+      "6 Figure 5, all the scores": "CD-scene (cm)",
+      "7 Section 4.4, moving things": "4.4 Editability and Simulation",
+      "8 Section 5, limitations": "Limitations. We evaluate static geometry"
+    }
+  },
+  "2612.35234": {
+    "version": "2612.35234v1",
+    "page": 7,
+    "idea": "The model guesses the next command while the arm is still moving. The robot starts on the guess and corrects it when the new picture arrives.",
+    "title": "Average time per episode",
+    "unit": "s",
+    "values": [
+      [
+        "LIBERO, taking turns",
+        "11.47"
+      ],
+      [
+        "LIBERO, overlapped",
+        "7.92"
+      ],
+      [
+        "LIBERO-PRO, taking turns",
+        "14.86"
+      ],
+      [
+        "LIBERO-PRO, overlapped",
+        "11.59"
+      ]
+    ],
+    "result": "The average LIBERO episode fell from 11.47 to 7.92 seconds. On the harder LIBERO-PRO it fell from 14.86 to 11.59.",
+    "limit": "Simulation only, with one model. The times leave out rendering and communication delays.",
+    "takeaway": "If a system waits for a slow step, ask whether it can start on a good guess and fix it later. Check first what a bad guess could break.",
+    "focus": "7.92 7.78 7.75 353.48",
+    "anchors": {
+      "1 Section 1, introduction": "1. Introduction",
+      "3 Section 3.1, one command at a time": "3.1. Problem Formulation",
+      "4 Section 3.2, forecast the next move": "3.2. Speculative Forecasting",
+      "4 Section 3.3, correct it": "3.3. Command Correction",
+      "5 Section 3.4, blend the motion": "3.4. Motion Blending",
+      "7 Table 1, time and success": "7.92 7.78 7.75 353.48",
+      "7 Table 2, time standing still": "Table 2. Idle time on LIBERO",
+      "8 Table 4, how good the guesses are": "Exact token match 2,484 5.80%",
+      "6 Section 4.1, what was timed": "4.1. Experimental Setup",
+      "8 Section 5, limitations": "Limitations. Command Correction can quickly revise"
+    }
+  },
+  "2612.34071": {
+    "version": "2612.34071v1",
+    "page": 8,
+    "idea": "A robot agent practices in a simulated copy of the real scene, writes down what worked, and starts the real task with those notes.",
+    "title": "Robot moves over four tasks",
+    "unit": "moves",
+    "values": [
+      [
+        "No practice notes",
+        "121"
+      ],
+      [
+        "Notes from CoSiT",
+        "46"
+      ]
+    ],
+    "result": "With notes from simulated practice the robot needed 46 moves over four tasks. Without them it needed 121.",
+    "limit": "Each task was run once per condition. Notes from practice on the real robot did better on three of the four tasks.",
+    "takeaway": "Let a system practice in a safe copy and keep its notes. Repeat the real test before you trust the gain.",
+    "focus": "segment count fell from 121 to 46",
+    "anchors": {
+      "1 Section 1, introduction": "1. Introduction",
+      "2 Section 3, paired recordings": "3. Dataset",
+      "4 Section 4.1, build the scene": "4.1. VLM-guided physical scene construction",
+      "4 Section 4.2, make it look real": "4.2. Proxy-conditioned video rendering",
+      "5 Section 4.3, carry the notes over": "4.3. Sim-to-real context transfer",
+      "8 Table 2, the real robot": "segment count fell from 121 to 46",
+      "7 Table 1, how real the video looks": "Table 1. Quantitative comparisons.",
+      "9 Table 3, a simpler guide picture": "Table 3. Ablation of the physical proxy.",
+      "8 Section 5.3, what was compared": "5.3. Sim-to-real transfer",
+      "9 Section 6, conclusion": "6. Conclusion"
+    }
+  },
+  "2612.29342": {
+    "version": "2612.29342v1",
+    "page": 12,
+    "idea": "SwiftWAM imagines the next 8 frames closely and a few distant ones roughly. It updates that plan with one pass per step, so a small model can control a robot quickly.",
+    "title": "Success on 50 simulated two-arm tasks",
+    "unit": "%",
+    "values": [
+      [
+        "11.9M world model",
+        "44.07"
+      ],
+      [
+        "79.0M",
+        "70.82"
+      ],
+      [
+        "79.0M, no far frames",
+        "59.03"
+      ],
+      [
+        "483.0M",
+        "76.95"
+      ]
+    ],
+    "result": "Success rises from 44.07% at 11.9M parameters to 70.82% at 79.0M and 76.95% at 483.0M. Without far frames, the 79.0M model reaches 59.03%.",
+    "limit": "These are simulated tasks. The sizes count the world model only, without the action model or the frozen image and text readers.",
+    "takeaway": "Before you make a model bigger, check whether it sees far enough ahead.",
+    "focus": "near-only models reach only 59.03% at 79.0M",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "4 Section 3.1, two small models": "3.1 Model Architecture",
+      "5 Section 3, near and far frames": "Rolling Flow-Matching Training.",
+      "7 Section 3.3, act first": "3.3 Recipe and Deployment",
+      "12 Section 5.1, six sizes and a cut": "near-only models reach only 59.03% at 79.0M",
+      "8 Table 1, against other models": "SwiftWAM <3D> 85.36 72.10 78.73",
+      "15 Table 5, speed": "SwiftWAM-Async (1-IDM, TRT FP8+dedup)",
+      "10 Section 4.5, a real robot": "4.5 Real-Robot Deployment",
+      "14 Section 5.5, timing": "5.5 Deployment Efficiency"
+    }
+  },
+  "2612.31362": {
+    "version": "2612.31362v1",
+    "page": 154,
+    "idea": "Spatial intelligence is a loop: build a picture of the space, keep it current, use it to act, and look again. The handbook sorts a whole field around that loop.",
+    "title": "Wrong labels found in three picture benchmarks",
+    "unit": "%",
+    "values": [
+      [
+        "RefCOCO",
+        "14"
+      ],
+      [
+        "RefCOCO+",
+        "24"
+      ],
+      [
+        "RefCOCOg",
+        "5"
+      ]
+    ],
+    "result": "An audit cited in the handbook found label errors in 14% of RefCOCO, 24% of RefCOCO+ and 5% of RefCOCOg.",
+    "limit": "The handbook reports this audit from another paper. It is one example and not a measure of the whole field.",
+    "takeaway": "Before you trust a high score, look at the answer key and try the test with the picture or the question scrambled.",
+    "focus": "an audit found label errors in 14%, 24%, and 5%",
+    "anchors": {
+      "3 Preface, why a handbook": "The immediate motivation is a long-standing fragmentation.",
+      "4 Preface, the five parts": "The volume proceeds in five parts.",
+      "29 Figure 1.2, five eras": "Figure 1.2: The historical evolution",
+      "45 Section 2.2, the definition": "2.2 Defining A Spatial Intelligence Framework",
+      "48 Section 2.2.2, keeping the picture current": "Dynamic Interaction and World State Evolution.",
+      "446 Section 15.3, when beliefs go stale": "15.3 Persistent World States",
+      "154 Section 6.5.2, errors in the answers": "an audit found label errors in 14%, 24%, and 5%",
+      "447 Section 15.3, keeping track of state": "rule-required outcome in 92% of pairs",
+      "453 Section 16.2, what is not measured": "16.2 Benchmarking Gaps",
+      "445 Section 15.2, knowing is not using": "15.2 Representation and State Sufficiency",
+      "454 Section 16.2, borrow from psychology": "construct validity through agreement",
+      "451 Section 16.1, open gaps": "16.1 Research Gaps along the Loop"
+    }
+  },
+  "2612.32326": {
+    "version": "2612.32326v1",
+    "page": 13,
+    "idea": "A judge agent uses each finished app like a person would. It scores whether the app works separately from how it looks.",
+    "title": "Usable apps by difficulty, nine models together",
+    "unit": "%",
+    "values": [
+      [
+        "Level 1, easiest",
+        "91.3"
+      ],
+      [
+        "Level 2",
+        "91.9"
+      ],
+      [
+        "Level 3",
+        "79.0"
+      ],
+      [
+        "Level 4, hardest",
+        "61.1"
+      ]
+    ],
+    "result": "Across nine models, 91.3% of the easiest requests gave a usable app. For the hardest it was 61.1%.",
+    "limit": "The hardest level has only 22 tasks. An automatic judge gave the ratings, and it was more generous than people.",
+    "takeaway": "Test an app builder on your hardest request. The easy ones make every model look good.",
+    "focus": "usable delivery forms a high plateau across D1 (91.3%) and D2 (91.9%)",
+    "anchors": {
+      "1 Abstract": "184 tasks derived from anonymized real",
+      "4 Section 3, the tasks": "3 The MiaodaBench Task Suite",
+      "8 Section 4.1, building the app": "4.1 Bounded, Sealed Construction Rollout",
+      "9 Section 5.2, does it work?": "5.2 Usability Policy",
+      "10 Section 5.3, does it look good?": "5.3 Aesthetics Policy",
+      "12 Table 5, nine models": "Table 5: Main results on MiaodaBench",
+      "13 Section 7.1, harder requests": "usable delivery forms a high plateau across D1",
+      "11 Table 4, checked by people": "Table 4: Human assessment",
+      "10 Section 5.4, how people checked": "5.4 Human Assessment",
+      "16 Section 8, limits": "8 Discussion and Limitations"
+    }
+  },
+  "2612.35477": {
+    "version": "2612.35477v1",
+    "page": 8,
+    "idea": "SyncStream makes two camera views together in small pieces. A short memory keeps it fast, and a reward teaches the second camera to stand in the right place.",
+    "title": "How far off is the second camera?",
+    "unit": "degrees",
+    "values": [
+      [
+        "Slow teacher",
+        "9.17"
+      ],
+      [
+        "Fast student",
+        "7.84"
+      ],
+      [
+        "With the angle reward",
+        "5.49"
+      ],
+      [
+        "Final model",
+        "6.02"
+      ]
+    ],
+    "result": "Rotation error fell from 7.84 degrees to 5.49 with the angle reward. The final model, after a repair of picture quality, has 6.02.",
+    "limit": "Two cameras at a fixed angle, tested on 100 prompts. The final model also shows less motion than the student before it.",
+    "takeaway": "When a reward improves one score, look at the others. Something else may have paid for it.",
+    "focus": "RotErr ↓ 9.17 11.36 7.84 5.49 6.02",
+    "anchors": {
+      "1 Section 1, introduction": "1. Introduction",
+      "3 Section 3, what goes in": "3. Method",
+      "4 Section 3.2, small pieces and memory": "3.2. Stage 2: Few-step AR model",
+      "5 Section 3.3, reward the right angle": "3.3. Stage 3: Cross-View GRPO",
+      "6 Section 3.4, repair the picture": "3.4. Stage 4: Frame-quality DMD",
+      "8 Table 4, stage by stage": "9.17 11.36 7.84 5.49 6.02",
+      "6 Table 2, against other methods": "Table 2. Text-to-multi-view video",
+      "8 Table 5, long videos": "Table 5. Two-view streaming",
+      "7 Section 4.2, how it was tested": "4.2. Evaluation protocol",
+      "9 Section 5, limits": "5. Conclusion"
+    }
   }
 }

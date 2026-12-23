@@ -1,0 +1,230 @@
+{
+  "id": "hidden-positives",
+  "title": "Hidden Positives",
+  "full": "Hidden Positives: Why Code Retrieval Benchmarks Underestimate Model Quality",
+  "authors": "Maria Ivanova, Vitaly Kadulin, Dmitrii Babaev · 2026",
+  "arxiv": "2612.33656",
+  "pdf": "https://arxiv.org/pdf/2612.33656",
+  "topic": "evaluation",
+  "blurb": "A code search returns a correct function and gets marked wrong, because the answer key lists only one. How often does that happen?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Question the answer key",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Table 1, labels against a judge",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "The judge marked 1,824 pairs as relevant. The benchmarks had labeled 1,543 of them, or 84.6%, as wrong.",
+          2,
+          "candidates as relevant, of which 1,543 (84.6%) have an original negative label"
+        ]
+      ],
+      "aid": "You search for “sort a list of dates” and the tool returns a function that does it. The benchmark says it is wrong, because its answer key holds a different function.\n\nThere are many ways to write the same function, and most benchmarks list just one. Any other correct answer counts as a miss. The authors call these **hidden positives**.\n\nThey took 11,861 pairs of a question and a piece of code from six benchmarks and asked a language model whether the code answers the question.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What is a hidden positive?",
+        "why": "The code does the job. The answer key just does not know it.",
+        "choices": [
+          [
+            "A question with no answer.",
+            false
+          ],
+          [
+            "A function nobody has written yet.",
+            false
+          ],
+          [
+            "A correct result that the benchmark labels as wrong.",
+            true
+          ],
+          [
+            "A wrong result ranked first.",
+            false
+          ]
+        ],
+        "hint": "The word “hidden” is about the label."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Label the results again",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 3, checking the judge",
+          3
+        ],
+        [
+          "Section 3, building MegaCode",
+          5
+        ],
+        [
+          "Table 6, the scoring rule",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "People reviewed the disputed pairs and confirmed 1,437 of them, or 93.1%.",
+          3,
+          "We confirmed 1,437 of these pairs (93.1%) as relevant."
+        ],
+        [
+          "The training set has 192.9M pairs left after filtering.",
+          6,
+          "yields a curated MegaCode corpus containing 192.9M positive pairs"
+        ]
+      ],
+      "aid": "The authors have a language model label every result in each system’s top ten. The same rules apply to all six benchmarks.\n\nThe score is **MRR@10**. For each question, take 1 divided by the rank of the first correct result, then average. A correct result at rank 1 earns 1, at rank 2 earns 1 ÷ 2, and at rank 5 earns 1 ÷ 5.\n\nSo a missing label costs a lot. Suppose rank 1 is correct but unlabeled, and the listed answer sits at rank 5. The system deserves 1 and gets 0.2.\n\nThey also train their own search models, called MegaCode, on pairs that a filter judged to be good matches.",
+      "check": {
+        "kind": "number",
+        "prompt": "The result at rank 2 is correct but unlabeled. The labeled answer is at rank 10. What score does the old answer key give for this question?",
+        "why": "The key sees only the answer at rank 10, so it gives 1 ÷ 10 = 0.1. The fair score is 0.5.",
+        "answer": 0.1,
+        "tolerance": 0.001,
+        "hint": "The old key sees only the labeled answer."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "The judge called 1,824 results correct. How many of those had the benchmarks marked as wrong?",
+        "options": [
+          "About one in twenty.",
+          "More than four in five."
+        ],
+        "correct": 1,
+        "why": "1,543 of them, or 84.6%. When people checked those, they agreed with the judge 93.1% of the time."
+      },
+      "id": "results",
+      "title": "Compare under the new labels",
+      "minutes": 7,
+      "read": [
+        [
+          "Table 6, search quality",
+          8
+        ],
+        [
+          "Section 5, what helped",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "Filtering the training pairs added 1.7 points, from 83.78 to 85.51.",
+          9,
+          "semantic filtering improves average MRR@10 by 1.7 points (83.78 to 85.51)"
+        ],
+        [
+          "Under the original labels, MegaCode models are not always the best.",
+          8,
+          "the original labels but are not uniformly the best-performing models"
+        ]
+      ],
+      "aid": "With the new labels, the small 0.5B MegaCode model scores 88.2. Qwen3-Embedding-0.6B, a similar size, scores 84.8. Plain word matching (BM25) scores 55.4. The numbers are MRR@10 times 100, averaged over six benchmarks.\n\nBetter training data helped about as much as size. Filtering added 1.7 points and adding tricky wrong answers another 2.5. Growing the model from 0.5B to 7B added 2.3.\n\nThe labels matter to the ranking. Under the original ones, MegaCode does not always win.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why report results under both the old and the new labels?",
+        "why": "MegaCode leads under the new labels but not everywhere under the old ones. Readers need to see that.",
+        "choices": [
+          [
+            "The new labels are always perfect.",
+            false
+          ],
+          [
+            "The choice of labels can change which model looks best.",
+            true
+          ],
+          [
+            "The old labels run faster.",
+            false
+          ],
+          [
+            "The models are trained on both.",
+            false
+          ]
+        ],
+        "hint": "What would you miss with only one table?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Decide what the judge can settle",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 2, why not ask people",
+          5
+        ],
+        [
+          "Limitations",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "The authors say their judge is not perfect ground truth.",
+          10,
+          "Our LLM judge is not perfect ground truth"
+        ]
+      ],
+      "aid": "Missing labels are an old problem in search. This paper measures how common they are in code search, then builds both a scoring method and training data around the finding.\n\nThe judge has limits too. People rejected about 7% of its disputed picks. It also turned down 67 answers that the original keys had called correct. Only the top ten results are labeled, so correct code further down stays unseen.\n\nThe authors propose the new rules and also build the model that does well under them. An outside test would make the result stronger.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Your team’s search tool scores poorly on a public benchmark. What is a good first step?",
+        "why": "A few minutes of reading shows whether the tool or the answer key is at fault.",
+        "choices": [
+          [
+            "Read some of the top results that were marked wrong.",
+            true
+          ],
+          [
+            "Assume that every miss is mislabeled.",
+            false
+          ],
+          [
+            "Train a larger model at once.",
+            false
+          ],
+          [
+            "Delete the hard questions.",
+            false
+          ]
+        ],
+        "hint": "Look at the misses before you fix them."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "The result at rank 1 is correct but unlabeled. The labeled answer is at rank 4. How much score does the question lose under the old key?",
+        "why": "The fair score is 1 and the old key gives 1 ÷ 4 = 0.25, so 0.75 is lost.",
+        "answer": 0.75,
+        "tolerance": 0.001,
+        "hint": "Fair score minus the score given."
+      }
+    }
+  ],
+  "submitted": "2026-12-20",
+  "tags": [
+    "llm"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

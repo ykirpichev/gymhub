@@ -1,0 +1,231 @@
+{
+  "short": "MiaodaBench",
+  "topic": "evaluation",
+  "blurb": "An agent built you an app. It starts and looks fine. A test that clicks every button finds out whether you could use it.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Judge the app, not the code",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Abstract",
+          "page": 1,
+          "find": "MiaodaBench provides (i) 184 tasks derived from anonymized real"
+        },
+        {
+          "label": "Section 3, the tasks",
+          "page": 4,
+          "find": "3 The MiaodaBench Task Suite"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The benchmark has 184 tasks based on real user requests.",
+          "page": 1,
+          "quote": "184 tasks derived from anonymized real"
+        }
+      ],
+      "aid": "You describe an app in a paragraph and an agent builds it. Did it do a good job?\n\nReading the code does not tell you. A screenshot does not either, because the “Save” button may do nothing. You have to use the app.\n\nMiaodaBench has 184 requests for web apps, tools, games, mini programs and mobile apps. Nine models build them, and a judge tries out the result.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why is a screenshot a weak test of an app?",
+        "choices": [
+          [
+            "It cannot show whether the buttons work.",
+            true
+          ],
+          [
+            "It takes too long to make.",
+            false
+          ],
+          [
+            "It shows too much of the code.",
+            false
+          ],
+          [
+            "Apps have no pictures.",
+            false
+          ]
+        ],
+        "why": "A screenshot shows how the first page looks. Using the app is a separate question.",
+        "hint": "What happens after a click?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Click first, then score",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 4.1, building the app",
+          "page": 8,
+          "find": "4.1 Bounded, Sealed Construction Rollout"
+        },
+        {
+          "label": "Section 5.2, does it work?",
+          "page": 9,
+          "find": "5.2 Usability Policy: Three Levels over Real Interaction"
+        },
+        {
+          "label": "Section 5.3, does it look good?",
+          "page": 10,
+          "find": "5.3 Aesthetics Policy and Dual-Axis Aggregation"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Each app is rated unusable, basically usable or excellent.",
+          "page": 9,
+          "quote": "mapping each application to three discrete tiers: unusable, basically usable, and excellent"
+        },
+        {
+          "text": "A page with no flaws and no highlights already scores 76.60 for looks.",
+          "page": 10,
+          "quote": "defects but zero deliberate visual highlights attains a structural baseline mean of 36/47"
+        }
+      ],
+      "aid": "A judge agent opens the finished app in a browser. It clicks through pages, fills in forms and reloads to see whether data was saved. If a main task cannot be finished, the app is **unusable**, however good it looks.\n\nLooks are scored on their own, with a list of 47 items. 36 ask whether a flaw was avoided. The other 11 ask for something done especially well.\n\nThis makes the score easy to misread. A plain page with no flaws and no highlights earns 36 of 47, which is 76.60 out of 100. A score in the high 70s is therefore quite ordinary.",
+      "check": {
+        "kind": "number",
+        "prompt": "A page has 4 flaws and 6 highlights. How many of the 47 items does it earn?",
+        "answer": 38,
+        "tolerance": 0.01,
+        "why": "It avoids 36 − 4 = 32 flaws and earns 6 highlights, so 32 + 6 = 38.",
+        "hint": "Two groups of items, added together."
+      }
+    },
+    {
+      "id": "results",
+      "title": "See which question each score answers",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Table 5, nine models",
+          "page": 12,
+          "find": "Table 5: Main results on MiaodaBench"
+        },
+        {
+          "label": "Section 7.1, harder requests",
+          "page": 13,
+          "find": "7.1 Difficulty Stratification and the D4 Capability Cliff"
+        },
+        {
+          "label": "Table 4, checked by people",
+          "page": 11,
+          "find": "Table 4: Human assessment of the automatic evaluator"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Usable apps fall from 91.3% on the easiest requests to 61.1% on the hardest.",
+          "page": 13,
+          "quote": "usable delivery forms a high plateau across D1 (91.3%)"
+        },
+        {
+          "text": "People and the judge agreed on 162 of 184 apps, or 88.04%.",
+          "page": 11,
+          "quote": "applications (88.04%), with 22 disagreements (11.96%)"
+        }
+      ],
+      "aid": "No model wins everything. Qwen3.8-Max builds the most excellent apps, 60.9%. Kimi K3 builds the most usable ones, 91.3%. Qwen3.8-Flash has the best looks.\n\nEasy requests hide the differences. On the easiest level, 91.3% of apps are usable and all nine models are within 8.5 points of each other. On the hardest, 61.1% are usable and the gap is 45.5 points, though that level has only 22 tasks.\n\nThe judge is a little generous. People checked every app from one model and agreed 88.04% of the time. In 19 of the 22 disagreements, the judge passed an app that people had failed.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The judge says 91.3% of a model’s apps are usable. What does the human check suggest?",
+        "choices": [
+          [
+            "The true share is probably somewhat lower.",
+            true
+          ],
+          [
+            "The true share is probably higher.",
+            false
+          ],
+          [
+            "The judge and people always agree.",
+            false
+          ],
+          [
+            "Usable apps always look good.",
+            false
+          ]
+        ],
+        "why": "Most disagreements went the same way: the judge passed apps that people failed.",
+        "hint": "Which way did the mistakes go?"
+      },
+      "prediction": {
+        "prompt": "On easy requests, nine models are within 8.5 points of each other. What happens on the hardest?",
+        "options": [
+          "The gap grows to 45.5 points.",
+          "The gap nearly closes."
+        ],
+        "correct": 0,
+        "why": "Usable rates there run from 40.9% to 86.4%. Easy tasks could not separate the models."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Choose the score you need",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 5.4, how people checked",
+          "page": 10,
+          "find": "5.4 Human Assessment of Automatic Evaluation"
+        },
+        {
+          "label": "Section 8, limits",
+          "page": 16,
+          "find": "8 Discussion and Limitations"
+        }
+      ],
+      "claims": [
+        {
+          "text": "People checked the apps of only one model, under one version of the judge.",
+          "page": 16,
+          "quote": "Our human audit covers all 184 outputs of a single strong builder"
+        }
+      ],
+      "aid": "Other benchmarks run code or compare screenshots. This one uses the app the way a person would and keeps “works” apart from “looks good”.\n\nKeep a few things in mind. The authors work at Baidu, which runs the Miaoda app builder that the tasks come from. The judge is a single model. People checked its verdicts on Kimi K3’s apps only.\n\nThe paper also reports 98.91% for judging looks. That is not agreement with people who scored from scratch. Reviewers looked only at flagged items and corrected them.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You need a simple tool that never loses data. Which score matters most?",
+        "choices": [
+          [
+            "The share of usable apps on hard requests.",
+            true
+          ],
+          [
+            "The average score for looks.",
+            false
+          ],
+          [
+            "The lowest price per app.",
+            false
+          ],
+          [
+            "The number of highlights.",
+            false
+          ]
+        ],
+        "why": "Saving data is part of being usable, and hard requests show whether that holds up.",
+        "hint": "Works, or looks good?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A page has 7 flaws and 3 highlights. How many of the 47 items does it earn?",
+        "answer": 32,
+        "tolerance": 0.01,
+        "why": "It avoids 36 − 7 = 29 flaws and earns 3 highlights, so 29 + 3 = 32.",
+        "hint": "Start from 36, not from 47."
+      }
+    }
+  ]
+}

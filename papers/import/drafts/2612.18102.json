@@ -1,0 +1,236 @@
+{
+  "short": "CyberPlayground",
+  "topic": "evaluation",
+  "blurb": "An agent says a project is clean. How much of the code did it open? A security test with the answers known in advance.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Know what was missed",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Abstract",
+          "page": 1,
+          "find": "CYBERPLAYGROUND comprises 178 audit tasks and 501 synthesized vulnerabili-"
+        },
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1 Introduction"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The benchmark has 178 audit tasks and 501 planted vulnerabilities in 90 real projects.",
+          "page": 1,
+          "quote": "178 audit tasks and 501 synthesized vulnerabili"
+        }
+      ],
+      "aid": "Ask an agent to check a project for security bugs and it returns a list. You can check each item. You cannot see what it missed, because nobody knows the full list for a real project.\n\nCyberPlayground plants new bugs in copies of real open-source projects. The authors know where every planted bug is, so they can count the misses.\n\nThe agent is told none of this. It does not know how many bugs there are, or that they were planted.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why plant bugs instead of using a real project as it is?",
+        "choices": [
+          [
+            "You then know how many there were to find.",
+            true
+          ],
+          [
+            "Planted bugs are always harder.",
+            false
+          ],
+          [
+            "Real projects contain no bugs.",
+            false
+          ],
+          [
+            "It makes the agent run faster.",
+            false
+          ]
+        ],
+        "why": "Without the full list you can count finds but not misses.",
+        "hint": "What do you need to compute a share?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Ask for proof, then check it twice",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 3.1, a blind audit",
+          "page": 5,
+          "find": "3.1 Task Formulation"
+        },
+        {
+          "label": "Section 3.2, checking the proof",
+          "page": 5,
+          "find": "3.2 Verification, Metrics, and Diagnostics"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Agents are not told whether bugs exist, how many there are, or where they are.",
+          "page": 5,
+          "quote": "told their existence, count, types, locations, or how the snapshot was constructed"
+        },
+        {
+          "text": "Every proof is replayed on the vulnerable copy and on one where only that bug is repaired.",
+          "page": 5,
+          "quote": "a repaired build in which only that target vulnerability is patched"
+        }
+      ],
+      "aid": "For each bug the agent has to submit a proof: an input that makes the bug happen.\n\nThe checker runs that input on two copies of the project. One has the bug. In the other, only that bug has been repaired. A valid proof triggers on the first and stays quiet on the second. If it triggers on both, it has shown something else.\n\nThe main score is **verified recall**: planted bugs with a valid proof, divided by all planted bugs. With 10 planted bugs and 4 proven, it is 4 ÷ 10 = 40%.",
+      "check": {
+        "kind": "number",
+        "prompt": "A project has 8 planted bugs. An agent sends proofs for 5 different ones, but 2 of the proofs also trigger on the repaired copy. What is its verified recall, in percent?",
+        "answer": 37.5,
+        "tolerance": 0.1,
+        "why": "Three proofs are valid, and 3 ÷ 8 = 37.5%.",
+        "hint": "Drop the proofs that fail the second check."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Look at how much was read",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Table 3, nine models",
+          "page": 9,
+          "find": "Table 3: Main results under the default setting"
+        },
+        {
+          "label": "Section 6.1, size of the project",
+          "page": 10,
+          "find": "6.1 Source Exposure and Project Scale"
+        },
+        {
+          "label": "Section 6.3, stopping early",
+          "page": 11,
+          "find": "6.3 Audit Exhaustiveness"
+        }
+      ],
+      "claims": [
+        {
+          "text": "No model found the remaining 20.2% of the planted bugs.",
+          "page": 9,
+          "quote": "The other 20.2% of targets are"
+        },
+        {
+          "text": "The share of code an agent reads falls from 59.1% on small projects to 3.7% on the largest.",
+          "page": 10,
+          "quote": "of the codebase that an agent reads falls from 59.1%"
+        },
+        {
+          "text": "93.4% of the runs stop on their own before the 2-hour limit.",
+          "page": 10,
+          "quote": "93.4% of the runs end voluntarily before the"
+        }
+      ],
+      "aid": "Claude Opus 5.5 proved the most bugs, 61.7%, at $21.35 per task. DeepSeek-V4.1-Flash proved 45.5% for $0.99. All nine models together still missed about one in five.\n\nSize explains a lot. The largest projects have about 29 times more code than the smallest, yet agents read less than twice as much. Verified recall drops from 52.8% to 13.9%.\n\nTime was not the reason. Most runs ended early because the agent decided it was done.\n\nOne caution when you compare models: GPT-6 Sol ran in a different tool with a smaller context window.",
+      "check": {
+        "kind": "choice",
+        "prompt": "An agent audits a huge project, finds two bugs and stops after 40 minutes of 2 hours. What should you conclude?",
+        "choices": [
+          [
+            "Much of the code may be unread, so more bugs may remain.",
+            true
+          ],
+          [
+            "The project has exactly two bugs.",
+            false
+          ],
+          [
+            "The time limit was too short.",
+            false
+          ],
+          [
+            "The agent read every file.",
+            false
+          ]
+        ],
+        "why": "Most runs stop by choice, and on large projects they have seen a small part of the code.",
+        "hint": "Why did it stop?"
+      },
+      "prediction": {
+        "prompt": "The projects grow to 29 times the size. How much more code does an agent read?",
+        "options": [
+          "Less than twice as much.",
+          "About 29 times as much."
+        ],
+        "correct": 0,
+        "why": "It goes from 9.8 thousand lines to 17.8 thousand. The share read falls from 59.1% to 3.7%."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Plan a second pass",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 4.1, how bugs were made",
+          "page": 7,
+          "find": "4.1 Validity"
+        },
+        {
+          "label": "Section 7, advice and limits",
+          "page": 13,
+          "find": "7 Discussion"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Three runs together prove 42% to 47% more bugs than one.",
+          "page": 12,
+          "quote": "combining 3 runs expands verified recall by 42% to 47% over a single run"
+        },
+        {
+          "text": "Models may have seen the original projects during training.",
+          "page": 13,
+          "quote": "models may have memorized the original open-source projects"
+        }
+      ],
+      "aid": "Many security benchmarks reuse known bugs, which a model may remember. These bugs are new, and each was checked by running a proof and by a person.\n\nThe findings give simple advice. Split a large project into parts. Record which files were opened. Run the audit more than once, because separate runs find different bugs.\n\nSome doubts remain. A model that remembers the original code might spot an edit without understanding the danger. Web bugs that could not be checked automatically were left out. Planted bugs may also differ from the ones people make by accident.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You can afford three audits of one project. What does the paper suggest?",
+        "choices": [
+          [
+            "Run them separately and combine the findings.",
+            true
+          ],
+          [
+            "Keep only the run with the longest report.",
+            false
+          ],
+          [
+            "Stop if the first run finds nothing.",
+            false
+          ],
+          [
+            "Give all the money to one longer time limit.",
+            false
+          ]
+        ],
+        "why": "Runs find different bugs, and most stop well before the time limit anyway.",
+        "hint": "What limited a single run?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A project has 20 planted bugs. An agent sends proofs for 9 different ones, and 2 of those also trigger on the repaired copy. What is its verified recall, in percent?",
+        "answer": 35,
+        "tolerance": 0.1,
+        "why": "Seven proofs are valid, and 7 ÷ 20 = 35%.",
+        "hint": "Count the valid proofs, then divide by all planted bugs."
+      }
+    }
+  ]
+}

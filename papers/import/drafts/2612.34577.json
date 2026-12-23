@@ -1,0 +1,226 @@
+{
+  "short": "LLScenes",
+  "topic": "vision",
+  "blurb": "A 3D scan shows a chair but will not let you move it. An agent rebuilt 2,000 real places as Blender scenes you can edit.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Make the chair move",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Section 5, conclusion",
+          "page": 8,
+          "find": "5 Conclusion"
+        }
+      ],
+      "claims": [
+        {
+          "text": "A video can show a closed door from many angles without telling you how far it will swing.",
+          "page": 1,
+          "quote": "A video can show a closed door from many angles."
+        }
+      ],
+      "aid": "Methods such as NeRF and Gaussian splatting can show a real room from new angles. The result is usually one block of visual data. The chair is part of the picture, and you cannot pick it up.\n\nA robot simulator needs separate objects. So does an artist who wants to move a table.\n\nLLScenes offers 2,000 real places rebuilt in Blender, a 3D editing program. Half are indoors and half outdoors. Every object has its own shape.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why is a scan that looks perfect not enough for moving a chair?",
+        "choices": [
+          [
+            "The chair is not stored as a separate object.",
+            true
+          ],
+          [
+            "Its colors are too accurate.",
+            false
+          ],
+          [
+            "A scan has no viewpoint.",
+            false
+          ],
+          [
+            "Chairs cannot be photographed.",
+            false
+          ]
+        ],
+        "why": "To move something you need to know where it ends and the room begins.",
+        "hint": "Looks and parts are different things."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Write the room as a program",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 3, how scenes are built",
+          "page": 3,
+          "find": "3 Dataset Construction"
+        },
+        {
+          "label": "Section 3.3, preview and fix",
+          "page": 4,
+          "find": "3.3 Rendering and Iterative Refinement"
+        },
+        {
+          "label": "Section 3.4, a person checks",
+          "page": 4,
+          "find": "3.4 Quality Control and Human Review"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Each scene goes through at least two rounds of previews.",
+          "page": 4,
+          "quote": "and floating geometry. We require at least two preview rounds."
+        },
+        {
+          "text": "A person watches the finished video next to the original.",
+          "page": 4,
+          "quote": "Once the agent approves a scene, a human reviewer watches the rendered"
+        }
+      ],
+      "aid": "An agent studies the photos and writes a Python script that builds the scene in Blender. It then renders the scene from the original camera positions and compares the pictures with the photos.\n\nPhotos alone can fool it. A wall may look right from the front and have a gap at the side. So some previews are taken slightly off the original path.\n\nA script makes repeated parts easy to change. Say a building has 40 windows and their size needs 2 corrections. By hand that is 40 × 2 = 80 edits. With one shared size in the script it is 2.",
+      "check": {
+        "kind": "number",
+        "prompt": "A fence has 30 posts that share one height setting in the script. The height needs 3 corrections. How many separate edits does the shared setting avoid?",
+        "answer": 87,
+        "tolerance": 0.01,
+        "why": "Post by post it takes 30 × 3 = 90 edits. The shared setting takes 3, so 87 are avoided.",
+        "hint": "Count both ways, then subtract."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Measure the match",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Section 4.3, how close it gets",
+          "page": 7,
+          "find": "PSNR averages 17.96dB"
+        },
+        {
+          "label": "Section 4.3, side by side",
+          "page": 5,
+          "find": "4.3 Modeling Quality"
+        },
+        {
+          "label": "Figure 5, all the scores",
+          "page": 6,
+          "find": "CD-scene (cm)"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Indoor scenes average 17.96 dB when compared with their photos.",
+          "page": 7,
+          "quote": "Across indoor scenes, PSNR averages 17.96dB"
+        }
+      ],
+      "aid": "**PSNR** compares two pictures pixel by pixel, and higher is closer. The indoor scenes average 17.96 dB. The middle half fall between 16.64 and 19.06. For photos that is a loose match: the layout is right, but many pixels differ.\n\nThe shapes do better. Where a laser scan exists, its surface lies 2.02 cm from the model on average. For 77.80% of the pixels checked, the depth is within 5 cm.\n\nFigure 5 also shows SimNet++, an earlier dataset. Do not read it as a race. SimNet++ was scored on photos kept aside, on nine scenes. LLScenes was scored on the photos its agent had used.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why are the LLScenes and SimNet++ scores in Figure 5 not a fair race?",
+        "choices": [
+          [
+            "One was scored on photos its agent had seen and the other on photos kept aside.",
+            true
+          ],
+          [
+            "One uses color and the other does not.",
+            false
+          ],
+          [
+            "SimNet++ has no scores.",
+            false
+          ],
+          [
+            "LLScenes has only nine scenes.",
+            false
+          ]
+        ],
+        "why": "Matching a photo you worked from is easier than matching one you never saw.",
+        "hint": "Which pictures were used for the test?"
+      },
+      "prediction": {
+        "prompt": "The rebuilt rooms are compared with laser scans. How far is the scan’s surface from the model on average?",
+        "options": [
+          "About 2 centimeters.",
+          "About half a meter."
+        ],
+        "correct": 0,
+        "why": "The average is 2.02 cm, over the 951 scenes that have public scans."
+      }
+    },
+    {
+      "id": "new",
+      "title": "See what is still missing",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 4.4, moving things",
+          "page": 7,
+          "find": "4.4 Editability and Simulation"
+        },
+        {
+          "label": "Section 5, limitations",
+          "page": 8,
+          "find": "Limitations. We evaluate static geometry and appearance."
+        }
+      ],
+      "claims": [
+        {
+          "text": "The release has no systematic labels for joints, motion limits or physical properties.",
+          "page": 8,
+          "quote": "parts, but the release lacks systematic annotations of joints, motion limits, and physical properties"
+        }
+      ],
+      "aid": "Agents had built 3D scenes before. The new part is the scale, with 2,000 real places, each checked by a person. The authors put the model cost at about $10 per scene, before that review.\n\nThe scenes are not ready for physics. In one restroom the doors turn on their hinges. The release does not say how heavy things are, how far a drawer opens or how slippery the floor is.\n\nThe tests cover how a still scene looks and measures. They do not test whether a robot trained in these rooms would do better in real ones.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You want a robot to learn to open drawers in these rooms. What must you add?",
+        "choices": [
+          [
+            "How each drawer slides, how far, and how heavy it is.",
+            true
+          ],
+          [
+            "The color of the walls.",
+            false
+          ],
+          [
+            "The original camera path.",
+            false
+          ],
+          [
+            "Separate shapes for the objects.",
+            false
+          ]
+        ],
+        "why": "The shapes, colors and camera paths are included. Motion and physical properties are not.",
+        "hint": "What does the release leave out?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A hall has 25 lamps that share one brightness setting in the script. It needs 4 corrections. How many separate edits does the shared setting avoid?",
+        "answer": 96,
+        "tolerance": 0.01,
+        "why": "Lamp by lamp it takes 25 × 4 = 100 edits. The shared setting takes 4, so 96 are avoided.",
+        "hint": "Shared settings are changed once per correction."
+      }
+    }
+  ]
+}
