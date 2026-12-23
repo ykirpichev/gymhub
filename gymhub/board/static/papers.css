@@ -225,7 +225,7 @@ details.pr-summary { padding: 12px 20px; margin-bottom: 12px; }
 .paper-any { display: grid; gap: 8px; padding: 16px 20px; margin-bottom: 16px; }
 .paper-any label { display: grid; gap: 2px; }
 .paper-any-row { display: flex; gap: 10px; flex-wrap: wrap; }
-.paper-any-row input { flex: 1; min-width: 0; font-size: 15px; padding: 8px 10px; }
+.paper-any-row input { flex: 1; min-width: 0; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); }
 .paper-any p { margin: 0; }
 
 .paper-predict { padding: 16px; margin: 10px 0 18px; background: var(--wash); border-radius: 12px; }

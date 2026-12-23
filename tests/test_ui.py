@@ -507,6 +507,10 @@ def test_paper_lessons():
     _check_static_ui("check_paper_lessons.cjs")
 
 
+def test_paper_agent():
+    _check_static_ui("check_paper_agent.cjs")
+
+
 def test_paper_study():
     _check_static_ui("check_paper_study.cjs")
 
