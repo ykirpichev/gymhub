@@ -1,0 +1,272 @@
+{
+  "short": "INTELLECT-4",
+  "topic": "reports",
+  "blurb": "An open recipe for training a 284B agent with reinforcement learning, and a test that shows how much the program around the model matters.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Train on tasks that take hours",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 3,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Section 2, infrastructure",
+          "page": 4,
+          "find": "2 Post-Training Infrastructure"
+        }
+      ],
+      "claims": [
+        {
+          "text": "One training run of an agent on a task can last up to 48 hours.",
+          "page": 4,
+          "quote": "span hundreds of thousands of tokens and run for up to 48 hours"
+        },
+        {
+          "text": "The model starts from DeepSeek-V4-Flash-Base and has 284B parameters, of which 13B are active.",
+          "page": 3,
+          "quote": "Mixture-of-Experts (MoE) model with 284B total and 13B active parameters"
+        }
+      ],
+      "aid": "Reinforcement learning lets a model attempt a task, scores the attempt and nudges the model toward what worked. Each attempt is called a **rollout**. For a short math problem it takes seconds. For an agent that edits code and runs tests it can take hours.\n\nIf training waits for every rollout in a batch, hundreds of GPUs sit idle until the slowest one ends. If training moves on without waiting, the late rollouts come from an older version of the model.\n\nPrime Intellect chose not to wait. Most of the report explains how to keep learning from slightly outdated attempts without the training falling apart.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why is waiting for every rollout so costly when training agents?",
+        "choices": [
+          [
+            "The slowest task holds up all the GPUs.",
+            true
+          ],
+          [
+            "Short tasks give no reward.",
+            false
+          ],
+          [
+            "The model forgets finished tasks.",
+            false
+          ],
+          [
+            "Every rollout needs its own copy of the training data.",
+            false
+          ]
+        ],
+        "why": "Agent tasks vary from minutes to many hours, so a batch is as slow as its slowest member.",
+        "hint": "Who waits for whom?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Correct for old attempts and charge for tokens",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 2.1, no stage waits",
+          "page": 6,
+          "find": "No stage in this loop waits for another."
+        },
+        {
+          "label": "Section 3.4.1, training stability",
+          "page": 22,
+          "find": "3.4.1 Loss and Training Stability"
+        },
+        {
+          "label": "Section 3.4.2, length penalty",
+          "page": 23,
+          "find": "3.4.2 Length Penalty"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Rollouts that started more than 64 training steps ago are dropped.",
+          "page": 6,
+          "quote": "with the policy version that dispatched it and drop any rollout dispatched more than 64 steps before"
+        },
+        {
+          "text": "Replaying the sampler’s choice of experts cuts the mismatch between trainer and sampler by 60%.",
+          "page": 22,
+          "quote": "for each token in the KV cache and the trainer replays those exact routes"
+        },
+        {
+          "text": "Each reasoning effort has its own price per token: 4.7 × 10−6 at low, 2.8 × 10−6 at high and 0.5 × 10−6 at max.",
+          "page": 23,
+          "quote": "per cost token at low, 2.8 × 10−6 at high, and 0.5 × 10−6 at max"
+        }
+      ],
+      "aid": "**Old attempts.** Each rollout is stamped with the model version that started it, and very old ones are thrown away. For the rest, the trainer replays the sampler’s choices: which tokens were allowed, and which experts handled them. Tokens whose probability has changed too much are masked out of the loss.\n\n**Length.** One model learns three effort levels. The reward is the task score minus a price for tokens. An output token counts fully and a new input token counts half. The price is highest at low effort.\n\nTake a solved task, worth 1, that cost 100,000 tokens. At low effort the charge is 0.47, leaving 0.53. At max effort it is 0.05, leaving 0.95. The same long answer is a poor deal at low effort and a good one at max.\n\n(This is simplified. The paper charges only when some attempts at a task succeed and others fail, and rescales the price to match.)",
+      "check": {
+        "kind": "number",
+        "prompt": "At high effort the price is 2.8 per million tokens. A solved task, worth 1, cost 200,000 tokens. What reward is left?",
+        "answer": 0.44,
+        "tolerance": 0.005,
+        "why": "The charge is 2.8 × 0.2 = 0.56, and 1 − 0.56 = 0.44.",
+        "hint": "200,000 is 0.2 million."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Keep the model, change the harness",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Table 6, all benchmarks",
+          "page": 24,
+          "find": "Table 6: Benchmark results."
+        },
+        {
+          "label": "Figure 14, one model in three harnesses",
+          "page": 26,
+          "find": "Figure 14: Harness Tax (Terminal-Bench subset)."
+        },
+        {
+          "label": "Section 3.4.3, progress during training",
+          "page": 23,
+          "find": "3.4.3 Training Results"
+        }
+      ],
+      "claims": [
+        {
+          "text": "INTELLECT-4 beats DeepSeek-V4-Flash-0731, trained from the same base, on 13 of 14 benchmarks.",
+          "page": 25,
+          "quote": "INTELLECT-4 outperforms DeepSeek-V4-Flash-0731 on 13 of the 14 benchmarks"
+        },
+        {
+          "text": "The comparison models ran in different harnesses, such as Claude Code, DeepSeek Harness and Pi.",
+          "page": 24,
+          "quote": "Comparison models run in production-grade harnesses with out-of-the-box context"
+        },
+        {
+          "text": "During training, the share of DeepSWE tasks solved at max effort rose from 38.0% to 56.6%.",
+          "page": 23,
+          "quote": "pass@1 rises from 38.0% to 56.6% at max"
+        }
+      ],
+      "aid": "The fairest rival is DeepSeek-V4-Flash-0731, which grew from the same base model. INTELLECT-4 wins 13 of 14 benchmarks. On APEX-Agents 1.1 it scores 64.3 against 55.3. The exception is Terminal-Bench 2.1, 81.0 against 82.7.\n\nNow look at Figure 14. A **harness** is the program that runs an agent: it passes along tool calls, results and memory. The authors ran the same INTELLECT-4 weights in three of them. Prime Agent, whose lightweight version it trained in, solved 71.6% of the tasks. Claude Code solved 66.7% and Pi 63.0%.\n\nSo a harness can move a score by several points. In Table 6 the models ran in different harnesses, which means each row compares a model and its harness together.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Model A scores 71 in its own harness and model B scores 66 in another. What do you know?",
+        "choices": [
+          [
+            "That A with its harness beat B with its harness.",
+            true
+          ],
+          [
+            "That A’s weights are better.",
+            false
+          ],
+          [
+            "That B’s harness is worse.",
+            false
+          ],
+          [
+            "That A was trained for longer.",
+            false
+          ]
+        ],
+        "why": "Two things changed at once. Figure 14 shows that a harness alone can move a score that far.",
+        "hint": "How many things differ between the two runs?"
+      },
+      "prediction": {
+        "prompt": "The same INTELLECT-4 weights run in three harnesses. How far apart are the best and worst pass rates?",
+        "options": [
+          "More than 8 points",
+          "Less than 2 points"
+        ],
+        "correct": 0,
+        "why": "Prime Agent reached 71.6% and Pi 63.0%, a gap of 8.6 points."
+      }
+    },
+    {
+      "id": "new",
+      "title": "See what the release lets others test",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 3.1.3, the agent harness",
+          "page": 15,
+          "find": "3.1.3 Agent Harness"
+        },
+        {
+          "label": "Table 7, safety results",
+          "page": 26,
+          "find": "Table 7: Safety results."
+        },
+        {
+          "label": "Section 5, limitations",
+          "page": 27,
+          "find": "5 Limitations"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The inference speedup of 3.37 times per GPU is measured against vLLM’s default setup on the same hardware.",
+          "page": 27,
+          "quote": "the output throughput per GPU of vLLM’s default setup on identical hardware"
+        },
+        {
+          "text": "The model handles text only. Images must first be converted by a tool.",
+          "page": 27,
+          "quote": "INTELLECT-4 is a text-only model. It reads and writes text"
+        }
+      ],
+      "aid": "The base model came from DeepSeek, and the paper credits earlier work for the main loss, the expert replay and the length penalty. The contribution is making them work together at this scale and releasing the weights with much of the software.\n\nThe model was also trained in the setting it will be used in. Its harness gives it a live Python session, so it can keep data in variables, call tools from code and hand work to sub-agents.\n\nThat makes the 71.6% hard to interpret. Prime Agent may simply be a better harness, or the model may be used to it. Running another model in all three would help separate the two. The cost axis is an estimate too, built from token counts and assumed prices rather than bills.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What would show whether Prime Agent helps other models as well?",
+        "choices": [
+          [
+            "Run a model that was not trained with it in all three harnesses.",
+            true
+          ],
+          [
+            "Run INTELLECT-4 for more training steps.",
+            false
+          ],
+          [
+            "Compare the harnesses’ code size.",
+            false
+          ],
+          [
+            "Add more benchmarks for INTELLECT-4.",
+            false
+          ]
+        ],
+        "why": "If the other model also does best in Prime Agent, the harness is good in general. If not, the gain comes from training together.",
+        "hint": "Which model has no habit to fall back on?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "The price per token doubles. Which attempts lose the most reward?",
+        "choices": [
+          [
+            "The long ones that were already expensive.",
+            true
+          ],
+          [
+            "The short ones.",
+            false
+          ],
+          [
+            "All of them equally.",
+            false
+          ],
+          [
+            "Only the ones that failed.",
+            false
+          ]
+        ],
+        "why": "The charge is price times tokens, so doubling the price adds the most to the longest attempts.",
+        "hint": "Multiply, then compare."
+      }
+    }
+  ]
+}

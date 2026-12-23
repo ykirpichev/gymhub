@@ -30,5 +30,9 @@
   "zgcm-1-5-27b": ["Mean score on the updated APEX-Agents 1.1", ["Base model", "61.70"], ["Trained for version 1.0 only", "48.83"]],
   "lfm3": ["Peak memory with a 128K-token prompt", ["LFM3-1.7B", "3.67"], ["MiniCPM5-2B", "7.93"]],
   "beam": ["DeepSWE v1.1 coding score", ["Beam, 23.4B active", "43.3"], ["GLM5.2, 40B active", "44.0"]],
-  "k2-horizon": ["MMLU-Pro after training on the same data", ["32B dense, 32.2B active", "80.3"], ["36B sparse, 4.7B active", "79.5"]]
+  "k2-horizon": ["MMLU-Pro after training on the same data", ["32B dense, 32.2B active", "80.3"], ["36B sparse, 4.7B active", "79.5"]],
+  "intellect-4": ["Tasks solved by the same weights in three harnesses", ["Prime Agent, its own harness", "71.6"], ["Pi", "63.0"]],
+  "clover-35b-a3b": ["Writing speed on two workloads", ["Agent sessions, Clover", "556.6"], ["Agent sessions, Qwen3.6 + DFlash 2", "396.7"]],
+  "stridekv": ["Decoding speed with 32 different requests", ["Fetch every second step", "566.99"], ["Fetch at every step", "379.91"]],
+  "nemotron-3-5-bolt-e4b": ["Completing tasks in conversation (Tau2-Bench)", ["Nemotron 3.5 Bolt", "55.10"], ["Gemma4-E4B-it, its starting point", "38.50"]]
 }

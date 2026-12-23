@@ -31,5 +31,9 @@
   "papers/zgcm-1-5-27b": ["benchmaxxing", "overfitting to a benchmark", "zgcm"],
   "papers/lfm3": ["lfm3", "run a language model on a phone", "hybrid convolution attention model"],
   "papers/beam": ["reflection beam", "asynchronous reinforcement learning", "train agents with long rollouts"],
-  "papers/k2-horizon": ["k2 horizon", "mixture of value attention", "fully open language models"]
+  "papers/k2-horizon": ["k2 horizon", "mixture of value attention", "fully open language models"],
+  "papers/intellect-4": ["intellect-4", "asynchronous reinforcement learning for agents", "agent harness comparison"],
+  "papers/clover-35b-a3b": ["clover-35b", "diffusion language model for agents", "self-speculative decoding"],
+  "papers/stridekv": ["stridekv", "kv cache in cpu memory", "offloaded kv cache retrieval"],
+  "papers/nemotron-3-5-bolt-e4b": ["nemotron 3.5 bolt", "small model for voice assistants", "answering without reasoning"]
 }

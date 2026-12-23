@@ -633,5 +633,53 @@ const paperStories = {
     remove:"Use every stored matrix for every token and the saving in work is gone.",
     before:"The next comparison holds the training data fixed. Look at how few parameters the sparse model activates.",
     math:["stored","chosen","stored − chosen"],picture:"memory"
+  },
+  "intellect-4":{
+    version:"2612.35428v1", terms:["agent","token","benchmark"],
+    why:"Why not give every effort level the same price?",
+    question:"How do you teach one model to be both quick and thorough?",
+    scene:"You ask an agent for a small fix and it spends an hour on it. You ask for a hard one and it gives up early.",
+    snag:"If only success is rewarded, a long attempt and a short one look equally good.",
+    insight:"Charge for tokens, and change the price with the effort the user asked for.",
+    bridge:"The task score stays the same. Only the price moves, so the best length of an answer moves with it.",
+    remove:"Drop the charge and nothing pushes the model toward shorter solutions.",
+    before:"The next chart keeps the model fixed and changes the harness, the program that runs it.",
+    math:["100","min(100, price × thousands ÷ 10)","100 − min(100, price × thousands ÷ 10)"],picture:"memory"
+  },
+  "clover-35b-a3b":{
+    version:"2611.24636v1", terms:["token","throughput","attention"],
+    why:"Why check the draft at all?",
+    question:"Can a model write 16 words at once and still make sense?",
+    scene:"An agent rewrites a file that is mostly unchanged. An ordinary model still types it out one token at a time.",
+    snag:"Guessing many tokens together is quick, but a wrong guess early on spoils everything after it.",
+    insight:"Draft the whole block, then read it from the left and keep it up to the first mistake.",
+    bridge:"The draft and the check both take time. The tokens that survive have to pay for it.",
+    remove:"Skip the check and one bad token stays in the text, with the rest built on it.",
+    before:"The next chart shows one workload where the drafts pay off and one where a cheaper rival wins.",
+    math:["240 × 10","(240 ÷ kept) × round_ms","2400 − (240 ÷ kept) × round_ms"],picture:"shrink"
+  },
+  "stridekv":{
+    version:"2612.35527v1", terms:["KV cache","throughput","token"],
+    why:"Why not fetch only when the text changes?",
+    question:"How often does a model need to look back?",
+    scene:"32 people ask questions about 32 long reports. The reports do not fit on the GPU, so the server copies in a few passages before every token.",
+    snag:"Most of those passages were already copied one token ago, and the whole batch waits for each copy.",
+    insight:"Let the whole batch fetch on the same beat, then reuse what it has until the next one.",
+    bridge:"A longer stride divides the fetching. The rest of the step costs the same every time.",
+    remove:"Set the stride to 1 and every token waits for its own copy again.",
+    before:"The next chart includes a cleverer rule that fetches only when needed. Watch what a batch does to it.",
+    math:["100","100 − fetching + fetching ÷ stride","fetching − fetching ÷ stride"],picture:"shrink"
+  },
+  "nemotron-3-5-bolt-e4b":{
+    version:"2611.20771v1", terms:["token","latency","agent"],
+    why:"Why not just turn the reasoning off?",
+    question:"Can a small assistant be quick and still get it right?",
+    scene:"You ask a robot to dim the lights. It thinks for two seconds, then says “Okay”.",
+    snag:"Reasoning improves many answers, but the listener only notices the silence.",
+    insight:"Train the model mostly on answering directly, so it needs the reasoning less often.",
+    bridge:"Hidden tokens and spoken tokens take the same time to write. Only one kind reaches the listener.",
+    remove:"Train only with reasoning and the quick mode gets no practice.",
+    before:"The next chart shows one test. A good average can hide a rival that is better at your job.",
+    math:["(thinking + 50) × 1000 ÷ speed","50 × 1000 ÷ speed","thinking × 1000 ÷ speed"],picture:"memory"
   }
 };

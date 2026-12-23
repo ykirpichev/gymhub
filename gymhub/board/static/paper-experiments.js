@@ -524,5 +524,45 @@ const paperExperiments = {
     calculate:(n,k)=>[n,k,n-k],
     python:"idle = stored - chosen\nprint(stored, chosen, idle)",
     steps:"Count every matrix the layer must keep in memory.|The router picks a few for this token.|The rest do no work now, but another token may need them."
+  },
+  // INTELLECT-4
+  "2612.35428": {
+    page:23, title:"Was the long answer worth it?",
+    concept:"A solved task earns 100 points. The model then pays for its tokens. The three prices are the paper’s prices for low, high and max effort, written per million tokens. We leave out the paper’s rescaling during training.",
+    inputs:[["price","Price per million tokens",[4.7,2.8,0.5],4.7],["thousands","Thousand tokens used",[50,100,200],100]],
+    rows:["Points for solving the task","Charge for tokens","Points left"],
+    calculate:(p,t)=>{const c=Math.round(Math.min(100,p*t/10)*10)/10;return [100,c,Math.round((100-c)*10)/10];},
+    python:"charge = round(min(100, price * thousands / 10), 1)\nprint(100, charge, round(100 - charge, 1))",
+    steps:"Start with 100 points for a solved task.|Multiply the price by the tokens. The charge cannot exceed 100.|Subtract. A long answer keeps most of its points only when the price is low."
+  },
+  // Clover-35B-A3B
+  "2611.24636": {
+    page:3, title:"Does the draft pay for itself?",
+    concept:"Write 240 tokens. Without drafts, each token takes one 10 ms pass. With drafts, each round takes longer but keeps several tokens. These times are examples, not measurements from the paper.",
+    inputs:[["kept","Tokens kept per round",[2,4,6,8],6],["round_ms","Milliseconds per round",[10,15,20],15]],
+    rows:["Without drafts, ms","With drafts, ms","Time saved, ms"],
+    calculate:(k,r)=>[2400,240/k*r,2400-240/k*r],
+    python:"drafted = 240 / kept * round_ms\nprint(2400, drafted, 2400 - drafted)",
+    steps:"Take 240 passes of 10 ms, one per token.|Divide 240 by the tokens kept to get the rounds, then multiply by the time per round.|Subtract. With 2 tokens kept in a 20 ms round, nothing is saved."
+  },
+  // StrideKV
+  "2612.35527": {
+    page:8, title:"How much can skipping save?",
+    concept:"One decoding step costs 100 units. Part of it is fetching old context. A stride of 2 fetches on every second step. This is the paper’s ideal case, with no extra overhead.",
+    inputs:[["fetching","Units spent fetching",[40,60,80],60],["stride","Stride",[1,2,4],2]],
+    rows:["Fetch at every step","Fetch on the beat","Units saved per step"],
+    calculate:(f,s)=>[100,100-f+f/s,f-f/s],
+    python:"average = 100 - fetching + fetching / stride\nprint(100, average, 100 - average)",
+    steps:"Pay for fetching at every step.|Keep the other work and divide only the fetching by the stride.|Subtract. A stride of 1 saves nothing."
+  },
+  // Nemotron 3.5 Bolt E4B
+  "2611.20771": {
+    page:3, title:"What does thinking cost the listener?",
+    concept:"The spoken answer is 50 tokens long. Choose how much hidden reasoning comes first and how fast the model writes. The sizes are examples, not measurements from the paper.",
+    inputs:[["thinking","Reasoning tokens",[0,100,200,400],200],["speed","Tokens per second",[50,100,200],100]],
+    rows:["Whole reply, ms","Spoken answer, ms","Silent reasoning, ms"],
+    calculate:(t,v)=>[(t+50)*1000/v,50*1000/v,t*1000/v],
+    python:"print((thinking + 50) * 1000 / speed, 50 * 1000 / speed, thinking * 1000 / speed)",
+    steps:"Add the reasoning to the answer and divide by the speed.|Time the 50 tokens that the user hears.|The rest is silence. A faster model shortens it, and no reasoning removes it."
   }
 };

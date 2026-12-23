@@ -1,6 +1,6 @@
 # Exploring a paper
 
-All 55 bundled papers use one sequence of five questions. Old Skim, Quick, Understand and Master links lead into the same reading path. Each **Next** button records progress. The two checks are optional. **Finish reading** reveals practice or related papers.
+All 59 bundled papers use one sequence of five questions. Old Skim, Quick, Understand and Master links lead into the same reading path. Each **Next** button records progress. The two checks are optional. **Finish reading** reveals practice or related papers.
 
 The opening describes a concrete problem. The next question works through one example with adjustable inputs. Try `#/papers/superart/understand/method` to rotate a hinge or `#/papers/streamjit/understand/method` to explore duplicate alerts. Follow the calculations one at a time and try the optional question with a changed input. The guide remembers your settings. **Reset** restores the starting example.
 
@@ -55,4 +55,4 @@ The six roles use the reader's existing model choice and access checks. Switchin
 
 ## Verification
 
-Run `python -m pytest -q tests/test_ui.py -k 'paper or guest_sign_in'` with the project's gyms, Playwright and Chromium installed. Set `GYMHUB_UI_CHECKS=required` to fail on missing browsers. For a PDF rendering pass, point `GYMHUB_READER_FIXTURES` at a directory containing the pinned PDF.js build and `pdfs/fa.pdf` and `pdfs/loop.pdf` for the two reviewed versions. For the other 53 PDFs, set `GYMHUB_CATALOG_FIXTURES` to a directory with the same PDF.js build and `pdfs/<version>.pdf` for each catalog entry. The catalog test exercises every input combination for the shared illustrations even without PDF fixtures. Tutor responses are simulated.
+Run `python -m pytest -q tests/test_ui.py -k 'paper or guest_sign_in'` with the project's gyms, Playwright and Chromium installed. Set `GYMHUB_UI_CHECKS=required` to fail on missing browsers. For a PDF rendering pass, point `GYMHUB_READER_FIXTURES` at a directory containing the pinned PDF.js build and `pdfs/fa.pdf` and `pdfs/loop.pdf` for the two reviewed versions. For the other 57 PDFs, set `GYMHUB_CATALOG_FIXTURES` to a directory with the same PDF.js build and `pdfs/<version>.pdf` for each catalog entry. The catalog test exercises every input combination for the shared illustrations even without PDF fixtures. Tutor responses are simulated.

@@ -1,0 +1,244 @@
+{
+  "id": "stridekv",
+  "title": "StrideKV",
+  "full": "StrideKV: Accelerating Batched Long-Context Decoding via Periodic Reuse of Retrieved KV Cache",
+  "authors": "Bin Xiao, Yuanhao Guo et al. · 2026",
+  "arxiv": "2612.35527",
+  "pdf": "https://arxiv.org/pdf/2612.35527",
+  "topic": "reports",
+  "blurb": "When a model’s memory lives outside the GPU, fetching it can take most of the time. What if you fetched it only every other token?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Stop fetching the same memory",
+      "minutes": 5,
+      "read": [
+        [
+          "Abstract",
+          1
+        ],
+        [
+          "Section 1, the cost of retrieval",
+          2
+        ],
+        [
+          "Figure 2, where the time goes",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "With 60K tokens of context, fetching took 68.3% to 77.1% of decoding time.",
+          2,
+          "accounting for 68.3–77.1% of the decoding critical path at 60K context"
+        ],
+        [
+          "From one step to the next, 79.11% of the selected tokens stay the same.",
+          6,
+          "Adjacent queries retain 79.11% of selected positions on average"
+        ]
+      ],
+      "aid": "A model with a long context keeps keys and values for every token it has read. This KV cache can outgrow the GPU, so some systems keep it in the computer’s main memory. For each new token they pick the entries that look relevant and copy them to the GPU.\n\nThe copying becomes the main job. In the authors’ profile it took about three quarters of the time.\n\nMuch of that work repeats itself. Neighboring tokens usually need the same parts of the context, so about four in five of the chosen entries were already chosen a step earlier.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why can a long context be slow even when each token looks at only a few entries?",
+        "why": "Sparse attention makes the computation cheap. Choosing and moving the entries still costs time.",
+        "choices": [
+          [
+            "Those entries must be found and copied to the GPU every time.",
+            true
+          ],
+          [
+            "Small selections cannot be computed in parallel.",
+            false
+          ],
+          [
+            "The weights grow with the context.",
+            false
+          ],
+          [
+            "The model starts the prompt over for each token.",
+            false
+          ]
+        ],
+        "hint": "Separate the math from the moving."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Fetch on a shared beat",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 4.1, retrieve and reuse",
+          7
+        ],
+        [
+          "Section 4.2, the ideal speedup",
+          8
+        ],
+        [
+          "Section 3.2, why batches wait",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "Every request in the batch follows the same schedule, so none of them fetches on a reuse step.",
+          7,
+          "the same schedule, so no request retrieves on reuse steps."
+        ],
+        [
+          "In an adaptive scheme, the share of steps where the batch had to fetch rose from 13.98% for one request to 83.50% for 32.",
+          5,
+          "increases from 13.98% at B = 1 to 83.50% at B = 32"
+        ]
+      ],
+      "aid": "An obvious plan is to fetch only when the text changes direction. That works for one request. In a batch, everyone waits when anyone fetches. With 32 different requests, someone needs a fetch almost every time.\n\nStrideKV ignores the content and follows a clock. With a **stride** of 2, the whole batch fetches on even steps and reuses the same entries on odd ones. New tokens still join the cache at every step.\n\nThe best possible gain is easy to work out. Say a step takes 100 units and fetching is 60 of them. With a stride of 2 the average step costs 40 + 60 ÷ 2 = 70, which is 100 ÷ 70 = 1.43 times faster. The 40 never shrinks.",
+      "check": {
+        "kind": "number",
+        "prompt": "A step takes 100 units and fetching is 80 of them. What does an average step cost with a stride of 4?",
+        "why": "The other work costs 20 and fetching costs 80 ÷ 4 = 20, so the total is 40.",
+        "answer": 40.0,
+        "tolerance": 0.01,
+        "hint": "Only the fetching is divided."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "An adaptive method fetches only when a request needs it. With 32 different requests, how does it compare with fetching every time?",
+        "options": [
+          "It is much faster.",
+          "It is slightly slower."
+        ],
+        "correct": 1,
+        "why": "It wrote 367.97 tokens per second against 379.91. Someone in the batch nearly always needed a fetch."
+      },
+      "id": "results",
+      "title": "Read speed next to accuracy",
+      "minutes": 7,
+      "read": [
+        [
+          "Table 10, speed by batch size",
+          19
+        ],
+        [
+          "Table 7, a longer stride",
+          12
+        ],
+        [
+          "Table 4, accuracy on four models",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "Averaged over four models, accuracy on RULER fell by 0.60 points.",
+          8,
+          "GLM-4-9B-1M, Llama-3.1-8B, and Qwen2-7B-Instruct, corresponding to a mean decrease of only"
+        ],
+        [
+          "At the same batch size, StrideKV was 34.4% to 66.0% faster than fetching at every step.",
+          10,
+          "over ShadowKV by 34.4–66.0%."
+        ]
+      ],
+      "aid": "The baseline, ShadowKV, fetches at every step. With 32 different requests it writes 379.91 tokens per second. The adaptive version writes 367.97, slightly slower than doing nothing clever. StrideKV writes 566.99.\n\nAccuracy moves a little. With a stride of 2, one model gained 0.29 points on RULER and another lost 1.44. A stride of 3 is faster again but loses more, up to 2.21 points.\n\nAveraging hides single tasks. On Llama-3.1-8B, finding one of several hidden keys (MK2) drops from 73.96 to 66.67.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Your product depends on finding one exact record in a long file. Which number should you check before using StrideKV?",
+        "why": "The average fell by less than a point, while one retrieval task on one model fell by about 7.",
+        "choices": [
+          [
+            "The size of the GPU’s memory.",
+            false
+          ],
+          [
+            "The speed at batch size 32.",
+            false
+          ],
+          [
+            "The score on the closest retrieval task for your model.",
+            true
+          ],
+          [
+            "The average over all tasks.",
+            false
+          ]
+        ],
+        "hint": "Which number would notice your failure?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Know when a clock is good enough",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 5.3, against earlier schedules",
+          11
+        ],
+        [
+          "Section 6, conclusion",
+          12
+        ]
+      ],
+      "claims": [
+        [
+          "In a shared-prefix test, fetching every other step chose the same next token as the baseline at 99.4% of steps.",
+          2,
+          "every other step, the model predicts the same top-1 token as with per-step retrieval at 99.4% of"
+        ]
+      ],
+      "aid": "Reusing fetched entries is not new, and the paper compares itself with LServe, TokenSelect, RefreshKV and FreeKV. Its argument is about batches. A rule that looks smart for one request can stall 32 of them, while a plain clock keeps everyone moving.\n\nThe setting is narrow. The speed tests use one A100, two models of 8B and 9B, and a cache kept in main memory. If your cache fits on the GPU, there is little fetching to skip.\n\nThe 99.4% also needs care. In that test both versions were fed the same earlier tokens. When each wrote freely, 21 of 32 answers matched word for word. The task scores were nearly the same.",
+      "check": {
+        "kind": "choice",
+        "prompt": "In which setup would StrideKV help least?",
+        "why": "The method skips fetches. With nothing to fetch, there is nothing to skip.",
+        "choices": [
+          [
+            "A long context with slow copying.",
+            false
+          ],
+          [
+            "A short context whose cache fits on the GPU.",
+            true
+          ],
+          [
+            "A large batch with the cache in main memory.",
+            false
+          ],
+          [
+            "Many different requests in one batch.",
+            false
+          ]
+        ],
+        "hint": "What work does the clock remove?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A step takes 100 units and fetching is 60 of them. What does an average step cost with a stride of 3?",
+        "why": "The other work costs 40 and fetching costs 60 ÷ 3 = 20, so the total is 60.",
+        "answer": 60.0,
+        "tolerance": 0.01,
+        "hint": "Which part does the stride divide?"
+      }
+    }
+  ],
+  "submitted": "2026-12-21",
+  "tags": [
+    "llm",
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}
