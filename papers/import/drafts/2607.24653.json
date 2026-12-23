@@ -1,0 +1,231 @@
+{
+  "short": "Kimi K3",
+  "topic": "reports",
+  "blurb": "A 2.8-trillion-parameter open model that uses 16 of 896 experts per token. How do you stop a few popular experts from holding up all the others?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Grow without wasting compute",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 2,
+          "find": "For much of the development of Large Language Models"
+        },
+        {
+          "label": "Figure 2, architecture",
+          "page": 3,
+          "find": "Figure 2: The Kimi K3 architecture"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Kimi K3 has 2.8 trillion parameters in total, with 104 billion activated.",
+          "page": 2,
+          "quote": "a native multimodal Mixture-of-Experts model with 2.8 trillion total parameters"
+        },
+        {
+          "text": "The authors estimate about 2.5 times better overall scaling efficiency than Kimi K2.",
+          "page": 2,
+          "quote": "collectively improve overall scaling efficiency by approximately 2.5×"
+        }
+      ],
+      "aid": "The authors see open models improving through longer reasoning while their pre-trained size stays near one trillion parameters. They want to scale both.\n\nA mixture-of-experts layer holds many small networks, called experts, and sends each token to a few of them. That adds capacity without running everything. Kimi K3 goes far in this direction, with 896 routed experts per layer and 16 used per token.\n\nThe risk is uneven traffic. In a training batch, the step finishes when the busiest expert does. Popular experts become a queue, and neglected ones barely learn.",
+      "check": {
+        "kind": "choice",
+        "prompt": "In an MoE layer spread over many devices, what sets the time for one step?",
+        "choices": [
+          [
+            "The expert that receives the most tokens.",
+            true
+          ],
+          [
+            "The average expert.",
+            false
+          ],
+          [
+            "The expert with the fewest tokens.",
+            false
+          ],
+          [
+            "The number of experts that are never used.",
+            false
+          ]
+        ],
+        "why": "The other devices wait until the most loaded one finishes.",
+        "hint": "Think about who finishes last."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Set each expert’s cutoff",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 2.3.3, Quantile Balancing",
+          "page": 8,
+          "find": "2.3.3 Quantile Balancing"
+        },
+        {
+          "label": "Figure 5, worked example",
+          "page": 8,
+          "find": "Figure 5: Illustration of Quantile Balancing"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Quantile Balancing picks each expert’s bias from the score quantile that matches its target load.",
+          "page": 8,
+          "quote": "which sets each expert bias from the router-score"
+        },
+        {
+          "text": "In the example with 8 tokens and 4 experts, the loads start at 4, 3, 1 and 0.",
+          "page": 8,
+          "quote": "Top-k routing (tokens on the left, experts on the right) produces loads (4, 3, 1, 0)"
+        }
+      ],
+      "aid": "Each expert gets a bias that is added to its routing score. An older rule nudges the bias up or down by a fixed step, which can adapt too slowly or swing back and forth.\n\nQuantile Balancing computes the answer directly. In Figure 5, eight tokens pick one of four experts each, so the target is two tokens per expert. Look at how far each token’s score sits above the cutoff for that expert, and place the new bias so that exactly two tokens stay above it. The loads (4, 3, 1, 0) become (2, 2, 2, 2).\n\nThe bias only decides where tokens go. It is left out when the experts’ outputs are mixed. It also takes effect one step later, so a batch is never routed using a bias computed from itself.",
+      "check": {
+        "kind": "number",
+        "prompt": "A batch has 1,000 tokens, 50 experts and 4 experts chosen per token. What is the target load per expert, in tokens?",
+        "answer": 80,
+        "tolerance": 0.01,
+        "why": "There are 1,000 × 4 = 4,000 assignments shared by 50 experts, which gives 80 each.",
+        "hint": "Count assignments, not just tokens."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Check the word “consistently”",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Table 2, model comparison",
+          "page": 27,
+          "find": "Table 2: Performance comparison of Kimi K3"
+        },
+        {
+          "label": "Section 6.1.4, results",
+          "page": 26,
+          "find": "6.1.4 Results"
+        },
+        {
+          "label": "Section 6.1.3, test settings",
+          "page": 26,
+          "find": "6.1.3 Evaluation Configurations"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Kimi K3 scores 42.0 on SWE-Marathon, the highest in the table.",
+          "page": 27,
+          "quote": "SWE-Marathon 42.0 35.0 39.0 40.0 14.0 13.0"
+        },
+        {
+          "text": "The authors report a remaining gap on research-level tasks.",
+          "page": 26,
+          "quote": "a gap remains on research-level tasks"
+        }
+      ],
+      "aid": "The abstract says Kimi K3 trails Claude Fable 5 and GPT-5.6 Sol overall and consistently beats the other models tested. Table 2 is less tidy. Kimi K3 leads SWE-Marathon with 42.0. On HLE-Full without tools it scores 43.5 while Claude Opus 4.8 scores 49.8. GPT-5.5 is ahead on CritPt, 27.1 to 23.4.\n\nRead the settings too. Coding tests use different agent harnesses, and Terminal-Bench reports each model’s best score across harnesses. SWE-Marathon ran on recalibrated tasks, and Claude Fable 5 hit fallbacks on 35% of them. Some rows come from outside leaderboards. The table is a useful map, not a controlled experiment.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What is the most careful reading of the table?",
+        "choices": [
+          [
+            "Kimi K3 beats Opus 4.8 on most rows, with exceptions such as HLE-Full.",
+            true
+          ],
+          [
+            "Kimi K3 beats Opus 4.8 on every row.",
+            false
+          ],
+          [
+            "Opus 4.8 is the stronger model on most rows.",
+            false
+          ],
+          [
+            "The architecture alone explains each difference.",
+            false
+          ]
+        ],
+        "why": "One exception is enough to rule out “every”, and whole-model comparisons do not isolate the architecture.",
+        "hint": "Look for a counterexample before accepting “consistently”."
+      },
+      "prediction": {
+        "prompt": "Kimi K3 leads Claude Opus 4.8 on SWE-Marathon, 42.0 to 40.0. Who leads on HLE-Full without tools, a test of expert knowledge?",
+        "options": [
+          "Claude Opus 4.8.",
+          "Kimi K3."
+        ],
+        "correct": 0,
+        "why": "Coding endurance and expert knowledge are different skills. Opus 4.8 scores 49.8 there and Kimi K3 scores 43.5."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Separate new parts from scale",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 3.2, scaling law",
+          "page": 10,
+          "find": "3.2 Scaling Law"
+        },
+        {
+          "label": "Section 2.2, Attention Residuals",
+          "page": 6,
+          "find": "2.2 Attention Residuals"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The 2.5 times gain is measured for architecture, data and training changes together.",
+          "page": 10,
+          "quote": "collectively deliver an approximately 2.5× gain in overall scaling efficiency over Kimi K2"
+        }
+      ],
+      "aid": "Much of the design comes from earlier work: Kimi Delta Attention, a linear-cost memory used in three of every four layers, Attention Residuals, which let a layer look back at earlier layers’ outputs, and LatentMoE, which runs experts in a narrower space. This report puts them together at 2.8 trillion parameters and adds the pieces needed to keep that stable, such as Quantile Balancing and a bounded activation function.\n\nThe efficiency figure covers everything at once, including better data. It does not tell you how much any one part contributes. With a few dozen experts, a simple fixed-step bias may balance the load well enough.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which experiment would show what Quantile Balancing itself contributes?",
+        "choices": [
+          [
+            "Train two matched models that differ only in the balancing rule.",
+            true
+          ],
+          [
+            "Compare Kimi K3 to Kimi K2.",
+            false
+          ],
+          [
+            "Compare Kimi K3 to a dense model.",
+            false
+          ],
+          [
+            "Raise the number of experts and the data together.",
+            false
+          ]
+        ],
+        "why": "Holding everything else fixed isolates the rule. The other comparisons change several things.",
+        "hint": "Change one thing at a time."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A batch has 600 tokens. Each token chooses 2 of 12 experts, and the busiest expert receives 250 assignments. How many more is that than its target load?",
+        "answer": 150,
+        "tolerance": 0.01,
+        "why": "The target is 600 × 2 ÷ 12 = 100 assignments, so the busiest expert has 150 too many.",
+        "hint": "Find the balanced load first."
+      }
+    }
+  ]
+}

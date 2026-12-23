@@ -21,5 +21,19 @@
   "gym/computer-architecture/bypass": ["cpu forwarding", "forward a pipeline result"],
   "gym/distributed-gpu/dist_collectives": ["all reduce", "synchronize gradients across gpus"],
   "gym/digital-design/handshake": ["ready valid backpressure", "stall a hardware pipeline"],
-  "gym/ml-fundamentals/leakage_lesson": ["avoid data leakage", "train test contamination"]
+  "gym/ml-fundamentals/leakage_lesson": ["avoid data leakage", "train test contamination"],
+  "papers/muse-glimmer-30b": ["muse glimmer", "local agent model on one gpu", "on device llm"],
+  "papers/deepseek-v4-1-flash": ["kv cache compression", "deepseek", "reduce prefill cost"],
+  "papers/kimi-k3": ["kimi", "balance mixture of experts load", "trillion parameter model"],
+  "papers/minimax-m4": ["minimax", "sparse attention", "offload kv cache to ssd"],
+  "papers/gemma-4": ["gemma", "small open models", "reasoning on small devices"],
+  "papers/omegaloop": ["omegaloop", "parallel loop decoding", "deeper models without more parameters"],
+  "papers/zgcm-1-5-27b": ["benchmaxxing", "overfitting to a benchmark", "zgcm"],
+  "papers/lfm3": ["lfm3", "run a language model on a phone", "hybrid convolution attention model"],
+  "papers/beam": ["reflection beam", "asynchronous reinforcement learning", "train agents with long rollouts"],
+  "papers/k2-horizon": ["k2 horizon", "mixture of value attention", "fully open language models"],
+  "papers/intellect-4": ["intellect-4", "asynchronous reinforcement learning for agents", "agent harness comparison"],
+  "papers/clover-35b-a3b": ["clover-35b", "diffusion language model for agents", "self-speculative decoding"],
+  "papers/stridekv": ["stridekv", "kv cache in cpu memory", "offloaded kv cache retrieval"],
+  "papers/nemotron-3-5-bolt-e4b": ["nemotron 3.5 bolt", "small model for voice assistants", "answering without reasoning"]
 }

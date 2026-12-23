@@ -1,0 +1,243 @@
+{
+  "id": "k2-horizon",
+  "title": "K2-Horizon",
+  "full": "K2-Horizon: A Frontier Fleet of Open Source Language Models",
+  "authors": "K2 Team, Zhengzhong Liu et al. · 2026",
+  "arxiv": "2611.21003",
+  "pdf": "https://arxiv.org/pdf/2611.21003",
+  "topic": "reports",
+  "blurb": "Two models see the same training data. One uses about a seventh of the parameters per token. How much does it lose?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Compare models that saw the same data",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          5
+        ],
+        [
+          "Table 1, six models",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "Four of the models were pre-trained on the same 22T-token corpus with the same recipe.",
+          5,
+          "were pre-trained on the same 22T-token corpus with the same recipe"
+        ],
+        [
+          "The team releases weights, checkpoints from every stage, logs, training data and code for all six models.",
+          5,
+          "builds, training logs, the training data, and the code used throughout the training"
+        ]
+      ],
+      "aid": "When two companies release two models, almost everything differs: data, size, training time and design. If one scores higher, you cannot tell why.\n\nK2-Horizon is a family of six models with their data, logs and checkpoints released. Four of them share one 22-trillion-token training set and one recipe. That makes some comparisons much cleaner.\n\nThe most interesting pair is a dense 32B model, which uses all its weights for every token, and a sparse 36B model. The sparse one splits much of its network into parts called experts and uses only a few for each token, about 4.7B parameters in all. The KV cache, which stores what attention needs from earlier tokens, matters here too, because the new design changes how those stored values are made.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why is the 32B and 36B pair more informative than two models from different companies?",
+        "why": "With data and recipe held fixed, the design explains more of any difference.",
+        "choices": [
+          [
+            "They have the same number of active parameters.",
+            false
+          ],
+          [
+            "Both are dense.",
+            false
+          ],
+          [
+            "They were trained on the same data with the same recipe.",
+            true
+          ],
+          [
+            "Neither needs a KV cache.",
+            false
+          ]
+        ],
+        "hint": "What is held constant?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Choose how to write the value",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 2.2, routing the values",
+          10
+        ],
+        [
+          "Section 2.2, effect on the cache",
+          11
+        ],
+        [
+          "Table 1, value experts",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "In the 36B model, a router selects 4 of 64 value experts for each token.",
+          10,
+          "A router selects 4 of 64 nonlinear value experts and combines"
+        ],
+        [
+          "Only the mixed value is cached, so the cache is the same size as before.",
+          11,
+          "value vector is cached, with the same size as in standard GQA"
+        ]
+      ],
+      "aid": "Attention gives each token a key, used to find it, and a value, the content that is read when it is found. Normally one matrix makes the value for every token.\n\nMixture-of-value attention (MoVA) stores 64 such matrices in each layer. For each token, a small router picks 4, and their outputs are combined into one value. So 60 of the 64 sit idle for that token, and a different token may use others.\n\nThe KV cache does not grow. The mixing finishes before anything is stored, so the cache receives one value of the usual size.\n\nThe model also uses experts in its feed-forward layers: 8 of 100 per token, plus one shared by all. The 375B flagship has those too, but not MoVA.",
+      "check": {
+        "kind": "number",
+        "prompt": "Each layer stores 64 value matrices and uses 4 per token. What percentage is used for one token?",
+        "why": "4 ÷ 64 = 0.0625, or 6.25%.",
+        "answer": 6.25,
+        "tolerance": 0.01,
+        "hint": "Divide used by stored."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Same data, but the 36B sparse model activates 4.7B parameters per token instead of 32.2B. How far behind is it on MMLU-Pro?",
+        "options": [
+          "Less than one point.",
+          "More than ten points."
+        ],
+        "correct": 0,
+        "why": "The scores are 79.5 and 80.3."
+      },
+      "id": "results",
+      "title": "Measure the loss from using less",
+      "minutes": 6,
+      "read": [
+        [
+          "Table 9, same-data comparison",
+          26
+        ],
+        [
+          "Section 7.3, after further training",
+          105
+        ],
+        [
+          "Table 31, the flagship",
+          104
+        ]
+      ],
+      "claims": [
+        [
+          "After mid-training, MMLU-Pro is 80.3 for the 32B model, 79.5 for the 36B model and 75.7 for the 7B model.",
+          26,
+          "MMLU-Pro 80.3 79.5 75.7 82.3 80.7 73.0 79.4"
+        ],
+        [
+          "With about one-seventh of the active parameters, the 36B model stays within a few points of the dense 32B model.",
+          105,
+          "parameters of the dense 32B, 36B-A4B scores within only a few points of it"
+        ]
+      ],
+      "aid": "On the MMLU-Pro knowledge test, the dense 32B model scores 80.3. The sparse 36B model scores 79.5 while activating 4.7B parameters instead of 32.2B. The dense 7B model, trained on the same data, scores 75.7 with 6.9B active.\n\nSo the sparse model gives up less than a point against its large sibling and beats the small one with fewer active parameters. It must still store all 36B, so it is cheaper to run per token, not smaller to load.\n\nThe flagship’s results are uneven. It scores 65.3 on Toolathlon-Verified, the best of the open models listed. On the CritPt physics test it scores 8.6, while GLM-5.2 scores 20.9.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What does the 36B model save compared with the dense 32B model?",
+        "why": "It activates 4.7B parameters per token but keeps more weights in memory than the 32B model.",
+        "choices": [
+          [
+            "Storage, but not computation.",
+            false
+          ],
+          [
+            "Computation per token, but not storage.",
+            true
+          ],
+          [
+            "Both, by a factor of seven.",
+            false
+          ],
+          [
+            "Neither.",
+            false
+          ]
+        ],
+        "hint": "Compare total and active parameters."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Know what the pair cannot tell you",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 2.3, the attention gate",
+          11
+        ],
+        [
+          "Section 9, diffusion adapters",
+          116
+        ],
+        [
+          "Section 9.4, throughput",
+          120
+        ]
+      ],
+      "claims": [
+        [
+          "With its diffusion adapter, the 7B model is about 1.5× faster at the largest batch size tested and about 2.2× faster for a single request.",
+          120,
+          "which K2-Horizon-7B-Uno is 1.5× faster (see Table 40)"
+        ]
+      ],
+      "aid": "MoVA and the softplus gate are the new design ideas. The 36B model uses both, together with ordinary feed-forward experts. The dense 32B model uses none of them. So the pair shows that the whole sparse package works well. It does not show how much MoVA contributes, and we found no matched run with MoVA switched off.\n\nA second idea, **Uno**, adds small adapters that let the model draft several tokens at once and then check them, with no separate drafting model. The 7B version is about 2.2 times faster for one request and 1.5 times faster at batch size 64.\n\nThe openness may matter most. With the checkpoints and data available, someone else can run the missing comparison. This guide uses the second version of the report, from December 18, 2026.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which experiment would isolate the effect of MoVA?",
+        "why": "Changing only the value matrices leaves one explanation for any difference.",
+        "choices": [
+          [
+            "The same model on more benchmarks.",
+            false
+          ],
+          [
+            "A model from another company with MoVA.",
+            false
+          ],
+          [
+            "The same sparse model with one ordinary value matrix, trained the same way.",
+            true
+          ],
+          [
+            "A larger dense model.",
+            false
+          ]
+        ],
+        "hint": "Change one thing."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A layer has 32 value experts and mixes 2 of them for each token. After 10 tokens, how many mixed values has it cached, counting one per token?",
+        "why": "The two outputs are combined before storage, so each token adds one value.",
+        "answer": 10.0,
+        "tolerance": 0.01,
+        "hint": "When does the mixing happen?"
+      }
+    }
+  ],
+  "submitted": "2026-11-16",
+  "tags": [
+    "llm"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

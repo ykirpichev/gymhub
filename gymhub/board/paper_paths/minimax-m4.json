@@ -1,0 +1,240 @@
+{
+  "id": "minimax-m4",
+  "title": "MiniMax-M4",
+  "full": "MiniMax-M4: Scaling Model Intelligence Under Compute Constraints",
+  "authors": "MiniMax, Alan Shen et al. · 2026",
+  "arxiv": "2612.11484",
+  "pdf": "https://arxiv.org/pdf/2612.11484",
+  "topic": "reports",
+  "blurb": "A model that remembers a million tokens but looks at only 2,048 of them at a time. How should it choose, and can the rest wait on an SSD?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "When memory runs out first",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          3
+        ],
+        [
+          "Abstract",
+          1
+        ]
+      ],
+      "claims": [
+        [
+          "MiniMax-M4 has 2.74T total parameters and 66B active per token.",
+          1,
+          "2.74T total parameters, 66B active parameters per token"
+        ],
+        [
+          "The design lets KV caches in use be offloaded straight to SSDs.",
+          3,
+          "offloaded directly to SSDs without compromising latency"
+        ]
+      ],
+      "aid": "Many accelerators have less fast memory (HBM) than the newest GPUs. A 2.74-trillion-parameter model fills much of it with weights. Every long agent session then adds a KV cache that grows with each step, so fewer sessions fit at once.\n\nMiniMax wants the model to run well on that hardware. Its plan is to make attention read only a small part of the history. Once a step needs just a few blocks, the full history can sit on an SSD and only the chosen blocks have to be fetched.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does sparse attention make it practical to keep the history on an SSD?",
+        "why": "The whole history is still kept. Only a small part has to be moved for each step.",
+        "choices": [
+          [
+            "Each step needs only a few selected blocks from it.",
+            true
+          ],
+          [
+            "Sparse attention removes the model weights.",
+            false
+          ],
+          [
+            "SSDs are faster than HBM.",
+            false
+          ],
+          [
+            "The history no longer has to be stored.",
+            false
+          ]
+        ],
+        "hint": "Ask how much data one step has to move."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Spend the budget in smaller blocks",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 2.1, block-sparse attention",
+          6
+        ],
+        [
+          "Section 3.3.2, MFlashKV",
+          21
+        ],
+        [
+          "Indexer lookahead",
+          7
+        ]
+      ],
+      "claims": [
+        [
+          "Selection moves from 16 blocks of 128 tokens to 128 blocks of 16, keeping the 2,048-token budget.",
+          6,
+          "retaining the 2,048-token attention budget"
+        ],
+        [
+          "The indexer picks blocks two layers ahead, which leaves time to fetch them.",
+          7,
+          "with a lookahead distance"
+        ]
+      ],
+      "aid": "A small indexer scores the history block by block, and attention then reads the best blocks. The budget is 2,048 tokens. The earlier version, MSA, spent it on 16 blocks of 128 tokens. MSA2 uses 128 blocks of 16.\n\nSuppose 64 useful facts are scattered so that each sits in a different block. With 16 large blocks you can reach at most 16 of them. With 128 small blocks you can reach all 64. Very small blocks have a cost too: more candidates to score and more tiny reads.\n\nThe indexer chooses for a layer two layers early. That gives the SSD time to deliver the blocks. If a read is late, attention waits. It does not skip the block.",
+      "check": {
+        "kind": "number",
+        "prompt": "The budget is 2,048 tokens and blocks hold 32 tokens. How many separate blocks can attention read?",
+        "why": "2,048 ÷ 32 = 64.",
+        "answer": 64.0,
+        "tolerance": 0.01,
+        "hint": "Divide the budget by the block size."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "M4 leads the open-weight models on 27 of 30 benchmarks, including FrontierCode-AA 2.0. How does it do against Kimi K3.1 Pro on Terminal Bench 4.1?",
+        "options": [
+          "It trails by more than 10 points.",
+          "It leads by a few points."
+        ],
+        "correct": 0,
+        "why": "A broad lead still leaves exceptions. Kimi K3.1 Pro scores 68.2 and M4 scores 56.6."
+      },
+      "id": "results",
+      "title": "Find the row that disagrees",
+      "minutes": 6,
+      "read": [
+        [
+          "Table 2, benchmark results",
+          55
+        ],
+        [
+          "Section 6.5.2, results",
+          56
+        ],
+        [
+          "Section 7, limitations",
+          64
+        ]
+      ],
+      "claims": [
+        [
+          "M4 has the highest score among the compared open-weight models on 27 of 30 benchmarks.",
+          56,
+          "the highest reported score among the compared open-weight models on 27 of the 30 benchmarks"
+        ],
+        [
+          "The authors state that a gap to frontier proprietary models remains.",
+          64,
+          "a capability gap relative to frontier proprietary models remains"
+        ]
+      ],
+      "aid": "M4 scores 33.0 on FrontierCode-AA 2.0. The next open-weight model scores 28.2, and Claude Fable 5.2 scores 48.8. The paper counts 27 of 30 benchmarks where M4 leads the open-weight models it was compared with.\n\nTerminal Bench 4.1 is one of the other three. Kimi K3.1 Pro scores 68.2 there and M4 scores 56.6. If your work looks like that benchmark, the total of 27 does not help you.\n\nTwo cautions. Results mix the authors’ own runs, third-party runs and published scores, with protocol differences listed in an appendix. Figure 1 also compares serving speed on different chips, so it measures model, software and hardware together.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Your product runs long terminal sessions. Which evidence is most relevant?",
+        "why": "A count of wins gives every benchmark the same weight. You care about one kind of task.",
+        "choices": [
+          [
+            "The total parameter count.",
+            false
+          ],
+          [
+            "The Terminal Bench row, followed by a test on your own tasks.",
+            true
+          ],
+          [
+            "The count of 27 wins out of 30.",
+            false
+          ],
+          [
+            "The average of all 30 scores.",
+            false
+          ]
+        ],
+        "hint": "Match the benchmark to the job."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Know what the chart compares",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 3.1, system design",
+          11
+        ],
+        [
+          "Figure 1, serving speed",
+          1
+        ]
+      ],
+      "claims": [
+        [
+          "Choosing fewer tokens does not by itself make attention faster.",
+          11,
+          "Selecting fewer tokens does not necessarily make sparse attention faster"
+        ]
+      ],
+      "aid": "Sparse attention, multi-query attention and SSD caches are all known ideas. What is new is designing them together. All 128 query heads share one key-value head, so a block read from memory is used 128 times. That is why small blocks can still run efficiently.\n\nThe paper is direct about the trap: reading fewer tokens can still be slow if the hardware spends its time moving data. In the kernel comparison, MSA2 reaches 4.48 times the earlier version’s compute rate in prefill and 8 times in decode. Those are attention-kernel rates, not whole-model speedups.\n\nIf your prompts fit within a few thousand tokens, ordinary attention is simpler and leaves no selection to get wrong.",
+      "check": {
+        "kind": "choice",
+        "prompt": "An attention kernel runs 8 times faster. What does that say about the whole model?",
+        "why": "Expert layers, communication and data transfers still take their share of the time.",
+        "choices": [
+          [
+            "The cache is 8 times smaller.",
+            false
+          ],
+          [
+            "The whole model runs 8 times faster.",
+            false
+          ],
+          [
+            "Less than 8 times, because other work takes time too.",
+            true
+          ],
+          [
+            "Accuracy rises 8 times.",
+            false
+          ]
+        ],
+        "hint": "Ask what fraction of the time attention takes."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "An attention budget covers 1,024 tokens in blocks of 64. Thirty useful facts each sit in a different block. At most how many can attention read?",
+        "why": "1,024 ÷ 64 = 16 blocks, so at most 16 of the 30 facts.",
+        "answer": 16.0,
+        "tolerance": 0.01,
+        "hint": "The number of blocks is the limit."
+      }
+    }
+  ],
+  "submitted": "2026-12-07",
+  "tags": [
+    "llm",
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

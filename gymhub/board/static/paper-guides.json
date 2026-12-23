@@ -1496,5 +1496,542 @@
       "4 Table 1, comparison of benchmarks": "Table 1 Comparison of benchmarks.",
       "5 Section 2.1, World generation benchmarks": "2.1 World Generation Benchmarks"
     }
+  },
+  "2610.24628": {
+    "version": "2610.24628v3",
+    "page": 11,
+    "idea": "Muse Glimmer is a dense 30B model distilled from a larger teacher. Local attention windows and mixed-precision weights keep it inside a consumer GPU’s memory.",
+    "title": "Average accuracy on 15 benchmarks",
+    "unit": "%",
+    "values": [
+      [
+        "BF16, 55.7 GB",
+        "75.7"
+      ],
+      [
+        "EvoPress, 19.65 GB",
+        "75.6"
+      ],
+      [
+        "Q4KM",
+        "74.8"
+      ]
+    ],
+    "result": "Average accuracy across 15 downstream benchmarks was 75.7% in BF16, 75.6% with EvoPress and 74.8% with Q4KM.",
+    "limit": "The table gives averages without error bars or per-task changes. It describes the October model and says nothing about Muse Glimmer 1.5.",
+    "takeaway": "Before you pick a quantized build, test it on your own tasks. An unchanged average can hide a loss on one of them.",
+    "focus": "EvoPress 75.6 11417",
+    "anchors": {
+      "1 Section 1, introduction": "running entirely on consumer hardware",
+      "3 Section 2.3, on-device design": "2.3 Design for on-device efficiency",
+      "2 Section 2.1, attention pattern": "sliding window of 2048 tokens",
+      "2 Table 1, architecture": "Architecture of Muse Glimmer.",
+      "11 Table 3, quantized accuracy": "EvoPress 75.6 11417",
+      "10 Section 7.1, chosen profiles": "19.65GB for the model weights",
+      "4 Table 2, capability scorecard": "Muse Glimmer capability scorecard",
+      "5 Section 4.2, co-distillation": "logging the top 256 logits",
+      "7 Section 5.3, on-policy distillation": "5.3 On-Policy Distillation"
+    }
+  },
+  "2609.19969": {
+    "version": "2609.19969v1",
+    "page": 33,
+    "idea": "DeepSeek-V4.1-Flash reads prompts with half of its layers and shares a compressed cache between layers. It aims at agents that read much more than they write.",
+    "title": "Terminal-Bench 4.0",
+    "unit": "%",
+    "values": [
+      [
+        "DeepSeek-V4-Flash",
+        "7.0"
+      ],
+      [
+        "DeepSeek-V4.1-Flash",
+        "31.2"
+      ],
+      [
+        "Opus-5",
+        "51.8"
+      ]
+    ],
+    "result": "On Terminal-Bench 4.0, DeepSeek-V4.1-Flash scored 31.2, up from 7.0 for V4-Flash. Opus-5 scored 51.8.",
+    "limit": "Model size, training data and architecture all changed between the two DeepSeek models. The table cannot show what the cache design contributes.",
+    "takeaway": "Judge an efficiency change by whether quality holds. Compare models on tests hard enough to separate them.",
+    "focus": "Terminal-Bench 4.0 (Pass@1) 51.8",
+    "anchors": {
+      "4 Section 1, introduction": "KV cache management has therefore",
+      "1 Abstract": "890 bytes",
+      "9 Section 2.2, causal encoder-decoder": "2.2. Causal Encoder-Decoder (CED)",
+      "20 Section 3.2.2, bounded replay": "3.2.2. SWA Bounded Replay",
+      "10 Section 2.3.1, reuse modes": "2.3.1. Cross-Layer KV and Index Reuse",
+      "33 Table 3, model comparison": "Terminal-Bench 4.0 (Pass@1) 51.8",
+      "37 Section 6, limitations": "a performance gap remains on the most challenging",
+      "9 Section 2.2, link to YOCO": "inspired by YOCO",
+      "37 Section 6, untested boundaries": "may still cause capability degradation"
+    }
+  },
+  "2607.24653": {
+    "version": "2607.24653v2",
+    "page": 27,
+    "idea": "Kimi K3 scales an open mixture-of-experts model to 2.8 trillion parameters. It keeps the load even by computing each expert’s routing bias directly.",
+    "title": "HLE-Full without tools",
+    "unit": "%",
+    "values": [
+      [
+        "Kimi K3",
+        "43.5"
+      ],
+      [
+        "GPT-5.6 Sol",
+        "44.5"
+      ],
+      [
+        "Claude Opus 4.8",
+        "49.8"
+      ],
+      [
+        "Claude Fable 5",
+        "53.3"
+      ]
+    ],
+    "result": "On HLE-Full without tools, Kimi K3 scored 43.5. Claude Opus 4.8 scored 49.8 and Claude Fable 5 scored 53.3.",
+    "limit": "Harnesses, fallbacks and score sources differ between rows. Whole-model scores cannot show what any one architectural change contributes.",
+    "takeaway": "Treat “consistently ahead” as a claim to check row by row, starting with the kind of task you care about.",
+    "focus": "HLE-Full 43.5 / 56.0",
+    "anchors": {
+      "2 Section 1, introduction": "scaling meant investing more computation",
+      "3 Figure 2, architecture": "Figure 2: The Kimi K3 architecture",
+      "8 Section 2.3.3, Quantile Balancing": "2.3.3 Quantile Balancing",
+      "8 Figure 5, worked example": "Figure 5: Illustration of Quantile Balancing",
+      "27 Table 2, model comparison": "HLE-Full 43.5 / 56.0",
+      "26 Section 6.1.4, results": "a gap remains on research-level tasks",
+      "26 Section 6.1.3, test settings": "6.1.3 Evaluation Configurations",
+      "10 Section 3.2, scaling law": "3.2 Scaling Law",
+      "6 Section 2.2, Attention Residuals": "2.2 Attention Residuals"
+    }
+  },
+  "2612.11484": {
+    "version": "2612.11484v1",
+    "page": 55,
+    "idea": "MiniMax-M4 reads a small set of selected blocks from a long history. Smaller blocks reach more scattered facts, and the rest of the history can wait on an SSD.",
+    "title": "Terminal Bench 4.1 score",
+    "unit": "",
+    "values": [
+      [
+        "DeepSeek-V4.1-Flash-1017",
+        "32.3"
+      ],
+      [
+        "GLM-5.3",
+        "40.9"
+      ],
+      [
+        "MiniMax-M4",
+        "56.6"
+      ],
+      [
+        "Kimi K3.1 Pro",
+        "68.2"
+      ]
+    ],
+    "result": "On Terminal Bench 4.1, Kimi K3.1 Pro scored 68.2 and MiniMax-M4 scored 56.6. It is one of three benchmarks where M4 does not lead the open-weight models.",
+    "limit": "The table mixes the authors’ runs, third-party runs and published scores. It does not test the attention design separately from the rest of the model.",
+    "takeaway": "Find the benchmark closest to your work before you count wins.",
+    "focus": "Terminal Bench 4.1 56.6 68.2",
+    "anchors": {
+      "3 Section 1, introduction": "limited HBM capacity",
+      "1 Abstract": "2.74T total parameters",
+      "6 Section 2.1, block-sparse attention": "Fine-Grained Block-Sparse Attention.",
+      "21 Section 3.3.2, MFlashKV": "3.3.2. Scaling Long-Context Serving with MFlashKV",
+      "7 Indexer lookahead": "Indexer Lookahead.",
+      "55 Table 2, benchmark results": "Terminal Bench 4.1 56.6 68.2",
+      "56 Section 6.5.2, results": "27 of the 30 benchmarks",
+      "64 Section 7, limitations": "7. Conclusion, Limitations, and Future Directions",
+      "11 Section 3.1, system design": "3.1. System Design for MSA2",
+      "1 Figure 1, serving speed": "Overview of MiniMax-M4 agentic performance"
+    }
+  },
+  "2607.02770": {
+    "version": "2607.02770v2",
+    "page": 5,
+    "idea": "Gemma 4 brings reasoning to small open models and trims the memory they need. Its larger models use one stored vector as both key and value.",
+    "title": "AIME 2026 without tools",
+    "unit": "%",
+    "values": [
+      [
+        "Gemma 3 27B, no thinking",
+        "20.8"
+      ],
+      [
+        "Gemma 4 E2B, thinking",
+        "37.5"
+      ],
+      [
+        "Gemma 4 31B, thinking",
+        "89.2"
+      ]
+    ],
+    "result": "On AIME 2026 without tools, Gemma 4 E2B scored 37.5 and Gemma 4 31B scored 89.2. Gemma 3 27B scored 20.8 without thinking.",
+    "limit": "Gemma 4 writes a reasoning trace before answering and Gemma 3 does not. The gap combines better training with more computation per answer.",
+    "takeaway": "Before comparing two scores, check whether both models were allowed to think.",
+    "focus": "AIME 2026 no tools 89.2",
+    "anchors": {
+      "1 Section 1, introduction": "has driven the need for open-weight models",
+      "3 Table 3, memory footprint": "E2B 4.6 0.8",
+      "2 Section 2, long-context efficiency": "Long-context efficiency:",
+      "4 Section 2.6, drafter": "2.6. Multi-Token Prediction Drafter",
+      "5 Table 5, text benchmarks": "AIME 2026 no tools 89.2",
+      "4 Table 4, human ratings": "Leading open-weight models on Arena Text",
+      "6 Section 4.2, static benchmarks": "4.2. Static benchmarks",
+      "3 Section 2.3, encoder-free model": "2.3. Encoder-free architecture",
+      "3 Section 2.4, pre-training": "2.4. Pre-training"
+    }
+  },
+  "2612.35519": {
+    "version": "2612.35519v1",
+    "page": 19,
+    "idea": "OmegaLoop trains one model to predict well after any number of loops. It then runs the loops side by side so that extra depth adds little waiting.",
+    "title": "Time per decoding step",
+    "unit": "ms",
+    "values": [
+      [
+        "Two loops, sequential",
+        "4.485"
+      ],
+      [
+        "Four loops, sequential",
+        "7.974"
+      ],
+      [
+        "Four loops, parallel",
+        "2.808"
+      ]
+    ],
+    "result": "At four loops, one decoding step took 7.974 ms sequentially and 2.808 ms with parallel loops.",
+    "limit": "This is one request at a time with a 4,096-token prompt. The speedup was smaller in larger batches, and the model has only 0.46B active parameters.",
+    "takeaway": "When a method turns waiting into batching, measure it at the batch size you will serve.",
+    "focus": "4 7.974 2.808 2.837",
+    "anchors": {
+      "2 Section 1, introduction": "1 Introduction",
+      "1 Abstract": "For looping to scale efficiently",
+      "5 Section 2.2, effective depth": "Residual Width and Effective Depth.",
+      "7 Section 2.4, stochastic loop training": "2.4 Stochastic Loop Training",
+      "11 Section 4.2, parallel updates": "4.2 Shift-Residual Parallel Updates",
+      "13 Section 4.3, sequential depth": "reduction in sequential depth",
+      "19 Table 8, step latency": "4 7.974 2.808 2.837",
+      "14 Table 2, loss by loop depth": "Validation NLL by training regime and loop depth",
+      "18 Table 6, speculative decoding": "Speculative decoding across target depths",
+      "16 Table 3, downstream tasks": "General downstream evaluation",
+      "10 Section 4.1, the shifted dependency": "4.1 Shifting the Cross-Loop Dependency",
+      "18 Table 7, shifted-input comparison": "PLT-style input",
+      "21 Section 7, what comes next": "we plan to scale OmegaLoop"
+    }
+  },
+  "2612.09708": {
+    "version": "2612.09708v1",
+    "page": 14,
+    "idea": "ZGCM-1.5-27B learns from tasks built around its own benchmark failures. The report measures what carries over to other tests and what the extra effort costs.",
+    "title": "Mean score on the updated APEX-Agents 1.1",
+    "unit": "%",
+    "values": [
+      [
+        "Base model",
+        "61.70"
+      ],
+      [
+        "Trained for version 1.0 only",
+        "48.83"
+      ],
+      [
+        "Full model, broad mix",
+        "70.37"
+      ]
+    ],
+    "result": "On APEX-Agents 1.1, the base model scored 61.70, the version 1.0 specialist 48.83 and the full model 70.37.",
+    "limit": "Version 1.1 may also contain different tasks, so the drop does not prove overfitting to the scoring rules. The full model lost ground on two other held-out tests.",
+    "takeaway": "Keep at least one test out of your training loop, and compare each model with its base on the same version.",
+    "focus": "Domain Expert 49.06 / 33.89",
+    "anchors": {
+      "2 Section 1, introduction": "When does benchmark-guided post-training",
+      "4 Section 2.2, building new tasks": "2.2 Task and Environment Construction",
+      "3 Figure 1, the training loop": "Overview of the ZGCM-1.5-27B",
+      "5 Section 2.3, collecting runs": "2.3 Trajectory Generation",
+      "6 FrontierFinance case study": "FrontierFinance case study.",
+      "14 Table 8, two benchmark versions": "Transfer across APEX-Agents benchmark versions.",
+      "11 Table 4, targeted benchmarks": "In-distribution performance.",
+      "12 Table 5, held-out benchmarks": "Out-of-distribution evaluation.",
+      "6 Table 1, finance scores": "Results on the 220 FrontierFinance",
+      "5 Finding 1, choosing a teacher": "Finding 1: Teacher",
+      "14 Finding 6, the cost of longer runs": "Finding 6: Over-Reasoning",
+      "17 Section 6.2, limitations": "6.2 Limitations"
+    }
+  },
+  "2612.00514": {
+    "version": "2612.00514v1",
+    "page": 10,
+    "idea": "LFM3 is a family of small models designed by timing candidates on real devices. Only six of its 24 layers keep a cache that grows with the conversation.",
+    "title": "Peak memory with a 128K-token prompt",
+    "unit": "GB",
+    "values": [
+      [
+        "LFM3-1.7B",
+        "3.67"
+      ],
+      [
+        "MiniCPM5-2B",
+        "7.93"
+      ],
+      [
+        "Qwen3.5-4B",
+        "8.60"
+      ]
+    ],
+    "result": "On an Apple M5 Max with a 128K-token prompt, peak memory was 3.67 GB for LFM3-1.7B, 7.93 GB for MiniCPM5-2B and 8.60 GB for Qwen3.5-4B.",
+    "limit": "The other models have more parameters, so part of the gap is their weights. Low memory does not mean good recall: LFM3 trails Qwen3.5 on long-context retrieval.",
+    "takeaway": "Test a small model at the context length you need, for both memory and recall.",
+    "focus": "LFM3-1.7B 1,639 73.7 4.47 3,669 142.5 3.67",
+    "anchors": {
+      "3 Section 1, introduction": "On-device models are increasingly asked",
+      "5 Section 2, design target": "The target workload",
+      "6 Section 3.1, three kinds of layer": "3.1 Tri-Hybrid Backbone",
+      "8 KV cache accounting": "Only the 6 global layers keep a cache",
+      "10 Table 5, speed at 128K tokens": "LFM3-1.7B 1,639 73.7 4.47",
+      "23 Section 7.6, evaluation": "Agentic coding and long-context retrieval remain weak.",
+      "25 Table 12, all scores": "Average (29 scores)",
+      "44 Section 12, training for 4 bits": "trained to recover the accuracy lost",
+      "45 Table 28, compressed files": "Accuracy of the quantized GGUF files",
+      "52 Section 15.1, limitations": "15.1 Limitations"
+    }
+  },
+  "2611.26358": {
+    "version": "2611.26358v1",
+    "page": 78,
+    "idea": "Beam is an open-weight agent model trained on more than 100 million practice runs. Training continues while slow runs finish, and shorter correct solutions earn more.",
+    "title": "DeepSWE v1.1 coding score",
+    "unit": "%",
+    "values": [
+      [
+        "Beam, 23.4B active",
+        "43.3"
+      ],
+      [
+        "GLM5.2, 40B active",
+        "44.0"
+      ],
+      [
+        "DeepSeek V4.1 Flash, 16B active",
+        "74.2"
+      ]
+    ],
+    "result": "On DeepSWE v1.1, Beam scored 43.3, GLM5.2 scored 44.0 and DeepSeek V4.1 Flash scored 74.2.",
+    "limit": "This is one of seven coding tests in the table, and the ranking changes between them. Active parameters are only a rough guide to the cost of running a model.",
+    "takeaway": "Judge an efficient model by its score and its cost together, and include the strongest small rival.",
+    "focus": "DeepSWEv1.1 43.3",
+    "anchors": {
+      "5 Section 1, introduction": "1 Introduction",
+      "30 Section 4.1.2, reinforcement learning": "4.1.2 High-Compute Reinforcement Learning",
+      "30 Section 4.1.2, asynchronous rollouts": "Asynchronous rollouts.",
+      "31 Section 4.1.2, how old the samples are": "Training stability.",
+      "31 Section 4.1.2, effort and length": "Reasoning effort and length cost.",
+      "78 Table 19, coding results": "DeepSWEv1.1 43.3",
+      "32 Figure 16, scores during training": "DeepSWE pass@1",
+      "79 Table 20, math and science": "HLE(notools) 36.0",
+      "76 Section 4.6, drafting ahead": "4.6 Speculative Decoding",
+      "31 Section 4.1.2, checking for cheating": "reward-hacking rubric",
+      "32 Section 4.1.2, skills that carried over": "Generalization."
+    }
+  },
+  "2611.21003": {
+    "version": "2611.21003v2",
+    "page": 26,
+    "idea": "K2-Horizon is a family of six open models. A sparse 36B model comes close to a dense 32B model trained on the same data, with about a seventh of the parameters active.",
+    "title": "MMLU-Pro after training on the same data",
+    "unit": "%",
+    "values": [
+      [
+        "32B dense, 32.2B active",
+        "80.3"
+      ],
+      [
+        "36B sparse, 4.7B active",
+        "79.5"
+      ],
+      [
+        "7B dense, 6.9B active",
+        "75.7"
+      ]
+    ],
+    "result": "On MMLU-Pro, the dense 32B model scored 80.3, the sparse 36B model 79.5 and the dense 7B model 75.7.",
+    "limit": "The sparse model combines several design changes, so this does not isolate mixture-of-value attention. It also has to store all 36B parameters.",
+    "takeaway": "To judge a design change, look for a pair of models that share their data and recipe.",
+    "focus": "MMLU-Pro 80.3 79.5 75.7",
+    "anchors": {
+      "5 Section 1, introduction": "1 Introduction",
+      "8 Table 1, six models": "Architecture configurations of the K2-Horizon family.",
+      "10 Section 2.2, routing the values": "we propose mixture-of-value",
+      "11 Section 2.2, effect on the cache": "No additional KV cache.",
+      "8 Table 1, value experts": "Value experts (total/active)",
+      "26 Table 9, same-data comparison": "MMLU-Pro 80.3 79.5 75.7",
+      "105 Section 7.3, after further training": "7.3 Mid-size Results",
+      "104 Table 31, the flagship": "against open-weight and closed frontier models",
+      "11 Section 2.3, the attention gate": "2.3 Softplus Activation in Attention Gate",
+      "116 Section 9, diffusion adapters": "9 Uno Diffusion",
+      "120 Section 9.4, throughput": "9.4.3 Results"
+    }
+  },
+  "2612.35428": {
+    "version": "2612.35428v1",
+    "page": 26,
+    "idea": "INTELLECT-4 is an open 284B model trained for long agent tasks. Training never waits for slow attempts, and the model learns inside the harness it will be used with.",
+    "title": "Tasks solved by the same weights in three harnesses",
+    "unit": "%",
+    "values": [
+      [
+        "Prime Agent, its own harness",
+        "71.6"
+      ],
+      [
+        "Claude Code",
+        "66.7"
+      ],
+      [
+        "Pi",
+        "63.0"
+      ]
+    ],
+    "result": "With identical weights, INTELLECT-4 solved 71.6% of the tasks in Prime Agent, 66.7% in Claude Code and 63.0% in Pi.",
+    "limit": "This is a subset of Terminal-Bench and one model, which was trained with a lightweight version of Prime Agent. It does not rank the harnesses for other models.",
+    "takeaway": "When you compare agents, write down the harness next to the model. It is part of the result.",
+    "focus": "71.6% at $0.067",
+    "anchors": {
+      "3 Section 1, introduction": "1 Introduction",
+      "4 Section 2, infrastructure": "2 Post-Training Infrastructure",
+      "6 Section 2.1, no stage waits": "No stage in this loop waits for another.",
+      "22 Section 3.4.1, training stability": "3.4.1 Loss and Training Stability",
+      "23 Section 3.4.2, length penalty": "3.4.2 Length Penalty",
+      "24 Table 6, all benchmarks": "Table 6: Benchmark results.",
+      "26 Figure 14, one model in three harnesses": "71.6% at $0.067",
+      "23 Section 3.4.3, progress during training": "3.4.3 Training Results",
+      "15 Section 3.1.3, the agent harness": "3.1.3 Agent Harness",
+      "26 Table 7, safety results": "Table 7: Safety results.",
+      "27 Section 5, limitations": "5 Limitations"
+    }
+  },
+  "2611.24636": {
+    "version": "2611.24636v1",
+    "page": 11,
+    "idea": "Clover drafts a block of 16 tokens in one pass, then checks its own draft and keeps the good start. The gain depends on how many tokens survive and how long a round takes.",
+    "title": "Writing speed on two workloads",
+    "unit": "tokens/s",
+    "values": [
+      [
+        "Agent sessions, Clover",
+        "556.6"
+      ],
+      [
+        "Agent sessions, Qwen3.6 + DFlash 2",
+        "396.7"
+      ],
+      [
+        "Math, Clover",
+        "465.2"
+      ],
+      [
+        "Math, Qwen3.6 + DFlash 2",
+        "604.3"
+      ]
+    ],
+    "result": "Clover wrote 556.6 tokens per second on replayed agent sessions, against 396.7 for the rival. On math the rival led, 604.3 to 465.2.",
+    "limit": "One request at a time on one H200. The two systems use different models and acceptance rules, and the replay does not check whether tasks were solved.",
+    "takeaway": "For any drafting method, ask for tokens kept per round and time per round. One without the other can mislead.",
+    "focus": "Decode TPS is defined in Eq. 18",
+    "anchors": {
+      "1 Section 1, introduction": "1 Introduction",
+      "2 Agents as the hard test": "As the model ecosystem matures, agentic applications",
+      "3 Section 2.2, drafting and checking": "2.2 Self-speculative decoding",
+      "3 Section 3.1, the model": "3.1 Model overview",
+      "8 Section 3.5, acceptance rules": "3.5 Decoding recipe",
+      "11 Table 2, speed on three workloads": "Decode TPS is defined in Eq. 18",
+      "9 Table 1, benchmark results": "Table 1. Main benchmark results.",
+      "10 Section 3.7, how speed is measured": "3.7 Generation speed of self-speculative decoding",
+      "12 Figure 4, speed and penalties": "Figure 4. Full agent replay",
+      "14 Section 5, the decision model": "5 Clover Decision Model",
+      "16 Section 6, what comes next": "6 Conclusion"
+    }
+  },
+  "2612.35527": {
+    "version": "2612.35527v1",
+    "page": 19,
+    "idea": "StrideKV fetches old context for the whole batch on a fixed beat, such as every second token, and reuses it in between.",
+    "title": "Decoding speed with 32 different requests",
+    "unit": "tokens/s",
+    "values": [
+      [
+        "Fetch at every step",
+        "379.91"
+      ],
+      [
+        "Fetch when a request needs it",
+        "367.97"
+      ],
+      [
+        "Fetch every second step",
+        "566.99"
+      ]
+    ],
+    "result": "With 32 different requests, StrideKV wrote 566.99 tokens per second. Fetching every time gave 379.91 and the adaptive rule 367.97.",
+    "limit": "One 8B model on one A100, with 15,360 tokens of context and the cache in main memory. Accuracy was measured separately and falls slightly for most models.",
+    "takeaway": "Test a caching rule on a batch of different requests. Copies of one request hide the waiting.",
+    "focus": "32 Distinct 379.91 367.97",
+    "anchors": {
+      "1 Abstract": "Query-aware KV cache retrieval enables long-context inference",
+      "2 Section 1, the cost of retrieval": "Maintaining this working set also incurs",
+      "5 Figure 2, where the time goes": "Figure 2: Retrieval cost of ShadowKV",
+      "7 Section 4.1, retrieve and reuse": "4.1 PERIODIC RETRIEVAL",
+      "8 Section 4.2, the ideal speedup": "4.2 RETRIEVAL COST",
+      "5 Section 3.2, why batches wait": "3.2 DISTINCT REQUESTS",
+      "19 Table 10, speed by batch size": "32 Distinct 379.91 367.97",
+      "12 Table 7, a longer stride": "Table 7: Effect of stride",
+      "9 Table 4, accuracy on four models": "Table 4: RULER accuracy at 128K context.",
+      "11 Section 5.3, against earlier schedules": "5.3 CONTROLLED COMPARISON",
+      "12 Section 6, conclusion": "6 CONCLUSION"
+    }
+  },
+  "2611.20771": {
+    "version": "2611.20771v1",
+    "page": 6,
+    "idea": "Nemotron 3.5 Bolt retrains a small Gemma model to follow instructions and use tools, with most of the practice on answering directly instead of reasoning first.",
+    "title": "Completing tasks in conversation (Tau2-Bench)",
+    "unit": "%",
+    "values": [
+      [
+        "Nemotron 3.5 Bolt",
+        "55.10"
+      ],
+      [
+        "Gemma4-E4B-it, its starting point",
+        "38.50"
+      ],
+      [
+        "Qwen3.5-4B",
+        "75.06"
+      ]
+    ],
+    "result": "On Tau2-Bench with reasoning on, the new model scored 55.10, up from 38.50 for Gemma. Qwen3.5-4B scored 75.06.",
+    "limit": "We chose this row because it is close to agent work. Over all 21 tests the new model has the best average, and it leads on 15.",
+    "takeaway": "An average picks the best all-rounder. Find the row closest to your job before you pick a model.",
+    "focus": "Tau2-Bench 55.10 38.50 75.06",
+    "anchors": {
+      "1 Section 1, introduction": "1. Introduction",
+      "2 Goals for the model": "designed for fast",
+      "3 Section 3.1, two modes": "3.1. Non-Reasoning Focus",
+      "3 Section 3.2, keeping answers short": "3.2. Verbosity Control",
+      "4 Section 3.3, training without examples": "3.3. SFT + RL vs. RL without SFT",
+      "6 Table 3, with reasoning": "Tau2-Bench 55.10 38.50 75.06",
+      "7 Table 4, without reasoning": "Table 4 | Non-reasoning evaluation results",
+      "14 Table 11, drafting speedup": "Table 11 | DFlash speedup",
+      "10 Table 7, other languages": "Table 7 | MMLU-ProX results",
+      "11 Table 8, audio and vision": "Table 8 | Audio and vision benchmark results",
+      "14 Table 12, against a drafted rival": "Table 12 | Generation throughput"
+    }
   }
 }

@@ -1,0 +1,249 @@
+{
+  "id": "nemotron-3-5-bolt-e4b",
+  "title": "Nemotron 3.5 Bolt E4B",
+  "full": "Nemotron 3.5 Bolt E4B 4GB: An Open and Efficient Small Language Model for Fast Conversational Agents",
+  "authors": "NVIDIA, Adi Margolin et al. · 2026",
+  "arxiv": "2611.20771",
+  "pdf": "https://arxiv.org/pdf/2611.20771",
+  "topic": "reports",
+  "blurb": "A voice assistant has to answer before you get impatient. Can training teach a small model to do well without long reasoning?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Answer before the pause feels long",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Goals for the model",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "The model targets about 4 GB of memory.",
+          2,
+          "conversational agents with a target memory footprint of approximately 4 GB"
+        ],
+        [
+          "It starts from Gemma-4-E4B-it and is trained further.",
+          1,
+          "post-trained from Gemma-4-E4B-it and optimized for speed and intelligence per GB"
+        ]
+      ],
+      "aid": "Talk to a voice assistant and every second of silence counts. Many recent models do better when they first write out their reasoning, but nobody hears that part. They hear the pause.\n\nNVIDIA wants a model of about 4 GB that runs on a laptop, a robot or a game character, follows instructions and uses tools. It takes Google’s Gemma-4-E4B-it and trains it further with rewards for those skills.\n\nThe report is useful for its bookkeeping too. It lists what got better and also what got worse.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does hidden reasoning hurt a voice assistant more than a report writer?",
+        "why": "The reasoning tokens take as long to write as any others, but the listener gets nothing from them.",
+        "choices": [
+          [
+            "Reports have no word limit.",
+            false
+          ],
+          [
+            "Speech models cannot reason.",
+            false
+          ],
+          [
+            "The user waits in silence while it is written.",
+            true
+          ],
+          [
+            "Reasoning uses a different language.",
+            false
+          ]
+        ],
+        "hint": "What does the person hear meanwhile?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Practice answering without thinking first",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 3.1, two modes",
+          3
+        ],
+        [
+          "Section 3.2, keeping answers short",
+          3
+        ],
+        [
+          "Section 3.3, training without examples",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "Each training batch has two samples without reasoning for every one with it.",
+          3,
+          "non-reasoning to reasoning samples ratio in each training"
+        ],
+        [
+          "Training on other models’ examples first improved tool use but made conversation worse, so that stage was dropped.",
+          4,
+          "in a regression on conversational qualities and verbosity of Gemma4-E4B-it"
+        ]
+      ],
+      "aid": "Every training prompt is used in both modes, with reasoning and without. Batches are weighted 2 to 1 toward answering directly, which pushes skill into the mode that responds fastest.\n\nAnswers grew longer as the training went on. The team added a penalty for length and then alternated between tight and loose settings.\n\nThe value of a direct answer is simple to estimate. At 100 tokens per second, a 50-token reply takes half a second. Put 200 tokens of reasoning in front and the whole thing takes 250 ÷ 100 = 2.5 seconds. (These numbers are our example.)\n\nA drafting model speeds up both modes. It guesses seven tokens and the main model checks them in one pass.",
+      "check": {
+        "kind": "number",
+        "prompt": "A model writes 200 tokens per second. It thinks for 300 tokens and answers in 100. How many seconds until the reply is complete?",
+        "why": "300 + 100 = 400 tokens, and 400 ÷ 200 = 2 seconds.",
+        "answer": 2.0,
+        "tolerance": 0.01,
+        "hint": "The thinking counts too."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "The new model has the best average. Does it also lead on Tau2-Bench, where agents finish tasks by talking and using tools?",
+        "options": [
+          "No, a rival leads by about 20 points.",
+          "Yes, by a small margin."
+        ],
+        "correct": 0,
+        "why": "Qwen3.5-4B scores 75.06 and the new model 55.10."
+      },
+      "id": "results",
+      "title": "Look past the average",
+      "minutes": 7,
+      "read": [
+        [
+          "Table 3, with reasoning",
+          6
+        ],
+        [
+          "Table 4, without reasoning",
+          7
+        ],
+        [
+          "Table 11, drafting speedup",
+          14
+        ]
+      ],
+      "claims": [
+        [
+          "With reasoning on, the model is best on 15 of 21 benchmarks.",
+          7,
+          "15 out of 21 benchmarks: Conversational Proficiency (4/5), Multi-Turn Tool Use (1/4)"
+        ],
+        [
+          "On an RTX PRO 6000, drafting raises the speed for one user from 124.7 to 341.2 tokens per second.",
+          14,
+          "On RTX PRO 6000 1 124.7 341.2"
+        ]
+      ],
+      "aid": "Among the models compared, the new one leads on 15 of 21 tests with reasoning and 14 without. It is strongest at following instructions. IFBench rises from 42.84 for Gemma to 63.79.\n\nTool use is more mixed. On Tau2-Bench, where the agent must complete a task while talking to a user, it improves on Gemma from 38.50 to 55.10. Qwen3.5-4B scores 75.06.\n\nWithout reasoning, two of the memory tests fall below Gemma. LongMemEval drops from 65.79 to 60.20.\n\nDrafting makes writing 2.74 times faster for one user on an RTX PRO 6000. The time to the first token hardly changes.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You need an agent that completes tasks through conversation. What does Table 3 suggest?",
+        "why": "The new model wins on average, but on the test closest to this job Qwen is about 20 points ahead.",
+        "choices": [
+          [
+            "Ignore tool tests for small models.",
+            false
+          ],
+          [
+            "Take the model with the best average.",
+            false
+          ],
+          [
+            "Try Qwen3.5-4B too, since it leads on Tau2-Bench.",
+            true
+          ],
+          [
+            "Pick the model with the fewest tokens.",
+            false
+          ]
+        ],
+        "hint": "Find the row closest to your job."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Count what the training cost",
+      "minutes": 5,
+      "read": [
+        [
+          "Table 7, other languages",
+          10
+        ],
+        [
+          "Table 8, audio and vision",
+          11
+        ],
+        [
+          "Table 12, against a drafted rival",
+          14
+        ]
+      ],
+      "claims": [
+        [
+          "The authors blame the weaker vision scores on training with text only.",
+          11,
+          "encoder and the language model introduced by text-only training"
+        ],
+        [
+          "Against Gemma with its own drafter, the advantage is 1.21 times on an RTX 5070 and 1.05 times on an RTX Spark N1X.",
+          14,
+          "with MTP, corresponding to 1.21× the throughput."
+        ]
+      ],
+      "aid": "The training methods are familiar. What helps other teams is the mix, the released models and the record of side effects.\n\nTraining used English text only. Knowledge tests in 12 languages fell by 1.52 points on average with reasoning on, and a vision test, MMMU-Pro, fell from 47.63 to 42.02. Two speech benchmarks improved.\n\nThere are also two speedups, and they answer different questions. The 2.74 compares the model with itself without a drafter. Against Gemma with its own drafter, the gain is 1.21 on one GPU and 1.05 on another. If you are choosing between the two models, use the second pair.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You already run Gemma with its drafter on an RTX 5070. What speedup does the report suggest from switching?",
+        "why": "Your baseline already uses a drafter, so compare with that row. The 2.74 is measured against no drafter.",
+        "choices": [
+          [
+            "None at all",
+            false
+          ],
+          [
+            "About 3.56 times",
+            false
+          ],
+          [
+            "About 2.74 times",
+            false
+          ],
+          [
+            "About 1.21 times",
+            true
+          ]
+        ],
+        "hint": "What are you running today?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A model writes 100 tokens per second. You cut its reasoning from 400 tokens to 100 and keep a 50-token answer. How many seconds do you save?",
+        "why": "The 300 tokens you removed would have taken 300 ÷ 100 = 3 seconds.",
+        "answer": 3.0,
+        "tolerance": 0.01,
+        "hint": "The answer’s length did not change."
+      }
+    }
+  ],
+  "submitted": "2026-11-16",
+  "tags": [
+    "llm",
+    "agents"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

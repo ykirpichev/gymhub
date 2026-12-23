@@ -424,5 +424,145 @@ const paperExperiments = {
     calculate:(s,d)=>[s,d>=.5?1:0,d>=.5?s:0],
     python:"gate = 1 if departure >= 0.5 else 0\nprint(similarity, gate, similarity * gate)",
     steps:"Measure how similar the return frame is to the earlier frame.|Check from the camera poses that the camera really left.|Credit the similarity only when the gate passes. A frozen video matches perfectly but never leaves."
+  },
+  // Muse Glimmer 30B
+  "2610.24628": {
+    page:2, title:"How fast does the agent’s memory grow?",
+    concept:"Take a block of four layers. A global layer caches every token so far. A local layer caches only the latest 2 thousand. Counts are in thousands of token entries.",
+    inputs:[["context","Conversation, thousand tokens",[1,2,8,32,128],8],["full","Global layers of four",[1,2,3,4],1]],
+    rows:["All layers global","Mixed layers","Entries saved"],
+    calculate:(n,g)=>[4*n,g*n+(4-g)*Math.min(n,2),(4-g)*(n-Math.min(n,2))],
+    python:"mixed = full * context + (4 - full) * min(context, 2)\nprint(4 * context, mixed, 4 * context - mixed)",
+    steps:"Give every layer the whole conversation.|Cap each local layer at its window and let the global layers grow.|Subtract. Nothing is saved until the conversation outgrows the window."
+  },
+  // DeepSeek-V4.1-Flash
+  "2609.19969": {
+    page:9, title:"How much reading can the upper layers skip?",
+    concept:"A 40-layer model reads a prompt. The lower layers process every token. The upper layers process only the last 128 tokens. One layer handling one token is one layer-step.",
+    inputs:[["prompt","Prompt tokens",[128,512,1024,4096,16384],1024],["encoder","Lower layers of 40",[10,20,30,40],20]],
+    rows:["All 40 layers","Split model","Layer-steps saved"],
+    calculate:(p,e)=>[40*p,e*p+(40-e)*128,(40-e)*(p-128)],
+    python:"split = encoder * prompt + (40 - encoder) * 128\nprint(40 * prompt, split, 40 * prompt - split)",
+    steps:"Run every layer on every token.|Run the lower layers on the whole prompt and the upper ones on the last 128 tokens.|Subtract. A prompt as short as the window saves nothing."
+  },
+  // Kimi K3
+  "2607.24653": {
+    page:8, title:"What does one popular expert cost?",
+    concept:"Four experts share a batch and each token picks one of them. Every expert waits until the busiest one finishes. Change how much of the traffic the busiest expert attracts.",
+    inputs:[["tokens","Tokens in the batch",[8,16,32,64],8],["share","Busiest expert’s share",[.25,.5,.75,1],.5]],
+    rows:["Busiest expert’s load","Balanced load","Idle token slots"],
+    calculate:(t,s)=>[t*s,t/4,4*t*s-t],
+    python:"busiest = tokens * share\nprint(busiest, tokens / 4, 4 * busiest - tokens)",
+    steps:"Multiply the batch by the busiest expert’s share.|Divide the tokens evenly over four experts.|Every expert waits for the busiest, so subtract the useful work from four times its load."
+  },
+  // MiniMax-M4
+  "2612.11484": {
+    page:6, title:"Are small blocks better at finding scattered facts?",
+    concept:"Attention may read 2,048 tokens from a long history. Suppose each useful fact sits in a different block and the indexer always finds the right blocks. Change the block size.",
+    inputs:[["facts","Scattered facts",[8,16,32,64,128],64],["block","Tokens per block",[16,32,64,128],128]],
+    rows:["Useful facts","Facts reached","Facts missed"],
+    calculate:(f,b)=>[f,Math.min(f,2048/b),f-Math.min(f,2048/b)],
+    python:"reached = min(facts, 2048 // block)\nprint(facts, reached, facts - reached)",
+    steps:"Count the facts the answer needs.|Divide the budget by the block size to get the number of blocks, then cap it at the facts available.|Subtract. The indexer is assumed to be perfect, so a real one can miss more."
+  },
+  // Gemma 4
+  "2607.02770": {
+    page:2, title:"When can one vector do two jobs?",
+    concept:"A cache stores a key and a value for each token. Suppose they share one vector, but the rotated part of the key must also be kept unrotated. Change how much is rotated. This is GymHub’s accounting of the reported saving.",
+    inputs:[["size","Numbers per vector",[64,128,256],128],["rotated","Rotated fraction",[0,.25,.5,1],.25]],
+    rows:["Separate key and value","Shared vector","Numbers saved"],
+    calculate:(d,p)=>[2*d,d*(1+p),d*(1-p)],
+    python:"shared = size * (1 + rotated)\nprint(2 * size, shared, 2 * size - shared)",
+    steps:"Store two full vectors.|Store one vector plus a second copy of the rotated part.|Subtract. At one quarter the saving is 37.5% of the original."
+  },
+  // OmegaLoop
+  "2612.35519": {
+    page:5, title:"How long is the queue?",
+    concept:"One opening layer and two closing layers run once. The shared core repeats. Count the layer calls that one token must wait for. This counts the queue, not the total work or the time in milliseconds.",
+    inputs:[["loops","Loops",[1,2,3,4],4],["core","Layers in the core",[4,8,12],8]],
+    rows:["Loops in sequence","Loops in parallel","Calls no longer waited for"],
+    calculate:(k,c)=>[3+k*c,3+c,(k-1)*c],
+    python:"sequence = 3 + loops * core\nparallel = 3 + core\nprint(sequence, parallel, sequence - parallel)",
+    steps:"Run the core once per loop, one after another.|Run every loop in one batched call through the core.|Subtract. The work still happens, but the token does not queue for it."
+  },
+  // ZGCM-1.5-27B
+  "2612.09708": {
+    page:6, title:"Will the agent run out of room?",
+    concept:"An agent has a window of 256 thousand tokens. Every tool call adds text to it. Change how many calls the agent makes. The size of a call is an example, not a measurement from the paper.",
+    inputs:[["calls","Tool calls",[50,80,130,200],130],["size","Thousand tokens per call",[1,2,4],1]],
+    rows:["Window","Used by tool calls","Left for the answer"],
+    calculate:(n,s)=>[256,Math.min(256,n*s),256-Math.min(256,n*s)],
+    python:"used = min(256, calls * size)\nprint(256, used, 256 - used)",
+    steps:"Start with the whole window.|Add up the text from the calls. It cannot exceed the window.|Subtract. At zero, the agent stops before it can deliver."
+  },
+  // LFM3
+  "2612.00514": {
+    page:8, title:"How many layers should remember everything?",
+    concept:"The model has 24 layers. Each global layer caches 2 KiB per token. The others keep a small fixed state, which is left out here. Results are in MiB.",
+    inputs:[["context","Context, K tokens",[8,32,64,128],128],["full","Global layers of 24",[2,6,12,24],6]],
+    rows:["All layers global","This design","Memory saved"],
+    calculate:(n,g)=>[48*n,2*g*n,(48-2*g)*n],
+    python:"every = 48 * context\nsome = 2 * full * context\nprint(every, some, every - some)",
+    steps:"Let all 24 layers cache the whole context.|Count only the global layers.|Subtract. The saving grows with the context."
+  },
+  // Beam
+  "2611.26358": {
+    page:30, title:"How often would the whole batch wait?",
+    concept:"Give each rollout the same chance of being slow, independent of the others. Change the batch size. The 2% matches the paper’s share of rollouts longer than an hour. The rest is a simplified model.",
+    inputs:[["rollouts","Rollouts in a batch",[1,10,50,200],50],["slow","Chance that one is slow",[.01,.02,.05],.02]],
+    rows:["All batches, %","Batches that wait, %","Batches with no slow rollout, %"],
+    calculate:(n,p)=>[100,100*(1-(1-p)**n),100*(1-p)**n],
+    python:"clear = 100 * (1 - slow) ** rollouts\nprint(100, 100 - clear, clear)",
+    steps:"Start with all batches.|Count the batches with at least one slow rollout.|Multiply the chance of a quick rollout once for every rollout in the batch."
+  },
+  // K2-Horizon
+  "2611.21003": {
+    page:10, title:"How much of the layer works on one token?",
+    concept:"A layer stores several matrices for making values. A router picks a few of them for each token. Count matrices, whatever their size.",
+    inputs:[["stored","Matrices stored",[16,64,128],64],["chosen","Matrices used per token",[1,4,8,16],4]],
+    rows:["Stored in the layer","Used for this token","Idle for this token"],
+    calculate:(n,k)=>[n,k,n-k],
+    python:"idle = stored - chosen\nprint(stored, chosen, idle)",
+    steps:"Count every matrix the layer must keep in memory.|The router picks a few for this token.|The rest do no work now, but another token may need them."
+  },
+  // INTELLECT-4
+  "2612.35428": {
+    page:23, title:"Was the long answer worth it?",
+    concept:"A solved task earns 100 points. The model then pays for its tokens. The three prices are the paper’s prices for low, high and max effort, written per million tokens. We leave out the paper’s rescaling during training.",
+    inputs:[["price","Price per million tokens",[4.7,2.8,0.5],4.7],["thousands","Thousand tokens used",[50,100,200],100]],
+    rows:["Points for solving the task","Charge for tokens","Points left"],
+    calculate:(p,t)=>{const c=Math.round(Math.min(100,p*t/10)*10)/10;return [100,c,Math.round((100-c)*10)/10];},
+    python:"charge = round(min(100, price * thousands / 10), 1)\nprint(100, charge, round(100 - charge, 1))",
+    steps:"Start with 100 points for a solved task.|Multiply the price by the tokens. The charge cannot exceed 100.|Subtract. A long answer keeps most of its points only when the price is low."
+  },
+  // Clover-35B-A3B
+  "2611.24636": {
+    page:3, title:"Does the draft pay for itself?",
+    concept:"Write 240 tokens. Without drafts, each token takes one 10 ms pass. With drafts, each round takes longer but keeps several tokens. These times are examples, not measurements from the paper.",
+    inputs:[["kept","Tokens kept per round",[2,4,6,8],6],["round_ms","Milliseconds per round",[10,15,20],15]],
+    rows:["Without drafts, ms","With drafts, ms","Time saved, ms"],
+    calculate:(k,r)=>[2400,240/k*r,2400-240/k*r],
+    python:"drafted = 240 / kept * round_ms\nprint(2400, drafted, 2400 - drafted)",
+    steps:"Take 240 passes of 10 ms, one per token.|Divide 240 by the tokens kept to get the rounds, then multiply by the time per round.|Subtract. With 2 tokens kept in a 20 ms round, nothing is saved."
+  },
+  // StrideKV
+  "2612.35527": {
+    page:8, title:"How much can skipping save?",
+    concept:"One decoding step costs 100 units. Part of it is fetching old context. A stride of 2 fetches on every second step. This is the paper’s ideal case, with no extra overhead.",
+    inputs:[["fetching","Units spent fetching",[40,60,80],60],["stride","Stride",[1,2,4],2]],
+    rows:["Fetch at every step","Fetch on the beat","Units saved per step"],
+    calculate:(f,s)=>[100,100-f+f/s,f-f/s],
+    python:"average = 100 - fetching + fetching / stride\nprint(100, average, 100 - average)",
+    steps:"Pay for fetching at every step.|Keep the other work and divide only the fetching by the stride.|Subtract. A stride of 1 saves nothing."
+  },
+  // Nemotron 3.5 Bolt E4B
+  "2611.20771": {
+    page:3, title:"What does thinking cost the listener?",
+    concept:"The spoken answer is 50 tokens long. Choose how much hidden reasoning comes first and how fast the model writes. The sizes are examples, not measurements from the paper.",
+    inputs:[["thinking","Reasoning tokens",[0,100,200,400],200],["speed","Tokens per second",[50,100,200],100]],
+    rows:["Whole reply, ms","Spoken answer, ms","Silent reasoning, ms"],
+    calculate:(t,v)=>[(t+50)*1000/v,50*1000/v,t*1000/v],
+    python:"print((thinking + 50) * 1000 / speed, 50 * 1000 / speed, thinking * 1000 / speed)",
+    steps:"Add the reasoning to the answer and divide by the speed.|Time the 50 tokens that the user hears.|The rest is silence. A faster model shortens it, and no reasoning removes it."
   }
 };

@@ -1,0 +1,226 @@
+{
+  "short": "Gemma 4",
+  "topic": "reports",
+  "blurb": "Google’s open models from 2.3B to 31B parameters. A model a tenth of the size of last year’s now matches it on many tests, but were both allowed to think?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "One family, many devices",
+      "minutes": 4,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1. Introduction"
+        },
+        {
+          "label": "Table 3, memory footprint",
+          "page": 3,
+          "find": "memory footprint com"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Gemma 4 ranges from 2.3B to 31B parameters, in dense and mixture-of-experts forms.",
+          "page": 1,
+          "quote": "features dense and Mixture-of-Experts architectures, ranging from 2.3B to 31B parameters"
+        },
+        {
+          "text": "Long contexts make the KV cache a memory problem.",
+          "page": 1,
+          "quote": "lead to a memory explosion in the KV cache"
+        }
+      ],
+      "aid": "A phone, a laptop and a workstation need different models. Gemma 4 covers them with five sizes. Table 3 shows the range: quantized, the text weights of the smallest model take 0.8 GB and those of the 31B model take 19.2 GB.\n\nWeights are only part of the bill. The KV cache, the model’s record of earlier tokens, grows with the length of the conversation. The report works on both, with weights trained to survive low precision and a cache that stores less for each token.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A conversation grows from 1,000 to 32,000 tokens. Which memory cost grows with it?",
+        "choices": [
+          [
+            "The KV cache.",
+            true
+          ],
+          [
+            "The quantized weights.",
+            false
+          ],
+          [
+            "The vocabulary.",
+            false
+          ],
+          [
+            "The vision encoder.",
+            false
+          ]
+        ],
+        "why": "Weights stay the same size for any conversation. The cache adds entries as tokens arrive.",
+        "hint": "Which part depends on the conversation?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Store the key once",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Section 2, long-context efficiency",
+          "page": 2,
+          "find": "Long-context efficiency:"
+        },
+        {
+          "label": "Section 2.6, drafter",
+          "page": 4,
+          "find": "2.6. Multi-Token Prediction Drafter"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Global layers in most sizes reuse keys as values, which together with partial rotation cuts the global cache by 37.5%.",
+          "page": 2,
+          "quote": "fectively reducing the global KV cache by 37.5%"
+        }
+      ],
+      "aid": "Attention normally caches two vectors per token, a key to match on and a value to read. In the global layers of the larger Gemma 4 models, one vector does both jobs.\n\nThere is a catch. The key carries the token’s position, added by rotating it, and the value should not. Gemma 4 rotates only a quarter of each key. Our reading of the saving, which the report does not spell out: the three quarters that are not rotated can be shared, and the rotated quarter is kept in both forms. That stores 1 + 0.25 = 1.25 vectors where there were 2, a cut of 37.5%, the same as the reported number.\n\nThe E2B and E4B models do not use this trick. They share caches between layers.",
+      "check": {
+        "kind": "number",
+        "prompt": "If half of each key were rotated instead of a quarter, what percentage of the cache would this scheme save?",
+        "answer": 25,
+        "tolerance": 0.01,
+        "why": "It would store 1 + 0.5 = 1.5 vectors in place of 2, which saves 0.5 ÷ 2 = 25%.",
+        "hint": "Only the part that is not rotated can be shared."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Notice who was thinking",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Table 5, text benchmarks",
+          "page": 5,
+          "find": "Table 5 | Performance comparison of Gemma 3 27B and Gemma 4"
+        },
+        {
+          "label": "Table 4, human ratings",
+          "page": 4,
+          "find": "Table 4 | Leading open-weight models on Arena Text"
+        },
+        {
+          "label": "Section 4.2, static benchmarks",
+          "page": 6,
+          "find": "4.2. Static benchmarks"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The authors say E2B roughly matches Gemma 3 27B with 10x less parameters.",
+          "page": 6,
+          "quote": "while E2B roughly matches Gemma 3 27B perfor"
+        },
+        {
+          "text": "Gemma 4 31B has an Arena Elo of 1451.",
+          "page": 4,
+          "quote": "43 Gemma 4 31B 1451 ± 8 yes Dense 31B"
+        }
+      ],
+      "aid": "On AIME 2026, a math contest, Gemma 4 E2B scores 37.5 and the much larger Gemma 3 27B scores 20.8. On MMLU Pro, which leans on broad knowledge, the order flips: 60.0 for E2B and 67.6 for Gemma 3 27B.\n\nThe column header carries a key detail. Gemma 3 27B is marked non-thinking, while the Gemma 4 models write out a reasoning trace before they answer. So the comparison mixes a newer model with extra computation at answer time. It shows what you can get from each model as shipped. It does not show how much the training improved.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What would make the E2B comparison fairer as a test of better training?",
+        "choices": [
+          [
+            "Also run E2B without thinking.",
+            true
+          ],
+          [
+            "Add more math questions.",
+            false
+          ],
+          [
+            "Give E2B a larger vocabulary.",
+            false
+          ],
+          [
+            "Report only the average score.",
+            false
+          ]
+        ],
+        "why": "Turning thinking off removes one of the two differences between the models.",
+        "hint": "Which setting differs between the columns?"
+      },
+      "prediction": {
+        "prompt": "Gemma 4 E2B has about a tenth of the parameters of Gemma 3 27B, but it reasons before answering. Which scores higher on AIME 2026 math?",
+        "options": [
+          "Gemma 4 E2B.",
+          "Gemma 3 27B."
+        ],
+        "correct": 0,
+        "why": "Step-by-step reasoning helps a lot on contest math. E2B scores 37.5 and Gemma 3 27B scores 20.8."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Drop the image encoder",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 2.3, encoder-free model",
+          "page": 3,
+          "find": "2.3. Encoder-free architecture"
+        },
+        {
+          "label": "Section 2.4, pre-training",
+          "page": 3,
+          "find": "2.4. Pre-training"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The 12B model replaces the 550M vision encoder with one 35M-parameter matrix.",
+          "page": 3,
+          "quote": "vision encoder by a single large matmul (35M"
+        }
+      ],
+      "aid": "Sharing caches, drafting several tokens ahead and training for low precision all have earlier sources that the report cites. The boldest change is in the 12B model. Its siblings pass images through a frozen 550M-parameter encoder. The 12B model projects raw image patches and 40 ms audio chunks straight into the language model, which has to learn to see and hear by itself.\n\nThat means fewer parts to load on a device. In the vision table the 12B model falls between E4B and the 26B model, so nothing stands out as broken. There is no matched 12B model with an encoder, so the report cannot tell you what the change costs or gains.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What is missing for judging the encoder-free design?",
+        "choices": [
+          [
+            "A matched 12B model that keeps the encoder.",
+            true
+          ],
+          [
+            "A larger 31B model.",
+            false
+          ],
+          [
+            "More audio languages.",
+            false
+          ],
+          [
+            "A second tokenizer.",
+            false
+          ]
+        ],
+        "why": "A matched pair would isolate the design. Comparing different sizes mixes two effects.",
+        "hint": "Look for a pair that differs in one thing."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A cache stores a 100-number key and a 100-number value per token. A new design uses one shared vector, but 20% of the key is rotated and must be kept in both forms. How many numbers does it store per token?",
+        "answer": 120,
+        "tolerance": 0.01,
+        "why": "The shared vector takes 100 and the rotated 20 are stored a second time.",
+        "hint": "Start from one full vector."
+      }
+    }
+  ]
+}

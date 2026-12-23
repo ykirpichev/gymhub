@@ -1,0 +1,254 @@
+{
+  "id": "clover-35b-a3b",
+  "title": "Clover-35B-A3B",
+  "full": "Clover-35B-A3B-Preview Technical Report",
+  "authors": "DiffuSpace Technical Team · 2026",
+  "arxiv": "2611.24636",
+  "pdf": "https://arxiv.org/pdf/2611.24636",
+  "topic": "reports",
+  "blurb": "A language model that writes 16 tokens at a time, then checks its own draft. When does that beat a separate drafting model?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Write in blocks and still finish the job",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Agents as the hard test",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "Earlier open diffusion models trailed the Qwen baselines on both coding-agent tests.",
+          2,
+          "flash and DiffusionGemma still trail the evaluated Qwen baselines"
+        ],
+        [
+          "Clover has 35 billion parameters and uses 3 billion of them per token.",
+          1,
+          "with 35 billion total parameters and 3 billion activated parameters"
+        ]
+      ],
+      "aid": "Most language models write one token, then run again for the next. A **diffusion language model** starts with a block of blanks and fills in many of them at once, so it could be much faster.\n\nSpeed has not been enough. Open diffusion models have lagged behind ordinary ones on agent work, where the model must use tools, read the results and finish a real task. Clover tries to close that gap. It begins from an ordinary model, Qwen3.6-35B-A3B, and retrains it to write in blocks.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What makes writing a block at once hard?",
+        "why": "Tokens guessed at the same moment may not fit together. That is why the draft needs a check.",
+        "choices": [
+          [
+            "A block can hold only one sentence.",
+            false
+          ],
+          [
+            "The prompt has to be deleted first.",
+            false
+          ],
+          [
+            "The tokens in a block depend on each other.",
+            true
+          ],
+          [
+            "Blocks need a larger vocabulary.",
+            false
+          ]
+        ],
+        "hint": "Think of two people finishing the same sentence."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Draft a block, keep the good start",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 2.2, drafting and checking",
+          3
+        ],
+        [
+          "Section 3.1, the model",
+          3
+        ],
+        [
+          "Section 3.5, acceptance rules",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "The same model drafts a block and then checks which first part of it can be kept.",
+          3,
+          "candidate tokens, and autoregressive verification determines which prefix can be committed"
+        ],
+        [
+          "Of the 40 layers, 30 use a compact running memory and 10 use full attention.",
+          3,
+          "BD-GDN layers followed by one full-attention layer is repeated ten times"
+        ]
+      ],
+      "aid": "Clover first guesses a whole block in one pass. A second pass reads the draft from left to right and stops at the first token it rejects. Everything before that point is kept, and the next block starts there.\n\nThree layers in four hold the finished text in a running memory of fixed size instead of a growing cache. Inside the current block, tokens can look both ways.\n\nTo predict the speed, divide the tokens kept per round by the time for one round. Suppose a round takes 15 ms and keeps 6 tokens. That is 6 ÷ 0.015 = 400 tokens per second. Keeping more tokens helps only if the round does not get slower by the same factor.\n\nThe check is not always exact. The benchmarks here use a looser rule that can accept a token the checker would not have picked first.",
+      "check": {
+        "kind": "number",
+        "prompt": "A round takes 20 ms and keeps 8 tokens. How many tokens per second is that?",
+        "why": "8 tokens ÷ 0.020 seconds = 400 tokens per second.",
+        "answer": 400.0,
+        "tolerance": 0.5,
+        "hint": "Turn milliseconds into seconds first."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "On math, Clover keeps slightly more tokens per round than its rival. Which one writes faster?",
+        "options": [
+          "Clover",
+          "The rival"
+        ],
+        "correct": 1,
+        "why": "The rival reaches 604.3 tokens per second and Clover 465.2, because each Clover round takes longer."
+      },
+      "id": "results",
+      "title": "Compare the whole round",
+      "minutes": 7,
+      "read": [
+        [
+          "Table 2, speed on three workloads",
+          11
+        ],
+        [
+          "Table 1, benchmark results",
+          9
+        ],
+        [
+          "Section 3.7, how speed is measured",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "On math, Clover keeps more tokens per round but is slower overall, because its drafts cost more.",
+          10,
+          "cost offsets this advantage, resulting in lower decode throughput than DFlash 2."
+        ],
+        [
+          "Clover solves 73.6% of SWE-bench Verified in the authors’ own runs, against 65.8% for Qwen3.6-35B-A3B.",
+          9,
+          "SWE-bench Verified 73.6 49.3 23.8 57.8 65.8 61.4"
+        ]
+      ],
+      "aid": "The rival is Qwen3.6-35B-A3B with DFlash 2, a small separate drafting model. On replayed agent sessions Clover writes 556.6 tokens per second against 396.7. On math it loses, 465.2 against 604.3.\n\nTable 2 explains why. Divide tokens per round by speed and a Clover round takes about 15 ms, compared with about 11 ms for the rival. (That division is ours.) On agent text Clover keeps twice as many tokens, which more than pays for the slower round. On math both keep about the same number, so the cheaper round wins.\n\nOn quality, Clover leads all seven agent tests in Table 1. It trails Qwen3.6 on AIME 2026 (83.3 against 90.4) and on HLE (12.8 against 21.2). The authors ran every model themselves.",
+      "check": {
+        "kind": "choice",
+        "prompt": "On math, Clover keeps 6.87 tokens per round and the rival 6.59. Why is Clover still slower?",
+        "why": "Speed is tokens kept divided by time per round. A small lead in tokens cannot cover a round that is about a third slower.",
+        "choices": [
+          [
+            "The rival skips the check.",
+            false
+          ],
+          [
+            "Math answers are shorter.",
+            false
+          ],
+          [
+            "Clover makes more mistakes in math.",
+            false
+          ],
+          [
+            "Each Clover round takes longer.",
+            true
+          ]
+        ],
+        "hint": "There are two numbers in the division."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Check the settings behind the speed",
+      "minutes": 5,
+      "read": [
+        [
+          "Figure 4, speed and penalties",
+          12
+        ],
+        [
+          "Section 5, the decision model",
+          14
+        ],
+        [
+          "Section 6, what comes next",
+          16
+        ]
+      ],
+      "claims": [
+        [
+          "Clover is faster without penalties, but it can then repeat itself.",
+          12,
+          "Clover is faster without penalties, but can sometimes produce"
+        ],
+        [
+          "The speed test replays old agent sessions and does not check whether tasks were solved.",
+          12,
+          "Task success is not evaluated in this replay experiment."
+        ],
+        [
+          "Answering related questions together raised accuracy from 90.37% to 93.88% on an internal test.",
+          1,
+          "accuracy from 90.37% to 93.88% and all-correct group accuracy"
+        ]
+      ],
+      "aid": "Block diffusion, the running memory and self-checking all existed before, and the paper cites them. The new work joins them: the memory of finished text and the two-way view of the current block share one softmax.\n\nRead the headline speed with its settings. The 680 tokens per second is for one request on a GB300. The same test gives 515 on an H200. Without the penalties that discourage repetition, the H200 figure is 708, but the text sometimes loops.\n\nThe comparison also changes the model, the drafter and the acceptance rule together. It tells you which system was faster, not which idea made it so. The authors say this themselves.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A post says “Clover runs at 680 tokens per second”. What should you ask first?",
+        "why": "The same model gives 515 on another GPU and 708 with the penalties off.",
+        "choices": [
+          [
+            "Who counted the tokens.",
+            false
+          ],
+          [
+            "Which GPU, how many requests, and which penalties?",
+            true
+          ],
+          [
+            "How many parameters it has.",
+            false
+          ],
+          [
+            "Which language it was written in.",
+            false
+          ]
+        ],
+        "hint": "What changed between the numbers in Figure 4?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "System A keeps 9 tokens in an 18 ms round. System B keeps 6 tokens in a 10 ms round. How many tokens per second does the faster one write?",
+        "why": "A writes 9 ÷ 0.018 = 500 and B writes 6 ÷ 0.010 = 600.",
+        "answer": 600.0,
+        "tolerance": 0.5,
+        "hint": "Work out both before you choose."
+      }
+    }
+  ],
+  "submitted": "2026-11-18",
+  "tags": [
+    "llm",
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}
