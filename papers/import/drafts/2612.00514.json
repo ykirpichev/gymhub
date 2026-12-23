@@ -1,0 +1,241 @@
+{
+  "short": "LFM3",
+  "topic": "reports",
+  "blurb": "A 1.7B model that reads 128 thousand tokens on a phone. Which layers really need to remember everything?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Give a phone a long memory",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 3,
+          "find": "On-device models are increasingly asked to do more than chat."
+        },
+        {
+          "label": "Section 2, design target",
+          "page": 5,
+          "find": "Objective. The target workload"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The design target moved from short chats to agents, which need fast inference over long contexts.",
+          "page": 5,
+          "quote": "toward agents, which need more capability per parameter and fast inference over long contexts"
+        },
+        {
+          "text": "Only a quarter of the backbone’s layers keep a cache that grows with the context.",
+          "page": 1,
+          "quote": "so only a quarter of its layers keep a cache"
+        }
+      ],
+      "aid": "An assistant on your phone reads messages, calls tools and keeps the results in its context window. In an ordinary transformer, every attention layer adds each new token to its KV cache. The weights stay the same size while that cache keeps growing, until the phone closes the app.\n\nLiquid AI starts from the device. Candidate designs are compiled and timed on real hardware, and the ones that are too slow or too large are dropped before anyone spends much on training them. The LFM3 search covered 14 combinations of device and software, including two phones and a Raspberry Pi.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A model’s weights fit on a phone, but long sessions still crash. What is the likely cause?",
+        "choices": [
+          [
+            "The cache grows with every token in the session.",
+            true
+          ],
+          [
+            "The weights grow during the chat.",
+            false
+          ],
+          [
+            "The vocabulary runs out.",
+            false
+          ],
+          [
+            "Longer answers need more layers.",
+            false
+          ]
+        ],
+        "why": "Weights are fixed. The KV cache is the part that grows with the conversation.",
+        "hint": "Which part of the memory depends on length?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Let a few layers remember everything",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 3.1, three kinds of layer",
+          "page": 6,
+          "find": "3.1 Tri-Hybrid Backbone"
+        },
+        {
+          "label": "KV cache accounting",
+          "page": 8,
+          "find": "Only the 6 global layers keep a cache that grows with context"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Of 24 layers, 13 use short convolutions, 5 use sliding-window attention and 6 use global attention.",
+          "page": 6,
+          "quote": "in 13 layers, sliding-window GQA in 5, and global GQA in 6"
+        },
+        {
+          "text": "The 6 global layers together cache 12 KiB per token at 16-bit precision.",
+          "page": 8,
+          "quote": "Only the 6 global layers keep a cache that grows with context, 12 KiB per token"
+        }
+      ],
+      "aid": "Each layer mixes information between tokens in one of three ways.\n\n- A **short convolution** looks at the last 7 positions. It keeps 6 past inputs and nothing more.\n- **Sliding-window attention** looks at the last 256 tokens.\n- **Global attention** can look at everything, and its cache grows.\n\nSix global layers add 12 KiB per token, so 2 KiB each. Take a context of 128K tokens, where K means 1,024. The cache is 128 × 1,024 × 12 KiB = 1,536 MiB, which is the 1.6 GB in the paper. If all 24 layers were global with the same shape, it would be four times that.\n\nGlobal layers are spread through the stack, so information from far back can still reach the layers in between.",
+      "check": {
+        "kind": "number",
+        "prompt": "With six global layers at 2 KiB per token each, how many MiB does the growing cache need for 32K tokens? (1K = 1,024 tokens, 1 MiB = 1,024 KiB)",
+        "answer": 384,
+        "tolerance": 0.5,
+        "why": "32 × 1,024 × 12 KiB = 32 × 12 MiB = 384 MiB.",
+        "hint": "The two factors of 1,024 cancel. Multiply thousands of tokens by KiB per token."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Look past the average",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Table 5, speed at 128K tokens",
+          "page": 10,
+          "find": "Edge inference of LFM3-1.7B at 128K context"
+        },
+        {
+          "label": "Section 7.6, evaluation",
+          "page": 23,
+          "find": "Agentic coding and long-context retrieval remain weak."
+        },
+        {
+          "label": "Table 12, all scores",
+          "page": 25,
+          "find": "Average (29 scores)"
+        }
+      ],
+      "claims": [
+        {
+          "text": "On an M5 Max with a 128K-token prompt, LFM3-1.7B peaks at 3.67 GB and MiniCPM5-2B at 7.93 GB.",
+          "page": 10,
+          "quote": "LFM3-1.7B 1,639 73.7 4.47 3,669 142.5 3.67"
+        },
+        {
+          "text": "LFM3-1.7B averages 49.37 over 29 scores, ahead of Qwen3.5-9B at 47.24.",
+          "page": 23,
+          "quote": "It averages 49.37 over the 29 scores, ahead of"
+        },
+        {
+          "text": "On three agentic coding benchmarks it averages 26.4, against 34.7 for Qwen3.5-9B.",
+          "page": 23,
+          "quote": "on the three agentic coding benchmarks it averages 26.4"
+        }
+      ],
+      "aid": "The memory saving shows up on real devices. With a 128K-token prompt on an M5 Max laptop, peak memory is 3.67 GB. MiniCPM5-2B needs 7.93 GB and Qwen3.5-4B needs 8.60 GB. On an iPhone 17 Pro, LFM3 finished and the system killed the app for all four other models.\n\nThe headline average needs care. LFM3 scores 49.37 over 29 results and the much larger Qwen3.5-9B scores 47.24. Eleven of the 29 are agent and tool-use scores, which LFM3 was trained for. On science questions (GPQA Diamond) it has 63.37 against 80.40. On finding facts in 128K tokens (RULER) it has 65.56 against 87.11.\n\nSo it can hold a long context cheaply, but it does not search one as well. Liquid AI ran all of these tests itself.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You need a phone model that answers science questions from memory. What do these results suggest?",
+        "choices": [
+          [
+            "The high average does not settle it, so check the knowledge scores.",
+            true
+          ],
+          [
+            "Choose LFM3, because its average is highest.",
+            false
+          ],
+          [
+            "Any model that fits will do equally well.",
+            false
+          ],
+          [
+            "Memory use predicts science scores.",
+            false
+          ]
+        ],
+        "why": "The average mixes many skills. On GPQA Diamond the larger model is well ahead.",
+        "hint": "Which rows of the table match your task?"
+      },
+      "prediction": {
+        "prompt": "LFM3-1.7B averages higher than Qwen3.5-9B over 29 scores. Which one is better at finding facts in a 128K-token text?",
+        "options": [
+          "Qwen3.5-9B.",
+          "LFM3-1.7B."
+        ],
+        "correct": 0,
+        "why": "On RULER at 128K tokens, Qwen3.5-9B scores 87.11 and LFM3-1.7B scores 65.56."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Train for the rounding error",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 12, training for 4 bits",
+          "page": 44,
+          "find": "trained to recover the accuracy lost to quantization."
+        },
+        {
+          "label": "Table 28, compressed files",
+          "page": 45,
+          "find": "Accuracy of the quantized GGUF files"
+        },
+        {
+          "label": "Section 15.1, limitations",
+          "page": 52,
+          "find": "15.1 Limitations"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Plain 4-bit storage loses 3.9 points on a four-test average, and the specially trained 4-bit file loses 1.4.",
+          "page": 44,
+          "quote": "IFBench, IFStruct, and MATH-500, and the QAD file 1.4 points below"
+        }
+      ],
+      "aid": "LFM2 already mixed convolutions with attention and searched on real hardware. LFM3 extends the search to the vision, audio and speech parts, and adds sliding-window layers between the two extremes.\n\nThe 4-bit file is worth copying as an idea. Rounding weights to 4 bits costs accuracy. So the team trained a student that simulates the rounding while it matches the full-precision model’s predictions. The file is 1.05 GB instead of 3.47 GB, and the average falls by 1.4 points instead of 3.9.\n\nThe report shows the designs that won the search. It does not give a table of the losing designs and their scores, so you cannot see how close the choice was. The authors advise against using the model for agentic coding.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why simulate 4-bit rounding during training?",
+        "choices": [
+          [
+            "The model can adjust its weights to the rounding it will face.",
+            true
+          ],
+          [
+            "It makes training data smaller.",
+            false
+          ],
+          [
+            "It adds more layers.",
+            false
+          ],
+          [
+            "It removes the KV cache.",
+            false
+          ]
+        ],
+        "why": "The student learns while seeing the rounded weights, so it can recover some of the lost accuracy.",
+        "hint": "When does the model first meet the error?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A 30-layer model has 5 global layers at 4 KiB per token each. The other layers keep a small fixed state. How many MiB does the growing cache need for 16K tokens?",
+        "answer": 320,
+        "tolerance": 0.5,
+        "why": "5 × 4 = 20 KiB per token, and 16 × 20 = 320 MiB.",
+        "hint": "Ignore the layers whose memory does not grow."
+      }
+    }
+  ]
+}

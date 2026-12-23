@@ -573,5 +573,65 @@ const paperStories = {
     remove:"Rotate the whole key and you are back to storing two vectors.",
     before:"One of the models in the next comparison reasons before it answers. Its larger baseline does not.",
     math:["2 × size","size × (1 + rotated)","size × (1 − rotated)"],picture:"memory"
+  },
+  "omegaloop":{
+    version:"2612.35519v1", terms:["latency","token","baseline"],
+    why:"Why can’t the loops always run together?",
+    question:"Can a model think deeper without slowing down?",
+    scene:"A chatbot runs the same eight layers four times before it writes each token. The extra passes improve its predictions, and the reply crawls.",
+    snag:"Every pass needs the result of the pass before it, so the token waits in line four times.",
+    insight:"Let each loop read the saved state from the previous token. That state is already there, so all the loops can start at once.",
+    bridge:"Count only the calls the token waits for. In sequence, the core counts once per loop. In parallel, it counts once.",
+    remove:"Make each loop wait for the current token’s state again and the queue comes back.",
+    before:"Fewer calls in the queue does not mean the same drop in time. A wider batch costs something too.",
+    math:["3 + loops × core","3 + core","(loops − 1) × core"],picture:"shrink"
+  },
+  "zgcm-1-5-27b":{
+    version:"2612.09708v1", terms:["benchmark","agent","held-out data"],
+    why:"Why would training make an agent use more calls?",
+    question:"Did the model learn the job or the test?",
+    scene:"You tune an agent on finance tasks modeled on a benchmark. Its score goes up. Your colleagues say it now takes forever and sometimes never finishes.",
+    snag:"The score counts correct answers. It does not count the tool calls behind them, or the runs that would fail on a slightly different test.",
+    insight:"Track the cost of a run next to its score, and keep some tests out of the training loop.",
+    bridge:"Every call puts text into the same window. More checking can improve an answer until there is no room left to write it.",
+    remove:"Ignore the window and the longer run looks free.",
+    before:"The next chart uses a benchmark that changed after the specialist’s training tasks were designed.",
+    math:["256","min(256, calls × size)","256 − min(256, calls × size)"],picture:"memory"
+  },
+  "lfm3":{
+    version:"2612.00514v1", terms:["KV cache","context window","token"],
+    why:"Why keep any global layers?",
+    question:"Can a phone remember a very long conversation?",
+    scene:"An assistant on your phone has been reading messages and tool results all morning. Its weights fit easily. Its KV cache is still growing.",
+    snag:"If every layer remembers every token, the phone runs out of memory and closes the app.",
+    insight:"Most layers only need nearby text. Let a few layers remember everything and spread them through the model.",
+    bridge:"Only the global layers add to the growing cache. Halve their number and you halve that cache.",
+    remove:"Make all 24 layers global and the cache is four times larger than with six.",
+    before:"The cache is only part of peak memory. The weights and working space count too, so the measured gap will be smaller than fourfold.",
+    math:["48 × context","2 × full × context","(48 − 2 × full) × context"],picture:"shrink"
+  },
+  "beam":{
+    version:"2611.26358v1", terms:["expert","agent","benchmark"],
+    why:"Why not just drop every slow rollout?",
+    question:"How do you train when some practice runs take hours?",
+    scene:"Thousands of copies of an agent are practicing coding tasks. Most finish in minutes. One is still running its tests six hours later.",
+    snag:"If the next lesson waits for the whole group, one slow attempt holds up everyone.",
+    insight:"Keep training on the attempts that are done. Let the others carry on, and note which version of the model wrote each part.",
+    bridge:"A slow rollout is rare. A batch with at least one slow rollout is not, because every extra rollout is another chance.",
+    remove:"Wait for every batch to finish and almost every large batch is a slow one.",
+    before:"You have seen how Beam trains. The next chart compares the finished model, not the training method.",
+    math:["100","100 × (1 − (1 − slow)^rollouts)","100 × (1 − slow)^rollouts"],picture:"memory"
+  },
+  "k2-horizon":{
+    version:"2611.21003v2", terms:["expert","token","KV cache"],
+    why:"Why does the cache stay the same size?",
+    question:"Can a model use far fewer weights and lose almost nothing?",
+    scene:"Two models study the same 22 trillion tokens. One uses all its weights for every token. The other calls on a few experts at a time.",
+    snag:"One fixed matrix has to write the value for a comma, a variable name and a chemical formula. Adding more matrices would normally mean more work for every token.",
+    insight:"Store many matrices and let each token use only a few. Mix their outputs into one value before saving it.",
+    bridge:"Storage counts every matrix. Work counts only the chosen ones. The KV cache sees one mixed value per token.",
+    remove:"Use every stored matrix for every token and the saving in work is gone.",
+    before:"The next comparison holds the training data fixed. Look at how few parameters the sparse model activates.",
+    math:["stored","chosen","stored − chosen"],picture:"memory"
   }
 };

@@ -25,5 +25,10 @@
   "deepseek-v4-1-flash": ["Terminal-Bench 4.0 pass rate", ["DeepSeek-V4.1-Flash", "31.2"], ["Opus-5", "51.8"]],
   "kimi-k3": ["HLE-Full accuracy without tools", ["Kimi K3", "43.5"], ["Claude Opus 4.8", "49.8"]],
   "minimax-m4": ["Terminal Bench 4.1 score", ["MiniMax-M4", "56.6"], ["Kimi K3.1 Pro", "68.2"]],
-  "gemma-4": ["AIME 2026 score without tools", ["Gemma 3 27B, no thinking", "20.8"], ["Gemma 4 E2B, thinking", "37.5"]]
+  "gemma-4": ["AIME 2026 score without tools", ["Gemma 3 27B, no thinking", "20.8"], ["Gemma 4 E2B, thinking", "37.5"]],
+  "omegaloop": ["Time per decoding step", ["Four loops, sequential", "7.974"], ["Four loops, parallel", "2.808"]],
+  "zgcm-1-5-27b": ["Mean score on the updated APEX-Agents 1.1", ["Base model", "61.70"], ["Trained for version 1.0 only", "48.83"]],
+  "lfm3": ["Peak memory with a 128K-token prompt", ["LFM3-1.7B", "3.67"], ["MiniCPM5-2B", "7.93"]],
+  "beam": ["DeepSWE v1.1 coding score", ["Beam, 23.4B active", "43.3"], ["GLM5.2, 40B active", "44.0"]],
+  "k2-horizon": ["MMLU-Pro after training on the same data", ["32B dense, 32.2B active", "80.3"], ["36B sparse, 4.7B active", "79.5"]]
 }

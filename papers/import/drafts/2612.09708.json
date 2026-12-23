@@ -1,0 +1,262 @@
+{
+  "short": "ZGCM-1.5-27B",
+  "topic": "reports",
+  "blurb": "Suppose you train a model on tasks built from its benchmark failures. Does it get better at the work, or only at the test?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Ask what a higher score buys",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 2,
+          "find": "When does benchmark-guided post-training make agents more useful in practice?"
+        },
+        {
+          "label": "Section 2.2, building new tasks",
+          "page": 4,
+          "find": "2.2 Task and Environment Construction"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The authors warn that an agent can score higher on a benchmark and still be more frustrating to use.",
+          "page": 2,
+          "quote": "agent can score higher on a benchmark and still"
+        },
+        {
+          "text": "New training tasks should change the inputs, the structure or the core logic, not just the wording or the numbers.",
+          "page": 4,
+          "quote": "should introduce changes to input assets, task structure, or core solution logic"
+        }
+      ],
+      "aid": "A benchmark tells you where an agent fails. That makes it a handy guide for what to train next. It is also how a team can end up with a model that is good at the benchmark and little else.\n\nThis report does it on purpose and measures the consequences. The authors take Qwen3.8-27B, look at its failures on public benchmarks, build new tasks that need the same abilities, and train on successful runs. The original test items are excluded, and new tasks are screened for overlap.\n\nThen they ask three questions. Did the target scores rise? Did other scores rise too? And how much more work does the agent do to get there?",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why is removing the original test items not enough to rule out overfitting to a benchmark?",
+        "choices": [
+          [
+            "The new tasks can still copy its format and scoring habits.",
+            true
+          ],
+          [
+            "The model is too small to overfit.",
+            false
+          ],
+          [
+            "Benchmarks never change.",
+            false
+          ],
+          [
+            "Training data is always random.",
+            false
+          ]
+        ],
+        "why": "Tasks modeled on a benchmark can teach its particular rules, even with no shared items.",
+        "hint": "What besides the exact questions can a model learn from a test?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Coach the run, then remove the coach",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Figure 1, the training loop",
+          "page": 3,
+          "find": "Overview of the ZGCM-1.5-27B post-training pipeline"
+        },
+        {
+          "label": "Section 2.3, collecting runs",
+          "page": 5,
+          "find": "2.3 Trajectory Generation"
+        },
+        {
+          "label": "FrontierFinance case study",
+          "page": 6,
+          "find": "FrontierFinance case study."
+        }
+      ],
+      "claims": [
+        {
+          "text": "The skill instructions used to collect good runs are removed from the prompts before training.",
+          "page": 5,
+          "quote": "Before supervised fine-tuning, we remove the explicit skill"
+        },
+        {
+          "text": "In the finance study, 407 of 425 runs passed the filter and were used for training.",
+          "page": 6,
+          "quote": "We retained 407 trajectories that passed structural validation"
+        }
+      ],
+      "aid": "First, find a failure and build new tasks around it. Next, collect successful runs on those tasks. Some come from a stronger model and some from the student itself. Many are produced with a **skill**, a page of written advice such as “reopen the file and check it before you submit”.\n\nBefore training, the advice is deleted from the prompt. The student sees only the good behavior and has to make it a habit.\n\nHabits have a price. In the finance study, the tuned model averaged 129.69 tool calls per task, up from 49.36. Each call adds text to the context window. If a call adds 2 thousand tokens, 130 calls need 260 thousand, more than a window of 256 thousand can hold. (The 2 thousand is our example, not a figure from the paper.)",
+      "check": {
+        "kind": "number",
+        "prompt": "An agent has a window of 256 thousand tokens and each tool call adds 4 thousand. How many calls fit if nothing else uses the window?",
+        "answer": 64,
+        "tolerance": 0.01,
+        "why": "256 ÷ 4 = 64. In practice the task and the answer need room too.",
+        "hint": "Divide the window by the cost of one call."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Change the test and look again",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Table 8, two benchmark versions",
+          "page": 14,
+          "find": "Transfer across APEX-Agents benchmark versions."
+        },
+        {
+          "label": "Table 4, targeted benchmarks",
+          "page": 11,
+          "find": "In-distribution performance."
+        },
+        {
+          "label": "Table 5, held-out benchmarks",
+          "page": 12,
+          "find": "Out-of-distribution evaluation."
+        },
+        {
+          "label": "Table 1, finance scores",
+          "page": 6,
+          "find": "Results on the 220 FrontierFinance"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The final model beats its base model on all 16 targeted settings.",
+          "page": 11,
+          "quote": "outperforms its Qwen3.8-27B base on all 16 settings"
+        },
+        {
+          "text": "On the updated APEX-Agents 1.1, the model trained only for version 1.0 falls 12.87 points below the base model’s mean score.",
+          "page": 14,
+          "quote": "the Domain Expert falls below the base model by 12.87 points"
+        }
+      ],
+      "aid": "The targeted scores rose, which is what you would expect after training for them. The more useful evidence is what happened elsewhere.\n\nAPEX-Agents was updated from version 1.0 to 1.1. A specialist trained only on 1.0-style tasks beat the base model on the old version. On the new one it scored 48.83, against 61.70 for the base. The full model, trained on a broad mix, scored 70.37.\n\nOther held-out tests were split. The full model gained on ALE, OfficeQA-Pro V2, HLE and SWE-bench Pro. It fell below its base on TerminalWorld (46.04 against 51.03) and on BankerToolBench (16.00 against 20.00).",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which result says the most about whether training carried over to new conditions?",
+        "choices": [
+          [
+            "The scores on the updated and held-out benchmarks.",
+            true
+          ],
+          [
+            "The gains on all 16 targeted settings.",
+            false
+          ],
+          [
+            "The number of training examples.",
+            false
+          ],
+          [
+            "The training speedup.",
+            false
+          ]
+        ],
+        "why": "Targeted scores show that the training hit its target. Only tests outside the target show transfer.",
+        "hint": "Which tests did not shape the training data?"
+      },
+      "prediction": {
+        "prompt": "A specialist trained on version 1.0 of a benchmark beats the base model there. What happens on version 1.1?",
+        "options": [
+          "It drops below the base model.",
+          "It keeps most of its lead."
+        ],
+        "correct": 0,
+        "why": "The specialist scored 48.83 on the updated version and the base model scored 61.70."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Use the negative results",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Finding 1, choosing a teacher",
+          "page": 5,
+          "find": "Finding 1: Teacher"
+        },
+        {
+          "label": "Finding 6, the cost of longer runs",
+          "page": 14,
+          "find": "Finding 6: Over-Reasoning and User-Experience Cost"
+        },
+        {
+          "label": "Section 6.2, limitations",
+          "page": 17,
+          "find": "6.2 Limitations"
+        }
+      ],
+      "claims": [
+        {
+          "text": "In pilot tests, training on a stronger model’s successful runs sometimes lowered the student’s score, even on the tasks it was trained on.",
+          "page": 5,
+          "quote": "trajectories reduced performance even on the constructed training task instances"
+        }
+      ],
+      "aid": "Building tasks from failures, learning from a teacher and removing the prompt before training are all known methods. This report adds a careful record of when they disappoint, along with released weights, training data and environments.\n\nTwo findings are easy to reuse. A teacher that solves the task may still be a poor teacher, so train briefly on its runs and check the student before you collect thousands. And count tool calls next to scores, because longer runs can use up the window before the agent delivers anything.\n\nSome explanations remain guesses. Version 1.1 may have changed more than its scoring, so the authors stop short of calling the specialist’s drop proof of overfitting.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A teacher model solves 95% of your training tasks. What should you check before collecting thousands of its runs?",
+        "choices": [
+          [
+            "Whether a short training run on them improves the student.",
+            true
+          ],
+          [
+            "Whether the teacher has more parameters.",
+            false
+          ],
+          [
+            "Whether every run has the same length.",
+            false
+          ],
+          [
+            "Whether the teacher was released this year.",
+            false
+          ]
+        ],
+        "why": "The student has to be able to learn from the runs. A small trial tests that directly.",
+        "hint": "Whose score matters in the end?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "Version 1 of a test: base 60, tuned 68. Version 2: base 70, tuned 66. What should you report?",
+        "choices": [
+          [
+            "The tuned model gained 8 points on version 1 and lost 4 on version 2, each against its base.",
+            true
+          ],
+          [
+            "The tuned model lost 2 points when the version changed.",
+            false
+          ],
+          [
+            "The tuned model is better, because 68 beats 66.",
+            false
+          ],
+          [
+            "The average gain is 8 points.",
+            false
+          ]
+        ],
+        "why": "The versions differ in difficulty, so compare with the base inside each version.",
+        "hint": "Never subtract across versions."
+      }
+    }
+  ]
+}

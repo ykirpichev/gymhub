@@ -1,0 +1,252 @@
+{
+  "id": "omegaloop",
+  "title": "OmegaLoop",
+  "full": "OmegaLoop: Towards Scalable Deep Looping in Language Models",
+  "authors": "Jingbo Zhou, Huan Ma et al. · 2026",
+  "arxiv": "2612.35519",
+  "pdf": "https://arxiv.org/pdf/2612.35519",
+  "topic": "reports",
+  "blurb": "A model can think longer by running the same layers again. Can it do that without making every token slower?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Make extra depth cheap",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          2
+        ],
+        [
+          "Abstract",
+          1
+        ]
+      ],
+      "claims": [
+        [
+          "With ordinary decoding, each extra loop adds a full pass through the shared layers for every generated token.",
+          2,
+          "loop therefore adds a full pass through the shared block for each generated token"
+        ],
+        [
+          "The authors say accuracy gains from extra loops diminish rapidly in controlled studies.",
+          2,
+          "accuracy gains from additional loops diminish rapidly"
+        ]
+      ],
+      "aid": "A looped model sends its hidden state through the same block of layers several times. It gets deeper without storing more weights.\n\nTwo things have held the idea back. The second pass helps, but later passes add little. And each pass waits for the one before it, so latency grows with every loop, for every token the model writes.\n\nOmegaLoop goes after both. The training makes the state useful after any number of loops. The decoding methods then use those intermediate states to save time.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does a second loop slow down ordinary decoding even though it adds no weights?",
+        "why": "Reusing weights saves storage. The computation still happens, one pass after another.",
+        "choices": [
+          [
+            "The vocabulary doubles.",
+            false
+          ],
+          [
+            "Each loop trains the model again.",
+            false
+          ],
+          [
+            "The model file has to be loaded twice.",
+            false
+          ],
+          [
+            "The shared layers must run again before the token is ready.",
+            true
+          ]
+        ],
+        "hint": "Separate stored weights from work per token."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Add each pass, then stop waiting for it",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 2.2, effective depth",
+          5
+        ],
+        [
+          "Section 2.4, stochastic loop training",
+          7
+        ],
+        [
+          "Section 4.2, parallel updates",
+          11
+        ],
+        [
+          "Section 4.3, sequential depth",
+          13
+        ]
+      ],
+      "claims": [
+        [
+          "Each batch of 64 sequences is split into groups of 28, 16, 12 and 8 that stop after one, two, three and four loops.",
+          2,
+          "each global batch of 64 sequences is partitioned into 28, 16, 12, and 8"
+        ],
+        [
+          "At four loops, parallel decoding cuts sequential layer calls from 35 to 11.",
+          13,
+          "of sequential Transformer layer calls from 35 to 11"
+        ]
+      ],
+      "aid": "The model has one opening layer, a shared core of eight layers, and two closing layers. After k loops, a token has passed through 1 + 8k + 2 layers.\n\n**Training.** Each pass adds its output to the running state, so the state after any loop can be read out directly. Sequences in a batch stop at different depths, which teaches the closing layers to predict from all of them.\n\n**Parallel decoding.** Normally loop 2 needs loop 1’s result for the same token. Here it reads loop 1’s saved state from the previous token instead. All loops can now run together in one batched call, and only small additions stay in order. The wait is 1 + 8 + 2 = 11 layers at any loop count.\n\nThe total work does not shrink. It moves from a queue into a wider batch.",
+      "check": {
+        "kind": "number",
+        "prompt": "With sequential decoding, how many layer calls does one token wait for at three loops?",
+        "why": "One opening layer, 3 × 8 core layers and two closing layers make 27.",
+        "answer": 27.0,
+        "tolerance": 0.01,
+        "hint": "Only the core repeats."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Parallel decoding goes from two loops to four. What happens to the time per step for one request?",
+        "options": [
+          "It grows by about 1%.",
+          "It roughly doubles."
+        ],
+        "correct": 0,
+        "why": "The loops share one batched call, so the step goes from 2.781 to 2.808 ms."
+      },
+      "id": "results",
+      "title": "Check speed and accuracy separately",
+      "minutes": 7,
+      "read": [
+        [
+          "Table 8, step latency",
+          19
+        ],
+        [
+          "Table 2, loss by loop depth",
+          14
+        ],
+        [
+          "Table 6, speculative decoding",
+          18
+        ],
+        [
+          "Table 3, downstream tasks",
+          16
+        ]
+      ],
+      "claims": [
+        [
+          "At four loops, a decoding step takes 7.974 ms sequentially and 2.808 ms in parallel.",
+          19,
+          "Decode-step latency and SRP speedup across loop depths"
+        ],
+        [
+          "The second loop alone gives 79% of the total drop in loss from one loop to four.",
+          15,
+          "for 0.0441, or 79% of the total NLL reduction of 0.0559"
+        ]
+      ],
+      "aid": "With one request and a 4,096-token prompt, a sequential step grows from 4.485 ms at two loops to 7.974 ms at four. The parallel version takes 2.808 ms at four loops. The advantage falls to about 2.3 to 2.4 times in batches of 16 or more, where the GPU has less idle capacity to fill.\n\nAccuracy is a smaller story. Validation loss (lower is better) goes 1.4068, 1.3627, 1.3527, 1.3508 over one to four loops. Most of the gain arrives with the second loop.\n\nA model trained only for two loops reaches 1.3433, better than OmegaLoop at four. That is the price of one model that works at every depth.",
+      "check": {
+        "kind": "choice",
+        "prompt": "If you only ever run two loops, which trained model has the lowest loss in Table 2?",
+        "why": "The fixed two-loop model reaches 1.3433. OmegaLoop at two loops reaches 1.3627.",
+        "choices": [
+          [
+            "OmegaLoop stopped at two loops.",
+            false
+          ],
+          [
+            "The model with no loops.",
+            false
+          ],
+          [
+            "The model trained at a fixed depth of two.",
+            true
+          ],
+          [
+            "The model trained at a fixed depth of four.",
+            false
+          ]
+        ],
+        "hint": "Specialists give up flexibility. What do they get for it?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Separate the parts from the recipe",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 4.1, the shifted dependency",
+          10
+        ],
+        [
+          "Table 7, shifted-input comparison",
+          18
+        ],
+        [
+          "Section 7, what comes next",
+          21
+        ]
+      ],
+      "claims": [
+        [
+          "With an earlier style of shifted input, loss falls by only 0.0013 from one loop to four, compared with 0.0648 for the new version.",
+          18,
+          "by only 0.0013, compared with 0.0648 for SRP"
+        ]
+      ],
+      "aid": "Looped models, shifting by one token and drafting with shallow loops all came first, and the paper names its sources. The new part is how they fit together. The update keeps the current token’s own state on a direct path and shifts only what the core reads. In the authors’ comparison, that keeps the later loops useful.\n\nThe test model is small: 4.8B parameters with 0.46B active, trained on 100B tokens. The decoding comparison uses one training seed per design. The speculative and parallel methods are measured in separate experiments, so do not multiply their speedups. Whether deep looping pays off in a large model is still open, and the authors say so.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The paper reports a 4.41× speedup from drafting and 2.84× from parallel loops. What can you conclude about using both?",
+        "why": "Both methods compete for the same spare computation. Only a joint measurement would tell you.",
+        "choices": [
+          [
+            "Drafting cancels the parallel gain.",
+            false
+          ],
+          [
+            "Nothing yet, because they were measured separately.",
+            true
+          ],
+          [
+            "The total is 12.5×.",
+            false
+          ],
+          [
+            "The total is 7.25×.",
+            false
+          ]
+        ],
+        "hint": "Were the two ever switched on together?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Another looped model has 2 opening layers, a 6-layer core and 2 closing layers. With all loops in parallel, how many layer calls does a token wait for at five loops?",
+        "why": "The five loops share one pass through the core, so the wait is 2 + 6 + 2 = 10.",
+        "answer": 10.0,
+        "tolerance": 0.01,
+        "hint": "Count the core once."
+      }
+    }
+  ],
+  "submitted": "2026-12-21",
+  "tags": [
+    "llm",
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

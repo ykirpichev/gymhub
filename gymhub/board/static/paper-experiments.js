@@ -474,5 +474,55 @@ const paperExperiments = {
     calculate:(d,p)=>[2*d,d*(1+p),d*(1-p)],
     python:"shared = size * (1 + rotated)\nprint(2 * size, shared, 2 * size - shared)",
     steps:"Store two full vectors.|Store one vector plus a second copy of the rotated part.|Subtract. At one quarter the saving is 37.5% of the original."
+  },
+  // OmegaLoop
+  "2612.35519": {
+    page:5, title:"How long is the queue?",
+    concept:"One opening layer and two closing layers run once. The shared core repeats. Count the layer calls that one token must wait for. This counts the queue, not the total work or the time in milliseconds.",
+    inputs:[["loops","Loops",[1,2,3,4],4],["core","Layers in the core",[4,8,12],8]],
+    rows:["Loops in sequence","Loops in parallel","Calls no longer waited for"],
+    calculate:(k,c)=>[3+k*c,3+c,(k-1)*c],
+    python:"sequence = 3 + loops * core\nparallel = 3 + core\nprint(sequence, parallel, sequence - parallel)",
+    steps:"Run the core once per loop, one after another.|Run every loop in one batched call through the core.|Subtract. The work still happens, but the token does not queue for it."
+  },
+  // ZGCM-1.5-27B
+  "2612.09708": {
+    page:6, title:"Will the agent run out of room?",
+    concept:"An agent has a window of 256 thousand tokens. Every tool call adds text to it. Change how many calls the agent makes. The size of a call is an example, not a measurement from the paper.",
+    inputs:[["calls","Tool calls",[50,80,130,200],130],["size","Thousand tokens per call",[1,2,4],1]],
+    rows:["Window","Used by tool calls","Left for the answer"],
+    calculate:(n,s)=>[256,Math.min(256,n*s),256-Math.min(256,n*s)],
+    python:"used = min(256, calls * size)\nprint(256, used, 256 - used)",
+    steps:"Start with the whole window.|Add up the text from the calls. It cannot exceed the window.|Subtract. At zero, the agent stops before it can deliver."
+  },
+  // LFM3
+  "2612.00514": {
+    page:8, title:"How many layers should remember everything?",
+    concept:"The model has 24 layers. Each global layer caches 2 KiB per token. The others keep a small fixed state, which is left out here. Results are in MiB.",
+    inputs:[["context","Context, K tokens",[8,32,64,128],128],["full","Global layers of 24",[2,6,12,24],6]],
+    rows:["All layers global","This design","Memory saved"],
+    calculate:(n,g)=>[48*n,2*g*n,(48-2*g)*n],
+    python:"every = 48 * context\nsome = 2 * full * context\nprint(every, some, every - some)",
+    steps:"Let all 24 layers cache the whole context.|Count only the global layers.|Subtract. The saving grows with the context."
+  },
+  // Beam
+  "2611.26358": {
+    page:30, title:"How often would the whole batch wait?",
+    concept:"Give each rollout the same chance of being slow, independent of the others. Change the batch size. The 2% matches the paper’s share of rollouts longer than an hour. The rest is a simplified model.",
+    inputs:[["rollouts","Rollouts in a batch",[1,10,50,200],50],["slow","Chance that one is slow",[.01,.02,.05],.02]],
+    rows:["All batches, %","Batches that wait, %","Batches with no slow rollout, %"],
+    calculate:(n,p)=>[100,100*(1-(1-p)**n),100*(1-p)**n],
+    python:"clear = 100 * (1 - slow) ** rollouts\nprint(100, 100 - clear, clear)",
+    steps:"Start with all batches.|Count the batches with at least one slow rollout.|Multiply the chance of a quick rollout once for every rollout in the batch."
+  },
+  // K2-Horizon
+  "2611.21003": {
+    page:10, title:"How much of the layer works on one token?",
+    concept:"A layer stores several matrices for making values. A router picks a few of them for each token. Count matrices, whatever their size.",
+    inputs:[["stored","Matrices stored",[16,64,128],64],["chosen","Matrices used per token",[1,4,8,16],4]],
+    rows:["Stored in the layer","Used for this token","Idle for this token"],
+    calculate:(n,k)=>[n,k,n-k],
+    python:"idle = stored - chosen\nprint(stored, chosen, idle)",
+    steps:"Count every matrix the layer must keep in memory.|The router picks a few for this token.|The rest do no work now, but another token may need them."
   }
 };

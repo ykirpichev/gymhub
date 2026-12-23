@@ -26,5 +26,10 @@
   "papers/deepseek-v4-1-flash": ["kv cache compression", "deepseek", "reduce prefill cost"],
   "papers/kimi-k3": ["kimi", "balance mixture of experts load", "trillion parameter model"],
   "papers/minimax-m4": ["minimax", "sparse attention", "offload kv cache to ssd"],
-  "papers/gemma-4": ["gemma", "small open models", "reasoning on small devices"]
+  "papers/gemma-4": ["gemma", "small open models", "reasoning on small devices"],
+  "papers/omegaloop": ["omegaloop", "parallel loop decoding", "deeper models without more parameters"],
+  "papers/zgcm-1-5-27b": ["benchmaxxing", "overfitting to a benchmark", "zgcm"],
+  "papers/lfm3": ["lfm3", "run a language model on a phone", "hybrid convolution attention model"],
+  "papers/beam": ["reflection beam", "asynchronous reinforcement learning", "train agents with long rollouts"],
+  "papers/k2-horizon": ["k2 horizon", "mixture of value attention", "fully open language models"]
 }

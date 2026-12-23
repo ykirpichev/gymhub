@@ -1685,5 +1685,197 @@
       "3 Section 2.3, encoder-free model": "2.3. Encoder-free architecture",
       "3 Section 2.4, pre-training": "2.4. Pre-training"
     }
+  },
+  "2612.35519": {
+    "version": "2612.35519v1",
+    "page": 19,
+    "idea": "OmegaLoop trains one model to predict well after any number of loops. It then runs the loops side by side so that extra depth adds little waiting.",
+    "title": "Time per decoding step",
+    "unit": "ms",
+    "values": [
+      [
+        "Two loops, sequential",
+        "4.485"
+      ],
+      [
+        "Four loops, sequential",
+        "7.974"
+      ],
+      [
+        "Four loops, parallel",
+        "2.808"
+      ]
+    ],
+    "result": "At four loops, one decoding step took 7.974 ms sequentially and 2.808 ms with parallel loops.",
+    "limit": "This is one request at a time with a 4,096-token prompt. The speedup was smaller in larger batches, and the model has only 0.46B active parameters.",
+    "takeaway": "When a method turns waiting into batching, measure it at the batch size you will serve.",
+    "focus": "4 7.974 2.808 2.837",
+    "anchors": {
+      "2 Section 1, introduction": "1 Introduction",
+      "1 Abstract": "For looping to scale efficiently",
+      "5 Section 2.2, effective depth": "Residual Width and Effective Depth.",
+      "7 Section 2.4, stochastic loop training": "2.4 Stochastic Loop Training",
+      "11 Section 4.2, parallel updates": "4.2 Shift-Residual Parallel Updates",
+      "13 Section 4.3, sequential depth": "reduction in sequential depth",
+      "19 Table 8, step latency": "4 7.974 2.808 2.837",
+      "14 Table 2, loss by loop depth": "Validation NLL by training regime and loop depth",
+      "18 Table 6, speculative decoding": "Speculative decoding across target depths",
+      "16 Table 3, downstream tasks": "General downstream evaluation",
+      "10 Section 4.1, the shifted dependency": "4.1 Shifting the Cross-Loop Dependency",
+      "18 Table 7, shifted-input comparison": "PLT-style input",
+      "21 Section 7, what comes next": "we plan to scale OmegaLoop"
+    }
+  },
+  "2612.09708": {
+    "version": "2612.09708v1",
+    "page": 14,
+    "idea": "ZGCM-1.5-27B learns from tasks built around its own benchmark failures. The report measures what carries over to other tests and what the extra effort costs.",
+    "title": "Mean score on the updated APEX-Agents 1.1",
+    "unit": "%",
+    "values": [
+      [
+        "Base model",
+        "61.70"
+      ],
+      [
+        "Trained for version 1.0 only",
+        "48.83"
+      ],
+      [
+        "Full model, broad mix",
+        "70.37"
+      ]
+    ],
+    "result": "On APEX-Agents 1.1, the base model scored 61.70, the version 1.0 specialist 48.83 and the full model 70.37.",
+    "limit": "Version 1.1 may also contain different tasks, so the drop does not prove overfitting to the scoring rules. The full model lost ground on two other held-out tests.",
+    "takeaway": "Keep at least one test out of your training loop, and compare each model with its base on the same version.",
+    "focus": "Domain Expert 49.06 / 33.89",
+    "anchors": {
+      "2 Section 1, introduction": "When does benchmark-guided post-training",
+      "4 Section 2.2, building new tasks": "2.2 Task and Environment Construction",
+      "3 Figure 1, the training loop": "Overview of the ZGCM-1.5-27B",
+      "5 Section 2.3, collecting runs": "2.3 Trajectory Generation",
+      "6 FrontierFinance case study": "FrontierFinance case study.",
+      "14 Table 8, two benchmark versions": "Transfer across APEX-Agents benchmark versions.",
+      "11 Table 4, targeted benchmarks": "In-distribution performance.",
+      "12 Table 5, held-out benchmarks": "Out-of-distribution evaluation.",
+      "6 Table 1, finance scores": "Results on the 220 FrontierFinance",
+      "5 Finding 1, choosing a teacher": "Finding 1: Teacher",
+      "14 Finding 6, the cost of longer runs": "Finding 6: Over-Reasoning",
+      "17 Section 6.2, limitations": "6.2 Limitations"
+    }
+  },
+  "2612.00514": {
+    "version": "2612.00514v1",
+    "page": 10,
+    "idea": "LFM3 is a family of small models designed by timing candidates on real devices. Only six of its 24 layers keep a cache that grows with the conversation.",
+    "title": "Peak memory with a 128K-token prompt",
+    "unit": "GB",
+    "values": [
+      [
+        "LFM3-1.7B",
+        "3.67"
+      ],
+      [
+        "MiniCPM5-2B",
+        "7.93"
+      ],
+      [
+        "Qwen3.5-4B",
+        "8.60"
+      ]
+    ],
+    "result": "On an Apple M5 Max with a 128K-token prompt, peak memory was 3.67 GB for LFM3-1.7B, 7.93 GB for MiniCPM5-2B and 8.60 GB for Qwen3.5-4B.",
+    "limit": "The other models have more parameters, so part of the gap is their weights. Low memory does not mean good recall: LFM3 trails Qwen3.5 on long-context retrieval.",
+    "takeaway": "Test a small model at the context length you need, for both memory and recall.",
+    "focus": "LFM3-1.7B 1,639 73.7 4.47 3,669 142.5 3.67",
+    "anchors": {
+      "3 Section 1, introduction": "On-device models are increasingly asked",
+      "5 Section 2, design target": "The target workload",
+      "6 Section 3.1, three kinds of layer": "3.1 Tri-Hybrid Backbone",
+      "8 KV cache accounting": "Only the 6 global layers keep a cache",
+      "10 Table 5, speed at 128K tokens": "LFM3-1.7B 1,639 73.7 4.47",
+      "23 Section 7.6, evaluation": "Agentic coding and long-context retrieval remain weak.",
+      "25 Table 12, all scores": "Average (29 scores)",
+      "44 Section 12, training for 4 bits": "trained to recover the accuracy lost",
+      "45 Table 28, compressed files": "Accuracy of the quantized GGUF files",
+      "52 Section 15.1, limitations": "15.1 Limitations"
+    }
+  },
+  "2611.26358": {
+    "version": "2611.26358v1",
+    "page": 78,
+    "idea": "Beam is an open-weight agent model trained on more than 100 million practice runs. Training continues while slow runs finish, and shorter correct solutions earn more.",
+    "title": "DeepSWE v1.1 coding score",
+    "unit": "%",
+    "values": [
+      [
+        "Beam, 23.4B active",
+        "43.3"
+      ],
+      [
+        "GLM5.2, 40B active",
+        "44.0"
+      ],
+      [
+        "DeepSeek V4.1 Flash, 16B active",
+        "74.2"
+      ]
+    ],
+    "result": "On DeepSWE v1.1, Beam scored 43.3, GLM5.2 scored 44.0 and DeepSeek V4.1 Flash scored 74.2.",
+    "limit": "This is one of seven coding tests in the table, and the ranking changes between them. Active parameters are only a rough guide to the cost of running a model.",
+    "takeaway": "Judge an efficient model by its score and its cost together, and include the strongest small rival.",
+    "focus": "DeepSWEv1.1 43.3",
+    "anchors": {
+      "5 Section 1, introduction": "1 Introduction",
+      "30 Section 4.1.2, reinforcement learning": "4.1.2 High-Compute Reinforcement Learning",
+      "30 Section 4.1.2, asynchronous rollouts": "Asynchronous rollouts.",
+      "31 Section 4.1.2, how old the samples are": "Training stability.",
+      "31 Section 4.1.2, effort and length": "Reasoning effort and length cost.",
+      "78 Table 19, coding results": "DeepSWEv1.1 43.3",
+      "32 Figure 16, scores during training": "DeepSWE pass@1",
+      "79 Table 20, math and science": "HLE(notools) 36.0",
+      "76 Section 4.6, drafting ahead": "4.6 Speculative Decoding",
+      "31 Section 4.1.2, checking for cheating": "reward-hacking rubric",
+      "32 Section 4.1.2, skills that carried over": "Generalization."
+    }
+  },
+  "2611.21003": {
+    "version": "2611.21003v2",
+    "page": 26,
+    "idea": "K2-Horizon is a family of six open models. A sparse 36B model comes close to a dense 32B model trained on the same data, with about a seventh of the parameters active.",
+    "title": "MMLU-Pro after training on the same data",
+    "unit": "%",
+    "values": [
+      [
+        "32B dense, 32.2B active",
+        "80.3"
+      ],
+      [
+        "36B sparse, 4.7B active",
+        "79.5"
+      ],
+      [
+        "7B dense, 6.9B active",
+        "75.7"
+      ]
+    ],
+    "result": "On MMLU-Pro, the dense 32B model scored 80.3, the sparse 36B model 79.5 and the dense 7B model 75.7.",
+    "limit": "The sparse model combines several design changes, so this does not isolate mixture-of-value attention. It also has to store all 36B parameters.",
+    "takeaway": "To judge a design change, look for a pair of models that share their data and recipe.",
+    "focus": "MMLU-Pro 80.3 79.5 75.7",
+    "anchors": {
+      "5 Section 1, introduction": "1 Introduction",
+      "8 Table 1, six models": "Architecture configurations of the K2-Horizon family.",
+      "10 Section 2.2, routing the values": "we propose mixture-of-value",
+      "11 Section 2.2, effect on the cache": "No additional KV cache.",
+      "8 Table 1, value experts": "Value experts (total/active)",
+      "26 Table 9, same-data comparison": "MMLU-Pro 80.3 79.5 75.7",
+      "105 Section 7.3, after further training": "7.3 Mid-size Results",
+      "104 Table 31, the flagship": "against open-weight and closed frontier models",
+      "11 Section 2.3, the attention gate": "2.3 Softplus Activation in Attention Gate",
+      "116 Section 9, diffusion adapters": "9 Uno Diffusion",
+      "120 Section 9.4, throughput": "9.4.3 Results"
+    }
   }
 }

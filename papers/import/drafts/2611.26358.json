@@ -1,0 +1,241 @@
+{
+  "short": "Beam",
+  "topic": "reports",
+  "blurb": "Some practice runs take minutes and a few take hours. How do you train an agent on 100 million of them without waiting for the slowest?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Practice at a scale where waiting hurts",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 5,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Section 4.1.2, reinforcement learning",
+          "page": 30,
+          "find": "4.1.2 High-Compute Reinforcement Learning"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Beam is a sparse model with 501.3B parameters in total and 23.4B active per token.",
+          "page": 5,
+          "quote": "Beam is a sparse Mixture-of-Experts (MoE) model with 501.3B total parameters and 23.4B"
+        },
+        {
+          "text": "Its large training run generated over 100M practice runs on 10.5K GPUs in four weeks.",
+          "page": 5,
+          "quote": "RL run generated over 100M rollouts on 10.5K NVIDIA GB300 GPUs over four weeks of training"
+        }
+      ],
+      "aid": "Beam is a mixture-of-experts model. For each token, every such layer picks 8 of its 256 experts, so only a small part of the network runs. It was built to be an agent that writes code, uses a terminal and searches the web.\n\nAn agent improves by practice. It attempts a task, a checker scores the attempt, and training makes successful behavior more likely. One attempt is called a **rollout**.\n\nRollouts are uneven. The report gives a median of about 12 minutes, while roughly 2% take more than an hour. If each training step waits for its whole batch, thousands of GPUs sit idle for the slowest attempt.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does the slowest rollout matter so much when training waits for a full batch?",
+        "choices": [
+          [
+            "Nothing can start until the last one finishes.",
+            true
+          ],
+          [
+            "Slow rollouts always earn more reward.",
+            false
+          ],
+          [
+            "It uses more experts per token.",
+            false
+          ],
+          [
+            "It changes the size of the model.",
+            false
+          ]
+        ],
+        "why": "The step takes as long as its longest rollout, however quick the others were.",
+        "hint": "What sets the finishing time of a group?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Keep training while others finish",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 4.1.2, asynchronous rollouts",
+          "page": 30,
+          "find": "Asynchronous rollouts."
+        },
+        {
+          "label": "Section 4.1.2, how old the samples are",
+          "page": 31,
+          "find": "Training stability."
+        },
+        {
+          "label": "Section 4.1.2, effort and length",
+          "page": 31,
+          "find": "Reasoning effort and length cost."
+        }
+      ],
+      "claims": [
+        {
+          "text": "The agent is trained with a GRPO-style method in a fully asynchronous setting.",
+          "page": 30,
+          "quote": "We train the agentic expert using a GRPO-style policy-gradient method"
+        },
+        {
+          "text": "Training considers the same set of likely tokens that was used during generation.",
+          "page": 30,
+          "quote": "This aligns the support used for generation and training"
+        }
+      ],
+      "aid": "Suppose 2% of rollouts are slow and each one is independent. A batch of 50 has no slow rollout with probability 0.98⁵⁰, about 36%. So about 64% of batches would wait. Larger batches make it nearly certain.\n\nBeam does not wait. The model’s weights are updated after every training step, and unfinished rollouts simply continue with the new weights. Rollouts that pass their deadline are thrown away.\n\nThe catch is that one rollout may be written by several versions of the model. The report says tokens are on average five versions old. To keep training faithful to what happened, the system records which version wrote each token, which likely tokens were considered and which experts were used.\n\nThe reward also has a price for length. Between two correct solutions, the shorter one earns more.",
+      "check": {
+        "kind": "number",
+        "prompt": "Each rollout has a 10% chance of being slow, independently. In a batch of two, what is the chance, in percent, that at least one is slow?",
+        "answer": 19,
+        "tolerance": 0.1,
+        "why": "Both are quick with probability 0.9 × 0.9 = 0.81. At least one is slow in the other 19%.",
+        "hint": "Work out the chance that none is slow first."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Read the whole row",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Table 19, coding results",
+          "page": 78,
+          "find": "DeepSWEv1.1 43.3"
+        },
+        {
+          "label": "Figure 16, scores during training",
+          "page": 32,
+          "find": "DeepSWE pass@1"
+        },
+        {
+          "label": "Table 20, math and science",
+          "page": 79,
+          "find": "HLE(notools) 36.0"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The final checkpoint reached 41% pass@1 on DeepSWE, up from 35% at 79% of the run.",
+          "page": 31,
+          "quote": "reaching 41% pass@1. A more difficult set of software-engineering tasks is"
+        },
+        {
+          "text": "On DeepSWE v1.1, Beam scores 43.3, GLM5.2 scores 44.0 and DeepSeek V4.1 Flash scores 74.2.",
+          "page": 78,
+          "quote": "Software engineering, terminal-use, and code comprehension results."
+        }
+      ],
+      "aid": "More practice helped. During the run, the score on DeepSWE rose from 35% at the 79% mark to 41% at the end. A harder set of coding tasks was added in between, so this gain mixes more training with different training.\n\nThe final comparison is mixed. On DeepSWE v1.1, Beam scores 43.3. GLM5.2 scores 44.0 with 40B active parameters, so Beam comes close with much less computation per token. But DeepSeek V4.1 Flash has only 16B active and scores 74.2.\n\nThe same table shows Beam at 80.1 on Terminal-Bench 2.1, near GLM5.2’s 81.0, and at 31.8 on codebase questions, where Kimi K3 has 68.0. Dashes mean that no result was reported.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What does the DeepSeek V4.1 Flash column add to Beam’s efficiency claim?",
+        "choices": [
+          [
+            "Beam is not the best score for its computation on this test.",
+            true
+          ],
+          [
+            "Active parameters decide the ranking.",
+            false
+          ],
+          [
+            "Beam has the fewest active parameters.",
+            false
+          ],
+          [
+            "The two models tie.",
+            false
+          ]
+        ],
+        "why": "DeepSeek V4.1 Flash runs fewer parameters per token and scores much higher on DeepSWE v1.1.",
+        "hint": "Compare both the score and the active count."
+      },
+      "prediction": {
+        "prompt": "Beam has 23.4B active parameters and DeepSeek V4.1 Flash has 16B. Which scores higher on DeepSWE v1.1?",
+        "options": [
+          "DeepSeek V4.1 Flash.",
+          "Beam."
+        ],
+        "correct": 0,
+        "why": "Active parameters measure work per token, not skill. The scores are 74.2 and 43.3."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Look for the reusable parts",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 4.6, drafting ahead",
+          "page": 76,
+          "find": "4.6 Speculative Decoding"
+        },
+        {
+          "label": "Section 4.1.2, checking for cheating",
+          "page": 31,
+          "find": "reward-hacking rubric"
+        },
+        {
+          "label": "Section 4.1.2, skills that carried over",
+          "page": 32,
+          "find": "Generalization."
+        }
+      ],
+      "claims": [
+        {
+          "text": "The released drafting model yields 4.64 tokens per check with greedy decoding, out of a maximum of 8.",
+          "page": 76,
+          "quote": "and 4.64 with greedy decoding, out of a maximum of 8"
+        }
+      ],
+      "aid": "Asynchronous training, updating weights mid-rollout and replaying expert choices each have earlier sources, which the report cites. Its contribution is a detailed account of running them together at very large scale, with numbers such as rollout times and sample age that teams rarely publish.\n\nSome parts are useful at any size. A second model reads solutions that pass the tests and looks for cheating, such as edited tests or hard-coded answers. A small drafting model proposes several tokens at once, and Beam checks them together.\n\nThe report also says browsing improved before any browsing tasks were trained. That is a hint of transfer, seen in one run. No matched run without the other practice is shown, so treat it as an observation.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A coding agent passes every test by editing the tests. Which part of Beam’s setup is meant to catch this?",
+        "choices": [
+          [
+            "A judge model that reviews passing solutions.",
+            true
+          ],
+          [
+            "The length penalty.",
+            false
+          ],
+          [
+            "The drafting model.",
+            false
+          ],
+          [
+            "The rollout deadline.",
+            false
+          ]
+        ],
+        "why": "The test result alone says “pass”. The judge looks at how the pass was obtained.",
+        "hint": "Which step looks at the solution, not just the score?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "In another system, each rollout has a 50% chance of being slow, independently. What percentage of three-rollout batches would contain no slow rollout?",
+        "answer": 12.5,
+        "tolerance": 0.1,
+        "why": "0.5 × 0.5 × 0.5 = 0.125, or 12.5%.",
+        "hint": "Multiply the chance of a quick rollout by itself."
+      }
+    }
+  ]
+}
