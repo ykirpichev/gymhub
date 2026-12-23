@@ -324,4 +324,4 @@ def test_pasting_shipped_papers_is_free(board, drafting, monkeypatch, tmp_path):
 
 def test_team_papers_name_the_team_without_arxivs_separator():
     # arXiv's API lists "DeepSeek-AI: Anyi Xu, ..." as the authors "DeepSeek-AI", ":", "Anyi Xu", ...
-    assert paperpaths._authors(["DeepSeek-AI", ":", "Anyi Xu", "B. Li"]) == "DeepSeek-AI, Anyi Xu et al."
+    assert paperpaths._authors(["DeepSeek-AI", ":", "Anyi Xu", "B. Li", "Bangcai Lin"]) == "DeepSeek-AI, Anyi Xu et al."
