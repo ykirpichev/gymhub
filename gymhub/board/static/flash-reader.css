@@ -74,6 +74,7 @@
 .cl-inputs { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px; }
 .cl-inputs[hidden] { display:none; }
 .cl-inputs label { flex:1 1 170px; min-width:0; font-size:14px; }
+.cl-inputs label:first-child { flex-basis:100%; }
 .cl-inputs select { display:block; width:100%; margin-top:4px; font:inherit; padding:7px 8px; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:7px; }
 .cl-lab [data-status] { margin:8px 0; min-height:1.5em; }
 .cl-verdict { padding:12px 14px; margin-bottom:12px; background:var(--bg); border-left:3px solid var(--muted); border-radius:8px; }
@@ -84,6 +85,11 @@
 .cl-table caption { text-align:left; font-weight:650; padding-bottom:4px; }
 .cl-table :is(th,td) { padding:6px 8px 6px 0; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; overflow-wrap:anywhere; }
 .cl-table th { font-weight:500; color:var(--muted); overflow-wrap:normal; }
+.cl-comparison { margin:12px 0; }
+.cl-comparison summary { cursor:pointer; font-weight:650; }
+.cl-comparison .small, .cl-recipe details { margin-top:8px; }
+.cl-comparison table { table-layout:fixed; }
+.cl-comparison th { overflow-wrap:anywhere; }
 .cl-recipe { margin-bottom:12px; }
 .cl-recipe summary { cursor:pointer; font-size:14px; font-weight:550; }
 .cl-recipe p { margin:6px 0; }

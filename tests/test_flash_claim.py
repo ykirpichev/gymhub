@@ -41,6 +41,14 @@ def test_a_weak_input_is_inconclusive(lab):
         assert "average the tile outputs" in why and "last tile" not in why
 
 
+def test_short_last_tile_exposes_averaging_even_when_scores_match(lab):
+    report = lab["run"]("output", n=300, scores="equal", merge="average")
+    assert report["verdict"][0] == "caught"
+    assert "44 tokens" in report["verdict"][2]
+    assert dict(report["environment"])["Merge"] == "average the tile outputs"
+    assert "--n 300" in report["command"]
+
+
 def test_memory_growth(lab):
     report = lab["run"]("memory", n=512)
     assert report["verdict"][0] == "agrees", report["rows"]
@@ -63,14 +71,35 @@ def test_speed_verdicts(lab, monkeypatch, dense_ms, tiled_ms, status):
     def work(ms):
         def call(*_):
             now[0] += (ms + next(noise)) / 1000
+            return np.zeros((1, 1))
         return call
 
     monkeypatch.setitem(scope, "dense", work(dense_ms))
     monkeypatch.setitem(scope, "tiled", work(tiled_ms))
-    rows, verdict = lab["check_speed"](256, 0)
+    rows, verdict, trials = lab["check_speed"](256, 0)
+    assert len(trials["Dense"]) == len(trials["Tiled"]) == 9
     assert verdict[0] == status, rows
     # A CPU timing never settles the paper's GPU number, whichever way it goes.
     assert "can’t confirm or refute" in verdict[2]
+
+
+@pytest.mark.parametrize("fault", [1.0, np.nan])
+def test_speed_requires_matching_outputs(lab, monkeypatch, fault):
+    monkeypatch.setitem(lab["check_speed"].__globals__, "tiled", lambda q, k, v: np.full_like(q, fault))
+    report = lab["run"]("speed", n=256)
+    assert report["verdict"][0] == "inconclusive" and "Timing skipped" in report["verdict"][1]
+    assert report["trials_ms"] == {}
+    assert "median" not in lab["as_text"](report)
+
+
+def test_speed_recipe_includes_individual_trials(lab):
+    report = lab["run"]("speed", n=256)
+    text = lab["as_text"](report)
+    assert "GPU: Not measured" in text and "after 2 warm-up runs" in text
+    for name in ("Dense", "Tiled"):
+        values = report["trials_ms"][name]
+        assert len(values) == 9
+        assert ", ".join(f"{value:.6g}" for value in values) in text
 
 
 def test_speed_needs_a_fine_enough_clock(lab, monkeypatch):
@@ -103,11 +132,12 @@ def test_reader_shows_the_programs_report(lab):
         pytest.skip(reason)
     reports = {}
     for settings in ({"claim": "output", "merge": "correct", "scores": "random"}, {"claim": "output", "merge": "average", "scores": "random"},
-                     {"claim": "output", "merge": "average", "scores": "equal"}, {"claim": "memory"}, {"claim": "speed", "n": 256}):
+                     {"claim": "output", "merge": "average", "scores": "equal"},
+                     {"claim": "output", "merge": "average", "scores": "equal", "n": 300}, {"claim": "memory"}, {"claim": "speed", "n": 256}):
         report = lab["run"](**settings)
         if settings["claim"] == "speed":
             report["verdict"][0] = "differs"  # the timing itself depends on this machine
-        reports["-".join(str(value) for key, value in settings.items() if key != "n")] = {
+        reports["-".join(str(value) for key, value in settings.items() if key != "n" or settings["claim"] == "output")] = {
             "report": report, "text": lab["as_text"](report)}
     subprocess.run(["node", str(PROGRAM.parents[3] / "tests/ui/check_claim_lab.cjs"), str(PROGRAM.parent), json.dumps(reports)],
                    check=True, timeout=120)
