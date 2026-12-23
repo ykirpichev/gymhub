@@ -81,6 +81,14 @@ def test_sources_are_checked_against_the_page_and_moved_to_the_right_one():
     assert [(s["page"], s["ok"]) for s in found] == [(2, True), (3, True), (2, False), (3, False)]
 
 
+def test_a_sentence_that_ends_in_its_quote_still_reads_complete():
+    # Readers see [[1]] as "p. 2", so "the paper says p. 2" would say nothing.
+    body, _ = paperagent.cite(f'The paper says [p. 2: "{QUOTE}"]. It is small [p. 2: "{QUOTE}"].', source())
+    assert body == f"The paper says “{QUOTE}” [[1]]. It is small [[1]]."
+    body, _ = paperagent.cite('The paper says [p. 2: "words that are not on any page"].', source())
+    assert body == "The paper says [[1]]."
+
+
 def test_a_source_in_another_paper_is_checked_in_that_paper():
     other = paperagent.Source(paperpaths.Paper("2301.00001", "Other", [], "", "", ["nothing here", "Blocks are swapped to host memory on eviction."]))
     text = '[arXiv 2301.00001 p. 1: "swapped to host memory on eviction"] [arXiv 2401.00009 p. 1: "never opened this one at all"]'

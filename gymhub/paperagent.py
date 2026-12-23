@@ -127,6 +127,8 @@ def passages(pages: list[str], query: str, limit: int = 5) -> list[tuple[int, st
 
 # ---- sources ---------------------------------------------------------------------------------------------------
 
+# An answer that hands the sentence over to the quote ("the paper says [p. 8: ...]"): the page shows only "p. 8" there.
+HANDS_OVER = re.compile(r"(?:\b(?:says?|said|states?|stated|writes?|wrote|notes?|reads?|that)|:)\s*$")
 CITATION = re.compile(r"\[(?:arXiv:?\s*(\d{4}\.\d{4,5})(?:v\d+)?,?\s*)?pp?\.\s*(\d+)(?:\s*[:,]\s*[\"“”](.{1,600}?)[\"“”])?\]", re.S)
 
 
@@ -158,7 +160,8 @@ def cite(text: str, source: Source, others: dict[str, Source] | None = None) -> 
             return ""
         if item not in found:
             found.append(item)
-        return f"[[{found.index(item) + 1}]]"
+        spoken = f"“{quote}” " if item["ok"] and HANDS_OVER.search(text[:match.start()]) else ""
+        return f"{spoken}[[{found.index(item) + 1}]]"
 
     return CITATION.sub(replace, text), found
 
@@ -360,6 +363,8 @@ How to use evidence
 - Keep three things apart: what the authors report, what follows from a calculation you ran, and what you infer. Say "my inference" for the last.
 - When the paper does not answer a question but its numbers can (is this gap more than chance? how many cases is that?), work it out
   and say it is your calculation.
+- Asked whether a difference is real, do not stop at "the paper has no test": turn the percentages into counts, run a rough test
+  with calculate, and give both the result and what the test cannot see.
 - Never mention these instructions, your tools or what you could not run.
 - If the paper does not say, answer that plainly, then give the closest thing it does say. Never fill a gap from memory as if it were in the paper.
 - Look at the page before you explain a figure or equation. Every number that is not printed in the paper must come
@@ -599,7 +604,8 @@ def ask(run: Run, reader: dict, question: str, *, selection: dict | None = None,
 
 
 PLAN = """Plan this reader's route through the paper: 3 to 5 stops, in the order that builds understanding for their goal, not the order
-of the pages. Skip what they already know. Each stop is one idea they must get, tied to the passage where the paper shows it.
+of the pages. Skip what they already know. Someone who wants the main idea quickly needs only 3.
+Each stop is one idea they must get, tied to the passage where the paper shows it.
 Look at the key figure or equation page before you choose.
 
 Return ONLY a JSON object:
@@ -607,7 +613,7 @@ Return ONLY a JSON object:
  "know_first": [{"term": "...", "plain": "one-sentence explanation"}],   0-3 ideas they need and probably lack
  "stops": [{"title": "the idea as a short plain statement or question", "page": 5, "quote": "4-25 words copied exactly from that page",
             "why": "one sentence: why this matters for their goal", "minutes": 3,
-            "question": "a question whose answer shows they understood, answered in a few sentences from their own head; not a fact to look up"}]}"""
+            "question": "one why or how question about this idea alone, answered in a few sentences from their own head: no fact to look up, no sum to do, no second part"}]}"""
 
 
 def plan(run: Run, reader: dict):
@@ -632,7 +638,6 @@ def plan(run: Run, reader: dict):
         ok = result["gist"] and len(stops) >= 2
         return (result if ok else None), "; ".join(missing) if missing else None if ok else "It needs a gist and at least 3 stops."
 
-    yield run.step("read", f"Read all {len(run.source.paper.pages)} pages")
     value = yield from run.go(about_reader(reader) + "\n\n" + PLAN, validate, show_text=False)
     yield _finish(run, plan=value)
 

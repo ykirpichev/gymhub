@@ -227,6 +227,7 @@ details.pr-summary { padding: 12px 20px; margin-bottom: 12px; }
 .paper-any-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .paper-any-row input { flex: 1; min-width: 0; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); }
 .paper-any p { margin: 0; }
+@media (max-width: 600px) { .paper-any-row input { flex-basis: 100%; font-size: 16px; } }
 
 .paper-predict { padding: 16px; margin: 10px 0 18px; background: var(--wash); border-radius: 12px; }
 .paper-predict p { margin: 8px 0; line-height: 1.5; }
