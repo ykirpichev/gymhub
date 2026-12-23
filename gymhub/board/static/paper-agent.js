@@ -86,9 +86,16 @@ const paperAgent = (() => {
 
   // An agent at work: its steps as they happen, then its text.
   function live(host) {
-    host.innerHTML = `<div class="pa-live"><ol aria-live="polite"></ol><div class="pa-text"></div></div>`;
+    host.innerHTML = `<div class="pa-live"><ol aria-live="polite"></ol><p class="pa-working"></p><div class="pa-text"></div></div>`;
     const list = host.querySelector("ol"), body = host.querySelector(".pa-text"), steps = [];
+    const working = host.querySelector(".pa-working"), started = Date.now();
     let text = "", frame = 0;
+    const tick = () => {
+      const seconds = Math.round((Date.now() - started) / 1000);
+      working.textContent = seconds < 5 ? "Working…" : `Working… ${seconds} s` + (seconds < 25 ? "" : ". Hard questions can take a minute or two.");
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
     const paint = () => { frame = 0; if (body.isConnected) renderSelectionAnswer(body, partial(text), false); };
     return {
       steps,
@@ -98,8 +105,9 @@ const paperAgent = (() => {
           list.insertAdjacentHTML("beforeend", stepRow(event.step));
         } else if (event.reset) { text = ""; body.textContent = ""; }
         else if (event.text) { text += event.text; frame ||= requestAnimationFrame(paint); }
+        working.hidden = !!text;
       },
-      end() { cancelAnimationFrame(frame); },
+      end() { cancelAnimationFrame(frame); clearInterval(timer); working.remove(); },
     };
   }
 
@@ -194,7 +202,7 @@ const paperAgent = (() => {
     function grip() {
       const bar = find(".pw-pdf-grip"), stacked = matchMedia("(max-width: 799px)");
       const set = value => {
-        doc.split = Math.min(68, Math.max(28, value || (stacked.matches ? 42 : 52)));
+        doc.split = Math.min(68, Math.max(28, value || (stacked.matches ? 36 : 52)));
         root.style.setProperty("--pw-pdf", doc.split + "%");
         bar.setAttribute("aria-valuenow", Math.round(doc.split));
         bar.setAttribute("aria-valuemin", 28);
@@ -226,6 +234,7 @@ const paperAgent = (() => {
       const mine = running = new AbortController();
       const work = live(host);
       busy(true);
+      if (host.matches("[data-work]")) host.scrollIntoView({block: "nearest"}); // on a phone it starts behind the question box
       try {
         const done = await request({...reader(), ...body}, event => (onEvent || work.on)(event, work), mine.signal);
         return {...done, steps: work.steps};
@@ -281,16 +290,16 @@ const paperAgent = (() => {
       const el = document.createElement("article");
       el.className = "pa-turn pa-new";
       el.innerHTML = `<h3>${esc(question)}</h3>${about_ ? `<blockquote>${esc(about_.quote.slice(0, 300))}</blockquote>` : ""}<div class="pa-answer"></div>`;
+      room(el);
       thread.append(el);
       box.value = "";
       grow();
       selection = null;
       about();
-      
       const i = Number(where);
       const answer = run({task: "ask", question, ...(about_ ? {selection: about_} : {}), ...(doc.plan?.stops[i] ? {stop: stopOf(i)} : {}),
         history: list.slice(-3).map(t => ({question: t.question, answer: t.text.replace(/\s?\[\[\d+\]\]/g, "").slice(0, 6000)}))}, el.querySelector(".pa-answer"));
-      el.scrollIntoView({block: "start"}); // now that the page leaves room under it
+      el.scrollIntoView({block: "start"});
       const done = await answer;
       if (!done) { if (!box.value) { box.value = question; grow(); } return; }
       const turn = {question, about: about_?.quote.slice(0, 300), text: done.text, sources: done.sources, steps: done.steps.filter(s => s.kind !== "read")};
@@ -300,8 +309,14 @@ const paperAgent = (() => {
       if (doc.page !== where) return;
       if (!el.isConnected) return drawThread();
       const settled = answered(turn), stayed = Math.abs(el.getBoundingClientRect().top - guide.getBoundingClientRect().top) < 120;
+      room(settled);
       el.replaceWith(settled);
       if (stayed) settled.scrollIntoView({block: "start"});
+    }
+    // The newest question has room under it to sit at the top, so a short answer does not move it when it arrives.
+    function room(el) {
+      for (const old of thread.children) old.style.minHeight = "";
+      el.style.minHeight = Math.max(0, guide.clientHeight - find(".pa-nav").offsetHeight - form.offsetHeight) + "px";
     }
     function grow() { box.style.height = "auto"; box.style.height = Math.min(160, box.scrollHeight + 2) + "px"; }
     box.oninput = grow;
@@ -365,9 +380,10 @@ const paperAgent = (() => {
       const recall = Date.now() - doc.at > .8 * DAY ? doc.stops.findIndex(s => s.verdict === "got_it" && Date.now() - s.at > .8 * DAY) : -1;
       main.innerHTML = `<section><h2>${understood === stops.length ? "You can explain this paper" : understood ? `${understood} of ${stops.length} ideas understood` : "Your plan"}</h2>
         <p class="pa-gist">${esc(gist)}</p>
+        ${understood ? "" : `<p class="muted small">${stops.length} ideas, about ${stops.reduce((sum, s) => sum + s.minutes, 0)} minutes. Start with the first, or pick any.</p>`}
         ${recall >= 0 ? `<div class="pa-card pa-recall"><b>Before you go on: can you still explain this?</b><p>${esc(stops[recall].title)}</p><button class="button" data-recall="${recall}">Try from memory</button></div>` : ""}
         ${first.length && !understood ? `<details class="pa-first"><summary>Good to know first: ${esc(first.map(t => t.term).join(", "))}</summary><dl>${first.map(t => `<dt>${esc(t.term)}</dt><dd>${esc(t.plain)}</dd>`).join("")}</dl></details>` : ""}
-        <ol class="pa-stops">${stops.map((s, i) => { const seen = doc.stops[i] || {}; return `<li class="${seen.verdict === "got_it" ? "done" : ""}"><button data-stop="${i}"><b>${esc(s.title)}</b><small>${esc(s.why)}</small>
+        <ol class="pa-stops">${stops.map((s, i) => { const seen = doc.stops[i] || {}; return `<li class="${seen.verdict === "got_it" ? "done" : ""}"><button data-stop="${i}"><b>${i + 1}. ${esc(s.title)}</b><small>${esc(s.why)}</small>
           ${seen.gap ? `<small class="pa-gap">Still open: ${esc(seen.gap)}</small>` : ""}</button><span class="muted small">${seen.verdict === "got_it" ? "Understood" : seen.verdict ? "Try again" : s.minutes + " min"}</span></li>`; }).join("")}</ol>
         <p>${next >= 0 ? `<button class="button primary" data-stop="${next}">${understood || doc.stops.some(s => s.lesson) ? "Continue" : "Start"}: ${esc(stops[next].title)}</button>`
           : `<button class="button primary" data-evidence>Now check the evidence</button>`}
@@ -527,7 +543,7 @@ const paperAgent = (() => {
       }
     } catch {}
     if (!found.length) return "";
-    return `<p class="small">Continue: ${found.sort((a, b) => b.doc.at - a.doc.at).slice(0, 4).map(({version, doc}) =>
+    return `<p class="small">Continue with the agent: ${found.sort((a, b) => b.doc.at - a.doc.at).slice(0, 4).map(({version, doc}) =>
       `<a href="${href(esc(version))}">${esc(doc.title)}</a> <span class="muted">${doc.stops.filter(s => s.verdict === "got_it").length} of ${doc.plan.stops.length}</span>`).join(" · ")}</p>`;
   }
 

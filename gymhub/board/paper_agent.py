@@ -206,6 +206,7 @@ def _events(store, user, provider, version, body, release):
         except Exception as error:  # noqa: BLE001
             log.warning("Reading partner could not open %s: %r", version, error)
             raise paperagent.AgentError(str(error) if isinstance(error, LookupError) else _unreadable(error)) from None
+        yield line({"step": {"agent": "Reader", "kind": "read", "label": f"Read all {len(source.paper.pages)} pages"}})
         client = tutor._client() if provider.kind == "anthropic" else None
         limit = RUN_USD.get(body.task, DEFAULT_RUN_USD)
 

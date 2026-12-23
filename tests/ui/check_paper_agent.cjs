@@ -68,7 +68,13 @@ async function check(browser, width) {
   await page.getByRole("button", {name: "Plan my reading"}).click();
   await page.locator(".pa-error", {hasText: "Too many today."}).waitFor();
   fail = null;
+  let planned;
+  hold = new Promise(resolve => { planned = resolve; });
   await page.getByRole("button", {name: "Plan my reading"}).click();
+  await page.locator(".pa-working").waitFor();
+  assert(await page.evaluate(() => document.querySelector(".pa-working").getBoundingClientRect().bottom <= document.querySelector(".pa-ask").getBoundingClientRect().top), "the progress is hidden behind the question box");
+  hold = null;
+  planned();
   await page.locator(".pa-stops li").nth(2).waitFor();
   assert.deepEqual([sent.at(-1).goal, sent.at(-1).background], ["build", "I know transformers"]);
 
@@ -105,6 +111,10 @@ async function check(browser, width) {
   await turn.nth(1).locator(".pa-source.unsure").waitFor();
   assert.deepEqual(sent.at(-1).history.map(h => h.question), ["How many?"]);
   assert(!sent.at(-1).history[0].answer.includes("[["));
+  // The finished answer is where the reader is looking: its question at the top, right under the plan.
+  const below = await page.evaluate(() => [...document.querySelectorAll(".pa-turn")].at(-1).getBoundingClientRect().top - document.querySelector(".pa-nav").getBoundingClientRect().bottom);
+  assert(below > -4 && below < 40, "the answer is " + below + " px below the plan");
+  assert.equal(await page.evaluate(() => { scrollTo(0, 500); return scrollY; }), 0, "the window scrolls behind the reader");
 
   // Text selected on the page goes along with the question.
   await page.evaluate(() => getSelection().selectAllChildren(document.querySelector(".pa-stop h2")));
@@ -117,6 +127,7 @@ async function check(browser, width) {
   hold = new Promise(resolve => { release = resolve; });
   await box.fill("Slow one");
   await box.press("Enter");
+  await page.locator(".pa-working", {hasText: "Working"}).waitFor();
   await page.locator(".pa-ask button", {hasText: "Stop"}).click();
   await page.locator(".pa-error", {hasText: "Stopped."}).waitFor();
   assert.equal(await box.inputValue(), "Slow one");
