@@ -1,0 +1,230 @@
+{
+  "id": "swiftwam",
+  "title": "SwiftWAM",
+  "full": "SwiftWAM: Rolling Multi-Horizon Latent World-Action Models from Scratch for Real-Time Manipulation",
+  "authors": "Hao Chen, Guodong Lv et al. · 2026",
+  "arxiv": "2612.29342",
+  "pdf": "https://arxiv.org/pdf/2612.29342",
+  "topic": "robotics",
+  "blurb": "Can a robot’s imagination fit on one graphics card? This model predicts a few near frames and a few far ones, then acts.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Shrink the robot’s imagination",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ]
+      ],
+      "claims": [
+        [
+          "Most recent models of this kind depend on pretrained parts with billions of parameters.",
+          1,
+          "most recent WAMs rely on multi-billion-parameter pretrained video diffusion"
+        ]
+      ],
+      "aid": "A **world-action model** imagines what the camera will show next and then picks the movements that lead there. Seeing ahead helps, but it is slow. Most such models are built on very large video models.\n\nA slow model has to order a long run of moves at once. If someone bumps the table halfway through, the robot carries on with the old plan.\n\nThe authors ask how small such a model can be if you train its main parts from scratch.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why is a slow model a problem when something unexpected happens?",
+        "why": "Long plans hide the slowness, but the robot reacts late.",
+        "choices": [
+          [
+            "The plan becomes too short.",
+            false
+          ],
+          [
+            "The robot forgets how to move.",
+            false
+          ],
+          [
+            "The robot keeps following a plan made before it happened.",
+            true
+          ],
+          [
+            "The camera switches off.",
+            false
+          ]
+        ],
+        "hint": "When does the robot look again?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Look near in detail, far in outline",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 3.1, two small models",
+          4
+        ],
+        [
+          "Section 3, near and far frames",
+          5
+        ],
+        [
+          "Section 3.3, act first",
+          7
+        ]
+      ],
+      "claims": [
+        [
+          "One model plans what the camera will see. Another reads the near part of that plan and picks the actions.",
+          4,
+          "decouples visual planning from action execution into two compact"
+        ],
+        [
+          "Actions come from the plan made one cycle earlier.",
+          7,
+          "decode actions immediately from the cached near-term plan of the previous cycle"
+        ]
+      ],
+      "aid": "The model predicts the next 8 frames one by one. After that it predicts only a few, up to 64 frames ahead. The near frames guide the hand. The far ones show where the task is going.\n\nImages like these are normally cleaned up from noise in several passes. SwiftWAM keeps its last prediction, moves it forward by one frame and cleans it with a single pass.\n\nSay one pass takes 20 ms, our own number. Four passes for every new plan take 4 × 20 = 80 ms. Reusing the last plan takes 20. Only the start of an episode needs the full four.",
+      "check": {
+        "kind": "number",
+        "prompt": "One pass takes 15 ms. A fresh plan needs 4 passes and a reused plan needs 1. How many ms does reuse save at each step?",
+        "why": "A fresh plan takes 4 × 15 = 60 ms and a reused one 15, so 45 are saved.",
+        "answer": 45.0,
+        "tolerance": 0.01,
+        "hint": "Count the passes you skip."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "A 79.0M model sees near and far frames. A 175.5M model sees only near ones. Which does better?",
+        "options": [
+          "The smaller one with far frames.",
+          "The larger one without them."
+        ],
+        "correct": 0,
+        "why": "It reaches 70.82% against 64.81%."
+      },
+      "id": "results",
+      "title": "See what size buys",
+      "minutes": 7,
+      "read": [
+        [
+          "Section 5.1, six sizes and a cut",
+          12
+        ],
+        [
+          "Table 1, against other models",
+          8
+        ],
+        [
+          "Table 5, speed",
+          15
+        ]
+      ],
+      "claims": [
+        [
+          "Without the far frames, the 79.0M model reaches only 59.03%.",
+          12,
+          "near-only models reach only 59.03% at 79.0M"
+        ],
+        [
+          "The pretrained model GE-Act 2.0 still leads, at 85.01%.",
+          8,
+          "approaches 39k-hour pretrained Phoenix (79.48%), and trails GE-Act 2.0 (85.01%)"
+        ]
+      ],
+      "aid": "RoboTwin 2.0 is a set of 50 simulated two-arm tasks. As the world model grows from 11.9M to 79.0M parameters, success climbs from 44.07% to 70.82%. Going on to 483.0M adds only about six points, for 76.95%.\n\nThe far frames matter more than size. Without them, the 79.0M model drops to 59.03%.\n\nThe best version reaches 78.73%, ahead of π0.5 at 63.83% with the same training data. GE-Act 2.0, which starts from pretrained weights, still leads with 85.01%.\n\nOn an RTX 4090, the fastest version answers in 7.5 ms.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You can afford a 79.0M world model. What does the ablation tell you to keep?",
+        "why": "With far frames the 79.0M model beats a 175.5M model that has none.",
+        "choices": [
+          [
+            "The few far frames.",
+            true
+          ],
+          [
+            "More text input.",
+            false
+          ],
+          [
+            "Only the next 8 frames.",
+            false
+          ],
+          [
+            "A second camera model.",
+            false
+          ]
+        ],
+        "hint": "What cost 12 points when it was removed?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Check where it breaks",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 4.5, a real robot",
+          10
+        ],
+        [
+          "Section 5.5, timing",
+          14
+        ]
+      ],
+      "claims": [
+        [
+          "On one RTX 4090 the small version runs at 13.3ms or, with more optimization, 7.5ms.",
+          14,
+          "the 0.63B SwiftWAM-Async reaches 13.3ms (15Hz) and 7.5ms"
+        ]
+      ],
+      "aid": "Predicting several future frames is known, and so is reusing a noisy plan. The authors combine the two in a small model and show that sparse far frames are worth their cost.\n\n“From scratch” needs a footnote. The world model and the action model start from random weights. The parts that read images and text are pretrained and frozen.\n\nSmall also means less general. When objects were moved to new places in one LIBERO test, the standard version scored 0.0. Extra training data helped. The real-robot tests are encouraging, but there were only 69 trials.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What does “trained from scratch” leave out here?",
+        "why": "Only the parts that plan and act began with random weights.",
+        "choices": [
+          [
+            "The action model was copied from π0.5.",
+            false
+          ],
+          [
+            "No data was used.",
+            false
+          ],
+          [
+            "The frozen image and text readers were pretrained.",
+            true
+          ],
+          [
+            "The robot was built by hand.",
+            false
+          ]
+        ],
+        "hint": "Which parts were already trained?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "One pass takes 30 ms. A fresh plan needs 4 passes and a reused plan needs 1. How many ms does reuse save at each step?",
+        "why": "A fresh plan takes 120 ms and a reused one 30, so 90 are saved.",
+        "answer": 90.0,
+        "tolerance": 0.01,
+        "hint": "Three passes are skipped."
+      }
+    }
+  ],
+  "submitted": "2026-12-17",
+  "tags": [
+    "ai-infra"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

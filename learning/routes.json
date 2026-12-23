@@ -35,5 +35,16 @@
   "papers/intellect-4": ["intellect-4", "asynchronous reinforcement learning for agents", "agent harness comparison"],
   "papers/clover-35b-a3b": ["clover-35b", "diffusion language model for agents", "self-speculative decoding"],
   "papers/stridekv": ["stridekv", "kv cache in cpu memory", "offloaded kv cache retrieval"],
-  "papers/nemotron-3-5-bolt-e4b": ["nemotron 3.5 bolt", "small model for voice assistants", "answering without reasoning"]
+  "papers/nemotron-3-5-bolt-e4b": ["nemotron 3.5 bolt", "small model for voice assistants", "answering without reasoning"],
+  "papers/smat": ["smat self-managing agent team", "agents that recruit other agents", "self organizing agents"],
+  "papers/cyberplayground": ["cyberplayground", "ai security audit benchmark", "agents finding vulnerabilities"],
+  "papers/hidden-positives": ["hidden positives code search", "megacode embeddings", "wrong labels in code retrieval"],
+  "papers/ichnia": ["ichnia deep research", "medical research agent", "check quotes from an ai agent"],
+  "papers/llscenes": ["llscenes", "editable blender scenes from photos", "3d scene dataset built by agents"],
+  "papers/keep-moving-robot": ["keep moving robot", "asyncrua", "robot that thinks while moving"],
+  "papers/cosit": ["cosit robot simulation", "practice in simulation before the real robot", "real to sim to real"],
+  "papers/swiftwam": ["swiftwam", "small world action model", "robot world model on one gpu"],
+  "papers/spatial-intelligence-handbook": ["spatial intelligence handbook", "what is spatial intelligence", "survey of 3d and robot perception"],
+  "papers/miaodabench": ["miaodabench", "benchmark for ai app builders", "can an agent build a usable app"],
+  "papers/syncstream": ["syncstream", "two camera video generation", "film a video from a new angle"]
 }

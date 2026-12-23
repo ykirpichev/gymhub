@@ -1,0 +1,234 @@
+{
+  "id": "keep-moving-robot",
+  "title": "Keep Moving, Robot",
+  "full": "Keep Moving, Robot",
+  "authors": "Shihua Zhang, Zhenxiong Tan et al. · 2026",
+  "arxiv": "2612.35234",
+  "pdf": "https://arxiv.org/pdf/2612.35234",
+  "topic": "robotics",
+  "blurb": "A robot moves, stops to think, then moves again. What if it planned the next move while its arm was still going?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Stop pausing between moves",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 1, introduction",
+          1
+        ],
+        [
+          "Section 3.1, one command at a time",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "Recent agents use vision-language models to carry out many robot tasks.",
+          1,
+          "vision-language models (VLMs) can perform a wide range"
+        ]
+      ],
+      "aid": "Some robots are driven by a large model that looks at a camera picture and writes one command, such as “move the hand 3 cm left”. The arm moves. Then the model looks again.\n\nThe arm stands still while the model thinks. Each pause is short, but a task takes many turns.\n\nThe obvious fix is to think during the move. The trouble is that the model has not yet seen where the arm will end up.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why can’t the model simply plan the next move from the current picture?",
+        "why": "A plan needs a starting point, and the starting point is changing.",
+        "choices": [
+          [
+            "The arm will be somewhere else when the plan is used.",
+            true
+          ],
+          [
+            "Models cannot plan at all.",
+            false
+          ],
+          [
+            "The picture has no color.",
+            false
+          ],
+          [
+            "The arm moves only once.",
+            false
+          ]
+        ],
+        "hint": "Where will the arm be by then?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Guess, start, then correct",
+      "minutes": 9,
+      "read": [
+        [
+          "Section 3.2, forecast the next move",
+          4
+        ],
+        [
+          "Section 3.3, correct it",
+          4
+        ],
+        [
+          "Section 3.4, blend the motion",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The scene may have changed since the last picture, so the forecast can be off.",
+          4,
+          "The scene may have changed since the robot acquired"
+        ]
+      ],
+      "aid": "The model knows the move it just ordered, so it can work out roughly where the arm will be. It writes the next command from that estimated position. This is the **forecast**.\n\nWhen the arm arrives, it starts on the forecast at once. Meanwhile the model looks at the new picture and writes a corrected command. If the two differ, the robot switches to the correction on the way.\n\nHere is the ideal case with our own numbers. Moving takes 400 ms and thinking takes 350 ms. In turn, that is 750 ms per step. Overlapped, the step takes as long as the slower of the two, which is 400 ms. A real step can take longer, because the correction needs thinking time too.",
+      "check": {
+        "kind": "number",
+        "prompt": "Moving takes 300 ms and thinking takes 500 ms. If they overlap perfectly, how long is one step, in ms?",
+        "why": "The slower part sets the pace. Thinking takes 500 ms, so the arm still waits for 200 ms.",
+        "answer": 500.0,
+        "tolerance": 0.5,
+        "hint": "Which of the two finishes last?"
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "The robot starts each move on a guess. What happens to its success rate on LIBERO?",
+        "options": [
+          "It stays almost the same.",
+          "It drops by about ten points."
+        ],
+        "correct": 0,
+        "why": "It goes from 99.45% to 99.30%, while the average episode gets 1.45 times faster."
+      },
+      "id": "results",
+      "title": "Count the time saved",
+      "minutes": 7,
+      "read": [
+        [
+          "Table 1, time and success",
+          7
+        ],
+        [
+          "Table 2, time standing still",
+          7
+        ],
+        [
+          "Table 4, how good the guesses are",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "Of the forecasts compared, 65.34% needed only a small revision.",
+          8,
+          "Revision within tolerance 27,971 65.34%"
+        ],
+        [
+          "The robot had no idle time in 83.72% of its transitions.",
+          7,
+          "Transitions with no idle time 0.00% 83.72%"
+        ]
+      ],
+      "aid": "On LIBERO, a set of simulated tasks, the average episode drops from 11.47 to 7.92 seconds. The robot succeeds about as often: 99.45% before and 99.30% after.\n\nNearly all the gain comes from waiting less. Idle time falls from 3.540 seconds per episode to 0.171. That is about 3.37 of the 3.55 seconds saved.\n\nThe forecasts are rarely perfect. Only 5.80% match the final command exactly. Another 65.34% are close enough, and 28.86% are not. The correction step is there for those.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Only 5.80% of forecasts match the final command exactly. Why does the method still work?",
+        "why": "A roughly right start is useful if you can adjust along the way.",
+        "choices": [
+          [
+            "Exact matches are the only ones used.",
+            false
+          ],
+          [
+            "The robot ignores the camera.",
+            false
+          ],
+          [
+            "Most others are close, and the robot corrects them while moving.",
+            true
+          ],
+          [
+            "The tasks need no accuracy.",
+            false
+          ]
+        ],
+        "hint": "What happens after a near miss?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Ask where a wrong start is safe",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 4.1, what was timed",
+          6
+        ],
+        [
+          "Section 5, limitations",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "At high speed the hand may touch something by accident before it can brake.",
+          8,
+          "make unintended contact before the controller can brake"
+        ],
+        [
+          "The reported times leave out rendering and communication delays.",
+          6,
+          "the initial wait but excludes rendering and communication"
+        ]
+      ],
+      "aid": "Overlapping thinking and moving is an old idea in robotics. Here it works with a model that writes one command at a time, and the model needs no new training.\n\nAll the tests are in simulation with a single model, SPAR. The clock leaves out the delays of drawing the scene and sending data, so a real robot may gain less.\n\nA wrong start also matters more in the real world. Drifting a centimeter over an empty table is harmless. Next to a glass, it may not be.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Where would you test this method most carefully before using it?",
+        "why": "The arm begins to move before the plan is confirmed. What matters is what it can hit in that time.",
+        "choices": [
+          [
+            "With the motors switched off.",
+            false
+          ],
+          [
+            "Over an empty table.",
+            false
+          ],
+          [
+            "Close to fragile objects at high speed.",
+            true
+          ],
+          [
+            "In a task with one single move.",
+            false
+          ]
+        ],
+        "hint": "What if the first guess is wrong?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Moving takes 600 ms and thinking takes 250 ms. If they overlap perfectly, how many ms does each step save compared with taking turns?",
+        "why": "Taking turns costs 850 ms. Overlapped it costs 600, so 250 are saved.",
+        "answer": 250.0,
+        "tolerance": 0.5,
+        "hint": "The shorter part disappears into the longer one."
+      }
+    }
+  ],
+  "submitted": "2026-12-21",
+  "tags": [
+    "agents"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

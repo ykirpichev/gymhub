@@ -1,0 +1,253 @@
+{
+  "id": "spatial-intelligence-handbook",
+  "title": "Spatial Intelligence handbook",
+  "full": "Spatial Intelligence: Foundations, Architectures, Methodologies, Applications and Challenges",
+  "authors": "Shengqiong Wu, Yu Zhao et al. · 2026",
+  "arxiv": "2612.31362",
+  "pdf": "https://arxiv.org/pdf/2612.31362",
+  "topic": "vision",
+  "blurb": "A 662-page map of how machines understand space. Start with one definition, one loop and one warning about benchmarks.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Find a way into 662 pages",
+      "minutes": 5,
+      "read": [
+        [
+          "Preface, why a handbook",
+          3
+        ],
+        [
+          "Preface, the five parts",
+          4
+        ],
+        [
+          "Figure 1.2, five eras",
+          29
+        ]
+      ],
+      "claims": [
+        [
+          "Today’s AI still struggles to judge whether a sofa will fit through a doorway.",
+          3,
+          "text, yet they still struggle to judge whether a sofa will fit through a doorway"
+        ],
+        [
+          "The handbook is organized in five parts.",
+          4,
+          "The volume proceeds in five parts."
+        ]
+      ],
+      "aid": "People who build maps for robots, people who make 3D graphics and people who study human memory all work on space. They use different words and different tests, and they rarely read each other.\n\nThis handbook puts their work side by side. It does not present a new model.\n\nYou do not need to read it in order. This path takes you through the definition in Chapter 2 and the open questions in Chapters 15 and 16. Use the rest as a reference.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What is the best use of a handbook like this?",
+        "why": "It maps a field and points to sources. The details are in those sources.",
+        "choices": [
+          [
+            "Copy its scores into one ranking.",
+            false
+          ],
+          [
+            "Read every page before you start.",
+            false
+          ],
+          [
+            "Find the area you need, then follow it to the original papers.",
+            true
+          ],
+          [
+            "Learn one new model in detail.",
+            false
+          ]
+        ],
+        "hint": "Is it an experiment or a map?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Learn the loop",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 2.2, the definition",
+          45
+        ],
+        [
+          "Section 2.2.2, keeping the picture current",
+          48
+        ],
+        [
+          "Section 15.3, when beliefs go stale",
+          446
+        ]
+      ],
+      "claims": [
+        [
+          "Spatial intelligence means building, keeping and using a picture of the space around you.",
+          45,
+          "Spatial intelligence is the ability of an AI system to construct, maintain"
+        ],
+        [
+          "That picture has to be revised all the time.",
+          48,
+          "representations are executable, interactive, and continuously revised by the system"
+        ]
+      ],
+      "aid": "The definition has three verbs: construct, maintain and manipulate. A system builds a picture of the space, keeps it up to date, and uses it to decide what to do.\n\nThis makes a loop. The system looks, updates its picture, acts, and looks again.\n\nThe middle step is easy to forget. Say a home robot has mapped 100 objects and people move 5 of them every hour. If the robot does not look for 4 hours, up to 5 × 4 = 20 places on its map are wrong. The map was perfect when it was made.",
+      "check": {
+        "kind": "number",
+        "prompt": "A robot has mapped 100 objects. People move 8 different ones each hour. How many places on its map are still right after 3 hours without looking?",
+        "why": "8 × 3 = 24 objects have moved, so 100 − 24 = 76 places are still right.",
+        "answer": 76.0,
+        "tolerance": 0.01,
+        "hint": "Find the wrong ones first."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Some models score above 90% on a well-known picture test. How many of the labels in its worst variant were wrong?",
+        "options": [
+          "Fewer than one in a hundred.",
+          "Nearly a quarter."
+        ],
+        "correct": 1,
+        "why": "The audit found errors in 24% of RefCOCO+."
+      },
+      "id": "results",
+      "title": "Test the test",
+      "minutes": 7,
+      "read": [
+        [
+          "Section 6.5.2, errors in the answers",
+          154
+        ],
+        [
+          "Section 15.3, keeping track of state",
+          447
+        ],
+        [
+          "Section 16.2, what is not measured",
+          453
+        ]
+      ],
+      "claims": [
+        [
+          "An audit found wrong labels in 14%, 24% and 5% of three popular benchmarks.",
+          154,
+          "an audit found label errors in 14%, 24%, and 5% of RefCOCO, RefCOCO+, and"
+        ],
+        [
+          "With an explicit record of the world, one system got 92% of paired cases right. The best video model got 32%.",
+          447,
+          "differ in hidden state, this harness produces the rule-required outcome in 92% of pairs, where the best of"
+        ]
+      ],
+      "aid": "The handbook collects results from many papers. Two of them show why scores need care.\n\nRefCOCO and its two variants ask a model to find “the man in the red hat” in a picture. Models now score above 90%. An audit found label errors in 14%, 24% and 5% of the three sets. Much of the score also survives when the words are shuffled.\n\nThe second result is about memory. In one test, two scenes look the same but differ in something hidden. A system with a written record of the world got 92% of the pairs right. The best of eleven video models got 32%.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A model still scores well after the words of each question are shuffled. What does that suggest?",
+        "why": "If scrambled questions work nearly as well, the score is not measuring language understanding.",
+        "choices": [
+          [
+            "The pictures are too large.",
+            false
+          ],
+          [
+            "The labels are all correct.",
+            false
+          ],
+          [
+            "The model understands every word order.",
+            false
+          ],
+          [
+            "The test can be solved without fully reading the question.",
+            true
+          ]
+        ],
+        "hint": "What was destroyed, and did it matter?"
+      }
+    },
+    {
+      "id": "new",
+      "title": "Take questions away with you",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 15.2, knowing is not using",
+          445
+        ],
+        [
+          "Section 16.2, borrow from psychology",
+          454
+        ],
+        [
+          "Section 16.1, open gaps",
+          451
+        ]
+      ],
+      "claims": [
+        [
+          "Most AI benchmarks report at most one human score.",
+          454,
+          "most AI benchmarks report at most a single human score"
+        ],
+        [
+          "The authors expect some of the systems they describe to be overtaken soon.",
+          4,
+          "A handbook about a fast-moving field is necessarily a snapshot."
+        ]
+      ],
+      "aid": "The handbook’s own contribution is the shared vocabulary: one definition, one loop, and a view of the field sorted by how space is represented.\n\nIts sharpest advice is about testing. Remove the picture and see whether the score drops. Move an object and see whether the model notices. Include questions that cannot be answered, and reward the model for saying so.\n\nUse it with care. It is a survey, so its numbers come from other papers with different setups. For a decision, open the original source.",
+      "check": {
+        "kind": "choice",
+        "prompt": "How would you test whether a model updates its picture of a room?",
+        "why": "One photo tests seeing. A change tests whether the old belief is replaced.",
+        "choices": [
+          [
+            "Give it a sharper picture.",
+            false
+          ],
+          [
+            "Ask it to describe one photo.",
+            false
+          ],
+          [
+            "Move an object, show the room again and ask where it is.",
+            true
+          ],
+          [
+            "Ask it to define a room.",
+            false
+          ]
+        ],
+        "hint": "Something has to change."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A robot has mapped 100 objects. People move 4 different ones each hour. How many places on its map are still right after 6 hours without looking?",
+        "why": "4 × 6 = 24 objects have moved, so 76 places are still right.",
+        "answer": 76.0,
+        "tolerance": 0.01,
+        "hint": "Moved per hour, times hours."
+      }
+    }
+  ],
+  "submitted": "2026-12-18",
+  "tags": [
+    "robotics",
+    "evaluation"
+  ],
+  "drafted": {
+    "model": "Claude"
+  }
+}

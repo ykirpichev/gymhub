@@ -1,0 +1,251 @@
+{
+  "short": "Spatial Intelligence handbook",
+  "topic": "vision",
+  "blurb": "A 662-page map of how machines understand space. Start with one definition, one loop and one warning about benchmarks.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Find a way into 662 pages",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Preface, why a handbook",
+          "page": 3,
+          "find": "The immediate motivation is a long-standing fragmentation."
+        },
+        {
+          "label": "Preface, the five parts",
+          "page": 4,
+          "find": "The volume proceeds in five parts."
+        },
+        {
+          "label": "Figure 1.2, five eras",
+          "page": 29,
+          "find": "Figure 1.2: The historical evolution of spatial intelligence"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Today’s AI still struggles to judge whether a sofa will fit through a doorway.",
+          "page": 3,
+          "quote": "text, yet they still struggle to judge whether a sofa will fit through a doorway"
+        },
+        {
+          "text": "The handbook is organized in five parts.",
+          "page": 4,
+          "quote": "The volume proceeds in five parts."
+        }
+      ],
+      "aid": "People who build maps for robots, people who make 3D graphics and people who study human memory all work on space. They use different words and different tests, and they rarely read each other.\n\nThis handbook puts their work side by side. It does not present a new model.\n\nYou do not need to read it in order. This path takes you through the definition in Chapter 2 and the open questions in Chapters 15 and 16. Use the rest as a reference.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What is the best use of a handbook like this?",
+        "choices": [
+          [
+            "Find the area you need, then follow it to the original papers.",
+            true
+          ],
+          [
+            "Learn one new model in detail.",
+            false
+          ],
+          [
+            "Read every page before you start.",
+            false
+          ],
+          [
+            "Copy its scores into one ranking.",
+            false
+          ]
+        ],
+        "why": "It maps a field and points to sources. The details are in those sources.",
+        "hint": "Is it an experiment or a map?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Learn the loop",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 2.2, the definition",
+          "page": 45,
+          "find": "2.2 Defining A Spatial Intelligence Framework"
+        },
+        {
+          "label": "Section 2.2.2, keeping the picture current",
+          "page": 48,
+          "find": "Dynamic Interaction and World State Evolution."
+        },
+        {
+          "label": "Section 15.3, when beliefs go stale",
+          "page": 446,
+          "find": "15.3 Persistent World States and Belief Updating"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Spatial intelligence means building, keeping and using a picture of the space around you.",
+          "page": 45,
+          "quote": "Spatial intelligence is the ability of an AI system to construct, maintain"
+        },
+        {
+          "text": "That picture has to be revised all the time.",
+          "page": 48,
+          "quote": "representations are executable, interactive, and continuously revised by the system"
+        }
+      ],
+      "aid": "The definition has three verbs: construct, maintain and manipulate. A system builds a picture of the space, keeps it up to date, and uses it to decide what to do.\n\nThis makes a loop. The system looks, updates its picture, acts, and looks again.\n\nThe middle step is easy to forget. Say a home robot has mapped 100 objects and people move 5 of them every hour. If the robot does not look for 4 hours, up to 5 × 4 = 20 places on its map are wrong. The map was perfect when it was made.",
+      "check": {
+        "kind": "number",
+        "prompt": "A robot has mapped 100 objects. People move 8 different ones each hour. How many places on its map are still right after 3 hours without looking?",
+        "answer": 76,
+        "tolerance": 0.01,
+        "why": "8 × 3 = 24 objects have moved, so 100 − 24 = 76 places are still right.",
+        "hint": "Find the wrong ones first."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Test the test",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Section 6.5.2, errors in the answers",
+          "page": 154,
+          "find": "an audit found label errors in 14%, 24%, and 5%"
+        },
+        {
+          "label": "Section 15.3, keeping track of state",
+          "page": 447,
+          "find": "this harness produces the rule-required outcome in 92% of pairs"
+        },
+        {
+          "label": "Section 16.2, what is not measured",
+          "page": 453,
+          "find": "16.2 Benchmarking Gaps"
+        }
+      ],
+      "claims": [
+        {
+          "text": "An audit found wrong labels in 14%, 24% and 5% of three popular benchmarks.",
+          "page": 154,
+          "quote": "an audit found label errors in 14%, 24%, and 5% of RefCOCO, RefCOCO+, and"
+        },
+        {
+          "text": "With an explicit record of the world, one system got 92% of paired cases right. The best video model got 32%.",
+          "page": 447,
+          "quote": "differ in hidden state, this harness produces the rule-required outcome in 92% of pairs, where the best of"
+        }
+      ],
+      "aid": "The handbook collects results from many papers. Two of them show why scores need care.\n\nRefCOCO and its two variants ask a model to find “the man in the red hat” in a picture. Models now score above 90%. An audit found label errors in 14%, 24% and 5% of the three sets. Much of the score also survives when the words are shuffled.\n\nThe second result is about memory. In one test, two scenes look the same but differ in something hidden. A system with a written record of the world got 92% of the pairs right. The best of eleven video models got 32%.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A model still scores well after the words of each question are shuffled. What does that suggest?",
+        "choices": [
+          [
+            "The test can be solved without fully reading the question.",
+            true
+          ],
+          [
+            "The model understands every word order.",
+            false
+          ],
+          [
+            "The pictures are too large.",
+            false
+          ],
+          [
+            "The labels are all correct.",
+            false
+          ]
+        ],
+        "why": "If scrambled questions work nearly as well, the score is not measuring language understanding.",
+        "hint": "What was destroyed, and did it matter?"
+      },
+      "prediction": {
+        "prompt": "Some models score above 90% on a well-known picture test. How many of the labels in its worst variant were wrong?",
+        "options": [
+          "Nearly a quarter.",
+          "Fewer than one in a hundred."
+        ],
+        "correct": 0,
+        "why": "The audit found errors in 24% of RefCOCO+."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Take questions away with you",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 15.2, knowing is not using",
+          "page": 445,
+          "find": "15.2 Representation and State Sufficiency"
+        },
+        {
+          "label": "Section 16.2, borrow from psychology",
+          "page": 454,
+          "find": "construct validity through agreement"
+        },
+        {
+          "label": "Section 16.1, open gaps",
+          "page": 451,
+          "find": "16.1 Research Gaps along the Loop"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Most AI benchmarks report at most one human score.",
+          "page": 454,
+          "quote": "most AI benchmarks report at most a single human score"
+        },
+        {
+          "text": "The authors expect some of the systems they describe to be overtaken soon.",
+          "page": 4,
+          "quote": "A handbook about a fast-moving field is necessarily a snapshot."
+        }
+      ],
+      "aid": "The handbook’s own contribution is the shared vocabulary: one definition, one loop, and a view of the field sorted by how space is represented.\n\nIts sharpest advice is about testing. Remove the picture and see whether the score drops. Move an object and see whether the model notices. Include questions that cannot be answered, and reward the model for saying so.\n\nUse it with care. It is a survey, so its numbers come from other papers with different setups. For a decision, open the original source.",
+      "check": {
+        "kind": "choice",
+        "prompt": "How would you test whether a model updates its picture of a room?",
+        "choices": [
+          [
+            "Move an object, show the room again and ask where it is.",
+            true
+          ],
+          [
+            "Ask it to describe one photo.",
+            false
+          ],
+          [
+            "Give it a sharper picture.",
+            false
+          ],
+          [
+            "Ask it to define a room.",
+            false
+          ]
+        ],
+        "why": "One photo tests seeing. A change tests whether the old belief is replaced.",
+        "hint": "Something has to change."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A robot has mapped 100 objects. People move 4 different ones each hour. How many places on its map are still right after 6 hours without looking?",
+        "answer": 76,
+        "tolerance": 0.01,
+        "why": "4 × 6 = 24 objects have moved, so 76 places are still right.",
+        "hint": "Moved per hour, times hours."
+      }
+    }
+  ]
+}

@@ -564,5 +564,115 @@ const paperExperiments = {
     calculate:(t,v)=>[(t+50)*1000/v,50*1000/v,t*1000/v],
     python:"print((thinking + 50) * 1000 / speed, 50 * 1000 / speed, thinking * 1000 / speed)",
     steps:"Add the reasoning to the answer and divide by the speed.|Time the 50 tokens that the user hears.|The rest is silence. A faster model shortens it, and no reasoning removes it."
+  },
+  // SMAT
+  "2612.34628": {
+    page:4, title:"What does an idle team cost?",
+    concept:"A job lasts 10 hours. For some of them it needs the full team, and for the rest one agent is enough. These numbers are ours. They leave out the cost of hiring and catching up.",
+    inputs:[["team","Agents at the busiest time",[4,16,32],16],["busy","Busy hours out of 10",[2,4,8],4]],
+    rows:["Everyone stays","Team grows and shrinks","Agent-hours saved"],
+    calculate:(t,b)=>[10*t,t*b+10-b,10*t-t*b-10+b],
+    python:"flexible = team * busy + (10 - busy)\nprint(10 * team, flexible, 10 * team - flexible)",
+    steps:"Pay for the whole team for all 10 hours.|Pay for the team in the busy hours and one agent in the others.|Subtract. The longer the quiet part, the more you save."
+  },
+  // CyberPlayground
+  "2612.18102": {
+    page:5, title:"Which reports count?",
+    concept:"An agent sends one proof for each bug it reports. Every proof here works on the broken copy. Some also trigger on the repaired copy, so they prove something else.",
+    inputs:[["reports","Proofs sent",[6,10,14],10],["both","Also trigger on the repaired copy",[0,2,5],2]],
+    rows:["Proofs sent","Confirmed","Rejected"],
+    calculate:(r,b)=>[r,r-b,b],
+    python:"confirmed = reports - both\nprint(reports, confirmed, both)",
+    steps:"Collect every proof that works on the broken copy.|Keep those that stay quiet once the bug is repaired.|The rest showed some other behavior."
+  },
+  // Hidden Positives
+  "2612.33656": {
+    page:8, title:"What does one missing label cost?",
+    concept:"The score for a question is 100 divided by the rank of the first correct result. The old key knows only one correct answer. The ranks here are our own example.",
+    inputs:[["found","Rank of the first correct result",[1,2,4],1],["listed","Rank of the labeled answer",[2,5,10],5]],
+    rows:["Fair score","Score under the old key","Score lost"],
+    calculate:(a,b)=>[100/Math.min(a,b),100/b,100/Math.min(a,b)-100/b],
+    python:"fair = 100 / min(found, listed)\nold = 100 / listed\nprint(fair, old, fair - old)",
+    steps:"Score the first result that does the job.|Score only the answer in the old key.|Subtract. Nothing is lost if the labeled answer comes first."
+  },
+  // Ichnia
+  "2612.34550": {
+    page:5, title:"Rewrite the record or patch it?",
+    concept:"The agent keeps a record of its findings. Each entry takes 100 tokens in this example of ours. A patch writes only the entries that changed.",
+    inputs:[["entries","Entries in the record",[20,50,100],50],["changed","Entries that changed",[2,5,10],5]],
+    rows:["Rewrite everything","Write a patch","Tokens saved"],
+    calculate:(n,c)=>[100*n,100*c,100*(n-c)],
+    python:"full = 100 * entries\npatch = 100 * changed\nprint(full, patch, full - patch)",
+    steps:"Write every entry again.|Write only what changed.|Subtract. Entries left alone cannot be copied wrongly either."
+  },
+  // LLScenes
+  "2612.34577": {
+    page:4, title:"Why write a room as code?",
+    concept:"A building has many copies of the same window. The agent notices the size is off and corrects it a few times. In a script, all the copies share one size. The counts are ours.",
+    inputs:[["windows","Matching windows",[4,12,40],40],["rounds","Corrections",[1,2,3],2]],
+    rows:["Edit each window","Edit the shared size","Edits avoided"],
+    calculate:(w,r)=>[w*r,r,w*r-r],
+    python:"by_hand = windows * rounds\nprint(by_hand, rounds, by_hand - rounds)",
+    steps:"Correct every window by hand each time.|Change one number in the script each time.|Subtract. More copies make the script more useful."
+  },
+  // Keep Moving, Robot
+  "2612.35234": {
+    page:4, title:"What if it thinks while it moves?",
+    concept:"One step has a move and some thinking. This is the ideal case with our own numbers. It assumes the forecast is good and leaves out the time for the correction.",
+    inputs:[["move","Moving, ms",[200,400,600],400],["think","Thinking, ms",[150,350,500],350]],
+    rows:["Take turns","Overlap","Time saved"],
+    calculate:(m,t)=>[m+t,Math.max(m,t),Math.min(m,t)],
+    python:"turns = move + think\noverlap = max(move, think)\nprint(turns, overlap, turns - overlap)",
+    steps:"Move, stop, think, and move again.|Do both at once and wait for the slower one.|The shorter part no longer adds any time."
+  },
+  // CoSiT
+  "2612.34071": {
+    page:5, title:"Where should the robot practice?",
+    concept:"A robot needs several tries to work out a task. It can make them all on the real arm, or practice in simulation and run once for real. These numbers are ours, and they assume the practice carries over.",
+    inputs:[["tries","Tries needed",[3,5,10],10],["minutes","Minutes per real try",[2,5,10],5]],
+    rows:["Practice on the robot","Practice in simulation","Robot minutes saved"],
+    calculate:(n,m)=>[n*m,m,n*m-m],
+    python:"real = tries * minutes\nprint(real, minutes, real - minutes)",
+    steps:"Make every try on the real arm.|Practice elsewhere and run once for real.|Subtract. Building the simulated copy takes time too, and it is not counted here."
+  },
+  // SwiftWAM
+  "2612.29342": {
+    page:5, title:"Why keep the last plan?",
+    concept:"The model cleans up a noisy picture of the future. Starting fresh takes several passes. Moving the last plan forward takes one. The times are our own example.",
+    inputs:[["passes","Passes for a fresh plan",[2,4,8],4],["time","Milliseconds per pass",[10,20,30],20]],
+    rows:["Start fresh each step","Reuse the last plan","Milliseconds saved"],
+    calculate:(n,t)=>[n*t,t,n*t-t],
+    python:"fresh = passes * time\nprint(fresh, time, fresh - time)",
+    steps:"Clean a new plan from pure noise at every step.|Shift the last plan by one frame and clean it once.|Subtract. The first step of an episode still pays the full price."
+  },
+  // Spatial Intelligence handbook
+  "2612.31362": {
+    page:48, title:"How fast does a map go stale?",
+    concept:"A home robot has mapped 100 objects. People keep moving things while it is not looking. In this example of ours, a different object moves each time.",
+    inputs:[["moved","Objects moved per hour",[1,5,10],5],["hours","Hours without looking",[1,4,8],4]],
+    rows:["Objects on the map","Places still right","Places now wrong"],
+    calculate:(m,h)=>[100,100-m*h,m*h],
+    python:"wrong = moved * hours\nprint(100, 100 - wrong, wrong)",
+    steps:"Start from a map that was perfect when it was made.|Leave out the objects that have moved since.|These places send the robot to the wrong spot."
+  },
+  // MiaodaBench
+  "2612.32326": {
+    page:10, title:"How good is a score of 77?",
+    concept:"The list for looks has 47 items. 36 are flaws to avoid and 11 are highlights to earn. Start with a plain page that has neither.",
+    inputs:[["flaws","Flaws found",[0,4,9],0],["highlights","Highlights earned",[0,4,11],0]],
+    rows:["Items on the list","Items earned","Items missed"],
+    calculate:(f,h)=>[47,36-f+h,11+f-h],
+    python:"earned = 36 - flaws + highlights\nprint(47, earned, 47 - earned)",
+    steps:"Count every item on the list.|Take the flaws away from 36 and add the highlights.|What is left was missed. Divide the earned items by 47 and multiply by 100 to get the paper’s score."
+  },
+  // SyncStream
+  "2612.35477": {
+    page:4, title:"How much video must it remember?",
+    concept:"Each piece of video holds 6 compressed frames, three from each camera. The model keeps the first piece and a few recent ones. The paper keeps two.",
+    inputs:[["pieces","Pieces made so far",[3,7,30],7],["recent","Recent pieces kept",[1,2,4],2]],
+    rows:["Keep everything","Keep the first and recent","Frames dropped"],
+    calculate:(n,k)=>[6*n,6*Math.min(n,k+1),6*n-6*Math.min(n,k+1)],
+    python:"kept = 6 * min(pieces, recent + 1)\nprint(6 * pieces, kept, 6 * pieces - kept)",
+    steps:"Store every piece from both cameras.|Store the first piece and the latest few.|Subtract. The stored part stops growing while the video goes on."
   }
 };

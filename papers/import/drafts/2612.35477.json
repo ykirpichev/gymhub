@@ -1,0 +1,226 @@
+{
+  "short": "SyncStream",
+  "topic": "vision",
+  "blurb": "Film a scene from two cameras at once, using only a text prompt. Both views must show the same moment, and the memory must not keep growing.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Keep two cameras in agreement",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 1,
+          "find": "1. Introduction"
+        },
+        {
+          "label": "Section 3, what goes in",
+          "page": 3,
+          "find": "3. Method"
+        }
+      ],
+      "claims": [
+        {
+          "text": "Filming one scene from several matched cameras is costly.",
+          "page": 1,
+          "quote": "which is costly to capture"
+        }
+      ],
+      "aid": "Video models can turn a sentence into a convincing clip, usually from one camera. Now ask for the same scene from a second camera, 30 degrees to the side.\n\nMake the two clips separately and they will not match. The dog jumps in one and sits in the other. The second camera may also end up in the wrong place.\n\nSyncStream makes both views together, a few frames at a time. It can also take a real video and show it from a new angle.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why not generate the two views one after the other, from the same prompt?",
+        "choices": [
+          [
+            "They would show different events.",
+            true
+          ],
+          [
+            "The prompt would be too long.",
+            false
+          ],
+          [
+            "A model can make only one clip.",
+            false
+          ],
+          [
+            "The second clip would have no color.",
+            false
+          ]
+        ],
+        "why": "A prompt leaves many details open, and each run fills them in differently.",
+        "hint": "What does the prompt not decide?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Remember the start and the recent past",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Section 3.2, small pieces and memory",
+          "page": 4,
+          "find": "3.2. Stage 2: Few-step AR model"
+        },
+        {
+          "label": "Section 3.3, reward the right angle",
+          "page": 5,
+          "find": "3.3. Stage 3: Cross-View GRPO"
+        },
+        {
+          "label": "Section 3.4, repair the picture",
+          "page": 6,
+          "find": "3.4. Stage 4: Frame-quality DMD"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The model remembers the first piece of the video and the two most recent ones.",
+          "page": 4,
+          "quote": "cache of the two most recent chunks and of a sink chunk, the"
+        },
+        {
+          "text": "Before the reward stage, the second camera turned too little.",
+          "page": 5,
+          "quote": "still under-rotates: asked for 30"
+        }
+      ],
+      "aid": "The video is made in pieces called **chunks**. Each holds three compressed frames from each camera, so 6 in all. The two views are made together and can look at each other.\n\nOlder chunks go into a cache. Keeping all of them would fill the memory, so the model keeps the first chunk and the latest two. After 7 chunks, a full cache would hold 7 × 6 = 42 frames. This one holds 3 × 6 = 18.\n\nThen comes a reward. Another model estimates where the second camera ended up, and training favors videos where that matches the request.",
+      "check": {
+        "kind": "number",
+        "prompt": "Each chunk holds 6 compressed frames. The cache keeps the first chunk and the latest two. How many frames does it hold after 20 chunks?",
+        "answer": 18,
+        "tolerance": 0.01,
+        "why": "It keeps 3 chunks however long the video gets, and 3 × 6 = 18.",
+        "hint": "How many chunks stay?"
+      }
+    },
+    {
+      "id": "results",
+      "title": "Measure the camera angle",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Table 4, stage by stage",
+          "page": 8,
+          "find": "Table 4. Ablation on the protocol of Tab. 2"
+        },
+        {
+          "label": "Table 2, against other methods",
+          "page": 6,
+          "find": "Table 2. Text-to-multi-view video with fixed cameras"
+        },
+        {
+          "label": "Table 5, long videos",
+          "page": 8,
+          "find": "Table 5. Two-view streaming of one long video"
+        }
+      ],
+      "claims": [
+        {
+          "text": "On long videos it runs about 2.5 times as fast as MV-Forcing.",
+          "page": 9,
+          "quote": "at 2.5× its steady-state throughput. We have studied two"
+        }
+      ],
+      "aid": "Rotation error says how far the second camera is from the requested angle, in degrees. The slow 50-step teacher is off by 9.17. The fast student reaches 7.84. The reward cuts that to 5.49. A last stage repairs the picture quality and gives a little back, ending at 6.02.\n\nMV-Forcing, a similar fast method, is off by 7.43. It takes 17.8 seconds for a short clip and SyncStream takes 9.5.\n\nThere is a trade. MV-Forcing scores 26.17 for motion and SyncStream 11.00, so its scenes move less. Calm scenes may also be easier to keep in agreement.",
+      "check": {
+        "kind": "choice",
+        "prompt": "The camera error is lower, and so is the amount of motion. What should you check?",
+        "choices": [
+          [
+            "Whether the same accuracy holds in scenes with a lot of motion.",
+            true
+          ],
+          [
+            "Whether the prompt has fewer words.",
+            false
+          ],
+          [
+            "Whether the clips have sound.",
+            false
+          ],
+          [
+            "Whether the teacher is faster.",
+            false
+          ]
+        ],
+        "why": "A still scene is easier to match. Compare the error at similar motion.",
+        "hint": "What else changed along with the error?"
+      },
+      "prediction": {
+        "prompt": "A reward for the right camera angle is added to training. The angle improves. What is the last stage for?",
+        "options": [
+          "It repairs picture quality and gives up a little accuracy.",
+          "It improves the angle even more."
+        ],
+        "correct": 0,
+        "why": "The error goes from 5.49 to 6.02 degrees in the last stage, while the picture scores improve."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Know what is not live yet",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 4.2, how it was tested",
+          "page": 7,
+          "find": "4.2. Evaluation protocol"
+        },
+        {
+          "label": "Section 5, limits",
+          "page": 9,
+          "find": "5. Conclusion"
+        }
+      ],
+      "claims": [
+        {
+          "text": "More views, a camera you can steer and real-time speed are left for later.",
+          "page": 9,
+          "quote": "ther views, interactive camera control and real-time rates are"
+        }
+      ],
+      "aid": "Making video in chunks, keeping a short memory and rewarding a good result were all known. The paper brings them together for two matched cameras.\n\nIt is fast, but not live. On a long video it makes 7.6 pairs of frames per second, while the video plays at 16. That was on one B200, a data center GPU.\n\nThe main tests use two cameras that keep the same angle to each other. When it films a real video from a new angle, the original camera has to stand still.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Video plays at 16 frames per second and the model makes 7.6. What happens in a live show?",
+        "choices": [
+          [
+            "The video falls behind.",
+            true
+          ],
+          [
+            "The video runs too fast.",
+            false
+          ],
+          [
+            "Only one camera works.",
+            false
+          ],
+          [
+            "The angle becomes wrong.",
+            false
+          ]
+        ],
+        "why": "Each second of video takes about two seconds to make.",
+        "hint": "Compare making with playing."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Each chunk holds 6 compressed frames. After 10 chunks, how many fewer frames does the short cache hold than one that keeps everything?",
+        "answer": 42,
+        "tolerance": 0.01,
+        "why": "Keeping everything takes 60 frames and the short cache takes 18, so it holds 42 fewer.",
+        "hint": "Three chunks stay out of ten."
+      }
+    }
+  ]
+}

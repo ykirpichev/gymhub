@@ -1,0 +1,226 @@
+{
+  "short": "Ichnia",
+  "topic": "agents",
+  "blurb": "A research agent reads hundreds of pages and forgets where a fact came from. Ichnia must match every quote to its source before it may save a note.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Keep track of the evidence",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 1, introduction",
+          "page": 3,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Section 2, two hard parts",
+          "page": 4,
+          "find": "2 Design Principles"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The main challenge for these agents is to draw well-supported conclusions from scattered sources.",
+          "page": 3,
+          "quote": "A central challenge for deep research agents is to draw well-supported conclusions from information"
+        }
+      ],
+      "aid": "A research agent searches the web, opens pages and writes an answer. After a few dozen pages its context is full, so older pages have to go.\n\nA short summary can replace them, but summaries go wrong. A quote may change a little. A source may be made up. In medicine that is a serious problem, because someone may act on the answer.\n\nIchnia is a pair of 35B agents, one general and one trained for medicine. They keep a structured record of what they have found.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why is a plain summary risky for a long investigation?",
+        "choices": [
+          [
+            "Quotes and sources can change without anyone noticing.",
+            true
+          ],
+          [
+            "Summaries always use more space.",
+            false
+          ],
+          [
+            "An agent cannot read a summary.",
+            false
+          ],
+          [
+            "It makes every search slower.",
+            false
+          ]
+        ],
+        "why": "Once the original page is gone, there is nothing to compare the summary with.",
+        "hint": "What can no longer be checked?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Check each note before saving it",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 3.2, the research record",
+          "page": 5,
+          "find": "3.2 Proactive research-state management"
+        },
+        {
+          "label": "Section 3.3, checking an update",
+          "page": 5,
+          "find": "3.3 State-update validation"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The checks are fixed rules and need no extra model.",
+          "page": 5,
+          "quote": "These checks are fully deterministic, require no auxiliary model"
+        },
+        {
+          "text": "Quotes must match a passage in the recorded page.",
+          "page": 5,
+          "quote": "any quotation matches a contiguous whitespace-normalized span of that observation"
+        }
+      ],
+      "aid": "The record lists what the question needs, possible answers, evidence, conflicts and open checks. When the agent learns something it sends a **patch**, which contains only the entries that changed.\n\nBefore saving, ordinary code checks the patch. Do its links point to real entries? Does each quote appear in the page the agent opened? If not, the patch is rejected and the agent is told why.\n\nA patch also saves writing. Take a record of 50 entries at 100 tokens each, our own numbers. Rewriting all of it costs 5,000 tokens. Changing 5 entries costs 500.",
+      "check": {
+        "kind": "number",
+        "prompt": "A record has 80 entries of 100 tokens each. The agent changes 6 of them with a patch. How many tokens does it avoid writing?",
+        "answer": 7400,
+        "tolerance": 0.5,
+        "why": "A full rewrite costs 8,000 tokens and the patch costs 600, so 7,400 are saved.",
+        "hint": "Entries left alone cost nothing."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Compare it with its own size",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Table 1, general research",
+          "page": 11,
+          "find": "Table 1. General deep research performance (%)."
+        },
+        {
+          "label": "Table 2, medical research",
+          "page": 12,
+          "find": "Table 2. Medical deep research performance."
+        },
+        {
+          "label": "Section 7.4, rejected updates",
+          "page": 13,
+          "find": "7.4 Behavioral analysis"
+        }
+      ],
+      "claims": [
+        {
+          "text": "On one medical report task it scored 91.7 for factual consistency.",
+          "page": 12,
+          "quote": "were in factual consistency (FC, 91.7) and global evaluation"
+        },
+        {
+          "text": "Its coverage of the expected claims was only 22.0.",
+          "page": 12,
+          "quote": "components, Ichnia-med achieved a task success rate (claim coverage, TSR) of 22.0"
+        }
+      ],
+      "aid": "On BrowseComp, a test of hard-to-find facts, Ichnia scores 88.1%. AREX-2, another compact agent, scores 84.0%. Apodex-1.0-H scores 90.3% with a model about eleven times larger.\n\nThe medical results are mixed. On MedProbeBench, Ichnia’s 52.4 trails the much larger DeepSeek-V4.1-Flash at 55.2.\n\nTwo parts of that score tell different stories. Factual consistency is 91.7 and coverage of the expected claims is 22.0. What it writes is mostly sound, but it leaves a lot out.\n\nTraining helped it follow the rules. Rejected updates fell from 78.2% to 53.2%, so more than half still fail at first.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A medical report scores high on factual consistency and low on coverage. How should you read it?",
+        "choices": [
+          [
+            "What it says is mostly right, but much is missing.",
+            true
+          ],
+          [
+            "It is complete and correct.",
+            false
+          ],
+          [
+            "Most of its facts are wrong.",
+            false
+          ],
+          [
+            "It covers everything, with small errors.",
+            false
+          ]
+        ],
+        "why": "The two scores answer different questions: is it right, and is it all there?",
+        "hint": "One score is about errors. The other is about gaps."
+      },
+      "prediction": {
+        "prompt": "Ichnia has 35B parameters. How does it do on BrowseComp against a 397B agent?",
+        "options": [
+          "It comes close, about two points behind.",
+          "It scores less than half as much."
+        ],
+        "correct": 0,
+        "why": "Ichnia scores 88.1% and Apodex-1.0-H scores 90.3%."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Know what the check proves",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 4.2, medical sources",
+          "page": 6,
+          "find": "4.2 Curated medical corpus"
+        },
+        {
+          "label": "Section 8, discussion",
+          "page": 14,
+          "find": "8 Discussion"
+        }
+      ],
+      "claims": [
+        {
+          "text": "The authors hope such a record can help experts judge which findings support a recommendation.",
+          "page": 14,
+          "quote": "findings support a recommendation and whether new evidence warrants revising it"
+        }
+      ],
+      "aid": "Agents that take notes are not new. Ichnia adds a gate made of plain code, which refuses a note whose quote is not in the source.\n\nThe gate checks that a quote exists. It cannot tell whether the quote supports the conclusion. A study of adults can be quoted perfectly and still be the wrong evidence for a child.\n\nSome of the compared scores come from other papers and some were run again by the authors. One of the medical tests is their own. This is a research system, and it should not replace a clinician.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Ichnia saves a note with an exact quote from a real study. What still needs a person?",
+        "choices": [
+          [
+            "Deciding whether the study supports the conclusion.",
+            true
+          ],
+          [
+            "Finding out whether the page was opened.",
+            false
+          ],
+          [
+            "Matching the quote letter by letter.",
+            false
+          ],
+          [
+            "Checking the version of the record.",
+            false
+          ]
+        ],
+        "why": "Code can match text. Judging whether the evidence fits the patient takes expertise.",
+        "hint": "Which part is more than matching text?"
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A record has 60 entries of 100 tokens each. A patch changes 4 of them. How many tokens does the agent avoid writing?",
+        "answer": 5600,
+        "tolerance": 0.5,
+        "why": "A full rewrite costs 6,000 tokens and the patch costs 400, so 5,600 are saved.",
+        "hint": "Subtract the patch from the full rewrite."
+      }
+    }
+  ]
+}
