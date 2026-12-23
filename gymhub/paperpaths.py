@@ -110,9 +110,7 @@ def page_texts(pdf: bytes) -> list[str]:
     return pages
 
 
-def fetch(arxiv_id: str, client: httpx.Client | None = None) -> Paper:
-    client = client or _client()
-    meta = metadata(arxiv_id, client)
+def download(arxiv_id: str, client: httpx.Client) -> bytes:
     with client.stream("GET", f"https://arxiv.org/pdf/{arxiv_id}") as reply:
         reply.raise_for_status()
         chunks, size = [], 0
@@ -124,6 +122,15 @@ def fetch(arxiv_id: str, client: httpx.Client | None = None) -> Paper:
     pdf = b"".join(chunks)
     if not pdf.startswith(b"%PDF"):
         raise ValueError("arXiv did not return a PDF")
+    return pdf
+
+
+def fetch(arxiv_id: str, client: httpx.Client | None = None) -> Paper:
+    client = client or _client()
+    return from_pdf(arxiv_id, metadata(arxiv_id, client), download(arxiv_id, client))
+
+
+def from_pdf(arxiv_id: str, meta: dict, pdf: bytes) -> Paper:
     pages = page_texts(pdf)
     if sum(len(p) for p in pages) < 2000:
         raise ValueError("The PDF has almost no extractable text (scanned?)")

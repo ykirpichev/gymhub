@@ -1,0 +1,14 @@
+[
+ {"arxiv":"2205.14135v2","question":"Does FlashAttention approximate attention, and what does it give up to be faster?","facts":["exact|not an approximation|not approximate|doesn.t approximate|does not approximate","recomput|FLOP"]},
+ {"arxiv":"2205.14135v2","question":"How much faster was GPT-2 on PyTorch in Figure 1, and by which optimisations?","facts":["7\\.6","fus","dropout|softmax"]},
+ {"arxiv":"2205.14135v2","question":"What is the HBM access complexity of FlashAttention compared with standard attention, and when is it no better?","facts":["N(\\^\\{?2\\}?|²)\\s*d(\\^\\{?2\\}?|²)","M"]},
+ {"arxiv":"2205.14135v2","question":"What GPU memory does FlashAttention need for training on the H200?","facts":["not (say|report|give|test|mention)|doesn.t (say|report|give|mention)|does not (say|report|give|mention)|never|no H200|no result|predates|don.t"]},
+ {"arxiv":"2612.15490v1","question":"Which ablation hurts the most, and which differences are only one or two requests?","facts":["22\\.08","37\\.66|timing window"]},
+ {"arxiv":"2612.15490v1","question":"Is the lead over the best baseline statistically significant?","facts":["77","30","16"]},
+ {"arxiv":"2612.15490v1","question":"Real-time RFR of 42.67% on 50 requests is not a whole number of requests. Is that an error?","facts":["three runs|3 runs|150"]},
+ {"arxiv":"2612.15490v1","question":"What is Dispider's response latency in this paper?","facts":["not|n't|never|no "]},
+ {"arxiv":"2309.06180","question":"What fraction of KV cache memory held real token states in earlier systems?","facts":["20\\.4","38\\.2"]},
+ {"arxiv":"2309.06180","question":"What block size do they pick and what goes wrong if it is much smaller or larger?","facts":["16","fragment|shar","parallel"]},
+ {"arxiv":"2309.06180","question":"How much does paging slow down the attention kernel itself, and why is it still worth it?","facts":["20.{0,12}26"]},
+ {"arxiv":"2309.06180","question":"How does recomputation compare with swapping when memory runs out?","facts":["small block","PCIe|bandwidth|transfer|overhead"]}
+]

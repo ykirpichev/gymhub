@@ -182,6 +182,10 @@ const paperPaths = (() => {
       <div data-admin></div>
     </div>`;
     const toggle = view.querySelector('[aria-controls="paper-import"]');
+    if (paperAgent.available()) {
+      view.querySelector("#paper-import").hidden = false;
+      toggle.remove();
+    }
     const panel = view.querySelector("#paper-import");
     toggle.onclick = () => {
       panel.hidden = !panel.hidden;
@@ -304,6 +308,13 @@ const paperPaths = (() => {
   // "Read any paper": paste an arXiv or Hugging Face link; the board opens its path or drafts one on the spot.
   function anyPaperHtml() {
     if (guestMode()) return `<p class="small muted paper-any"><a href="/?signin=1#/papers">Sign in</a> to open any arXiv paper as a paper path.</p>`;
+    if (paperAgent.available()) return `<form class="panel paper-any" data-any>
+      <label for="paper-any-link"><b>Read any paper with an agent</b> <span class="muted small">Paste an arXiv or Hugging Face paper link. It reads every page, plans around your goal and shows its sources in the PDF.</span></label>
+      <div class="paper-any-row"><input id="paper-any-link" type="text" inputmode="url" placeholder="https://arxiv.org/abs/2205.14135" autocomplete="off" required>
+        <button class="button primary" data-agent>Read</button><button class="button">Draft a guide instead</button></div>
+      <p class="small" role="status" data-any-status></p>
+      ${paperAgent.recent()}
+    </form>`;
     return `<form class="panel paper-any" data-any>
       <label for="paper-any-link"><b>Read any paper</b> <span class="muted small">Paste an arXiv or Hugging Face paper link. If GymHub has no path for it yet, one is drafted from the PDF now (about a minute).</span></label>
       <div class="paper-any-row"><input id="paper-any-link" type="url" inputmode="url" placeholder="https://arxiv.org/abs/2205.14135" autocomplete="off" required>
@@ -317,7 +328,13 @@ const paperPaths = (() => {
     if (!form) return;
     form.onsubmit = async event => {
       event.preventDefault();
-      const status = form.querySelector("[data-any-status]"), button = form.querySelector("button");
+      const status = form.querySelector("[data-any-status]"), button = event.submitter || form.querySelector("button");
+      if (button.matches("[data-agent]")) {
+        const found = paperAgent.idIn(form.querySelector("input").value);
+        if (found) location.hash = paperAgent.href(found);
+        else status.textContent = "Paste a link to one arXiv paper, such as https://arxiv.org/abs/2205.14135.";
+        return;
+      }
       button.disabled = true;
       status.textContent = "Looking for the paper…";
       const slow = setTimeout(() => { status.textContent = "Reading the PDF and drafting a path. This takes about a minute; claims are checked against the PDF before you see them."; }, 1200);
@@ -510,6 +527,7 @@ const paperPaths = (() => {
   async function render(parts, openingPick) {
     const id = parts[1];
     if (!id) return list();
+    if (id === "read") return paperAgent.render(parts);
     const here = location.hash;
     const original = papers[id] || await library.path(id);
     const paper = original && await paperReader.prepare(original, parts[2]);
@@ -577,6 +595,7 @@ const paperPaths = (() => {
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
         ${guide ? (notice ? "" : banner) + "</details>" : ""}
         ${guide && !paper.singlePath ? `<div class="pr-controls">${paperReader.modes(paper)}</div>` : ""}
+        ${paperAgent.link(paper)}
         ${notice && !skim ? banner : ""}
         ${paper.singlePath ? `<p class="small" role="status">${done ? done+" of 5 read" : ""}</p>` : skim ? `<p class="small muted">${hint}</p>` : `
         ${guide ? "" : progress}

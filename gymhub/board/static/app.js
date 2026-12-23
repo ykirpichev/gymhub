@@ -2411,7 +2411,8 @@ async function route() {
       await mountCourseNav(scope.labParent || parts[1], parts[2]);
     }
     else await renderHome();
-    const independentCheck = parts[1] === "retention" || (parts[0] === "papers" && parts[2] === "pilot");
+    // The reading agent has its own questions and selection handling.
+    const independentCheck = parts[1] === "retention" || (parts[0] === "papers" && (parts[2] === "pilot" || parts[1] === "read"));
     if (!independentCheck && state.selectionScope === scope && (scope.reading || ["plans", "papers", "prep", "tasks", "task"].includes(parts[0]))) {
       studyPlans.selectionTools(scope);
     }

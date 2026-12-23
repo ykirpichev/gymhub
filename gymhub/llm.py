@@ -499,3 +499,163 @@ def _openai(p, system, prompt, max_tokens, client, conversation=None, params=Non
                 seconds=time.monotonic() - started, first_token_seconds=first)
     out.usd = cost(p, out)
     return out
+
+
+# ---- agents: one turn of a conversation with tools ------------------------------------------------------------
+#
+# messages are append-only and provider-neutral:
+#   {"role": "user", "text": str}
+#   {"role": "assistant", "turn": Turn}                        what converse() returned, sent back unchanged
+#   {"role": "tool", "id": str, "text": str, "pdf": bytes?}    one per call; a PDF page only for a Claude model
+# tools: [{"name", "description", "parameters": JSON schema}]
+
+
+@dataclass
+class Turn:
+    reply: Reply
+    calls: list  # [{"id", "name", "input": dict | None}]; None: the arguments were not a JSON object
+    raw: object = None  # the provider's own assistant message
+
+
+def converse(p: Provider, system: str, messages: list, tools: list, *, max_tokens: int = 4000, effort: str | None = None,
+             client=None, conversation: str | None = None):
+    """Yield visible text; the return value is a Turn. The system prompt and tools must stay the same for the whole
+    conversation: they are the cached prefix, and Claude checks them when its thinking is sent back."""
+    effort = p.effort(effort)
+    if p.thinks(effort):
+        max_tokens = max(max_tokens, THINKING_TOKENS)
+    if p.kind == "anthropic":
+        return (yield from _anthropic_turn(p, system, messages, tools, max_tokens, _CLAUDE_EFFORT[effort], client))
+    return (yield from _openai_turn(p, system, messages, tools, max_tokens, client, conversation, p.request_params(effort)))
+
+
+def _anthropic_messages(messages: list) -> list:
+    import base64
+
+    out = []
+    for m in messages:
+        if m["role"] == "assistant":
+            out.append({"role": "assistant", "content": m["turn"].raw})
+            continue
+        if m["role"] == "user":
+            block = {"type": "text", "text": m["text"]}
+        else:
+            content = [{"type": "text", "text": m["text"]}]
+            if m.get("pdf"):
+                content.append({"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
+                                                               "data": base64.b64encode(m["pdf"]).decode()}})
+            block = {"type": "tool_result", "tool_use_id": m["id"], "content": content}
+        # Every result of one turn goes back in a single user message.
+        if out and out[-1]["role"] == "user":
+            out[-1]["content"].append(block)
+        else:
+            out.append({"role": "user", "content": [block]})
+    return out
+
+
+def _anthropic_turn(p, system, messages, tools, max_tokens, effort, client):
+    import anthropic
+
+    client = client or anthropic.Anthropic(api_key=p.key(), timeout=120, max_retries=1)
+    started = time.monotonic()
+    first = None
+    with client.messages.stream(
+        model=p.model, max_tokens=max_tokens, output_config={"effort": effort},
+        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+        tools=[{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tools],
+        messages=_anthropic_messages(messages),
+    ) as events:
+        for text in events.text_stream:
+            if text:
+                if first is None:
+                    first = time.monotonic() - started
+                yield text
+        message = events.get_final_message()
+    usage = message.usage
+    get = lambda name: getattr(usage, name, 0) or 0  # noqa: E731
+    reply = Reply(
+        text="".join(b.text for b in message.content if b.type == "text").strip(), provider=p.id,
+        model=message.model if isinstance(message.model, str) else p.model,
+        stop={"refusal": "refusal", "max_tokens": "length"}.get(message.stop_reason, "end"),
+        input_tokens=get("input_tokens"), output_tokens=get("output_tokens"),
+        cache_read_tokens=get("cache_read_input_tokens"), cache_write_tokens=get("cache_creation_input_tokens"),
+        seconds=time.monotonic() - started, first_token_seconds=first)
+    reply.usd = cost(p, reply)
+    calls = [{"id": b.id, "name": b.name, "input": b.input if isinstance(b.input, dict) else None}
+             for b in message.content if b.type == "tool_use"]
+    raw = [b.model_dump(mode="json", exclude_none=True, exclude={"parsed_output"}) for b in message.content]
+    return Turn(reply, calls, raw)
+
+
+def _openai_turn(p, system, messages, tools, max_tokens, client, conversation, params):
+    sent = [{"role": "system", "content": system}]
+    for m in messages:
+        if m["role"] == "assistant":
+            sent.append(m["turn"].raw)
+        elif m["role"] == "user":
+            sent.append({"role": "user", "content": m["text"]})
+        else:
+            sent.append({"role": "tool", "tool_call_id": m["id"], "content": m["text"]})
+    payload = {**params, "model": p.model, "stream": True, "stream_options": {"include_usage": True},
+               p.max_tokens_field: max_tokens, "messages": sent}
+    if tools:
+        payload["tools"] = [{"type": "function", "function": t} for t in tools]
+    headers = {"Authorization": "Bearer " + p.key()}
+    if conversation and p.modal():
+        headers.update(affinity(p.id, conversation))
+    started = time.monotonic()
+    first, parts, size, usage, finish, served, building = None, [], 0, {}, None, p.model, {}
+    with (client or shared_client()).stream("POST", p.base_url + "/chat/completions", json=payload, headers=headers) as reply:
+        if reply.status_code != 200:
+            reply.read()
+            raise ProviderError(f"{p.label} answered HTTP {reply.status_code}: {reply.text[:300]}", reply.status_code)
+        for line in reply.iter_lines():
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            event = json.loads(data)
+            if not isinstance(event, dict) or event.get("error"):
+                raise ProviderError(f"{p.label} failed mid-stream: {str(event)[:300]}")
+            served = event.get("model") or served
+            usage = event.get("usage") or usage
+            for choice in event.get("choices") or []:
+                delta = choice.get("delta") or {}
+                for piece in delta.get("tool_calls") or []:
+                    call = building.setdefault(piece.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                    function = piece.get("function") or {}
+                    call["id"] = piece.get("id") or call["id"]
+                    call["name"] = function.get("name") or call["name"]
+                    call["arguments"] += function.get("arguments") or ""
+                    size += len(function.get("arguments") or "")
+                text = delta.get("content")
+                if isinstance(text, str) and text:
+                    if first is None:
+                        first = time.monotonic() - started
+                    size += len(text)
+                    parts.append(text)
+                    yield text
+                if size > MAX_TEXT:
+                    raise ProviderError(f"{p.label} sent an over-long answer")
+                finish = choice.get("finish_reason") or finish
+    if finish is None:
+        raise ProviderError(f"{p.label} ended without an answer")
+    details = usage.get("prompt_tokens_details") or {}
+    out = Reply(text="".join(parts).strip(), provider=p.id, model=str(served),
+                stop={"length": "length", "content_filter": "refusal"}.get(finish, "end"),
+                input_tokens=int(usage.get("prompt_tokens") or 0), output_tokens=int(usage.get("completion_tokens") or 0),
+                cache_read_tokens=int(details.get("cached_tokens") or 0),
+                seconds=time.monotonic() - started, first_token_seconds=first)
+    out.usd = cost(p, out)
+    calls, native = [], []
+    for index, call in sorted(building.items()):
+        call_id = call["id"] or f"call_{index}"
+        try:
+            value = json.loads(call["arguments"] or "{}")
+        except ValueError:
+            value = None
+        calls.append({"id": call_id, "name": call["name"], "input": value if isinstance(value, dict) else None})
+        native.append({"id": call_id, "type": "function", "function": {"name": call["name"], "arguments": call["arguments"] or "{}"}})
+    raw = {"role": "assistant", "content": "".join(parts) or None, **({"tool_calls": native} if native else {})}
+    return Turn(out, calls, raw)

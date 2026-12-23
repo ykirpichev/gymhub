@@ -25,6 +25,17 @@ To add a claim lab to another paper, write a program with the same `run`, `revis
 
 Run `python -m pytest -q tests/test_flash_claim.py`. To run the program in the browser for real, point `GYMHUB_PYODIDE` at a folder with the pinned Pyodide build and NumPy, then run `node tests/ui/check_claim_lab.cjs gymhub/board/static '{}'`.
 
+## Reading with an agent
+
+`#/papers/read/<arXiv id>` opens any arXiv paper next to an agent that has read all of it. No guide has to exist. The reader picks a goal and says what they know, and gets three to five ideas tied to passages. Each idea has an explanation, then a question to answer from their own head. The agent names one gap and asks a smaller question until they have it. Unfinished ideas stay marked in the plan, and after a day the plan offers to recall a finished one from memory.
+
+- **Questions** can be asked at any point, with or without selected text. They stay with the idea they were asked in.
+- **Sources** open the PDF at the quoted words. The board looks up every quote in the page text. One it cannot find goes back to the agent once, then shows with a question mark.
+- **Numbers** that are not printed in the paper must come from the `calculate` tool, which evaluates arithmetic only. The calculation is one click away.
+- **Evidence** runs three agents that do not see each other's work, then an editor who can only use their verified findings. The result is stored per paper version and shared. It contains nothing a reader wrote.
+
+The session is kept in the browser under `gymhub-paper-agent:<user>:<version>`. Limits: the member's AI budget, `GYMHUB_PAPER_AGENT_PER_DAY` requests (80), three new evidence checks a day, and a cost ceiling per request.
+
 ## Source viewer
 
 On desktop the guide opens alongside the original PDF. The PDF scrolls continuously. Open a section to follow its source. The viewer fits the cited region or text column until you choose a manual zoom. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper.

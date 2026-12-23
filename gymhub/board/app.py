@@ -28,7 +28,7 @@ from gymhub.board import diagnostics
 from gymhub.board import mocks
 from gymhub.board import family, mock_history, ml_solutions
 from gymhub.board import library, study
-from gymhub.board import feedback, learner_reports, papers
+from gymhub.board import feedback, learner_reports, paper_agent, papers
 from gymhub.board.assets import BoardAssets, pack_asset
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
@@ -53,6 +53,7 @@ app.include_router(library.router)
 app.include_router(ml_solutions.router)
 app.include_router(feedback.router)
 app.include_router(learner_reports.router)
+app.include_router(paper_agent.router)
 app.include_router(papers.router)
 
 
@@ -643,6 +644,8 @@ def me(request: Request, user: User = Depends(current_user)):
     me["runner_poll_ms"] = workers.HEARTBEAT_MS
     if me["can_run"] and (cloud := gpufallback.grades(store)):
         me["cloud"] = cloud
+    if paper_agent.model_for(user):
+        me["paper_agent"] = True
     if user.is_admin and planner.enabled(request, user):
         me["plan_agent"] = True
     if not user.is_admin:
