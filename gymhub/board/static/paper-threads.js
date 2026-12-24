@@ -32,7 +32,7 @@ const paperThreads = (() => {
     function show(t) {
       space.active = t.id;
       space.discuss = true;
-      open(tools);
+      open(tools,t);
       render(t);
       save();
     }
@@ -40,11 +40,13 @@ const paperThreads = (() => {
       tools=fromNotebook;
       const last = active();
       if (resume && last && (tools || !paper.singlePath ||
-          (last.step===step?.id && JSON.stringify(last.params)===JSON.stringify(params)))) return show(last);
+          (!last.pick?.chapter && last.step===step?.id && JSON.stringify(last.params)===JSON.stringify(params)))) return show(last);
       const match = threads.find(t=>!t.parent && t.step===step?.id &&
-        t.pick?.prompt===pick?.prompt && t.pick?.quote===pick?.quote && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
+        t.pick?.prompt===pick?.prompt && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
+        (pick?.chapter ? t.pick?.chapter && t.pick.label===pick.label : !t.pick?.chapter && t.pick?.quote===pick?.quote) &&
         JSON.stringify(t.params)===JSON.stringify(params));
       if (!match) return create(step,pick,params,topic,null,null,pin);
+      if (pick?.chapter) match.pick=pick;
       if (pin) match.pinned=true;
       if (topic!=null) {
         const c = channel(match,match.role);
@@ -56,7 +58,7 @@ const paperThreads = (() => {
     }
     function render(t) {
       draw(t);
-      host.parentElement.scrollTop = channel(t,t.role).scroll || 0;
+      if (host.parentElement.matches("dialog")) host.parentElement.scrollTop = channel(t,t.role).scroll || 0;
     }
     function draw(t) {
       const {answers,context,pages,title,examples:worked} = material(t);
@@ -84,7 +86,7 @@ const paperThreads = (() => {
         <div class="pt-row"><select data-role aria-label="Assistant">${options(t.role)}</select>
         <button data-compare aria-pressed="${compare}">${compare?"End comparison":"Compare"}</button></div>
         ${compare?`<div class="pt-row"><small>Compare with</small><select data-second aria-label="Second assistant">${options(t.compare,t.role)}</select></div>`:""}
-        <div class="ps-actions">${actions.map((label,i)=>`<button data-topic="${i}">${label}</button>`).join("")}</div>
+        <div class="ps-actions">${(t.pick?.chapter ? [] : actions).map((label,i)=>`<button data-topic="${i}">${label}</button>`).join("")}</div>
         <div class="ps-example"></div>
         ${available?`<details class="pt-context"><summary>Review context sent to the tutor</summary><pre>${esc(context)}</pre></details>`:""}
         <div class="ps-log" role="log"></div>
@@ -92,6 +94,7 @@ const paperThreads = (() => {
         <form><textarea rows="3" maxlength="1800" required aria-label="Question for the paper tutor"></textarea>
         <small>${simple?"Send shares the context above, your question and up to four prior exchanges with your chosen model.":(compare?"Two requests, sent in order. Each":"One request. It")+" shares this passage context, the question, the assistant’s role and up to four of its own prior exchanges with your chosen model."} Normal AI limits apply.</small>
         <button class="primary">${compare?"Send to both":"Send question"}</button><span role="status"></span></form>`:
+        t.pick?.chapter ? '<p class="muted small">Sign in with tutor access to ask a question about this chapter.</p>' :
         '<p class="muted small">These examples work offline. Custom AI questions require an account with tutor access for this paper.</p>'}`;
       if (t.pick?.section) renderSelectionAnswer(find(".pw-reference"),t.pick.quote,true);
       for (const link of host.querySelectorAll(".pw-reference [data-source]")) {
@@ -134,7 +137,7 @@ const paperThreads = (() => {
       };
       // A selected sentence is the question's context. Show prepared examples
       // only when the reader chooses a topic or has no access to live answers.
-      if (!available || (!paper.singlePath && !t.pick?.raw)) examples();
+      if (!t.pick?.chapter && (!available || (!paper.singlePath && !t.pick?.raw))) examples();
       function refresh() { render(t); save(); }
       find("[data-threads]").onchange=e=>show(lookup(e.target.value));
       find("[data-role]").onchange=e=>{ t.role=+e.target.value; if(t.role===t.compare) delete t.compare; refresh(); };
@@ -156,7 +159,12 @@ const paperThreads = (() => {
       if (simple) {
         // Keep multi-assistant tools and saved thread management in the notebook.
         for (const el of host.querySelectorAll(":scope > .pt-row")) el.remove();
-        if (available) find(".ps-actions").remove();
+        if (available || t.pick?.chapter) find(".ps-actions").remove();
+        if (t.pick?.chapter) {
+          find(".ps-example").remove();
+          find(".paper-tag").remove();
+          find(".pt-quote").remove();
+        }
         if (input) input.value=c.draft ?? "";
         if (!c.turns.length) {
           if (worked.length && !t.pick) {
@@ -171,7 +179,7 @@ const paperThreads = (() => {
             }
             if (!available) find(".ps-example").replaceChildren();
           }
-          if (available) {
+          if (available && !t.pick?.chapter) {
             const subject=t.pick ? "the selected passage" : "this section";
             const prompts=[
               ["Explain simply","Explain "+subject+" in plain language. What problem does this step solve?"],
@@ -238,7 +246,16 @@ const paperThreads = (() => {
           row(role,turn,groups.get(turn.pair));
         });
       if (!available) return;
-      if (simple) input.placeholder="What would you like to understand?";
+      if (simple && t.pick?.chapter) {
+        input.placeholder=c.turns.length ? "Ask a follow-up…" : "What would you like to understand?";
+        input.rows=2;
+        const context=find(".pt-context");
+        context.querySelector("summary").textContent="What gets shared";
+        const notice=find("form small");
+        notice.textContent="Sending shares the text below, your question and up to four previous exchanges with your chosen model. Normal AI limits apply.";
+        context.querySelector("summary").after(notice);
+        find("form").append(context);
+      } else if (simple) input.placeholder="What would you like to understand?";
       else input.value = c.draft ?? (c.turns.length?"":question(c.topic));
       input.oninput = ()=>{ c.draft=input.value; save(); };
       const send = find("form button.primary"), status = find("form [role=status]");
@@ -277,9 +294,9 @@ const paperThreads = (() => {
         if (signal.aborted || !threads.includes(t)) return;
         if (!c.error && c.draft===prompt) c.draft="";
         save();
-        if (active()===t && space.discuss) {
+        if (active()===t && (space.discuss || host.closest(".ph-thread"))) {
           render(t);
-          [...host.querySelectorAll(".ps-log article")].at(-1)?.scrollIntoView({block:"nearest"});
+          if (!host.closest("[hidden]")) [...host.querySelectorAll(".ps-log article")].at(-1)?.scrollIntoView({block:"nearest"});
         }
       };
     }

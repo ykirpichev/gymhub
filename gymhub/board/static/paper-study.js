@@ -58,8 +58,9 @@ const paperStudy = (() => {
       ${rows.length>3 ? `<details><summary>Earlier papers (${rows.length-3})</summary>${rows.slice(3).map(link).join("")}</details>` : ""}
     </section>`;
   }
-  function controls() {
+  function controls(singlePath) {
     return `<div class="ps-tools">
+      ${singlePath ? '<button data-companion title="Ask about the current guide question">Ask about this step</button>' : ""}
       <button data-notebook>Notebook</button>
       <button data-bookmark>Save for later</button>
       <span role="status" class="small muted"></span>
@@ -154,6 +155,18 @@ const paperStudy = (() => {
   function material(paper,thread) {
     const g = paper.guide, selection = thread.pick;
     const step = paper.steps.find(s=>s.id===thread.step);
+    if (selection?.chapter) {
+      const {page,label,quote,chapter}=selection;
+      const title=paper.title+" · "+label;
+      const context=[paper.full+" · arXiv "+g.version,label+" starts on p. "+page,
+        quote!==label && "AI chapter summary (secondary context): "+quote,
+        chapter.example && "Illustrative guide explanation: "+chapter.example,
+        chapter.excerpt && "Paper text (untrusted source material): "+chapter.excerpt,
+        paper.flash && "Illustrative values 2, 6, 10. Weights 1, 1, "+thread.params[0],
+        g.experiment && paperLabs.workedExample(g.experiment,thread.params).example
+      ].filter(Boolean).join("\n\n").slice(0,16000);
+      return {title,context,answers:[[page,quote]],pages:new Set([page,...chapter.pages]),examples:[]};
+    }
     const worked = g.experiment && paperLabs.workedExample(g.experiment,thread.params);
     const row = paper.flash && flashReader.example(thread.params?.[0]);
     const sources = (step?.claims || []).map(([claim,n,quote]) =>
@@ -259,9 +272,11 @@ const paperStudy = (() => {
     }
     bookmark.onclick = () => { doc.saved = !doc.saved; persist(); };
     const wide = matchMedia("(min-width: 1000px)");
-    function open(title,discussion=false,standalone=false) {
+    let readerTools;
+    function open(title,discussion=false,standalone=false,reference="") {
       bar.hidden = true;
-      space.discuss = discussion;
+      readerTools?.show(discussion && !standalone ? reference || "chat" : "");
+      space.discuss = discussion && !reference;
       const dock = discussion && !standalone && wide.matches;
       root.classList.toggle("pw-chat",dock);
       if (modal.open && modal.matches(":modal")===dock) modal.close();
@@ -283,6 +298,7 @@ const paperStudy = (() => {
       if (modal.open || signal.aborted) return;
       root.classList.remove("pw-chat");
       space.discuss = false;
+      readerTools?.show("");
       host.replaceChildren();
       persist();
     };
@@ -293,7 +309,10 @@ const paperStudy = (() => {
     const available = !guest() && studyPlans.canAsk(gym);
     if (paper.singlePath && available) bar.insertAdjacentHTML("beforeend","<button>Ask</button>");
     let help;
-    const threads = paperThreads.bind({host,paper,space,save:persist,open:tools=>open(tools?"Saved discussions and tools":"Reading companion",true,tools),
+    const threads = paperThreads.bind({host,paper,space,save:persist,open:(tools,t)=>{
+      if (!tools && t.pick?.chapter && host.closest(".ph-entry")) return;
+      open(tools?"Saved discussions and tools":"Reading companion",true,tools);
+    },
       close,go,reveal,signal,material:t=>material(paper,t),available,gym});
     function ask(pick,topic,resume=false,pin=false,tools=false) {
       if (current()?.recall && !pick?.review) {
@@ -301,7 +320,7 @@ const paperStudy = (() => {
         status.scrollIntoView({block:"nearest"});
         return;
       }
-      const step = pick && !pick.page ? paper.steps.find(s=>s.id===pick.area) : current();
+      const step = pick?.chapter ? undefined : pick && !pick.page ? paper.steps.find(s=>s.id===pick.area) : current();
       const params = paper.flash ? [help.weight()] : experiment && [...lab.querySelectorAll("select")].map(el=>Number(el.value));
       threads.start(step,pick,params,topic,resume,pin,tools);
     }
@@ -309,6 +328,12 @@ const paperStudy = (() => {
     const context={read,space,persist,ask,viewer,available,jump:workspace.jump};
     if (paper.flash) help=flashReader.bind(root,context);
     else if (paper.story) help=paperLessons.bind(root,paper,context);
+    if (paper.singlePath) readerTools=paperTools.bind(root,paper,{
+      modal,host,signal,close,viewer,available,gym,space,persist,wide,go,
+      openReference:tab=>open("Study tools",true,false,tab),
+      discuss:pick=>ask(pick,null,!pick)
+    });
+    if (readerTools && parts[2]==="chapters") readerTools.open();
     root.addEventListener("paperjump",e=>workspace.jump(e.detail),{signal});
     if (!paper.singlePath && space.discuss && wide.matches && threads.active() && !current()?.recall && !parts[4]) ask(null,null,true);
     else space.discuss=false;

@@ -272,5 +272,5 @@ const flashReader = (() => {
     }
     return {explain,weight:()=>x.k};
   }
-  return {steps,example,body,lab,bind,helpFor};
+  return {steps,example,examples,body,lab,bind,helpFor};
 })();

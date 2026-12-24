@@ -59,7 +59,9 @@ const paperWorkspace = (() => {
       <div class="pw-jump">${studioIcon("list")}<select aria-label="Jump to section"><option value="">Jump to…</option>${paper.singlePath ? "" : `${html(paper) ? '<option value="@map">Overview</option>' : ""}
       <option value="@summary">Results &amp; limitations</option>`}
       ${paper.steps.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("")}</select>${studioIcon("chevron")}</div>
-      <button data-open-paper title="Toggle original paper">${studioIcon("file")}PDF</button><button data-companion title="Reading companion">${studioIcon("chat")}Discuss</button>${progress}</nav>`;
+      <button data-open-paper title="Toggle original paper">${studioIcon("file")}PDF</button>
+      ${paper.singlePath ? `<button data-guide-help title="Chapter summaries and questions">${studioIcon("chat")}Companion</button>` :
+        `<button data-companion title="Reading companion">${studioIcon("chat")}Discuss</button>`}${progress}</nav>`;
   }
 
   function bind(root,paper,viewer,space,save,signal,ask,restore) {
@@ -167,7 +169,7 @@ const paperWorkspace = (() => {
     nav.querySelector("select").onchange = e=>{ if (e.target.value) jump(e.target.value); e.target.value=""; };
     find("[data-back]").onclick = ()=>travel(reading.back,reading.forward);
     find("[data-forward]").onclick = ()=>travel(reading.forward,reading.back);
-    find("[data-companion]").onclick = ()=>panel.open ? panel.close() : ask(null,null,true);
+    find("[data-companion]").onclick = ()=>panel.open && !panel.dataset.reference ? panel.close() : ask(null,null,true);
     root.querySelectorAll("[data-node]").forEach((b,i)=>b.onclick=()=>{
       if (i!==space.node) remember();
       selectNode(i,true);
@@ -245,7 +247,8 @@ const paperWorkspace = (() => {
         bar.setAttribute("aria-valuemax",both?33:63);
       }
       find("[data-open-paper]").setAttribute("aria-pressed",String(pdf.open));
-      find("[data-companion]").setAttribute("aria-pressed",String(panel.open));
+      find("[data-companion]").setAttribute("aria-pressed",String(panel.open && !panel.dataset.reference));
+      find("[data-guide-help]")?.setAttribute("aria-pressed",String(panel.open && panel.dataset.reference==="help"));
     }
     for (const side of ["pdf","chat"]) {
       const bar = document.createElement("button");
@@ -280,7 +283,7 @@ const paperWorkspace = (() => {
     stacked.addEventListener("change",resize,{signal});
     const observer = new MutationObserver(resize);
     observer.observe(root,{attributes:true,attributeFilter:["class"]});
-    observer.observe(panel,{attributes:true,attributeFilter:["open"]});
+    observer.observe(panel,{attributes:true,attributeFilter:["open","data-reference"]});
     observer.observe(pdf,{attributes:true,attributeFilter:["open"]});
     signal.addEventListener("abort",()=>observer.disconnect());
     resize();

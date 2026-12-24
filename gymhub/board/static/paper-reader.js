@@ -342,7 +342,7 @@ const paperReader = (() => {
     }
     return {
       connect:(...args)=>pdf.connect(sectionTarget,...args),
-      capture:pdf.capture,
+      capture:pdf.capture,document:pdf.document,chapter:pdf.chapter,
       align:(n,box=passage(n))=>pdf.align(n,box),
       show
     };
