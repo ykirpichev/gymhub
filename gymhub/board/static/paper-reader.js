@@ -87,7 +87,8 @@ const paperReader = (() => {
     // New imports can arrive between releases. Use their own evidence and
     // draw the reading sequence instead of inferring numbers from prose.
     const guide = notes || {
-      version:source.arxiv, page, focus:claim?.[2],
+      version:Object.keys(verifiedPaperSummaries).find(v=>v.split("v")[0]===source.arxiv) || source.arxiv,
+      page, focus:claim?.[2],
       idea:source.blurb || brief(method),
       result:claim?.[0] || brief(results),
       limit:"This guide has no separate assessment of limitations. Check the reported baseline, sample and evaluation conditions before generalizing.",

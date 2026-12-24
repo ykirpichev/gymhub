@@ -49,7 +49,7 @@ const paperStudy = (() => {
     if (!rows.length) return "";
     rows.sort((a,b) => b.time-a.time);
     // Older records can predate the shared five-question path.
-    const hasReader = d => d.workspace?.reading?.singlePath || paperSummaries[d.workspace?.version];
+    const hasReader = d => d.workspace?.reading?.singlePath || paperSummaries[d.workspace?.version] || verifiedPaperSummaries[d.workspace?.version];
     const link = d => `<a href="${href(d.id,d.mode,hasReader(d) ? null : d.step)}">
       <span><b>${esc(d.title || (d.id==="flash-attention" ? "FlashAttention" : d.id==="loopserve" ? "LoopServe" : d.id))}</b>${d.saved ? " · Saved for later" : ""}
         <small>${esc(d.workspace?.chapter?.title || d.label)} · ${d.notes.length} notebook item${d.notes.length===1 ? "" : "s"}</small></span>
@@ -343,12 +343,12 @@ const paperStudy = (() => {
     const context={read,space,persist,ask,viewer,available,jump:workspace.jump};
     if (paper.flash) help=flashReader.bind(root,context);
     else if (paper.story) help=paperLessons.bind(root,paper,context);
-    if (paper.singlePath) readerTools=paperTools.bind(root,paper,{
-      modal,host,signal,close,viewer,available,gym,space,persist,wide,go,
+    if (paper.singlePath || verifiedPaperSummaries[space.version]) readerTools=paperTools.bind(root,paper,{
+      modal,host,signal,close,viewer,available,space,persist,wide,go,
       openReference:tab=>open("Study tools",true,false,tab),
       discuss:pick=>ask(pick,null,!pick)
     });
-    const summaries = paperSummaries[space.version] || space.summaries || available;
+    const summaries = paperSummaries[space.version] || verifiedPaperSummaries[space.version] || available;
     if (readerTools && (parts[2]==="chapters" || (readingLink && summaries))) readerTools.open();
     root.addEventListener("paperjump",e=>workspace.jump(e.detail),{signal});
     if (!paper.singlePath && space.discuss && wide.matches && threads.active() && !current()?.recall && !parts[4]) ask(null,null,true);

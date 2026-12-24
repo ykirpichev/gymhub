@@ -9,7 +9,7 @@ const preview = process.env.GYMHUB_LESSON_PREVIEW;
 async function check(browser,width) {
   const p = await browser.newPage({viewport:{width,height:900},colorScheme:width<600?"dark":"light"});
   const errors = [], messages = [];
-  let uid = "reader";
+  let uid = "reader", revision = "2612.20721v1";
   p.on("pageerror",error=>errors.push(error.message));
   p.setDefaultTimeout(6000);
   await p.route("**/*",route=>{
@@ -45,6 +45,19 @@ async function check(browser,width) {
         if (!source.includes("print(full, tiled")) return postMessage({error:"Bad source"});
         postMessage({output:source.startsWith("weight = 3")?"7.6 7.6000000000000005 8.88e-16":"8 8 0"});
       };`});
+    if (!preview && key==="/static/paper-summary-index.js")
+      return route.fulfill({contentType:"text/javascript",body:'const verifiedPaperSummaries={"2612.20721v1":"abc","2612.00001v2":"xyz"};'});
+    if (!preview && key==="/api/guest/papers/imported")
+      return route.fulfill({json:{...require(path.join(dir,"../paper_paths/biseek.json")),id:"imported",arxiv:"2612.00001"}});
+    if (!preview && key==="/static/paper-summary-2612.00001v2.json")
+      return route.fulfill({json:{version:"2612.00001v2",writer:"gpt-6.3-astra",reviewer:"gpt-6.2-sol",
+        tree:[{title:"Opening",page:1,top:.1,summary:"Summary for a live import.",children:[]}]}});
+    if (!preview && key==="/static/paper-summary-2612.20721v1.json") {
+      assert.equal(url.searchParams.get("v"),"abc");
+      return route.fulfill({json:{version:revision,writer:"gpt-6.3-astra",reviewer:"gpt-6.2-sol",
+        tree:[{title:"Opening",page:1,top:.1,summary:"Verified opening <b>plain text</b>",children:[]},
+          {title:"Analysis",page:1,top:.6,children:[]}]}});
+    }
     if (key==="/" || key.startsWith("/static/"))
       return route.fulfill({path:path.join(dir,key==="/"?"index.html":path.basename(key))});
     if (key==="/api/plans/chat") {
@@ -228,19 +241,20 @@ async function check(browser,width) {
   await fits();
   if (!preview) {
     await p.click("[data-guide-help]");
-    await p.waitForSelector("#ph-help [data-generate]");
-    assert.equal(await p.locator("#ph-help [data-generate]").count(),2);
+    const shared=p.locator("#ph-help .ph-summary");
+    await shared.waitFor();
+    assert.equal(await shared.innerText(),"Verified opening <b>plain text</b>");
+    assert.equal(await shared.locator("b").count(),0);
+    assert.match(await p.innerText("#ph-help"),/Checked by Sol/i);
+    assert.equal(await p.locator("#ph-help [data-generate]").count(),0);
     assert.equal(messages.length,1);
-    await p.locator("#ph-help [data-generate]").first().click();
-    await p.locator("#ph-help p").filter({hasText:"ordering constraint"}).waitFor();
-    assert.equal(messages.length,2);
-    assert.match(messages[1].context,/Intro evidence/);
-    assert.doesNotMatch(messages[1].context,/Analysis evidence/);
+    revision="2612.20721v2";
     await p.reload();
     await p.click("[data-guide-help]");
-    await p.locator("#ph-help p").filter({hasText:"ordering constraint"}).waitFor();
-    assert.equal(await p.locator("#ph-help [data-generate]").count(),1);
-    assert.equal(messages.length,2);
+    await p.locator("#ph-help [data-chapter='1']").waitFor();
+    assert.equal(await shared.count(),0);
+    assert.equal(messages.length,1);
+    revision="2612.20721v1";
     await p.click("[data-close-study]");
   }
   uid="second";
@@ -248,6 +262,17 @@ async function check(browser,width) {
   await p.waitForSelector("#step-problem[open]");
   assert.equal(await p.inputValue("[data-param=s]"),"5");
   assert.equal(await problem.locator('[aria-label="Explain attention"]').count(),1);
+  if (!preview) {
+    await p.click("[data-guide-help]");
+    await p.locator("#ph-help .ph-summary").filter({hasText:"Verified opening"}).waitFor();
+    await p.goto(origin+"/#/papers/imported/chapters");
+    await p.click('[data-pick="-1"]');
+    await p.locator("#ph-help .ph-summary").filter({hasText:"Summary for a live import."}).waitFor();
+    await p.click("[data-close-study]");
+    await p.click("[data-guide-help]");
+    await p.locator("#ph-help .ph-summary").filter({hasText:"Summary for a live import."}).waitFor();
+    assert.equal(messages.length,1);
+  }
   assert.deepEqual(errors,[]);
   await p.close();
 }

@@ -161,6 +161,12 @@ async function check(browser, width) {
     await page.waitForSelector('.ps-text[data-page="7"]');
     if (await page.innerText("[data-zoom]")==="Zoom") await page.click("[data-zoom]");
     await page.waitForSelector('.ps-text[data-page="7"]');
+    // The text layer mounts one animation frame before the scroll position is restored.
+    const atPageSeven = offset => page.waitForFunction(offset=>{
+      const pane=document.querySelector(".pr-pages");
+      return Math.abs(pane.scrollTop-pane.querySelector(".pr-sheet:nth-child(7)").offsetTop-offset)<=1;
+    },offset);
+    await atPageSeven(0);
     const guide = page.locator(".pr-guide");
     await guide.evaluate(el=>el.scrollTop=200);
     const top = await guide.evaluate(el=>el.scrollTop);
@@ -174,8 +180,7 @@ async function check(browser, width) {
     assert.equal(await page.getAttribute(".pw-pdf-grip","aria-valuenow"),"57");
     assert.equal(await page.innerText("[data-zoom]"),"Fit");
     assert.equal(await guide.evaluate(el=>el.scrollTop),top);
-    const restored = await pane.evaluate(el=>el.scrollTop-el.querySelector(".pr-sheet:nth-child(7)").offsetTop);
-    assert(Math.abs(restored-95)<=1,"Restored page 7 at "+restored);
+    await atPageSeven(95);
     await page.click("[data-pin]");
     await page.selectOption(".pw-nav select","problem");
     await page.waitForSelector('.ps-text[data-page="4"]');

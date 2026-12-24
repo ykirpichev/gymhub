@@ -590,7 +590,7 @@ const paperPaths = (() => {
       <header class="paper-head">
         ${id === "flash-attention" ? flashPilot.link() : ""}
         <small>${paper.singlePath ? `${studioIcon("clock")} ${minutes} min read` : skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
-        ${study ? `<div class="pr-title"><h1>${esc(paper.title)}</h1>${paperStudy.controls(paper.singlePath)}</div>` : `<h1>${esc(paper.title)}</h1>`}
+        ${study ? `<div class="pr-title"><h1>${esc(paper.title)}</h1>${paperStudy.controls(paper.singlePath || verifiedPaperSummaries[paper.guide?.version])}</div>` : `<h1>${esc(paper.title)}</h1>`}
         ${guide ? `<details><summary>Authors, source${banner && !notice ? " and how this guide was made" : ""}</summary>` : ""}
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
         ${guide ? (notice ? "" : banner) + "</details>" : ""}

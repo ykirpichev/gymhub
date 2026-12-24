@@ -147,7 +147,7 @@ def checked(paper, raw):
     return path, report
 
 
-def collect(root, api):
+def batch_results(root, api):
     manifest = json.loads((root / "manifest.json").read_text())
     job = json.loads((root / "submission.json").read_text())
     if "id" not in job:
@@ -158,7 +158,7 @@ def collect(root, api):
     save(root / "status.json", batch)
     print(batch["status"], batch.get("request_counts"), flush=True)
     if batch["status"] not in ("completed", "failed", "expired", "cancelled"):
-        return 2
+        return None
     records = {}
     for field in ("output_file_id", "error_file_id"):
         if not batch.get(field):
@@ -176,6 +176,14 @@ def collect(root, api):
                 raise ValueError("Unknown or duplicate result")
             records[pid] = row
 
+    return manifest, batch, records
+
+
+def collect(root, api):
+    result = batch_results(root, api)
+    if result is None:
+        return 2
+    manifest, batch, records = result
     review = root / "review"
     review.mkdir(exist_ok=True)
     issues = {}

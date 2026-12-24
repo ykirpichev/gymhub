@@ -57,3 +57,55 @@ completed. After review the paths contain 98 checked claims and 122 reading link
 After exporting reviewed paths, run `node learning/prepare.mjs` to include them in
 Home search and the prediction deck. Review the [catalog checks](../../learning/README.md)
 and commit the regenerated index with the paths.
+
+## Shared chapter summaries
+
+Use this offline job for a new paper or a catalog backfill. The board serves one static JSON file per
+exact arXiv revision to all readers. Reader visits never trigger inference. The publisher uses two
+OpenAI Batch jobs and leaves guide generation, study chat and scheduled spending limits unchanged.
+
+Use a fresh run directory and Node 22.13+ with the board's PDF.js version. Put the original pinned
+PDFs in `.cache/pdfs/` with filenames such as `2205.14135v2.pdf`. Match the revision to
+`paper-guides.json`, or the hand-authored version in `paper-reader.js`. For a new import without
+a guide revision, download a specific arXiv version. The reader will pin its PDF to the newest
+published summary revision. Check the filenames before extraction. The job treats them as revision IDs.
+
+```sh
+npm install --prefix .cache/chapters --ignore-scripts pdfjs-dist@5.4.624
+python -m pip install tiktoken
+run=.cache/chapter-run
+NODE_PATH="$PWD/.cache/chapters/node_modules" node papers/import/chapters.cjs "$run/sources" .cache/pdfs/*.pdf
+python -m gymhub.paper_summaries "$run" estimate
+python -m gymhub.paper_summaries "$run" prepare
+```
+
+Extraction uses PDF bookmark destinations and PDF text order, falling back to pages when bookmarks
+are missing. Each section gets up to ten sampled pages and about 11,500 characters. Inspect
+`sources/` for misidentified headings or unreadable excerpts. Keep PDFs, excerpts and requests private.
+Previously verified sections with matching PDF hashes and outline positions are skipped.
+
+`estimate` uses o200k_base as a proxy for prompt tokens and writes per-paper `estimate.csv`.
+At [Batch rates](https://developers.openai.com/api/docs/pricing/), Astra costs $4/$20 and Sol $1/$5
+per million input/output tokens. Low, typical and high scenarios allow 150/250/450 Astra output
+tokens and 100/180/350 Sol output tokens per section including reasoning. The estimate assumes one
+pass per model, no prompt discounts and 145 visible draft tokens per section for Sol to read.
+Retries cost extra. The estimate is separate from the much larger submission reservation, which
+counts every input byte as a token plus framing and the full output allowance.
+
+Only `submit` and `collect` require `OPENAI_API_KEY`. Each submission requires a separate approved
+USD cap covering its printed reservation. These manual jobs are billed separately from scheduled
+publishing. Use smaller groups of PDFs to reduce the per-job reservation.
+
+```sh
+python -m gymhub.paper_summaries "$run" submit write --max-usd "$ASTRA_CAP"
+python -m gymhub.paper_summaries "$run" collect write
+python -m gymhub.paper_summaries "$run" submit verify --max-usd "$SOL_CAP"
+python -m gymhub.paper_summaries "$run" collect verify
+```
+
+Repeat collection only while pending (exit 2). A completed write collection freezes the successful
+drafts into Sol requests. A completed verification collection exports only approved drafts with a
+matching evidence quote. Exit 1 can mean partial success. Inspect the stage's `issues.json` and
+retry missing sections in a fresh run. Each stage keeps an exclusive submission marker. Reconcile
+ambiguous submissions with the provider before retrying. Review and ship the generated
+`gymhub/board/static/paper-summary-*.json` files and `paper-summary-index.js` together.
