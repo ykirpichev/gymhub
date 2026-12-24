@@ -1,0 +1,164 @@
+{
+  "version": "2612.15249v1",
+  "sha256": "a586bafd6aea047cfef09ab0e28ee9d1e48bc3962519cd7f950b0e5178c1cc79",
+  "writer": "gpt-6.3-astra",
+  "reviewer": "gpt-6.2-sol",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.6814334414234638,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": []
+    },
+    {
+      "page": 2,
+      "top": 0.08417489220682035,
+      "left": 306.142,
+      "title": "Related Work",
+      "children": [
+        {
+          "page": 2,
+          "top": 0.10683462210027436,
+          "left": 306.142,
+          "title": "RSI of Agent Harnesses",
+          "children": [],
+          "summary": "Recursive self-improvement can target individual agent components, entire architectures, or the mechanisms governing subsequent revisions. Harness-focused methods keep the underlying model weights fixed while modifying executable agent software through execution feedback, self-diagnosis, constrained refinement, or self-evaluation. Other approaches regularize candidate selection for generalization or use Pareto screening to balance measured quality and cost. HarnessWorld instead predicts behavior and task performance along hypothetical edit sequences to choose the next modification for real evaluation."
+        },
+        {
+          "page": 3,
+          "top": 0.14036156742567316,
+          "left": 70.866,
+          "title": "World Models for Language Agents",
+          "children": [],
+          "summary": "Language world models predict the consequences of actions or interventions to support simulation and planning. Prior work models text and tool interactions, updates transition rules from prediction errors, forecasts research outcomes, or revises beliefs about the effects of agent modifications. HarnessWorld uses predicted successor states to guide subsequent harness edit proposals and combines predicted task performance across multiple steps to score each hypothetical edit path."
+        }
+      ],
+      "summary": "Prior research on recursive self-improvement spans component-level adaptation, automated agent architecture design, and harness revision with fixed model weights. Existing harness optimization methods use execution feedback, self-diagnosis, preference judgments, or measured quality–cost trade-offs to select modifications. Language world models have also been used to predict environmental transitions, research outcomes, and the effects of agent modifications. HarnessWorld combines these approaches by using predicted successor states to generate follow-up edits and predicted performance across multiple steps to rank edit paths."
+    },
+    {
+      "page": 3,
+      "top": 0.37080853793250895,
+      "left": 306.142,
+      "title": "Methodology",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.39785720224732446,
+          "left": 306.142,
+          "title": "Overview",
+          "children": []
+        },
+        {
+          "page": 4,
+          "top": 0.5367684614379551,
+          "left": 70.866,
+          "title": "Problem Formulation: Harness Edit Dynamics",
+          "children": []
+        },
+        {
+          "page": 4,
+          "top": 0.7540082433572081,
+          "left": 306.142,
+          "title": "World Model-Guided Lookahead Planning",
+          "children": [],
+          "summary": "HarnessWorld constructs one hypothetical path per candidate, limiting lookahead to the smaller of the maximum depth and remaining evolution rounds. Predicted behavior and outcomes guide follow-up edits. Paths stop at the depth limit, a repeated harness, an invalid prediction, or lack of a valid continuation; eligible early-ending paths carry their last valid score forward. The system ranks paths by weighted average predicted held-in scores and evaluates only the winner’s first edit, breaking ties by proposal order and skipping evaluation if no first-step prediction is valid."
+        },
+        {
+          "page": 5,
+          "top": 0.31439618002351855,
+          "left": 306.142,
+          "title": "Online World Model Learning from Real Edit Feedback",
+          "children": []
+        }
+      ],
+      "summary": "HarnessWorld represents each harness edit as a transition involving executable software, agent behavior, and held-in task performance. A world model predicts behavioral and performance consequences, while a fixed Proposer generates follow-up edits from predicted states. The system ranks paths by weighted average predicted held-in scores, evaluates only the winning path’s first edit, and applies a two-split non-regression check for retention. The world model learns online from accumulated single-step transitions for both accepted and rejected edits, enabling multi-step planning without executing every candidate."
+    },
+    {
+      "page": 6,
+      "top": 0.428858877050446,
+      "left": 70.866,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.4549632374775802,
+          "left": 70.866,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "HarnessWorld was evaluated against nine baselines on AppWorld (90 held-in and 57 held-out tasks) and ScienceWorld (120 and 60), using 10 rounds and at most four candidate edits per round. Maximum lookahead depths were four and three, respectively, and only the World Model’s LoRA adapters were trained online. Full Evaluation tested every valid candidate, whereas selectors tested at most one per round. Acceptance required nondecreasing scores on both splits and improvement on at least one, making held-out scores part of evolution."
+        },
+        {
+          "page": 7,
+          "top": 0.3863224411740251,
+          "left": 306.142,
+          "title": "Performance and Efficiency",
+          "children": [],
+          "summary": "HarnessWorld increased overall AppWorld Task Goal Completion from 33.0% to 63.6% and ScienceWorld Mean Final Score from 38.0 to 49.5, exceeding Full Evaluation’s 61.9% and 48.6, respectively. It achieved higher held-in but lower held-out scores than Full Evaluation on both benchmarks. AppWorld cost fell from 8,634 to 3,234 scored executions and from 162.6 to 90.7 GPU hours; ScienceWorld cost fell from 10,440 to 3,960 executions and from 84.2 to 48.1 GPU hours."
+        },
+        {
+          "page": 8,
+          "top": 0.40952618513107414,
+          "left": 306.142,
+          "title": "Selection Quality and Online Adaptation",
+          "children": []
+        },
+        {
+          "page": 9,
+          "top": 0.38757676180973766,
+          "left": 70.866,
+          "title": "Ablation Study",
+          "children": [],
+          "summary": "On AppWorld, removing successor behavior from the World Model’s prediction targets reduced overall Task Goal Completion from 63.6% to 56.8%, while omitting current behavior from its inputs reduced completion to 54.4%. Removing both produced the lowest score, 49.7%, with declines of 15.6 percentage points on held-in tasks and 11.4 points on held-out tasks. The authors interpret these results as supporting behavior modeling for both state conditioning and subsequent edit proposals."
+        }
+      ]
+    },
+    {
+      "page": 9,
+      "top": 0.6822898478423547,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": []
+    },
+    {
+      "page": 11,
+      "top": 0.29228283980092407,
+      "left": 306.142,
+      "title": "Benchmarks and Evaluation Protocols",
+      "children": [],
+      "summary": "AppWorld uses the official train and development splits, while ScienceWorld samples four training and two development variants for each of 30 task types. Scores average two independent rollouts per task, with overall performance weighted by split size. Cost accounting includes all valid scored executions and end-to-end GPU hours; selection metrics include regret, Hit@1, Spearman correlation and prediction MAE. Online learning uses only earlier held-in transitions, while held-out scores inform acceptance and reporting but are excluded from World Model inputs and targets."
+    },
+    {
+      "page": 12,
+      "top": 0.2914406870256209,
+      "left": 306.142,
+      "title": "Implementation Details and Sensitivity Analysis",
+      "children": [],
+      "summary": "The main experiments used Qwen3.8-27B for all four roles on two NVIDIA L40 GPUs, with BF16 precision, a 262,144-token context window and thinking disabled. Harness evolution ran for 10 rounds with up to four candidates per round and two evaluation rollouts per task. The authors tested removing behavior state from the World Model’s inputs, prediction targets or both. On AppWorld, the default lookahead depth of four achieved the highest overall Task Goal Completion (63.6%) among depths two through five."
+    },
+    {
+      "page": 13,
+      "top": 0.6867702431434035,
+      "left": 70.866,
+      "title": "Initial Harnesses",
+      "children": [],
+      "summary": "The authors use AppWorld to illustrate the Task Agent’s initial harness configuration before evolution. The Proposer can modify this harness through registered edit hooks, but the excerpt does not specify the initial settings or enumerate the hooks."
+    },
+    {
+      "page": 13,
+      "top": 0.8061148130990984,
+      "left": 70.866,
+      "title": "Backbone Generalization and Unseen Test Evaluation",
+      "children": [],
+      "summary": "On AppWorld, the authors compared the initial harness with the final harnesses from Frozen WM (Pointwise) and HarnessWorld, using the selected backbone for all four HarnessWorld roles. With Qwen3.8-27B, HarnessWorld achieved 71.1% held-out and 58.9% unseen-test Task Goal Completion, versus 46.5% and 41.1% for Frozen WM and 38.6% and 34.8% initially. With Qwen3.5-9B, the corresponding scores were 20.2% and 18.2%, 16.7% and 16.4%, and 13.2% and 11.0%. The unseen test comprised all 168 test_normal tasks."
+    },
+    {
+      "page": 14,
+      "top": 0.2738718835002197,
+      "left": 70.866,
+      "title": "HarnessWorld Algorithm",
+      "children": [],
+      "summary": "HarnessWorld uses a World Model to predict behavior and outcomes along candidate edit sequences, then evaluates only the first edit of the highest-valued eligible path on real tasks. It retains the edit only if neither held-in nor held-out performance declines and at least one improves. Accepted and rejected edits both contribute observed held-in transitions to a cumulative training set, which updates only the World Model’s LoRA adapters before the next round."
+    }
+  ]
+}

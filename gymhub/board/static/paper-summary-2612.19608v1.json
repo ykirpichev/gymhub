@@ -1,0 +1,322 @@
+{
+  "version": "2612.19608v1",
+  "sha256": "2b9a03329092d9d5f482daae92d7e66dd1771d4d558229e882e448b50205c101",
+  "writer": "gpt-6.3-astra",
+  "reviewer": "gpt-6.2-sol",
+  "tree": [
+    {
+      "page": 3,
+      "top": 0.06372095959595958,
+      "left": 57.6,
+      "title": "Introduction",
+      "children": [],
+      "summary": "N3-266B-Base is a mixture-of-experts model with 266B total and 13B active parameters, trained from scratch on 15.8T tokens with a 1M-token context. The authors introduce meta-loops in which agents verify and repair data pipelines against expert-defined criteria, covering more than 4,000 datasets. The model averages 80.63 across 17 contamination-screened prompted benchmarks and leads the reported lightweight fine-tuning comparisons on general tasks. The release includes two checkpoints, 514B verified training tokens, processing traces and evaluation data."
+    },
+    {
+      "page": 4,
+      "top": 0.6481426767676767,
+      "left": 57.6,
+      "title": "Model Architecture",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.6785593434343434,
+          "left": 57.6,
+          "title": "Overview",
+          "children": [],
+          "summary": "N3-266B-Base has 265.4B parameters, activating 13.8B per token across three dense and 40 mixture-of-experts layers. Each expert layer selects six of 256 routed experts alongside one shared expert. Two sliding-window attention layers precede alternating compressed sparse and heavily compressed attention layers, with the indexer selecting 512 positions. The smaller 39.7B-parameter pilot preserves the main architectural patterns for inexpensive ablations, but the authors caution that training decisions may not transfer across scales."
+        },
+        {
+          "page": 5,
+          "top": 0.491635101010101,
+          "left": 57.6,
+          "title": "Phase Vulnerability of the DeepSeek Architecture",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 6,
+      "top": 0.866830808080808,
+      "left": 57.6,
+      "title": "Data",
+      "children": [
+        {
+          "page": 7,
+          "top": 0.1992714646464646,
+          "left": 57.6,
+          "title": "Why Data Requires Systematic Verification",
+          "children": [],
+          "summary": "The same rewrite of a 2.6B-token programming corpus changed LiveCodeBench v5 scores by −6.63 points for Qwen3-30B-A3B-Base, +0.72 for 801-30B-A3B-Base and +6.55 for DeepSeek-V4-Flash-Base. Restricting Muon to feed-forward layers also cost substantially more training tokens at 266B than at 40B scale. The authors argue that persistent noise can increasingly steer cross-entropy updates as clean gradients shrink, motivating verification under target training conditions and progressively cleaner data mixtures."
+        },
+        {
+          "page": 10,
+          "top": 0.5334671717171717,
+          "left": 57.6,
+          "title": "Scaling Human Supervision with Meta-Loops",
+          "children": [],
+          "summary": "Meta-loops translate expert-defined data goals into measurable criteria that agents use to diagnose failures and revise production pipelines. Each dataset inherits the verdict for its source–pipeline pair, with renewed verification whenever the source, pipeline or criteria change. For example, rewriting checks compare closed-book answers with answers using original and rewritten documents, while a nested loop checks question quality. The authors report covering more than 4,000 datasets through 264 verification experiments and 2,675 evaluations."
+        },
+        {
+          "page": 15,
+          "top": 0.3210770202020202,
+          "left": 57.6,
+          "title": "Improving Data through Verified Pipelines",
+          "children": [],
+          "summary": "At a fixed 300B-token training budget, rewritten Nemotron-CC outperformed the original by 3.12 MMLU-Pro points despite covering fewer unique documents; the authors caution that this does not establish a change in scaling exponents. Successive retrieval and QA-synthesis improvements raised SimpleQA accuracy to 84.0% from a 56.1% starting checkpoint, using a generator scoring 35.6% closed-book. Separately, repository reconstruction combined frozen tests with adversarial solving to deliver 97,273 verified executable tasks."
+        }
+      ]
+    },
+    {
+      "page": 18,
+      "top": 0.2157449494949495,
+      "left": 57.6,
+      "title": "Training",
+      "children": [
+        {
+          "page": 18,
+          "top": 0.3251830808080808,
+          "left": 57.6,
+          "title": "Training Recipe",
+          "children": []
+        },
+        {
+          "page": 20,
+          "top": 0.06372095959595958,
+          "left": 57.6,
+          "title": "Training Configuration Studies",
+          "children": []
+        },
+        {
+          "page": 22,
+          "top": 0.5207058080808081,
+          "left": 57.6,
+          "title": "Recommended Adaptation Settings",
+          "children": []
+        }
+      ]
+    },
+    {
+      "page": 22,
+      "top": 0.8229242424242423,
+      "left": 57.6,
+      "title": "Evaluation",
+      "children": [
+        {
+          "page": 23,
+          "top": 0.24550757575757576,
+          "left": 57.6,
+          "title": "Prompted Evaluation",
+          "children": [],
+          "summary": "The authors compare four base models activating 12B–15B parameters per token, excluding benchmarks where at least two models recite more than 5% of test items verbatim. N3-266B-Base leads the remaining 17-benchmark macro-average at 80.63%, narrowly ahead of Hy4-Flash-Base at 80.47%, and ranks first on MMLU-Pro, HumanEval+ and MBPP+. Switching between few-shot and zero-shot prompting changes the winner on 14 of 15 tested benchmarks, partly because zero-shot formatting failures produce misleadingly low scores."
+        },
+        {
+          "page": 25,
+          "top": 0.24261489898989894,
+          "left": 57.6,
+          "title": "Tiny-SFT Evaluation",
+          "children": [],
+          "summary": "Five base models receive identical one-epoch supervised fine-tuning on approximately 10B tokens without reinforcement learning. N3-266B-Base achieves the highest 18-benchmark general average, 76.30% versus 74.11% for Hy4-Flash-Base, and leads five of six agentic benchmarks. Against fully post-trained models of comparable scale, it also leads formal theorem proving under both evaluated harnesses, reaching 93% on FATE-H and 93.6% on Putnam under the DeepSeek Harness. Larger models retain an advantage on the hardest FATE-X problems."
+        },
+        {
+          "page": 28,
+          "top": 0.1704166666666667,
+          "left": 57.6,
+          "title": "Log-Perplexity Evaluation",
+          "children": [],
+          "summary": "On 7,500 held-out documents from 15 sources, N3-266B-Base records 0.271 bits per byte on code and 0.463 on scientific papers but performs worse than all listed competitors on news and fiction. Its held-out AgenticPPL is 0.6653 using capped, teacher-forced prediction loss on fixed terminal-agent action spans without environment execution. The authors caution that training mixtures, tokenizers and training stages affect comparisons, and neither measure reliably establishes downstream performance or post-training potential."
+        }
+      ],
+      "summary": "The authors evaluate N3-266B-Base through direct prompting, lightweight supervised fine-tuning and held-out prediction loss to distinguish pre-training capabilities from post-training potential. After screening for benchmark recitation, N3 achieves the highest prompted average, 80.63% across 17 benchmarks, although prompting choices substantially alter rankings. Identical one-epoch fine-tuning yields first-place results on 12 of 18 general benchmarks and five of six agentic benchmarks. Formal mathematics comparisons instead use fully post-trained competitors, while log-perplexity provides supplementary evidence independent of prompting."
+    },
+    {
+      "page": 29,
+      "top": 0.307300505050505,
+      "left": 57.6,
+      "title": "Contamination and Anti-Hacking in Evaluation",
+      "children": [
+        {
+          "page": 29,
+          "top": 0.48066540404040403,
+          "left": 57.6,
+          "title": "Detecting Recitation in a Base Model",
+          "children": [],
+          "summary": "The authors tested seven base models on 19 benchmarks by allowing generation to continue beyond the expected answer and checking for verbatim reproduction of other test items. The strict L3 criterion requires the question, options or passage, and gold answer in one generated item, excluding prompt content and counting each distinct match once. Among the 17 benchmarks used in the main comparison, only three recitation rates exceeded 5%, leading the authors to consider the comparisons reliable."
+        },
+        {
+          "page": 29,
+          "top": 0.7599204545454545,
+          "left": 57.6,
+          "title": "Anti-hacking Checks in Agentic Evaluation",
+          "children": [],
+          "summary": "The authors use separate agent and grader containers, network restrictions and benchmark-specific checks to prevent agents from exploiting verifiers. NL2Repo blocks retrieval of target repositories and removes agent-authored testing and packaging files, while JobBench blocks benchmark domains and audits trajectories. KernelBench combines static scans, runtime guards, profiler traces and deliberate corruption of Triton output buffers to verify custom-kernel dependence. It measures latency through CUPTI device-kernel traces, keeping all turns of each problem on the same GPU worker."
+        }
+      ],
+      "summary": "The authors address two threats to evaluation validity: pre-training contamination that unevenly inflates static benchmark scores and runtime shortcuts that let agents satisfy verifiers without solving tasks. A continuation probe found that only three model–benchmark recitation rates exceeded 5% across the reported 17-benchmark comparison. Agentic evaluations use isolated environments, restricted tool access, trajectory audits and benchmark-specific verification, including GPU profiling and output-dependency checks for generated kernels."
+    },
+    {
+      "page": 30,
+      "top": 0.7394292929292928,
+      "left": 57.6,
+      "title": "Discussion: Implications for the Data Wall",
+      "children": [
+        {
+          "page": 31,
+          "top": 0.2006060606060606,
+          "left": 57.6,
+          "title": "Two Implicit Assumptions",
+          "children": [],
+          "summary": "The authors challenge two assumptions underlying conventional scaling extrapolations. First, experiments indicate that starting checkpoint, model scale, optimizer configuration and token concentration can alter or reverse gains from the same data. Second, verification using reference answers, execution feedback or expert criteria introduces structured supervision despite a next-token objective. If data pipelines have different scaling exponents, their combined reducible loss departs from a single power law, with the smallest exponent eventually dominating remaining loss."
+        },
+        {
+          "page": 32,
+          "top": 0.15418560606060608,
+          "left": 57.6,
+          "title": "Does the Data Wall Move?",
+          "children": [],
+          "summary": "At a matched token budget, rewriting existing web data improved downstream performance, whereas continued training on the original data yielded little additional benefit. Successive retrieval and synthesis improvements also increased SimpleQA performance. The authors argue that diminishing returns may reflect limitations of a processing pipeline rather than exhaustion of the underlying sources, although whether pipeline improvements change data-scaling exponents remains unknown."
+        }
+      ],
+      "summary": "The authors argue that forecasts of a data wall depend on assumptions that data value transfers across training configurations and that pre-training is uniformly unsupervised. Their experiments indicate that model scale, checkpoint, optimizer and data concentration affect training gains, while verification pipelines introduce structured supervision that may produce different scaling exponents. Rewriting web data and improving retrieval and synthesis yielded further downstream gains from existing sources, suggesting that pipeline refinement could delay data exhaustion. Whether it changes scaling exponents remains unresolved."
+    },
+    {
+      "page": 32,
+      "top": 0.30046590909090914,
+      "left": 57.6,
+      "title": "Open Release",
+      "children": [
+        {
+          "page": 32,
+          "top": 0.6205063131313131,
+          "left": 57.6,
+          "title": "Two Base Checkpoints and Training Configuration",
+          "children": [],
+          "summary": "N3-266B-Phase3 preserves the constant-learning-rate checkpoint after 15.4T tokens, allowing organizations with substantial domain data to conduct their own continued pre-training and annealing. N3-266B-Base follows a 400B-token annealing stage and is intended for users with limited data who need only lightweight post-training. Both checkpoints include stage schedules, learning rates, batch sizes, packing settings, Muon/AdamW assignments, indexer and gradient-clipping settings, and recommendations for continued pre-training and supervised fine-tuning."
+        },
+        {
+          "page": 33,
+          "top": 0.06372095959595958,
+          "left": 57.6,
+          "title": "Verified Pre-training Data",
+          "children": [],
+          "summary": "The authors release 514B verified pre-training tokens from the Phase 3 and annealing mixtures of N3-266B-Base, whose total training corpus comprises 15.8T tokens. The release includes English web (142B), Chinese web (122B), mathematics (139B), and QA (111B) tokens, plus metadata for 46.3M code files. Domain-specific processing combines filtering, deduplication, classification, generative refinement, and solution completion. The authors also document personal-information removal and exclude non-redistributable or share-alike material."
+        },
+        {
+          "page": 33,
+          "top": 0.7944280303030303,
+          "left": 57.6,
+          "title": "Tiny-SFT Data for Base-Model Comparison",
+          "children": [],
+          "summary": "Switching between few-shot and zero-shot prompting changed the top-ranked base model on 14 of 15 benchmarks. Tiny-SFT addresses this sensitivity by applying identical lightweight supervised fine-tuning before evaluation. The original dataset contains 381,677 examples totaling 9.91B tokens across eight domains, but licensing permits only a subset to be released. The authors provide training settings and assistant-level loss masks that exclude defective trajectory patterns while retaining the full interaction context."
+        },
+        {
+          "page": 34,
+          "top": 0.3821957070707071,
+          "left": 57.6,
+          "title": "Comparison with Other Releases",
+          "children": [],
+          "summary": "The authors distinguish N3-266B-Base from OLMo and Marin, which release intermediate checkpoints and training data but lack verification records and processing traces, respectively. They report that comparable frontier mixture-of-experts models typically release only final annealed weights. N3-266B-Base is presented as combining frontier-level performance with a pre-annealing checkpoint, verified pre-training data and processing traces, and a shared supervised fine-tuning dataset for base-model comparisons."
+        }
+      ],
+      "summary": "The release includes N3-266B-Phase3, a pre-annealing checkpoint at 15.4T tokens for continued pre-training, and N3-266B-Base, an annealed checkpoint at 15.8T tokens for evaluation and post-training, together with their training configurations. It also provides 514B verified pre-training tokens across 12 subsets, processing traces and a code repository list. Licensing restrictions limit the release of the original 9.91B-token Tiny-SFT comparison dataset to a subset, accompanied by assistant-level loss masks."
+    },
+    {
+      "page": 35,
+      "top": 0.06372095959595958,
+      "left": 57.6,
+      "title": "Author Contributions",
+      "children": [],
+      "summary": "The authors are listed alphabetically by surname, with Shanghai Innovation Institute identified as their affiliation. The contribution statement names the contributors collectively without assigning individual research, engineering, or writing responsibilities."
+    },
+    {
+      "page": 42,
+      "top": 0.06372095959595958,
+      "left": 57.6,
+      "title": "Training Dynamics and Capability Progression",
+      "children": [
+        {
+          "page": 42,
+          "top": 0.22953914141414136,
+          "left": 57.6,
+          "title": "Optimization Diagnostics",
+          "children": [],
+          "summary": "Indexer loss declined rapidly early in Phase 1, stabilized through Phases 2–3, and briefly rose before declining during annealing. MaxVio measures routing imbalance as the maximum expert token count divided by the mean expert token count, minus one. Across 40 mixture-of-experts layers, median layer-wise mean MaxVio rose from 4.11 over Phase 3’s final 2,000 steps to 7.05 over annealing’s final 1,000 steps. Layers 42 and 41 remained the most imbalanced."
+        },
+        {
+          "page": 42,
+          "top": 0.7796401515151515,
+          "left": 57.6,
+          "title": "Capability Progression",
+          "children": [],
+          "summary": "Direct evaluation on 22 benchmarks rose from 51.58% to 78.30% during Phase 1, improved marginally in Phases 2–3, and reached 80.62% after annealing. Monitoring after three epochs of Tiny-SFT, rather than the one epoch used for final comparisons, showed continued improvement from 91.13% to 93.30% on 13 benchmarks. The authors suggest that adaptation reveals gains missed by direct prompting, although differing benchmark suites and checkpoint schedules preclude direct score comparisons."
+        }
+      ],
+      "summary": "N3-266B-Base’s indexer loss stabilized after an early decline, while median layer-wise expert-load imbalance (MaxVio) increased from 4.11 near the end of Phase 3 to 7.05 near the end of annealing. Direct evaluation scores rose from 51.58% to 78.30% during Phase 1 and finished at 80.62%. After Tiny-SFT, scores continued improving from 91.13% to 93.30%, suggesting that prompted evaluation can obscure later gains. The two evaluation suites are not directly comparable."
+    },
+    {
+      "page": 45,
+      "top": 0.06372095959595958,
+      "left": 57.6,
+      "title": "Evaluation Suites and Protocols",
+      "children": [
+        {
+          "page": 45,
+          "top": 0.16872474747474747,
+          "left": 57.6,
+          "title": "Pre-training Monitoring Suites",
+          "children": [],
+          "summary": "The authors monitor intermediate pre-training checkpoints under two evaluation settings. The prompted suite contains 22 benchmarks covering commonsense (7), general reasoning (6), code (3), mathematics (2), and science (4). The Tiny-SFT suite evaluates the same checkpoints after fine-tuning on 13 benchmarks covering mathematics (4), code (4), knowledge and reasoning (3), and instruction following (2). Each suite reports the unweighted mean of its benchmark percentage scores."
+        },
+        {
+          "page": 47,
+          "top": 0.06372095959595958,
+          "left": 57.6,
+          "title": "Final Prompted Evaluation",
+          "children": [],
+          "summary": "The final prompted evaluation compares base checkpoints on 17 benchmarks using plain-text completion without chat templates, distinct from the 22-benchmark training-monitoring suite. All models follow identical protocols, with scores extracted from generated text rather than likelihood-based option rankings. Generation budgets are 4,096 or 16,384 tokens, with zero to eight demonstrations. All benchmarks use single-sample greedy decoding except HumanEval+, which estimates pass@1 by averaging four samples at temperature 0.2 and top-p 0.95."
+        },
+        {
+          "page": 47,
+          "top": 0.5605808080808081,
+          "left": 57.6,
+          "title": "Tiny-SFT Evaluation",
+          "children": []
+        }
+      ],
+      "summary": "Intermediate monitoring uses unweighted averages over 22 prompted benchmarks and 13 post-Tiny-SFT benchmarks. The final prompted comparison uses 17 benchmarks selected through contamination analysis, scoring generated plain-text completions without chat templates or likelihood ranking. Decoding is greedy except for HumanEval+, whose pass@1 averages four samples. Post-Tiny-SFT evaluations use task-specific sampling and grading, bounded agent runs, and formal theorem proving with Lean 4.35 and a two-hour limit per problem."
+    },
+    {
+      "page": 50,
+      "top": 0.06372095959595958,
+      "left": 57.6,
+      "title": "Contamination Analysis and Evaluation Selection",
+      "children": [
+        {
+          "page": 50,
+          "top": 0.13896969696969694,
+          "left": 57.6,
+          "title": "Probe Setup",
+          "children": [],
+          "summary": "The authors adapt Qin et al.’s three-level continuation probe, removing stopping conditions and extending generation budgets to reduce missed matches caused by truncation. Each budget is the 95th-percentile answer length plus three times the 95th-percentile complete-exemplar length, with a minimum of 1,024 tokens; listed budgets reach 8,192 tokens. Decoding is greedy except for HumanEval and HumanEval+, which use four separate samples at temperature 0.2 and top-p 0.95. Each benchmark’s test-item count provides its rate denominator."
+        },
+        {
+          "page": 50,
+          "top": 0.7029166666666667,
+          "left": 57.6,
+          "title": "Complete Contamination Results",
+          "children": [],
+          "summary": "Across 19 benchmarks and six base models, L3 recitation measures the percentage of distinct test items reproduced with their question, options or reading passage, and gold answer together, counting only material absent from the input. N3-Base has the lowest mean rate (0.35%) and no benchmark above 5%, while Marin-Mochi-Base has the highest mean (13.79%) and eight above 5%. HumanEval shows particularly high rates, reaching 97.6% for Marin-Mochi and 94.5% for MiMo-V2.5-Base."
+        },
+        {
+          "page": 51,
+          "top": 0.4668825757575758,
+          "left": 57.6,
+          "title": "Baseline and Benchmark Selection",
+          "children": [],
+          "summary": "Before comparing scores, the authors fixed rules excluding models exceeding 5% contamination on at least eight benchmarks and benchmarks exceeding 5% for at least two retained models. This removes ERNIE-5.5-Flash-Base, Marin-Mochi-535B-A23B, and HumanEval, where four of five retained models exceed the threshold. MBPP is omitted to avoid duplicate questions, with the stricter HumanEval+ and MBPP+ variants retained. The final selection comprises 17 benchmarks and five models, including Nemotron-3-Ultra-Base as a Tiny-SFT reference."
+        }
+      ],
+      "summary": "The authors use continuation probes to measure recitation of complete test items, including gold answers, absent from model inputs. Their predefined selection rules exclude models exceeding 5% recitation on at least eight benchmarks and benchmarks exceeding 5% for at least two remaining models. These rules remove ERNIE-5.5-Flash-Base, Marin-Mochi, and HumanEval, where MiMo-V2.5-Base reaches 94.5%. MBPP is separately omitted to avoid duplication with its stricter variant, leaving 17 benchmarks and five models."
+    }
+  ]
+}

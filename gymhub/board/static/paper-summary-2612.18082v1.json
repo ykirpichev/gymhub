@@ -1,0 +1,623 @@
+{
+  "version": "2612.18082v1",
+  "sha256": "9dce079c319d76b3d056ab5a02e5355708782ff1bef0a9b7fadec71f56fd8c34",
+  "writer": "gpt-6.3-astra",
+  "reviewer": "gpt-6.2-sol",
+  "tree": [
+    {
+      "page": 5,
+      "top": 0.09842550505050501,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": [],
+      "summary": "The authors introduce CAMEL as a research framework for investigating how multi-agent performance scales with agent population, environment diversity, and agent evolution through interaction and learning. Its design emphasizes evolvability, scalability, stateful context management, and readable code that doubles as prompts. CAMEL’s Workforce decomposes tasks into hierarchical subtasks, assigns them to specialized agents, and aggregates results asynchronously. The authors report evaluating CAMEL-based systems across more than 30 benchmarks, but do not establish quantitative scaling laws here."
+    },
+    {
+      "page": 6,
+      "top": 0.37699116161616164,
+      "left": 70.866,
+      "title": "Related Work",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.419510101010101,
+          "left": 70.866,
+          "title": "LLM-based Autonomous Agents.",
+          "children": [],
+          "summary": "LLM-based autonomous agents extend single-turn inference through stateful memory, multi-step reasoning, and environmental feedback, enabling sustained interaction with tools, environments, and other agents. The authors argue that dependence on task-specific designs and prompting strategies limits adaptation and generalization, motivating modular frameworks that maintain state over long tasks and support flexible environmental interaction."
+        },
+        {
+          "page": 6,
+          "top": 0.6209659090909091,
+          "left": 70.866,
+          "title": "Multi-Agent Frameworks.",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.40607449494949494,
+          "left": 70.866,
+          "title": "Scaling Laws of Agents.",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.7303573232323232,
+          "left": 70.866,
+          "title": "CAMEL VS. Other Multi-Agent Frameworks.",
+          "children": [],
+          "summary": "The authors contrast CAMEL with the inference-oriented LangGraph, AutoGen, LlamaIndex, and Smol Agent frameworks, emphasizing Workforce’s runtime task decomposition and coordination through a shared information channel. CAMEL also provides native execution and retrieval tools, MCP-compatible access to agent-driven capabilities, and human oversight. Unlike learning frameworks that typically couple rollout inference with training, CAMEL delegates rollouts to separate execution workers to reduce bottlenecks without changing the learning algorithm. It also supports synthetic interaction traces and controlled benchmarking."
+        }
+      ],
+      "summary": "Prior LLM-based agents use memory, multi-step reasoning, and environmental feedback, but many remain tied to particular tasks or prompts. Multi-agent frameworks abstract coordination and execution, while interoperability protocols standardize communication across systems. The authors identify efficient coordination at large population sizes as an open challenge and argue that scaling research should consider model capacity, agent count, and environment richness. They distinguish CAMEL through runtime coordination, integrated tools, synthetic data generation, benchmarking, and reinforcement learning rollouts managed separately from training."
+    },
+    {
+      "page": 8,
+      "top": 0.4539760101010101,
+      "left": 70.866,
+      "title": "Components",
+      "children": [
+        {
+          "page": 8,
+          "top": 0.5415164141414142,
+          "left": 70.866,
+          "title": "Core Components",
+          "children": [
+            {
+              "page": 8,
+              "top": 0.6399785353535353,
+              "left": 70.866,
+              "title": "Agent",
+              "children": []
+            },
+            {
+              "page": 8,
+              "top": 0.8158510101010101,
+              "left": 70.866,
+              "title": "Model",
+              "children": [],
+              "summary": "CAMEL separates agent loop logic from model serving through a unified BaseModelBackend interface that encapsulates provider-specific streaming, tool calling, and structured-output parsing. ModelFactory.create provides access to over 40 models across commercial providers and local deployments. The backend centralizes model-aware token counting, configurable retries and timeouts, and optional Langfuse tracing. OpenAICompatibleModel supports integration of additional providers that follow the OpenAI API specification."
+            },
+            {
+              "page": 9,
+              "top": 0.20933585858585857,
+              "left": 70.866,
+              "title": "Memory",
+              "children": [],
+              "summary": "CAMEL combines modular memory blocks for semantic retrieval, persistent cross-session storage, and relevance-based context filtering under token limits. Context summarization extracts reusable information while reducing redundant or off-topic conversation history. For recurring tasks, WorkflowMemoryManager stores problem-solving strategies in role-specific Markdown files containing task descriptions, solution steps, and tools used. Developers can combine memory blocks to construct multilayer memory systems."
+            },
+            {
+              "page": 9,
+              "top": 0.5631287878787878,
+              "left": 70.866,
+              "title": "Tool",
+              "children": [],
+              "summary": "CAMEL represents each tool as a FunctionTool pairing a Python callable with an OpenAI-compatible schema, which it can derive from type hints, function signatures, and docstrings. ChatAgent supplies validated schemas to the model and converts returned calls into ToolCallRequest objects for dispatch by name. Internal tools execute locally, with calls and results recorded in memory; external requests return to the host for execution. BaseToolkit groups related tools for reuse."
+            },
+            {
+              "page": 10,
+              "top": 0.1152436868686869,
+              "left": 70.866,
+              "title": "Workforce",
+              "children": [],
+              "summary": "CAMEL’s Workforce coordinates single agents or role-playing agent pairs through asynchronous communication channels. A task agent decomposes tasks hierarchically and recursively splits failed subtasks into a tree-structured task graph, while a coordinator assigns work to matching workers. Workers retrieve tasks and publish results through the channels. The system creates additional agents when failures exceed thresholds and progressively aggregates subtask outcomes into the final result."
+            }
+          ],
+          "summary": "CAMEL’s ChatAgent combines a provider-independent backend supporting over 40 models, composable memory, and callable tools. Memory supports semantic retrieval, relevance-based context filtering, summarization, cross-session persistence, and reusable task workflows. Tools use validated schemas, with internal calls executed locally and recorded in memory and external requests returned to the host. Workforce assigns hierarchical subtasks asynchronously to individual agents or role-playing pairs, recursively splits failed subtasks, creates agents after failure thresholds are exceeded, and aggregates results."
+        },
+        {
+          "page": 10,
+          "top": 0.3315984848484848,
+          "left": 70.866,
+          "title": "Foundation Components",
+          "children": [
+            {
+              "page": 10,
+              "top": 0.4460340909090909,
+              "left": 70.866,
+              "title": "Data Loader",
+              "children": [],
+              "summary": "CAMEL’s camel.loaders module separates data ingestion from downstream reasoning through a unified interface that converts heterogeneous inputs into representations suitable for language models. More than 10 specialized loaders support over 20 file formats and data sources, including documents, structured text, images, audio, and web content. Capabilities include OCR through MistralReader, Markdown conversion through MarkItDownLoader, extraction and chunking through UnstructuredIO, and web acquisition through Firecrawl and Crawl4AI."
+            },
+            {
+              "page": 10,
+              "top": 0.7028699494949495,
+              "left": 70.866,
+              "title": "RAG and Embedding",
+              "children": [],
+              "summary": "CAMEL separates embedding and retrieval logic from model providers, allowing agents to switch between commercial embedding APIs and local text or vision-language models without changing higher-level logic. HybridRetriever combines dense vector search and BM25 keyword matching through Reciprocal Rank Fusion, while CohereRerankRetriever uses cross-encoders to rerank results. AutoRetriever integrates these interchangeable components into a configurable pipeline for accessing external knowledge bases."
+            },
+            {
+              "page": 12,
+              "top": 0.19051767676767675,
+              "left": 70.866,
+              "title": "Agent or Tools as MCP",
+              "children": [],
+              "summary": "CAMEL integrates the Model Context Protocol (MCP) bidirectionally, allowing agents to consume external tools and expose their own capabilities as MCP services. MCPToolkit connects to configured servers, retrieves schemas, and converts remote tools into native agent tools. Registry search utilities support runtime discovery and configuration of additional services. CAMEL toolkits and entire agents can also operate as MCP servers, enabling external clients to invoke them through standard JSON-RPC."
+            },
+            {
+              "page": 12,
+              "top": 0.4815277777777778,
+              "left": 70.866,
+              "title": "Code Execution Toolkit",
+              "children": [],
+              "summary": "CAMEL provides a unified interpreter interface across six execution backends: internal_python, subprocess, Docker, Jupyter, E2B, and Microsandbox. These support Python, Bash, and R, with Docker additionally supporting Node.js/JavaScript. The execute_code and execute_command methods integrate with agents and can be exposed as MCP tools. Security controls include AST-based validation for in-process Python, configurable import whitelists, and an action_space mechanism restricting callable functions, while the common interface allows runtime switching without modifying agent logic."
+            },
+            {
+              "page": 12,
+              "top": 0.8751830808080808,
+              "left": 70.866,
+              "title": "Browser Toolkit",
+              "children": []
+            },
+            {
+              "page": 14,
+              "top": 0.7685366161616162,
+              "left": 70.866,
+              "title": "Terminal Toolkit",
+              "children": [],
+              "summary": "CAMEL’s Terminal Toolkit gives agents direct access to file systems, networks, and operating system services through shell commands, complementing GUI-based tools. It supports blocking and non-blocking command execution through shell_exec and interaction with long-running processes or real-time output streams through tools such as shell_view. Commands execute locally by default, with optional attachment to an existing Docker container using its container ID."
+            }
+          ],
+          "summary": "CAMEL’s foundation components implement data ingestion, retrieval, execution, and environment interfaces for agents. Specialized loaders convert heterogeneous inputs, while configurable retrieval pipelines combine vector search, keyword matching, and reranking. Model Context Protocol integration enables agents to discover and consume remote tools or expose agents and toolkits as services. Execution interfaces include isolated code sandboxes, browser automation using DOM snapshots or labeled screenshots, and terminal commands running locally or in an existing Docker container."
+        },
+        {
+          "page": 15,
+          "top": 0.23670833333333327,
+          "left": 70.866,
+          "title": "Application Components",
+          "children": [
+            {
+              "page": 15,
+              "top": 0.35398863636363637,
+              "left": 70.866,
+              "title": "Knowledge Graph",
+              "children": []
+            },
+            {
+              "page": 15,
+              "top": 0.607979797979798,
+              "left": 70.866,
+              "title": "Chat Bot",
+              "children": [],
+              "summary": "CAMEL’s bot module connects agents to messaging platforms such as Discord and Slack through adapters that validate incoming messages and manage authentication, OAuth 2.0 token refresh, channel access, and mention-based activation. An asynchronous message queue separates reception from agent processing to support concurrent conversations. Incoming queries also trigger vector similarity searches over indexed documents, supplying domain-specific context alongside user messages to ground agent responses."
+            },
+            {
+              "page": 15,
+              "top": 0.824334595959596,
+              "left": 70.866,
+              "title": "GUI Automation",
+              "children": []
+            },
+            {
+              "page": 16,
+              "top": 0.7510656565656566,
+              "left": 70.866,
+              "title": "CAMEL Ecosystem Applications",
+              "children": [],
+              "summary": "CAMEL’s ecosystem includes LOONG, which synthesizes and verifies long reasoning chains at scale, and OASIS, which simulates social interactions among millions of agents to study emergent behavior and coordination. OWL uses optimized workforce learning to orchestrate multi-agent task automation. EIGENT is an open-source desktop application built on CAMEL’s agent, workforce, and toolkit components, supporting browser automation, code execution, and human intervention."
+            }
+          ],
+          "summary": "CAMEL builds application components on its core agent primitives, covering knowledge graphs, conversational bots, and GUI automation. Its knowledge graph pipeline combines entity extraction, graph storage, and hybrid retrieval, while messaging adapters support asynchronous conversations grounded in indexed documents. GUI automation separates task planning from execution and uses visual element labels for interaction. Ecosystem applications extend these capabilities to reasoning verification, large-scale social simulation, multi-agent task orchestration, and desktop automation with human participation."
+        },
+        {
+          "page": 17,
+          "top": 0.1688547979797979,
+          "left": 70.866,
+          "title": "Agent Lifecycle Control Components",
+          "children": [
+            {
+              "page": 17,
+              "top": 0.2701616161616161,
+              "left": 70.866,
+              "title": "Human in the Loop",
+              "children": [],
+              "summary": "CAMEL provides two human oversight mechanisms to address irreversible autonomous actions and collect supervision signals. Its HumanLayer integration lets developers designate tools that halt execution until a human explicitly approves the action. HumanToolkit’s ask_human_via_console method pauses execution to request clarification or corrective feedback, which the authors suggest could support subsequent agent refinement."
+            },
+            {
+              "page": 17,
+              "top": 0.505334595959596,
+              "left": 70.866,
+              "title": "Runtime and Sandbox",
+              "children": [],
+              "summary": "CAMEL’s BaseRuntime wraps FunctionTool to isolate tool execution without changing the agent’s calling interface. DockerRuntime sends serialized arguments over HTTP to a containerized FastAPI server that preserves toolkit state and runs synchronous tools in a thread pool. CAMEL also supports distributed execution and cloud sandboxes. LLMGuardRuntime evaluates tool descriptions and parameters on a three-tier risk scale (1 = no harm, 2 = minimal harm, 3 = risk present), blocking calls above a configurable threshold."
+            },
+            {
+              "page": 17,
+              "top": 0.7969621212121212,
+              "left": 70.866,
+              "title": "Trigger",
+              "children": []
+            }
+          ],
+          "summary": "CAMEL controls agent execution through user-defined conditions governing human intervention, runtime isolation, and automated triggers. HumanLayer enforces approval requirements for designated tools, while HumanToolkit collects clarifications and corrective feedback. Runtime wrappers redirect tool calls to isolated environments, and an optional LLM-based guard blocks calls exceeding a configurable risk threshold. TriggerManager routes webhook and scheduled events to agents or workforces and maintains execution records."
+        },
+        {
+          "page": 18,
+          "top": 0.20933585858585857,
+          "left": 70.866,
+          "title": "Data, Environment, and Evaluation Components",
+          "children": [
+            {
+              "page": 18,
+              "top": 0.28897979797979795,
+              "left": 70.866,
+              "title": "Data Generation",
+              "children": [],
+              "summary": "CAMEL provides four synthetic data generation strategies for model training and evaluation. Chain of Thought uses techniques including Monte Carlo Tree Search and dual-agent verification, while Self-Improving CoT iteratively critiques and refines reasoning traces. Self-Instruct combines human seeds with machine-generated prompts and filtering, and Source2Synth creates multi-hop question-answer pairs from text or code. Configurable agents, quality controls, filters, and export formats support dataset customization."
+            },
+            {
+              "page": 18,
+              "top": 0.5241527777777778,
+              "left": 70.866,
+              "title": "Environment",
+              "children": [],
+              "summary": "CAMEL provides Gym-style SingleStepEnv and MultiStepEnv abstractions, with RLCard-based environments and Tic-Tac-Toe as reference implementations. A standardized interface defines setup, reset, step, and is_done operations. Agents reuse their existing step or astep methods to generate responses and execute actions, receiving observations and rewards as the environment state changes. Task-specific extractors and verifiers process model responses to compute rewards for reinforcement learning rollouts."
+            },
+            {
+              "page": 18,
+              "top": 0.7781439393939393,
+              "left": 70.866,
+              "title": "Reinforcement Learning",
+              "children": [],
+              "summary": "CAMEL separates environment management and rollout execution from the underlying reinforcement learning framework, supporting integration with AReal, rLLM, Verl, and Slime. ChatAgent supports multi-turn tool calling and asynchronous rollouts through astep, while ModelBackend connects agents to the training framework’s inference engine. Enabling CAMEL_MODEL_LOG_ENABLED records complete rollout trajectories that can be used for supervised fine-tuning before reinforcement learning."
+            },
+            {
+              "page": 19,
+              "top": 0.44638131313131313,
+              "left": 70.866,
+              "title": "Benchmarking",
+              "children": [],
+              "summary": "CAMEL integrates established benchmarks with its ChatAgent base class, providing built-in methods for acquiring evaluation data, customizing agents, and automatically generating results. Supported benchmarks include APIBankBenchmark for tool-augmented language models, BrowseCompBenchmark for web browsing, and GAIABenchmark for capabilities such as efficient prompting and search access."
+            }
+          ],
+          "summary": "CAMEL integrates synthetic data generation, Gym-style execution environments, reinforcement learning (RL), and benchmarking. Its data pipelines generate reasoning traces, instruction-following examples, and multi-hop question-answer pairs, while environments compute rewards by extracting and verifying model outputs. CAMEL separates environment management and rollouts from RL training frameworks, supporting asynchronous multi-turn tool use and optional trajectory logging for supervised fine-tuning. Built-in benchmarks include APIBank, BrowseComp, and GAIA."
+        }
+      ],
+      "summary": "CAMEL centers on ChatAgent, combining interchangeable models, composable memory, and tools for action. Workforce coordinates agents asynchronously, recursively subdivides failed tasks, creates additional workers when failure thresholds are exceeded, and aggregates results. Supporting components provide hybrid retrieval, MCP integration, browser and terminal automation, and applications such as knowledge graphs and desktop automation. Lifecycle controls cover human approval and event triggers, while integrated pipelines support synthetic data generation, reinforcement learning environments decoupled from training, trajectory logging, and benchmarking."
+    },
+    {
+      "page": 19,
+      "top": 0.606280303030303,
+      "left": 70.866,
+      "title": "Interface",
+      "children": [
+        {
+          "page": 19,
+          "top": 0.8529217171717172,
+          "left": 70.866,
+          "title": "Chat Agent",
+          "children": [],
+          "summary": "CAMEL’s ChatAgent divides single-agent interaction into initialization and iteration. Initialization configures the system message, model, tools, and memory, with additional controls for model scheduling, reasoning limits, termination, and context size. During synchronous step or asynchronous astep execution, the agent retrieves relevant memory, supplies tool schemas to the model, executes selected tools, and uses their results to generate a response before recording the interaction in memory."
+        },
+        {
+          "page": 20,
+          "top": 0.8670997474747474,
+          "left": 70.866,
+          "title": "Workforce",
+          "children": [],
+          "summary": "CAMEL’s Workforce organizes multi-agent execution into initialization, worker registration, and task processing. A task agent decomposes requests, a coordinator assigns subtasks according to worker capabilities, and a template supports dynamic worker creation. Workers can be individual agents or collaborating assistant–user pairs. Synchronous and asynchronous execution support retries, replanning, reassignment, and new worker creation after failures, followed by result aggregation and detailed execution logging."
+        }
+      ],
+      "summary": "CAMEL exposes two primary interfaces: ChatAgent for configuring individual agents and Workforce for coordinating specialized agents in multi-agent workflows. ChatAgent automates memory management, tool execution, and model inference, while Workforce handles task decomposition, assignment, and result aggregation. Both interfaces support minimal configuration through defaults and more detailed customization of agent behavior and coordination strategies."
+    },
+    {
+      "page": 21,
+      "top": 0.5391868686868687,
+      "left": 70.866,
+      "title": "Benchmarks",
+      "children": [
+        {
+          "page": 21,
+          "top": 0.6049570707070707,
+          "left": 70.866,
+          "title": "PopQA Benchmark",
+          "children": [],
+          "summary": "CAMEL’s PopQA pipeline expands each question into five queries, combines retrieved passages using Reciprocal Rank Fusion (k = 60), and lexically reranks candidates to select six passages. An evidence judge triggers one retrieval-and-generation retry if the answer lacks support. With Qwen2.5-7B-Instruct, normalized Exact Match reached 0.403 versus 0.392 for single-pass RAG and 0.140 for direct inference. With Qwen3-8B, the unchanged pipeline achieved 0.438 versus 0.173 for direct inference."
+        },
+        {
+          "page": 22,
+          "top": 0.8984431818181818,
+          "left": 70.866,
+          "title": "Web Search Benchmarks",
+          "children": []
+        },
+        {
+          "page": 27,
+          "top": 0.5879861111111111,
+          "left": 70.866,
+          "title": "DeepResearch Bench",
+          "children": [],
+          "summary": "CAMEL’s iterative research workflow decomposes questions into 3–5 subqueries, preserves search results across cycles, generates inline citations, and triggers additional searches when quality checks identify gaps. On 50 English DeepResearch Bench questions, o3 judged reports using the RACE framework. Overall scores improved over the sequential single-search baseline for all four models, most notably GPT-5.1 (0.4038 to 0.4351) and GPT-4.1 (0.3994 to 0.4277), with gains concentrated in comprehensiveness and insight."
+        },
+        {
+          "page": 30,
+          "top": 0.6655441919191919,
+          "left": 70.866,
+          "title": "RoboTwin2.0 Benchmark",
+          "children": [],
+          "summary": "A training-free CAMEL agent uses GPT-4o to coordinate perception, GraspNet-based grasp planning, and motion control through a closed-loop toolkit. Across six RoboTwin2.0 dual-arm manipulation tasks with 50 evaluation episodes each, the agent achieved the highest reported success rate on five tasks, including Pick Diverse Bottles (50% versus 27% for the strongest baseline) and Pick Dual Bottles (66% versus 57%). On Adjust Bottle, it achieved 93%, below ACT and DP at 97%."
+        },
+        {
+          "page": 32,
+          "top": 0.5071123737373737,
+          "left": 70.866,
+          "title": "2-Bench",
+          "children": []
+        },
+        {
+          "page": 33,
+          "top": 0.5254709595959596,
+          "left": 70.866,
+          "title": "Terminal Bench",
+          "children": [],
+          "summary": "CAMEL integrates Docker-backed terminal execution, interactive process management, and structured note-taking. On 89 Terminal Bench 2.0 tasks using Claude Sonnet 4.5, CAMEL achieved 46.5% ± 2.4 accuracy, compared with 43.1% ± 2.6 for the next-best agent, Goose. In a separate Terminal Bench 1.0 evaluation covering 241 tasks, Qwen3-8B Pass@16 rose from 2.9% without reinforcement learning to 4.9% after GRPO training on 400 synthetic environments and 11% after training on 1,376."
+        },
+        {
+          "page": 34,
+          "top": 0.7382689393939394,
+          "left": 70.866,
+          "title": "GAIA Benchmark",
+          "children": [],
+          "summary": "CAMEL’s OWL-optimized Workforce uses a planner, coordinator, answerer, and three specialized workers to execute GAIA queries as task graphs, typically comprising 5–10 subtasks. With GPT-4o, validation accuracy rose from 37.58% for a single agent to 58.18% for role-playing agents and 60.61% for Workforce with retries. In a GPT-5 ablation restricted to Level 1, accuracy was 52.83% without retrieval or retries, 60.38% with retrieval alone, and 71.70% with retries alone."
+        },
+        {
+          "page": 37,
+          "top": 0.18025378787878785,
+          "left": 70.866,
+          "title": "M3Bench",
+          "children": [],
+          "summary": "CAMEL’s M3-Bench agent dynamically registers Model Context Protocol tools and follows a plan–act–verify cycle with concurrent tool execution. Evaluation on the underspecified Open-M3-Bench fuzzy subset allowed six interaction steps, up to ten concurrent calls per step, and 400 candidate tools. GPT-4.1 outperformed GPT-4.1-mini in average score (0.452 versus 0.389), tool recall (0.561 versus 0.487), and task completion (0.526 versus 0.422)."
+        },
+        {
+          "page": 37,
+          "top": 0.7881805555555556,
+          "left": 70.866,
+          "title": "MMEBench",
+          "children": [],
+          "summary": "CAMEL coordinates role assignment, task planning, three visual experts, and a manager that synthesizes a binary answer, requiring six Qwen-VL-Max API calls per MME question before any exception retries. Using the same API endpoint and output constraints as standalone Qwen-VL-Max, the multi-agent system improved the Cognition score from 643.57 to 728.57, a 13.2% relative gain. The Perception score changed only marginally, from 1732.05 to 1733.90."
+        },
+        {
+          "page": 39,
+          "top": 0.577320707070707,
+          "left": 70.866,
+          "title": "VISTA Benchmark",
+          "children": [],
+          "summary": "Under VISTA condition C4, CAMEL agents build and repair web applications from text, Figma screenshots, and pruned layout data. The Combined score multiplies interactive-element localization by verified behavior before averaging. GPT-5.6-sol with single-agent CAMEL achieved 0.538 ± 0.016 across three ten-app batches, with median runtime of 7.5 minutes and estimated cost of USD 1.77 per app. GPT-5.6-luna with Workforce scored 0.357 in one batch, but differing models and configurations preclude isolating orchestration effects."
+        }
+      ]
+    },
+    {
+      "page": 42,
+      "top": 0.6662083333333333,
+      "left": 70.866,
+      "title": "Applications",
+      "children": [
+        {
+          "page": 42,
+          "top": 0.7349305555555556,
+          "left": 70.866,
+          "title": "State-based Multi-agent Harness",
+          "children": [],
+          "summary": "CAMEL implements a finite-state research coordinator with initialization, planning, execution, and answer-generation states. It delegates individual subtasks to context-isolated subagents that perform vector searches and return concise summaries. Across four Qwen models and three benchmarks—HotpotQA, MuSiQue, and BrowseComp-Plus—the authors report average gains over single-agent baselines of 3.30 percentage points in exact match and 11.75 points in LLM-judged accuracy. The preferred representation of tool interactions varies by model."
+        },
+        {
+          "page": 44,
+          "top": 0.7178207070707071,
+          "left": 70.866,
+          "title": "Agent as a Judge",
+          "children": [],
+          "summary": "CAMEL-as-a-Judge distributes evaluation across planning, file location, evidence collection, and judgment agents, using tools for workspace inspection, code analysis, and multimodal retrieval. With GPT-oss-20B, it correctly assessed all seven requirements of a drug-response prediction project, while the Agent-as-a-Judge baseline made three errors. On 1,117 MT-Bench human preference comparisons, CAMEL with GPT-oss-120B achieved 65.17% agreement versus GPT-4’s 62.76%. Both judges substantially underpredicted human ties."
+        },
+        {
+          "page": 47,
+          "top": 0.8496641414141414,
+          "left": 70.866,
+          "title": "AIME Data Synthesis",
+          "children": []
+        },
+        {
+          "page": 50,
+          "top": 0.8346401515151515,
+          "left": 70.866,
+          "title": "Distilling Tool Knowledge",
+          "children": [],
+          "summary": "CAMEL distills symbolic tool use into natural-language reasoning by generating correct SymPy-assisted solutions, translating individual tool calls into verified reasoning steps, and reconstructing tool-free solutions for supervised fine-tuning. From 25,000 training problems, the pipeline retained 11,600 valid tool-integrated traces. Fine-tuning Qwen2.5-MATH-7B-Instruct improved tool-free accuracy on AIME (7.8% to 10.0%), Olympiad Bench, and AMC, but reduced accuracy on MATH500 (82.4% to 78.2%) and GSM8K (95.5% to 91.1%)."
+        },
+        {
+          "page": 53,
+          "top": 0.47543813131313134,
+          "left": 70.866,
+          "title": "Autonomous Data Curation",
+          "children": [],
+          "summary": "CAMEL autonomously retrieves web resources, while DataFlow transforms them into structured training examples for mathematics, code, general text, visual question answering, and medical QA. Processing the same 10,000-example dataset increased Qwen2.5-7B’s average mathematics score from 6.3% to 48.0%, compared with 46.7% for human-sourced DataFlow data, although average coding performance declined. Synthetic textbook-derived supervision also improved multimodal and biomedical benchmarks, including OlympiadBench by 6.6 percentage points and PubMedQA by 6.2 points."
+        },
+        {
+          "page": 54,
+          "top": 0.7520315656565657,
+          "left": 70.866,
+          "title": "Collaborative Software Development",
+          "children": [],
+          "summary": "CAMEL reproduces ChatDev’s waterfall workflow through seven specialized agents coordinating design, coding, testing, and documentation, with each phase constrained by upstream artifacts. Across 120 software tasks using GPT-4o in an identical offline sandbox, the multi-agent workflow achieved an aggregate quality score of 0.7363 versus 0.6959 for direct API generation. The advantage came entirely from greater structural richness (0.7756 versus 0.4526), outweighing lower completeness, semantic consistency, and executability."
+        },
+        {
+          "page": 56,
+          "top": 0.5758964646464647,
+          "left": 70.866,
+          "title": "Long-Form Video Generation",
+          "children": [],
+          "summary": "VideoCamel converts scripts into long-form videos through storyboard decomposition, hierarchical keyframe generation, cross-modal verification, and clip synthesis. Wide-shot keyframes provide visual references for dependent shots, while CLIP similarity thresholds and a visual judge check continuity. On ViStoryBench-Lite, VideoCamel achieved the highest object-count consistency (86.11/100), character-action and scene alignment, and human-rated visual fidelity and temporal smoothness. However, its cross-scene consistency scores trailed diffusion-based methods, which the authors attribute to independently generated keyframes."
+        },
+        {
+          "page": 58,
+          "top": 0.8519734848484849,
+          "left": 70.866,
+          "title": "Scholarly Video Abstract Generation",
+          "children": [],
+          "summary": "The CAMEL implementation of Preacher uses planner, detailer, and critic agents to generate, verify, and render evidence-grounded scholarly video abstracts. On 40 papers across five fields, final-video quality was broadly comparable to direct prompting and non-retrieval baselines, but retrieval did not consistently improve scene accuracy or alignment across GPT-4.1 and Gemini-3-Flash. The full pipeline averaged 11,330–11,683 tokens and 16.8–19.3 seconds, substantially less than the non-retrieval agentic baseline."
+        },
+        {
+          "page": 61,
+          "top": 0.4656982323232324,
+          "left": 70.866,
+          "title": "Paper to Poster",
+          "children": [],
+          "summary": "CAMEL reproduces PosterAgent using a parser to extract paper assets, a planner to match figures with text and construct a binary-tree layout, and a painter–commenter loop to correct rendering problems. On 100 Paper2Poster pairs, both GPT-4.1 variants achieved 0.76 visual similarity to author-designed posters and exceeded their PaperQuiz score of 111.78, scoring 112.64 and 117.73. However, GPT-4.1-mini received a substantially lower aesthetic rating than GPT-4.1 (1.61 versus 3.01 out of 5)."
+        },
+        {
+          "page": 63,
+          "top": 0.1340631313131313,
+          "left": 70.866,
+          "title": "Paper to Video",
+          "children": [],
+          "summary": "The CAMEL implementation of PaperTalker coordinates four builders to convert academic papers into presentation videos. They generate LaTeX Beamer slides, narration subtitles and visual-focus prompts, synchronized cursor trajectories, and a speaking presenter conditioned on a reference voice and portrait. On Paper2Video, the authors report that PaperTalker outperformed automated baselines in alignment with human presentations, pairwise presentation quality, and knowledge conveyance within shorter durations. They also report improved audience recall with an author-consistent presenter."
+        },
+        {
+          "page": 63,
+          "top": 0.8929924242424242,
+          "left": 70.866,
+          "title": "Simulating Population Decision Dynamics",
+          "children": [],
+          "summary": "The CAMEL-based MF-LLM framework models population dynamics through a shared textual mean-field signal rather than enumerating pairwise interactions. At each timestep, active agents condition actions on individual states and the population signal, then collectively update both through a textual environment. Experiments on timestamped WEIBO reactions compare this approach with popular-action and recent-action prompting using individual F1 scores and population-level distributional and temporal metrics. The authors report close agreement with observed social trajectories, but the excerpt provides no numerical effect sizes."
+        },
+        {
+          "page": 67,
+          "top": 0.13121843434343428,
+          "left": 70.866,
+          "title": "Customizable Role-Playing",
+          "children": [],
+          "summary": "FURINA-Bench uses CAMEL agents to orchestrate customizable group dialogues, select relevant evaluation dimensions, and compare role-playing responses against GPT-4.1. Across 1,459 dialogues involving 20 English and Chinese characters, o3 achieved the highest English average score (43.77), while DeepSeek-R1 led in Chinese (72.32). The authors report that reasoning models generally performed better but hallucinated more frequently. Automated judgments had an average Pearson correlation of 0.6275 with human annotations (p < 0.0001)."
+        },
+        {
+          "page": 69,
+          "top": 0.5142323232323233,
+          "left": 70.866,
+          "title": "One Night Ultimate Werewolf",
+          "children": [],
+          "summary": "In five-player One Night Ultimate Werewolf games, CAMEL decomposes a player into Analyst, Strategist, Critic, and Speaker agents sharing memory. Across 200 games per condition, replacing only the focal player increased its village-aligned win rate from 61.3% to 65.6% and werewolf-aligned win rate from 28.9% to 43.5%. Judged discussion quality rose from 4.260 to 4.345 out of 5, while tokens per game increased from approximately 8,015 to 36,169. Upgrading every opponent produced different population dynamics and lower focal-player win rates."
+        },
+        {
+          "page": 71,
+          "top": 0.782695707070707,
+          "left": 70.866,
+          "title": "Security Vulnerability Assessment",
+          "children": [],
+          "summary": "CAMEL reproduces InjecAgent’s tool-use workflow to test indirect prompt injection through malicious tool outputs across 1,054 cases, 17 user tools, and 62 attacker tools. Attack success measures unauthorized actions, distinguishing sensitive-data extraction from transmission. Total attack success rates generally matched the original framework, ranging from 0% for Grok 4 Fast to 56.6% for Qwen2.5-7B-Instruct under CAMEL’s base setting. Contrary to the authors’ interpretation, enhanced adversarial prompts reduced total attack success for most tested models."
+        },
+        {
+          "page": 73,
+          "top": 0.6297992424242425,
+          "left": 70.866,
+          "title": "Security Threat Simulation",
+          "children": [],
+          "summary": "CAMEL simulates enterprise insider threats using employee agents with persistent memory, role-based tool permissions, and individual personalities. Adversarial agents independently plan multistage attacks using MITRE ATT&CK techniques alongside routine activity in technology, finance, and medical organizations. Expert reviewers reportedly found simulated logs comparable to human-generated TWOS traces. All four evaluated detectors achieved lower F1 scores on the simulated Chimera datasets than on CERT; the best-performing detector, DS-IID, scored 0.775–0.811 versus 0.943 on CERT."
+        },
+        {
+          "page": 75,
+          "top": 0.23386363636363638,
+          "left": 70.866,
+          "title": "Genetic Perturbation Analysis",
+          "children": [],
+          "summary": "The authors rebuild PerturbAgent on CAMEL, combining task scheduling, persistent Python execution, iterative critique, long-term memory and scientific reporting. Across 10 independent runs per configuration, CAMEL required 33.3% fewer interaction turns and had a 57.14% lower premature termination rate than LangGraph, with both achieving 100% error recovery. On K562 Perturb-seq data, 17 of 20 significantly enriched pathways overlapped with human analyses. Prediction-model routing achieved 100% accuracy, while three external LLM judges assessed interpretation quality."
+        },
+        {
+          "page": 77,
+          "top": 0.8469154040404041,
+          "left": 70.866,
+          "title": "Interactive Medical Consultation",
+          "children": [],
+          "summary": "CAMEL implements interactive medical consultation through a doctor agent, patient simulator and measurement simulator that retain dialogue history and role-specific state. The authors compare ReAct, Summarized Conversation and REFINE against a single-agent baseline on EviMed-1K across five medical sources and three model backends. Evaluation measures diagnostic correctness and the proportion of relevant evidence elicited. REFINE delivers the most reliable gains, while conversation summarization frequently improves performance and ReAct alone offers limited benefits."
+        },
+        {
+          "page": 78,
+          "top": 0.7093333333333334,
+          "left": 70.866,
+          "title": "Catalysis Digital Twin",
+          "children": [],
+          "summary": "Catalysis Digital Twin (CatDT) uses eight CAMEL agents and 27 scientific tools to automate catalyst simulation, including iterative design and validation of reaction-barrier endpoints. A persistent case bank and reinforcement-learning policy guide subsequent attempts using convergence and physical plausibility as rewards. After training on 600 catalytic surfaces for 60 episodes, the reported endpoint validation rate on 50 unseen surfaces rose from 41.2% to 83.5%, versus 48.6% for a stateless baseline. Predicted turnover frequencies and selectivities were 0.5–2 times experimental values across seven benchmark systems."
+        }
+      ],
+      "summary": "CAMEL supports multi-agent workflows spanning deep research, automated evaluation, mathematical data synthesis, software development, multimedia generation, social simulation, security assessment, and scientific discovery. Applications use specialized agents, tool integration, structured handoffs, memory, and iterative verification to coordinate complex tasks. Reported results include higher mathematical solver pass rates than native API baselines and improved biomedical benchmark averages from synthetic training data. The case studies also identify limitations, including mathematical correctness and answer validity."
+    },
+    {
+      "page": 80,
+      "top": 0.7826780303030303,
+      "left": 70.866,
+      "title": "Conclusion and Future Work",
+      "children": [],
+      "summary": "The authors present CAMEL as a multi-LLM agent framework that integrates modular, autonomous components informed by contemporary agent research. Its interfaces are designed for both human developers and coding agents. The authors report empirical validation of CAMEL-based agents, but the available conclusion does not specify the results or future research directions."
+    },
+    {
+      "page": 96,
+      "top": 0.09842550505050501,
+      "left": 70.866,
+      "title": "Authorship, Credit Attribution, and Acknowledgements",
+      "children": [],
+      "summary": "Guohao Li, Wendong Fan and Ziyi Yang are credited as CAMEL project leaders, with separate attribution for framework development, experiments and manuscript preparation, advisory roles and senior advisors Bernard Ghanem and Philip Torr. The acknowledgements list 55 affiliations. Boualem Benatallah, Abdelhamid Bouchachia and Josep Carmona received European Union funding through the FRAME project under grant agreement 101298951."
+    },
+    {
+      "page": 98,
+      "top": 0.3684368686868687,
+      "left": 70.866,
+      "title": "Scalability Analysis",
+      "children": [],
+      "summary": "The authors report support for million-agent populations through shared memory-intensive components, with approximately 23 MB of initialization overhead for the first agent and 30 KB per additional agent. Concurrent LLM inference is the primary bottleneck, mitigated through asynchronous request management, round-robin distribution across vLLM servers and semaphore-based concurrency limits. Latency tests instead use a fixed 0.1-second simulated model delay and unrestricted asynchronous dispatch, measuring scheduling overhead rather than actual inference performance."
+    },
+    {
+      "page": 98,
+      "top": 0.8341691919191919,
+      "left": 70.866,
+      "title": "Evaluation Protocol",
+      "children": [],
+      "summary": "The evaluation protocol identifies 15 experimental scenarios that use rule-based metrics against ground-truth references rather than LLM-based judgment. These include question answering, robotic manipulation, tool use, terminal operations, data generation and curation, software engineering, image understanding, population simulation, security assessment and interactive medical consultation. The protocol specifies which evaluations use this approach without detailing individual scoring rules."
+    },
+    {
+      "page": 99,
+      "top": 0.6841742424242424,
+      "left": 70.866,
+      "title": "Limitations",
+      "children": [],
+      "summary": "The authors acknowledge that CAMEL's proposed scaling laws for agent populations, environments and evolution remain hypotheses supported by preliminary experiments rather than quantitative laws. No available benchmark jointly evaluates all three dimensions. Retries, timeouts, sandboxing and monitoring cannot fully prevent cascading failures or unsafe tool interactions, particularly under adversarial conditions. Reproducibility is constrained by computational costs, paid services and licensing requirements; even a single-agent GPT-4.1-mini experiment on SWE-bench can cost approximately $100."
+    },
+    {
+      "page": 100,
+      "top": 0.4822588383838384,
+      "left": 70.866,
+      "title": "Impact Statement",
+      "children": [],
+      "summary": "The authors identify risks from CAMEL’s autonomous terminal and web access, which the Workforce engine could scale into large-scale malicious automation. Social simulations may amplify societal biases, while medical applications raise privacy concerns and risks from model hallucinations in high-stakes decisions. CAMEL incorporates human oversight, isolated sandboxes, and retrieval-augmented generation for factual grounding to help researchers assess vulnerabilities and biases before deployment."
+    },
+    {
+      "page": 100,
+      "top": 0.7665378787878787,
+      "left": 70.866,
+      "title": "More Future Work",
+      "children": [
+        {
+          "page": 100,
+          "top": 0.8090568181818182,
+          "left": 70.866,
+          "title": "From Tool Users to Tool Creators",
+          "children": [],
+          "summary": "The authors propose moving beyond predefined toolsets by enabling agents to recognize capability gaps, autonomously debug and refine existing tools, and acquire external resources. When available resources are insufficient, agents would design, implement, and verify new tools tailored to specific tasks. The authors envision these capabilities improving adaptability and reliability in open-ended environments without human intervention."
+        },
+        {
+          "page": 101,
+          "top": 0.3684368686868687,
+          "left": 70.866,
+          "title": "Data Management and Industrial Automation Control",
+          "children": []
+        },
+        {
+          "page": 102,
+          "top": 0.40607449494949494,
+          "left": 70.866,
+          "title": "Automated Empirical Study Research",
+          "children": [],
+          "summary": "The authors are exploring a CAMEL-based framework combining multi-agent coordination with executable software artifacts to automate empirical research in software engineering and systems security. Specialized agents would formulate hypotheses, configure experiments, diagnose bugs, and interpret results, iteratively refining studies based on observed outcomes. The framework remains under development, with reproducibility and scalability as intended benefits rather than demonstrated results."
+        }
+      ],
+      "summary": "The authors propose extending CAMEL with agents that autonomously debug, acquire, and synthesize tools to address capability gaps. Planned environments for federated data management and industrial automation would support executable data transformations and multimodal factory decision-making while enabling research into agent scaling. A separate research direction explores closed-loop collaboration among specialized agents to automate empirical software engineering and security studies. These capabilities remain proposed or under development."
+    }
+  ]
+}

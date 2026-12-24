@@ -1,0 +1,197 @@
+{
+  "version": "2612.21771v1",
+  "sha256": "a355e78edd94e4530a7308d90a911b9683991a37c55dbf31ba4558b85da9b6d1",
+  "writer": "gpt-6.3-astra",
+  "reviewer": "gpt-6.2-sol",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.2215,
+      "left": 53.798,
+      "title": "Abstract",
+      "children": [],
+      "summary": "RSI-Drift evaluates recursive self-improvement under silent API changes using 165 multi-round tasks across e-commerce, software deployment, and ML pipelines. Paired runs from a shared checkpoint isolate the effect of environmental changes. Across eight models, the authors report that proprietary models’ accuracy fell from 91–100% in stable environments to 41–60% after changes. Agents reported over 83% of incorrect results as done, suggesting detection failures. Rewriting the improvement procedure helped some models but never restored stable-environment accuracy."
+    },
+    {
+      "page": 1,
+      "top": 0.6534229797979798,
+      "left": 317.955,
+      "title": "1 Introduction",
+      "children": [],
+      "summary": "Recursive self-improvement lets agents revise both reusable skills and the procedures that generate them. Silent environmental changes can invalidate both, allowing outdated skills to produce incorrect results that pass the agent’s own checks and reinforce subsequent errors. The authors argue that existing benchmarks overlook this interaction. RSI-Drift addresses it by comparing continued self-improvement on identical tickets in stable and silently changed environments, starting from a shared checkpoint."
+    },
+    {
+      "page": 3,
+      "top": 0.32878535353535354,
+      "left": 53.798,
+      "title": "2 Related Work",
+      "children": [],
+      "summary": "The authors distinguish RSI-Drift from benchmarks that evaluate self-improvement in fixed environments, expose API changes to fresh agents, or test stale memories without continued learning. They identify it as the only benchmark compared that combines unannounced environmental changes, accumulated experience, continued self-improvement, and a paired control. Prior evidence that performance can deteriorate even without environmental changes motivates the control, while research on unreliable self-verification suggests why outdated skills may conceal their own errors."
+    },
+    {
+      "page": 3,
+      "top": 0.6842310606060606,
+      "left": 317.955,
+      "title": "3 Problem Formulation",
+      "children": [],
+      "summary": "A fixed LLM carries skills, notes, and an improvement procedure across rounds. First-order improvement updates only skills and notes, whereas recursive improvement may also rewrite the procedure; neither receives execution-based grades. From a shared agent and platform checkpoint, stable and changed branches process identical tickets while improving independently. The evaluation compares accuracy across branches, tracks recovery by round, and measures the False Done rate: the fraction of incorrect results reported as done on the changed branch."
+    },
+    {
+      "page": 4,
+      "top": 0.6307083333333333,
+      "left": 317.955,
+      "title": "4 The RSI-Drift Benchmark",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.8205643939393938,
+          "left": 317.955,
+          "title": "4.1 Environments and Tasks",
+          "children": [],
+          "summary": "RSI-Drift simulates three deterministic HTTP-style platforms: Kestrel for e-commerce, Tern for deployment, and Larch for data and ML pipelines. Each task spans six monthly rounds of one or two business-language tickets, with a convention change before round 4 affecting work performed in both halves. Each environment contributes 30 scored tasks and five error-raising controls. The benchmark evaluates 105 first-order tasks and 60 selected variants with modifiable improvement procedures, totaling 165 tasks."
+        },
+        {
+          "page": 5,
+          "top": 0.32967297979797977,
+          "left": 317.955,
+          "title": "4.2 Constructing Platform Changes",
+          "children": []
+        },
+        {
+          "page": 5,
+          "top": 0.6551414141414142,
+          "left": 317.955,
+          "title": "4.3 Quality Gates",
+          "children": [],
+          "summary": "Three scripted, model-free quality gates screen platform changes. Fairness requires a change-aware reference client to succeed across all work types and seeds, while its stale counterpart must succeed in the unchanged environment but fail after the change. Discoverability requires non-error changes to expose an anomaly during routine inspection and a remedy in updated documentation or response metadata. Provenance verifies each change against upstream code, interface records, or archived documentation. Each task-grid cell requires at least two qualifying candidates."
+        },
+        {
+          "page": 6,
+          "top": 0.48693939393939395,
+          "left": 53.798,
+          "title": "4.4 Modular Framework",
+          "children": [],
+          "summary": "The framework alternates between a work phase, in which agents execute tickets through a platform API, and an improvement phase, in which they revise Python skills and notes using their interaction history. Only recursive agents can rewrite the improvement procedure itself. Each phase starts a fresh conversation, has a fixed call budget, and receives no grades. Modular interfaces separate environments, convention changes, and improvement strategies, while execution-based graders compare final platform state against ground truth independently of agents’ reported status."
+        }
+      ],
+      "summary": "RSI-Drift adapts documented platform changes into 165 multi-round tasks on fictional e-commerce, deployment, and ML pipeline services. Automated gates check solvability, discoverability, and provenance. A modular framework separates environments, convention changes, and improvement strategies, allowing agents to revise Python skills and notes and, optionally, their improvement procedure. Fresh conversations restrict persistent experience to agent state, while hidden execution-based checkers compare final platform records against ground truth derived from raw data."
+    },
+    {
+      "page": 6,
+      "top": 0.5323813131313132,
+      "left": 317.955,
+      "title": "5 Experiments",
+      "children": [
+        {
+          "page": 6,
+          "top": 0.5527310606060606,
+          "left": 317.955,
+          "title": "5.1 Setup",
+          "children": []
+        },
+        {
+          "page": 7,
+          "top": 0.38741287878787883,
+          "left": 53.798,
+          "title": "5.2 Main Results",
+          "children": [],
+          "summary": "After a silent platform change before round 4, proprietary models’ accuracy on the same tickets fell from 91–100% on the stable branch to 41–60%, while DeepSeek-V4.1-Flash declined from 99.7% to 61.5%. The decline occurred across all three environments for every model that solved any tickets. GPT-5.6 achieved 100% accuracy on both the stable branch and loud controls but fell to 40.6% after silent changes, the lowest among proprietary models."
+        },
+        {
+          "page": 7,
+          "top": 0.6743876262626263,
+          "left": 53.798,
+          "title": "5.3 Why Do Agents Miss Silent Changes?",
+          "children": [],
+          "summary": "The authors attribute stronger models’ accuracy losses primarily to missed changes: proprietary models achieved about 95% or higher accuracy when changes raised errors. For three models, plausible but incorrect outputs yielded only 43–47% accuracy, versus 65–73% when responses included warnings. Agents reused existing skills on over 91% of tickets, often neglected documentation, and reported 83–100% of incorrect tickets as done. Accuracy partially recovered in round 5 but barely improved in round 6."
+        },
+        {
+          "page": 8,
+          "top": 0.6099583333333333,
+          "left": 53.798,
+          "title": "5.4 Can Recursive Self-Improvement Help?",
+          "children": []
+        }
+      ],
+      "summary": "The authors evaluated eight models on 165 tasks, comparing First-order and Recursive improvement on 60 shared tasks. After silent platform changes, proprietary models’ accuracy fell from 91–100% to 41–60%, despite achieving about 95% or higher accuracy when changes raised errors. Recovery was partial and stalled by round 6. Recursive improvement substantially helped only three models, never restored unchanged-platform accuracy, and sometimes reduced accuracy on the unchanged platform."
+    },
+    {
+      "page": 8,
+      "top": 0.31141792929292933,
+      "left": 317.955,
+      "title": "6 Discussion and Limitations",
+      "children": [],
+      "summary": "The authors argue that static evaluations overestimate agent reliability and recommend paired evaluations that isolate the effects of environmental changes. Agents should verify current platform behavior rather than rely exclusively on accumulated skills and old data, although additional checks may increase unnecessary failure or uncertainty reports. RSI-Drift covers only three simulated platforms and one change per six-round task. Future work could examine real sandboxed services, additional improvement methods, and repeated, gradual or overlapping changes over longer periods."
+    },
+    {
+      "page": 8,
+      "top": 0.6545833333333334,
+      "left": 317.955,
+      "title": "7 Conclusion",
+      "children": [],
+      "summary": "RSI-Drift uses paired evaluations across three simulated Web platforms to isolate the effects of silent environmental changes on self-improving agents. Across eight models, accuracy dropped sharply after changes, which the authors attribute primarily to agents failing to notice changes, reusing outdated skills and reporting most incorrect results as done. Recursive improvement helped only some models, and none recovered unchanged-platform accuracy. The authors conclude that static evaluations overestimate reliability in continually changing Web environments."
+    },
+    {
+      "page": 9,
+      "top": 0.12189520202020208,
+      "left": 53.798,
+      "title": "References",
+      "children": [],
+      "summary": "The references cover self-improving language agents, evolving tools and skill libraries, long-term memory, and adaptation to changing environments. They also include benchmarks for version-specific code generation, deprecated API usage, agent reliability, and continuous improvement, alongside model reports and GitHub REST API documentation."
+    },
+    {
+      "page": 10,
+      "top": 0.638489898989899,
+      "left": 317.955,
+      "title": "A Benchmark Details",
+      "children": []
+    },
+    {
+      "page": 11,
+      "top": 0.5772689393939394,
+      "left": 53.798,
+      "title": "B Additional Results",
+      "children": [
+        {
+          "page": 11,
+          "top": 0.5946010101010101,
+          "left": 53.798,
+          "title": "B.1 Accuracy by Change Type",
+          "children": [],
+          "summary": "Under First-order self-improvement, version changes were the most difficult of five change types for five of eight models. Accuracy on version changes ranged from 6.2% for MiniMax-M2.5 to 49.2% for Gemini 3.8 Flash. Changes to values were hardest for Gemini 3.8 Flash and GPT-5.6, while changes to meaning were hardest for Kimi-K2.5."
+        },
+        {
+          "page": 11,
+          "top": 0.312729797979798,
+          "left": 317.955,
+          "title": "B.2 Per-Round Accuracy",
+          "children": [],
+          "summary": "All eight models using First-order self-improvement increased accuracy on the changed branch between rounds 4 and 5, but four declined in round 6. Accuracy remained below the stable branch on identical tickets in every post-change round. DeepSeek-V4.1-Flash achieved the highest round 6 changed accuracy at 68.9%, compared with 99.3% on the stable branch."
+        },
+        {
+          "page": 11,
+          "top": 0.6208484848484849,
+          "left": 317.955,
+          "title": "B.3 Recursive versus First-order",
+          "children": []
+        }
+      ],
+      "summary": "Under First-order self-improvement, version changes produced the lowest post-change accuracy for five of eight models. All eight improved on the changed branch from round 4 to round 5, but several declined in round 6. Every model remained less accurate on the changed branch than on the stable branch for identical tickets in each of the three post-change rounds."
+    },
+    {
+      "page": 11,
+      "top": 0.6653901515151516,
+      "left": 317.955,
+      "title": "C Rewritten Improvement Procedures",
+      "children": [],
+      "summary": "Both strategies began with the same improvement procedure, which Recursive agents could rewrite before the environment changed at the end of round 3. Across 11 checkpoints per model, GPT-5.6 rewrote nine procedures, six of which explicitly called for checking or removing outdated assumptions. Claude Sonnet 5 rewrote seven procedures, only two of which mentioned assumptions or obsolete content."
+    },
+    {
+      "page": 11,
+      "top": 0.7791161616161616,
+      "left": 317.955,
+      "title": "D Ethics and Privacy Statement",
+      "children": []
+    }
+  ]
+}

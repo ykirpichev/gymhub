@@ -195,6 +195,20 @@ const paperChapters = (() => {
           const label=labels.get(data.writer+"/"+data.reviewer);
           if (data.version===version && label && data.tree?.length) {
             attribution=label;
+            // Keep earlier summaries only at the same revision, heading and page.
+            // Never attribute those to the batch reviewer.
+            function retain(nodes,prior) {
+              for (const item of nodes) {
+                const old=prior.find(n=>n.title===item.title && n.page===item.page);
+                if (!old) continue;
+                if (!item.summary && old.summary) {
+                  item.summary=old.summary;
+                  item.bundled=true;
+                }
+                retain(item.children,old.children);
+              }
+            }
+            if (paperSummaries[version]) retain(data.tree,paperSummaries[version]);
             return data.tree;
           }
         } catch (error) {
@@ -247,7 +261,10 @@ const paperChapters = (() => {
       const link=(item,side)=>`<button data-chapter="${items.indexOf(item)}">${esc(item.title)}${side?"":"<small>p. "+item.page+"</small>"}</button>`;
       function draw(item,side) {
         let body=link(item,side);
-        if (!side && item.summary) body+='<p class="ph-summary">'+esc(item.summary)+'</p>';
+        if (!side && item.summary) {
+          body+='<p class="ph-summary">'+esc(item.summary)+'</p>';
+          if (item.bundled) body+='<small class="muted">Earlier GymHub summary</small>';
+        }
         if (!side) {
           const i=items.indexOf(item), tip=suggestions[tree.indexOf(item)];
           body+=`<div class="ph-actions">
@@ -312,7 +329,7 @@ const paperChapters = (() => {
             paragraph.querySelector("button")) return;
         const text=sel.toString().trim();
         if (!text || text.length>500) return;
-        const button=paragraph.nextElementSibling.querySelector("[data-ask]");
+        const button=paragraph.closest(".ph-entry").querySelector(":scope > .ph-actions [data-ask]");
         selection={button,text};
         button.classList.add("ph-selected");
       },{signal});

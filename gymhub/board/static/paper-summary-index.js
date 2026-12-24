@@ -1,1 +1,12 @@
-const verifiedPaperSummaries = {};
+const verifiedPaperSummaries = {
+  "2612.15249v1": "2a0d3b17b8dc1c43",
+  "2612.18082v1": "a93195c216de5867",
+  "2612.18324v1": "8f0dc388afacec0b",
+  "2612.19608v1": "aed3d038e4461f29",
+  "2612.20507v1": "8e8106e87bf30f60",
+  "2612.20844v2": "cd7729e55df6413e",
+  "2612.21487v1": "e494dffb76dfbe2f",
+  "2612.21664v1": "709095cb1de4ba6d",
+  "2612.21771v1": "47c3b043b8d65211",
+  "2612.24280v1": "d3f8ba0014ff940b"
+};

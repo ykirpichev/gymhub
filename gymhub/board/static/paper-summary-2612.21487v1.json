@@ -1,0 +1,233 @@
+{
+  "version": "2612.21487v1",
+  "sha256": "b49a1770b6977b4a8476e9944573a9641656b8a1e8aeca727620fd34b7e5e44a",
+  "writer": "gpt-6.3-astra",
+  "reviewer": "gpt-6.2-sol",
+  "tree": [
+    {
+      "page": 1,
+      "top": 0.6761325757575758,
+      "left": 70.866,
+      "title": "Introduction",
+      "children": []
+    },
+    {
+      "page": 3,
+      "top": 0.32952525252525255,
+      "left": 70.866,
+      "title": "Failure Logit Extrapolation (FLEx)",
+      "children": [
+        {
+          "page": 3,
+          "top": 0.4915631313131313,
+          "left": 70.866,
+          "title": "Clean and failure-conditioned Contexts",
+          "children": [],
+          "summary": "FLEx maintains two initially identical contexts containing the system prompt and problem statement, so the first attempt reduces to ordinary sampling. After each unsuccessful attempt, the verifier’s feedback and failed trajectory are appended only to the failure-conditioned context, while the clean context retains the original problem. Comparing the same model’s next-token predictions under these two contexts provides guidance for subsequent attempts without directly conditioning the clean branch on earlier failures."
+        },
+        {
+          "page": 3,
+          "top": 0.8964785353535353,
+          "left": 70.866,
+          "title": "Failure Logit Extrapolation (FLEx)",
+          "children": [],
+          "summary": "FLEx computes guided next-token logits as z_flex = (1 + λ)z_c − λz_f, where z_c and z_f are the same model’s clean and failure-conditioned logits. Setting λ = 0 recovers ordinary sampling, while larger nonnegative values strengthen guidance away from previous failures. A plausibility mask excludes tokens below a threshold relative to the highest clean-context logit. The method normally accumulates all failures, but randomly retaining seven prior failures allowed the authors to scale to 256 attempts."
+        }
+      ],
+      "summary": "Failure Logit Extrapolation (FLEx) uses a model’s own unsuccessful attempts as negative guidance without additional training. It maintains a clean problem context and a second context accumulating failed attempts and verifier feedback, then extrapolates token logits away from the failure-conditioned predictions while masking tokens implausible under the clean context. The first attempt uses ordinary sampling, and subsequent attempts continue until verification succeeds or the attempt budget is exhausted. Prior failures can be randomly subsampled to accommodate context limits."
+    },
+    {
+      "page": 4,
+      "top": 0.42136994949494955,
+      "left": 70.866,
+      "title": "Experiments",
+      "children": [
+        {
+          "page": 4,
+          "top": 0.5676136363636364,
+          "left": 70.866,
+          "title": "Experimental Setup",
+          "children": [],
+          "summary": "The evaluation covers six dense and mixture-of-experts Qwen3 configurations ranging from 4B to 235B parameters, plus 8B Ministral 3 and Granite 3.3 models. Four mathematics benchmarks provide binary correctness feedback, 300 IFBench examples provide instruction violations, and 1,055 LiveCodeBench v6 problems provide execution feedback. Baselines include independent sampling, sequential revision, logit interpolation and subtractive decoding with fixed or instance-specific negative contexts. Cumulative solve@8 measures the percentage of problems solved within eight attempts."
+        },
+        {
+          "page": 5,
+          "top": 0.7211161616161617,
+          "left": 70.866,
+          "title": "Results",
+          "children": [],
+          "summary": "Across eight models and six tasks, FLEx raises mean solve@8 from 42.81% to 46.15%, outperforming all five baselines on average for seven models. Its improvement over independent sampling has a positive 95% confidence interval for every model. On four mathematics benchmarks, matched-budget answer diversity increases by 5.9 percentage points overall and 7.3 points on problems all three sampling methods fail to solve. Qwen3 coding evaluations reverse the extrapolation direction to exploit informative execution feedback."
+        },
+        {
+          "page": 7,
+          "top": 0.8516035353535354,
+          "left": 70.866,
+          "title": "Scaling the number of failures to contrast",
+          "children": []
+        },
+        {
+          "page": 8,
+          "top": 0.5547335858585859,
+          "left": 70.866,
+          "title": "Scaling the number of attempts",
+          "children": [],
+          "summary": "The authors evaluated Qwen3-4B on AIME 2025 and HMMT 2026 with up to 256 attempts, randomly selecting seven previous failures as context from attempt eight onward. FLEx consistently outperformed independent sampling from two attempts onward, with a peak advantage of 9.4 percentage points at 125 attempts. FLEx matched the coverage of 256 independent attempts in approximately 104 attempts, demonstrating greater sample efficiency under an attempt-count budget."
+        }
+      ]
+    },
+    {
+      "page": 8,
+      "top": 0.7490202020202019,
+      "left": 70.866,
+      "title": "FLEx in post-training",
+      "children": [],
+      "summary": "The authors generated eight Qwen3-4B trajectories per problem across 20,000 OpenR1 math problems, comparing FLEx and independent sampling for rejection-sampling supervised finetuning. At matched training-token budgets, retaining all correct FLEx trajectories improved average out-of-distribution pass@1 and pass@8 over the base model by 5.26 and 8.90 percentage points, respectively. Independently sampled data produced no statistically significant pass@8 improvement. FLEx retained an advantage when training on only one correct trajectory per solved problem."
+    },
+    {
+      "page": 9,
+      "top": 0.32197727272727267,
+      "left": 70.866,
+      "title": "Related Works",
+      "children": [],
+      "summary": "The authors distinguish parallel test-time sampling, which can repeatedly explore similar reasoning patterns, from sequential revision, which uses previous solutions and feedback but can underperform independent sampling at equal attempt counts. Unlike conventional contrastive decoding methods that define contrasts in advance, FLEx constructs its contrast dynamically from verified failures and their feedback to guide subsequent attempts. The work focuses on sequential sampling itself, leaving integration with adaptive computation and structured search to future research."
+    },
+    {
+      "page": 10,
+      "top": 0.14083838383838382,
+      "left": 70.866,
+      "title": "Conclusion",
+      "children": [],
+      "summary": "Failure Logit Extrapolation (FLEx) is a training-free decoding method that contrasts clean-context and failure-conditioned predictions to guide subsequent attempts. The authors report improved solution discovery and greater exploration than independent sampling and sequential revision across multiple models, scales and reasoning domains, alongside better rejection-sampling training data. Proposed extensions include reinforcement-learning rollout generation, evaluation on additional model families and more efficient contrastive use of failed predictions."
+    },
+    {
+      "page": 15,
+      "top": 0.080530303030303,
+      "left": 70.866,
+      "title": "Prompts, Hyperparameters and Setup for Experiments",
+      "children": [
+        {
+          "page": 15,
+          "top": 0.10808080808080811,
+          "left": 70.866,
+          "title": "Models",
+          "children": [],
+          "summary": "Eight instruction-tuned checkpoints were evaluated in their default instruct mode using vLLM with bfloat16 precision and tensor parallelism ranging from one to eight. The models comprise four dense Qwen3 checkpoints from 4B to 32B parameters, two Qwen3 mixture-of-experts checkpoints with 3B and 22B active parameters per token, and 8B Granite 3.3 and Ministral 3 models. FLEx shares model weights across both contexts, matching baseline weight-memory requirements."
+        },
+        {
+          "page": 15,
+          "top": 0.387770202020202,
+          "left": 70.866,
+          "title": "Benchmarks, verifiers and feedback",
+          "children": [],
+          "summary": "Six benchmarks use automatic verification: four mathematics datasets provide correctness-only feedback through symbolic equivalence, IFBench identifies violated constraints, and LiveCodeBench v6 reports failing test cases or execution errors. Math grading uses math-verify v0.9.0 with identical delimiters for predictions and references to prevent false negatives on non-integer answers. The three competition-math benchmarks average five seeds; the remaining benchmarks use one. The authors interpret FLEx’s math gains as evidence that diagnostic feedback is not required."
+        },
+        {
+          "page": 16,
+          "top": 0.4100315656565657,
+          "left": 70.866,
+          "title": "Prompts",
+          "children": [],
+          "summary": "All methods share the same system prompt and initial problem statement, with domain-specific formatting instructions held constant across methods. Math prompts request step-by-step reasoning and a boxed answer, coding prompts specify a final Python code block, and IFBench receives no additional instructions. The clean context remains fixed at two messages, while the failure-conditioned context adds the failed assistant response and a user feedback message after each unsuccessful attempt."
+        },
+        {
+          "page": 16,
+          "top": 0.6797916666666667,
+          "left": 70.866,
+          "title": "Decoding and generation budget",
+          "children": [],
+          "summary": "All methods and models use identical sampling settings: temperature 0.7, top-p 1.0, and top-k disabled. Generation limits and context windows vary by domain to accommodate eight attempts with accumulating failure histories. Qwen3 uses YaRN RoPE scaling, whereas Granite 3.3 and Ministral 3 use their native context lengths. All methods share a single vLLM decoding implementation, with contrast disabled for baselines that do not require it."
+        },
+        {
+          "page": 16,
+          "top": 0.8514356060606061,
+          "left": 70.866,
+          "title": "FLEx Hyperparameters",
+          "children": [],
+          "summary": "FLEx tunes guidance strength λ, clean-context plausibility threshold α, and extrapolation orientation jointly on held-out validation data using solve@8, then freezes them for testing. All six Qwen3 sizes share one configuration per domain. Qwen3 coding uses reverse extrapolation from failure-conditioned logits with λ = 0.2 and α = 10⁻⁶, retaining the clean-context mask. Replacing execution reports with binary feedback reduced sequential revision’s advantage over independent sampling from six model sizes to one, supporting the authors’ interpretation that feedback informativeness influences orientation selection."
+        },
+        {
+          "page": 18,
+          "top": 0.35592045454545457,
+          "left": 70.866,
+          "title": "Baselines",
+          "children": [],
+          "summary": "Five matched baselines isolate the effects of contrast source and combination operator: independent sampling, sequential revision, equal-weight logit interpolation, and subtractive contrastive decoding using either a fixed negative prompt or accumulated online failures. Unlike FLEx, pure logit subtraction lacks a base prediction anchoring scores to the original token distribution. Both subtractive baselines therefore use a stricter clean-context plausibility threshold of α = 0.1; the authors observed frequent termination failures at α = 10⁻⁴."
+        },
+        {
+          "page": 19,
+          "top": 0.23965404040404045,
+          "left": 70.866,
+          "title": "Metric and statistical protocol",
+          "children": [],
+          "summary": "The three competition-math benchmarks use five-seed means, while IMO-AnswerBench, IFBench, and LiveCodeBench use one seed each across 400, 300, and 1,055 problems, respectively. The overall score is an unweighted mean of the six benchmarks, preventing larger datasets from dominating. The reported 95% confidence interval measures the difference from independent sampling using paired problem-level differences within each benchmark and combining benchmark estimates and variances with equal task weights."
+        },
+        {
+          "page": 19,
+          "top": 0.43764141414141416,
+          "left": 70.866,
+          "title": "Rejection sampling and supervised fine-tuning setup",
+          "children": [],
+          "summary": "Qwen3 4B generates eight trajectories for each of 20,000 OpenR1-Math-220k problems using independent sampling or FLEx (λ = 0.8, α = 10⁻³), continuing after success. Training datasets retain either one randomly selected correct trajectory per solved problem or all correct trajectories. Full-parameter supervised fine-tuning is compared at 40 steps (10.5 million tokens) and after one epoch; only the former is compute-matched. All checkpoints use eight independent samples at temperature 0.7 for pass@1 and pass@8 evaluation."
+        },
+        {
+          "page": 19,
+          "top": 0.8313434343434343,
+          "left": 70.866,
+          "title": "Why baseline levels differ across settings",
+          "children": [],
+          "summary": "Absolute scores are not comparable across the main experiments, history ablation, and rejection-sampling study because RoPE scaling and per-turn token budgets differ. On IMO-AnswerBench, Qwen3 4B scored 42.0 versus 35.0 pass@8 under the main and rejection-sampling configurations, a paired difference of 7.00 percentage points (95% CI 3.25–10.75). The authors disabled YaRN for rejection sampling because it disproportionately benefited the longer-output FLEx-trained student. Within each setting, all methods use identical configurations and a re-evaluated baseline."
+        }
+      ],
+      "summary": "The experiments cover eight instruction-tuned models and six automatically verified benchmarks across mathematics, instruction following and coding. Methods share prompts and generation budgets within each setting, while FLEx guidance strength, plausibility threshold and contrast orientation are selected using held-out solve@8 and frozen before testing. Qwen3 coding uses reversed contrast, consistent with the benefits of informative execution feedback. The authors caution against comparing absolute scores across experimental settings because context configurations materially affect performance, even with identical checkpoints and prompts."
+    },
+    {
+      "page": 20,
+      "top": 0.4264204545454546,
+      "left": 70.866,
+      "title": "Qualitative Examples",
+      "children": [
+        {
+          "page": 20,
+          "top": 0.5122727272727273,
+          "left": 70.866,
+          "title": "The failure trap and the escape",
+          "children": [],
+          "summary": "On AIME 2025 geometry problem 2, Qwen3 4B with seed 42 returned 1274 on all eight sequential-revision attempts despite repeated rejection; independent sampling produced seven distinct answers without finding 588. FLEx moved from 924 to 588 on its second attempt, replacing the coordinate calculation with a reflected-points argument approximately 4.8 times longer than sequential revision’s second response. On a separate logarithms problem, FLEx reached 106 in three attempts while both baselines exhausted eight attempts unsuccessfully."
+        },
+        {
+          "page": 21,
+          "top": 0.15593434343434343,
+          "left": 70.866,
+          "title": "What the model actually sees",
+          "children": [],
+          "summary": "At the second attempt, the clean context retains the original system and user messages, while the failure-conditioned context appends the rejected solution and the verifier’s verdict identifying 1274 as incorrect. Each new token is sampled using an extrapolation of the two contexts’ logit vectors and appended to both contexts, keeping their generated continuations synchronized."
+        },
+        {
+          "page": 21,
+          "top": 0.41563131313131313,
+          "left": 70.866,
+          "title": "Failure signals by domain",
+          "children": [],
+          "summary": "Math feedback provides a binary correctness signal and the rejected answer, whereas instruction-following feedback names the violated constraint and coding feedback supplies a failing input with generated and expected outputs. The authors report that FLEx improves performance in all three domains, suggesting that the contrast derives from conditioning on the failed trajectory rather than from the informativeness of the accompanying feedback."
+        },
+        {
+          "page": 21,
+          "top": 0.6376616161616162,
+          "left": 70.866,
+          "title": "Instruction following example",
+          "children": [],
+          "summary": "On IFBench example 20, Qwen3 8B initially responded to an instruction requiring exactly three numbers by describing the constraint, inadvertently including four numbers. The verifier identified the violated number-count constraint without prescribing a solution. Decoded with the rejected response in the failure-conditioned context, the second attempt switched to a numbered list of three education initiatives and passed the checker."
+        },
+        {
+          "page": 22,
+          "top": 0.22511868686868686,
+          "left": 70.866,
+          "title": "Coding example",
+          "children": [],
+          "summary": "On LiveCodeBench v6 example 17, Qwen3 8B incorrectly decremented a running count of matching adjacent colors when both positions were uncolored (0), producing negative counts. After the verifier supplied a failing test with actual and expected outputs, the second attempt added nonzero checks to both decrement conditions, leaving the rest of the program unchanged, and passed. The authors argue that such concrete counterexamples help localize defects, making sequential revision a strong coding baseline compared with math’s binary correctness feedback."
+        }
+      ],
+      "summary": "Qualitative examples illustrate how FLEx extrapolates between clean and failure-conditioned predictions to change reasoning strategies or correct localized errors. On an AIME geometry problem, sequential revision repeated the same incorrect answer eight times, whereas FLEx changed approaches and succeeded on its second attempt. An instruction-following example corrected a numerical constraint through enumeration, while a coding example added guards against counting uncolored neighbors. The authors argue that detailed execution feedback can support direct revision, unlike binary mathematical feedback that may reinforce failed reasoning."
+    }
+  ]
+}

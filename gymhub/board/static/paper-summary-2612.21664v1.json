@@ -1,0 +1,171 @@
+{
+  "version": "2612.21664v1",
+  "sha256": "42012a37077e153bae84bf02287082451739c937bb1ee5b0ccedfaf7e321c96d",
+  "writer": "gpt-6.3-astra",
+  "reviewer": "gpt-6.2-sol",
+  "tree": [
+    {
+      "title": "1 Introduction",
+      "page": 1,
+      "left": 71.99999999999999,
+      "top": 0.675998052002043,
+      "children": []
+    },
+    {
+      "title": "2 Model",
+      "page": 2,
+      "left": 72,
+      "top": 0.8394220147525212,
+      "children": [
+        {
+          "title": "2.1 Architecture",
+          "page": 2,
+          "left": 72,
+          "top": 0.8698155340959033,
+          "children": [],
+          "summary": "Realtime1-Mini converts 16 kHz speech into 13 continuous embeddings per second through a 32-layer audio encoder and a two-layer projector. Its 40-layer language model alternates three fixed-state Gated DeltaNet layers with one full-attention layer, limiting growing key-value caches to one quarter of the layers. On one B200 GPU with an earlier checkpoint, persistent sessions reduced first-token latency from 250–300 ms to 77–85 ms, while three-token speculative decoding increased throughput from 243 to 367 tokens per second."
+        },
+        {
+          "title": "2.2 Causal Audio Encoder",
+          "page": 4,
+          "left": 72,
+          "top": 0.34519711601278086,
+          "children": [],
+          "summary": "The authors adapted a bidirectional Qwen3-Omni encoder using non-centered mel frames, rotary positions and attention restricted to the current and previous 255 tokens, approximately 20 seconds of history. Convolutions retain up to 70 ms of lookahead within each one-second block. The design was less accurate than the original encoder but reportedly the most accurate and cheapest low-latency variant tested. Alignment trained the projector alone for 6,800 steps, then jointly with the encoder for 20,400 steps, keeping the language model frozen."
+        }
+      ],
+      "summary": "Realtime1-Mini combines a streaming audio encoder with a 35B-parameter mixture-of-experts language model, activating 3B parameters per token. A separate turn detector checks for turn completion every 320 ms, while streaming speech synthesis renders replies. The encoder produces 13 continuous audio tokens per second and uses past-only attention, allowing completed audio blocks to be processed once. The authors aligned the encoder and projector to the frozen language model before freezing the encoder body for subsequent training."
+    },
+    {
+      "title": "3 Training",
+      "page": 4,
+      "left": 72,
+      "top": 0.7824276330637019,
+      "children": [
+        {
+          "title": "3.1 Mid-Training",
+          "page": 5,
+          "left": 72,
+          "top": 0.44867856845906234,
+          "children": [],
+          "summary": "Mid-training introduces audio learning to the aligned Realtime1-Mini-Thinker while mixing audio and text examples to preserve textual reasoning capabilities. The authors update the entire language model, projector and multi-token prediction layer for approximately 97,000 steps of 128 sequences each, using a cosine learning-rate schedule peaking at 2 × 10⁻⁵ and a multi-token prediction loss weight of 0.1."
+        },
+        {
+          "title": "3.2 Supervised Fine-Tuning",
+          "page": 5,
+          "left": 72,
+          "top": 0.5671251588687358,
+          "children": [],
+          "summary": "Supervised fine-tuning uses two sequential stages with 64 sequences per step. The first runs for 1,800 steps at a peak learning rate of 2 × 10⁻⁵ to correct cases where audio prompts produced unfinished reasoning without a visible answer. The second runs for 800 steps at a peak rate of 10⁻⁵ and teaches telephone-agent behavior, including tool use, identifier confirmation, recovery from caller corrections and concise responses after interruptions."
+        },
+        {
+          "title": "3.3 Reinforcement Learning",
+          "page": 5,
+          "left": 72,
+          "top": 0.774620199788571,
+          "children": [],
+          "summary": "Three reinforcement learning stages use GRPO with eight samples per prompt, Adam at 10⁻⁶ and no KL penalty. Audio understanding uses reference-answer checks, dialogue uses conversation-specific rubrics, and agentic training uses simulated noisy calls with interruptions and stateful tools. Agentic rewards prioritize task success while penalizing unsuitable spoken formatting and reasoning beyond 512 tokens for replies or read-only actions and 1,024 for writes or handoffs. Across 352 held-out simulated calls, mean reasoning tokens per turn decreased 21%, from 179 to 142."
+        }
+      ],
+      "summary": "After encoder alignment, Realtime1-Mini-Thinker undergoes mixed audio-text mid-training, two supervised fine-tuning stages and three reinforcement learning stages covering audio understanding, dialogue and agentic tasks. The encoder remains frozen, audio serves only as input, and all losses apply to text tokens. Supervised training teaches reasoning and telephone-agent behavior, while agentic reinforcement learning rewards task completion and penalizes unsuitable spoken formatting and excessive reasoning. On 352 held-out simulated calls, mean reasoning length fell from 179 to 142 tokens per turn after agentic training."
+    },
+    {
+      "title": "4 Evaluation",
+      "page": 7,
+      "left": 72,
+      "top": 0.26551568494696454,
+      "children": [
+        {
+          "title": "4.1 Live Voice-Agent Benchmarks",
+          "page": 7,
+          "left": 72,
+          "top": 0.35790899048569286,
+          "children": [],
+          "summary": "Artificial Analysis evaluated Realtime1-Mini end to end through its production endpoint. Its Speech-to-Speech v2.1 index of 84.9 ranked fifth of 23 systems, with scores of 99.7 on Big Bench Audio, 80.7 on τ-Voice 2.0 and 76.8 in Arena preference. Arena task success was the main weakness at 82.6% (265 of 321 calls; 95% CI 78.0–86.3), ranking 20th of 32. Mean time to first audio was 1.448 s, ranking 29th of 41."
+        },
+        {
+          "title": "4.2 Audio Understanding",
+          "page": 8,
+          "left": 72,
+          "top": 0.10310966990937061,
+          "children": [],
+          "summary": "With thinking enabled, the standalone Realtime1-Mini Thinker averaged 76.9 on MMAU test-mini, 84.3 on MMSU and 72.0 on MMAR across three offline runs. It led similarly sized or smaller open models on MMSU and MMAR, although larger models remained ahead on MMAU and MMAR. Across six self-evaluated Audio MultiChallenge runs, it passed 63.6% of dialogues (95% CI 60.0–67.3) using GPT-5 Mini rather than the leaderboard’s o4-mini judge; an internal judge yielded 59.4%."
+        }
+      ],
+      "summary": "The final Realtime1-Mini checkpoint was evaluated both as a full-duplex production voice agent and as a standalone speech-in, text-out reasoning model. The live agent scored 84.9 on the Artificial Analysis Speech-to-Speech index, ranking fifth of 23 systems, with Arena task completion its main weakness. The standalone model led similarly sized or smaller open models on MMSU and MMAR. It passed 63.6% of Audio MultiChallenge dialogues in a self-evaluation using a different judge from the official leaderboard."
+    },
+    {
+      "title": "5 Conclusion",
+      "page": 9,
+      "left": 72,
+      "top": 0.37468196557745076,
+      "children": [],
+      "summary": "The authors open-sourced Realtime1-Mini, a 35B-A3B speech-in, text-out reasoning model powering Fish Audio’s full-duplex voice agent. Its causal audio encoder avoids repeated speech encoding and was frozen after alignment; training concluded with reinforcement learning on simulated calls involving noise and interruptions. The agent scored 84.9 on the Artificial Analysis Speech-to-Speech index, while the standalone model led comparable open models on MMSU and MMAR. Completing tool calls in open-ended live conversations remained its main weakness."
+    },
+    {
+      "title": "6 Authors",
+      "page": 9,
+      "left": 72,
+      "top": 0.5471142310753186,
+      "children": [],
+      "summary": "The report credits seven core contributors: Yifan Cheng, Shijia Liao, Jiahua Liu, Qingzheng Wang, Chang Zeng, Haoyang Zhang and Xiangyu Zhang. Eleven additional contributors are acknowledged, with both groups listed alphabetically by last name. Correspondence is directed to oss@fish.audio."
+    },
+    {
+      "title": "A Evaluation Protocols",
+      "page": 13,
+      "left": 72,
+      "top": 0.10310966990937061,
+      "children": [
+        {
+          "title": "A.1 Audio Understanding and Audio MultiChallenge",
+          "page": 13,
+          "left": 72,
+          "top": 0.16556319709225667,
+          "children": [],
+          "summary": "The standalone Thinker was evaluated offline with thinking enabled, a shared 32,768-token reasoning and reply budget, temperature 1.0, top-p 0.9 and top-k 30. MMAU and MMAR used LLM grading cross-checked against exact matching, while MMSU used exact option matching. The authors ran Audio MultiChallenge six times across 452 dialogues and 1,712 rubric items, grading only final replies and requiring every item to pass for dialogue success. GPT-5 Mini rejudged all 10,272 rubric decisions using the official prompts."
+        },
+        {
+          "title": "A.2 Live Voice-Agent Benchmarks",
+          "page": 13,
+          "left": 72,
+          "top": 0.516887004240459,
+          "children": [],
+          "summary": "Artificial Analysis’s Speech-to-Speech v2.1 index equally weights Big Bench Audio, τ-Voice 2.0, blind human Arena preference and LLM-judged tool-task completion. Big Bench Audio averages three runs of 1,000 spoken questions; τ-Voice 2.0 averages 450 calls across airline, retail and telecom, with a 2,400-second call limit and seven disconnected calls rerun. The authors separately reproduced the retired τ-Voice 1.0 protocol three times over 278 tasks, using a GPT-4.1 caller and a 600-second call limit."
+        },
+        {
+          "title": "A.3 Confidence Intervals",
+          "page": 13,
+          "left": 72,
+          "top": 0.8303923315397498,
+          "children": [],
+          "summary": "For MMAU, MMSU, MMAR, and Audio MultiChallenge, the authors calculate 95% confidence intervals using 10,000 bootstrap resamples of items after averaging each item across runs. They use a Wilson interval for the Arena task success rate (265 of 321 calls). For τ-Voice 1.0, they estimate the interval from per-domain pass counts, treating the three runs as independent samples."
+        }
+      ]
+    },
+    {
+      "title": "B Training Details",
+      "page": 14,
+      "left": 72,
+      "top": 0.10310966990937061,
+      "children": [],
+      "summary": "Training comprises two alignment stages, mid-training, two supervised fine-tuning stages, and reinforcement learning (RL) for audio understanding, dialogue, and agentic tasks. Supervised stages use Muon with gradient clipping at 1.0, BF16 computation, FP32 master weights, and linear warmup followed by cosine decay. RL uses Adam at a constant learning rate of 10⁻⁶ and GRPO without a KL penalty. Dialogue and agentic RL use a group-mean baseline without standard-deviation scaling, per-token loss, and a clip ratio of 0.2. RL step counts are not reported."
+    },
+    {
+      "title": "C Extended Results",
+      "page": 14,
+      "left": 72,
+      "top": 0.537593984962406,
+      "children": [
+        {
+          "title": "C.1 Audio MultiChallenge under Two Judges",
+          "page": 14,
+          "left": 72,
+          "top": 0.5679886921094205,
+          "children": [],
+          "summary": "Across six Audio MultiChallenge runs of the standalone text-output Thinker, GPT-5 Mini and DeepSeek V4.1 Flash agree on 94.5% of 10,272 rubric decisions (κ = 0.793). GPT-5 Mini marks 85.2% of items satisfied versus 83.0% for DeepSeek, changing 402 failures to passes and 168 passes to failures. The authors report a paired APR increase of 4.20 points (95% CI +2.29 to +6.19), with mean APR rising from 59.40 to 63.61."
+        }
+      ],
+      "summary": "Extended Audio MultiChallenge results show that judge choice affects the standalone Thinker model’s text-output scores. Across six runs, GPT-5 Mini and DeepSeek V4.1 Flash agree on 94.5% of 10,272 rubric decisions (κ = 0.793), but mean APR is 63.61 versus 59.40, respectively. Under GPT-5 Mini, APR is highest for instruction retention (72.5), followed by inference memory (66.9), self-coherence (61.2), and voice editing (52.4)."
+    }
+  ]
+}
