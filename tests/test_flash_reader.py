@@ -3,6 +3,7 @@
 import gzip
 import json
 import os
+import re
 import subprocess
 
 import pytest
@@ -22,13 +23,16 @@ def reader(tmp_path):
 
 
 def test_only_public_chapters_in_reader(reader):
-    pages = json.loads(reader.split('id="pages" type="application/json">')[1].split("</script>")[0])
-    assert len(pages) == 11
-    assert sum("language-widget" in body for _, body in pages.values()) == 6
-    assert not any("### Answer" in body or "### Solution" in body for _, body in pages.values())
+    fallback = reader.split("<main>")[1].split("</main>")[0]
+    assert "<h1>FlashAttention</h1>" in fallback
+    pages = dict(re.findall(r'<section data-chapter id="(\w+)">(.*?)</section>', fallback, re.S))
+    assert len(pages) == 11 and set(pages) == {slug for group in build_study.PUBLIC.values() for slug in group}
+    assert 'href="#memory_traffic"' in fallback and 'href="#/gym/' not in fallback
+    assert sum("language-widget" in body for body in pages.values()) == 6
+    assert "### Answer" not in fallback and "### Solution" not in fallback
     # Diagrams survive as SVG; any other HTML in a chapter stays escaped.
-    assert pages["attention_basics"][1].count('<figure class="diagram">') == 2
-    assert "<svg" in pages["version_map"][1] and 'id="d-arrow"' in reader
+    assert pages["attention_basics"].count('<figure class="diagram">') == 2
+    assert "<svg" in pages["version_map"] and 'id="d-arrow"' in reader
 
 
 def test_reader_rejects_unsafe_diagram():

@@ -289,7 +289,8 @@ def _count_write(key: str) -> bool:
 
 _GUEST_CHECK = re.compile(r"/api/guest/courses/[^/]+/[^/]+/check")
 _GUEST_READ = re.compile(
-    r"/(?:guest/?|gyms(?:/[^/]+){0,2}/?|papers(?:/[^/]+)?/?|static/.+|browser/(?:compare|examples)\.py"
+    r"/(?:robots\.txt|sitemap\.xml|guest/?|gyms(?:/[^/]+){0,2}/?|papers(?:/[^/]+)?/?"
+    r"|static/.+|browser/(?:compare|examples)\.py"
     r"|api/guest/(?:courses(?:/access|/search|/[^/]+/[^/]+)?|papers(?:/[^/]+)?|paper-practice))"
 )
 

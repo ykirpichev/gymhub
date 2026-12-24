@@ -209,7 +209,7 @@ def test_write_pause_respects_other_limits_including_pending_traffic(board, monk
     guest = client(board)
     assert guest.get("/guest").status_code == 200
     board.fuse.add(kind, 2 * limits[kind])
-    for path in ("/guest", "/api/guest/courses", "/gyms", "/static/guest.js"):
+    for path in ("/guest", "/api/guest/courses", "/gyms", "/static/guest.js", "/robots.txt", "/sitemap.xml"):
         assert guest.get(path).status_code == 503
 
 

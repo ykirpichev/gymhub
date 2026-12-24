@@ -8,7 +8,7 @@ from fastapi import HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
 from gymhub import guard
-from gymhub.board import previews
+from gymhub.board import previews, seo
 
 PATH = "/study/flash-attention"
 FILE = Path(__file__).with_name("flash-study.html")
@@ -74,6 +74,8 @@ def reader(request: Request) -> Response:
     headers = {"Cache-Control": "public, max-age=3600", "Vary": "Accept-Encoding", "ETag": etag}
     if restricted:
         headers.update({"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex"})
+    elif seo.indexable(request):
+        headers["Link"] = f'<{seo.public_url()}{request.url.path}>; rel="canonical"'
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     body = page

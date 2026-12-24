@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import tarfile
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -16,8 +17,9 @@ PUBLIC = {
 }
 
 READER = """
-const pages = JSON.parse(document.getElementById("pages").textContent);
 const main = document.querySelector("main");
+const pages = Object.fromEntries(Array.from(main.querySelectorAll("section[data-chapter]"), section =>
+  [section.id, [section.querySelector("h2").textContent, section.querySelector(".markdown").innerHTML]]));
 function openChapter() {
   const list = flashStudy.chapters.filter(([slug]) => pages[slug]);
   const index = Math.max(0, list.findIndex(([slug]) => slug === location.hash.slice(1)));
@@ -93,7 +95,19 @@ def build(courses: Path, static: Path) -> str:
                 if slug == "kernel_lab":
                     body = body.split("#### Shorter challenge")[0]
                 pages[slug] = [title[2:], render(md, body)]
-    return document(pages, static, "FlashAttention", ["widgets.js", "flashstudy.js"], READER)
+    # Store the chapters once, as readable HTML. Keep chapter links usable offline
+    # and drop links to exercises that aren't part of this edition.
+    def chapter_link(match):
+        slug, label = match.groups()
+        return f'<a href="#{slug}">{label}</a>' if slug in pages else label
+
+    chapters = "".join(f'<section data-chapter id="{slug}"><h2>{escape(heading)}</h2>'
+                       f'<div class="markdown">{body}</div></section>' for slug, (heading, body) in pages.items())
+    chapters = re.sub(r'<a href="#/gym/[\w-]+/([\w-]+)">(.*?)</a>', chapter_link, chapters, flags=re.S)
+    layout = f'<article class="cpu-study"><h1>FlashAttention</h1>{chapters}</article>'
+    # Capture chapter markup before widgets.js replaces code blocks with live controls.
+    scripts = [(static / "flashstudy.js").read_text(), READER, (static / "widgets.js").read_text()]
+    return document(None, static, "FlashAttention", scripts, layout)
 
 
 CPU_LESSONS = ("first_loop", "sum_program", "contract", "word_math", "formats", "branch_bits", "datapath", "memory", "links",
@@ -244,12 +258,14 @@ Timings assume a constant clock period unless you apply the Chapter 10 cost mode
 <div class="cpu-location"><strong id="unit"></strong><span id="position"></span></div>
 <select aria-label="Jump to lesson"></select><h1></h1><article class="markdown"></article>
 <nav><a id="prev">← Previous lesson</a><a id="next"></a></nav></div></div>"""
-    return document(pages, static, name, ["widgets.js"], HARDWARE_READER, layout)
+    return document(pages, static, name, [(static / "widgets.js").read_text(), HARDWARE_READER], layout)
 
 
-def document(pages, static, title, filenames, reader, layout=""):
-    data = json.dumps(pages, ensure_ascii=False).replace("<", r"\u003c")
-    scripts = [(static / name).read_text() for name in filenames] + [reader]
+def document(pages, static, title, scripts, layout):
+    payload = ""
+    if pages is not None:
+        data = json.dumps(pages, ensure_ascii=False).replace("<", r"\u003c")
+        payload = f'<script id="pages" type="application/json">{data}</script>'
     hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'"
                       for s in scripts)
     tags = "".join(f"<script>{s}</script>" for s in scripts)
@@ -271,7 +287,7 @@ main {{ padding:clamp(10px,3vw,24px); height:auto; overflow:visible }}
 .cpu-study h1 {{ line-height:1.15; font-size:clamp(25px,4vw,38px) }}
 .cpu-study article {{ font-size:16px; line-height:1.65 }}
 .cpu-study table {{ display:block; max-width:100%; overflow-x:auto }}
-</style><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="d-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-arrowhead" d="M0 0L10 5L0 10z"/></marker></defs></svg><main>{layout}</main><script id="pages" type="application/json">{data}</script>{tags}</html>"""
+</style><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="d-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-arrowhead" d="M0 0L10 5L0 10z"/></marker></defs></svg><main>{layout}</main>{payload}{tags}</html>"""
 
 
 if __name__ == "__main__":
