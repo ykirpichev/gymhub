@@ -1,6 +1,7 @@
 """Search indexing (gymhub/board/seo.py): only a public production board, and only at its own domain."""
 
 import importlib
+import xml.etree.ElementTree as ET
 
 import pytest
 from fastapi.testclient import TestClient
@@ -40,6 +41,39 @@ def test_public_board_is_indexed_at_its_domain(tmp_path, monkeypatch):
     assert '<meta name="description"' in page.text and 'og:url" content="https://gymhub.dev/"' in page.text
     assert "x-robots-tag" not in page.headers
     assert "x-robots-tag" not in c.get("/privacy").headers
+
+
+def test_sitemap_targets_are_canonical_public_pages(tmp_path, monkeypatch):
+    """Follow the sitemap as a signed-out reader, including the bundled paper guides."""
+    from gymhub.board import papers
+    from tests.test_guest import guest_course
+
+    monkeypatch.setenv("GYMHUB_OPEN_COURSES", "flash-attention")
+    monkeypatch.setattr(papers, "_cache", {})
+    c = TestClient(_board(tmp_path, monkeypatch), base_url="https://gymhub.dev", follow_redirects=False)
+    from gymhub.board import app
+
+    guest_course(app.store, "flash-attention")
+    guest_course(app.store, "basics")
+    root = ET.fromstring(c.get("/sitemap.xml").content)
+    urls = [node.text for node in root.findall(".//{*}loc")]
+    assert len(urls) == len(set(urls))
+    assert "https://gymhub.dev/study/flash-attention" in urls
+    assert 'href="/study/flash-attention"' in c.get("/gyms/flash-attention").text
+    assert 'href="/study/papers"' in c.get("/papers").text
+    assert "https://gymhub.dev/gyms/basics/essay" not in urls
+    for url in urls:
+        assert url.startswith("https://gymhub.dev/") and "#" not in url and "?" not in url
+        page = c.get(url)
+        assert page.status_code == 200 and page.headers["content-type"].startswith("text/html"), url
+        assert "noindex" not in page.headers.get("x-robots-tag", "").lower(), url
+        assert 'name="robots" content="noindex' not in page.text, url
+        assert (f'<link rel="canonical" href="{url}">' in page.text
+                or page.headers.get("link") == f'<{url}>; rel="canonical"'), url
+
+    monkeypatch.setenv("GYMHUB_OPEN_COURSES", "")
+    assert "/study/flash-attention" not in c.get("/sitemap.xml").text
+    assert 'href="/study/flash-attention"' not in c.get("/gyms/flash-attention").text
 
 
 def test_home_and_workspace_have_separate_metadata(tmp_path, monkeypatch):

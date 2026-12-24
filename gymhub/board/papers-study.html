@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-BZFtajpS7H9BmqxT6IPcMvQCQv01fBAvpOOTt5rSRnQ='; base-uri 'none'; form-action 'none'">
-<link rel="icon" href="data:,"><title>GymHub · December 15 papers</title><style>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-k0P2kUtF2zcZ8c9OEIW4SOVzoLI0umEBpgPvdNgOQHQ='; base-uri 'none'; form-action 'none'">
+<title>GymHub · December 15 papers</title><style>
 :root{--wash:#eaf5ef;--line:#dce4e5;--panel:white;--good:#08794b;--text:#152a31;--muted:#566371}
 *{box-sizing:border-box}body{background:#f6f8fa;color:var(--text);font:16px/1.55 system-ui,sans-serif;margin:auto;max-width:900px;padding:0 18px 50px}nav{display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:1px solid var(--line);margin-bottom:26px}nav a{font-weight:740;text-decoration:none}h1{font-size:clamp(28px,5vw,40px);line-height:1.1;margin:10px 0;letter-spacing:-.04em}header p{max-width:70ch}small,.small{font-size:13px}.muted,small{color:var(--muted)}a{color:var(--good)}button,input{font:inherit}button{cursor:pointer}.button,.small-button,.paper-reset{border-radius:9px;padding:8px 14px;background:white;border:1px solid var(--line);color:var(--text)}.primary{background:var(--good);color:white}.panel{background:white;border-radius:15px;border:1px solid var(--line)}.studio-mark{color:var(--good)}.paper-aid math[display=block]{overflow:auto;padding:14px 0;background:#f6f8fa}.paper-aid math{max-width:100%}.paper-evidence{min-width:0}
 /* Paper paths (papers.js): the Home/landing feature, the list and one paper's reading path. */
@@ -123,7 +123,56 @@
 .paper-evidence, .paper-predict, .paper-card-body { min-width: 0; overflow-wrap: anywhere; }
 
 @media(max-width:580px){.paper-card{padding:15px;grid-template-columns:1fr;gap:0}.paper-card>.studio-mark,.paper-card>svg{display:none}.paper-step-body{padding:0 12px 16px}.paper-head{overflow-wrap:anywhere}.paper-step>summary{padding:14px 12px;gap:10px}}
-</style><body class="guest-mode"><nav><a href="#/papers">GymHub &nbsp; / &nbsp; Papers</a><small>Offline edition</small></nav><main id="view"></main>
+</style><body class="guest-mode"><nav><a href="#/papers">GymHub &nbsp; / &nbsp; Papers</a><small>Offline edition</small></nav><main id="view">
+  <h1>AI research reading list for December 15, 2026</h1>
+  <p>Compare how researchers measure agent efficiency, evaluate learning and test new model architectures.
+  Each guide starts with a question. Make a prediction before reading the paper.</p>
+  <p>Enable JavaScript for the offline exercises, or <a href="/papers">browse all paper guides</a> online.</p>
+  <h2>RSI for agent token efficiency</h2>
+  <p>Does a shorter answer make an agent cheaper? Follow the tokens through a whole task as the agent revises its own workflow. <a href="https://arxiv.org/pdf/2612.22689v1">Read the paper (PDF)</a></p>
+  <h2>RSI-Drift</h2>
+  <p>An API still returns a plausible answer after its meaning changes. Can an agent that rewrites its learning procedure notice when a familiar skill has gone stale? <a href="https://arxiv.org/pdf/2612.21771v1">Read the paper (PDF)</a></p>
+  <h2>HarnessWorld</h2>
+  <p>Can an agent look several edits ahead but pay to test just one? Compare predicted improvements with the cost and accuracy of real executions. <a href="https://arxiv.org/pdf/2612.15249v1">Read the paper (PDF)</a></p>
+  <h2>Endless-Harness</h2>
+  <p>A fact discarded early can decide a proof much later. What happens when a second agent keeps track of evidence while the first works? <a href="https://arxiv.org/pdf/2612.22220v1">Read the paper (PDF)</a></p>
+  <h2>Freehand</h2>
+  <p>Who should decide when to compress memory or stop a command? Freehand tests how the answer changes across model tiers. <a href="https://arxiv.org/pdf/2612.02442v2">Read the paper (PDF)</a></p>
+  <h2>Nex N3-266B-Base</h2>
+  <p>Pretraining from scratch on 15.8 trillion tokens. How did the team supervise data production at that scale, and why did it release two checkpoints? <a href="https://arxiv.org/pdf/2612.19608v1">Read the paper (PDF)</a></p>
+  <h2>ColorGUI</h2>
+  <p>Post-training a 27B mobile agent. Trace which changes update the model, which change the harness, and how the team measures each one. <a href="https://arxiv.org/pdf/2612.18323v1">Read the paper (PDF)</a></p>
+  <h2>Fish Audio Realtime1-Mini</h2>
+  <p>A streaming speech model learns from simulated phone calls. Which parts of the system train, and does shorter reasoning per turn translate to the same savings per call? <a href="https://arxiv.org/pdf/2612.21664v1">Read the paper (PDF)</a></p>
+  <h2>FLEx</h2>
+  <p>When a model fails a verifiable task, should you sample a fresh answer or show it the failed attempt? FLEx uses both contexts to steer the next generation without training another model. <a href="https://arxiv.org/pdf/2612.21487">Read the paper (PDF)</a></p>
+  <h2>AuxGeoWAM</h2>
+  <p>Should a robot policy use depth at deployment, or can depth help only during training? AuxGeoWAM tests a training-only geometry task while keeping the policy’s inference inputs unchanged. <a href="https://arxiv.org/pdf/2612.21728">Read the paper (PDF)</a></p>
+  <h2>ScaleMore</h2>
+  <p>How can a robot learn useful manipulation dynamics from human and robot videos that have no action labels? ScaleMore learns object-motion representations from those videos and couples them to a robot policy. <a href="https://arxiv.org/pdf/2612.22658">Read the paper (PDF)</a></p>
+  <h2>BiSeek</h2>
+  <p>How can a video-language model use a user&#x27;s instruction to locate an event, track an object, or segment it without generating an intermediate answer? BiSeek adapts the model&#x27;s attention and reads predictions from indexed video states. <a href="https://arxiv.org/pdf/2612.20721">Read the paper (PDF)</a></p>
+  <h2>ICAD</h2>
+  <p>How can you monitor many machines without retraining a detector for each one? ICAD compares each new window with a supplied example of normal behavior, using a model trained on synthetic data. <a href="https://arxiv.org/pdf/2612.20787">Read the paper (PDF)</a></p>
+  <h2>Model-Space Programming</h2>
+  <p>When a pretrained model fails, should you edit its weights or change what it can represent? MSP gives engineers a way to test both options without parameter gradients while checking that normal behavior is retained. <a href="https://arxiv.org/pdf/2612.20369">Read the paper (PDF)</a></p>
+  <h2>PreMortem</h2>
+  <p>Should a coding agent ask an LLM to screen proposed optimizations before spending time building and benchmarking them? PreMortem evaluates what such a judge can predict and whether its judgments are worth their cost. <a href="https://arxiv.org/pdf/2612.21234">Read the paper (PDF)</a></p>
+  <h2>SENS</h2>
+  <p>How can you choose fresh, verifiable training problems as a language model changes, without maintaining a growing problem bank? SENS uses differences between related model copies to drive problem synthesis and training. <a href="https://arxiv.org/pdf/2612.20551">Read the paper (PDF)</a></p>
+  <h2>LoopServe</h2>
+  <p>When requests need different numbers of passes through a looped language model, should a serving system schedule whole tokens or individual loop steps? LoopServe explores the trade-off while preserving each model’s cache and exit rules. <a href="https://arxiv.org/pdf/2612.20507">Read the paper (PDF)</a></p>
+  <h2>EraseAnything</h2>
+  <p>How can one video editor remove a masked object and its shadow, or find an overlay from an instruction alone, without damaging the rest of the scene? EraseAnything trains one full-frame generator for both jobs. <a href="https://arxiv.org/pdf/2612.20776">Read the paper (PDF)</a></p>
+  <h2>Valen-Decision-1.5</h2>
+  <p>How can a service answer several questions about the same image or message without repeatedly encoding it or decoding text? Valen combines shared-state probability scoring and visual localization in one forward pass. <a href="https://arxiv.org/pdf/2612.19976">Read the paper (PDF)</a></p>
+  <h2>MTVEdit</h2>
+  <p>A video editor must make successive revisions without degrading the picture or soundtrack. This paper benchmarks that trade-off and trains an editor on its own multi-turn outputs. <a href="https://arxiv.org/pdf/2612.20174">Read the paper (PDF)</a></p>
+  <h2>Self-Shot</h2>
+  <p>What can a robot-use agent put in its demonstration context when no expert trajectory exists? Self-Shot builds examples from the agent’s own attempts and revises them as it works. <a href="https://arxiv.org/pdf/2612.20074">Read the paper (PDF)</a></p>
+  <h2>NexTron</h2>
+  <p>When a model does not fit comfortably in GPU memory, should you add GPUs or keep more training state in host RAM? NexTron explores the second option while trying to keep GPUs busy. <a href="https://arxiv.org/pdf/2612.20313">Read the paper (PDF)</a></p>
+</main>
 <script>
 const catalog=[
   {

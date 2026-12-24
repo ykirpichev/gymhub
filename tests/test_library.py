@@ -156,6 +156,49 @@ def test_course_previews_control_html_practice_and_grading(board, public, monkey
     assert "Member lesson content." in public.get("/api/gyms/basics/problems/later").text
 
 
+def test_public_examples_link_distinct_previews_and_respect_visibility(board, public, monkeypatch):
+    monkeypatch.setenv("GYMHUB_OPEN_COURSES", "")
+    guest_course(board.store, "cuda")
+    for order, (slug, track, summary) in enumerate([
+        ("intro_to_tiles", "Tiles", "Look at both operands."),
+        ("unwritten", "Tiles", "  "),
+        ("stage_budget", "Tiles", ""),
+        ("radix_traffic", "Sorting", "Count passes through the input."),
+    ], 20):
+        board.store.set("problems", problem_id("cuda", slug), {
+            "gym": "cuda", "slug": slug, "title": slug, "order": order, "track": track, "summary": summary,
+            "version": 1, "kind": "answer", "statement": "Member prompt", "hints": ["Private hint"]})
+    path = "/gyms/cuda/stage_budget"
+    url = "https://gymhub.dev" + path
+    submitted = urls(public)
+    assert url in submitted and "https://gymhub.dev/gyms/cuda/unwritten" not in submitted
+    page = public.get(path)
+    assert page.status_code == 200 and "noindex" not in page.text and "x-robots-tag" not in page.headers
+    assert f'<link rel="canonical" href="{url}">' in page.text
+    assert '<meta name="description" content="Estimate how many GEMM' in page.text
+    assert "Worked example" in page.text and "1,536 values" in page.text
+    assert "Member prompt" not in page.text and "Private hint" not in page.text
+    assert public.get("/api/guest/courses/cuda/stage_budget").status_code == 404
+    assert 'href="/gyms/cuda/intro_to_tiles"' in page.text
+    assert 'href="/gyms/cuda/unwritten"' not in page.text and 'href="/gyms/cuda/radix_traffic"' not in page.text
+    assert f'href="{path}"' in public.get("/gyms/cuda/intro_to_tiles").text
+    assert "Count passes through the input." in public.get("/gyms/cuda/radix_traffic").text
+    assert public.get("/gyms/cuda/setmaxnreg_budget").status_code == 404
+    board.store.set("gyms", "cuda", {"hidden": True}, merge=True)
+    assert public.get(path).status_code == 404 and url not in urls(public)
+
+
+def test_crawl_files_during_production_write_pause(board, public, monkeypatch):
+    monkeypatch.setenv("GYMHUB_DAILY_WRITES", "1")
+    board.fuse.flush()
+    assert board.fuse.guest_write_pause()
+    writes = board.fuse.pending["writes"]
+    assert "Sitemap: https://gymhub.dev/sitemap.xml" in public.get("/robots.txt").text
+    assert "https://gymhub.dev/gyms/basics" in urls(public)
+    assert board.fuse.pending["writes"] == writes
+    assert public.get("/api/me").status_code == 503
+
+
 def test_algorithms_and_deep_dives_each_have_one_preview(board, public, monkeypatch):
     monkeypatch.setenv("GYMHUB_OPEN_COURSES", "flash-attention flash-kernels pytorch-numpy")
     for gym in ("algo", "cuda", "pytorch-numpy"):
@@ -183,10 +226,14 @@ def test_standalone_reader_requires_membership_for_preview_courses(board, public
     for path in ("/study/memory-systems", "/study/computer-architecture"):
         result = public.get(path, follow_redirects=False)
         assert result.status_code == 307 and result.headers["location"].startswith("/?signin=1#/gym/")
-    assert public.get("/study/flash-attention").status_code == 200
+    reader = public.get("/study/flash-attention?from=course")
+    assert reader.status_code == 200
+    assert reader.headers["link"] == '<https://gymhub.dev/study/flash-attention>; rel="canonical"'
+    assert "link" not in TestClient(board.app).get("/study/flash-attention").headers
     assert sign_in(public, "owner").status_code == 200
     result = public.get("/study/memory-systems")
     assert result.status_code == 200 and "no-store" in result.headers["cache-control"]
+    assert result.headers["x-robots-tag"] == "noindex" and "link" not in result.headers
 
 
 def test_follow_links_without_js(board, public):

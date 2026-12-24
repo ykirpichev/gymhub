@@ -14,6 +14,7 @@ from markdown_it import MarkdownIt
 
 from gymhub import catalog, gymversions, kinds, packages
 from gymhub.board import gyms, papers, previews, seo, study
+from gymhub.board.preview_examples import EXAMPLES
 from gymhub.store import problem_id
 
 router = APIRouter()
@@ -42,9 +43,18 @@ def _papers():
     return [p for p in papers.published_papers()["papers"] if re.fullmatch(r"[\w-]+", p["id"])]
 
 
-def _indexable_step(step, allowed):
-    # A locked activity without its own summary only repeats the chapter introduction.
-    return step["slug"] in allowed or bool((step.get("summary") or "").strip())
+def _indexable_step(gym, step, allowed):
+    # A chapter introduction alone isn't a distinct public reading.
+    return (step["slug"] in allowed or bool((step.get("summary") or "").strip())
+            or (gym, step["slug"]) in EXAMPLES)
+
+
+def _course_reader(gym):
+    """Only link a bundled edition from a published course with public access."""
+    for path, page in ((study.PATH, study.PAGE), (study.CPU_PATH, study.CPU), (study.MEMORY_PATH, study.MEMORY)):
+        if page and path == f"/study/{gym}" and not previews.limited(gym):
+            return path
+    return None
 
 
 def public_paths():
@@ -54,13 +64,12 @@ def public_paths():
         yield f"/gyms/{gym}"
         allowed = previews.samples(gym, steps)
         for step in steps:
-            if _indexable_step(step, allowed):
+            if _indexable_step(gym, step, allowed):
                 yield f'/gyms/{gym}/{step["slug"]}'
-    for path, page in ((study.PATH, study.PAGE), (study.CPU_PATH, study.CPU),
-                       (study.MEMORY_PATH, study.MEMORY), (study.PAPERS_PATH, study.PAPERS)):
-        gym = path.removeprefix("/study/")
-        if page and (path == study.PAPERS_PATH or (gym in courses and not previews.limited(gym))):
-            yield path
+        if reader := _course_reader(gym):
+            yield reader
+    if study.PAPERS:
+        yield study.PAPERS_PATH
     yield "/papers"
     for paper in _papers():
         yield f'/papers/{paper["id"]}'
@@ -93,13 +102,18 @@ def _markdown(text):
     return f'<div class="markdown">{rendered}</div>'
 
 
-def _page(path, title, description, content, *, status=200, index=True, **data):
+def _page(path, title, description, content, *, status=200, index=True, reader=None, **data):
     # Start with the same styles, asset hashes and scripts as the signed-in board.
     # Keep the article and crawlable links in place until the interactive view is ready.
     name = title + " · GymHub"
     head = seo.head_tags(path, name, _snippet(description), index=index and status == 200)
     member = "#" + path.replace("/gyms/", "/gym/", 1)
     html = gyms.guest_html().replace("<title>GymHub</title>", head, 1)
+    if reader:
+        # The interactive library replaces the main article. Keep this link available after it loads.
+        nav = '<nav class="footer-links">'
+        label = "December 15 paper collection" if reader == study.PAPERS_PATH else "Read the offline edition"
+        html = html.replace(nav, nav + f'<a href="{escape(reader)}">{label}</a> ', 1)
     html = (html.replace("<body>", '<body class="guest-mode signed-out public-library">')
             .replace('<script src=', '<script defer src=')
             .replace('href="#/"', 'href="/guest"').replace('href="#/plans"', 'href="/guest#/plans"')
@@ -297,8 +311,16 @@ def _preview(gym, title, doc, steps, index, allowed):
     step = steps[index]
     name = _title(step)
     track = step.get("track")
-    summary = step.get("summary") or next((t.get("summary") for t in doc.get("tracks") or []
-                                          if t["name"] == track), None) or doc.get("description") or title
+    summary = (step.get("summary") or "").strip()
+    example = EXAMPLES.get((gym, step["slug"]), "")
+    if not summary and example:
+        summary, _, example = example.partition("\n\n")
+    if not summary:
+        summary = next((t.get("summary") for t in doc.get("tracks") or []
+                        if t["name"] == track), None) or doc.get("description") or title
+    reading = _markdown(summary)
+    if example:
+        reading += "<h2>Worked example</h2>" + _markdown(example)
     meta = [LABEL[step["kind"]], track, f'{step["minutes"]} min' if step.get("minutes") else None]
     sections = {slug: label for label, slug in _sample_sections(gym, steps, allowed).items()}
     samples = []
@@ -309,20 +331,31 @@ def _preview(gym, title, doc, steps, index, allowed):
                 samples.append(f"<h3>{escape(sections[slug])}</h3>")
             samples.append(f'<a class="library-row" href="{path}/{slug}">{escape(_title(sample))}</a>')
     href = f'/?signin=1#/gym/{gym}/{step["slug"]}'
+    # Link neighboring readings in the same topic, even deep in a long syllabus.
+    related = []
+    for direction, label in ((-1, "← Previous preview"), (1, "Next preview →")):
+        i = index + direction
+        while 0 <= i < len(steps) and steps[i].get("track") == track:
+            other = steps[i]
+            if other["slug"] not in allowed and _indexable_step(gym, other, allowed):
+                related.append(f'<a href="{path}/{other["slug"]}"><small>{label}</small>{escape(_title(other))}</a>')
+                break
+            i += direction
+    links = f'<nav class="library-next">{"".join(related)}</nav>' if related else ""
     content = f"""<article class="panel">
         <a href="{path}">← {escape(title)}</a>
         <p class="library-meta">{escape(" · ".join(filter(None, meta)))}</p>
-        <h1>{escape(name)}</h1>{_markdown(summary)}
+        <h1>{escape(name)}</h1>{reading}
         <section class="preview-offer">
           <h2>Continue with a free account</h2>
           <p>Unlock all {len(steps)} activities in {escape(title)}. New progress saves to your account.
           Guest work stays in this browser.</p>
           <a class="button" href="{href}">Sign up or sign in</a>
-        </section>
+        </section>{links}
         <h2>Try this course without an account</h2>{''.join(samples)}
         <a class="library-row" href="{path}">View the full outline →</a></article>"""
     return _page(path + "/" + step["slug"], name + " · " + title, summary, content,
-                 index=_indexable_step(step, allowed))
+                 index=_indexable_step(gym, step, allowed))
 
 
 def _outline(gym, title, doc, steps, gyms_data):
@@ -359,7 +392,7 @@ def _outline(gym, title, doc, steps, gyms_data):
                 entry["public_heading"] = heading
     return _page(path, heading, description, f"""<article class="panel">
         <a href="/gyms">← All courses</a><h1>{escape(heading)}</h1>{_markdown(description)}
-        {''.join(rows)}</article>""", gyms=gyms_data)
+        {''.join(rows)}</article>""", gyms=gyms_data, reader=_course_reader(gym))
 
 
 def _prompt(p):
@@ -426,7 +459,8 @@ def paper_list():
     return _page("/papers", "Research paper guides", "Read guided explanations and test your understanding.", f"""
         <h1>Research paper guides</h1>
         <p><a href="/guest#/papers/flash-attention">Explore the interactive FlashAttention guide →</a></p>
-        <div class="library-grid">{cards}</div>""", papers=guides)
+        <div class="library-grid">{cards}</div>""", papers=guides,
+        reader=study.PAPERS_PATH if study.PAPERS else None)
 
 
 @router.get("/papers/{paper_id}", response_class=HTMLResponse)

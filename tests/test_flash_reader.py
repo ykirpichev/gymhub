@@ -1,8 +1,12 @@
 """The read-only reader on a paused production board."""
 
+import base64
 import gzip
+import hashlib
+import html
 import json
 import os
+import re
 import subprocess
 
 import pytest
@@ -22,13 +26,16 @@ def reader(tmp_path):
 
 
 def test_only_public_chapters_in_reader(reader):
-    pages = json.loads(reader.split('id="pages" type="application/json">')[1].split("</script>")[0])
-    assert len(pages) == 11
-    assert sum("language-widget" in body for _, body in pages.values()) == 6
-    assert not any("### Answer" in body or "### Solution" in body for _, body in pages.values())
+    fallback = reader.split("<main>")[1].split("</main>")[0]
+    assert "<h1>FlashAttention</h1>" in fallback
+    pages = dict(re.findall(r'<section data-chapter id="(\w+)">(.*?)</section>', fallback, re.S))
+    assert len(pages) == 11 and set(pages) == {slug for group in build_study.PUBLIC.values() for slug in group}
+    assert 'href="#memory_traffic"' in fallback and 'href="#/gym/' not in fallback
+    assert sum("language-widget" in body for body in pages.values()) == 6
+    assert "### Answer" not in fallback and "### Solution" not in fallback
     # Diagrams survive as SVG; any other HTML in a chapter stays escaped.
-    assert pages["attention_basics"][1].count('<figure class="diagram">') == 2
-    assert "<svg" in pages["version_map"][1] and 'id="d-arrow"' in reader
+    assert pages["attention_basics"].count('<figure class="diagram">') == 2
+    assert "<svg" in pages["version_map"] and 'id="d-arrow"' in reader
 
 
 def test_reader_rejects_unsafe_diagram():
@@ -85,6 +92,19 @@ def test_reader_offline(tmp_path, reader):
     path.write_text(reader)
     subprocess.run(["node", str(REPO / "tests/ui/check_flash_reader.cjs"), path.as_uri() + "#tile_bounds"],
                    cwd=REPO, check=True, timeout=60)
+
+
+def test_paper_reader_has_static_content_and_an_authorized_script():
+    page = study.PAPERS.decode()
+    [script] = re.findall(r"<script>(.*?)</script>", page, re.S)
+    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+    assert f"script-src 'sha256-{digest}'" in page.split("<body")[0]
+    catalog, _ = json.JSONDecoder().raw_decode(script.split("const catalog=", 1)[1])
+    fallback = page.split('<main id="view">')[1].split("</main>")[0]
+    assert catalog and "<h1>" in fallback
+    for paper in catalog:
+        assert f'<h2>{html.escape(paper["title"])}</h2>' in fallback
+        assert f'href="{html.escape(paper["pdf"])}"' in fallback
 
 
 def test_paper_reader_during_database_pause(board, monkeypatch):

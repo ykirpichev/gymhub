@@ -18,9 +18,16 @@ from pathlib import Path
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
+from gymhub.board import seo
+
 TEXTS = Path(__file__).parent / "legal"
 LAST_UPDATED = "7 December 2026"
 PAGES = {"privacy": "Privacy policy", "terms": "Terms of use"}
+
+DESCRIPTIONS = {
+    "privacy": "How GymHub handles account information, code submissions and learning activity.",
+    "terms": "Terms for using GymHub, including course content, submitted code and connected machines.",
+}
 
 router = APIRouter()
 
@@ -50,7 +57,7 @@ def render(name: str) -> str:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{PAGES[name]} · GymHub</title>
+  {seo.head_tags("/" + name, PAGES[name] + " · GymHub", DESCRIPTIONS[name])}
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="legal-page">
