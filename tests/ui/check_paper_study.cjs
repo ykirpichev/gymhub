@@ -47,7 +47,7 @@ async function check(browser,width) {
   const close = () => modal.locator("[data-close-study]").click();
   const notebook = () => p.click("[data-notebook]");
   const flash = origin + "/#/papers/flash-attention/";
-  await p.goto(flash+"skim");
+  await p.goto(flash+"guide");
   await p.click("[data-bookmark]");
   await p.selectOption(".pw-nav select","new");
   assert.equal(await p.locator(".ps-lab").count(),0);
@@ -165,7 +165,7 @@ async function check(browser,width) {
   await modal.getByText("Delete").click();
   await close();
   assert.equal(await p.evaluate(()=>CSS.highlights.get("paper-notes").size),0);
-  await p.goto(origin+"/#/papers/loopserve/master");
+  await p.goto(origin+"/#/papers/loopserve/guide");
   await p.waitForSelector("#step-problem[open] .paper-aid");
   await p.click("#step-method > summary");
   assert.match(await p.innerText(".ps-caption"),/2 fewer waves/);
@@ -188,13 +188,14 @@ async function check(browser,width) {
   await p.goto(origin+"/#/papers");
   await p.locator(".ps-history a").filter({hasText:"Saved for later"}).waitFor();
   await p.locator(".ps-history a").filter({hasText:"LoopServe"}).click();
+  await p.getByRole("button",{name:"Open five-question guide"}).click();
   await p.waitForSelector("#step-method[open]");
   user = "another";
   await p.reload();
-  await p.waitForSelector("#step-method[open]");
+  await p.waitForSelector("#step-problem[open]");
   assert.equal(await p.locator("[data-pick]").count(),0);
   await p.locator("[data-notebook]").filter({hasText:"(0)"}).waitFor();
-  await p.goto(origin+"/#/papers/streamjit/skim");
+  await p.goto(origin+"/#/papers/streamjit/guide");
   await p.click("[data-bookmark]");
   await select();
   await p.locator(".ps-select").getByText("Highlight").click();
@@ -218,6 +219,7 @@ async function check(browser,width) {
   await history.getByText("StreamJIT",{exact:true}).waitFor();
   assert(!((await history.innerText()).includes("FlashAttention")));
   await history.locator("a").filter({hasText:"1 notebook item"}).click();
+  await p.getByRole("button",{name:"Open five-question guide"}).click();
   await p.waitForSelector("#step-method[open]");
   await p.click("#step-problem > summary");
   await p.waitForFunction(()=>CSS.highlights.get("paper-notes")?.size===1);

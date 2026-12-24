@@ -125,6 +125,7 @@ async function check(browser, width) {
   const paper = "gymhub:papers:v2:" + uid + ":flash-attention";
   const notebook = "gymhub:paper-study:v1:" + JSON.stringify([uid,"flash-attention"]);
   await page.goto(base + "/guest#/papers/flash-attention/quick");
+  await page.getByRole("button",{name:"Open five-question guide"}).click();
   await page.evaluate(([paper,notebook]) => {
     localStorage.setItem(paper,JSON.stringify({done:["new"],recall:"missed",predictions:{problem:0}}));
     localStorage.setItem(notebook,JSON.stringify({mode:"master",time:1,
@@ -212,6 +213,7 @@ async function check(browser, width) {
   assert.equal(await page.inputValue(".cases-editor textarea"),'[{"x":42}]');
   assert.equal(await read(guest+"draft:basics/double"),"# conflict");
   await page.goto(base + "/#/papers/flash-attention/quick");
+  await page.getByRole("button",{name:"Open five-question guide"}).click();
   await page.waitForSelector("#step-problem[open]");
   assert.match(await page.innerText("[data-notebook]"),/\(0\)/);
   assert.deepEqual(errors,[]);

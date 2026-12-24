@@ -85,6 +85,8 @@
 .ps-dialog form .ps-actions button { padding:6px 9px; font-size:12px; }
 
 /* Shared reading tools */
+.ph-reading .ps-dialog:modal { width:100%; max-width:100%; height:100dvh; max-height:100dvh; border:0; border-radius:0; }
+.ph-reading .ps-dialog [data-close-study] { font-size:13px; padding:8px 10px; }
 .ps-dialog:has(.ph-tabs) { container-type:inline-size; }
 .ps-dialog:has(.ph-tabs:not([hidden])) header { padding:5px 9px; gap:4px; }
 .ph-tabs { display:flex; gap:2px; min-width:0; align-items:stretch; }

@@ -133,6 +133,10 @@ const paperChapters = (() => {
     function highlight(item,scroll=true) {
       active=item;
       const index=items.indexOf(item);
+      if (space.chapter?.index!==index) {
+        space.chapter={index,title:item.title};
+        persist();
+      }
       for (const container of [nav,panel]) {
         container.querySelector("[aria-current]")?.removeAttribute("aria-current");
         const link=container.querySelector('[data-chapter="'+index+'"]');
@@ -252,8 +256,10 @@ const paperChapters = (() => {
         if (signal.aborted) return;
         render();
         if (enabled()) {
-          highlight(tree[0]);
-          if (wide.matches) await viewer.chapter(tree[0]);
+          const entry=items[space.chapter?.index] || tree[0];
+          highlight(entry);
+          requestAnimationFrame(()=>{if(tab==="help") highlight(active);});
+          if (wide.matches) await viewer.chapter(entry);
         }
       } catch {
         panel.innerHTML='<p>Could not load the outline.</p><button>Retry</button>';

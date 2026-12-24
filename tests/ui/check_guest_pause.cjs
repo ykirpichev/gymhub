@@ -25,6 +25,7 @@ async function check(browser, width) {
   assert(await page.getByLabel("Four").isChecked());
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto(base + "/guest#/papers/flash-attention/quick");
+  await page.getByRole("button",{name:"Open five-question guide"}).click();
   await page.locator(".paper-path h1").filter({hasText: "FlashAttention"}).waitFor();
   assert.deepEqual(await page.context().cookies(base), []);
   assert.deepEqual(errors, []);

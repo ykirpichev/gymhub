@@ -55,7 +55,7 @@ async function check(browser,width) {
     const {id,arxiv,steps} = paper;
     const note = notes[arxiv];
     const base = origin + "/#/papers/" + id;
-    await page.goto(base + "/skim");
+    await page.goto(base + (note ? "/guide" : "/skim"));
     await page.locator(".paper-head h1").filter({hasText:paper.title}).waitFor();
     if (!note) {
       // Newly imported material still has its own evidence and source check.

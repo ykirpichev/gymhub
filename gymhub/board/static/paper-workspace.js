@@ -74,11 +74,12 @@ const paperWorkspace = (() => {
     const current = ()=>steps.find(el=>el.open)?.dataset.id;
     const isRecall = ()=>paper.steps.some(s=>s.id===current() && s.recall);
     const saved = space.reading;
-    const reading = space.reading = restore && saved?.mode===mode && (!paper.singlePath || saved.singlePath)
+    const reading = space.reading = restore && (paper.singlePath ? saved?.singlePath : saved?.mode===mode)
       ? saved : {mode,back:[],forward:[],singlePath:paper.singlePath};
     // Reset the itinerary without erasing pinned references, conversations or notebook items.
     root.addEventListener("paperreset",()=>{
       delete space.reading;
+      delete space.chapter;
       delete space.node;
       space.discuss=false;
       delete space.pdf;
@@ -204,7 +205,7 @@ const paperWorkspace = (() => {
           cursor();
           save();
         }
-        if (isRecall()) panel.close();
+        if (isRecall() && !root.classList.contains("ph-reading")) panel.close();
       },{signal});
     }
     // Batch scroll writes and flush the latest position on navigation or reload.

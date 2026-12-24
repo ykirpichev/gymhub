@@ -21,6 +21,7 @@ async function check(browser, width) {
   await page.waitForSelector("#local-form");
 
   await page.goto(base + "/guest#/papers/flash-attention/quick");
+  await page.getByRole("button",{name:"Open five-question guide"}).click();
   for (const step of ["problem","new","equation","backward","recall"]) {
     if (step==="new" || step==="equation") {
       await page.click("#step-" + step + " .fa-check summary");
