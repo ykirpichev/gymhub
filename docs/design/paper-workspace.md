@@ -6,7 +6,15 @@ The opening describes a concrete problem. The next question works through one ex
 
 The remaining questions connect the example to the method, show the authors’ measurements and explain the limits of the comparison. The chart always shows the published results. **Read the full explanation** opens the longer section when available.
 
-Select a dotted term or highlight text and choose **Explain** for local help. **Discuss** opens a conversation with worked examples for the current question. Select a suggestion to draft a question, then edit it before sending. A question about a PDF selection includes the open guide step. Page buttons under a reply link to pages the tutor cites from the supplied context. The notebook holds saved discussions, assistant roles and comparison controls. Conversations retain the inputs used when they started. Only sending a question contacts the tutor.
+Select a dotted term or highlight text and choose **Explain** for local help. **Discuss** opens a conversation with worked examples for the current question. Select a suggestion to draft a question, then edit it before sending. A question about a PDF selection includes the open guide step. Page buttons under a reply link to pages the tutor cites from the supplied context. The notebook holds saved discussions, assistant roles and comparison controls. Conversations retain the inputs used when they started. Opening a discussion does not send a question.
+
+## Reading by chapter
+
+Choose **Help** or open `#/papers/flash-attention/chapters` to read the original PDF beside its outline and AI summaries. Choose a heading to go to its position in the paper. On a phone, choose a chapter from the list and tap its heading to open the PDF. Closing Help returns to the guided questions.
+
+FlashAttention v2 includes summaries for every chapter, appendix and subsection. LoopServe v1 includes all eight top-level chapters. Other guided papers use the PDF bookmarks, or pages when the PDF lacks bookmarks. **Generate AI summary** shares text from the selected section with your configured tutor and saves the response in this browser for this PDF version. Long sections use sampled excerpts. Tutor access and normal usage limits apply.
+
+**Reading companion** uses the selected chapter, source excerpts and example inputs. Review the context before sending a question. **Code** runs the guide's example in an isolated browser worker. Change an input and run again to see the two results together. The toy FlashAttention comparison checks agreement of the outputs. For performance experiments, use the separate claim lab below.
 
 ## FlashAttention
 

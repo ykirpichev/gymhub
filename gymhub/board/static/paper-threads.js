@@ -40,7 +40,7 @@ const paperThreads = (() => {
       tools=fromNotebook;
       const last = active();
       if (resume && last && (tools || !paper.singlePath ||
-          (last.step===step?.id && JSON.stringify(last.params)===JSON.stringify(params)))) return show(last);
+          (!last.pick?.chapter && last.step===step?.id && JSON.stringify(last.params)===JSON.stringify(params)))) return show(last);
       const match = threads.find(t=>!t.parent && t.step===step?.id &&
         t.pick?.prompt===pick?.prompt && t.pick?.quote===pick?.quote && t.pick?.page===pick?.page && t.pick?.unit===pick?.unit &&
         JSON.stringify(t.params)===JSON.stringify(params));
@@ -84,7 +84,7 @@ const paperThreads = (() => {
         <div class="pt-row"><select data-role aria-label="Assistant">${options(t.role)}</select>
         <button data-compare aria-pressed="${compare}">${compare?"End comparison":"Compare"}</button></div>
         ${compare?`<div class="pt-row"><small>Compare with</small><select data-second aria-label="Second assistant">${options(t.compare,t.role)}</select></div>`:""}
-        <div class="ps-actions">${actions.map((label,i)=>`<button data-topic="${i}">${label}</button>`).join("")}</div>
+        <div class="ps-actions">${(t.pick?.chapter ? [] : actions).map((label,i)=>`<button data-topic="${i}">${label}</button>`).join("")}</div>
         <div class="ps-example"></div>
         ${available?`<details class="pt-context"><summary>Review context sent to the tutor</summary><pre>${esc(context)}</pre></details>`:""}
         <div class="ps-log" role="log"></div>
@@ -92,6 +92,7 @@ const paperThreads = (() => {
         <form><textarea rows="3" maxlength="1800" required aria-label="Question for the paper tutor"></textarea>
         <small>${simple?"Send shares the context above, your question and up to four prior exchanges with your chosen model.":(compare?"Two requests, sent in order. Each":"One request. It")+" shares this passage context, the question, the assistant’s role and up to four of its own prior exchanges with your chosen model."} Normal AI limits apply.</small>
         <button class="primary">${compare?"Send to both":"Send question"}</button><span role="status"></span></form>`:
+        t.pick?.chapter ? '<p class="muted small">Sign in with tutor access to ask a question about this chapter.</p>' :
         '<p class="muted small">These examples work offline. Custom AI questions require an account with tutor access for this paper.</p>'}`;
       if (t.pick?.section) renderSelectionAnswer(find(".pw-reference"),t.pick.quote,true);
       for (const link of host.querySelectorAll(".pw-reference [data-source]")) {
@@ -134,7 +135,7 @@ const paperThreads = (() => {
       };
       // A selected sentence is the question's context. Show prepared examples
       // only when the reader chooses a topic or has no access to live answers.
-      if (!available || (!paper.singlePath && !t.pick?.raw)) examples();
+      if (!t.pick?.chapter && (!available || (!paper.singlePath && !t.pick?.raw))) examples();
       function refresh() { render(t); save(); }
       find("[data-threads]").onchange=e=>show(lookup(e.target.value));
       find("[data-role]").onchange=e=>{ t.role=+e.target.value; if(t.role===t.compare) delete t.compare; refresh(); };
@@ -156,7 +157,8 @@ const paperThreads = (() => {
       if (simple) {
         // Keep multi-assistant tools and saved thread management in the notebook.
         for (const el of host.querySelectorAll(":scope > .pt-row")) el.remove();
-        if (available) find(".ps-actions").remove();
+        if (available || t.pick?.chapter) find(".ps-actions").remove();
+        if (t.pick?.chapter) find(".ps-example").remove();
         if (input) input.value=c.draft ?? "";
         if (!c.turns.length) {
           if (worked.length && !t.pick) {
@@ -172,7 +174,7 @@ const paperThreads = (() => {
             if (!available) find(".ps-example").replaceChildren();
           }
           if (available) {
-            const subject=t.pick ? "the selected passage" : "this section";
+            const subject=t.pick?.chapter ? "this chapter" : t.pick ? "the selected passage" : "this section";
             const prompts=[
               ["Explain simply","Explain "+subject+" in plain language. What problem does this step solve?"],
               ["Work an example","Walk through "+subject+" with small numbers. Show each step and explain the result."],

@@ -190,6 +190,9 @@ const paperScroll = (() => {
         toolbar();
       }
       position.top = (pages.scrollTop+inset()-sheet(n).offsetTop)/sheet(n).offsetHeight;
+      if (root.classList.contains("ph-reading")) {
+        root.dispatchEvent(new CustomEvent("paperposition",{detail:{page:n,top:position.top}}));
+      }
       position.center = (pages.scrollLeft+pages.clientWidth/2)/roll.offsetWidth;
     }
     function restore() {
@@ -271,7 +274,7 @@ const paperScroll = (() => {
     }
     async function show(n,box,noteId,offsets) {
       if (!Number.isSafeInteger(n) || n<1 || (doc && n>doc.numPages)) return;
-      if (!offsets && ready && (position.page!==n || JSON.stringify(position.box)!==JSON.stringify(box))) {
+      if ((!offsets || offsets.chapter) && ready && (position.page!==n || JSON.stringify(position.box)!==JSON.stringify(box))) {
         position.back = [...position.back.slice(-19),locationInPaper()];
         position.forward = [];
       }
@@ -441,7 +444,9 @@ const paperScroll = (() => {
       if (position.page && (position.locked || (restorePosition && (position.open || Number.isFinite(position.top))))) resume();
       else show(...target(initial));
     }
-    return {connect,show,align,follow,suspend,capture};
+    return {connect,show,align,follow,suspend,capture,
+      document:()=>documentFor(g),
+      chapter:({page,top})=>show(page,null,null,{top,center:.5,chapter:true})};
   }
   return {viewer,bind};
 })();

@@ -18,12 +18,33 @@ async function check(browser,width) {
       const headers = {"Access-Control-Allow-Origin":"*"};
       if (preview && key.endsWith(".mjs"))
         return route.fulfill({headers,path:path.join(preview,path.basename(key)),contentType:"text/javascript"});
+      if (!preview && key.endsWith(".mjs")) return route.fulfill({headers,contentType:"text/javascript",body:`
+        export const GlobalWorkerOptions={};
+        export function getDocument() {
+          return {destroy:async()=>{},promise:Promise.resolve({
+            numPages:34,
+            getOutline:async()=>[
+              {title:"Opening",dest:[0,{name:"XYZ"},0,700]},
+              {title:"Analysis",dest:[0,{name:"XYZ"},0,300]}],
+            getPage:async()=>({
+              getViewport:()=>({width:612,height:792,convertToViewportPoint:(x,y)=>[x,792-y]}),
+              getTextContent:async()=>({items:["Intro evidence","Analysis evidence"].map((str,i)=>
+                ({str,width:60,height:12,transform:[1,0,0,1,70,640-i*400]}))}),
+              render:()=>({promise:Promise.resolve()})
+            })
+          })};
+        }`});
       if (preview && url.hostname==="arxiv.org") {
         const file = {"2205.14135v2":"fa","2612.20507v1":"loop"}[path.basename(key)] || path.basename(key);
         return route.fulfill({headers,path:path.join(preview,"pdfs",file+".pdf"),contentType:"application/pdf"});
       }
       return route.fulfill({body:""});
     }
+    if (key==="/static/scratch-worker.js") return route.fulfill({contentType:"text/javascript",body:`
+      onmessage=({data:{source}})=>{
+        if (!source.includes("print(full, tiled")) return postMessage({error:"Bad source"});
+        postMessage({output:source.startsWith("weight = 3")?"7.6 7.6000000000000005 8.88e-16":"8 8 0"});
+      };`});
     if (key==="/" || key.startsWith("/static/"))
       return route.fulfill({path:path.join(dir,key==="/"?"index.html":path.basename(key))});
     if (key==="/api/plans/chat") {
@@ -53,6 +74,33 @@ async function check(browser,width) {
   };
   const jump = id=>p.selectOption(".pw-nav select",id);
   await open("flash-attention");
+  const tab=name=>p.getByRole("tab",{name,exact:true}).click();
+  await p.click("[data-guide-help]");
+  assert.equal(await p.locator("#ph-help > .ph-entry").count(),10);
+  assert.equal(await p.locator("#ph-help [data-chapter]").count(),31);
+  assert.match(await p.innerText("#ph-help"),/A Related Work/);
+  assert.equal(await p.locator("#ph-help [data-generate]").count(),0);
+  if (width>=1000) {
+    await p.click('.ph-outline [data-chapter="4"]');
+    assert.equal(await p.inputValue("[data-page-form] input"),"4");
+  } else await p.selectOption("#ph-help select","4");
+  await tab("Reading companion");
+  assert.match(await p.innerText("#ph-chat .paper-tag"),/Algorithm, Analysis/i);
+  await p.fill("#ph-chat textarea","What does the running sum track?");
+  await p.click("#ph-chat form button.primary");
+  await p.waitForSelector("#ph-chat .ps-log article");
+  assert.match(messages.pop().context,/AI chapter summary.*Rescaling/);
+  await tab("Code");
+  for (const value of ["3","4"]) {
+    await p.selectOption("#ph-code select",value);
+    assert.equal(await p.inputValue("[data-weight]"),value);
+    await p.click(".ph-run button");
+    await p.waitForSelector("#ph-code table");
+  }
+  assert.deepEqual(await p.locator("#ph-code tbody tr").nth(2).locator("td").allTextContents(),["7.6","8"]);
+  assert(await p.locator(".ps-dialog").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await p.click("[data-close-study]");
+  await p.waitForSelector(".pr-guide");
   const problem = p.locator("#step-problem");
   await problem.locator('[aria-label="Explain attention"]').click();
   assert.match(await p.innerText(".fa-help"),/Each token/);
@@ -97,6 +145,11 @@ async function check(browser,width) {
   assert.match(await p.innerText(".ps-model"),/2 × 6 − 8 = 4 idle/);
   await p.selectOption("[data-param=A]","4");
   assert.match(await p.innerText(".ps-model"),/saves 0 waves/);
+  await p.click("[data-guide-help]");
+  assert.equal(await p.locator("#ph-help > .ph-entry").count(),8);
+  await tab("Code");
+  assert.match(await p.textContent("#ph-code code"),/A = 4/);
+  await p.click("[data-close-study]");
   await jump("results");
   await p.waitForSelector("#step-results .pr-chart");
   await fits();
@@ -139,6 +192,23 @@ async function check(browser,width) {
   assert.match(messages[0].context,/Unit 2 only = 7/);
   await p.click("[data-close-study]");
   await fits();
+  if (!preview) {
+    await p.click("[data-guide-help]");
+    await p.waitForSelector("#ph-help [data-generate]");
+    assert.equal(await p.locator("#ph-help [data-generate]").count(),2);
+    assert.equal(messages.length,1);
+    await p.locator("#ph-help [data-generate]").first().click();
+    await p.locator("#ph-help p").filter({hasText:"ordering constraint"}).waitFor();
+    assert.equal(messages.length,2);
+    assert.match(messages[1].context,/Intro evidence/);
+    assert.doesNotMatch(messages[1].context,/Analysis evidence/);
+    await p.reload();
+    await p.click("[data-guide-help]");
+    await p.locator("#ph-help p").filter({hasText:"ordering constraint"}).waitFor();
+    assert.equal(await p.locator("#ph-help [data-generate]").count(),1);
+    assert.equal(messages.length,2);
+    await p.click("[data-close-study]");
+  }
   uid="second";
   await p.reload();
   await p.waitForSelector("#step-problem[open]");
